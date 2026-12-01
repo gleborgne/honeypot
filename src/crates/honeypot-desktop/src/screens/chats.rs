@@ -1,48 +1,34 @@
-//! Free chat (Chat.dc.html): a conversation with an agent, outside any task. Basic version.
+//! Free chat (Chat.dc.html, §9): a conversation with an agent in the project's home folder,
+//! outside any task. Text and images; the agent's permission requests are answered here.
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
-use honeypot_core::{ChatId, ProjectId};
+use honeypot_core::{ChatId, ProjectId, RequestId};
 
 use crate::app::Shell;
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf};
+use crate::screens::conversation::{self, Composer};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, TagKind};
-
-/// Agent of a new chat. The real list comes from the project settings once the API lands.
-const DEFAULT_AGENT: &str = "claude · sonnet";
 
 pub struct ChatsState {
     project: Option<ProjectId>,
     list: Vec<ChatSummary>,
     selected: Option<ChatId>,
     detail: Option<ChatDetail>,
-    input: Entity<InputState>,
+    composer: Composer,
 }
 
 impl ChatsState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let input =
-            cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.chats.placeholder")));
-        cx.subscribe_in(
-            &input,
-            window,
-            |shell: &mut Shell, _, event: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    send(shell, window, cx);
-                }
-            },
-        )
-        .detach();
         Self {
             project: None,
             list: vec![],
             selected: None,
             detail: None,
-            input,
+            composer: Composer::new(tr("ui.chats.placeholder"), send, window, cx),
         }
     }
 
@@ -70,36 +56,63 @@ impl ChatsState {
     }
 
     fn reload_detail(&mut self, store: &mut Store) {
-        self.detail = self.selected.clone().and_then(|id| {
-            let result = store.client.chat(&id);
-            store.keep(result)
-        });
+        let Some(id) = self.selected.clone() else {
+            self.detail = None;
+            return;
+        };
+        let result = store.client.chat(&id);
+        // While the cache loads a newly selected chat, keep showing nothing rather than another.
+        match store.keep(result) {
+            Some(detail) => self.detail = Some(detail),
+            None if self.detail.as_ref().map(|d| &d.summary.id) != Some(&id) => self.detail = None,
+            None => {}
+        }
     }
+}
+
+fn composer(shell: &mut Shell) -> &mut Composer {
+    &mut shell.chats.composer
 }
 
 fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(chat) = shell.chats.selected.clone() else {
         return;
     };
-    let text = shell.chats.input.read(cx).value().trim().to_string();
-    if text.is_empty() {
+    let Some(message) = shell.chats.composer.message(cx) else {
         return;
+    };
+    shell.call(
+        window,
+        cx,
+        move |client| client.send_chat(&chat, message),
+        |shell, _, window, cx| shell.chats.composer.clear(window, cx),
+    );
+}
+
+fn answer(
+    shell: &mut Shell,
+    request: RequestId,
+    allow: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let Some(chat) = shell.chats.selected.clone() else {
+        return;
+    };
+    shell.call(
+        window,
+        cx,
+        move |client| client.answer_chat(&chat, &request, allow),
+        |_, _, _, _| {},
+    );
+}
+
+fn title(summary: &ChatSummary) -> String {
+    if summary.title.trim().is_empty() {
+        tr("ui.chats.untitled").to_string()
+    } else {
+        summary.title.clone()
     }
-    let agent = shell
-        .chats
-        .detail
-        .as_ref()
-        .map(|d| d.summary.agent.clone())
-        .unwrap_or_else(|| DEFAULT_AGENT.to_owned());
-    let result = shell.store.client.send_chat(&chat, &agent, &text);
-    if shell.store.keep(result).is_some() {
-        shell
-            .chats
-            .input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        shell.chats.reload_detail(&mut shell.store);
-    }
-    cx.notify();
 }
 
 pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -117,18 +130,16 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .overflow_y_scroll();
     list = list.child(
         button("new-chat", tr("ui.chats.new"), BtnKind::Secondary).on_click(cx.listener(
-            |this, _, _, cx| {
+            |this, _, window, cx| {
                 let Some(project) = this.chats.project.clone() else {
                     return;
                 };
-                let result = this.store.client.create_chat(&project, DEFAULT_AGENT);
-                if let Some(id) = this.store.keep(result) {
-                    this.chats.selected = Some(id);
-                    let projects = this.store.projects.clone();
-                    let project = this.chats.project.clone();
-                    this.chats.load(project, &projects, &mut this.store);
-                }
-                cx.notify();
+                this.call(
+                    window,
+                    cx,
+                    move |client| client.create_chat(&project),
+                    |shell, id, _, _| shell.chats.selected = Some(id),
+                );
             },
         )),
     );
@@ -152,7 +163,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 div()
                     .text_size(px(theme::TEXT_SECONDARY))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(chat.title.clone()),
+                    .child(title(chat)),
             )
             .child(
                 div()
@@ -182,57 +193,14 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             .into_any_element();
     };
 
-    let mut messages = div()
-        .id("chat-messages")
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .p_5()
-        .overflow_y_scroll();
-    for message in &detail.messages {
-        messages = messages.child(match message {
-            ChatMessage::User(text) => div().flex().justify_end().child(
-                div()
-                    .max_w(px(560.))
-                    .px_3()
-                    .py_2()
-                    .rounded(theme::radius())
-                    .bg(theme::accent_soft())
-                    .child(text.clone()),
-            ),
-            ChatMessage::Agent { text, tools } => {
-                let mut bubble = div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .max_w(px(640.))
-                    .px_3()
-                    .py_2()
-                    .rounded(theme::radius())
-                    .bg(c(theme::SURFACE))
-                    .border_1()
-                    .border_color(c(theme::BORDER));
-                for paragraph in text {
-                    bubble = bubble.child(div().child(paragraph.clone()));
-                }
-                for tool in tools {
-                    bubble = bubble.child(
-                        div()
-                            .text_size(px(theme::TEXT_META))
-                            .font_family(theme::MONO)
-                            .text_color(c(theme::TEXT_SUBTLE))
-                            .child(viewmodel::tool_use_text(tool)),
-                    );
-                }
-                div().flex().child(bubble)
-            }
-        });
-    }
+    let messages = viewmodel::chat_messages(&detail.entries);
+    let busy = detail.live.is_some_and(|l| l.busy);
+    let mut bubbles = conversation::bubbles(&messages, busy, "chat-messages", answer, cx);
     if let Some(file) = &detail.writing {
-        messages = messages.child(muted(trf("ui.chats.writing", &[("file", file.clone())])));
+        bubbles = bubbles.child(muted(trf("ui.chats.writing", &[("file", file.clone())])));
     }
+    let hint = viewmodel::message_hint(detail.live.as_ref(), true, !st.composer.images.is_empty());
+    let composer = conversation::render(&st.composer, "chat", composer, send, hint, cx);
 
     let mut files = div()
         .id("chat-files")
@@ -251,7 +219,9 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             .text_size(px(theme::TEXT_META))
             .child(detail.home.clone()),
     );
-    files = files.child(div().mt_2().child(section_label(tr("ui.chats.changed"))));
+    if !detail.changed.is_empty() {
+        files = files.child(div().mt_2().child(section_label(tr("ui.chats.changed"))));
+    }
     for (name, change) in &detail.changed {
         let (key, kind) = match change {
             FileChange::Created => ("ui.chats.created", TagKind::Ok),
@@ -272,39 +242,28 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         );
     }
 
+    let mut header = div()
+        .px_5()
+        .py_3()
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title(&detail.summary)),
+        )
+        .child(muted(detail.summary.agent.clone()));
+    if detail.live.is_none() && !detail.entries.is_empty() {
+        header = header.child(muted(tr("ui.chats.stopped")));
+    }
     let center = div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
-        .child(
-            div()
-                .px_5()
-                .py_3()
-                .border_b_1()
-                .border_color(c(theme::BORDER))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(detail.summary.title.clone()),
-                )
-                .child(muted(detail.summary.agent.clone())),
-        )
-        .child(messages)
-        .child(
-            div()
-                .flex()
-                .gap_2()
-                .px_4()
-                .py_3()
-                .border_t_1()
-                .border_color(c(theme::BORDER))
-                .child(div().flex_1().child(Input::new(&st.input)))
-                .child(
-                    button("chat-send", tr("ui.chats.send"), BtnKind::Primary)
-                        .on_click(cx.listener(|this, _, window, cx| send(this, window, cx))),
-                ),
-        );
+        .child(header)
+        .child(bubbles)
+        .child(composer);
     div()
         .size_full()
         .flex()

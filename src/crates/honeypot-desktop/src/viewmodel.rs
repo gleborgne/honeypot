@@ -694,14 +694,215 @@ pub fn scope_key(scope: Scope) -> &'static str {
     }
 }
 
-pub fn tool_use_text(tool: &ToolUse) -> String {
-    match tool {
-        ToolUse::Read(what) => trf("ui.chats.tool.read", &[("what", what.clone())]).to_string(),
-        ToolUse::Command(what) => {
-            trf("ui.chats.tool.command", &[("what", what.clone())]).to_string()
+// ---------------------------------------------------------------- conversations (§6 "Mode chat", §9)
+
+/// What an agent did, in one line of its chat bubble.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToolUse {
+    Read(String),
+    Write(String),
+    Command(String),
+    Web(String),
+    /// Any other tool (MCP...): its name and a short input.
+    Other {
+        tool: String,
+        detail: String,
+    },
+}
+
+/// One bubble of a conversation with an agent, folded from its transcript.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChatMessage {
+    User {
+        text: String,
+        /// Number of images sent with it.
+        images: usize,
+        /// Written during a turn of a harness that cannot read it then: waits for the turn end.
+        waiting: bool,
+    },
+    /// What the agent said and did during (part of) a turn.
+    Agent {
+        text: Vec<String>,
+        tools: Vec<ToolUse>,
+    },
+    /// The agent asked to run a tool; `decision` is `None` while nobody answered.
+    Permission {
+        request: honeypot_core::RequestId,
+        tool: ToolUse,
+        decision: Option<bool>,
+    },
+    Error(String),
+}
+
+/// The tool line of a call: the kind of action and its main argument.
+pub fn tool_use(tool: &str, input: &serde_json::Value) -> ToolUse {
+    let detail = crate::client::api::input_summary(Some(input));
+    let lower = tool.to_ascii_lowercase();
+    match lower.as_str() {
+        "read" | "glob" | "grep" | "ls" | "read_file" | "read_artifact" | "notebookread" => {
+            ToolUse::Read(detail)
         }
-        ToolUse::Web(what) => trf("ui.chats.tool.web", &[("what", what.clone())]).to_string(),
+        "write" | "edit" | "multiedit" | "notebookedit" | "write_file" | "write_artifact" => {
+            ToolUse::Write(detail)
+        }
+        "bash" | "shell" | "exec" | "run_check" | "run_command" => ToolUse::Command(detail),
+        "webfetch" | "websearch" | "web_fetch" | "web_search" => ToolUse::Web(detail),
+        _ => ToolUse::Other {
+            tool: tool.to_owned(),
+            detail,
+        },
     }
+}
+
+pub fn tool_use_text(tool: &ToolUse) -> String {
+    let line = |key: &str, what: &String| trf(key, &[("what", what.clone())]).to_string();
+    match tool {
+        ToolUse::Read(what) => line("ui.chats.tool.read", what),
+        ToolUse::Write(what) => line("ui.chats.tool.write", what),
+        ToolUse::Command(what) => line("ui.chats.tool.command", what),
+        ToolUse::Web(what) => line("ui.chats.tool.web", what),
+        ToolUse::Other { tool, detail } if detail.is_empty() => tool.clone(),
+        ToolUse::Other { tool, detail } => format!("{tool} · {detail}"),
+    }
+}
+
+/// Folds a transcript into bubbles: the messages and tool calls of the agent between two human
+/// messages (or turn ends) share one bubble; permissions and errors stand alone.
+pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
+    let mut out: Vec<ChatMessage> = Vec::new();
+    // The last bubble still takes what the agent says.
+    let mut open = false;
+    for entry in entries {
+        match &entry.item {
+            TranscriptItem::AgentMessage { text } => {
+                if text.trim().is_empty() {
+                    continue;
+                }
+                agent_bubble(&mut out, &mut open)
+                    .0
+                    .push(text.trim().to_owned());
+            }
+            TranscriptItem::ToolCall { tool, input, .. } => {
+                agent_bubble(&mut out, &mut open)
+                    .1
+                    .push(tool_use(tool, input));
+            }
+            TranscriptItem::Permission {
+                request,
+                tool,
+                input,
+                decision,
+            } => {
+                open = false;
+                out.push(ChatMessage::Permission {
+                    request: request.clone(),
+                    tool: tool_use(tool, input),
+                    decision: decision.map(|d| d != honeypot_core::PermissionDecision::Deny),
+                });
+            }
+            TranscriptItem::HumanMessage {
+                text,
+                attachments,
+                delivered,
+                ..
+            } => {
+                open = false;
+                out.push(ChatMessage::User {
+                    text: text.clone(),
+                    images: attachments.len(),
+                    waiting: !delivered,
+                });
+            }
+            TranscriptItem::TurnCompleted | TranscriptItem::SessionStarted { .. } => open = false,
+            TranscriptItem::Error { message } => {
+                open = false;
+                out.push(ChatMessage::Error(message.clone()));
+            }
+        }
+    }
+    out
+}
+
+fn agent_bubble<'a>(
+    out: &'a mut Vec<ChatMessage>,
+    open: &mut bool,
+) -> (&'a mut Vec<String>, &'a mut Vec<ToolUse>) {
+    if !*open || !matches!(out.last(), Some(ChatMessage::Agent { .. })) {
+        out.push(ChatMessage::Agent {
+            text: Vec::new(),
+            tools: Vec::new(),
+        });
+    }
+    *open = true;
+    match out.last_mut() {
+        Some(ChatMessage::Agent { text, tools }) => (text, tools),
+        _ => unreachable!("an agent bubble was just pushed"),
+    }
+}
+
+/// Images per message and bytes per image the service accepts.
+pub const MAX_IMAGES: usize = 4;
+pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+
+/// Media type of an image file the agents can read, from its name.
+pub fn image_media_type(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// Adds an image to the message being written. On refusal, the i18n key of the reason.
+pub fn attach_image(
+    images: &mut Vec<ImageAttachment>,
+    image: ImageAttachment,
+) -> Result<(), &'static str> {
+    if !matches!(
+        image.media_type.as_str(),
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+    ) {
+        return Err("ui.message.image_type");
+    }
+    if image.bytes.len() > MAX_IMAGE_BYTES {
+        return Err("ui.message.image_too_large");
+    }
+    if images.len() >= MAX_IMAGES {
+        return Err("ui.message.too_many_images");
+    }
+    images.push(image);
+    Ok(())
+}
+
+/// Name of the `n`-th pasted image (1-based) of a message.
+pub fn pasted_image_name(n: usize, media_type: &str) -> String {
+    let ext = media_type.strip_prefix("image/").unwrap_or("png");
+    let ext = if ext == "jpeg" { "jpg" } else { ext };
+    format!("image-{n}.{ext}")
+}
+
+/// What to tell before sending, as an i18n key: the agent stopped, cannot see images, or will
+/// read the message only at the end of its turn. `chat` sessions start on the first message.
+pub fn message_hint(
+    live: Option<&LiveSession>,
+    chat: bool,
+    has_images: bool,
+) -> Option<&'static str> {
+    match live {
+        None if chat => None,
+        None => Some("ui.message.not_running"),
+        Some(live) if has_images && !live.accepts_images => Some("ui.message.no_images"),
+        Some(live) if live.busy && live.queues_mid_turn => Some("ui.message.queued"),
+        Some(_) => None,
+    }
+}
+
+/// A message can go: text or at least one image.
+pub fn can_send(text: &str, images: &[ImageAttachment]) -> bool {
+    !text.trim().is_empty() || !images.is_empty()
 }
 
 /// Kind marker of an orchestration step: `(letter, background, foreground)` tokens.
@@ -1061,5 +1262,187 @@ mod tests {
         assert_eq!(format_age(5), "5 min ago");
         assert_eq!(format_age(120), "2 h ago");
         assert_eq!(format_age(3 * 1440), "3 d ago");
+    }
+
+    fn at(seq: u64, item: TranscriptItem) -> TranscriptEntry {
+        TranscriptEntry {
+            seq,
+            ts: "2026-05-01T10:00:00Z".parse().unwrap(),
+            item,
+        }
+    }
+
+    fn human(text: &str, images: usize, delivered: bool) -> TranscriptItem {
+        TranscriptItem::HumanMessage {
+            id: "m1".into(),
+            text: text.into(),
+            attachments: (0..images)
+                .map(|n| honeypot_core::Attachment {
+                    id: format!("a{n}"),
+                    media_type: "image/png".into(),
+                    size: 3,
+                    file: format!("a{n}.png"),
+                })
+                .collect(),
+            delivery: MessageDelivery::NextTurn,
+            delivered,
+        }
+    }
+
+    fn say(text: &str) -> TranscriptItem {
+        TranscriptItem::AgentMessage { text: text.into() }
+    }
+
+    fn call(tool: &str, input: serde_json::Value) -> TranscriptItem {
+        TranscriptItem::ToolCall {
+            call_id: None,
+            tool: tool.into(),
+            input,
+            output: None,
+            is_error: false,
+        }
+    }
+
+    #[test]
+    fn a_transcript_folds_into_bubbles() {
+        let entries = [
+            at(1, TranscriptItem::TurnCompleted),
+            at(2, call("Read", serde_json::json!({ "file_path": "a.rs" }))),
+            at(3, say("Reading done.")),
+            at(4, say("  ")),
+            at(5, call("Edit", serde_json::json!({ "file_path": "a.rs" }))),
+            at(6, TranscriptItem::TurnCompleted),
+            at(7, human("And the tests?", 2, false)),
+            at(
+                8,
+                TranscriptItem::Permission {
+                    request: honeypot_core::RequestId::from("p1"),
+                    tool: "Bash".into(),
+                    input: serde_json::json!({ "command": "cargo test" }),
+                    decision: Some(honeypot_core::PermissionDecision::AllowOnce),
+                },
+            ),
+            at(9, say("Tests pass.")),
+            at(
+                10,
+                TranscriptItem::Error {
+                    message: "quota".into(),
+                },
+            ),
+        ];
+        let bubbles = chat_messages(&entries);
+        assert_eq!(
+            bubbles,
+            [
+                ChatMessage::Agent {
+                    text: vec!["Reading done.".into()],
+                    tools: vec![ToolUse::Read("a.rs".into()), ToolUse::Write("a.rs".into())],
+                },
+                ChatMessage::User {
+                    text: "And the tests?".into(),
+                    images: 2,
+                    waiting: true,
+                },
+                ChatMessage::Permission {
+                    request: honeypot_core::RequestId::from("p1"),
+                    tool: ToolUse::Command("cargo test".into()),
+                    decision: Some(true),
+                },
+                ChatMessage::Agent {
+                    text: vec!["Tests pass.".into()],
+                    tools: vec![],
+                },
+                ChatMessage::Error("quota".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn tools_are_sorted_by_what_they_do() {
+        let none = serde_json::Value::Null;
+        assert!(matches!(tool_use("WebSearch", &none), ToolUse::Web(_)));
+        assert!(matches!(tool_use("bash", &none), ToolUse::Command(_)));
+        assert!(matches!(tool_use("Grep", &none), ToolUse::Read(_)));
+        assert_eq!(
+            tool_use("mcp__honeypot__ask", &none),
+            ToolUse::Other {
+                tool: "mcp__honeypot__ask".into(),
+                detail: String::new()
+            }
+        );
+        assert_eq!(
+            tool_use_text(&ToolUse::Other {
+                tool: "lint".into(),
+                detail: "src".into()
+            }),
+            "lint · src"
+        );
+    }
+
+    fn image(media_type: &str, size: usize) -> ImageAttachment {
+        ImageAttachment {
+            name: "x".into(),
+            media_type: media_type.into(),
+            bytes: vec![0; size],
+        }
+    }
+
+    #[test]
+    fn images_follow_the_service_limits() {
+        let mut images = Vec::new();
+        assert_eq!(
+            attach_image(&mut images, image("image/bmp", 3)),
+            Err("ui.message.image_type")
+        );
+        assert_eq!(
+            attach_image(&mut images, image("image/png", MAX_IMAGE_BYTES + 1)),
+            Err("ui.message.image_too_large")
+        );
+        for _ in 0..MAX_IMAGES {
+            assert_eq!(attach_image(&mut images, image("image/webp", 3)), Ok(()));
+        }
+        assert_eq!(
+            attach_image(&mut images, image("image/png", 3)),
+            Err("ui.message.too_many_images")
+        );
+        assert_eq!(images.len(), MAX_IMAGES);
+
+        assert_eq!(image_media_type("Shot.JPEG"), Some("image/jpeg"));
+        assert_eq!(image_media_type("notes.txt"), None);
+        assert_eq!(image_media_type("no-extension"), None);
+        assert_eq!(pasted_image_name(2, "image/jpeg"), "image-2.jpg");
+        assert_eq!(pasted_image_name(1, "image/png"), "image-1.png");
+        assert!(can_send("", &images));
+        assert!(!can_send("  ", &[]));
+    }
+
+    #[test]
+    fn the_hint_tells_how_the_agent_will_read_the_message() {
+        let live = |busy, accepts_images, queues_mid_turn| LiveSession {
+            busy,
+            accepts_images,
+            queues_mid_turn,
+        };
+        assert_eq!(
+            message_hint(None, false, false),
+            Some("ui.message.not_running")
+        );
+        assert_eq!(
+            message_hint(None, true, false),
+            None,
+            "a chat starts on send"
+        );
+        assert_eq!(
+            message_hint(Some(&live(false, false, false)), false, true),
+            Some("ui.message.no_images")
+        );
+        assert_eq!(
+            message_hint(Some(&live(true, true, true)), false, false),
+            Some("ui.message.queued")
+        );
+        assert_eq!(
+            message_hint(Some(&live(true, true, false)), true, true),
+            None
+        );
     }
 }

@@ -1,0 +1,394 @@
+//! A conversation with an agent, shared by the free chats and the cockpit: the bubbles of its
+//! transcript, and the message box (text, images pasted from the
+//! clipboard or picked from disk, a hint about how the agent will read the message).
+//!
+//! Limits and wording come from `viewmodel` (unit-tested); this module only wires GPUI.
+
+use std::path::Path;
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::*;
+
+use crate::app::Shell;
+use crate::client::{ImageAttachment, OutgoingMessage};
+use crate::components::*;
+use crate::i18n::{tr, trf};
+use crate::theme::{self, c};
+use crate::viewmodel::{self, ChatMessage, TagKind};
+use honeypot_core::RequestId;
+
+/// Finds a composer in the shell (the chats screen's or the cockpit's).
+pub type Pick = fn(&mut Shell) -> &mut Composer;
+/// Sends what the composer holds.
+pub type Send = fn(&mut Shell, &mut Window, &mut Context<Shell>);
+
+pub struct Composer {
+    pub input: Entity<InputState>,
+    pub images: Vec<ImageAttachment>,
+    /// Images pasted so far (names them `image-1.png`, `image-2.png`...).
+    pasted: usize,
+}
+
+impl Composer {
+    pub fn new(
+        placeholder: SharedString,
+        send: Send,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        cx.subscribe_in(
+            &input,
+            window,
+            move |shell: &mut Shell, _, event: &InputEvent, window, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    send(shell, window, cx);
+                }
+            },
+        )
+        .detach();
+        Self {
+            input,
+            images: Vec::new(),
+            pasted: 0,
+        }
+    }
+
+    /// The message to send, if there is something to send.
+    pub fn message(&self, cx: &App) -> Option<OutgoingMessage> {
+        let text = self.input.read(cx).value().trim().to_string();
+        viewmodel::can_send(&text, &self.images).then(|| OutgoingMessage {
+            text,
+            images: self.images.clone(),
+        })
+    }
+
+    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
+        self.images.clear();
+        self.input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+    }
+}
+
+/// Adds images to a composer; a refused one goes to the error banner.
+fn add_images(shell: &mut Shell, pick: Pick, images: Vec<Result<ImageAttachment, String>>) {
+    for image in images {
+        let refused = match image {
+            Ok(mut image) => {
+                let composer = pick(shell);
+                if image.name.is_empty() {
+                    composer.pasted += 1;
+                    image.name = viewmodel::pasted_image_name(composer.pasted, &image.media_type);
+                }
+                viewmodel::attach_image(&mut composer.images, image)
+                    .err()
+                    .map(|key| tr(key).to_string())
+            }
+            Err(why) => Some(why),
+        };
+        if let Some(why) = refused {
+            shell.store.error = Some(why);
+        }
+    }
+}
+
+/// An image file: its bytes and media type, or why it cannot be sent.
+fn read_image(path: &Path) -> Result<ImageAttachment, String> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let media_type = viewmodel::image_media_type(&name)
+        .ok_or_else(|| tr("ui.message.image_type").to_string())?;
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if size > viewmodel::MAX_IMAGE_BYTES as u64 {
+        return Err(tr("ui.message.image_too_large").to_string());
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|_| trf("ui.message.unreadable", &[("file", name.clone())]).to_string())?;
+    Ok(ImageAttachment {
+        name,
+        media_type: media_type.to_owned(),
+        bytes,
+    })
+}
+
+/// The images of a clipboard item: copied images, and copied image files. Pasted images get
+/// their name when added.
+fn clipboard_images(item: &ClipboardItem) -> Vec<Result<ImageAttachment, String>> {
+    let mut out = Vec::new();
+    for entry in item.entries() {
+        match entry {
+            ClipboardEntry::Image(image) => out.push(Ok(ImageAttachment {
+                name: String::new(),
+                media_type: image.format.mime_type().to_owned(),
+                bytes: image.bytes.clone(),
+            })),
+            ClipboardEntry::ExternalPaths(paths) => out.extend(
+                paths
+                    .paths()
+                    .iter()
+                    .filter(|p| viewmodel::image_media_type(&p.to_string_lossy()).is_some())
+                    .map(|p| read_image(p)),
+            ),
+            ClipboardEntry::String(_) => {}
+        }
+    }
+    out
+}
+
+/// Opens the system file picker and adds the chosen images.
+fn pick_files(pick: Pick, window: &mut Window, cx: &mut Context<Shell>) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some(tr("ui.message.pick_images")),
+    });
+    cx.spawn_in(window, async move |this, cx| {
+        let Ok(Ok(Some(paths))) = chosen.await else {
+            return;
+        };
+        let images: Vec<_> = paths.iter().map(|p| read_image(p)).collect();
+        let _ = this.update(cx, |shell, cx| {
+            add_images(shell, pick, images);
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// The message box: picked images, the hint (i18n key), the attach button, the input and the
+/// send button. `id` keeps element ids apart when two composers exist.
+pub fn render(
+    composer: &Composer,
+    id: &'static str,
+    pick: Pick,
+    send: Send,
+    hint: Option<&'static str>,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let mut column = div()
+        .flex()
+        .flex_none()
+        .flex_col()
+        .gap_2()
+        .px_4()
+        .py_3()
+        .border_t_1()
+        .border_color(c(theme::BORDER));
+    if !composer.images.is_empty() {
+        let mut chips = div().flex().flex_wrap().gap_2();
+        for (n, image) in composer.images.iter().enumerate() {
+            chips = chips.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_1()
+                    .rounded(theme::radius_small())
+                    .bg(c(theme::SURFACE_MUTED))
+                    .text_size(px(theme::TEXT_META))
+                    .child(format!(
+                        "{} · {} KB",
+                        image.name,
+                        image.bytes.len().div_ceil(1024)
+                    ))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("{id}-remove-{n}")))
+                            .cursor_pointer()
+                            .text_color(c(theme::TEXT_SUBTLE))
+                            .child("×")
+                            .on_click(cx.listener(move |shell, _, _, cx| {
+                                let images = &mut pick(shell).images;
+                                if n < images.len() {
+                                    images.remove(n);
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        column = column.child(chips);
+    }
+    if let Some(key) = hint {
+        column = column.child(muted(tr(key)));
+    }
+    let weak = cx.weak_entity();
+    let input = Input::new(&composer.input).on_paste(move |item, _, app| {
+        let images = clipboard_images(item);
+        if images.is_empty() {
+            return false;
+        }
+        let _ = weak.update(app, |shell, cx| {
+            add_images(shell, pick, images);
+            cx.notify();
+        });
+        true
+    });
+    column.child(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                button(
+                    SharedString::from(format!("{id}-attach")),
+                    tr("ui.message.attach"),
+                    BtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |_, _, window, cx| pick_files(pick, window, cx))),
+            )
+            .child(div().flex_1().child(input))
+            .child(
+                button(
+                    SharedString::from(format!("{id}-send")),
+                    tr("ui.chats.send"),
+                    BtnKind::Primary,
+                )
+                .on_click(cx.listener(move |shell, _, window, cx| send(shell, window, cx))),
+            ),
+    )
+}
+
+/// Answers a permission shown in a conversation: `(request, allow)`.
+pub type Answer = fn(&mut Shell, RequestId, bool, &mut Window, &mut Context<Shell>);
+
+/// The bubbles of a conversation, oldest first, and a "working" line while a turn runs.
+pub fn bubbles(
+    messages: &[ChatMessage],
+    busy: bool,
+    id: &'static str,
+    answer: Answer,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let mut list = div()
+        .id(id)
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_5()
+        .overflow_y_scroll();
+    for (n, message) in messages.iter().enumerate() {
+        list = list.child(match message {
+            ChatMessage::User {
+                text,
+                images,
+                waiting,
+            } => {
+                let mut bubble = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .max_w(px(560.))
+                    .px_3()
+                    .py_2()
+                    .rounded(theme::radius())
+                    .bg(theme::accent_soft());
+                if !text.is_empty() {
+                    bubble = bubble.child(text.clone());
+                }
+                if *images > 0 {
+                    bubble =
+                        bubble.child(muted(trf("ui.chats.images", &[("n", images.to_string())])));
+                }
+                if *waiting {
+                    bubble = bubble.child(muted(tr("ui.chats.waiting")));
+                }
+                div().flex().justify_end().child(bubble)
+            }
+            ChatMessage::Agent { text, tools } => {
+                let mut bubble = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .max_w(px(640.))
+                    .px_3()
+                    .py_2()
+                    .rounded(theme::radius())
+                    .bg(c(theme::SURFACE))
+                    .border_1()
+                    .border_color(c(theme::BORDER));
+                for paragraph in text {
+                    bubble = bubble.child(div().child(paragraph.clone()));
+                }
+                for tool in tools {
+                    bubble = bubble.child(
+                        div()
+                            .text_size(px(theme::TEXT_META))
+                            .font_family(theme::MONO)
+                            .text_color(c(theme::TEXT_SUBTLE))
+                            .child(viewmodel::tool_use_text(tool)),
+                    );
+                }
+                div().flex().child(bubble)
+            }
+            ChatMessage::Permission {
+                request,
+                tool,
+                decision,
+            } => {
+                let mut row = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded(theme::radius())
+                    .border_1()
+                    .border_color(c(theme::BORDER))
+                    .child(div().flex_1().child(trf(
+                        "ui.chats.permission",
+                        &[("tool", viewmodel::tool_use_text(tool))],
+                    )));
+                row = match decision {
+                    Some(true) => row.child(tag(tr("ui.chats.allowed"), TagKind::Ok)),
+                    Some(false) => row.child(tag(tr("ui.chats.denied"), TagKind::Bad)),
+                    None => {
+                        let (allow, deny) = (request.clone(), request.clone());
+                        row.child(
+                            button(
+                                SharedString::from(format!("{id}-allow-{n}")),
+                                tr("ui.chats.allow"),
+                                BtnKind::Primary,
+                            )
+                            .on_click(cx.listener(
+                                move |shell, _, window, cx| {
+                                    answer(shell, allow.clone(), true, window, cx)
+                                },
+                            )),
+                        )
+                        .child(
+                            button(
+                                SharedString::from(format!("{id}-deny-{n}")),
+                                tr("ui.chats.deny"),
+                                BtnKind::Danger,
+                            )
+                            .on_click(cx.listener(
+                                move |shell, _, window, cx| {
+                                    answer(shell, deny.clone(), false, window, cx)
+                                },
+                            )),
+                        )
+                    }
+                };
+                row
+            }
+            ChatMessage::Error(text) => div()
+                .px_3()
+                .py_2()
+                .rounded(theme::radius())
+                .bg(c(theme::DANGER_BG))
+                .text_color(c(theme::DANGER))
+                .child(text.clone()),
+        });
+    }
+    if busy {
+        list = list.child(muted(tr("ui.chats.working")));
+    }
+    list
+}

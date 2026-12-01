@@ -24,6 +24,8 @@ struct State {
     orchestrations: Vec<OrchestrationSummary>,
     log: Vec<LogEntry>,
     chats: Vec<ChatDetail>,
+    /// Conversations with the agents of the live execution, by agent id.
+    agent_chats: Vec<(String, Vec<TranscriptEntry>)>,
     subscribers: Vec<Sender<ServiceEvent>>,
     next_id: u32,
     /// Projects of the root folder added from the app.
@@ -44,6 +46,7 @@ impl MockClient {
             orchestrations: sample_orchestrations(),
             log: sample_log(),
             chats: sample_chats(),
+            agent_chats: sample_agent_chats(),
             subscribers: Vec::new(),
             next_id: 1,
             added: Vec::new(),
@@ -380,12 +383,24 @@ impl ServiceClient for MockClient {
         Ok(())
     }
 
-    fn send_message(&self, execution: &ExecutionId, agent: &str, text: &str) -> ClientResult<()> {
+    fn send_message(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        message: OutgoingMessage,
+    ) -> ClientResult<MessageDelivery> {
         let mut s = self.lock();
+        let entries = s
+            .agent_chats
+            .iter_mut()
+            .find(|(id, _)| id == agent)
+            .map(|(_, entries)| entries)
+            .ok_or_else(|| ClientError::NotFound(agent.to_owned()))?;
+        converse(entries, &message, "(réponse simulée de l'agent)");
         let entry = LogEntry {
             time: clock(s.log.len()),
             kind: LogKind::You,
-            text: format!("« {text} » ({agent})"),
+            text: format!("« {} » ({agent})", message.text),
         };
         s.log.push(entry.clone());
         let event = ServiceEvent::Log {
@@ -393,7 +408,68 @@ impl ServiceClient for MockClient {
             entry,
         };
         s.subscribers.retain(|tx| tx.send(event.clone()).is_ok());
-        Ok(())
+        s.changed();
+        Ok(MessageDelivery::Immediate)
+    }
+
+    fn sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
+        if task_of_exec(execution).as_str() != LIVE_TASK {
+            return Ok(Vec::new());
+        }
+        let s = self.lock();
+        Ok(azure_lanes()
+            .into_iter()
+            .map(|lane| {
+                let entries = s
+                    .agent_chats
+                    .iter()
+                    .find(|(id, _)| id == &lane.name)
+                    .map_or(0, |(_, e)| e.len());
+                let (harness, model) = lane
+                    .harness
+                    .split_once(" · ")
+                    .map_or((lane.harness.clone(), None), |(h, m)| {
+                        (h.to_owned(), Some(m.to_owned()))
+                    });
+                AgentSession {
+                    name: lane
+                        .name
+                        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '-')
+                        .into(),
+                    agent: lane.name,
+                    step: "implementation".into(),
+                    harness,
+                    model,
+                    messages: entries,
+                    live: (lane.status != LaneStatus::Finished).then_some(LiveSession {
+                        busy: lane.status == LaneStatus::Writing,
+                        accepts_images: true,
+                        queues_mid_turn: false,
+                    }),
+                }
+            })
+            .collect())
+    }
+
+    fn transcript(&self, execution: &ExecutionId, agent: &str) -> ClientResult<AgentTranscript> {
+        let live = self
+            .sessions(execution)?
+            .into_iter()
+            .find(|s| s.agent == agent)
+            .ok_or_else(|| ClientError::NotFound(agent.to_owned()))?
+            .live;
+        let entries = self
+            .lock()
+            .agent_chats
+            .iter()
+            .find(|(id, _)| id == agent)
+            .map(|(_, e)| e.clone())
+            .unwrap_or_default();
+        Ok(AgentTranscript {
+            agent: agent.to_owned(),
+            live,
+            entries,
+        })
     }
 
     fn log(&self, _execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
@@ -561,7 +637,7 @@ impl ServiceClient for MockClient {
             .ok_or_else(|| ClientError::NotFound(chat.to_string()))
     }
 
-    fn create_chat(&self, _project: &ProjectId, agent: &str) -> ClientResult<ChatId> {
+    fn create_chat(&self, _project: &ProjectId) -> ClientResult<ChatId> {
         let mut s = self.lock();
         let id = ChatId::from(format!("chat-new-{}", s.next_id));
         s.next_id += 1;
@@ -570,11 +646,12 @@ impl ServiceClient for MockClient {
             ChatDetail {
                 summary: ChatSummary {
                     id: id.clone(),
-                    title: "…".into(),
-                    agent: agent.into(),
+                    title: String::new(),
+                    agent: "claude · sonnet".into(),
                     minutes_ago: 0,
                 },
-                messages: Vec::new(),
+                entries: Vec::new(),
+                live: None,
                 writing: None,
                 home: "~/HoneyPot/projets/honeypot".into(),
                 changed: Vec::new(),
@@ -584,22 +661,53 @@ impl ServiceClient for MockClient {
         Ok(id)
     }
 
-    fn send_chat(&self, chat: &ChatId, _agent: &str, text: &str) -> ClientResult<()> {
+    fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery> {
         let mut s = self.lock();
         let detail = s
             .chats
             .iter_mut()
             .find(|c| &c.summary.id == chat)
             .ok_or_else(|| ClientError::NotFound(chat.to_string()))?;
-        if detail.messages.is_empty() {
-            detail.summary.title = text.chars().take(48).collect();
+        if detail.summary.title.is_empty() {
+            detail.summary.title = message.text.chars().take(48).collect();
         }
-        detail.messages.push(ChatMessage::User(text.to_owned()));
-        detail.messages.push(ChatMessage::Agent {
-            text: vec!["(réponse simulée du faux agent)".into()],
-            tools: Vec::new(),
+        converse(
+            &mut detail.entries,
+            &message,
+            "(réponse simulée du faux agent)",
+        );
+        detail.live = Some(LiveSession {
+            busy: false,
+            accepts_images: true,
+            queues_mid_turn: false,
         });
         detail.summary.minutes_ago = 0;
+        s.changed();
+        Ok(MessageDelivery::Immediate)
+    }
+
+    fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()> {
+        let mut s = self.lock();
+        let detail = s
+            .chats
+            .iter_mut()
+            .find(|c| &c.summary.id == chat)
+            .ok_or_else(|| ClientError::NotFound(chat.to_string()))?;
+        for entry in &mut detail.entries {
+            if let TranscriptItem::Permission {
+                request: r,
+                decision,
+                ..
+            } = &mut entry.item
+                && r == request
+            {
+                *decision = Some(if allow {
+                    honeypot_core::PermissionDecision::AllowOnce
+                } else {
+                    honeypot_core::PermissionDecision::Deny
+                });
+            }
+        }
         s.changed();
         Ok(())
     }
@@ -1238,6 +1346,104 @@ fn theme_diff() -> DiffData {
     DiffData { files }
 }
 
+/// A transcript entry of the demo (sequence numbers follow the vector).
+fn entry(entries: &[TranscriptEntry], item: TranscriptItem) -> TranscriptEntry {
+    TranscriptEntry {
+        seq: entries.len() as u64 + 1,
+        ts: jiff::Timestamp::now(),
+        item,
+    }
+}
+
+fn say(entries: &mut Vec<TranscriptEntry>, item: TranscriptItem) {
+    let e = entry(entries, item);
+    entries.push(e);
+}
+
+fn tool(entries: &mut Vec<TranscriptEntry>, tool: &str, input: serde_json::Value) {
+    say(
+        entries,
+        TranscriptItem::ToolCall {
+            call_id: None,
+            tool: tool.into(),
+            input,
+            output: None,
+            is_error: false,
+        },
+    );
+}
+
+/// The human writes, the fake agent answers and ends its turn.
+fn converse(entries: &mut Vec<TranscriptEntry>, message: &OutgoingMessage, answer: &str) {
+    let id = format!("m{}", entries.len() + 1);
+    let attachments = message
+        .images
+        .iter()
+        .enumerate()
+        .map(|(n, image)| honeypot_core::Attachment {
+            id: format!("{id}-{n}"),
+            media_type: image.media_type.clone(),
+            size: image.bytes.len() as u64,
+            file: image.name.clone(),
+        })
+        .collect();
+    say(
+        entries,
+        TranscriptItem::HumanMessage {
+            id,
+            text: message.text.clone(),
+            attachments,
+            delivery: MessageDelivery::Immediate,
+            delivered: true,
+        },
+    );
+    say(
+        entries,
+        TranscriptItem::AgentMessage {
+            text: answer.into(),
+        },
+    );
+    say(entries, TranscriptItem::TurnCompleted);
+}
+
+fn human(entries: &mut Vec<TranscriptEntry>, text: &str) {
+    say(
+        entries,
+        TranscriptItem::HumanMessage {
+            id: format!("m{}", entries.len() + 1),
+            text: text.into(),
+            attachments: Vec::new(),
+            delivery: MessageDelivery::Immediate,
+            delivered: true,
+        },
+    );
+}
+
+fn sample_agent_chats() -> Vec<(String, Vec<TranscriptEntry>)> {
+    let mut dev = Vec::new();
+    tool(
+        &mut dev,
+        "Read",
+        serde_json::json!({ "file_path": "src/theme/tokens.ts" }),
+    );
+    say(
+        &mut dev,
+        TranscriptItem::AgentMessage {
+            text: "Je remplace les couleurs codées en dur par les jetons du thème.".into(),
+        },
+    );
+    tool(
+        &mut dev,
+        "Edit",
+        serde_json::json!({ "file_path": "src/pages/Attendees.tsx" }),
+    );
+    vec![
+        ("superviseur".into(), Vec::new()),
+        ("dev-1".into(), dev),
+        ("dev-2".into(), Vec::new()),
+    ]
+}
+
 fn sample_chats() -> Vec<ChatDetail> {
     let summary = |id: &str, title: &str, agent: &str, minutes_ago| ChatSummary {
         id: ChatId::from(id),
@@ -1247,32 +1453,86 @@ fn sample_chats() -> Vec<ChatDetail> {
     };
     let empty = |s: ChatSummary| ChatDetail {
         summary: s,
-        messages: Vec::new(),
+        entries: Vec::new(),
+        live: None,
         writing: None,
         home: "~/HoneyPot/projets/honeypot".into(),
         changed: Vec::new(),
     };
     vec![
         ChatDetail {
-            summary: summary("chat-quotas", "Comment marchent les quotas Codex ?", "claude · sonnet", 0),
-            messages: vec![
-                ChatMessage::User("Regarde comment Codex compte ses limites d'usage. On peut les lire avant de lancer un agent ?".into()),
-                ChatMessage::Agent {
-                    text: vec![
-                        "Oui, en partie. Codex renvoie ses limites dans chaque réponse du protocole ACP (le protocole standard qui relie un éditeur à un agent).".into(),
-                        "HoneyPot peut donc lire le quota restant après le premier appel. Il ne peut pas le lire avant. J'ai noté les détails dans notes/quotas.md, dans le dossier maison.".into(),
-                    ],
-                    tools: vec![ToolUse::Read("notes/codex-acp.md".into()), ToolUse::Command("codex --help".into()), ToolUse::Web("docs Codex".into())],
-                },
-                ChatMessage::User("Parfait. Ajoute un point au plan de l'étape 5.".into()),
-            ],
+            summary: summary(
+                "chat-quotas",
+                "Comment marchent les quotas Codex ?",
+                "claude · sonnet",
+                0,
+            ),
+            entries: {
+                let mut e = Vec::new();
+                human(
+                    &mut e,
+                    "Regarde comment Codex compte ses limites d'usage. On peut les lire avant de lancer un agent ?",
+                );
+                tool(
+                    &mut e,
+                    "Read",
+                    serde_json::json!({ "file_path": "notes/codex-acp.md" }),
+                );
+                tool(
+                    &mut e,
+                    "Bash",
+                    serde_json::json!({ "command": "codex --help" }),
+                );
+                tool(
+                    &mut e,
+                    "WebSearch",
+                    serde_json::json!({ "query": "docs Codex" }),
+                );
+                say(&mut e, TranscriptItem::AgentMessage { text: "Oui, en partie. Codex renvoie ses limites dans chaque réponse du protocole ACP (le protocole standard qui relie un éditeur à un agent).".into() });
+                say(&mut e, TranscriptItem::AgentMessage { text: "HoneyPot peut donc lire le quota restant après le premier appel. Il ne peut pas le lire avant. J'ai noté les détails dans notes/quotas.md, dans le dossier maison.".into() });
+                say(&mut e, TranscriptItem::TurnCompleted);
+                human(&mut e, "Parfait. Ajoute un point au plan de l'étape 5.");
+                say(
+                    &mut e,
+                    TranscriptItem::Permission {
+                        request: RequestId::from("chat-perm-1"),
+                        tool: "Edit".into(),
+                        input: serde_json::json!({ "file_path": "plan-v1.md" }),
+                        decision: None,
+                    },
+                );
+                e
+            },
+            live: Some(LiveSession {
+                busy: true,
+                accepts_images: true,
+                queues_mid_turn: false,
+            }),
             writing: Some("plan-v1.md".into()),
             home: "~/HoneyPot/projets/honeypot".into(),
-            changed: vec![("notes/quotas.md".into(), FileChange::Created), ("plan-v1.md".into(), FileChange::Modified)],
+            changed: vec![
+                ("notes/quotas.md".into(), FileChange::Created),
+                ("plan-v1.md".into(), FileChange::Modified),
+            ],
         },
-        empty(summary("chat-mobile", "Idées pour le mode mobile", "claude · sonnet", 24 * 60)),
-        empty(summary("chat-gpui", "Comparer GPUI et Tauri", "codex · gpt-5", 3 * 24 * 60)),
-        empty(summary("chat-spec", "Relire la spec v0.4", "claude · opus", 4 * 24 * 60)),
+        empty(summary(
+            "chat-mobile",
+            "Idées pour le mode mobile",
+            "claude · sonnet",
+            24 * 60,
+        )),
+        empty(summary(
+            "chat-gpui",
+            "Comparer GPUI et Tauri",
+            "codex · gpt-5",
+            3 * 24 * 60,
+        )),
+        empty(summary(
+            "chat-spec",
+            "Relire la spec v0.4",
+            "claude · opus",
+            4 * 24 * 60,
+        )),
     ]
 }
 
@@ -1302,6 +1562,37 @@ mod tests {
             .find(|t| t.id.as_str() == "t-dates")
             .unwrap();
         assert_eq!(card.status, Some(ExecutionStatus::Running));
+    }
+
+    #[test]
+    fn messages_and_chats_grow_their_transcripts() {
+        let client = MockClient::new();
+        let exec = exec_id(LIVE_TASK);
+        let sessions = client.sessions(&exec).unwrap();
+        assert!(sessions.iter().any(|s| s.agent == "dev-1"), "{sessions:?}");
+        let before = client.transcript(&exec, "dev-1").unwrap().entries.len();
+        let message = OutgoingMessage {
+            text: "Use the tokens".into(),
+            images: Vec::new(),
+        };
+        client
+            .send_message(&exec, "dev-1", message.clone())
+            .unwrap();
+        assert_eq!(
+            client.transcript(&exec, "dev-1").unwrap().entries.len(),
+            before + 3
+        );
+        assert!(
+            client
+                .send_message(&exec, "nobody", message.clone())
+                .is_err()
+        );
+
+        let chat = client.create_chat(&ProjectId::from("honeypot")).unwrap();
+        client.send_chat(&chat, message).unwrap();
+        let detail = client.chat(&chat).unwrap();
+        assert_eq!(detail.summary.title, "Use the tokens");
+        assert_eq!(detail.entries.len(), 3);
     }
 
     #[test]

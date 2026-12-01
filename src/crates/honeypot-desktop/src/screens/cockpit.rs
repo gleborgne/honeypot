@@ -4,14 +4,14 @@
 use std::time::Duration;
 
 use gpui_kit::base::SelectableText;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
-use honeypot_core::{ExecutionId, ExecutionStatus, TaskId};
+use honeypot_core::{ExecutionId, ExecutionStatus, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
+use crate::screens::conversation::{self, Composer};
 use crate::screens::launch::LaunchDialog;
 use crate::store::Store;
 use crate::theme::{self, c};
@@ -23,6 +23,8 @@ pub enum Tab {
     Diff,
     Artifacts,
     Scratchpad,
+    /// The conversation of one agent (`CockpitState::chat_agent`).
+    Chat,
 }
 
 pub struct CockpitState {
@@ -39,27 +41,25 @@ pub struct CockpitState {
     /// Name and text of the artifact being read.
     artifact: Option<(String, String)>,
     scratchpad: String,
-    message: Entity<InputState>,
-    /// Index of the lane that receives the message.
+    message: Composer,
+    /// The agents of the execution that hold (or held) a conversation.
+    sessions: Vec<AgentSession>,
+    /// Index of the session that receives the message.
     target: usize,
+    /// The agent whose conversation the Chat tab shows, and that conversation.
+    chat_agent: Option<String>,
+    transcript: Option<AgentTranscript>,
     copied: bool,
 }
 
 impl CockpitState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let message = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(tr("ui.cockpit.message.placeholder"))
-        });
-        cx.subscribe_in(
-            &message,
+        let message = Composer::new(
+            tr("ui.cockpit.message.placeholder"),
+            send_message,
             window,
-            |shell: &mut Shell, _, event: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    send_message(shell, window, cx);
-                }
-            },
-        )
-        .detach();
+            cx,
+        );
         Self {
             selected: None,
             exec: None,
@@ -74,7 +74,10 @@ impl CockpitState {
             artifact: None,
             scratchpad: String::new(),
             message,
+            sessions: vec![],
             target: 0,
+            chat_agent: None,
+            transcript: None,
             copied: false,
         }
     }
@@ -86,6 +89,9 @@ impl CockpitState {
         if let Some(task) = self.selected.clone() {
             fresh.select(&task, store, window, cx);
         }
+        fresh.target = self.target;
+        fresh.chat_agent = self.chat_agent.clone();
+        fresh.reload(store);
         fresh
     }
 
@@ -96,8 +102,14 @@ impl CockpitState {
         _window: &mut Window,
         _cx: &mut Context<Shell>,
     ) {
+        if self.selected.as_ref() != Some(task) {
+            self.target = 0;
+            self.chat_agent = None;
+            if self.tab == Tab::Chat {
+                self.tab = Tab::Log;
+            }
+        }
         self.selected = Some(task.clone());
-        self.target = 0;
         self.artifact = None;
         self.follow = true;
         self.reload(store);
@@ -127,6 +139,37 @@ impl CockpitState {
             .unwrap_or_default();
         let pad = store.client.scratchpad(&id);
         self.scratchpad = store.keep(pad).unwrap_or_default();
+        let sessions = store.client.sessions(&id);
+        if let Some(sessions) = store.keep(sessions) {
+            self.sessions = sessions;
+        }
+        self.transcript = match &self.chat_agent {
+            Some(agent) => {
+                let transcript = store.client.transcript(&id, agent);
+                // While the cache loads, keep the conversation on screen.
+                store
+                    .keep(transcript)
+                    .or_else(|| self.transcript.take().filter(|t| &t.agent == agent))
+            }
+            None => None,
+        };
+    }
+
+    /// The session that receives the message.
+    fn target_session(&self) -> Option<&AgentSession> {
+        self.sessions
+            .get(self.target)
+            .or_else(|| self.sessions.first())
+    }
+
+    /// Shows the conversation of `agent` in the Chat tab; messages go to it.
+    fn open_chat(&mut self, agent: &str, store: &mut Store) {
+        if let Some(n) = self.sessions.iter().position(|s| s.agent == agent) {
+            self.target = n;
+        }
+        self.chat_agent = Some(agent.to_owned());
+        self.tab = Tab::Chat;
+        self.reload(store);
     }
 
     /// A live journal line. Returns `true` if it belongs to the open execution.
@@ -140,34 +183,57 @@ impl CockpitState {
     }
 }
 
+fn composer(shell: &mut Shell) -> &mut Composer {
+    &mut shell.cockpit.message
+}
+
 fn send_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let state = &shell.cockpit;
-    let text = state.message.read(cx).value().trim().to_string();
     let Some(exec) = state.exec.as_ref() else {
         return;
     };
-    let Some(lane) = exec.lanes.get(state.target).or(exec.lanes.first()) else {
+    let Some(session) = state.target_session() else {
         return;
     };
-    if text.is_empty() {
+    let Some(message) = state.message.message(cx) else {
         return;
-    }
-    let (id, agent) = (exec.id.clone(), lane.name.clone());
-    let result = shell.store.client.send_message(&id, &agent, &text);
-    if shell.store.keep(result).is_some() {
-        shell.cockpit.entries.push(LogEntry {
-            time: "now".into(),
-            kind: LogKind::You,
-            text: format!("→ {agent}: {text}"),
-        });
-        let row = viewmodel::log_row(shell.cockpit.entries.last().expect("just pushed"));
-        shell.cockpit.rows.push(row);
-        shell
-            .cockpit
-            .message
-            .update(cx, |input, cx| input.set_value("", window, cx));
-    }
-    cx.notify();
+    };
+    let (id, agent) = (exec.id.clone(), session.agent.clone());
+    shell.call(
+        window,
+        cx,
+        move |client| client.send_message(&id, &agent, message),
+        |shell, _, window, cx| shell.cockpit.message.clear(window, cx),
+    );
+}
+
+/// Answers a permission asked in an agent's conversation (the same request as in the inbox).
+fn answer_permission(
+    shell: &mut Shell,
+    request: RequestId,
+    allow: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let answer = if allow {
+        Answer::Allow(PermissionScope::Once)
+    } else {
+        Answer::Deny
+    };
+    shell.call(
+        window,
+        cx,
+        move |client| {
+            client.answer(
+                &request,
+                AnswerRequest {
+                    answer,
+                    comment: None,
+                },
+            )
+        },
+        |_, _, _, _| {},
+    );
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -585,7 +651,7 @@ fn tabs_panel(
             cx.notify();
         }))
     };
-    let tabs = div()
+    let mut tabs = div()
         .flex()
         .flex_none()
         .px_3()
@@ -605,11 +671,25 @@ fn tabs_panel(
             "ui.cockpit.tab.scratchpad",
             cx,
         ));
+    if let Some(agent) = shell.cockpit.chat_agent.clone() {
+        tabs = tabs.child(
+            self::tab(
+                "tab-chat",
+                trf("ui.cockpit.tab.chat", &[("agent", agent)]),
+                current == Tab::Chat,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cockpit.tab = Tab::Chat;
+                cx.notify();
+            })),
+        );
+    }
     let content = match current {
         Tab::Log => log_tab(shell, cx).into_any_element(),
         Tab::Diff => diff_tab(shell, exec, cx).into_any_element(),
         Tab::Artifacts => artifacts_tab(shell, exec, cx).into_any_element(),
         Tab::Scratchpad => scratchpad_tab(shell).into_any_element(),
+        Tab::Chat => chat_tab(shell, cx).into_any_element(),
     };
     div()
         .flex_1()
@@ -933,57 +1013,130 @@ fn scratchpad_tab(shell: &Shell) -> impl IntoElement {
         .into_any_element()
 }
 
+fn chat_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+    let Some(transcript) = shell.cockpit.transcript.as_ref() else {
+        return empty_state(tr("ui.chats.empty")).into_any_element();
+    };
+    let messages = viewmodel::chat_messages(&transcript.entries);
+    let busy = transcript.live.is_some_and(|l| l.busy);
+    conversation::bubbles(&messages, busy, "agent-chat", answer_permission, cx).into_any_element()
+}
+
 fn message_bar(
     shell: &mut Shell,
-    exec: &ExecutionView,
+    _exec: &ExecutionView,
     _window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let lane_count = exec.lanes.len();
-    let target = shell.cockpit.target.min(lane_count.saturating_sub(1));
-    let agent = exec
-        .lanes
-        .get(target)
-        .map(|l| l.name.clone())
+    let state = &shell.cockpit;
+    let count = state.sessions.len();
+    let session = state.target_session();
+    let agent = session
+        .map(|s| s.agent.clone())
         .unwrap_or_else(|| tr("ui.cockpit.message.no_agent").to_string());
+    let hint = session.and_then(|s| {
+        viewmodel::message_hint(s.live.as_ref(), false, !state.message.images.is_empty())
+    });
+    let target = div().flex().flex_none().px_4().pt_3().child(
+        div()
+            .id("message-target")
+            .px(px(10.))
+            .h(px(28.))
+            .flex()
+            .items_center()
+            .rounded(theme::radius_small())
+            .bg(c(theme::SURFACE_MUTED))
+            .text_size(px(theme::TEXT_SECONDARY))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if count > 0 {
+                    this.cockpit.target = (this.cockpit.target + 1) % count;
+                }
+                cx.notify();
+            }))
+            .child(trf("ui.cockpit.message.to", &[("agent", agent)])),
+    );
     div()
         .flex()
         .flex_none()
-        .items_center()
-        .gap_2()
-        .px_4()
-        .py_3()
+        .flex_col()
         .border_t_1()
         .border_color(c(theme::BORDER))
-        .child(
+        .child(target)
+        .child(conversation::render(
+            &state.message,
+            "cockpit-message",
+            composer,
+            send_message,
+            hint,
+            cx,
+        ))
+}
+
+/// The agents of the execution, each with a button that opens its conversation.
+fn sessions_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let mut section = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(section_label(tr("ui.cockpit.sessions")));
+    if shell.cockpit.sessions.is_empty() {
+        return section.child(muted(tr("ui.cockpit.no_sessions")));
+    }
+    for (n, session) in shell.cockpit.sessions.iter().enumerate() {
+        let agent = session.agent.clone();
+        let dot = if session.live.is_some() {
+            theme::SUCCESS
+        } else {
+            theme::TEXT_SUBTLE
+        };
+        let detail = match &session.model {
+            Some(model) => format!("{} · {} · {}", session.step, session.harness, model),
+            None => format!("{} · {}", session.step, session.harness),
+        };
+        section = section.child(
             div()
-                .id("message-target")
-                .px(px(10.))
-                .h(px(32.))
                 .flex()
-                .items_center()
+                .flex_col()
+                .gap_1()
+                .p_2()
                 .rounded(theme::radius_small())
-                .bg(c(theme::SURFACE_MUTED))
-                .text_size(px(theme::TEXT_SECONDARY))
-                .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if lane_count > 0 {
-                        this.cockpit.target = (this.cockpit.target + 1) % lane_count;
-                    }
-                    cx.notify();
-                }))
-                .child(trf("ui.cockpit.message.to", &[("agent", agent)])),
-        )
-        .child(div().flex_1().child(Input::new(&shell.cockpit.message)))
-        .child(
-            button(
-                "send-message",
-                tr("ui.cockpit.message.send"),
-                BtnKind::Primary,
-            )
-            .on_click(cx.listener(|this, _, window, cx| send_message(this, window, cx))),
-        )
+                .border_1()
+                .border_color(c(theme::BORDER))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().size(px(7.)).rounded_full().bg(c(dot)))
+                        .child(
+                            div()
+                                .text_size(px(theme::TEXT_SECONDARY))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(session.agent.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(detail),
+                )
+                .child(
+                    button(
+                        SharedString::from(format!("open-chat-{n}")),
+                        tr("ui.cockpit.open_chat"),
+                        BtnKind::Secondary,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.cockpit.open_chat(&agent, &mut this.store);
+                        cx.notify();
+                    })),
+                ),
+        );
+    }
+    section
 }
 
 // ---------------------------------------------------------------- right column
@@ -1047,6 +1200,7 @@ fn side_panel(
             .on_click(cx.listener(|this, _, window, cx| this.go(Route::Inbox, window, cx))),
         );
     }
+    panel = panel.child(sessions_section(shell, cx));
     panel = panel.child(section_label(tr("ui.cockpit.checkpoints")));
     if exec.checkpoints.is_empty() {
         panel = panel.child(muted(tr("ui.cockpit.no_checkpoints")));

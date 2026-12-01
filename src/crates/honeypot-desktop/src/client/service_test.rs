@@ -300,3 +300,132 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     drop(client);
     drop(service);
 }
+
+/// The agent of the free chats of the root folder (§9), on the fake harness.
+const CHAT_AGENT: &str = "name: chat\nharness: fake\ninstructions: You answer questions.\n";
+
+const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3];
+
+/// Waits until `check` gives something, polling the service.
+fn poll<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Some(found) = check() {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn opens_agents_and_free_chats_of_the_real_service() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, layout) = prepare(tmp.path());
+    std::fs::write(root.join("agents/chat.yaml"), CHAT_AGENT).unwrap();
+    let service = Running::start(&root, layout.clone());
+    let client = HttpClient::new(ServiceAddress {
+        base_url: format!("http://{}", service.addr),
+        token: None,
+        token_file: Some(layout.api_token_file()),
+    });
+    let project = ProjectId::from(PROJECT);
+    client.add_project(&project).unwrap();
+
+    // The agent of a task: its session, then its transcript once it is done.
+    let task = client
+        .create_task(NewTaskRequest {
+            project: project.clone(),
+            title: "Say hello".into(),
+            ticket: None,
+            description: "Print hello on start.".into(),
+            criteria: Vec::new(),
+            attachments: Vec::new(),
+            depends_on: None,
+            launch: LaunchWhen::Now,
+            options: LaunchOptions {
+                orchestration: "fake-flow".into(),
+                mode: WorkMode::Worktree,
+                repos: Vec::new(),
+            },
+        })
+        .unwrap();
+    poll("the review gate", || {
+        client.inbox().unwrap().into_iter().next()
+    });
+    let execution = client.execution(&task).unwrap().expect("an execution").id;
+    let sessions = client.sessions(&execution).unwrap();
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+    let session = &sessions[0];
+    assert_eq!(session.name, "fake-analyst");
+    assert_eq!(session.step, "spec");
+    assert_eq!(session.harness, "fake");
+    assert_eq!(session.live, None, "the agent step is over");
+    let transcript = client.transcript(&execution, &session.agent).unwrap();
+    assert_eq!(transcript.agent, session.agent);
+    assert!(
+        transcript.entries.iter().any(|e| matches!(
+            &e.item,
+            TranscriptItem::AgentMessage { text } if text == "Plan written."
+        )),
+        "{transcript:?}"
+    );
+    let late = client.send_message(
+        &execution,
+        &session.agent,
+        OutgoingMessage {
+            text: "late".into(),
+            images: Vec::new(),
+        },
+    );
+    assert!(
+        matches!(&late, Err(ClientError::Api { code, .. }) if code == "agent_not_running"),
+        "{late:?}"
+    );
+
+    // A free chat with the root folder's `chat` agent: text and an image.
+    let chat = client.create_chat(&project).unwrap();
+    let delivery = client
+        .send_chat(
+            &chat,
+            OutgoingMessage {
+                text: "Where do we stand?".into(),
+                images: vec![ImageAttachment {
+                    name: "image-1.png".into(),
+                    media_type: "image/png".into(),
+                    bytes: PNG.to_vec(),
+                }],
+            },
+        )
+        .unwrap();
+    assert_eq!(delivery, MessageDelivery::Immediate);
+    let detail = poll("the chat answer", || {
+        client
+            .chat(&chat)
+            .ok()
+            .filter(|d| d.live.is_some_and(|l| !l.busy) && d.entries.len() > 2)
+    });
+    assert_eq!(detail.summary.title, "Where do we stand?");
+    assert!(detail.home.ends_with(PROJECT), "{}", detail.home);
+    let human = detail
+        .entries
+        .iter()
+        .find_map(|e| match &e.item {
+            TranscriptItem::HumanMessage { attachments, .. } => Some(attachments.len()),
+            _ => None,
+        })
+        .expect("the human message");
+    assert_eq!(human, 1);
+    assert!(
+        crate::viewmodel::chat_messages(&detail.entries)
+            .iter()
+            .any(|m| matches!(m, crate::viewmodel::ChatMessage::Agent { text, .. } if text.iter().any(|t| t == "Plan written."))),
+        "{detail:?}"
+    );
+    let chats = client.chats(&project).unwrap();
+    assert_eq!(chats.len(), 1, "{chats:?}");
+    assert_eq!(chats[0].id, chat);
+
+    drop(client);
+    drop(service);
+}

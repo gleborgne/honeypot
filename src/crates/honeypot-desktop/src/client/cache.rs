@@ -37,6 +37,8 @@ enum Key {
     Settings(ProjectId),
     Chats(ProjectId),
     Chat(ChatId),
+    Sessions(ExecutionId),
+    Transcript(ExecutionId, String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +56,8 @@ enum Value {
     Settings(Box<ProjectSettings>),
     Chats(Vec<ChatSummary>),
     Chat(Box<ChatDetail>),
+    Sessions(Vec<AgentSession>),
+    Transcript(Box<AgentTranscript>),
 }
 
 fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
@@ -71,6 +75,10 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Settings(project) => Value::Settings(Box::new(client.project_settings(project)?)),
         Key::Chats(project) => Value::Chats(client.chats(project)?),
         Key::Chat(chat) => Value::Chat(Box::new(client.chat(chat)?)),
+        Key::Sessions(execution) => Value::Sessions(client.sessions(execution)?),
+        Key::Transcript(execution, agent) => {
+            Value::Transcript(Box::new(client.transcript(execution, agent)?))
+        }
     })
 }
 
@@ -279,8 +287,30 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.control(execution, action))
     }
 
-    fn send_message(&self, execution: &ExecutionId, agent: &str, text: &str) -> ClientResult<()> {
-        self.wrote(self.inner.send_message(execution, agent, text))
+    fn send_message(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        message: OutgoingMessage,
+    ) -> ClientResult<MessageDelivery> {
+        self.wrote(self.inner.send_message(execution, agent, message))
+    }
+
+    fn sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
+        self.read(Key::Sessions(execution.clone()), |v| match v {
+            Value::Sessions(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn transcript(&self, execution: &ExecutionId, agent: &str) -> ClientResult<AgentTranscript> {
+        self.read(
+            Key::Transcript(execution.clone(), agent.to_owned()),
+            |v| match v {
+                Value::Transcript(x) => Some(x.as_ref().clone()),
+                _ => None,
+            },
+        )
     }
 
     fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
@@ -355,12 +385,16 @@ impl ServiceClient for CachedClient {
         })
     }
 
-    fn create_chat(&self, project: &ProjectId, agent: &str) -> ClientResult<ChatId> {
-        self.wrote(self.inner.create_chat(project, agent))
+    fn create_chat(&self, project: &ProjectId) -> ClientResult<ChatId> {
+        self.wrote(self.inner.create_chat(project))
     }
 
-    fn send_chat(&self, chat: &ChatId, agent: &str, text: &str) -> ClientResult<()> {
-        self.wrote(self.inner.send_chat(chat, agent, text))
+    fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery> {
+        self.wrote(self.inner.send_chat(chat, message))
+    }
+
+    fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()> {
+        self.wrote(self.inner.answer_chat(chat, request, allow))
     }
 
     fn subscribe(&self) -> Receiver<ServiceEvent> {
@@ -472,7 +506,18 @@ mod tests {
             fn control(&self, _: &ExecutionId, _: ControlAction) -> ClientResult<()> {
                 unimplemented!()
             }
-            fn send_message(&self, _: &ExecutionId, _: &str, _: &str) -> ClientResult<()> {
+            fn send_message(
+                &self,
+                _: &ExecutionId,
+                _: &str,
+                _: OutgoingMessage,
+            ) -> ClientResult<MessageDelivery> {
+                unimplemented!()
+            }
+            fn sessions(&self, _: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
+                unimplemented!()
+            }
+            fn transcript(&self, _: &ExecutionId, _: &str) -> ClientResult<AgentTranscript> {
                 unimplemented!()
             }
             fn log(&self, _: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
@@ -508,10 +553,13 @@ mod tests {
             fn chat(&self, _: &ChatId) -> ClientResult<ChatDetail> {
                 unimplemented!()
             }
-            fn create_chat(&self, _: &ProjectId, _: &str) -> ClientResult<ChatId> {
+            fn create_chat(&self, _: &ProjectId) -> ClientResult<ChatId> {
                 unimplemented!()
             }
-            fn send_chat(&self, _: &ChatId, _: &str, _: &str) -> ClientResult<()> {
+            fn send_chat(&self, _: &ChatId, _: OutgoingMessage) -> ClientResult<MessageDelivery> {
+                unimplemented!()
+            }
+            fn answer_chat(&self, _: &ChatId, _: &RequestId, _: bool) -> ClientResult<()> {
                 unimplemented!()
             }
             fn subscribe(&self) -> Receiver<ServiceEvent> {

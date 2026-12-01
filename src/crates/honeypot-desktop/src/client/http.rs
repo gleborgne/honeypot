@@ -8,8 +8,8 @@
 //! through [`super::cache::CachedClient`]). The client owns its runtime, which also runs the
 //! WebSocket of [`ServiceClient::subscribe`].
 //!
-//! Gaps of the API v1, degraded here: no message to an agent, no chats. A launch planned "when
-//! the quota comes back" is not in the service: only a launch at a given time is.
+//! Gap of the API v1, degraded here: a launch planned "when the quota comes back" is not in the
+//! service: only a launch at a given time is.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -554,11 +554,36 @@ impl ServiceClient for HttpClient {
 
     fn send_message(
         &self,
-        _execution: &ExecutionId,
-        _agent: &str,
-        _text: &str,
-    ) -> ClientResult<()> {
-        Err(ClientError::NotSupported("message"))
+        execution: &ExecutionId,
+        agent: &str,
+        message: OutgoingMessage,
+    ) -> ClientResult<MessageDelivery> {
+        let sent: api::ApiSent = self.post(
+            &format!(
+                "/executions/{}/sessions/{}/messages",
+                segment(execution.as_str()),
+                segment(agent)
+            ),
+            &api::message_body(&message),
+        )?;
+        Ok(sent.delivery)
+    }
+
+    fn sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
+        let sessions: Vec<api::ApiSession> = self.get(&format!(
+            "/executions/{}/sessions",
+            segment(execution.as_str())
+        ))?;
+        Ok(sessions.into_iter().map(api::agent_session).collect())
+    }
+
+    fn transcript(&self, execution: &ExecutionId, agent: &str) -> ClientResult<AgentTranscript> {
+        let transcript: api::ApiTranscript = self.get(&format!(
+            "/executions/{}/sessions/{}/transcript",
+            segment(execution.as_str()),
+            segment(agent)
+        ))?;
+        Ok(api::agent_transcript(transcript))
     }
 
     fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
@@ -710,21 +735,50 @@ impl ServiceClient for HttpClient {
         Ok(api::project_settings(found, &agents))
     }
 
-    fn chats(&self, _project: &ProjectId) -> ClientResult<Vec<ChatSummary>> {
-        // No chat routes in the API yet: an empty list, the screen says so.
-        Ok(Vec::new())
+    fn chats(&self, project: &ProjectId) -> ClientResult<Vec<ChatSummary>> {
+        let chats: Vec<api::ApiChat> =
+            self.get(&format!("/projects/{}/chats", segment(project.as_str())))?;
+        let now = Timestamp::now();
+        Ok(chats.iter().map(|c| api::chat_summary(c, now)).collect())
     }
 
     fn chat(&self, chat: &ChatId) -> ClientResult<ChatDetail> {
-        Err(ClientError::NotFound(chat.to_string()))
+        let detail: api::ApiChatDetail = self.get(&format!("/chats/{}", segment(chat.as_str())))?;
+        Ok(api::chat_detail(detail, Timestamp::now()))
     }
 
-    fn create_chat(&self, _project: &ProjectId, _agent: &str) -> ClientResult<ChatId> {
-        Err(ClientError::NotSupported("chat"))
+    fn create_chat(&self, project: &ProjectId) -> ClientResult<ChatId> {
+        let path = format!("/projects/{}/chats", segment(project.as_str()));
+        // The project's `chat` agent chooses the harness; without one, Claude Code (§9).
+        let chat: api::ApiChat = match self.post(&path, &json!({})) {
+            Err(ClientError::Api { code, .. }) if code == "harness_required" => {
+                self.post(&path, &json!({ "harness": "claude" }))?
+            }
+            other => other?,
+        };
+        Ok(chat.id)
     }
 
-    fn send_chat(&self, _chat: &ChatId, _agent: &str, _text: &str) -> ClientResult<()> {
-        Err(ClientError::NotSupported("chat"))
+    fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery> {
+        let sent: api::ApiSent = self.post(
+            &format!("/chats/{}/messages", segment(chat.as_str())),
+            &api::message_body(&message),
+        )?;
+        Ok(sent.delivery)
+    }
+
+    fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()> {
+        let decision = if allow { "allow_once" } else { "deny" };
+        self.send(
+            Method::POST,
+            &format!(
+                "/chats/{}/requests/{}/answer",
+                segment(chat.as_str()),
+                segment(request.as_str())
+            ),
+            Some(&json!({ "decision": decision })),
+        )?;
+        Ok(())
     }
 
     fn subscribe(&self) -> Receiver<ServiceEvent> {

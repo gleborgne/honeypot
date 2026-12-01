@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use honeypot_core::{
-    EventEnvelope, ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, RequestId, StepId,
-    StepState, TaskId,
+    ChatId, EventEnvelope, ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, RequestId,
+    StepId, StepState, TaskId,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -960,9 +960,32 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             LogKind::Event,
             trf("ui.log.withdrawn", &[("n", requests.len().to_string())]).to_string(),
         ),
+        ExecutionEvent::HumanMessage {
+            agent,
+            text,
+            attachments,
+            ..
+        } => {
+            let mut line = format!("→ {agent}: {}", first_line(text));
+            if !attachments.is_empty() {
+                line.push_str(&format!(
+                    " ({})",
+                    trf("ui.chats.images", &[("n", attachments.len().to_string())])
+                ));
+            }
+            (LogKind::You, line)
+        }
+        ExecutionEvent::AgentError { agent, message, .. } => {
+            (LogKind::Event, format!("{agent} ! {}", first_line(message)))
+        }
         ExecutionEvent::Started { .. }
         | ExecutionEvent::CheckpointRestored { .. }
-        | ExecutionEvent::WorkspacePrepared { .. } => {
+        | ExecutionEvent::WorkspacePrepared { .. }
+        | ExecutionEvent::AgentSessionStarted { .. }
+        | ExecutionEvent::HarnessSessionId { .. }
+        | ExecutionEvent::HumanMessageDelivered { .. }
+        | ExecutionEvent::ToolResult { .. }
+        | ExecutionEvent::AgentTurnCompleted { .. } => {
             return None;
         }
     };
@@ -1142,6 +1165,156 @@ pub fn project_settings(project: &ApiProject, agents: &[ApiCatalogEntry]) -> Pro
         // exists in the service yet, so the settings screen shows what is applied.
         notify_waiting: true,
         notify_finished: true,
+    }
+}
+
+// ---------------------------------------------------------------- agent sessions and chats
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct ApiLive {
+    #[serde(default)]
+    pub busy: bool,
+    #[serde(default)]
+    pub accepts_images: bool,
+    #[serde(default)]
+    pub queues_mid_turn: bool,
+}
+
+impl From<ApiLive> for LiveSession {
+    fn from(live: ApiLive) -> Self {
+        LiveSession {
+            busy: live.busy,
+            accepts_images: live.accepts_images,
+            queues_mid_turn: live.queues_mid_turn,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiSession {
+    pub agent: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub step: String,
+    #[serde(default)]
+    pub harness: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub messages: usize,
+    #[serde(default)]
+    pub live: Option<ApiLive>,
+}
+
+pub fn agent_session(session: ApiSession) -> AgentSession {
+    AgentSession {
+        agent: session.agent,
+        name: session.name,
+        step: session.step,
+        harness: session.harness,
+        model: session.model,
+        messages: session.messages,
+        live: session.live.map(Into::into),
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiTranscript {
+    pub agent: String,
+    #[serde(default)]
+    pub live: Option<ApiLive>,
+    #[serde(default)]
+    pub entries: Vec<Value>,
+}
+
+/// Transcript entries; an entry of a kind this app does not know (a newer service) is skipped.
+pub fn transcript_entries(raw: &[Value]) -> Vec<TranscriptEntry> {
+    raw.iter()
+        .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
+        .collect()
+}
+
+pub fn agent_transcript(transcript: ApiTranscript) -> AgentTranscript {
+    AgentTranscript {
+        entries: transcript_entries(&transcript.entries),
+        agent: transcript.agent,
+        live: transcript.live.map(Into::into),
+    }
+}
+
+/// Body of `POST .../messages`: the text and the images in base64.
+pub fn message_body(message: &OutgoingMessage) -> Value {
+    use base64::Engine as _;
+    let images: Vec<Value> = message
+        .images
+        .iter()
+        .map(|image| {
+            json!({
+                "media_type": image.media_type,
+                "data": base64::engine::general_purpose::STANDARD.encode(&image.bytes),
+            })
+        })
+        .collect();
+    json!({ "text": message.text, "images": images })
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiSent {
+    pub delivery: MessageDelivery,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiChat {
+    pub id: ChatId,
+    #[serde(default)]
+    pub harness: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    pub last_activity: Timestamp,
+    #[serde(default)]
+    pub live: Option<ApiLive>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiChatDetail {
+    #[serde(flatten)]
+    pub chat: ApiChat,
+    #[serde(default)]
+    pub home: String,
+    #[serde(default)]
+    pub entries: Vec<Value>,
+}
+
+/// `claude · sonnet`.
+pub fn harness_label(harness: &str, model: Option<&str>) -> String {
+    match model {
+        Some(model) if !model.is_empty() => format!("{harness} · {model}"),
+        _ => harness.to_owned(),
+    }
+}
+
+/// A chat of the list. An untitled chat has an empty title: the screen names it.
+pub fn chat_summary(chat: &ApiChat, now: Timestamp) -> ChatSummary {
+    ChatSummary {
+        id: chat.id.clone(),
+        title: chat.title.clone().unwrap_or_default(),
+        agent: harness_label(&chat.harness, chat.model.as_deref()),
+        minutes_ago: minutes_between(chat.last_activity, now),
+    }
+}
+
+pub fn chat_detail(detail: ApiChatDetail, now: Timestamp) -> ChatDetail {
+    ChatDetail {
+        summary: chat_summary(&detail.chat, now),
+        entries: transcript_entries(&detail.entries),
+        live: detail.chat.live.map(Into::into),
+        // The service does not report the files a chat wrote yet.
+        writing: None,
+        home: detail.home,
+        changed: Vec::new(),
     }
 }
 
@@ -1361,6 +1534,7 @@ mod tests {
             agent: agent.into(),
             tool: tool.into(),
             input: Value::Null,
+            call_id: None,
         };
         let mut activity = AgentActivity::default();
         for event in [
@@ -1558,5 +1732,88 @@ mod tests {
         assert_eq!(summary.steps.len(), 3);
         assert_eq!(summary.scope, Scope::Global);
         assert!(summary.yaml.contains("fake-analyst"));
+    }
+
+    #[test]
+    fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
+        let session: ApiSession = serde_json::from_value(json!({
+            "agent": "dev-1", "name": "dev", "step": "implementation", "harness": "claude",
+            "model": "sonnet", "started_at": "2026-05-01T10:00:00Z", "messages": 3,
+            "live": { "busy": true, "accepts_images": true, "queues_mid_turn": false }
+        }))
+        .unwrap();
+        let session = agent_session(session);
+        assert_eq!(session.agent, "dev-1");
+        assert_eq!(session.model.as_deref(), Some("sonnet"));
+        assert_eq!(
+            session.live,
+            Some(LiveSession {
+                busy: true,
+                accepts_images: true,
+                queues_mid_turn: false
+            })
+        );
+
+        let transcript: ApiTranscript = serde_json::from_value(json!({
+            "agent": "dev-1",
+            "live": null,
+            "entries": [
+                { "seq": 1, "ts": "2026-05-01T10:00:00Z", "kind": "session_started", "step": "implementation", "name": "dev", "harness": "claude" },
+                { "seq": 2, "ts": "2026-05-01T10:00:01Z", "kind": "a_kind_from_the_future" },
+                { "seq": 3, "ts": "2026-05-01T10:00:02Z", "kind": "agent_message", "text": "Done." },
+                { "seq": 4, "ts": "2026-05-01T10:00:03Z", "kind": "human_message", "id": "m1",
+                  "text": "Thanks", "delivery": "next_turn", "delivered": false }
+            ]
+        }))
+        .unwrap();
+        let transcript = agent_transcript(transcript);
+        assert_eq!(transcript.live, None);
+        let seqs: Vec<u64> = transcript.entries.iter().map(|e| e.seq).collect();
+        assert_eq!(seqs, [1, 3, 4]);
+        assert!(matches!(
+            &transcript.entries[2].item,
+            TranscriptItem::HumanMessage {
+                delivery: MessageDelivery::NextTurn,
+                delivered: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn message_body_sends_images_in_base64() {
+        let body = message_body(&OutgoingMessage {
+            text: "Look".into(),
+            images: vec![ImageAttachment {
+                name: "image-1.png".into(),
+                media_type: "image/png".into(),
+                bytes: b"abc".to_vec(),
+            }],
+        });
+        assert_eq!(
+            body,
+            json!({ "text": "Look", "images": [{ "media_type": "image/png", "data": "YWJj" }] })
+        );
+    }
+
+    #[test]
+    fn chats_are_named_by_their_harness_and_read_with_their_entries() {
+        let now = ts("2026-05-01T10:30:00Z");
+        let detail: ApiChatDetail = serde_json::from_value(json!({
+            "id": "c1", "project": "demo", "harness": "claude", "model": "opus", "agent": "chat",
+            "title": null, "created_at": "2026-05-01T10:00:00Z",
+            "last_activity": "2026-05-01T10:20:00Z", "messages": 1, "live": null,
+            "home": "C:/home/demo",
+            "entries": [{ "seq": 1, "ts": "2026-05-01T10:20:00Z", "kind": "agent_message", "text": "Hi" }]
+        }))
+        .unwrap();
+        let detail = chat_detail(detail, now);
+        assert_eq!(detail.summary.title, "");
+        assert_eq!(detail.summary.agent, "claude · opus");
+        assert_eq!(detail.summary.minutes_ago, 10);
+        assert_eq!(detail.home, "C:/home/demo");
+        assert_eq!(detail.entries.len(), 1);
+        assert_eq!(detail.live, None);
+        assert_eq!(harness_label("codex", None), "codex");
     }
 }

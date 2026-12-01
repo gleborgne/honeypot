@@ -60,7 +60,8 @@ else the user data folder).
 Gaps of the service API v1. The screens degrade: the action shows a "not available with this version
 of the service" banner, or the panel stays empty.
 
-- No message to an agent and no chat routes (the Chats screen stays empty).
+- Chats: no harness or model choice (the root folder's `chat` agent, else Claude), no stop button,
+  no image thumbnails (a count per message), no "files changed by the chat".
 - A launch "when the quota comes back" does not exist: only a launch at a given time (`2026-12-02
   09:00`, local time) is planned by the service.
 - Lanes exist only while the execution runs in the service process (its agents are not journaled).

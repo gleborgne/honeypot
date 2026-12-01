@@ -29,9 +29,6 @@ use honeypot_core::{
 /// Why a client call failed. [`fmt::Display`] gives the translated text of the error banner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientError {
-    /// The service has no endpoint for this yet (the screen degrades). Holds the name of a
-    /// `ui.feature.*` key.
-    NotSupported(&'static str),
     /// The service cannot be reached.
     Unavailable(String),
     /// The service refused the token.
@@ -54,11 +51,6 @@ impl fmt::Display for ClientError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let tr = honeypot_i18n::translate;
         let text = match self {
-            Self::NotSupported(feature) => {
-                // `feature` names a key of `ui.feature.*` (pause, reorder, chat...).
-                let what = tr(&format!("ui.feature.{feature}"), &[]);
-                tr("ui.error.not_supported", &[("what", what)])
-            }
             Self::Unavailable(why) => tr("ui.error.unavailable", &[("detail", why.clone())]),
             Self::Unauthorized => tr("ui.error.unauthorized", &[]),
             Self::Api { code, message } => {
@@ -548,22 +540,6 @@ pub struct ChatSummary {
     pub minutes_ago: u32,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum ToolUse {
-    Read(String),
-    Command(String),
-    Web(String),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum ChatMessage {
-    User(String),
-    Agent {
-        text: Vec<String>,
-        tools: Vec<ToolUse>,
-    },
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileChange {
     Created,
@@ -573,11 +549,70 @@ pub enum FileChange {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatDetail {
     pub summary: ChatSummary,
-    pub messages: Vec<ChatMessage>,
+    /// The conversation, as the service folds it from the chat journal.
+    pub entries: Vec<TranscriptEntry>,
+    /// The running session; `None` when it is stopped (the next message starts it again).
+    pub live: Option<LiveSession>,
     /// File the agent is writing right now.
     pub writing: Option<String>,
     pub home: String,
     pub changed: Vec<(String, FileChange)>,
+}
+
+// ---------------------------------------------------------------- agent sessions and messages
+
+/// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
+pub use honeypot_core::MessageDelivery;
+pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
+
+/// A running agent session (`live` in the API).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LiveSession {
+    /// A turn is running.
+    pub busy: bool,
+    pub accepts_images: bool,
+    /// A message written during a turn waits for the turn end.
+    pub queues_mid_turn: bool,
+}
+
+/// An agent of an execution that had a session (§6 "Mode chat").
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentSession {
+    /// Agent id (`dev-1`): the address of its messages and transcript.
+    pub agent: String,
+    /// Agent definition name (`dev`).
+    pub name: String,
+    pub step: String,
+    pub harness: String,
+    pub model: Option<String>,
+    pub messages: usize,
+    /// `None` when the agent is not running now.
+    pub live: Option<LiveSession>,
+}
+
+/// One agent session read as a chat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentTranscript {
+    pub agent: String,
+    pub live: Option<LiveSession>,
+    pub entries: Vec<TranscriptEntry>,
+}
+
+/// An image the human pasted or picked, sent with a message.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageAttachment {
+    /// File name, or `image-1.png` for a pasted image (display only).
+    pub name: String,
+    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+    pub media_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A message from the human to an agent or a chat: text and images.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OutgoingMessage {
+    pub text: String,
+    pub images: Vec<ImageAttachment>,
 }
 
 // ---------------------------------------------------------------- events
@@ -620,8 +655,18 @@ pub trait ServiceClient: Send + Sync + 'static {
     /// Latest execution of a task, `None` if it never started.
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>>;
     fn control(&self, execution: &ExecutionId, action: ControlAction) -> ClientResult<()>;
-    /// Message to one agent, without stopping it.
-    fn send_message(&self, execution: &ExecutionId, agent: &str, text: &str) -> ClientResult<()>;
+    /// Message to one running agent (`dev-1`), without stopping it. Says whether the agent
+    /// reads it now or at the end of its turn.
+    fn send_message(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        message: OutgoingMessage,
+    ) -> ClientResult<MessageDelivery>;
+    /// The agents of an execution that had a session, in start order.
+    fn sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>>;
+    /// One agent's session as a chat.
+    fn transcript(&self, execution: &ExecutionId, agent: &str) -> ClientResult<AgentTranscript>;
     fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>>;
     fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData>;
     fn artifact(&self, execution: &ExecutionId, name: &str) -> ClientResult<String>;
@@ -636,8 +681,12 @@ pub trait ServiceClient: Send + Sync + 'static {
 
     fn chats(&self, project: &ProjectId) -> ClientResult<Vec<ChatSummary>>;
     fn chat(&self, chat: &ChatId) -> ClientResult<ChatDetail>;
-    fn create_chat(&self, project: &ProjectId, agent: &str) -> ClientResult<ChatId>;
-    fn send_chat(&self, chat: &ChatId, agent: &str, text: &str) -> ClientResult<()>;
+    /// A new chat with the project's `chat` agent (or the default harness).
+    fn create_chat(&self, project: &ProjectId) -> ClientResult<ChatId>;
+    /// Writes to a chat; starts or resumes its session.
+    fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery>;
+    /// Answers a permission the chat agent asked for (chats have no inbox item).
+    fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()>;
 
     /// Event stream (WebSocket in the real client). Each call returns a new receiver.
     fn subscribe(&self) -> Receiver<ServiceEvent>;
