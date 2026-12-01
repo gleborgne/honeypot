@@ -1,0 +1,263 @@
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use honeypot_git::{GitError, Repo};
+use tempfile::TempDir;
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn init_repo() -> TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    git(dir.path(), &["init", "-q"]);
+    for (k, v) in [
+        ("user.name", "Test"),
+        ("user.email", "test@example.com"),
+        ("core.autocrlf", "false"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(dir.path(), &["config", k, v]);
+    }
+    dir
+}
+
+fn write(dir: &Path, rel: &str, content: &str) {
+    let p = dir.join(rel);
+    if let Some(parent) = p.parent() {
+        fs::create_dir_all(parent).expect("mkdir");
+    }
+    fs::write(p, content).expect("write");
+}
+
+fn read(dir: &Path, rel: &str) -> String {
+    fs::read_to_string(dir.join(rel)).expect("read")
+}
+
+/// Repo with one commit: a.txt, b.txt, .gitignore (ignoring *.log).
+fn committed_repo() -> TempDir {
+    let dir = init_repo();
+    write(dir.path(), "a.txt", "a1\n");
+    write(dir.path(), "b.txt", "b1\n");
+    write(dir.path(), ".gitignore", "*.log\n");
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-q", "-m", "init"]);
+    dir
+}
+
+#[test]
+fn not_a_repository() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    assert!(matches!(
+        Repo::open(dir.path()),
+        Err(GitError::NotARepository(_))
+    ));
+}
+
+#[test]
+fn checkpoint_leaves_head_index_and_status_untouched() {
+    let dir = committed_repo();
+    let p = dir.path();
+    write(p, "a.txt", "a2\n");
+    write(p, "new.txt", "n\n");
+    git(p, &["add", "b.txt"]);
+    write(p, "b.txt", "b2\n");
+
+    let head = git(p, &["rev-parse", "HEAD"]);
+    let index_before = git(p, &["ls-files", "--stage"]);
+    let status_before = git(p, &["status", "--porcelain"]);
+
+    let repo = Repo::open(p).expect("open");
+    let cp = repo
+        .create_checkpoint("exec1", "step1")
+        .expect("checkpoint");
+    assert_eq!(cp.reference, "refs/honeypot/exec1/step1");
+
+    assert_eq!(git(p, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(p, &["ls-files", "--stage"]), index_before);
+    assert_eq!(git(p, &["status", "--porcelain"]), status_before);
+
+    // The snapshot holds modified and untracked content, parented on HEAD.
+    assert_eq!(git(p, &["show", &format!("{}:a.txt", cp.commit)]), "a2\n");
+    assert_eq!(git(p, &["show", &format!("{}:new.txt", cp.commit)]), "n\n");
+    assert_eq!(git(p, &["show", &format!("{}:b.txt", cp.commit)]), "b2\n");
+    assert_eq!(
+        git(p, &["rev-parse", &format!("{}^", cp.commit)]).trim(),
+        head.trim()
+    );
+}
+
+#[test]
+fn list_and_delete_checkpoints() {
+    let dir = committed_repo();
+    let repo = Repo::open(dir.path()).expect("open");
+    repo.create_checkpoint("e1", "s1").expect("cp");
+    repo.create_checkpoint("e1", "s2").expect("cp");
+    repo.create_checkpoint("e2", "s1").expect("cp");
+
+    let list = repo.list_checkpoints("e1").expect("list");
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|c| c.execution == "e1"));
+    let mut steps: Vec<_> = list.iter().map(|c| c.step.as_str()).collect();
+    steps.sort();
+    assert_eq!(steps, ["s1", "s2"]);
+
+    assert_eq!(repo.delete_checkpoints("e1").expect("delete"), 2);
+    assert!(repo.list_checkpoints("e1").expect("list").is_empty());
+    assert_eq!(repo.list_checkpoints("e2").expect("list").len(), 1);
+    assert_eq!(repo.delete_checkpoints("e1").expect("delete"), 0);
+}
+
+#[test]
+fn invalid_names_are_rejected() {
+    let dir = committed_repo();
+    let repo = Repo::open(dir.path()).expect("open");
+    for bad in ["", "a/b", "..x", "a b", ".hidden", "x.lock"] {
+        assert!(matches!(
+            repo.create_checkpoint(bad, "s"),
+            Err(GitError::InvalidName(_))
+        ));
+    }
+}
+
+#[test]
+fn checkpoint_on_empty_repository() {
+    let dir = init_repo();
+    let p = dir.path();
+    write(p, "x.txt", "x\n");
+    let repo = Repo::open(p).expect("open");
+    assert_eq!(repo.head().expect("head"), None);
+    let cp = repo.create_checkpoint("e", "s").expect("checkpoint");
+    assert_eq!(git(p, &["show", &format!("{}:x.txt", cp.commit)]), "x\n");
+    assert_eq!(repo.head().expect("head"), None);
+
+    // Restore also works without any commit.
+    write(p, "x.txt", "changed\n");
+    write(p, "y.txt", "y\n");
+    repo.restore_checkpoint("e", "s").expect("restore");
+    assert_eq!(read(p, "x.txt"), "x\n");
+    assert!(!p.join("y.txt").exists());
+}
+
+#[test]
+fn restore_brings_back_files_removes_new_and_keeps_ignored() {
+    let dir = committed_repo();
+    let p = dir.path();
+    write(p, "a.txt", "a-checkpoint\n");
+    write(p, "sub/deep.txt", "deep\n");
+    let repo = Repo::open(p).expect("open");
+    repo.create_checkpoint("e", "s1").expect("cp");
+    let head = git(p, &["rev-parse", "HEAD"]);
+
+    // Work continues after the checkpoint.
+    write(p, "a.txt", "a-later\n");
+    fs::remove_file(p.join("b.txt")).expect("rm");
+    fs::remove_dir_all(p.join("sub")).expect("rm");
+    write(p, "created-later.txt", "x\n");
+    write(p, "newdir/f.txt", "x\n");
+    write(p, "debug.log", "ignored\n");
+
+    let safety = repo.restore_checkpoint("e", "s1").expect("restore");
+    assert!(safety.starts_with("refs/honeypot/e/safety-"));
+
+    assert_eq!(read(p, "a.txt"), "a-checkpoint\n");
+    assert_eq!(read(p, "b.txt"), "b1\n");
+    assert_eq!(read(p, "sub/deep.txt"), "deep\n");
+    assert!(!p.join("created-later.txt").exists());
+    assert!(!p.join("newdir").exists());
+    assert_eq!(read(p, "debug.log"), "ignored\n");
+    assert_eq!(git(p, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn safety_checkpoint_allows_undo() {
+    let dir = committed_repo();
+    let p = dir.path();
+    let repo = Repo::open(p).expect("open");
+    repo.create_checkpoint("e", "s1").expect("cp");
+
+    write(p, "a.txt", "precious\n");
+    write(p, "precious-new.txt", "keep me\n");
+    let safety = repo.restore_checkpoint("e", "s1").expect("restore");
+    assert_eq!(read(p, "a.txt"), "a1\n");
+    assert!(!p.join("precious-new.txt").exists());
+
+    let safety_step = safety.rsplit('/').next().expect("step");
+    repo.restore_checkpoint("e", safety_step).expect("undo");
+    assert_eq!(read(p, "a.txt"), "precious\n");
+    assert_eq!(read(p, "precious-new.txt"), "keep me\n");
+
+    let list = repo.list_checkpoints("e").expect("list");
+    assert!(list.iter().filter(|c| c.is_safety()).count() >= 2);
+}
+
+#[test]
+fn restore_unknown_checkpoint_fails() {
+    let dir = committed_repo();
+    let repo = Repo::open(dir.path()).expect("open");
+    assert!(matches!(
+        repo.restore_checkpoint("e", "nope"),
+        Err(GitError::CheckpointNotFound(_))
+    ));
+}
+
+#[test]
+fn worktree_create_list_remove() {
+    let dir = committed_repo();
+    let repo = Repo::open(dir.path()).expect("open");
+    let wt_parent = tempfile::tempdir().expect("tempdir");
+    let wt_dir = wt_parent.path().join("wt-one");
+    let branch = Repo::worktree_branch("My Task!");
+    assert_eq!(branch, "hp/My-Task");
+
+    repo.create_worktree(&wt_dir, &branch, "HEAD").expect("add");
+    assert!(wt_dir.join("a.txt").exists());
+
+    let list = repo.list_worktrees().expect("list");
+    assert_eq!(list.len(), 2);
+    assert!(
+        list.iter()
+            .any(|w| w.branch.as_deref() == Some("hp/My-Task"))
+    );
+
+    // The worktree is itself a usable repo.
+    let wt_repo = Repo::open(&wt_dir).expect("open worktree");
+    write(&wt_dir, "w.txt", "w\n");
+    wt_repo.create_checkpoint("e", "s").expect("checkpoint");
+
+    repo.remove_worktree(&wt_dir, true).expect("remove");
+    assert!(!wt_dir.exists());
+    assert_eq!(repo.list_worktrees().expect("list").len(), 1);
+    repo.delete_branch(&branch).expect("delete branch");
+}
+
+#[test]
+fn diff_includes_untracked_and_leaves_repo_untouched() {
+    let dir = committed_repo();
+    let p = dir.path();
+    let repo = Repo::open(p).expect("open");
+    write(p, "a.txt", "a-changed\n");
+    write(p, "untracked.txt", "fresh\n");
+    write(p, "ignored.log", "nope\n");
+    let status_before = git(p, &["status", "--porcelain"]);
+
+    let diff = repo.diff("HEAD").expect("diff");
+    assert!(diff.contains("diff --git a/a.txt b/a.txt"));
+    assert!(diff.contains("+a-changed"));
+    assert!(diff.contains("diff --git a/untracked.txt b/untracked.txt"));
+    assert!(diff.contains("+fresh"));
+    assert!(!diff.contains("ignored.log"));
+    assert_eq!(git(p, &["status", "--porcelain"]), status_before);
+}

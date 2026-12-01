@@ -519,6 +519,14 @@ name = "honeypot-engine"
 version = "0.1.0"
 
 [[package]]
+name = "honeypot-git"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "honeypot-harness"
 version = "0.1.0"
 dependencies = [
