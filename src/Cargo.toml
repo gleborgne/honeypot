@@ -18,6 +18,7 @@ honeypot-core = { path = "crates/honeypot-core" }
 honeypot-config = { path = "crates/honeypot-config" }
 honeypot-store = { path = "crates/honeypot-store" }
 honeypot-i18n = { path = "crates/honeypot-i18n" }
+honeypot-git = { path = "crates/honeypot-git" }
 
 # External
 anyhow = "1.0.105"

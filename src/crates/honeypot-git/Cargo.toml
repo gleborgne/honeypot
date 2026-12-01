@@ -1,0 +1,15 @@
+[package]
+name = "honeypot-git"
+description = "Git plumbing for HoneyPot: hidden checkpoints, restore, worktrees and diffs, through the git CLI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tempfile.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
