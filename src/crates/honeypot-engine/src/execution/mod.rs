@@ -3,6 +3,7 @@
 //! answers the API calls of the UI (human answers, permissions, cancellation).
 
 mod agent;
+mod control;
 pub(crate) mod ctx;
 mod flow;
 
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
-    PermissionDecision, ProjectId, RequestId, StepId, TaskId,
+    PermissionDecision, ProjectId, RequestId, StepId, TaskId, WorkMode, WorkspaceRepo,
 };
 use honeypot_mcp::{McpServer, SessionRegistry};
 use honeypot_store::DataLayout;
@@ -409,6 +410,26 @@ impl Engine {
             artifacts_dir,
         ));
         lock(&self.services.executions).insert(id.clone(), Arc::clone(&ctx));
+        ctx.append(ExecutionEvent::WorkspacePrepared {
+            mode: match mode {
+                WorkspaceMode::Worktree => WorkMode::Worktree,
+                WorkspaceMode::CurrentBranch => WorkMode::CurrentBranch,
+            },
+            repos: ctx
+                .workspace
+                .repos()
+                .iter()
+                .map(|r| WorkspaceRepo {
+                    name: r.name.clone(),
+                    branch: r.branch.clone().or_else(|| {
+                        honeypot_git::Repo::open(&r.source)
+                            .ok()
+                            .and_then(|g| g.current_branch().ok().flatten())
+                    }),
+                    workdir: r.workdir.clone(),
+                })
+                .collect(),
+        })?;
         ctx.set_status(ExecutionStatus::Running, None)?;
 
         let driver = Arc::clone(&ctx);
@@ -456,6 +477,80 @@ impl Engine {
     ) -> Result<(), EngineError> {
         self.live(execution)?.request_loop_exit(step.clone());
         Ok(())
+    }
+
+    /// The human pauses a live execution (§8): no new step, agent turn or sub-agent
+    /// starts until [`Engine::resume`]; a turn already running ends first (its session is
+    /// kept, so the work resumes where it stopped). Journals `Paused`. Idempotent.
+    pub fn pause(&self, execution: &ExecutionId) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        if ctx.control.set_paused(true) {
+            ctx.set_status(
+                ExecutionStatus::Paused,
+                Some("paused by the human".to_owned()),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Resumes a paused execution. Journals `Running`. Idempotent.
+    pub fn resume(&self, execution: &ExecutionId) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        if ctx.control.set_paused(false) {
+            ctx.set_status(ExecutionStatus::Running, None)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the human paused this live execution.
+    pub fn is_paused(&self, execution: &ExecutionId) -> bool {
+        self.services
+            .execution(execution)
+            .is_some_and(|ctx| ctx.control.is_paused())
+    }
+
+    /// Journal ids of the steps running now, outermost first (loops and
+    /// sub-orchestrations hold the steps they run).
+    pub fn running_steps(&self, execution: &ExecutionId) -> Vec<StepId> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.control.running_steps())
+            .unwrap_or_default()
+    }
+
+    /// "Cancel this step" (§8): `step`, or the innermost running step, stops; its agents
+    /// are stopped, its pending requests withdrawn, and it fails with the usual
+    /// `on_error` semantics (§7). Returns the cancelled step.
+    pub fn cancel_step(
+        &self,
+        execution: &ExecutionId,
+        step: Option<&StepId>,
+    ) -> Result<StepId, EngineError> {
+        self.live(execution)?.control.cancel_step(step)
+    }
+
+    /// "Go back before step `to`" (§8): restores the checkpoint taken before `to` (with a
+    /// safety snapshot first) and runs again from there; journals `Rewound`. `to` must have
+    /// a checkpoint and belong to the step list of a running step. In current-branch mode,
+    /// when other executions share the branch, `force` is needed.
+    pub fn rewind(
+        &self,
+        execution: &ExecutionId,
+        to: &StepId,
+        force: bool,
+    ) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        let has_checkpoint = ctx
+            .journal
+            .with_state(|s| s.checkpoints.iter().any(|c| &c.step == to));
+        if !has_checkpoint {
+            return Err(EngineError::NoCheckpoint(to.clone()));
+        }
+        let blocked = ctx.rollback_blocked();
+        if blocked && !force {
+            return Err(EngineError::RollbackBlocked);
+        }
+        ctx.control.rewind(to, blocked)
     }
 
     /// The quota of `harness` is back: paused executions resume.

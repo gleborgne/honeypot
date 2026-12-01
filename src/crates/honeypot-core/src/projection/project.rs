@@ -10,13 +10,30 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use crate::event::{EventEnvelope, ProjectEvent};
+use crate::event::{EventEnvelope, ProjectEvent, WorkMode};
 use crate::{ChatId, ExecutionId, ExecutionStatus, HarnessKind, KanbanColumn, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectState {
     pub tasks: BTreeMap<TaskId, TaskRecord>,
     pub chats: BTreeMap<ChatId, ChatRecord>,
+    /// Priority order of the To-do column, most urgent first (last `TodoReordered`).
+    /// Deleted tasks are dropped; see [`ProjectState::todo_rank`].
+    #[serde(default)]
+    pub todo_order: Vec<TaskId>,
+    /// Scheduled launches, by task (§8).
+    #[serde(default)]
+    pub scheduled: BTreeMap<TaskId, ScheduledLaunch>,
+}
+
+/// A launch planned for later (§8, "lancement programmé").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduledLaunch {
+    pub at: Timestamp,
+    pub orchestration: String,
+    pub mode: WorkMode,
+    pub repos: Option<Vec<String>>,
+    pub scheduled_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +89,12 @@ impl ProjectState {
         Some(KanbanColumn::from_execution(status))
     }
 
+    /// Rank of `task` in the To-do column: its place in [`ProjectState::todo_order`],
+    /// or `None` when the human never placed it (it then follows, by creation date).
+    pub fn todo_rank(&self, task: &TaskId) -> Option<usize> {
+        self.todo_order.iter().position(|t| t == task)
+    }
+
     /// A task is blocked while one of its dependencies is not done (§8:
     /// "stays in To do with a blocked badge").
     pub fn is_blocked(
@@ -91,7 +114,7 @@ impl ProjectState {
 
 impl Projection for ProjectState {
     type Event = ProjectEvent;
-    const STATE_VERSION: u32 = 1;
+    const STATE_VERSION: u32 = 2;
 
     fn apply(&mut self, envelope: &EventEnvelope<ProjectEvent>) {
         let ts = envelope.ts;
@@ -168,6 +191,8 @@ impl Projection for ProjectState {
             }
             ProjectEvent::TaskDeleted { task } => {
                 self.tasks.remove(task);
+                self.todo_order.retain(|t| t != task);
+                self.scheduled.remove(task);
                 for record in self.tasks.values_mut() {
                     record.depends_on.remove(task);
                 }
@@ -186,6 +211,37 @@ impl Projection for ProjectState {
                     record.depends_on.remove(depends_on);
                     record.updated_at = ts;
                 }
+            }
+            ProjectEvent::TodoReordered { order } => {
+                let mut seen = BTreeSet::new();
+                self.todo_order = order
+                    .iter()
+                    .filter(|t| self.tasks.contains_key(*t) && seen.insert((*t).clone()))
+                    .cloned()
+                    .collect();
+            }
+            ProjectEvent::LaunchScheduled {
+                task,
+                at,
+                orchestration,
+                mode,
+                repos,
+            } => {
+                if self.tasks.contains_key(task) {
+                    self.scheduled.insert(
+                        task.clone(),
+                        ScheduledLaunch {
+                            at: *at,
+                            orchestration: orchestration.clone(),
+                            mode: *mode,
+                            repos: repos.clone(),
+                            scheduled_at: ts,
+                        },
+                    );
+                }
+            }
+            ProjectEvent::LaunchUnscheduled { task, .. } => {
+                self.scheduled.remove(task);
             }
         }
     }
@@ -274,5 +330,47 @@ mod tests {
         ]);
         let state = ProjectState::replay(&events);
         assert!(state.tasks[&TaskId::from("b")].depends_on.is_empty());
+    }
+
+    #[test]
+    fn todo_order_keeps_known_tasks_once() {
+        let events = envelopes(vec![
+            created("a"),
+            created("b"),
+            created("c"),
+            ProjectEvent::TodoReordered {
+                order: vec!["c".into(), "ghost".into(), "a".into(), "c".into()],
+            },
+            ProjectEvent::TaskDeleted { task: "a".into() },
+        ]);
+        let state = ProjectState::replay(&events);
+        assert_eq!(state.todo_order, vec![TaskId::from("c")]);
+        assert_eq!(state.todo_rank(&"c".into()), Some(0));
+        assert_eq!(state.todo_rank(&"b".into()), None);
+    }
+
+    #[test]
+    fn scheduled_launches_come_and_go() {
+        let at: Timestamp = "2030-01-01T08:00:00Z".parse().unwrap();
+        let schedule = |task: &str| ProjectEvent::LaunchScheduled {
+            task: task.into(),
+            at,
+            orchestration: "default".into(),
+            mode: WorkMode::Worktree,
+            repos: None,
+        };
+        let state = ProjectState::replay(&envelopes(vec![
+            created("a"),
+            created("b"),
+            schedule("a"),
+            schedule("b"),
+            schedule("ghost"),
+            ProjectEvent::LaunchUnscheduled {
+                task: "b".into(),
+                reason: None,
+            },
+        ]));
+        assert_eq!(state.scheduled.len(), 1);
+        assert_eq!(state.scheduled[&TaskId::from("a")].at, at);
     }
 }

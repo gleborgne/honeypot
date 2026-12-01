@@ -21,7 +21,7 @@ pub use execution::{
     StepRecord,
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
-pub use project::{ChatRecord, ExecutionRef, ProjectState, TaskRecord};
+pub use project::{ChatRecord, ExecutionRef, ProjectState, ScheduledLaunch, TaskRecord};
 
 /// State computed from a journal of `Self::Event`.
 pub trait Projection: Default + Serialize + DeserializeOwned {

@@ -141,6 +141,27 @@ pub enum ProjectEvent {
         task: TaskId,
         depends_on: TaskId,
     },
+    /// Priority order of the To-do column (§8, drag and drop): `order` lists tasks from
+    /// the most to the least urgent. Tasks it leaves out keep their creation order, after.
+    TodoReordered {
+        order: Vec<TaskId>,
+    },
+    /// Launch `task` at `at` (§8, "lancement programmé").
+    LaunchScheduled {
+        task: TaskId,
+        at: Timestamp,
+        orchestration: String,
+        mode: WorkMode,
+        /// Selected repositories; `None` = every repository of the project.
+        #[serde(default)]
+        repos: Option<Vec<String>>,
+    },
+    /// The scheduled launch of `task` is withdrawn (started, or cancelled by the human).
+    LaunchUnscheduled {
+        task: TaskId,
+        #[serde(default)]
+        reason: Option<String>,
+    },
 }
 
 impl EventPayload for ProjectEvent {
@@ -230,6 +251,47 @@ pub enum ExecutionEvent {
         #[serde(default)]
         safety_ref: Option<String>,
     },
+    /// Where the agents work, written once the workspace is prepared (§8).
+    WorkspacePrepared {
+        mode: WorkMode,
+        repos: Vec<WorkspaceRepo>,
+    },
+    /// Requests nobody will answer any more: their step was cancelled or rewound.
+    RequestsWithdrawn {
+        requests: Vec<RequestId>,
+        #[serde(default)]
+        reason: Option<String>,
+    },
+    /// The human went back before step `to` (§8, "revenir avant l'étape X"): the code
+    /// was restored to its checkpoint (see the `CheckpointRestored` events that follow)
+    /// and the execution runs again from there. Earlier events stay as they are.
+    Rewound {
+        to: StepId,
+        /// The rewind went through although other executions share the branch.
+        #[serde(default)]
+        forced: bool,
+    },
+}
+
+/// Where the agents of an execution work (§8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkMode {
+    /// One git worktree (and branch) per selected repository.
+    Worktree,
+    /// Directly on the repository's current branch.
+    CurrentBranch,
+}
+
+/// One repository of an execution's workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceRepo {
+    pub name: String,
+    /// Branch the agents work on, when known.
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// Directory the agents work in (the repository, or its worktree).
+    pub workdir: PathBuf,
 }
 
 impl EventPayload for ExecutionEvent {

@@ -213,6 +213,8 @@ pub(crate) struct ExecutionCtx {
     feedback_target: Mutex<Option<StepId>>,
     pub scratchpad_lock: Mutex<()>,
     pub abort: Mutex<Option<AbortHandle>>,
+    /// Pause flag and running steps (human control).
+    pub control: super::control::Control,
 }
 
 impl ExecutionCtx {
@@ -254,7 +256,23 @@ impl ExecutionCtx {
             feedback_target: Mutex::new(None),
             scratchpad_lock: Mutex::new(()),
             abort: Mutex::new(None),
+            control: super::control::Control::default(),
         }
+    }
+
+    /// Status of a running execution that is not waiting on a quota: `Paused` while
+    /// the human holds it, `Running` otherwise.
+    pub fn active_status(&self) -> ExecutionStatus {
+        if self.control.is_paused() {
+            ExecutionStatus::Paused
+        } else {
+            ExecutionStatus::Running
+        }
+    }
+
+    /// Nothing new starts while the human holds the execution.
+    pub async fn wait_resumed(&self) {
+        self.control.wait_resumed().await;
     }
 
     pub fn append(&self, event: ExecutionEvent) -> Result<(), EngineError> {
@@ -526,6 +544,21 @@ impl ExecutionCtx {
         });
     }
 
+    /// Removes the pending requests of the steps `of` accepts (nobody will answer them
+    /// any more) and returns their ids. Their waiters see the request dropped.
+    pub fn withdraw_requests(&self, of: impl Fn(&StepId) -> bool) -> Vec<RequestId> {
+        let mut pending = lock(&self.pending);
+        let ids: Vec<RequestId> = pending
+            .iter()
+            .filter(|(_, p)| of(&p.step))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &ids {
+            pending.remove(id);
+        }
+        ids
+    }
+
     /// True when the agent run `agent` waits on an `ask_human` of its own.
     pub fn has_human_requests(&self, agent: &AgentId) -> bool {
         lock(&self.pending)
@@ -731,6 +764,22 @@ impl ExecutionCtx {
         lock(&self.agents)
             .values()
             .map(|e| e.info.clone())
+            .collect()
+    }
+
+    /// Unfinished agents of the steps `of` accepts, with their slot and supervisor state.
+    #[allow(clippy::type_complexity)]
+    pub fn live_agents(
+        &self,
+        of: impl Fn(&StepId) -> bool,
+    ) -> Vec<(AgentId, Arc<AgentSlot>, Option<Arc<SupervisorState>>)> {
+        lock(&self.agents)
+            .values()
+            .filter(|e| {
+                of(&e.info.step)
+                    && matches!(e.info.status, AgentStatus::Queued | AgentStatus::Running)
+            })
+            .map(|e| (e.info.id.clone(), Arc::clone(&e.slot), e.supervisor.clone()))
             .collect()
     }
 

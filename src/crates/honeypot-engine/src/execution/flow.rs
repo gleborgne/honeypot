@@ -17,6 +17,7 @@ use crate::error::EngineError;
 
 use super::ExecutionOutcome;
 use super::agent::{agent_step, supervised_step};
+use super::control::{Interrupt, InterruptKind, StepFrame};
 use super::ctx::{ExecutionCtx, Scope};
 
 pub(crate) type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -124,7 +125,7 @@ pub(crate) fn run_steps<'a>(
     Box::pin(async move {
         let mut i = 0;
         while let Some(step) = steps.get(i) {
-            match run_step(ctx, scope, step).await? {
+            match run_step(ctx, scope, step, steps).await? {
                 Flow::Next | Flow::LoopExit => i += 1,
                 Flow::Goto(target) => match steps.iter().position(|s| s.id() == target) {
                     Some(j) => {
@@ -164,20 +165,80 @@ fn may_write(step: &ResolvedStep) -> bool {
     }
 }
 
-/// Runs one step with its `on_error` policy.
+/// What an interrupted step does next.
+enum Settled {
+    /// "Cancel this step": the step failed with this reason.
+    Cancelled(String),
+    /// "Go back before X": jump to X in this step list.
+    Goto(String),
+}
+
+/// Cleans up after an interrupt of step `id` (see [`StepFrame`]).
+async fn settle(ctx: &ExecutionCtx, id: &StepId, interrupt: Interrupt) -> Result<Settled, Halt> {
+    match interrupt.kind {
+        InterruptKind::CancelStep => {
+            let reason = "cancelled by the human".to_owned();
+            ctx.clean_interrupted(&interrupt.steps, &reason).await?;
+            Ok(Settled::Cancelled(reason))
+        }
+        InterruptKind::Rewind { local, to, forced } => {
+            let reason = format!("rewound to {to}");
+            ctx.clean_interrupted(&interrupt.steps, &reason).await?;
+            ctx.append(honeypot_core::ExecutionEvent::Rewound {
+                to: to.clone(),
+                forced,
+            })?;
+            if forced || !ctx.rollback_blocked() {
+                ctx.restore(&to)?;
+            } else {
+                tracing::warn!(execution = %ctx.id, step = %to, "rewind without rollback: other executions share the branch");
+            }
+            ctx.set_step(id, StepState::Skipped, Some(reason))?;
+            Ok(Settled::Goto(local))
+        }
+    }
+}
+
+/// Runs one step with its `on_error` policy. The human may pause before it starts,
+/// cancel it, or go back to an earlier step of `siblings` (its own step list).
 async fn run_step(
     ctx: &Arc<ExecutionCtx>,
     scope: &Scope,
     step: &ResolvedStep,
+    siblings: &[ResolvedStep],
 ) -> Result<Flow, Halt> {
     let id = scope.step_id(step.id());
-    if may_write(step) {
-        ctx.checkpoint(&id)?;
-    }
+    let mut frame = StepFrame::enter(
+        ctx,
+        &id,
+        siblings
+            .iter()
+            .map(|s| (s.id().to_owned(), scope.step_id(s.id())))
+            .collect(),
+    );
+    let mut checkpoint = may_write(step);
     let mut retries = 0u32;
     loop {
-        ctx.set_step(&id, StepState::Running, None)?;
-        let reason = match run_once(ctx, scope, step, &id).await {
+        let take_checkpoint = std::mem::take(&mut checkpoint);
+        let attempt = async {
+            // Nothing new starts while the human holds the execution.
+            ctx.wait_resumed().await;
+            if take_checkpoint {
+                ctx.checkpoint(&id)
+                    .map_err(|e| StepFail::Halt(Halt::Fatal(e)))?;
+            }
+            ctx.set_step(&id, StepState::Running, None)
+                .map_err(|e| StepFail::Halt(Halt::Fatal(e)))?;
+            run_once(ctx, scope, step, &id).await
+        };
+        let outcome = match frame.guard(attempt).await {
+            Ok(outcome) => outcome,
+            Err(interrupt) => match settle(ctx, &id, interrupt).await? {
+                Settled::Goto(target) => return Ok(Flow::Goto(target)),
+                Settled::Cancelled(reason) => Err(StepFail::Failed(reason)),
+            },
+        };
+        let reason = match outcome {
             Ok(StepOutcome::Done) => {
                 ctx.set_step(&id, StepState::Succeeded, None)?;
                 return Ok(Flow::Next);
@@ -211,10 +272,21 @@ async fn run_step(
             "engine.human.step_failure",
             &[("step", id.to_string()), ("reason", reason.clone())],
         );
-        match ctx
-            .ask_human(&id, HumanRequestKind::StepFailure, prompt, None)
-            .await?
-        {
+        // The step is not running while it waits here: only a rewind interrupts it.
+        frame.set_cancellable(false);
+        let answer = loop {
+            let ask = ctx.ask_human(&id, HumanRequestKind::StepFailure, prompt.clone(), None);
+            match frame.guard(ask).await {
+                Ok(answer) => break answer?,
+                Err(interrupt) => match settle(ctx, &id, interrupt).await? {
+                    Settled::Goto(target) => return Ok(Flow::Goto(target)),
+                    // Sent just before the question: ask again.
+                    Settled::Cancelled(_) => {}
+                },
+            }
+        };
+        frame.set_cancellable(true);
+        match answer {
             HumanAnswer::Retry | HumanAnswer::Reply { .. } => {
                 restore_for_retry(ctx, &id)?;
             }

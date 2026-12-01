@@ -33,6 +33,9 @@ pub enum ExecutionStatus {
     Succeeded,
     Failed,
     Cancelled,
+    /// Paused by the human: nothing new starts until they resume (a running agent
+    /// turn ends first). Shown in the "in progress" column.
+    Paused,
 }
 
 /// Kanban column. It is **computed** from the current execution.
@@ -55,7 +58,9 @@ impl KanbanColumn {
     pub fn from_execution(status: Option<ExecutionStatus>) -> Self {
         match status {
             None => Self::Todo,
-            Some(ExecutionStatus::Queued | ExecutionStatus::Running) => Self::InProgress,
+            Some(ExecutionStatus::Queued | ExecutionStatus::Running | ExecutionStatus::Paused) => {
+                Self::InProgress
+            }
             Some(ExecutionStatus::WaitingAnswer) => Self::WaitingAnswer,
             Some(ExecutionStatus::WaitingReview) => Self::ToReview,
             Some(ExecutionStatus::PausedQuota) => Self::PausedQuota,

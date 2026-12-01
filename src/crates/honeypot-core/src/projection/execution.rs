@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use crate::event::{EventEnvelope, ExecutionEvent, HumanRequestKind};
+use crate::event::{EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo};
 use crate::{ExecutionStatus, RequestId, StepId, StepState, TaskId};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -24,8 +24,28 @@ pub struct ExecutionState {
     pub artifacts: Vec<ArtifactRecord>,
     pub checkpoints: Vec<CheckpointRecord>,
     pub restores: Vec<RestoreRecord>,
+    /// Where the agents work (`WorkspacePrepared`), once known.
+    #[serde(default)]
+    pub workspace: Option<WorkspaceRecord>,
+    /// "Go back before step X" requests, oldest first.
+    #[serde(default)]
+    pub rewinds: Vec<RewindRecord>,
     pub started_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceRecord {
+    pub mode: WorkMode,
+    pub repos: Vec<WorkspaceRepo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RewindRecord {
+    pub to: StepId,
+    pub forced: bool,
+    pub seq: u64,
+    pub rewound_at: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,6 +127,8 @@ impl Default for ExecutionState {
             artifacts: Vec::new(),
             checkpoints: Vec::new(),
             restores: Vec::new(),
+            workspace: None,
+            rewinds: Vec::new(),
             started_at: None,
             updated_at: None,
         }
@@ -159,7 +181,7 @@ impl ExecutionState {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    const STATE_VERSION: u32 = 1;
+    const STATE_VERSION: u32 = 2;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -268,6 +290,23 @@ impl Projection for ExecutionState {
                 safety_ref: safety_ref.clone(),
                 seq,
                 restored_at: ts,
+            }),
+            ExecutionEvent::WorkspacePrepared { mode, repos } => {
+                self.workspace = Some(WorkspaceRecord {
+                    mode: *mode,
+                    repos: repos.clone(),
+                });
+            }
+            ExecutionEvent::RequestsWithdrawn { requests, .. } => {
+                for request in requests {
+                    self.pending.remove(request);
+                }
+            }
+            ExecutionEvent::Rewound { to, forced } => self.rewinds.push(RewindRecord {
+                to: to.clone(),
+                forced: *forced,
+                seq,
+                rewound_at: ts,
             }),
         }
     }
@@ -401,6 +440,41 @@ mod tests {
             ]),
             KanbanColumn::WaitingAnswer
         );
+    }
+
+    #[test]
+    fn human_pause_wins_and_withdrawn_requests_leave() {
+        let paused = ExecutionEvent::StatusChanged {
+            status: ExecutionStatus::Paused,
+            reason: None,
+        };
+        let state = ExecutionState::replay(&envelopes(vec![
+            started(),
+            running(),
+            ask(HumanRequestKind::Question),
+            paused,
+        ]));
+        assert_eq!(state.status(), ExecutionStatus::Paused);
+        assert_eq!(
+            KanbanColumn::from_execution(Some(state.status())),
+            KanbanColumn::InProgress
+        );
+        let state = ExecutionState::replay(&envelopes(vec![
+            started(),
+            running(),
+            ask(HumanRequestKind::Question),
+            ExecutionEvent::RequestsWithdrawn {
+                requests: vec!["r".into()],
+                reason: Some("step cancelled".into()),
+            },
+            ExecutionEvent::Rewound {
+                to: "spec".into(),
+                forced: false,
+            },
+        ]));
+        assert!(state.pending.is_empty());
+        assert_eq!(state.status(), ExecutionStatus::Running);
+        assert_eq!(state.rewinds.len(), 1);
     }
 
     #[test]
