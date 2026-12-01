@@ -1,0 +1,70 @@
+//! Projections: in-memory state folded from a journal (spec §3, event sourcing).
+//!
+//! A projection is a pure, deterministic fold: the same events in the same order
+//! always give the same state. It only reads the envelope (no clock, no I/O), so a
+//! state rebuilt by replaying a journal equals the state maintained event by event.
+//!
+//! States are `Serialize + Deserialize` so that the store can snapshot them.
+//! Events referring to unknown entities (a task that does not exist…) are ignored:
+//! a projection never fails, the journal is the source of truth.
+
+mod execution;
+mod global;
+mod project;
+
+use serde::{Serialize, de::DeserializeOwned};
+
+use crate::event::{EventEnvelope, EventPayload};
+
+pub use execution::{
+    ArtifactRecord, CheckpointRecord, ExecutionState, PendingKind, PendingRequest, RestoreRecord,
+    StepRecord,
+};
+pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
+pub use project::{ChatRecord, ExecutionRef, ProjectState, TaskRecord};
+
+/// State computed from a journal of `Self::Event`.
+pub trait Projection: Default + Serialize + DeserializeOwned {
+    type Event: EventPayload;
+
+    /// Version of the serialized **state** shape. Bump it when the state type
+    /// changes: older snapshots are then discarded and the journal is replayed.
+    const STATE_VERSION: u32;
+
+    /// Folds one event into the state.
+    fn apply(&mut self, envelope: &EventEnvelope<Self::Event>);
+
+    /// Builds the state from scratch by replaying `events` in order.
+    fn replay<'a, I>(events: I) -> Self
+    where
+        I: IntoIterator<Item = &'a EventEnvelope<Self::Event>>,
+        Self::Event: 'a,
+    {
+        let mut state = Self::default();
+        for envelope in events {
+            state.apply(envelope);
+        }
+        state
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_util {
+    use jiff::Timestamp;
+
+    use crate::event::{EventEnvelope, EventPayload};
+
+    /// Wraps events in envelopes with seq 1, 2, 3… and deterministic timestamps.
+    pub fn envelopes<E: EventPayload>(events: Vec<E>) -> Vec<EventEnvelope<E>> {
+        events
+            .into_iter()
+            .zip(1u64..)
+            .map(|(event, seq)| EventEnvelope {
+                v: E::SCHEMA_VERSION,
+                seq,
+                ts: Timestamp::from_second(1_800_000_000 + seq as i64).unwrap(),
+                event,
+            })
+            .collect()
+    }
+}

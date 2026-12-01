@@ -2,7 +2,11 @@
 //!
 //! One JSONL line = one [`EventEnvelope`]. The envelope carries the schema version `v`,
 //! a sequence number and a timestamp. The content depends on the journal:
-//! [`GlobalEvent`], [`ProjectEvent`] ou [`ExecutionEvent`].
+//! [`GlobalEvent`], [`ProjectEvent`] or [`ExecutionEvent`].
+//!
+//! Adding a variant (or an optional `#[serde(default)]` field) is backward compatible
+//! and does not change `SCHEMA_VERSION`. Renaming or reshaping an existing event does:
+//! bump the version and convert the old shape in [`EventPayload::upgrade`].
 //!
 //! Atomicity rule: one event = one line in a single file.
 
@@ -11,7 +15,10 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{ChatId, ExecutionId, HarnessKind, ProjectId, StepId, StepState, TaskId};
+use crate::{
+    ChatId, DeviceId, ExecutionId, ExecutionStatus, HarnessKind, ProjectId, RequestId, StepId,
+    StepState, TaskId,
+};
 
 /// Envelope shared by all journal lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,6 +80,15 @@ pub enum GlobalEvent {
         harness: HarnessKind,
         account: Option<String>,
     },
+    /// A mobile device was paired with the service (§12).
+    DevicePaired {
+        device: DeviceId,
+        #[serde(default)]
+        name: String,
+    },
+    DeviceRevoked {
+        device: DeviceId,
+    },
 }
 
 impl EventPayload for GlobalEvent {
@@ -113,6 +129,18 @@ pub enum ProjectEvent {
         harness: HarnessKind,
         model: Option<String>,
     },
+    TaskDeleted {
+        task: TaskId,
+    },
+    /// "B waits for A" (§8): `task` cannot start before `depends_on` is done.
+    TaskDependencyAdded {
+        task: TaskId,
+        depends_on: TaskId,
+    },
+    TaskDependencyRemoved {
+        task: TaskId,
+        depends_on: TaskId,
+    },
 }
 
 impl EventPayload for ProjectEvent {
@@ -150,15 +178,120 @@ pub enum ExecutionEvent {
         step: StepId,
         name: String,
     },
+    /// Checkpoint created before a step that can write (§8).
     Checkpoint {
         step: StepId,
         repo: String,
         git_ref: String,
     },
+    /// Lifecycle status set by the engine: queued, running, paused (quota),
+    /// interrupted, succeeded, failed, cancelled.
+    ///
+    /// The waiting statuses are normally **derived** from pending human requests
+    /// (see `ExecutionState::status`), but an explicit one is honored.
+    StatusChanged {
+        status: ExecutionStatus,
+        #[serde(default)]
+        reason: Option<String>,
+    },
+    /// An agent asks for permission to use a tool.
+    PermissionRequested {
+        request: RequestId,
+        step: StepId,
+        agent: String,
+        tool: String,
+        #[serde(default)]
+        input: serde_json::Value,
+    },
+    PermissionAnswered {
+        request: RequestId,
+        decision: PermissionDecision,
+    },
+    /// The execution waits for a human: review gate, question, `ask_human`,
+    /// loop at its maximum, step failure.
+    HumanRequested {
+        request: RequestId,
+        step: StepId,
+        kind: HumanRequestKind,
+        #[serde(default)]
+        prompt: String,
+    },
+    /// Human answer or verdict.
+    HumanAnswered {
+        request: RequestId,
+        answer: HumanAnswer,
+    },
+    /// The code of `repo` was restored to a checkpoint ("undo this step").
+    CheckpointRestored {
+        step: StepId,
+        repo: String,
+        git_ref: String,
+        /// Safety snapshot taken just before the restore (to undo the undo).
+        #[serde(default)]
+        safety_ref: Option<String>,
+    },
 }
 
 impl EventPayload for ExecutionEvent {
     const SCHEMA_VERSION: u32 = 1;
+}
+
+/// Answer to a permission request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionDecision {
+    AllowOnce,
+    AllowAlways,
+    Deny,
+}
+
+/// Why an execution waits for a human (§8, kanban mapping).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HumanRequestKind {
+    /// `human_gate` of type `review`: the card goes to "To review".
+    Review,
+    /// `human_gate` of type `question`.
+    Question,
+    /// The agent called the `ask_human` tool.
+    AskHuman,
+    /// A loop reached its maximum number of iterations.
+    LoopMax,
+    /// A step failed: retry, skip or abort?
+    StepFailure,
+}
+
+impl HumanRequestKind {
+    /// Execution status while a request of this kind is pending.
+    pub fn waiting_status(self) -> ExecutionStatus {
+        match self {
+            Self::Review => ExecutionStatus::WaitingReview,
+            Self::Question | Self::AskHuman | Self::LoopMax | Self::StepFailure => {
+                ExecutionStatus::WaitingAnswer
+            }
+        }
+    }
+}
+
+/// Human answer to a [`ExecutionEvent::HumanRequested`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HumanAnswer {
+    /// Review approved.
+    Approve {
+        #[serde(default)]
+        comment: Option<String>,
+    },
+    /// Review rejected: the feedback goes to `human_feedback.md` (`on_reject`).
+    Reject { feedback: String },
+    /// Free-text answer to a question.
+    Reply { text: String },
+    /// Run the step (or loop) again.
+    Retry,
+    /// Skip the step and continue.
+    Skip,
+    /// Stop the execution.
+    Abort,
 }
 
 #[cfg(test)]

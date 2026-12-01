@@ -6,9 +6,14 @@
 pub mod event;
 pub mod harness;
 pub mod ids;
+pub mod projection;
 pub mod status;
 
-pub use event::{EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, ProjectEvent};
+pub use event::{
+    EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer, HumanRequestKind,
+    PermissionDecision, ProjectEvent,
+};
 pub use harness::HarnessKind;
-pub use ids::{ChatId, ExecutionId, ProjectId, StepId, TaskId};
+pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
+pub use projection::{ExecutionState, GlobalState, ProjectState, Projection};
 pub use status::{ExecutionStatus, KanbanColumn, StepState};

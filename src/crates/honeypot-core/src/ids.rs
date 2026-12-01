@@ -78,10 +78,20 @@ string_id!(
     /// Step identifier, as written in the YAML (`id: spec`).
     StepId
 );
+string_id!(
+    /// Identifier of a pending human request (question, review gate, permission…).
+    RequestId
+);
+string_id!(
+    /// Identifier of a paired mobile device.
+    DeviceId
+);
 
 generated_id!(TaskId);
 generated_id!(ExecutionId);
 generated_id!(ChatId);
+generated_id!(RequestId);
+generated_id!(DeviceId);
 
 #[cfg(test)]
 mod tests {
