@@ -197,6 +197,11 @@
         "type": "string"
       },
       "type": "array"
+    },
+    "user_settings": {
+      "default": true,
+      "description": "Whether the harness loads the user's personal settings (default `true`: same as\nrunning it by hand). `false` leaves them out; for Claude Code only the repository's\nsettings apply (`--setting-sources project,local`). Other harnesses have no\nequivalent yet and ignore it.",
+      "type": "boolean"
     }
   },
   "required": [

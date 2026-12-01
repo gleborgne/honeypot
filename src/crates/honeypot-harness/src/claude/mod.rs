@@ -26,7 +26,8 @@
 //! - `--permission-prompt-tool` is only passed together with an MCP config. Permissions are
 //!   answered by the engine through the HoneyPot MCP tool, never through this session, so
 //!   [`HarnessSession::answer_permission`] always fails.
-//! - `--setting-sources` is only passed when [`ClaudeConfig::setting_sources`] is set. By
+//! - `--setting-sources` is passed when [`ClaudeConfig::setting_sources`] is set (connector-wide
+//!   override, wins) or when the session has `user_settings: false` (`project,local`). By
 //!   default Claude Code loads every source (user, project, local), exactly as when the user
 //!   runs it by hand: leaving out the user's own settings is an explicit choice, never an
 //!   implicit one. `claude --help`: "Comma-separated list of setting sources to load (user,
@@ -165,8 +166,11 @@ impl ClaudeHarness {
             args.push(name.into());
             args.push(value.into());
         };
+        // Precedence: the connector-wide override, then the agent's `user_settings: false`.
         if let Some(sources) = &config.setting_sources {
             flag("--setting-sources", sources);
+        } else if !spec.user_settings {
+            flag("--setting-sources", "project,local");
         }
         if let Some(model) = &spec.model {
             flag("--model", model);
@@ -459,6 +463,31 @@ mod tests {
         let args =
             ClaudeHarness::build_args(&ClaudeConfig::default(), &SessionSpec::default(), None);
         assert!(!args.iter().any(|a| a == "--permission-prompt-tool"));
+    }
+
+    #[test]
+    fn user_settings_false_leaves_out_user_sources() {
+        let spec = SessionSpec {
+            user_settings: false,
+            ..SessionSpec::default()
+        };
+        let args = ClaudeHarness::build_args(&ClaudeConfig::default(), &spec, None);
+        let i = args
+            .iter()
+            .position(|a| a == "--setting-sources")
+            .expect("flag");
+        assert_eq!(args[i + 1], "project,local");
+        // The connector-wide override wins.
+        let config = ClaudeConfig {
+            setting_sources: Some("user".into()),
+            ..ClaudeConfig::default()
+        };
+        let args = ClaudeHarness::build_args(&config, &spec, None);
+        let i = args
+            .iter()
+            .position(|a| a == "--setting-sources")
+            .expect("flag");
+        assert_eq!(args[i + 1], "user");
     }
 
     #[test]

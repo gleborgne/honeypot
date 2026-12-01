@@ -23,7 +23,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Everything needed to start (or resume) an agent session.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionSpec {
     /// Starting directory: isolated session directory, repository, or home folder (chat).
     pub workdir: PathBuf,
@@ -46,6 +46,32 @@ pub struct SessionSpec {
     /// Extra environment variables (e.g. MCP session token).
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Whether the harness loads the user's personal settings (agent `user_settings`).
+    /// `true` (default): the harness behaves as when the user runs it by hand. `false`: the
+    /// user's own settings are left out (Claude Code: `--setting-sources project,local`).
+    /// Connectors without an equivalent ignore it.
+    #[serde(default = "default_user_settings")]
+    pub user_settings: bool,
+}
+
+fn default_user_settings() -> bool {
+    true
+}
+
+impl Default for SessionSpec {
+    fn default() -> Self {
+        Self {
+            workdir: PathBuf::new(),
+            additional_dirs: Vec::new(),
+            model: None,
+            effort: None,
+            system_prompt: None,
+            mcp_config: None,
+            resume: None,
+            env: BTreeMap::new(),
+            user_settings: true,
+        }
+    }
 }
 
 /// What a session sends back to the engine.

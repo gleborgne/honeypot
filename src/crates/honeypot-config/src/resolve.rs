@@ -180,9 +180,16 @@ pub struct ResolvedAgent {
     pub skills: Vec<String>,
     pub permissions: PermissionPolicy,
     pub mcp_servers: Vec<serde_json::Value>,
+    /// Whether the harness loads the user's personal settings (see `AgentDef::user_settings`).
+    #[serde(default = "default_true")]
+    pub user_settings: bool,
     /// Replacement agent when the quota is exhausted (project rules and learned permissions
     /// applied, no step override).
     pub fallback: Option<Box<ResolvedAgent>>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 // ---------------------------------------------------------------------------
@@ -541,6 +548,7 @@ impl<'a> Resolver<'a> {
             skills: def.skills.clone(),
             permissions: def.permissions.with_learned(&def.learned_permissions),
             mcp_servers: def.mcp_servers.clone(),
+            user_settings: def.user_settings,
             fallback: None,
         };
 

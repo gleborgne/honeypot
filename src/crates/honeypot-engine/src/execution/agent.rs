@@ -268,6 +268,7 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
             mcp_config,
             resume: resume_id,
             env,
+            user_settings: run.agent.user_settings,
         };
         let result = match harness.start(spec).await {
             Ok(mut session) => {

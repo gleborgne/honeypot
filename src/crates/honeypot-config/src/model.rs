@@ -76,6 +76,16 @@ pub struct AgentDef {
     /// Fallback agent used when the quota is exhausted.
     #[serde(default)]
     pub fallback: Option<String>,
+    /// Whether the harness loads the user's personal settings (default `true`: same as
+    /// running it by hand). `false` leaves them out; for Claude Code only the repository's
+    /// settings apply (`--setting-sources project,local`). Other harnesses have no
+    /// equivalent yet and ignore it.
+    #[serde(default = "default_true")]
+    pub user_settings: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -565,6 +575,15 @@ fallback: dev-codex
             agent.permissions.run_commands,
             Some(PermissionRule::Patterns(_))
         ));
+    }
+
+    #[test]
+    fn user_settings_defaults_to_true() {
+        let agent: AgentDef = serde_yaml_ng::from_str("name: dev\nharness: claude\n").unwrap();
+        assert!(agent.user_settings);
+        let agent: AgentDef =
+            serde_yaml_ng::from_str("name: dev\nharness: claude\nuser_settings: false\n").unwrap();
+        assert!(!agent.user_settings);
     }
 
     #[test]

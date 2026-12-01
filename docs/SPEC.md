@@ -185,10 +185,12 @@ permissions:
   git_push: deny
 mcp_servers: []          # serveurs MCP en plus (celui de HoneyPot est toujours branché)
 fallback: dev-codex      # agent remplaçant si quota épuisé (optionnel)
+user_settings: true      # charge les réglages personnels de l'utilisateur pour le harnais (défaut true)
 ```
 
 - **Politique par défaut** : modification libre des fichiers de l'espace de travail ; demande pour le reste (réseau, suppression, push git).
 - **Surcharges** : un seul ordre de priorité, le plus à droite gagne → `définition de l'agent` < `règles du projet` (dans `projet.yaml`, dont les permissions apprises « dans ce projet ») < `orchestration enfant` < `orchestration parente`. Une orchestration peut changer le harnais, le modèle et la politique de permissions d'un agent pour une étape. Rien n'est redéfini au lancement d'une tâche.
+- **`user_settings`** (défaut `true`) : `true` = le harnais se comporte comme lorsque l'utilisateur le lance à la main (réglages personnels chargés) ; `false` = ils sont écartés et seuls ceux du dépôt s'appliquent (Claude Code : `--setting-sources project,local`). Sans effet pour les harnais qui n'ont pas d'équivalent ; propre à l'agent, une orchestration ne le surcharge pas.
 - Les demandes de permission non couvertes par la politique remontent dans la **boîte de réception**.
 
 ### Permissions qui apprennent **[MVP, version simple]**
