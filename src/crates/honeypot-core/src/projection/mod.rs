@@ -11,6 +11,7 @@
 mod execution;
 mod global;
 mod project;
+mod transcript;
 
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -22,6 +23,7 @@ pub use execution::{
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use project::{ChatRecord, ExecutionRef, ProjectState, TaskRecord};
+pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 
 /// State computed from a journal of `Self::Event`.
 pub trait Projection: Default + Serialize + DeserializeOwned {

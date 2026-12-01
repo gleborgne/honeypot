@@ -190,6 +190,8 @@ pub(crate) struct AgentEntry {
     /// Policy of the resolved agent currently running (set at each session start,
     /// so a quota fallback brings its own policy).
     pub permissions: PermissionPolicy,
+    /// Input side of the agent's harness session, while one runs (human messages).
+    pub live: Option<crate::messages::LiveSession>,
 }
 
 pub(crate) struct ExecutionCtx {
@@ -712,6 +714,7 @@ impl ExecutionCtx {
                 mailbox: Vec::new(),
                 supervisor,
                 permissions: PermissionPolicy::default(),
+                live: None,
             },
         );
         Ok((id, slot))

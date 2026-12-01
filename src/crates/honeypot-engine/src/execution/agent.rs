@@ -11,17 +11,20 @@ use honeypot_config::resolve::{ResolvedAgent, ResolvedAgentStep, ResolvedSupervi
 use honeypot_core::{
     ExecutionEvent, ExecutionStatus, HarnessKind, HumanAnswer, PermissionDecision, StepId,
 };
-use honeypot_harness::{HarnessEvent, HarnessSession, SessionSpec, SkillSource};
+use honeypot_harness::{
+    HarnessEvent, HarnessSession, MidTurn, SessionSpec, SkillSource, UserMessage,
+};
 use honeypot_mcp::{
     CallerIdentity, SessionRegistry, SessionToken, TOKEN_ENV_VAR, acp_mcp_server,
     claude_long_wait_env, claude_mcp_config,
 };
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::artifacts::{HUMAN_FEEDBACK_MD, TASK_MD};
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::mcp::{answer_text, mcp_role};
+use crate::messages::{InboxMessage, LiveSession, journal_output};
 use crate::scheduler::{AgentRequest, QuotaKey, WaitReason};
 use crate::slot::AgentSlot;
 use crate::sync::lock;
@@ -311,7 +314,38 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
         };
         let result = match harness.start(spec).await {
             Ok(mut session) => {
-                let result = play_turn(ctx, run, session.as_mut(), bridged, prompt).await;
+                let (tx, mut inbox) = mpsc::unbounded_channel();
+                ctx.with_agent(&run.id, |e| {
+                    e.live = Some(LiveSession {
+                        inbox: tx,
+                        mid_turn: session.mid_turn(),
+                        accepts_images: session.accepts_images(),
+                    });
+                });
+                let result = match ctx.append(ExecutionEvent::AgentSessionStarted {
+                    step: run.step.clone(),
+                    agent: run.id.to_string(),
+                    name: run.agent.name.clone(),
+                    harness: kind,
+                    model: run.agent.model.clone(),
+                }) {
+                    Ok(()) => {
+                        play_turn(ctx, run, session.as_mut(), bridged, prompt, &mut inbox).await
+                    }
+                    Err(e) => Err(e),
+                };
+                ctx.with_agent(&run.id, |e| e.live = None);
+                inbox.close();
+                while let Ok(late) = inbox.try_recv() {
+                    ctx.append(ExecutionEvent::AgentError {
+                        step: run.step.clone(),
+                        agent: run.id.to_string(),
+                        message: format!(
+                            "message {} was not delivered: the agent finished its turn",
+                            late.id
+                        ),
+                    })?;
+                }
                 if let Err(e) = session.stop().await {
                     tracing::debug!(agent = %run.id, error = %e, "stopping the session");
                 }
@@ -383,14 +417,39 @@ async fn long_human_wait(ctx: &ExecutionCtx, run: &AgentRun) {
     }
 }
 
+/// A human message that reached the inbox during a turn: sent at once when the harness
+/// takes input mid-turn, otherwise held for the turn end.
+async fn take_human_message(
+    ctx: &ExecutionCtx,
+    run: &AgentRun,
+    session: &mut dyn HarnessSession,
+    message: InboxMessage,
+    held: &mut Vec<InboxMessage>,
+) -> Result<(), EngineError> {
+    match session.mid_turn() {
+        MidTurn::Queue => held.push(message),
+        MidTurn::Deliver => {
+            if let Err(e) = session.send(message.message).await {
+                ctx.append(ExecutionEvent::AgentError {
+                    step: run.step.clone(),
+                    agent: run.id.to_string(),
+                    message: format!("cannot deliver message {}: {e}", message.id),
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn play_turn(
     ctx: &Arc<ExecutionCtx>,
     run: &AgentRun,
     session: &mut dyn HarnessSession,
     bridged: bool,
     prompt: String,
+    inbox: &mut mpsc::UnboundedReceiver<InboxMessage>,
 ) -> Result<Turn, EngineError> {
-    if let Err(e) = session.send(prompt).await {
+    if let Err(e) = session.send(UserMessage::text(prompt)).await {
         return Ok(Turn::End(Attempt::Failed(format!(
             "cannot send the prompt: {e}"
         ))));
@@ -398,23 +457,28 @@ async fn play_turn(
     let agent = run.id.to_string();
     let mut last_message = None;
     let mut session_id: Option<String> = None;
+    // Human messages waiting for the turn end (harness without mid-turn input).
+    let mut held: Vec<InboxMessage> = Vec::new();
     loop {
         // Only MCP sessions with a known id can be parked: their tool calls run
         // outside the event stream, and resuming needs the id.
         let parkable = !bridged && session_id.is_some();
-        let event = if parkable {
-            tokio::select! {
-                event = session.next_event() => event,
-                () = long_human_wait(ctx, run) => {
-                    let (parked, previous) = ctx.park_human_requests(&run.id);
-                    if let (false, Some(session)) = (parked.is_empty(), session_id.clone()) {
-                        return Ok(Turn::Parked { session, parked, previous });
-                    }
-                    continue;
-                }
+        // Biased: a human message waiting is handed over before the next agent event, so
+        // a harness that takes input mid-turn reads it in the running turn.
+        let event = tokio::select! {
+            biased;
+            Some(message) = inbox.recv() => {
+                take_human_message(ctx, run, session, message, &mut held).await?;
+                continue;
             }
-        } else {
-            session.next_event().await
+            event = session.next_event() => event,
+            () = long_human_wait(ctx, run), if parkable => {
+                let (parked, previous) = ctx.park_human_requests(&run.id);
+                if let (false, Some(session)) = (parked.is_empty(), session_id.clone()) {
+                    return Ok(Turn::Parked { session, parked, previous });
+                }
+                continue;
+            }
         };
         let Some(event) = event else {
             return Ok(Turn::End(Attempt::Failed(
@@ -423,7 +487,17 @@ async fn play_turn(
         };
         match event {
             HarnessEvent::SessionStarted { session_id: id } => session_id = Some(id),
-            HarnessEvent::ToolResult { .. } => {}
+            HarnessEvent::ToolResult {
+                id,
+                output,
+                is_error,
+            } => ctx.append(ExecutionEvent::ToolResult {
+                step: run.step.clone(),
+                agent: agent.clone(),
+                call_id: id,
+                output: journal_output(output),
+                is_error,
+            })?,
             HarnessEvent::MessageDelta { text } => ctx.emit(EngineEvent::Delta {
                 execution: ctx.id.clone(),
                 step: run.step.clone(),
@@ -438,12 +512,13 @@ async fn play_turn(
                 })?;
                 last_message = Some(text);
             }
-            HarnessEvent::ToolCall { name, input, .. } => {
+            HarnessEvent::ToolCall { id, name, input } => {
                 ctx.append(ExecutionEvent::ToolCall {
                     step: run.step.clone(),
                     agent: agent.clone(),
                     tool: name.clone(),
                     input: input.clone(),
+                    call_id: (!id.is_empty()).then_some(id),
                 })?;
                 if bridged && engine_tool_name(&name).is_some() {
                     let outcome = match ToolRequest::from_call(&name, input) {
@@ -476,14 +551,49 @@ async fn play_turn(
                 }
             }
             HarnessEvent::TurnCompleted { .. } => {
-                return Ok(Turn::End(Attempt::Completed(last_message)));
+                ctx.append(ExecutionEvent::AgentTurnCompleted {
+                    step: run.step.clone(),
+                    agent: agent.clone(),
+                })?;
+                while let Ok(message) = inbox.try_recv() {
+                    held.push(message);
+                }
+                if held.is_empty() {
+                    return Ok(Turn::End(Attempt::Completed(last_message)));
+                }
+                // Messages written during the turn: one more turn answers them.
+                let ids: Vec<String> = held.iter().map(|m| m.id.clone()).collect();
+                let merged = UserMessage::merge(held.drain(..).map(|m| m.message));
+                if let Err(e) = session.send(merged).await {
+                    return Ok(Turn::End(Attempt::Failed(format!(
+                        "cannot send the human message: {e}"
+                    ))));
+                }
+                for message in ids {
+                    ctx.append(ExecutionEvent::HumanMessageDelivered {
+                        step: run.step.clone(),
+                        agent: agent.clone(),
+                        message,
+                    })?;
+                }
             }
             HarnessEvent::QuotaExhausted { .. } => return Ok(Turn::End(Attempt::Quota)),
-            HarnessEvent::Error { message } => return Ok(Turn::End(Attempt::Failed(message))),
+            HarnessEvent::Error { message } => {
+                ctx.append(ExecutionEvent::AgentError {
+                    step: run.step.clone(),
+                    agent: agent.clone(),
+                    message: message.clone(),
+                })?;
+                return Ok(Turn::End(Attempt::Failed(message)));
+            }
             HarnessEvent::Exited { code } => {
-                return Ok(Turn::End(Attempt::Failed(format!(
-                    "the harness exited during the turn (code {code:?})"
-                ))));
+                let message = format!("the harness exited during the turn (code {code:?})");
+                ctx.append(ExecutionEvent::AgentError {
+                    step: run.step.clone(),
+                    agent: agent.clone(),
+                    message: message.clone(),
+                })?;
+                return Ok(Turn::End(Attempt::Failed(message)));
             }
         }
     }

@@ -124,10 +124,17 @@ pub enum ProjectEvent {
         execution: ExecutionId,
         orchestration: String,
     },
+    /// A free chat (§9) was opened: an agent session on the project outside any execution.
     ChatCreated {
         chat: ChatId,
         harness: HarnessKind,
         model: Option<String>,
+        /// Agent definition the chat runs (`chat` by default).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        /// Title shown in the chat list (the first message, shortened).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
     TaskDeleted {
         task: TaskId,
@@ -173,6 +180,9 @@ pub enum ExecutionEvent {
         agent: String,
         tool: String,
         input: serde_json::Value,
+        /// Harness id of the call, matched by [`ExecutionEvent::ToolResult`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call_id: Option<String>,
     },
     ArtifactWritten {
         step: StepId,
@@ -230,6 +240,79 @@ pub enum ExecutionEvent {
         #[serde(default)]
         safety_ref: Option<String>,
     },
+
+    // --- Agent sessions as a chat (§6 "Mode chat", §9) ---------------------------------
+    // `agent` is the id of the running agent (`dev-1`), the key of its transcript.
+    /// An agent session started (one per harness session, retries included).
+    AgentSessionStarted {
+        step: StepId,
+        agent: String,
+        /// Agent definition name (`dev`).
+        name: String,
+        harness: HarnessKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+    },
+    /// A human wrote to a running agent (text, plus images stored in the data folder).
+    HumanMessage {
+        step: StepId,
+        agent: String,
+        /// Message id, unique in the journal.
+        id: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
+        delivery: MessageDelivery,
+    },
+    /// A message held for the next turn ([`MessageDelivery::NextTurn`]) was sent.
+    HumanMessageDelivered {
+        step: StepId,
+        agent: String,
+        message: String,
+    },
+    /// Result of a tool call (output truncated by the engine).
+    ToolResult {
+        step: StepId,
+        agent: String,
+        call_id: String,
+        #[serde(default)]
+        output: serde_json::Value,
+        #[serde(default)]
+        is_error: bool,
+    },
+    /// The agent finished a turn and waits for input.
+    AgentTurnCompleted {
+        step: StepId,
+        agent: String,
+    },
+    /// Error reported by the agent session.
+    AgentError {
+        step: StepId,
+        agent: String,
+        message: String,
+    },
+}
+
+/// An image attached to a [`ExecutionEvent::HumanMessage`]. The bytes live in the data
+/// folder (`attachments/<file>` next to the journal), never in the journal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: String,
+    pub media_type: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// File name in the attachments folder.
+    pub file: String,
+}
+
+/// When a human message reaches the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageDelivery {
+    /// Sent to the session at once (between turns, or mid-turn when the harness takes it).
+    Immediate,
+    /// The harness cannot take input during a turn: sent when the running turn ends.
+    NextTurn,
 }
 
 impl EventPayload for ExecutionEvent {

@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use honeypot_core::{ExecutionId, RequestId};
+use honeypot_core::{ChatId, ExecutionId, RequestId};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -33,6 +33,26 @@ pub enum EngineError {
     InvalidArtifactName(String),
     #[error("{0}")]
     Invalid(String),
+
+    // --- Human messages to agent sessions (see `crate::messages`) ---
+    #[error("unknown agent {0:?}")]
+    UnknownAgent(String),
+    /// The agent exists but has no live session to write to (queued, parked, finished).
+    #[error("agent {0:?} has no running session")]
+    AgentNotRunning(String),
+    #[error("unknown chat {0}")]
+    UnknownChat(ChatId),
+    #[error("the message is empty")]
+    EmptyMessage,
+    #[error("too many images: {count} (at most {max})")]
+    TooManyImages { count: usize, max: usize },
+    #[error("image of {size} bytes is too large (at most {max})")]
+    ImageTooLarge { size: usize, max: usize },
+    #[error("unsupported image type {0:?} (png, jpeg, gif or webp)")]
+    ImageTypeUnsupported(String),
+    /// The agent's harness takes no images.
+    #[error("this agent's harness does not accept images")]
+    ImagesUnsupported,
 }
 
 impl EngineError {

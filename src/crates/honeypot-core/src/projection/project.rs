@@ -46,6 +46,10 @@ pub struct ChatRecord {
     pub harness: HarnessKind,
     pub model: Option<String>,
     pub created_at: Timestamp,
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 impl TaskRecord {
@@ -156,6 +160,8 @@ impl Projection for ProjectState {
                 chat,
                 harness,
                 model,
+                agent,
+                title,
             } => {
                 self.chats.insert(
                     chat.clone(),
@@ -163,6 +169,8 @@ impl Projection for ProjectState {
                         harness: *harness,
                         model: model.clone(),
                         created_at: ts,
+                        agent: agent.clone(),
+                        title: title.clone(),
                     },
                 );
             }

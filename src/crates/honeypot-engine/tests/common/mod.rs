@@ -21,7 +21,8 @@ use honeypot_engine::{
 };
 use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_harness::{
-    Harness, HarnessError, HarnessEvent, HarnessSession, PermissionDecision, SessionSpec,
+    Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
+    UserMessage,
 };
 use honeypot_store::{DataLayout, EventLog};
 use tempfile::TempDir;
@@ -40,6 +41,8 @@ pub struct SessionRecord {
     pub env: BTreeMap<String, String>,
     pub additional_dirs: Vec<PathBuf>,
     pub prompts: Vec<String>,
+    /// Every message sent, images included (`prompts` keeps their text).
+    pub messages: Vec<UserMessage>,
     /// The full spec the session was started with.
     pub spec: SessionSpec,
 }
@@ -127,6 +130,7 @@ impl Harness for Router {
                 env: spec.env.clone(),
                 additional_dirs: spec.additional_dirs.clone(),
                 prompts: Vec::new(),
+                messages: Vec::new(),
                 spec: spec.clone(),
             }));
             state.sessions.push(Arc::clone(&record));
@@ -148,9 +152,21 @@ impl HarnessSession for Recording {
         self.inner.session_id()
     }
 
-    async fn send(&mut self, text: String) -> Result<(), HarnessError> {
-        self.record.lock().unwrap().prompts.push(text.clone());
-        self.inner.send(text).await
+    fn mid_turn(&self) -> MidTurn {
+        self.inner.mid_turn()
+    }
+
+    fn accepts_images(&self) -> bool {
+        self.inner.accepts_images()
+    }
+
+    async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {
+        {
+            let mut record = self.record.lock().unwrap();
+            record.prompts.push(message.text.clone());
+            record.messages.push(message.clone());
+        }
+        self.inner.send(message).await
     }
 
     async fn next_event(&mut self) -> Option<HarnessEvent> {

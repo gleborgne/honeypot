@@ -20,6 +20,7 @@ mod execution;
 pub mod git_env;
 mod journal;
 pub mod mcp;
+pub mod messages;
 pub mod permissions;
 pub mod recovery;
 pub mod registry;

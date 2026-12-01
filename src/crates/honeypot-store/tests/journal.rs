@@ -50,6 +50,7 @@ fn execution_script() -> Vec<ExecutionEvent> {
             agent: "writer".into(),
             tool: "Bash".into(),
             input: serde_json::json!({"command": "cargo test"}),
+            call_id: None,
         },
         ExecutionEvent::ArtifactWritten {
             step: "spec".into(),

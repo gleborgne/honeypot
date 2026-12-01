@@ -179,7 +179,14 @@ impl Projection for ExecutionState {
                 state,
                 reason,
             } => self.set_step(step, *state, reason.clone(), ts),
-            ExecutionEvent::AgentMessage { .. } | ExecutionEvent::ToolCall { .. } => {
+            ExecutionEvent::AgentMessage { .. }
+            | ExecutionEvent::ToolCall { .. }
+            | ExecutionEvent::AgentSessionStarted { .. }
+            | ExecutionEvent::HumanMessage { .. }
+            | ExecutionEvent::HumanMessageDelivered { .. }
+            | ExecutionEvent::ToolResult { .. }
+            | ExecutionEvent::AgentTurnCompleted { .. }
+            | ExecutionEvent::AgentError { .. } => {
                 // Timeline only: read from the journal, not kept in the state.
             }
             ExecutionEvent::ArtifactWritten { step, name } => {

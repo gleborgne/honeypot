@@ -1,0 +1,401 @@
+//! Agent transcripts: an agent session read as a chat (§6 "Mode chat", §9).
+//!
+//! A transcript is folded from the execution journal (or a chat journal, which uses the same
+//! events), so the journal stays the only store. It keeps the events of one agent id
+//! (`dev-1`), in journal order: agent messages, tool calls with their results, permission
+//! requests with their answers, human messages, turn ends and errors.
+
+use std::collections::BTreeMap;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::event::{
+    Attachment, EventEnvelope, ExecutionEvent, MessageDelivery, PermissionDecision,
+};
+use crate::{HarnessKind, RequestId, StepId};
+
+/// One entry of a transcript.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TranscriptEntry {
+    /// Sequence number of the event that created the entry.
+    pub seq: u64,
+    pub ts: Timestamp,
+    #[serde(flatten)]
+    pub item: TranscriptItem,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TranscriptItem {
+    /// A harness session started (first one, or a retry / resume).
+    SessionStarted {
+        step: StepId,
+        name: String,
+        harness: HarnessKind,
+        #[serde(default)]
+        model: Option<String>,
+    },
+    AgentMessage {
+        text: String,
+    },
+    ToolCall {
+        #[serde(default)]
+        call_id: Option<String>,
+        tool: String,
+        input: serde_json::Value,
+        /// Filled by the matching tool result.
+        #[serde(default)]
+        output: Option<serde_json::Value>,
+        #[serde(default)]
+        is_error: bool,
+    },
+    Permission {
+        request: RequestId,
+        tool: String,
+        input: serde_json::Value,
+        /// `None` while pending.
+        #[serde(default)]
+        decision: Option<PermissionDecision>,
+    },
+    HumanMessage {
+        id: String,
+        text: String,
+        #[serde(default)]
+        attachments: Vec<Attachment>,
+        delivery: MessageDelivery,
+        /// False while a [`MessageDelivery::NextTurn`] message waits for the turn end.
+        delivered: bool,
+    },
+    TurnCompleted,
+    Error {
+        message: String,
+    },
+}
+
+/// One agent of a journal that has a transcript.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionSummary {
+    /// Agent id (`dev-1`): the transcript key.
+    pub agent: String,
+    /// Agent definition name (`dev`).
+    pub name: String,
+    pub step: StepId,
+    pub harness: HarnessKind,
+    #[serde(default)]
+    pub model: Option<String>,
+    pub started_at: Timestamp,
+    pub last_activity: Timestamp,
+    /// Agent and human messages.
+    pub messages: usize,
+}
+
+/// The transcript of `agent`.
+pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<TranscriptEntry> {
+    let mut out: Vec<TranscriptEntry> = Vec::new();
+    // Index in `out` of tool calls by call id, and of permission requests by request id.
+    let mut calls: BTreeMap<String, usize> = BTreeMap::new();
+    let mut permissions: BTreeMap<RequestId, usize> = BTreeMap::new();
+    let mut held: BTreeMap<String, usize> = BTreeMap::new();
+    for env in events {
+        let push = |out: &mut Vec<TranscriptEntry>, item| {
+            out.push(TranscriptEntry {
+                seq: env.seq,
+                ts: env.ts,
+                item,
+            });
+            out.len() - 1
+        };
+        match &env.event {
+            ExecutionEvent::PermissionAnswered { request, decision } => {
+                if let Some(&i) = permissions.get(request)
+                    && let TranscriptItem::Permission { decision: d, .. } = &mut out[i].item
+                {
+                    *d = Some(*decision);
+                }
+                continue;
+            }
+            event if event_agent(event) != Some(agent) => continue,
+            _ => {}
+        }
+        match &env.event {
+            ExecutionEvent::AgentSessionStarted {
+                step,
+                name,
+                harness,
+                model,
+                ..
+            } => {
+                push(
+                    &mut out,
+                    TranscriptItem::SessionStarted {
+                        step: step.clone(),
+                        name: name.clone(),
+                        harness: *harness,
+                        model: model.clone(),
+                    },
+                );
+            }
+            ExecutionEvent::AgentMessage { text, .. } => {
+                push(
+                    &mut out,
+                    TranscriptItem::AgentMessage { text: text.clone() },
+                );
+            }
+            ExecutionEvent::ToolCall {
+                tool,
+                input,
+                call_id,
+                ..
+            } => {
+                let i = push(
+                    &mut out,
+                    TranscriptItem::ToolCall {
+                        call_id: call_id.clone(),
+                        tool: tool.clone(),
+                        input: input.clone(),
+                        output: None,
+                        is_error: false,
+                    },
+                );
+                if let Some(id) = call_id {
+                    calls.insert(id.clone(), i);
+                }
+            }
+            ExecutionEvent::ToolResult {
+                call_id,
+                output,
+                is_error,
+                ..
+            } => {
+                if let Some(&i) = calls.get(call_id)
+                    && let TranscriptItem::ToolCall {
+                        output: o,
+                        is_error: e,
+                        ..
+                    } = &mut out[i].item
+                {
+                    *o = Some(output.clone());
+                    *e = *is_error;
+                }
+            }
+            ExecutionEvent::PermissionRequested {
+                request,
+                tool,
+                input,
+                ..
+            } => {
+                let i = push(
+                    &mut out,
+                    TranscriptItem::Permission {
+                        request: request.clone(),
+                        tool: tool.clone(),
+                        input: input.clone(),
+                        decision: None,
+                    },
+                );
+                permissions.insert(request.clone(), i);
+            }
+            ExecutionEvent::HumanMessage {
+                id,
+                text,
+                attachments,
+                delivery,
+                ..
+            } => {
+                let i = push(
+                    &mut out,
+                    TranscriptItem::HumanMessage {
+                        id: id.clone(),
+                        text: text.clone(),
+                        attachments: attachments.clone(),
+                        delivery: *delivery,
+                        delivered: *delivery == MessageDelivery::Immediate,
+                    },
+                );
+                held.insert(id.clone(), i);
+            }
+            ExecutionEvent::HumanMessageDelivered { message, .. } => {
+                if let Some(&i) = held.get(message)
+                    && let TranscriptItem::HumanMessage { delivered, .. } = &mut out[i].item
+                {
+                    *delivered = true;
+                }
+            }
+            ExecutionEvent::AgentTurnCompleted { .. } => {
+                push(&mut out, TranscriptItem::TurnCompleted);
+            }
+            ExecutionEvent::AgentError { message, .. } => {
+                push(
+                    &mut out,
+                    TranscriptItem::Error {
+                        message: message.clone(),
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The agents of a journal that have a session, in start order.
+pub fn sessions(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<SessionSummary> {
+    let mut out: Vec<SessionSummary> = Vec::new();
+    for env in events {
+        let Some(agent) = event_agent(&env.event) else {
+            continue;
+        };
+        if let ExecutionEvent::AgentSessionStarted {
+            step,
+            name,
+            harness,
+            model,
+            ..
+        } = &env.event
+            && !out.iter().any(|s| s.agent == agent)
+        {
+            out.push(SessionSummary {
+                agent: agent.to_owned(),
+                name: name.clone(),
+                step: step.clone(),
+                harness: *harness,
+                model: model.clone(),
+                started_at: env.ts,
+                last_activity: env.ts,
+                messages: 0,
+            });
+        }
+        let Some(summary) = out.iter_mut().find(|s| s.agent == agent) else {
+            continue;
+        };
+        summary.last_activity = env.ts;
+        if matches!(
+            env.event,
+            ExecutionEvent::AgentMessage { .. } | ExecutionEvent::HumanMessage { .. }
+        ) {
+            summary.messages += 1;
+        }
+    }
+    out
+}
+
+/// The agent id an event belongs to, for the transcript events.
+fn event_agent(event: &ExecutionEvent) -> Option<&str> {
+    match event {
+        ExecutionEvent::AgentSessionStarted { agent, .. }
+        | ExecutionEvent::AgentMessage { agent, .. }
+        | ExecutionEvent::ToolCall { agent, .. }
+        | ExecutionEvent::ToolResult { agent, .. }
+        | ExecutionEvent::PermissionRequested { agent, .. }
+        | ExecutionEvent::HumanMessage { agent, .. }
+        | ExecutionEvent::HumanMessageDelivered { agent, .. }
+        | ExecutionEvent::AgentTurnCompleted { agent, .. }
+        | ExecutionEvent::AgentError { agent, .. } => Some(agent),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::projection::test_util::envelopes;
+
+    fn step() -> StepId {
+        StepId::from("implement")
+    }
+
+    #[test]
+    fn folds_one_agent_into_a_chat() {
+        let events = envelopes(vec![
+            ExecutionEvent::AgentSessionStarted {
+                step: step(),
+                agent: "dev-1".into(),
+                name: "dev".into(),
+                harness: HarnessKind::Fake,
+                model: None,
+            },
+            ExecutionEvent::AgentMessage {
+                step: step(),
+                agent: "other-1".into(),
+                text: "not mine".into(),
+            },
+            ExecutionEvent::ToolCall {
+                step: step(),
+                agent: "dev-1".into(),
+                tool: "Read".into(),
+                input: serde_json::json!({"path": "a"}),
+                call_id: Some("t1".into()),
+            },
+            ExecutionEvent::PermissionRequested {
+                request: RequestId::from("p1"),
+                step: step(),
+                agent: "dev-1".into(),
+                tool: "Bash".into(),
+                input: serde_json::Value::Null,
+            },
+            ExecutionEvent::ToolResult {
+                step: step(),
+                agent: "dev-1".into(),
+                call_id: "t1".into(),
+                output: serde_json::json!("content"),
+                is_error: false,
+            },
+            ExecutionEvent::PermissionAnswered {
+                request: RequestId::from("p1"),
+                decision: PermissionDecision::AllowOnce,
+            },
+            ExecutionEvent::HumanMessage {
+                step: step(),
+                agent: "dev-1".into(),
+                id: "m1".into(),
+                text: "also add tests".into(),
+                attachments: Vec::new(),
+                delivery: MessageDelivery::NextTurn,
+            },
+            ExecutionEvent::AgentTurnCompleted {
+                step: step(),
+                agent: "dev-1".into(),
+            },
+            ExecutionEvent::HumanMessageDelivered {
+                step: step(),
+                agent: "dev-1".into(),
+                message: "m1".into(),
+            },
+            ExecutionEvent::AgentMessage {
+                step: step(),
+                agent: "dev-1".into(),
+                text: "Tests added.".into(),
+            },
+        ]);
+        let items: Vec<TranscriptItem> = transcript(&events, "dev-1")
+            .into_iter()
+            .map(|e| e.item)
+            .collect();
+        assert_eq!(items.len(), 6);
+        assert!(
+            matches!(&items[1], TranscriptItem::ToolCall { output: Some(o), .. } if o == "content")
+        );
+        assert!(matches!(
+            &items[2],
+            TranscriptItem::Permission {
+                decision: Some(PermissionDecision::AllowOnce),
+                ..
+            }
+        ));
+        assert!(matches!(
+            &items[3],
+            TranscriptItem::HumanMessage {
+                delivered: true,
+                delivery: MessageDelivery::NextTurn,
+                ..
+            }
+        ));
+        assert_eq!(items[4], TranscriptItem::TurnCompleted);
+
+        let sessions = sessions(&events);
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].agent, "dev-1");
+        assert_eq!(sessions[0].messages, 2);
+    }
+}

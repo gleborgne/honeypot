@@ -24,6 +24,8 @@ use honeypot_core::{ChatId, ExecutionId, ProjectId};
 pub const DATA_DIR_ENV: &str = "HONEYPOT_DATA_DIR";
 
 const EVENTS_FILE: &str = "events.jsonl";
+/// Folder of the images attached to human messages (next to a journal).
+const ATTACHMENTS_DIR: &str = "attachments";
 
 #[derive(Debug, Clone)]
 pub struct DataLayout {
@@ -98,10 +100,22 @@ impl DataLayout {
     }
 
     pub fn chat_events(&self, project: &ProjectId, chat: &ChatId) -> PathBuf {
-        self.project_dir(project)
-            .join("chats")
-            .join(chat.as_str())
-            .join(EVENTS_FILE)
+        self.chat_dir(project, chat).join(EVENTS_FILE)
+    }
+
+    /// Folder of a free chat (§9): `projects/<p>/chats/<id>/`.
+    pub fn chat_dir(&self, project: &ProjectId, chat: &ChatId) -> PathBuf {
+        self.project_dir(project).join("chats").join(chat.as_str())
+    }
+
+    /// Images attached to the human messages of an execution (§6 "Mode chat").
+    pub fn execution_attachments(&self, project: &ProjectId, execution: &ExecutionId) -> PathBuf {
+        self.execution_dir(project, execution).join(ATTACHMENTS_DIR)
+    }
+
+    /// Images attached to the human messages of a free chat.
+    pub fn chat_attachments(&self, project: &ProjectId, chat: &ChatId) -> PathBuf {
+        self.chat_dir(project, chat).join(ATTACHMENTS_DIR)
     }
 
     /// Root of the agents' ephemeral session directories (§4).

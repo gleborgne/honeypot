@@ -23,7 +23,7 @@ use honeypot_engine::{
 };
 use honeypot_harness::{
     Harness, HarnessError, HarnessEvent, HarnessSession, PermissionDecision as HarnessDecision,
-    SessionSpec,
+    SessionSpec, UserMessage,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -217,7 +217,8 @@ impl HarnessSession for HttpSession {
         None
     }
 
-    async fn send(&mut self, text: String) -> Result<(), HarnessError> {
+    async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {
+        let text = message.text;
         let id = {
             let mut log = self.log.lock().unwrap();
             log.prompts.push(text.clone());
