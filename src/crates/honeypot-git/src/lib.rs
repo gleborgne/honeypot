@@ -476,6 +476,12 @@ impl Repo {
         Ok(())
     }
 
+    /// Forgets the worktrees whose directory is gone (`git worktree prune`).
+    pub fn prune_worktrees(&self) -> Result<()> {
+        self.git().args(["worktree", "prune"]).run()?;
+        Ok(())
+    }
+
     /// Deletes a local branch (`git branch -D`).
     pub fn delete_branch(&self, branch: &str) -> Result<()> {
         if branch.starts_with('-') {

@@ -348,22 +348,30 @@ impl ExecutionCtx {
         tool: &str,
         input: &serde_json::Value,
     ) -> PolicyVerdict {
-        let Some((name, policy, workdir)) = self.with_agent(agent, |e| {
+        let Some((name, policy, workdir, artifacts)) = self.with_agent(agent, |e| {
             (
                 e.info.name.clone(),
                 e.permissions.clone(),
                 e.workdir.clone(),
+                e.scope.artifacts.root_dir().to_path_buf(),
             )
         }) else {
             return PolicyVerdict::Ask;
         };
-        let mut dirs: Vec<PathBuf> = self
+        let mut workspace: Vec<PathBuf> = self
             .workspace
             .repos()
             .iter()
             .map(|r| r.workdir.clone())
             .collect();
-        dirs.push(workdir);
+        workspace.push(workdir);
+        // The whole artifacts folder: shared artifacts (`task.md`…) sit at its root,
+        // a sub-orchestration's own ones in a sub-folder.
+        let artifacts = [artifacts];
+        let dirs = permissions::Dirs {
+            workspace: &workspace,
+            artifacts: &artifacts,
+        };
         let verdict = permissions::evaluate(&policy, tool, input, &dirs);
         if verdict != PolicyVerdict::Ask {
             return verdict;

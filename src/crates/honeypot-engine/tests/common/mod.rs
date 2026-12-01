@@ -38,6 +38,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub struct SessionRecord {
     pub agent: String,
     pub env: BTreeMap<String, String>,
+    pub additional_dirs: Vec<PathBuf>,
     pub prompts: Vec<String>,
 }
 
@@ -122,6 +123,7 @@ impl Harness for Router {
             let record = Arc::new(Mutex::new(SessionRecord {
                 agent,
                 env: spec.env.clone(),
+                additional_dirs: spec.additional_dirs.clone(),
                 prompts: Vec::new(),
             }));
             state.sessions.push(Arc::clone(&record));
@@ -223,7 +225,17 @@ impl Fixture {
         orchestrations: &[(&str, &str)],
         total_slots: Option<usize>,
     ) -> Self {
-        Self::custom(agents, orchestrations, |layout, router, git_host| {
+        Self::new_in("data", agents, orchestrations, total_slots)
+    }
+
+    /// [`Fixture::new`] with the data folder at `data` (relative to the temporary folder).
+    pub fn new_in(
+        data: &str,
+        agents: &[(&str, &str)],
+        orchestrations: &[(&str, &str)],
+        total_slots: Option<usize>,
+    ) -> Self {
+        Self::custom_in(data, agents, orchestrations, |layout, router, git_host| {
             let mut harnesses = HarnessRegistry::new();
             harnesses.register_bridged(HarnessKind::Fake, Arc::new(router.clone()));
             harnesses.register_bridged(
@@ -244,6 +256,15 @@ impl Fixture {
     /// Same configuration root, with the engine built by `build` (harnesses,
     /// limits, MCP server…).
     pub fn custom(
+        agents: &[(&str, &str)],
+        orchestrations: &[(&str, &str)],
+        build: impl FnOnce(DataLayout, &Router, Arc<FakeGitHost>) -> Engine,
+    ) -> Self {
+        Self::custom_in("data", agents, orchestrations, build)
+    }
+
+    pub fn custom_in(
+        data: &str,
         agents: &[(&str, &str)],
         orchestrations: &[(&str, &str)],
         build: impl FnOnce(DataLayout, &Router, Arc<FakeGitHost>) -> Engine,
@@ -285,7 +306,7 @@ impl Fixture {
         )
         .unwrap();
 
-        let layout = DataLayout::new(tmp.path().join("data"));
+        let layout = DataLayout::new(tmp.path().join(data));
         let router = Router::new(HarnessKind::Fake);
         let git_host = Arc::new(FakeGitHost::new());
         let engine = build(layout.clone(), &router, git_host.clone());
@@ -307,17 +328,24 @@ impl Fixture {
     }
 
     pub fn start(&self, orchestration: &str, mode: WorkspaceMode) -> ExecutionHandle {
+        self.try_start(orchestration, mode)
+            .expect("execution starts")
+    }
+
+    pub fn try_start(
+        &self,
+        orchestration: &str,
+        mode: WorkspaceMode,
+    ) -> Result<ExecutionHandle, honeypot_engine::EngineError> {
         let task = TaskSpec::new("Add a greeting")
             .with_description("Print hello on start.")
             .with_criteria(["The greeting is printed"]);
-        self.engine
-            .start(StartRequest {
-                task,
-                resolved: self.resolve(orchestration),
-                mode,
-                repos: None,
-            })
-            .expect("execution starts")
+        self.engine.start(StartRequest {
+            task,
+            resolved: self.resolve(orchestration),
+            mode,
+            repos: None,
+        })
     }
 
     pub fn project(&self) -> ProjectId {

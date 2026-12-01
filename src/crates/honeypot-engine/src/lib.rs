@@ -13,9 +13,11 @@
 
 pub mod actions;
 pub mod artifacts;
+pub mod commands;
 pub mod error;
 pub mod events;
 mod execution;
+pub mod git_env;
 mod journal;
 pub mod mcp;
 pub mod permissions;

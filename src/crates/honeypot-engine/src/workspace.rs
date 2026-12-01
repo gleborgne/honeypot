@@ -39,6 +39,47 @@ pub struct RepoWorkspace {
     pub checks: BTreeMap<String, String>,
 }
 
+/// A worktree (and its branch, when this execution created it) made by `prepare`.
+struct CreatedWorktree {
+    source: PathBuf,
+    dir: PathBuf,
+    /// `None` when the branch existed before: it is not ours to delete.
+    branch: Option<String>,
+}
+
+impl CreatedWorktree {
+    /// Best effort: removes the worktree directory, prunes git's record of it, then
+    /// deletes the branch.
+    fn undo(&self) {
+        let Ok(git) = Repo::open(&self.source) else {
+            return;
+        };
+        if self.dir.exists() {
+            if let Err(e) = git.remove_worktree(&self.dir, true) {
+                tracing::debug!(dir = %self.dir.display(), error = %e, "removing a worktree");
+            }
+            if self.dir.exists()
+                && let Err(e) = std::fs::remove_dir_all(&self.dir)
+            {
+                tracing::warn!(dir = %self.dir.display(), error = %e, "cannot remove a worktree");
+            }
+        }
+        if let Err(e) = git.prune_worktrees() {
+            tracing::debug!(error = %e, "pruning worktrees");
+        }
+        if let Some(branch) = &self.branch
+            && git
+                .resolve(&format!("refs/heads/{branch}"))
+                .ok()
+                .flatten()
+                .is_some()
+            && let Err(e) = git.delete_branch(branch)
+        {
+            tracing::warn!(%branch, error = %e, "cannot delete the branch of a failed start");
+        }
+    }
+}
+
 /// A checkpoint created or restored in one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoRef {
@@ -58,6 +99,9 @@ impl Workspace {
     /// Prepares the workspace: selects the repositories (all when `selected` is
     /// `None`) and, in worktree mode, creates one worktree per repository under
     /// `exec_dir/worktrees/` (then runs the repository's `setup` command there).
+    ///
+    /// On failure, every worktree and `hp/<execution>` branch this call created is
+    /// removed again: a failed start leaves nothing behind in the user's repositories.
     pub fn prepare(
         mode: WorkspaceMode,
         repos: &[RepoConfig],
@@ -72,6 +116,24 @@ impl Workspace {
         {
             return Err(EngineError::UnknownRepo(unknown.clone()));
         }
+        let mut created: Vec<CreatedWorktree> = Vec::new();
+        let result = Self::prepare_inner(mode, repos, selected, exec_dir, execution, &mut created);
+        if result.is_err() {
+            for c in created.iter().rev() {
+                c.undo();
+            }
+        }
+        result
+    }
+
+    fn prepare_inner(
+        mode: WorkspaceMode,
+        repos: &[RepoConfig],
+        selected: Option<&[String]>,
+        exec_dir: &Path,
+        execution: &str,
+        created: &mut Vec<CreatedWorktree>,
+    ) -> Result<Self, EngineError> {
         let mut out = Vec::new();
         for repo in repos {
             if selected.is_some_and(|s| !s.contains(&repo.name)) {
@@ -84,7 +146,16 @@ impl Workspace {
                     let git = Repo::open(&source)?;
                     let dir = exec_dir.join("worktrees").join(&repo.name);
                     let branch = Repo::worktree_branch(execution);
-                    git.create_worktree(&dir, &branch, "HEAD")?;
+                    let branch_existed = git.resolve(&format!("refs/heads/{branch}"))?.is_some();
+                    let attempt = git.create_worktree(&dir, &branch, "HEAD");
+                    // Recorded before checking the result: `git worktree add` may fail
+                    // after creating the branch (a checkout error, a path too long...).
+                    created.push(CreatedWorktree {
+                        source: source.clone(),
+                        dir: dir.clone(),
+                        branch: (!branch_existed).then(|| branch.clone()),
+                    });
+                    attempt?;
                     if let Some(setup) = &repo.setup {
                         let out = run_shell_blocking(setup, &dir)?;
                         if !out.success() {
@@ -113,6 +184,22 @@ impl Workspace {
             repos: out,
             scratch_dir,
         })
+    }
+
+    /// Removes the worktrees and `hp/` branches of a workspace whose execution never
+    /// started (a later start step failed). Best effort: errors are only traced.
+    pub fn discard(&self) {
+        if self.mode != WorkspaceMode::Worktree {
+            return;
+        }
+        for repo in self.repos.iter().rev() {
+            CreatedWorktree {
+                source: repo.source.clone(),
+                dir: repo.workdir.clone(),
+                branch: repo.branch.clone(),
+            }
+            .undo();
+        }
     }
 
     pub fn mode(&self) -> WorkspaceMode {

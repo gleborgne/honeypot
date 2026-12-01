@@ -49,6 +49,7 @@ pub async fn run_shell(command: &str, dir: &Path) -> Result<CommandOutput, Engin
     let output = tokio::process::Command::new(&program)
         .args(&args)
         .current_dir(dir)
+        .envs(crate::git_env::platform_git_config())
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output()
@@ -67,6 +68,7 @@ pub(crate) fn run_shell_blocking(command: &str, dir: &Path) -> Result<CommandOut
     let output = std::process::Command::new(&program)
         .args(&args)
         .current_dir(dir)
+        .envs(crate::git_env::platform_git_config())
         .stdin(Stdio::null())
         .output()
         .map_err(|e| EngineError::io(dir, e))?;

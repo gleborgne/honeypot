@@ -377,8 +377,14 @@ impl Engine {
             id.as_str(),
         )
         .and_then(|workspace| {
-            ArtifactScope::root(&artifacts_dir).write(TASK_MD, task.to_markdown().as_bytes())?;
-            Ok(workspace)
+            match ArtifactScope::root(&artifacts_dir).write(TASK_MD, task.to_markdown().as_bytes())
+            {
+                Ok(_) => Ok(workspace),
+                Err(e) => {
+                    workspace.discard();
+                    Err(e)
+                }
+            }
         });
         let workspace = match prepared {
             Ok(workspace) => workspace,
