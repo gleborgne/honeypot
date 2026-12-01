@@ -9,6 +9,8 @@
 //!
 //! Planned connectors: Claude Code (milestone 3), Codex via ACP (milestone 5).
 
+pub mod acp;
+pub mod codex;
 pub mod fake;
 
 use std::collections::BTreeMap;
