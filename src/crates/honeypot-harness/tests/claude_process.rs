@@ -136,6 +136,8 @@ async fn command_line_cwd_env_and_transcript() {
         "--output-format",
         "stream-json",
         "--verbose",
+        "--setting-sources",
+        "project,local",
         "--model",
         "sonnet",
         "--append-system-prompt",
