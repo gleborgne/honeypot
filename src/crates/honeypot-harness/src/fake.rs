@@ -11,19 +11,35 @@
 //!       - { type: message, text: "Tests OK." }
 //! ```
 //! `session_started` is emitted automatically at the start, and `turn_completed` at the end of each turn.
+//!
+//! A message sent while a turn runs is delivered (the default, like Claude Code): the next
+//! turn's events are played inside the running turn, which still ends with one
+//! `turn_completed`. `queue_mid_turn: true` makes the session ask callers to hold such
+//! messages until the turn ends; `refuse_images: true` makes it reject images. Every message
+//! sent is recorded ([`FakeHarness::sent`]).
 
 use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
 use serde::{Deserialize, Serialize};
 
-use crate::{Harness, HarnessError, HarnessEvent, HarnessSession, PermissionDecision, SessionSpec};
+use crate::{
+    Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
+    UserMessage,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FakeScript {
     pub turns: Vec<FakeTurn>,
+    /// The session reports [`MidTurn::Queue`] instead of [`MidTurn::Deliver`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queue_mid_turn: bool,
+    /// The session does not accept images.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refuse_images: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -45,11 +61,20 @@ impl FakeScript {
 #[derive(Debug, Clone)]
 pub struct FakeHarness {
     script: FakeScript,
+    sent: Arc<Mutex<Vec<UserMessage>>>,
 }
 
 impl FakeHarness {
     pub fn new(script: FakeScript) -> Self {
-        Self { script }
+        Self {
+            script,
+            sent: Arc::default(),
+        }
+    }
+
+    /// Every message sent to the sessions of this harness, in order.
+    pub fn sent(&self) -> Vec<UserMessage> {
+        self.sent.lock().map(|v| v.clone()).unwrap_or_default()
     }
 }
 
@@ -73,6 +98,13 @@ impl Harness for FakeHarness {
             pending,
             waiting_permission: None,
             closed: false,
+            mid_turn: if self.script.queue_mid_turn {
+                MidTurn::Queue
+            } else {
+                MidTurn::Deliver
+            },
+            accepts_images: !self.script.refuse_images,
+            sent: Arc::clone(&self.sent),
         }))
     }
 }
@@ -85,6 +117,9 @@ struct FakeSession {
     /// Pending permission request: nothing more is emitted before the answer.
     waiting_permission: Option<String>,
     closed: bool,
+    mid_turn: MidTurn,
+    accepts_images: bool,
+    sent: Arc<Mutex<Vec<UserMessage>>>,
 }
 
 #[async_trait]
@@ -93,9 +128,33 @@ impl HarnessSession for FakeSession {
         Some(&self.session_id)
     }
 
-    async fn send(&mut self, _text: String) -> Result<(), HarnessError> {
+    fn mid_turn(&self) -> MidTurn {
+        self.mid_turn
+    }
+
+    fn accepts_images(&self) -> bool {
+        self.accepts_images
+    }
+
+    async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {
         if self.closed {
             return Err(HarnessError::Closed);
+        }
+        if !message.images.is_empty() && !self.accepts_images {
+            return Err(HarnessError::Unsupported("images".into()));
+        }
+        if let Ok(mut sent) = self.sent.lock() {
+            sent.push(message);
+        }
+        // Mid-turn delivery: the running turn goes on with the next turn's events and still
+        // ends with a single `turn_completed`.
+        if self.mid_turn == MidTurn::Deliver
+            && matches!(
+                self.pending.back(),
+                Some(HarnessEvent::TurnCompleted { .. })
+            )
+        {
+            self.pending.pop_back();
         }
         match self.turns.pop_front() {
             Some(turn) => {
@@ -192,6 +251,77 @@ turns:
                 HarnessEvent::TurnCompleted { usage: None },
             ]
         );
+    }
+
+    const TWO_TURNS: &str = r#"
+turns:
+  - events:
+      - { type: message, text: "first" }
+  - events:
+      - { type: message, text: "second" }
+"#;
+
+    #[tokio::test]
+    async fn a_mid_turn_message_extends_the_running_turn() {
+        let harness = FakeHarness::new(FakeScript::from_yaml(TWO_TURNS).unwrap());
+        let mut session = harness.start(SessionSpec::default()).await.unwrap();
+        assert_eq!(session.mid_turn(), MidTurn::Deliver);
+        session.send("go".into()).await.unwrap();
+        // The turn is running: the started event is out, the rest is pending.
+        assert!(matches!(
+            session.next_event().await,
+            Some(HarnessEvent::SessionStarted { .. })
+        ));
+        let image = crate::ImageInput {
+            media_type: "image/png".into(),
+            data: vec![1, 2, 3],
+        };
+        session
+            .send(UserMessage {
+                text: "look".into(),
+                images: vec![image.clone()],
+            })
+            .await
+            .unwrap();
+        let events = drain(&mut session).await;
+        assert_eq!(
+            events,
+            vec![
+                HarnessEvent::Message {
+                    text: "first".into()
+                },
+                HarnessEvent::Message {
+                    text: "second".into()
+                },
+                HarnessEvent::TurnCompleted { usage: None },
+            ]
+        );
+        let sent = harness.sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1].images, vec![image]);
+    }
+
+    #[tokio::test]
+    async fn queue_mode_and_image_refusal_come_from_the_script() {
+        let script =
+            FakeScript::from_yaml("turns: []\nqueue_mid_turn: true\nrefuse_images: true\n")
+                .unwrap();
+        let harness = FakeHarness::new(script);
+        let mut session = harness.start(SessionSpec::default()).await.unwrap();
+        assert_eq!(session.mid_turn(), MidTurn::Queue);
+        assert!(!session.accepts_images());
+        let err = session
+            .send(UserMessage {
+                text: "x".into(),
+                images: vec![crate::ImageInput {
+                    media_type: "image/png".into(),
+                    data: vec![0],
+                }],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, HarnessError::Unsupported(_)));
+        assert!(harness.sent().is_empty());
     }
 
     #[tokio::test]

@@ -176,6 +176,7 @@ pub enum HarnessEvent {
         text: String,
     },
     ToolCall {
+        #[serde(default)]
         id: String,
         name: String,
         #[serde(default)]
@@ -250,14 +251,132 @@ pub trait Harness: Send + Sync {
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError>;
 }
 
+/// Image types a user message may carry (every connector that accepts images takes these).
+pub const IMAGE_MEDIA_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// An image attached to a user message (pasted screenshot, image file).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageInput {
+    /// One of [`IMAGE_MEDIA_TYPES`].
+    pub media_type: String,
+    /// Raw bytes (connectors encode them as their protocol wants, e.g. base64).
+    #[serde(with = "base64_bytes")]
+    pub data: Vec<u8>,
+}
+
+impl std::fmt::Debug for ImageInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImageInput")
+            .field("media_type", &self.media_type)
+            .field("bytes", &self.data.len())
+            .finish()
+    }
+}
+
+impl ImageInput {
+    /// The bytes as standard base64 (what Claude and ACP image blocks carry).
+    pub fn base64(&self) -> String {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(&self.data)
+    }
+}
+
+mod base64_bytes {
+    use base64::Engine as _;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(d)?;
+        base64::engine::general_purpose::STANDARD
+            .decode(text.as_bytes())
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+/// A user message: text, plus optional images.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserMessage {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ImageInput>,
+}
+
+impl UserMessage {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            images: Vec::new(),
+        }
+    }
+
+    /// Several messages as one (text joined by blank lines, images kept in order): what a
+    /// harness that cannot take a message mid-turn gets at the next turn.
+    pub fn merge(messages: impl IntoIterator<Item = UserMessage>) -> Self {
+        let mut out = Self::default();
+        for m in messages {
+            if !m.text.is_empty() {
+                if !out.text.is_empty() {
+                    out.text.push_str("\n\n");
+                }
+                out.text.push_str(&m.text);
+            }
+            out.images.extend(m.images);
+        }
+        out
+    }
+}
+
+impl From<String> for UserMessage {
+    fn from(text: String) -> Self {
+        Self::text(text)
+    }
+}
+
+impl From<&str> for UserMessage {
+    fn from(text: &str) -> Self {
+        Self::text(text)
+    }
+}
+
+/// What a session does with a message sent while a turn runs (spec §6, "Message en cours
+/// de route").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MidTurn {
+    /// The session takes it now: the agent reads it during the running turn (or right after
+    /// it). Either way the session emits **one** [`HarnessEvent::TurnCompleted`] once
+    /// everything sent so far is answered.
+    Deliver,
+    /// The harness cannot take input during a turn: the caller keeps the message and sends it
+    /// after [`HarnessEvent::TurnCompleted`], as a new turn.
+    Queue,
+}
+
 /// A running agent session.
 #[async_trait]
 pub trait HarnessSession: Send {
     /// Harness session identifier, once known.
     fn session_id(&self) -> Option<&str>;
 
-    /// Sends a user message (first message or mid-session message).
-    async fn send(&mut self, text: String) -> Result<(), HarnessError>;
+    /// Sends a user message (first message or mid-session message). A message sent while a
+    /// turn runs follows [`HarnessSession::mid_turn`]; callers only send one mid-turn when it
+    /// is [`MidTurn::Deliver`].
+    async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError>;
+
+    /// How this session handles a message sent during a turn.
+    fn mid_turn(&self) -> MidTurn {
+        MidTurn::Queue
+    }
+
+    /// Whether user messages may carry images. A message with images sent to a session that
+    /// does not accept them fails with [`HarnessError::Unsupported`].
+    fn accepts_images(&self) -> bool {
+        false
+    }
 
     /// Next event. `None` = the session is waiting for input (message or permission)
     /// or has ended.

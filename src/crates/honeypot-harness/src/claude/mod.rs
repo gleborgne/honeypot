@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! claude -p --input-format stream-json --output-format stream-json --verbose
-//!        [--setting-sources S] [--include-partial-messages] [--model M] [--effort E]
+//!        --replay-user-messages [--setting-sources S] [--include-partial-messages] [--model M] [--effort E]
 //!        [--append-system-prompt TEXT]
 //!        [--mcp-config FILE_OR_JSON [--allowedTools mcp__honeypot
 //!         --permission-prompt-tool mcp__honeypot__request_permission]]
@@ -88,12 +88,34 @@
 //! times are only extracted when unambiguous (`rate_limit_event.resetsAt`, or the legacy
 //! `...limit reached|<epoch>` text); a clock-time such as `resets 3pm` yields `None`.
 //!
+//! # Messages sent during a turn, images
+//!
+//! The session reports [`MidTurn::Deliver`]: a message sent while a turn runs is written to
+//! stdin at once. The headless docs (<https://code.claude.com/docs/en/headless>, stdin user
+//! messages) say Claude reads such a message in the same turn, as soon as the tool calls it
+//! is running finish, and that it starts the next turn when the turn ends first.
+//! `--replay-user-messages` ("re-emit user messages from stdin back on stdout for
+//! acknowledgment", cli-reference) tells the connector when each message was read.
+//!
+//! The engine needs **one** [`HarnessEvent::TurnCompleted`] once everything sent is
+//! answered, so on a `result` line the connector checks whether a message sent during the
+//! turn is still unread. If it is, the completion is held: a new stdout line within
+//! [`ClaudeConfig::mid_turn_grace`] means Claude started a turn for it (the held completion
+//! is dropped and the turn goes on), silence means it was merged into the turn that just
+//! ended (the held completion is emitted). When no replay was ever seen, every message sent
+//! during the turn counts as unread.
+//!
+//! Images become stream-json content blocks next to the text:
+//! `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`
+//! (the Messages API image block, which the Agent SDK accepts in `message.content`).
+//!
+//! **Not verified against a real `claude`**: the exact shape of replayed lines (any `user`
+//! line without a `tool_result` block counts as one) and their timing relative to `result`.
+//!
 //! # Limits
 //!
 //! - On Windows the binary must be resolvable as an `.exe` (the native installer's
 //!   `claude.exe`); a `.cmd` shim needs an explicit full path to a real executable.
-//! - A message sent mid-turn may be merged into the running turn by Claude Code, or be
-//!   answered by its own `result`; the connector reports whichever `result` lines arrive.
 
 mod parse;
 
@@ -101,6 +123,7 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::hides_honeypot_tools;
@@ -111,9 +134,12 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
 
-use crate::{Harness, HarnessError, HarnessEvent, HarnessSession, PermissionDecision, SessionSpec};
+use crate::{
+    Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
+    UserMessage,
+};
 
-pub use parse::Parser as StreamParser;
+pub use parse::{Parser as StreamParser, is_replayed_user_message};
 
 /// Name of the HoneyPot MCP tool that answers Claude's permission prompts.
 pub const DEFAULT_PERMISSION_TOOL: &str = "mcp__honeypot__request_permission";
@@ -140,7 +166,13 @@ pub struct ClaudeConfig {
     /// to leave out the user's personal settings). Default `None`: flag not passed, Claude
     /// Code loads every source.
     pub setting_sources: Option<String>,
+    /// How long a turn end is held when a message sent during the turn may still start a
+    /// new turn (see the module docs).
+    pub mid_turn_grace: Duration,
 }
+
+/// Default of [`ClaudeConfig::mid_turn_grace`].
+pub const DEFAULT_MID_TURN_GRACE: Duration = Duration::from_secs(10);
 
 impl Default for ClaudeConfig {
     fn default() -> Self {
@@ -151,6 +183,7 @@ impl Default for ClaudeConfig {
             replace_system_prompt: false,
             mcp_config_dir: None,
             setting_sources: None,
+            mid_turn_grace: DEFAULT_MID_TURN_GRACE,
         }
     }
 }
@@ -188,6 +221,7 @@ impl ClaudeHarness {
             "--output-format",
             "stream-json",
             "--verbose",
+            "--replay-user-messages",
         ]
         .map(OsString::from)
         .into();
@@ -408,8 +442,36 @@ impl Harness for ClaudeHarness {
             exited: false,
             stderr_tail,
             mcp_file,
+            grace: self.config.mid_turn_grace,
+            sent: 0,
+            acked: 0,
+            mid_turn_sends: 0,
+            held: None,
         }))
     }
+}
+
+/// The stream-json `message.content` of a user message: the plain text, or content blocks
+/// when there are images.
+pub fn user_content(message: &UserMessage) -> Value {
+    if message.images.is_empty() {
+        return Value::String(message.text.clone());
+    }
+    let mut blocks = Vec::new();
+    if !message.text.is_empty() {
+        blocks.push(json!({ "type": "text", "text": message.text }));
+    }
+    for image in &message.images {
+        blocks.push(json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": image.media_type,
+                "data": image.base64(),
+            },
+        }));
+    }
+    Value::Array(blocks)
 }
 
 struct ClaudeSession {
@@ -424,9 +486,43 @@ struct ClaudeSession {
     exited: bool,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
     mcp_file: Option<PathBuf>,
+    /// See [`ClaudeConfig::mid_turn_grace`].
+    grace: Duration,
+    /// Messages written to stdin, and how many of them Claude replayed (read).
+    sent: u64,
+    acked: u64,
+    /// Messages sent during the current turn.
+    mid_turn_sends: u64,
+    /// Turn end held while a message sent during the turn may start a new turn.
+    held: Option<HarnessEvent>,
 }
 
 impl ClaudeSession {
+    /// Whether a message sent during the turn may still be unread when a turn ends.
+    fn may_start_another_turn(&self) -> bool {
+        if self.acked > 0 {
+            self.acked < self.sent
+        } else {
+            self.mid_turn_sends > 0
+        }
+    }
+
+    /// The next stdout line; while a turn end is held, waits at most the grace period and
+    /// releases the held completion on silence.
+    async fn next_line(&mut self) -> Option<Result<String, HarnessEvent>> {
+        if self.held.is_none() {
+            return self.lines.recv().await.map(Ok);
+        }
+        match tokio::time::timeout(self.grace, self.lines.recv()).await {
+            Ok(line) => line.map(Ok),
+            Err(_) => {
+                self.mid_turn_sends = 0;
+                self.acked = self.sent;
+                self.held.take().map(Err)
+            }
+        }
+    }
+
     async fn on_stdout_closed(&mut self) {
         self.exited = true;
         let code = self.child.wait().await.ok().and_then(|s| s.code());
@@ -452,11 +548,19 @@ impl HarnessSession for ClaudeSession {
         self.session_id.as_deref()
     }
 
-    async fn send(&mut self, text: String) -> Result<(), HarnessError> {
+    fn mid_turn(&self) -> MidTurn {
+        MidTurn::Deliver
+    }
+
+    fn accepts_images(&self) -> bool {
+        true
+    }
+
+    async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {
         let stdin = self.stdin.as_mut().ok_or(HarnessError::Closed)?;
         let message = serde_json::json!({
             "type": "user",
-            "message": { "role": "user", "content": text },
+            "message": { "role": "user", "content": user_content(&message) },
             "parent_tool_use_id": null,
         });
         let mut line = message.to_string();
@@ -466,6 +570,12 @@ impl HarnessSession for ClaudeSession {
             .await
             .map_err(|_| HarnessError::Closed)?;
         stdin.flush().await.map_err(|_| HarnessError::Closed)?;
+        self.sent += 1;
+        if self.idle {
+            self.mid_turn_sends = 0;
+        } else {
+            self.mid_turn_sends += 1;
+        }
         self.idle = false;
         Ok(())
     }
@@ -478,10 +588,29 @@ impl HarnessSession for ClaudeSession {
             if self.exited || self.idle {
                 return None;
             }
-            let Some(line) = self.lines.recv().await else {
-                self.on_stdout_closed().await;
-                continue;
+            let line = match self.next_line().await {
+                Some(Ok(line)) => line,
+                Some(Err(completed)) => {
+                    // Silence after a held turn end: the message was read in that turn.
+                    self.idle = true;
+                    return Some(completed);
+                }
+                None => {
+                    if let Some(completed) = self.held.take() {
+                        self.pending.push_back(completed);
+                    }
+                    self.on_stdout_closed().await;
+                    continue;
+                }
             };
+            if self.held.is_some() && serde_json::from_str::<Value>(line.trim()).is_ok() {
+                // Claude started a turn for the unread message: the turn goes on.
+                self.held = None;
+                self.mid_turn_sends = 0;
+            }
+            if is_replayed_user_message(&line) {
+                self.acked += 1;
+            }
             for event in self.parser.parse_line(&line) {
                 match &event {
                     HarnessEvent::SessionStarted { session_id } => {
@@ -490,8 +619,13 @@ impl HarnessSession for ClaudeSession {
                         }
                         self.session_id = Some(session_id.clone());
                     }
+                    HarnessEvent::TurnCompleted { .. } if self.may_start_another_turn() => {
+                        self.held = Some(event);
+                        continue;
+                    }
                     HarnessEvent::TurnCompleted { .. } | HarnessEvent::QuotaExhausted { .. } => {
                         self.idle = true;
+                        self.mid_turn_sends = 0;
                     }
                     _ => {}
                 }
@@ -518,6 +652,7 @@ impl HarnessSession for ClaudeSession {
         let _ = self.child.wait().await;
         self.exited = true;
         self.pending.clear();
+        self.held = None;
         Ok(())
     }
 }
@@ -561,6 +696,7 @@ mod tests {
             "--output-format",
             "stream-json",
             "--verbose",
+            "--replay-user-messages",
             "--model",
             "opus",
             "--effort",

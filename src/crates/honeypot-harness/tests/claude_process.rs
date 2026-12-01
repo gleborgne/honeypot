@@ -1,10 +1,12 @@
 //! Process-level tests of the Claude connector, against a fake `claude` executable.
 
 use std::path::Path;
+use std::time::Duration;
 
 use honeypot_harness::claude::{ClaudeConfig, ClaudeHarness};
 use honeypot_harness::{
-    Harness, HarnessError, HarnessEvent, HarnessSession, PermissionDecision, SessionSpec,
+    Harness, HarnessError, HarnessEvent, HarnessSession, ImageInput, MidTurn, PermissionDecision,
+    SessionSpec, UserMessage,
 };
 use serde_json::{Value, json};
 
@@ -136,6 +138,7 @@ async fn command_line_cwd_env_and_transcript() {
         "--output-format",
         "stream-json",
         "--verbose",
+        "--replay-user-messages",
         "--model",
         "sonnet",
         "--append-system-prompt",
@@ -234,6 +237,121 @@ async fn answer_permission_explains_mcp_route() {
         .await
         .expect_err("must fail");
     assert!(err.to_string().contains("MCP"));
+    session.stop().await.expect("stop");
+}
+
+const SECOND_TURN: &str = r#"{"type":"assistant","message":{"id":"msg_03","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"Second answer."}]},"parent_tool_use_id":null,"session_id":"9f1c2b7e-0000-4000-8000-000000000001"}
+{"type":"result","subtype":"success","is_error":false,"result":"Second answer.","session_id":"9f1c2b7e-0000-4000-8000-000000000001"}"#;
+
+fn harness_with_grace(grace: Duration) -> ClaudeHarness {
+    ClaudeHarness::new(ClaudeConfig {
+        binary: FAKE.into(),
+        mid_turn_grace: grace,
+        ..ClaudeConfig::default()
+    })
+}
+
+fn completions(events: &[HarnessEvent]) -> usize {
+    events
+        .iter()
+        .filter(|e| matches!(e, HarnessEvent::TurnCompleted { .. }))
+        .count()
+}
+
+fn said(events: &[HarnessEvent], text: &str) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, HarnessEvent::Message { text: t } if t == text))
+}
+
+#[tokio::test]
+async fn images_are_sent_as_base64_content_blocks() {
+    let env = Env::new(SIMPLE_TURN.trim_end());
+    let harness = ClaudeHarness::with_binary(FAKE);
+    let mut session = harness.start(env.spec()).await.expect("start");
+    assert_eq!(session.mid_turn(), MidTurn::Deliver);
+    assert!(session.accepts_images());
+    session
+        .send(UserMessage {
+            text: "What is on this screenshot?".into(),
+            images: vec![ImageInput {
+                media_type: "image/png".into(),
+                data: vec![0x89, b'P', b'N', b'G'],
+            }],
+        })
+        .await
+        .expect("send");
+    drain(session.as_mut()).await;
+    let stdin = std::fs::read_to_string(env.path("stdin.log")).expect("stdin log");
+    let line: Value = serde_json::from_str(stdin.lines().next().expect("line")).expect("json");
+    assert_eq!(
+        line["message"]["content"],
+        json!([
+            {"type": "text", "text": "What is on this screenshot?"},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw=="}},
+        ])
+    );
+    session.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn a_message_sent_mid_turn_extends_the_turn_with_replay() {
+    let env = Env::new(&format!("{}\n---\n{SECOND_TURN}", SIMPLE_TURN.trim_end()));
+    let mut spec = env.spec();
+    spec.env.insert("FAKE_CLAUDE_REPLAY".into(), "1".into());
+    let harness = harness_with_grace(Duration::from_secs(20));
+    let mut session = harness.start(spec).await.expect("start");
+    session.send("first".into()).await.expect("send");
+    assert!(matches!(
+        session.next_event().await,
+        Some(HarnessEvent::SessionStarted { .. })
+    ));
+    session.send("second".into()).await.expect("send mid-turn");
+    let started = std::time::Instant::now();
+    let events = drain(session.as_mut()).await;
+    assert_eq!(completions(&events), 1, "{events:?}");
+    assert!(matches!(
+        events.last(),
+        Some(HarnessEvent::TurnCompleted { .. })
+    ));
+    assert!(said(&events, "The README is titled Demo."));
+    assert!(said(&events, "Second answer."));
+    // The replay told the connector everything was read: no grace wait.
+    assert!(started.elapsed() < Duration::from_secs(15));
+    session.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn a_message_sent_mid_turn_without_replay_waits_for_the_next_turn() {
+    let env = Env::new(&format!("{}\n---\n{SECOND_TURN}", SIMPLE_TURN.trim_end()));
+    let harness = harness_with_grace(Duration::from_secs(20));
+    let mut session = harness.start(env.spec()).await.expect("start");
+    session.send("first".into()).await.expect("send");
+    assert!(session.next_event().await.is_some());
+    session.send("second".into()).await.expect("send mid-turn");
+    let events = drain(session.as_mut()).await;
+    assert_eq!(completions(&events), 1, "{events:?}");
+    assert!(said(&events, "Second answer."));
+    session.stop().await.expect("stop");
+}
+
+#[tokio::test]
+async fn a_merged_mid_turn_message_ends_the_turn_after_the_grace() {
+    // The second stdin line yields no new turn: Claude read it in the running turn.
+    let env = Env::new(&format!("{}\n---\n", SIMPLE_TURN.trim_end()));
+    let harness = harness_with_grace(Duration::from_millis(300));
+    let mut session = harness.start(env.spec()).await.expect("start");
+    session.send("first".into()).await.expect("send");
+    assert!(session.next_event().await.is_some());
+    session.send("second".into()).await.expect("send mid-turn");
+    let events = drain(session.as_mut()).await;
+    assert_eq!(completions(&events), 1, "{events:?}");
+    assert!(matches!(
+        events.last(),
+        Some(HarnessEvent::TurnCompleted { .. })
+    ));
+    // Idle again: the next message starts a new turn normally.
+    assert_eq!(session.next_event().await, None);
     session.stop().await.expect("stop");
 }
 

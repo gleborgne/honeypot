@@ -34,8 +34,16 @@
 //! # Mid-turn messages
 //!
 //! ACP has no "inject input into a running turn" method: a prompt turn ends with the
-//! `session/prompt` response. A message sent while a turn runs is therefore queued and
-//! sent as a new `session/prompt` as soon as the current turn completes.
+//! `session/prompt` response. The session reports [`MidTurn::Queue`], so callers hold
+//! such messages until the turn ends; a message sent anyway while a turn runs is queued
+//! here and sent as a new `session/prompt` as soon as the current turn completes.
+//!
+//! # Images
+//!
+//! A user message's images become `{"type": "image", "mimeType", "data"}` content blocks
+//! (base64 data), after the text block. They are only accepted when the agent's
+//! `initialize` result declares `agentCapabilities.promptCapabilities.image: true` (the ACP
+//! baseline is text and resource links only).
 //!
 //! # Event semantics
 //!
@@ -53,7 +61,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::{
-    HarnessError, HarnessEvent, HarnessSession, PermissionDecision, SessionSpec, TokenUsage,
+    HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
+    TokenUsage, UserMessage,
 };
 
 const PROTOCOL_VERSION: u64 = 1;
@@ -137,11 +146,13 @@ pub struct AcpSession {
     events: VecDeque<HarnessEvent>,
     /// JSON-RPC id of the running `session/prompt`.
     turn: Option<u64>,
-    queued: VecDeque<String>,
+    queued: VecDeque<UserMessage>,
     message_buf: String,
     permissions: HashMap<String, PendingPermission>,
     closed: bool,
     system_prompt: Option<String>,
+    /// `agentCapabilities.promptCapabilities.image` of the `initialize` result.
+    images: bool,
 }
 
 impl Drop for AcpSession {
@@ -177,25 +188,31 @@ impl AcpSession {
             permissions: HashMap::new(),
             closed: false,
             system_prompt: None,
+            images: false,
         };
         session.handshake(spec).await?;
         Ok(session)
     }
 
     async fn handshake(&mut self, spec: &SessionSpec) -> Result<(), HarnessError> {
-        self.request(
-            "initialize",
-            json!({
-                "protocolVersion": PROTOCOL_VERSION,
-                "clientCapabilities": {
-                    "fs": { "readTextFile": false, "writeTextFile": false },
-                    "terminal": false
-                },
-                "clientInfo": { "name": "honeypot", "version": env!("CARGO_PKG_VERSION") }
-            }),
-            true,
-        )
-        .await?;
+        let init = self
+            .request(
+                "initialize",
+                json!({
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "clientCapabilities": {
+                        "fs": { "readTextFile": false, "writeTextFile": false },
+                        "terminal": false
+                    },
+                    "clientInfo": { "name": "honeypot", "version": env!("CARGO_PKG_VERSION") }
+                }),
+                true,
+            )
+            .await?;
+        self.images = init
+            .pointer("/agentCapabilities/promptCapabilities/image")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
 
         let mut params = json!({
             "cwd": spec.workdir,
@@ -265,12 +282,17 @@ impl AcpSession {
         })
     }
 
-    async fn start_prompt(&mut self, text: String) -> Result<(), HarnessError> {
+    async fn start_prompt(&mut self, message: UserMessage) -> Result<(), HarnessError> {
         let mut blocks = Vec::new();
         if let Some(system) = self.system_prompt.take() {
             blocks.push(json!({"type": "text", "text": system}));
         }
-        blocks.push(json!({"type": "text", "text": text}));
+        blocks.push(json!({"type": "text", "text": message.text}));
+        for image in &message.images {
+            blocks.push(
+                json!({"type": "image", "mimeType": image.media_type, "data": image.base64()}),
+            );
+        }
         let id = self.next_id;
         self.next_id += 1;
         self.write(&json!({
@@ -568,15 +590,28 @@ impl HarnessSession for AcpSession {
         (!self.session_id.is_empty()).then_some(self.session_id.as_str())
     }
 
-    async fn send(&mut self, text: String) -> Result<(), HarnessError> {
+    fn mid_turn(&self) -> MidTurn {
+        MidTurn::Queue
+    }
+
+    fn accepts_images(&self) -> bool {
+        self.images
+    }
+
+    async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {
         if self.closed {
             return Err(HarnessError::Closed);
         }
+        if !message.images.is_empty() && !self.images {
+            return Err(HarnessError::Unsupported(
+                "images: the agent does not declare promptCapabilities.image".into(),
+            ));
+        }
         if self.turn.is_some() {
-            self.queued.push_back(text);
+            self.queued.push_back(message);
             Ok(())
         } else {
-            self.start_prompt(text).await
+            self.start_prompt(message).await
         }
     }
 
@@ -752,7 +787,8 @@ mod tests {
                     Some("initialize") => {
                         self.send(json!({"jsonrpc": "2.0", "id": id, "result": {
                             "protocolVersion": 1,
-                            "agentCapabilities": {"loadSession": true}}}))
+                            "agentCapabilities": {"loadSession": true,
+                                "promptCapabilities": {"image": true}}}}))
                             .await;
                     }
                     Some("session/new") => {
@@ -768,7 +804,7 @@ mod tests {
                     Some("session/prompt") => {
                         let text = msg["params"]["prompt"]
                             .as_array()
-                            .and_then(|a| a.last())
+                            .and_then(|a| a.iter().rev().find(|b| b["type"] == "text"))
                             .and_then(|b| b["text"].as_str())
                             .unwrap_or("")
                             .to_owned();
@@ -1019,6 +1055,33 @@ mod tests {
         let load = log.iter().find(|m| m["method"] == "session/load").unwrap();
         assert_eq!(load["params"]["sessionId"], "old-sess");
         assert!(log.iter().all(|m| m["method"] != "session/new"));
+    }
+
+    #[tokio::test]
+    async fn images_become_image_blocks_when_the_agent_declares_them() {
+        let (mut s, log) = connect(SessionSpec::default()).await;
+        assert_eq!(s.mid_turn(), MidTurn::Queue);
+        assert!(s.accepts_images());
+        s.send(UserMessage {
+            text: "hello".into(),
+            images: vec![crate::ImageInput {
+                media_type: "image/png".into(),
+                data: vec![1, 2, 3],
+            }],
+        })
+        .await
+        .unwrap();
+        drain(&mut s).await;
+        let log = log.lock().unwrap();
+        let prompt = log
+            .iter()
+            .find(|m| m["method"] == "session/prompt")
+            .unwrap();
+        let blocks = prompt["params"]["prompt"].as_array().unwrap();
+        assert_eq!(
+            blocks.last().unwrap(),
+            &json!({"type": "image", "mimeType": "image/png", "data": "AQID"})
+        );
     }
 
     #[tokio::test]

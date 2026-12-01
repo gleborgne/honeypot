@@ -153,6 +153,24 @@ impl Parser {
     }
 }
 
+/// Whether a stdout line is a user message replayed by `--replay-user-messages` (a `user`
+/// line without any `tool_result` block): Claude has read that stdin message.
+pub fn is_replayed_user_message(line: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(line.trim()) else {
+        return false;
+    };
+    if v.get("type").and_then(Value::as_str) != Some("user") {
+        return false;
+    }
+    match v.pointer("/message/content") {
+        Some(Value::String(_)) => true,
+        Some(Value::Array(blocks)) => !blocks
+            .iter()
+            .any(|b| b.get("type").and_then(Value::as_str) == Some("tool_result")),
+        _ => false,
+    }
+}
+
 fn user(v: &Value) -> Vec<HarnessEvent> {
     let Some(content) = v.pointer("/message/content").and_then(Value::as_array) else {
         // Replayed plain user text (`--replay-user-messages`): not an agent event.

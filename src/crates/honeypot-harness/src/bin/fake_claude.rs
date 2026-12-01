@@ -6,6 +6,8 @@
 //!   read on stdin prints the next turn. A turn whose first line is `#exit N` exits with N.
 //! - `FAKE_CLAUDE_STDIN`: file where every stdin line is appended.
 //! - `FAKE_CLAUDE_STDERR`: text written to stderr at startup.
+//! - `FAKE_CLAUDE_REPLAY`: when set, every stdin user message is echoed on stdout first, as
+//!   `--replay-user-messages` does.
 
 use std::io::{BufRead, Write};
 
@@ -27,6 +29,7 @@ fn main() {
         .unwrap_or_default();
     let mut turns = script.split("\n---\n").map(str::to_owned);
     let stdin_log = std::env::var("FAKE_CLAUDE_STDIN").ok();
+    let replay = std::env::var_os("FAKE_CLAUDE_REPLAY").is_some();
 
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -38,6 +41,11 @@ fn main() {
                 .open(path)
         {
             let _ = writeln!(f, "{line}");
+        }
+        if replay && let Ok(mut msg) = serde_json::from_str::<serde_json::Value>(&line) {
+            msg["isReplay"] = serde_json::Value::Bool(true);
+            let _ = writeln!(stdout, "{msg}");
+            let _ = stdout.flush();
         }
         let Some(turn) = turns.next() else { continue };
         if let Some(code) = turn.trim().strip_prefix("#exit ") {
