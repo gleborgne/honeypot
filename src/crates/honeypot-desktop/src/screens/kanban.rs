@@ -73,6 +73,7 @@ fn drop_on_column(
     drag: &DragCard,
     column: KanbanColumn,
     before: Option<TaskId>,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
     let Some(card) = shell.store.task(&drag.id).cloned() else {
@@ -93,9 +94,13 @@ fn drop_on_column(
                 .collect();
             let before = before.filter(|b| order.contains(b));
             let new_order = viewmodel::reorder(&order, &card.id, before.as_ref());
-            let result = shell.store.client.reorder_todo(&card.project, new_order);
-            shell.store.keep(result);
-            shell.refresh(cx);
+            let project = card.project.clone();
+            shell.call(
+                window,
+                cx,
+                move |client| client.reorder_todo(&project, new_order),
+                |_, _, _, _| {},
+            );
         }
         DropAction::OpenLaunch => {
             shell.launch = Some(LaunchDialog::for_task(&card.id, &shell.store));
@@ -142,8 +147,8 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .rounded(theme::radius_section())
                 .bg(c(theme::COLUMN))
                 .drag_over::<DragCard>(|style, _, _, _| style.bg(c(theme::KANBAN_DROP_BG)))
-                .on_drop(cx.listener(move |this, drag: &DragCard, _, cx| {
-                    drop_on_column(this, drag, target, None, cx)
+                .on_drop(cx.listener(move |this, drag: &DragCard, window, cx| {
+                    drop_on_column(this, drag, target, None, window, cx)
                 }))
                 .child(
                     div()
@@ -268,9 +273,16 @@ fn card_view(card: &TaskCard, all: &[TaskCard], cx: &mut Context<Shell>) -> impl
                 let title = d.title.clone();
                 cx.new(|_| DragGhost { title })
             })
-            .on_drop(cx.listener(move |this, drag: &DragCard, _, cx| {
+            .on_drop(cx.listener(move |this, drag: &DragCard, window, cx| {
                 cx.stop_propagation();
-                drop_on_column(this, drag, KanbanColumn::Todo, Some(before.clone()), cx);
+                drop_on_column(
+                    this,
+                    drag,
+                    KanbanColumn::Todo,
+                    Some(before.clone()),
+                    window,
+                    cx,
+                );
             }));
     }
     view

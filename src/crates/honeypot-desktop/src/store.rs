@@ -15,6 +15,8 @@ pub struct Store {
     pub inbox: Vec<Decision>,
     /// Last client error, shown in a banner until the next successful refresh.
     pub error: Option<String>,
+    /// The live event stream is down (translated reason); cleared when it comes back.
+    pub connection: Option<String>,
 }
 
 impl Store {
@@ -26,6 +28,7 @@ impl Store {
             tasks: vec![],
             inbox: vec![],
             error: None,
+            connection: None,
         };
         store.refresh();
         store
@@ -48,10 +51,12 @@ impl Store {
         }
     }
 
-    /// Value of a result; on error remembers the message and returns `None`.
+    /// Value of a result; on error remembers the message and returns `None`. `Loading` is not an
+    /// error: the value comes with the next `Changed` event.
     pub fn keep<T>(&mut self, result: ClientResult<T>) -> Option<T> {
         match result {
             Ok(value) => Some(value),
+            Err(ClientError::Loading) => None,
             Err(error) => {
                 self.error = Some(error.to_string());
                 None

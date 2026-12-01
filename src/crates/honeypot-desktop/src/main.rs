@@ -2,7 +2,7 @@
 //! sends the user's decisions back. See README.md.
 //!
 //! ```text
-//! honeypot-desktop [--mock] [--url http://127.0.0.1:7420 --token <token>] [--lang fr|en] [--screen <name>]
+//! honeypot-desktop [--mock] [--url http://127.0.0.1:7420] [--token <token>] [--lang fr|en] [--screen <name>]
 //! ```
 
 mod app;
@@ -24,7 +24,8 @@ use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
 use app::{Route, Shell};
 use client::ServiceClient;
-use client::http::HttpClient;
+use client::cache::CachedClient;
+use client::http::{HttpClient, ServiceAddress};
 use client::mock::MockClient;
 use i18n::tr;
 
@@ -39,8 +40,9 @@ impl Global for Config {}
 
 #[derive(Default)]
 struct Args {
+    mock: bool,
     url: Option<String>,
-    token: String,
+    token: Option<String>,
     lang: Option<String>,
     screen: Option<String>,
 }
@@ -50,9 +52,9 @@ fn parse_args() -> Args {
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
-            "--mock" => args.url = None,
+            "--mock" => args.mock = true,
             "--url" => args.url = it.next(),
-            "--token" => args.token = it.next().unwrap_or_default(),
+            "--token" => args.token = it.next(),
             "--lang" => args.lang = it.next(),
             "--screen" => args.screen = it.next(),
             other => eprintln!("honeypot-desktop: ignoring unknown argument `{other}`"),
@@ -113,9 +115,13 @@ fn main() {
     if let Some(lang) = &args.lang {
         honeypot_i18n::set_locale(lang);
     }
-    let client: Arc<dyn ServiceClient> = match &args.url {
-        Some(url) => Arc::new(HttpClient::new(url.clone(), args.token.clone())),
-        None => Arc::new(MockClient::new()),
+    let client: Arc<dyn ServiceClient> = if args.mock {
+        Arc::new(MockClient::new())
+    } else {
+        // Same discovery as the CLI; a missing service or token shows in the app's banner.
+        let address = ServiceAddress::discover(args.url.clone(), args.token.clone());
+        eprintln!("honeypot-desktop: service {}", address.base_url);
+        Arc::new(CachedClient::new(Arc::new(HttpClient::new(address))))
     };
     let route = args
         .screen

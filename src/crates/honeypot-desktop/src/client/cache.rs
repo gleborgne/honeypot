@@ -1,0 +1,507 @@
+//! A [`ServiceClient`] that never blocks the UI thread on reads.
+//!
+//! Reads answer from a snapshot. A missing entry answers [`ClientError::Loading`] and is fetched
+//! by a small pool of worker threads; a stale entry (older than [`TTL`], or older than the last
+//! service event) answers its old value and is fetched again. When a fetch brings a different
+//! value, subscribers receive [`ServiceEvent::Changed`] and the screens read again.
+//!
+//! Writes go straight to the wrapped client (they block: the shell runs them off the UI thread),
+//! then invalidate the snapshot.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
+
+use super::*;
+
+/// How long a value is shown without being fetched again (events refresh it sooner).
+pub const TTL: Duration = Duration::from_secs(5);
+const WORKERS: usize = 4;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Projects,
+    Counters,
+    Kanban,
+    Inbox,
+    Execution(TaskId),
+    Log(ExecutionId),
+    Diff(ExecutionId),
+    Scratchpad(ExecutionId),
+    Review(TaskId),
+    Orchestrations,
+    Settings(ProjectId),
+    Chats(ProjectId),
+    Chat(ChatId),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Value {
+    Projects(Vec<ProjectSummary>),
+    Counters(Counters),
+    Kanban(Vec<TaskCard>),
+    Inbox(Vec<Decision>),
+    Execution(Option<Box<ExecutionView>>),
+    Log(Vec<LogEntry>),
+    Diff(DiffData),
+    Text(String),
+    Review(Box<ReviewView>),
+    Orchestrations(Vec<OrchestrationSummary>),
+    Settings(Box<ProjectSettings>),
+    Chats(Vec<ChatSummary>),
+    Chat(Box<ChatDetail>),
+}
+
+fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
+    Ok(match key {
+        Key::Projects => Value::Projects(client.projects()?),
+        Key::Counters => Value::Counters(client.counters()?),
+        Key::Kanban => Value::Kanban(client.kanban()?),
+        Key::Inbox => Value::Inbox(client.inbox()?),
+        Key::Execution(task) => Value::Execution(client.execution(task)?.map(Box::new)),
+        Key::Log(execution) => Value::Log(client.log(execution)?),
+        Key::Diff(execution) => Value::Diff(client.diff(execution)?),
+        Key::Scratchpad(execution) => Value::Text(client.scratchpad(execution)?),
+        Key::Review(task) => Value::Review(Box::new(client.review(task)?)),
+        Key::Orchestrations => Value::Orchestrations(client.orchestrations()?),
+        Key::Settings(project) => Value::Settings(Box::new(client.project_settings(project)?)),
+        Key::Chats(project) => Value::Chats(client.chats(project)?),
+        Key::Chat(chat) => Value::Chat(Box::new(client.chat(chat)?)),
+    })
+}
+
+struct Entry {
+    /// Generation of the snapshot when the fetch started.
+    generation: u64,
+    fetched: Instant,
+    value: ClientResult<Value>,
+}
+
+#[derive(Default)]
+struct State {
+    /// Bumped by every service event and every write: older entries are stale.
+    generation: u64,
+    entries: HashMap<Key, Entry>,
+    queued: HashSet<Key>,
+    queue: VecDeque<Key>,
+    stop: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    state: Mutex<State>,
+    work: Condvar,
+    subscribers: Mutex<Vec<Sender<ServiceEvent>>>,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn broadcast(&self, event: ServiceEvent) {
+        let mut subscribers = self.subscribers.lock().unwrap_or_else(|p| p.into_inner());
+        subscribers.retain(|tx| tx.send(event.clone()).is_ok());
+    }
+
+    fn invalidate(&self) {
+        self.state().generation += 1;
+    }
+}
+
+pub struct CachedClient {
+    inner: Arc<dyn ServiceClient>,
+    shared: Arc<Shared>,
+}
+
+impl CachedClient {
+    pub fn new(inner: Arc<dyn ServiceClient>) -> Self {
+        let shared = Arc::new(Shared::default());
+        for index in 0..WORKERS {
+            let shared = Arc::clone(&shared);
+            let inner = Arc::clone(&inner);
+            thread::Builder::new()
+                .name(format!("honeypot-fetch-{index}"))
+                .spawn(move || work(&shared, inner.as_ref()))
+                .expect("fetch thread");
+        }
+        // Service events: invalidate, then tell the screens.
+        let events = inner.subscribe();
+        let pump = Arc::clone(&shared);
+        thread::Builder::new()
+            .name("honeypot-events".into())
+            .spawn(move || {
+                while let Ok(event) = events.recv() {
+                    if pump.state().stop {
+                        return;
+                    }
+                    match event {
+                        ServiceEvent::Disconnected(_) => pump.broadcast(event),
+                        other => {
+                            pump.invalidate();
+                            pump.broadcast(other);
+                        }
+                    }
+                }
+            })
+            .expect("event thread");
+        Self { inner, shared }
+    }
+
+    fn read<T>(&self, key: Key, pick: impl FnOnce(&Value) -> Option<T>) -> ClientResult<T> {
+        let mut state = self.shared.state();
+        let generation = state.generation;
+        let (answer, fresh) = match state.entries.get(&key) {
+            None => (Err(ClientError::Loading), false),
+            Some(entry) => {
+                let fresh = entry.generation >= generation && entry.fetched.elapsed() < TTL;
+                let answer = match &entry.value {
+                    Ok(value) => pick(value).ok_or(ClientError::Loading),
+                    Err(error) => Err(error.clone()),
+                };
+                (answer, fresh)
+            }
+        };
+        if !fresh && state.queued.insert(key.clone()) {
+            state.queue.push_back(key);
+            self.shared.work.notify_one();
+        }
+        answer
+    }
+
+    /// A write went through: everything may have changed.
+    fn wrote<T>(&self, result: ClientResult<T>) -> ClientResult<T> {
+        if result.is_ok() {
+            self.shared.invalidate();
+            self.shared.broadcast(ServiceEvent::Changed);
+        }
+        result
+    }
+}
+
+impl Drop for CachedClient {
+    fn drop(&mut self) {
+        self.shared.state().stop = true;
+        self.shared.work.notify_all();
+    }
+}
+
+fn work(shared: &Shared, client: &dyn ServiceClient) {
+    loop {
+        let (key, generation) = {
+            let mut state = shared.state();
+            loop {
+                if state.stop {
+                    return;
+                }
+                if let Some(key) = state.queue.pop_front() {
+                    break (key, state.generation);
+                }
+                state = shared.work.wait(state).unwrap_or_else(|p| p.into_inner());
+            }
+        };
+        let value = fetch(client, &key);
+        let changed = {
+            let mut state = shared.state();
+            state.queued.remove(&key);
+            let changed = state.entries.get(&key).is_none_or(|old| old.value != value);
+            state.entries.insert(
+                key,
+                Entry {
+                    generation,
+                    fetched: Instant::now(),
+                    value,
+                },
+            );
+            changed
+        };
+        if changed {
+            shared.broadcast(ServiceEvent::Changed);
+        }
+    }
+}
+
+impl ServiceClient for CachedClient {
+    fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
+        self.read(Key::Projects, |v| match v {
+            Value::Projects(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn counters(&self) -> ClientResult<Counters> {
+        self.read(Key::Counters, |v| match v {
+            Value::Counters(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
+        self.read(Key::Kanban, |v| match v {
+            Value::Kanban(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId> {
+        self.wrote(self.inner.create_task(request))
+    }
+
+    fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
+        self.wrote(self.inner.start_execution(task, options))
+    }
+
+    fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
+        self.wrote(self.inner.reorder_todo(project, order))
+    }
+
+    fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
+        self.read(Key::Execution(task.clone()), |v| match v {
+            Value::Execution(x) => Some(x.as_deref().cloned()),
+            _ => None,
+        })
+    }
+
+    fn control(&self, execution: &ExecutionId, action: ControlAction) -> ClientResult<()> {
+        self.wrote(self.inner.control(execution, action))
+    }
+
+    fn send_message(&self, execution: &ExecutionId, agent: &str, text: &str) -> ClientResult<()> {
+        self.wrote(self.inner.send_message(execution, agent, text))
+    }
+
+    fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
+        self.read(Key::Log(execution.clone()), |v| match v {
+            Value::Log(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData> {
+        self.read(Key::Diff(execution.clone()), |v| match v {
+            Value::Diff(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    /// Artifacts are read once, on demand: straight to the service (call it off the UI thread).
+    fn artifact(&self, execution: &ExecutionId, name: &str) -> ClientResult<String> {
+        self.inner.artifact(execution, name)
+    }
+
+    fn scratchpad(&self, execution: &ExecutionId) -> ClientResult<String> {
+        self.read(Key::Scratchpad(execution.clone()), |v| match v {
+            Value::Text(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn inbox(&self) -> ClientResult<Vec<Decision>> {
+        self.read(Key::Inbox, |v| match v {
+            Value::Inbox(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {
+        self.wrote(self.inner.answer(request, answer))
+    }
+
+    fn review(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        self.read(Key::Review(task.clone()), |v| match v {
+            Value::Review(x) => Some(x.as_ref().clone()),
+            _ => None,
+        })
+    }
+
+    fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
+        self.read(Key::Orchestrations, |v| match v {
+            Value::Orchestrations(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
+        self.read(Key::Settings(project.clone()), |v| match v {
+            Value::Settings(x) => Some(x.as_ref().clone()),
+            _ => None,
+        })
+    }
+
+    fn chats(&self, project: &ProjectId) -> ClientResult<Vec<ChatSummary>> {
+        self.read(Key::Chats(project.clone()), |v| match v {
+            Value::Chats(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn chat(&self, chat: &ChatId) -> ClientResult<ChatDetail> {
+        self.read(Key::Chat(chat.clone()), |v| match v {
+            Value::Chat(x) => Some(x.as_ref().clone()),
+            _ => None,
+        })
+    }
+
+    fn create_chat(&self, project: &ProjectId, agent: &str) -> ClientResult<ChatId> {
+        self.wrote(self.inner.create_chat(project, agent))
+    }
+
+    fn send_chat(&self, chat: &ChatId, agent: &str, text: &str) -> ClientResult<()> {
+        self.wrote(self.inner.send_chat(chat, agent, text))
+    }
+
+    fn subscribe(&self) -> Receiver<ServiceEvent> {
+        let (tx, rx) = channel();
+        self.shared
+            .subscribers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(tx);
+        rx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::mock::MockClient;
+
+    fn wait_changed(rx: &Receiver<ServiceEvent>) {
+        loop {
+            match rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(ServiceEvent::Changed) => return,
+                Ok(_) => {}
+                Err(e) => panic!("no Changed event: {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn first_read_loads_in_the_background_then_answers_from_the_snapshot() {
+        let mock = Arc::new(MockClient::new());
+        let expected = mock.kanban().unwrap();
+        let cached = CachedClient::new(mock);
+        let events = cached.subscribe();
+
+        assert_eq!(cached.kanban(), Err(ClientError::Loading));
+        wait_changed(&events);
+        assert_eq!(cached.kanban().unwrap(), expected);
+    }
+
+    #[test]
+    fn writes_go_through_and_invalidate() {
+        let mock = Arc::new(MockClient::new());
+        let cached = CachedClient::new(Arc::clone(&mock) as Arc<dyn ServiceClient>);
+        let events = cached.subscribe();
+        let _ = cached.inbox();
+        wait_changed(&events);
+        let before = cached.inbox().unwrap();
+        let first = before.first().expect("the mock has decisions").id.clone();
+
+        cached
+            .answer(
+                &first,
+                AnswerRequest {
+                    answer: Answer::Deny,
+                    comment: None,
+                },
+            )
+            .unwrap();
+        // The stale value is shown until the refetch lands, then `Changed` announces the new one.
+        let after = mock.inbox().unwrap();
+        assert_ne!(after, before);
+        while cached.inbox().unwrap() != after {
+            wait_changed(&events);
+        }
+    }
+
+    #[test]
+    fn errors_are_kept_and_retried() {
+        struct Down;
+        let cached = CachedClient::new(Arc::new(MockDown(Down)));
+        let events = cached.subscribe();
+        assert_eq!(cached.projects(), Err(ClientError::Loading));
+        wait_changed(&events);
+        assert_eq!(
+            cached.projects(),
+            Err(ClientError::Unavailable("down".into()))
+        );
+
+        struct MockDown(Down);
+        impl ServiceClient for MockDown {
+            fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
+                Err(ClientError::Unavailable("down".into()))
+            }
+            fn counters(&self) -> ClientResult<Counters> {
+                unimplemented!()
+            }
+            fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
+                unimplemented!()
+            }
+            fn create_task(&self, _: NewTaskRequest) -> ClientResult<TaskId> {
+                unimplemented!()
+            }
+            fn start_execution(&self, _: &TaskId, _: LaunchOptions) -> ClientResult<ExecutionId> {
+                unimplemented!()
+            }
+            fn reorder_todo(&self, _: &ProjectId, _: Vec<TaskId>) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn execution(&self, _: &TaskId) -> ClientResult<Option<ExecutionView>> {
+                unimplemented!()
+            }
+            fn control(&self, _: &ExecutionId, _: ControlAction) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn send_message(&self, _: &ExecutionId, _: &str, _: &str) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn log(&self, _: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
+                unimplemented!()
+            }
+            fn diff(&self, _: &ExecutionId) -> ClientResult<DiffData> {
+                unimplemented!()
+            }
+            fn artifact(&self, _: &ExecutionId, _: &str) -> ClientResult<String> {
+                unimplemented!()
+            }
+            fn scratchpad(&self, _: &ExecutionId) -> ClientResult<String> {
+                unimplemented!()
+            }
+            fn inbox(&self) -> ClientResult<Vec<Decision>> {
+                unimplemented!()
+            }
+            fn answer(&self, _: &RequestId, _: AnswerRequest) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn review(&self, _: &TaskId) -> ClientResult<ReviewView> {
+                unimplemented!()
+            }
+            fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
+                unimplemented!()
+            }
+            fn project_settings(&self, _: &ProjectId) -> ClientResult<ProjectSettings> {
+                unimplemented!()
+            }
+            fn chats(&self, _: &ProjectId) -> ClientResult<Vec<ChatSummary>> {
+                unimplemented!()
+            }
+            fn chat(&self, _: &ChatId) -> ClientResult<ChatDetail> {
+                unimplemented!()
+            }
+            fn create_chat(&self, _: &ProjectId, _: &str) -> ClientResult<ChatId> {
+                unimplemented!()
+            }
+            fn send_chat(&self, _: &ChatId, _: &str, _: &str) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn subscribe(&self) -> Receiver<ServiceEvent> {
+                channel().1
+            }
+        }
+    }
+}

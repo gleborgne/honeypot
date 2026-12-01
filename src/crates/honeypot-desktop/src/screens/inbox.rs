@@ -37,20 +37,22 @@ impl InboxState {
     }
 }
 
-/// Sends an answer, then refreshes everything (the decision leaves the inbox).
+/// Sends an answer off the UI thread; the decision leaves the inbox when the service confirms.
 pub fn answer(
     shell: &mut Shell,
     id: &RequestId,
     answer: Answer,
     comment: Option<String>,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let result = shell
-        .store
-        .client
-        .answer(id, AnswerRequest { answer, comment });
-    shell.store.keep(result);
-    shell.refresh(cx);
+    let id = id.clone();
+    shell.call(
+        window,
+        cx,
+        move |client| client.answer(&id, AnswerRequest { answer, comment }),
+        |_, _, _, _| {},
+    );
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -147,9 +149,9 @@ fn decision_card(
         let mut row = div().flex().flex_wrap().gap_2();
         for (btn_id, label, style, ans) in buttons {
             let id = id.clone();
-            row = row.child(button(btn_id, label, style).on_click(
-                cx.listener(move |this, _, _, cx| answer(this, &id, ans.clone(), None, cx)),
-            ));
+            row = row.child(button(btn_id, label, style).on_click(cx.listener(
+                move |this, _, window, cx| answer(this, &id, ans.clone(), None, window, cx),
+            )));
         }
         row
     };
@@ -208,8 +210,8 @@ fn decision_card(
                 let option = option.clone();
                 options_row = options_row.child(
                     choice(format!("option-{key}-{ix}"), option.clone(), false).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            answer(this, &id, Answer::Reply(option.clone()), None, cx)
+                        cx.listener(move |this, _, window, cx| {
+                            answer(this, &id, Answer::Reply(option.clone()), None, window, cx)
                         }),
                     ),
                 );
@@ -239,7 +241,7 @@ fn decision_card(
                                     }
                                     reply_input
                                         .update(cx, |input, cx| input.set_value("", window, cx));
-                                    answer(this, &reply_id, Answer::Reply(text), None, cx);
+                                    answer(this, &reply_id, Answer::Reply(text), None, window, cx);
                                 },
                             )),
                         ),

@@ -159,6 +159,7 @@ engine:
 
 ui:
   app:
+    connection_lost: "Connexion au service perdue, nouvelle tentative…"
     service_error: "Erreur du service :"
   artifact:
     by_engine: "moteur"
@@ -217,6 +218,21 @@ ui:
   diff:
     empty: "Pas encore de changement."
     stats: "%{files} fichier(s) · +%{added} −%{removed}"
+  error:
+    api: "le service a refusé : %{detail}"
+    bad_response: "réponse inattendue du service (%{detail})"
+    loading: "chargement…"
+    not_found: "introuvable : %{what}"
+    not_supported: "%{what} : indisponible avec cette version du service"
+    unauthorized: "le service a refusé le jeton (vérifie le fichier du jeton ou --token)"
+    unavailable: "impossible de joindre le service sur %{detail}. `honeypot serve` est-il lancé ?"
+  feature:
+    cancel_step: "Annuler l’étape"
+    chat: "Discussions"
+    message: "Message à un agent"
+    pause: "Pause"
+    reorder: "Réordonner les priorités"
+    rewind: "Revenir à un checkpoint"
   header:
     active_tasks: "%{n} active(s)"
     all_projects: "Tous les projets"
@@ -306,7 +322,9 @@ ui:
     following: "Suivi du direct"
     kind:
       command: "commande"
+      event: "événement"
       mcp: "mcp"
+      message: "message"
       read: "lecture"
       write: "écriture"
       you: "toi"

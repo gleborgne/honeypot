@@ -1,123 +1,665 @@
-//! STUB: HTTP + WebSocket client of the HoneyPot service. NOT IMPLEMENTED YET.
+//! HTTP + WebSocket client of the local HoneyPot service (`honeypot-service/API.md`).
 //!
-//! TODO (after the service API lands):
-//! - base URL `http://127.0.0.1:7420`, header `Authorization: Bearer <token>` (token read from
-//!   the data folder or passed with `--token`);
-//! - map every method below to its endpoint, and the API types onto the DTOs of `client/mod.rs`;
-//! - `subscribe`: WebSocket event stream, reconnect with backoff, push `ServiceEvent`s into the
-//!   returned channel (and `Changed` after each reconnect);
-//! - run the blocking calls off the UI thread (background executor) or cache results in the
-//!   `Store`;
-//! - decide which crate does HTTP (the workspace pins its dependencies in `src/Cargo.toml`;
-//!   this crate has its own workspace, so pin an exact version here and say why).
+//! Same approach as the `honeypot` CLI: `reqwest` on a tokio runtime, `Authorization: Bearer`,
+//! the URL from `HONEYPOT_PORT` (default 7420) and the token from the data folder
+//! (`HONEYPOT_DATA_DIR` or the user data folder), unless `--url` / `--token` override them.
 //!
-//! Until then every call returns [`ClientError::NotImplemented`] and the UI shows the error
-//! banner. Run the app with `--mock` (the default) to see the screens.
+//! Every method **blocks** until the service answers: call them off the UI thread (the UI goes
+//! through [`super::cache::CachedClient`]). The client owns its runtime, which also runs the
+//! WebSocket of [`ServiceClient::subscribe`].
+//!
+//! Gaps of the API v1, degraded here: no reorder, pause, step cancel, rewind, message to an
+//! agent, scratchpad, chats, scheduled launch, harness usage, branch / work mode of an execution.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
 
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
+use honeypot_store::DataLayout;
+use jiff::Timestamp;
+use reqwest::Method;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 
+use super::api::{self, ApiCatalogEntry, ApiExecution, ApiProject, ApiTask};
+use super::ws::{self, Backoff};
 use super::*;
 
-#[allow(dead_code)] // read once the endpoints are written
-pub struct HttpClient {
+/// Default port of the local API (`honeypot_service::DEFAULT_PORT`).
+pub const DEFAULT_PORT: u16 = 7420;
+
+/// Where the service listens and how to authenticate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceAddress {
     pub base_url: String,
-    pub token: String,
+    /// Given on the command line; otherwise read from `token_file`.
+    pub token: Option<String>,
+    pub token_file: Option<PathBuf>,
 }
 
-impl HttpClient {
-    pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Self {
+impl ServiceAddress {
+    /// Same discovery as the CLI. `url` and `token` (command line) win over the environment.
+    pub fn discover(url: Option<String>, token: Option<String>) -> Self {
+        Self::resolve(
+            url,
+            token,
+            std::env::var("HONEYPOT_PORT").ok(),
+            std::env::var_os("HONEYPOT_DATA_DIR").map(PathBuf::from),
+            DataLayout::default_location(),
+        )
+    }
+
+    fn resolve(
+        url: Option<String>,
+        token: Option<String>,
+        port_env: Option<String>,
+        data_dir_env: Option<PathBuf>,
+        default_layout: Option<DataLayout>,
+    ) -> Self {
+        let base_url = url.unwrap_or_else(|| {
+            let port = port_env
+                .and_then(|p| p.trim().parse::<u16>().ok())
+                .unwrap_or(DEFAULT_PORT);
+            format!("http://127.0.0.1:{port}")
+        });
+        let layout = data_dir_env.map(DataLayout::new).or(default_layout);
         Self {
-            base_url: base_url.into(),
-            token: token.into(),
+            base_url: base_url.trim_end_matches('/').to_owned(),
+            token: token.filter(|t| !t.trim().is_empty()),
+            token_file: layout.map(|l| l.api_token_file()),
         }
     }
 }
 
-fn nyi<T>(endpoint: &'static str) -> ClientResult<T> {
-    Err(ClientError::NotImplemented(endpoint))
+pub struct HttpClient {
+    base_url: String,
+    fixed_token: Option<String>,
+    token_file: Option<PathBuf>,
+    /// Token read from `token_file`, read again after a 401 (the service may have been reset).
+    file_token: Mutex<String>,
+    http: reqwest::Client,
+    runtime: tokio::runtime::Runtime,
+    /// Project of each task seen (the task routes are under `/projects/{p}`).
+    task_projects: Mutex<HashMap<TaskId, ProjectId>>,
+    /// Ended executions do not change: fetched once.
+    finished: Mutex<HashMap<ExecutionId, ApiExecution>>,
+    /// Log of each execution and the last journal `seq` read (incremental reads).
+    logs: Mutex<HashMap<ExecutionId, (u64, Vec<LogEntry>)>>,
+}
+
+impl HttpClient {
+    pub fn new(address: ServiceAddress) -> Self {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("honeypot-http")
+            .enable_all()
+            .build()
+            .expect("tokio runtime of the HTTP client");
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(60))
+            .build()
+            .expect("HTTP client");
+        Self {
+            base_url: address.base_url,
+            fixed_token: address.token,
+            token_file: address.token_file,
+            file_token: Mutex::new(String::new()),
+            http,
+            runtime,
+            task_projects: Mutex::new(HashMap::new()),
+            finished: Mutex::new(HashMap::new()),
+            logs: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn token(&self) -> String {
+        if let Some(token) = &self.fixed_token {
+            return token.clone();
+        }
+        let mut cached = lock(&self.file_token);
+        if cached.is_empty() {
+            *cached = read_token(self.token_file.as_ref());
+        }
+        cached.clone()
+    }
+
+    /// Reads the token file again; `true` if the token changed.
+    fn reload_token(&self) -> bool {
+        if self.fixed_token.is_some() {
+            return false;
+        }
+        let fresh = read_token(self.token_file.as_ref());
+        let mut cached = lock(&self.file_token);
+        let changed = *cached != fresh;
+        *cached = fresh;
+        changed
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}/api/v1{path}", self.base_url)
+    }
+
+    /// One request; the body of a 2xx answer as text.
+    fn send(&self, method: Method, path: &str, body: Option<&Value>) -> ClientResult<String> {
+        let result = self.send_once(method.clone(), path, body);
+        if result == Err(ClientError::Unauthorized) && self.reload_token() {
+            return self.send_once(method, path, body);
+        }
+        result
+    }
+
+    fn send_once(&self, method: Method, path: &str, body: Option<&Value>) -> ClientResult<String> {
+        let mut request = self
+            .http
+            .request(method, self.url(path))
+            .bearer_auth(self.token());
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        self.runtime.block_on(async {
+            let response = request.send().await.map_err(|e| {
+                if e.is_connect() || e.is_timeout() {
+                    ClientError::Unavailable(self.base_url.clone())
+                } else {
+                    ClientError::BadResponse(e.to_string())
+                }
+            })?;
+            let status = response.status();
+            let text = response
+                .text()
+                .await
+                .map_err(|e| ClientError::BadResponse(e.to_string()))?;
+            if status.is_success() {
+                Ok(text)
+            } else {
+                Err(api::error_from(status.as_u16(), &text))
+            }
+        })
+    }
+
+    fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
+        let text = self.send(Method::GET, path, None)?;
+        serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
+    }
+
+    fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> ClientResult<T> {
+        let text = self.send(Method::POST, path, Some(body))?;
+        serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    fn all_tasks(&self) -> ClientResult<Vec<ApiTask>> {
+        let tasks = self.get::<api::ApiKanban>("/kanban")?.tasks();
+        let mut map = lock(&self.task_projects);
+        for task in &tasks {
+            map.insert(task.id.clone(), task.project.clone());
+        }
+        Ok(tasks)
+    }
+
+    fn project_of(&self, task: &TaskId) -> ClientResult<ProjectId> {
+        if let Some(project) = lock(&self.task_projects).get(task) {
+            return Ok(project.clone());
+        }
+        self.all_tasks()?;
+        lock(&self.task_projects)
+            .get(task)
+            .cloned()
+            .ok_or_else(|| ClientError::NotFound(task.to_string()))
+    }
+
+    fn task_detail(&self, task: &TaskId) -> ClientResult<ApiTask> {
+        let project = self.project_of(task)?;
+        self.get(&format!(
+            "/projects/{}/tasks/{}",
+            segment(project.as_str()),
+            segment(task.as_str())
+        ))
+    }
+
+    fn api_execution(&self, id: &ExecutionId) -> ClientResult<ApiExecution> {
+        if let Some(exec) = lock(&self.finished).get(id) {
+            return Ok(exec.clone());
+        }
+        let exec: ApiExecution = self.get(&format!("/executions/{}", segment(id.as_str())))?;
+        if exec.is_final() {
+            lock(&self.finished).insert(id.clone(), exec.clone());
+        }
+        Ok(exec)
+    }
+
+    /// Catalog entries seen from a project (the root ones when the project left the root folder).
+    fn catalog(
+        &self,
+        kind: &str,
+        project: Option<&ProjectId>,
+    ) -> ClientResult<Vec<ApiCatalogEntry>> {
+        if let Some(project) = project {
+            let scoped = self.get(&format!(
+                "/catalog/{kind}?project={}",
+                segment(project.as_str())
+            ));
+            match scoped {
+                Err(ClientError::Api { code, .. }) if code == "unknown_project" => {}
+                other => return other,
+            }
+        }
+        self.get(&format!("/catalog/{kind}"))
+    }
+
+    fn definitions(&self, project: &ProjectId) -> HashMap<String, Value> {
+        self.catalog("orchestrations", Some(project))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| (e.name, e.definition))
+            .collect()
+    }
+
+    fn start_in(
+        &self,
+        project: &ProjectId,
+        task: &TaskId,
+        options: &LaunchOptions,
+    ) -> ClientResult<ExecutionId> {
+        let mode = match options.mode {
+            WorkMode::Worktree => "worktree",
+            WorkMode::CurrentBranch => "current_branch",
+        };
+        // No repo listed means "all of them" for the service.
+        let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
+        let exec: ApiExecution = self.post(
+            &format!(
+                "/projects/{}/tasks/{}/executions",
+                segment(project.as_str()),
+                segment(task.as_str())
+            ),
+            &json!({ "orchestration": options.orchestration, "mode": mode, "repos": repos }),
+        )?;
+        Ok(exec.id)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn read_token(file: Option<&PathBuf>) -> String {
+    file.and_then(|f| std::fs::read_to_string(f).ok())
+        .map(|t| t.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Percent-encodes one path segment (ids are plain, names may hold anything).
+fn segment(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
 }
 
 impl ServiceClient for HttpClient {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
-        nyi("GET /projects")
+        let projects: Vec<ApiProject> = self.get("/projects")?;
+        let tasks = self.all_tasks()?;
+        Ok(projects
+            .into_iter()
+            // Only added projects have tasks; the others are in the root folder only.
+            .filter(|p| p.added)
+            .map(|p| ProjectSummary {
+                active_tasks: api::active_tasks(&tasks, &p.id),
+                repos: p.repos.into_iter().map(|r| r.name).collect(),
+                id: p.id,
+            })
+            .collect())
     }
+
     fn counters(&self) -> ClientResult<Counters> {
-        nyi("GET /counters")
+        Ok(api::counters(&self.all_tasks()?))
     }
+
     fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
-        nyi("GET /tasks")
+        let tasks = self.all_tasks()?;
+        let now = Timestamp::now();
+        let mut definitions: HashMap<ProjectId, HashMap<String, Value>> = HashMap::new();
+        let mut cards = Vec::with_capacity(tasks.len());
+        for task in &tasks {
+            // A missing execution leaves the card without progress rather than failing the board.
+            let exec = task
+                .latest_execution
+                .as_ref()
+                .and_then(|e| self.api_execution(e).ok());
+            let defs = definitions
+                .entry(task.project.clone())
+                .or_insert_with(|| self.definitions(&task.project));
+            let def = exec.as_ref().and_then(|e| defs.get(&e.orchestration));
+            cards.push(api::task_card(task, exec.as_ref(), def, &tasks, now));
+        }
+        Ok(cards)
     }
-    fn create_task(&self, _request: NewTaskRequest) -> ClientResult<TaskId> {
-        nyi("POST /tasks")
+
+    fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId> {
+        let project = request.project.clone();
+        let base = format!("/projects/{}/tasks", segment(project.as_str()));
+        let task: ApiTask = self.post(
+            &base,
+            &json!({
+                "title": request.title,
+                "description": request.description,
+                "success_criteria": request.criteria,
+                "ticket_url": request.ticket,
+            }),
+        )?;
+        lock(&self.task_projects).insert(task.id.clone(), project.clone());
+        if let Some(dependency) = &request.depends_on {
+            self.send(
+                Method::PUT,
+                &format!(
+                    "{base}/{}/dependencies/{}",
+                    segment(task.id.as_str()),
+                    segment(dependency.as_str())
+                ),
+                None,
+            )?;
+        }
+        // A scheduled launch is not in the API: the task stays in "To do".
+        if request.launch == LaunchWhen::Now {
+            self.start_in(&project, &task.id, &request.options)?;
+        }
+        Ok(task.id)
     }
-    fn start_execution(
-        &self,
-        _task: &TaskId,
-        _options: LaunchOptions,
-    ) -> ClientResult<ExecutionId> {
-        nyi("POST /tasks/{id}/executions")
+
+    fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
+        let project = self.project_of(task)?;
+        self.start_in(&project, task, &options)
     }
+
     fn reorder_todo(&self, _project: &ProjectId, _order: Vec<TaskId>) -> ClientResult<()> {
-        nyi("PUT /projects/{id}/todo-order")
+        Err(ClientError::NotSupported("reorder"))
     }
-    fn execution(&self, _task: &TaskId) -> ClientResult<Option<ExecutionView>> {
-        nyi("GET /tasks/{id}/execution")
+
+    fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
+        let detail = self.task_detail(task)?;
+        let Some(id) = detail.latest_execution else {
+            return Ok(None);
+        };
+        let exec = self.api_execution(&id)?;
+        let defs = self.definitions(&detail.project);
+        let mut view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
+        // The header counts the changed files and lines; no diff yet (no worktree) counts zero.
+        if let Ok(diff) = self.diff(&id) {
+            view.diff_stats = api::diff_stats(&diff);
+        }
+        Ok(Some(view))
     }
-    fn control(&self, _execution: &ExecutionId, _action: ControlAction) -> ClientResult<()> {
-        nyi("POST /executions/{id}/control")
+
+    fn control(&self, _execution: &ExecutionId, action: ControlAction) -> ClientResult<()> {
+        Err(ClientError::NotSupported(match action {
+            ControlAction::Pause => "pause",
+            ControlAction::CancelStep => "cancel_step",
+            ControlAction::GoBackTo(_) => "rewind",
+        }))
     }
+
     fn send_message(
         &self,
         _execution: &ExecutionId,
         _agent: &str,
         _text: &str,
     ) -> ClientResult<()> {
-        nyi("POST /executions/{id}/messages")
+        Err(ClientError::NotSupported("message"))
     }
-    fn log(&self, _execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
-        nyi("GET /executions/{id}/log")
+
+    fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
+        let from = lock(&self.logs).get(execution).map_or(0, |(seq, _)| *seq) + 1;
+        let fresh: api::ApiEvents = self.get(&format!(
+            "/executions/{}/events?from={from}",
+            segment(execution.as_str())
+        ))?;
+        let mut logs = lock(&self.logs);
+        let (last, entries) = logs.entry(execution.clone()).or_default();
+        for envelope in &fresh.events {
+            if envelope.seq <= *last {
+                continue;
+            }
+            *last = envelope.seq;
+            entries.extend(api::log_entry(envelope));
+        }
+        Ok(entries.clone())
     }
-    fn diff(&self, _execution: &ExecutionId) -> ClientResult<DiffData> {
-        nyi("GET /executions/{id}/diff")
+
+    fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData> {
+        let text = self.send(
+            Method::GET,
+            &format!("/executions/{}/diff", segment(execution.as_str())),
+            None,
+        )?;
+        Ok(api::parse_diff(&text))
     }
-    fn artifact(&self, _execution: &ExecutionId, _name: &str) -> ClientResult<String> {
-        nyi("GET /executions/{id}/artifacts/{name}")
+
+    fn artifact(&self, execution: &ExecutionId, name: &str) -> ClientResult<String> {
+        let name: Vec<String> = name.split('/').map(segment).collect();
+        self.send(
+            Method::GET,
+            &format!(
+                "/executions/{}/artifacts/{}",
+                segment(execution.as_str()),
+                name.join("/")
+            ),
+            None,
+        )
     }
+
     fn scratchpad(&self, _execution: &ExecutionId) -> ClientResult<String> {
-        nyi("GET /executions/{id}/scratchpad")
+        // `scratchpad.md` lives next to the artifacts but is not served by the API.
+        Ok(String::new())
     }
+
     fn inbox(&self) -> ClientResult<Vec<Decision>> {
-        nyi("GET /inbox")
+        let inbox: api::ApiInbox = self.get("/inbox")?;
+        let now = Timestamp::now();
+        Ok(inbox
+            .items
+            .iter()
+            .map(|item| api::decision(item, now))
+            .collect())
     }
-    fn answer(&self, _request: &RequestId, _answer: AnswerRequest) -> ClientResult<()> {
-        nyi("POST /inbox/{id}/answer")
+
+    fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {
+        let body = api::answer_body(&answer)?;
+        self.send(
+            Method::POST,
+            &format!("/inbox/{}/answer", segment(request.as_str())),
+            Some(&body),
+        )?;
+        Ok(())
     }
-    fn review(&self, _task: &TaskId) -> ClientResult<ReviewView> {
-        nyi("GET /tasks/{id}/review")
+
+    fn review(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        let detail = self.task_detail(task)?;
+        let id = detail
+            .latest_execution
+            .clone()
+            .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
+        let exec = self.api_execution(&id)?;
+        let defs = self.definitions(&detail.project);
+        let view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
+        let pending = exec.pending.iter().find(|p| p.kind == "review");
+        let step = pending.map(|p| p.step.clone()).unwrap_or_else(|| {
+            view.steps[view.current_step.min(view.steps.len().saturating_sub(1))]
+                .id
+                .clone()
+        });
+        let step_index = view.steps.iter().position(|s| s.id == step).unwrap_or(0);
+        let summary_md = self
+            .artifact(&id, "summary.md")
+            .ok()
+            .or_else(|| pending.and_then(|p| p.prompt.clone()))
+            .unwrap_or_default();
+        let summary_author = exec
+            .artifacts
+            .iter()
+            .rev()
+            .find(|a| a.name == "summary.md")
+            .map(|a| a.step.to_string())
+            .unwrap_or_default();
+        Ok(ReviewView {
+            task: task.clone(),
+            execution: id.clone(),
+            project: detail.project.clone(),
+            title: detail.title.clone(),
+            step,
+            step_index,
+            steps_total: view.steps.len(),
+            summary_author,
+            summary_md,
+            blocking_points: 0,
+            tests_passed: 0,
+            criteria: detail
+                .success_criteria
+                .iter()
+                .map(|text| CriterionView {
+                    text: text.clone(),
+                    proof: Proof::ToVerify,
+                    checked: false,
+                })
+                .collect(),
+            diff: self.diff(&id).unwrap_or_default(),
+        })
     }
+
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
-        nyi("GET /orchestrations")
+        let entries = self.catalog("orchestrations", None)?;
+        let diagnostics: api::ApiDiagnostics =
+            self.get("/catalog/diagnostics")
+                .unwrap_or(api::ApiDiagnostics {
+                    diagnostics: Vec::new(),
+                });
+        let same = |a: &str, b: &str| a.replace('\\', "/") == b.replace('\\', "/");
+        Ok(entries
+            .iter()
+            .map(|entry| {
+                let valid = !diagnostics.diagnostics.iter().any(|d| {
+                    d.severity == "error" && d.path.as_deref().is_some_and(|p| same(p, &entry.path))
+                });
+                // The service runs on this machine: show the file as written when readable.
+                let yaml = std::fs::read_to_string(&entry.path).ok();
+                api::orchestration_summary(entry, yaml, valid)
+            })
+            .collect())
     }
-    fn project_settings(&self, _project: &ProjectId) -> ClientResult<ProjectSettings> {
-        nyi("GET /projects/{id}/settings")
+
+    fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
+        let projects: Vec<ApiProject> = self.get("/projects")?;
+        let found = projects
+            .iter()
+            .find(|p| &p.id == project)
+            .ok_or_else(|| ClientError::NotFound(project.to_string()))?;
+        let agents = self.catalog("agents", Some(project))?;
+        Ok(api::project_settings(found, &agents))
     }
+
     fn chats(&self, _project: &ProjectId) -> ClientResult<Vec<ChatSummary>> {
-        nyi("GET /projects/{id}/chats")
+        // No chat routes in the API yet: an empty list, the screen says so.
+        Ok(Vec::new())
     }
-    fn chat(&self, _chat: &ChatId) -> ClientResult<ChatDetail> {
-        nyi("GET /chats/{id}")
+
+    fn chat(&self, chat: &ChatId) -> ClientResult<ChatDetail> {
+        Err(ClientError::NotFound(chat.to_string()))
     }
+
     fn create_chat(&self, _project: &ProjectId, _agent: &str) -> ClientResult<ChatId> {
-        nyi("POST /projects/{id}/chats")
+        Err(ClientError::NotSupported("chat"))
     }
+
     fn send_chat(&self, _chat: &ChatId, _agent: &str, _text: &str) -> ClientResult<()> {
-        nyi("POST /chats/{id}/messages")
+        Err(ClientError::NotSupported("chat"))
     }
+
     fn subscribe(&self) -> Receiver<ServiceEvent> {
-        // TODO: WebSocket stream. The sender is dropped: the receiver just stays empty.
-        let (_tx, rx) = channel();
+        let (tx, rx) = channel();
+        let fixed = self.fixed_token.clone();
+        let file = self.token_file.clone();
+        let token = move || fixed.clone().unwrap_or_else(|| read_token(file.as_ref()));
+        self.runtime.spawn(ws::follow(
+            self.base_url.clone(),
+            token,
+            tx,
+            Backoff::default(),
+        ));
         rx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovery_follows_the_cli_rules() {
+        let layout = DataLayout::new("C:/data");
+        let found = ServiceAddress::resolve(None, None, None, None, Some(layout.clone()));
+        assert_eq!(found.base_url, "http://127.0.0.1:7420");
+        assert_eq!(found.token, None);
+        assert_eq!(found.token_file, Some(layout.api_token_file()));
+
+        let env = ServiceAddress::resolve(
+            None,
+            None,
+            Some("9001".into()),
+            Some(PathBuf::from("D:/hp")),
+            Some(layout),
+        );
+        assert_eq!(env.base_url, "http://127.0.0.1:9001");
+        assert_eq!(
+            env.token_file,
+            Some(DataLayout::new("D:/hp").api_token_file())
+        );
+
+        let flags = ServiceAddress::resolve(
+            Some("http://localhost:1234/".into()),
+            Some("secret".into()),
+            Some("9001".into()),
+            None,
+            None,
+        );
+        assert_eq!(flags.base_url, "http://localhost:1234");
+        assert_eq!(flags.token.as_deref(), Some("secret"));
+    }
+
+    #[test]
+    fn segments_are_percent_encoded() {
+        assert_eq!(segment("t-1_a.b"), "t-1_a.b");
+        assert_eq!(segment("a b/c"), "a%20b%2Fc");
+    }
+
+    #[test]
+    fn unreachable_service_is_unavailable() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let client = HttpClient::new(ServiceAddress {
+            base_url: format!("http://127.0.0.1:{port}"),
+            token: Some("t".into()),
+            token_file: None,
+        });
+        assert!(matches!(
+            client.projects(),
+            Err(ClientError::Unavailable(_))
+        ));
     }
 }

@@ -94,13 +94,16 @@ impl Shell {
             store,
         };
         shell.enter_route(window, cx);
-        // Event pump: the service pushes journal lines and change notices.
-        cx.spawn(async move |this, cx| {
+        // Event pump: the service pushes change notices (and journal lines with the mock).
+        cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(250))
                     .await;
-                if this.update(cx, |shell, cx| shell.pump(cx)).is_err() {
+                if this
+                    .update_in(cx, |shell, window, cx| shell.pump(window, cx))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -109,7 +112,7 @@ impl Shell {
         shell
     }
 
-    fn pump(&mut self, cx: &mut Context<Self>) {
+    fn pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut dirty = false;
         let mut changed = false;
         while let Ok(event) = self.events.try_recv() {
@@ -118,23 +121,79 @@ impl Shell {
                     dirty |= self.cockpit.push_log(&execution, entry)
                 }
                 ServiceEvent::Changed => changed = true,
+                ServiceEvent::Connected => {
+                    self.store.connection = None;
+                    dirty = true;
+                }
+                ServiceEvent::Disconnected(reason) => {
+                    self.store.connection = Some(reason);
+                    dirty = true;
+                }
             }
         }
         self.tick += 1;
+        // Also every 2 s: the snapshot refetches what is older than its TTL.
         if changed || self.tick.is_multiple_of(8) {
-            self.store.refresh();
-            dirty = true;
-        }
-        if dirty {
+            self.reload_live(window, cx);
+        } else if dirty {
             cx.notify();
         }
     }
 
-    /// Reloads shared data after a decision or a launch.
-    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+    /// Reads again everything on screen. Through the cache this never waits on the network; text
+    /// being typed is kept.
+    pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.store.refresh();
         self.cockpit.reload(&mut self.store);
+        match self.route.clone() {
+            Route::Cockpit => {
+                if self.cockpit.selected.is_none()
+                    && let Some(task) = self.default_task()
+                {
+                    self.cockpit.select(&task, &mut self.store, window, cx);
+                }
+            }
+            Route::Review(task) => self.review.reload(&task, &mut self.store),
+            Route::Orchestrations => self.orchestrations.load(&mut self.store),
+            Route::Settings => {
+                let projects = self.store.projects.clone();
+                self.settings
+                    .load(self.project.clone(), &projects, &mut self.store)
+            }
+            Route::Chats => {
+                let projects = self.store.projects.clone();
+                self.chats
+                    .load(self.project.clone(), &projects, &mut self.store)
+            }
+            Route::NewTask => self.new_task.fill(&self.store),
+            Route::Inbox | Route::Kanban => {}
+        }
         cx.notify();
+    }
+
+    /// Runs a client call off the UI thread, then `done` with its value back on the UI thread.
+    /// An error goes to the banner. What is on screen is read again in both cases.
+    pub fn call<T: Send + 'static>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        job: impl FnOnce(&dyn ServiceClient) -> ClientResult<T> + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let client = self.store.client.clone();
+        let running = cx
+            .background_executor()
+            .spawn(async move { job(client.as_ref()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = running.await;
+            let _ = this.update_in(cx, |shell, window, cx| {
+                if let Some(value) = shell.store.keep(result) {
+                    done(shell, value, window, cx);
+                }
+                shell.reload_live(window, cx);
+            });
+        })
+        .detach();
     }
 
     pub fn go(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
@@ -479,7 +538,13 @@ impl Render for Shell {
             .font_family(theme::SANS)
             .text_size(px(theme::TEXT_BODY))
             .child(self.header(cx));
-        if let Some(error) = self.store.error.clone() {
+        // A lost connection explains the other errors: it is shown alone.
+        let banner = match (&self.store.connection, &self.store.error) {
+            (Some(reason), _) => Some(format!("{} {reason}", tr("ui.app.connection_lost"))),
+            (None, Some(error)) => Some(format!("{} {error}", tr("ui.app.service_error"))),
+            (None, None) => None,
+        };
+        if let Some(text) = banner {
             root = root.child(
                 div()
                     .px_4()
@@ -487,7 +552,7 @@ impl Render for Shell {
                     .bg(c(theme::DANGER_BG))
                     .text_color(c(theme::DANGER))
                     .text_size(px(theme::TEXT_SECONDARY))
-                    .child(format!("{} {error}", tr("ui.app.service_error"))),
+                    .child(text),
             );
         }
         root = root.child(div().flex_1().min_h_0().child(body));
