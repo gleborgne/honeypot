@@ -263,6 +263,14 @@ Les sessions réelles peuvent être enregistrées depuis le journal d'événemen
 
 **Mode chat** : tout agent en cours (dans une exécution ou dans un chat libre) peut être ouvert en vue chat : suivre son travail en direct, lui répondre, lui donner une instruction en cours de route.
 
+- **Ouvrir** : dans le cockpit, la section « Conversations » liste les agents de l'exécution (un point vert tant que la session tourne). « Ouvrir la discussion » affiche sa conversation dans un onglet « Discussion · agent » : messages de l'agent, actions (lecture, écriture, commande, web, autres outils), demandes de permission avec « Autoriser » / « Refuser » sur place, erreurs. La barre de message s'adresse à cet agent.
+- **La conversation se lit dans le journal** : messages humains, messages et appels d'outils de l'agent, fins de tour, erreurs. Elle reste lisible après la fin de l'agent ; on ne peut plus lui écrire (refus `agent_not_running`).
+- **Message en plein tour**, selon le harnais :
+  - Claude Code (flux JSON) : le message part **tout de suite**, l'agent le lit pendant son tour ;
+  - harnais ACP (Codex…) : un tour ne reçoit rien de nouveau ; le message **attend la fin du tour** puis lance le tour suivant. L'interface le signale avant l'envoi et affiche « attend la fin du tour » sur la bulle jusqu'à sa remise.
+- **Images** : coller une capture (presse-papiers) ou choisir des fichiers. png, jpeg, gif ou webp ; **4 images au plus par message, 5 Mo au plus par image**. Elles sont gardées dans le dossier de données à côté du journal, jamais dans le dossier racine. Un harnais qui ne lit pas les images refuse le message (l'interface prévient avant l'envoi).
+- **Limites** : un message vide est refusé ; les messages refusés ne sont pas journalisés.
+
 **À vérifier** : une source secondaire indique que l'usage de Claude en mode sans écran puiserait dans un quota mensuel séparé ("Agent SDK credit") depuis mi-2026. À vérifier **dès le jalon 1** : si c'est vrai, la promesse « j'utilise mon abonnement » est fragilisée pour Claude.
 
 ## 7. Orchestrations
@@ -474,6 +482,14 @@ Avant chaque étape qui peut écrire, HoneyPot photographie l'état du code de c
 - Utilise un agent `chat` par défaut (politique de permissions modifiable).
 - Visible et utilisable **aussi depuis la webapp mobile**.
 - **"Créer une tâche"** : l'agent du chat rédige la tâche (titre, description, critères de réussite) ; l'humain relit, corrige, enregistre. La tâche garde un lien vers le chat d'origine.
+
+Notes de mise en œuvre :
+- Le chat est déclaré dans le journal du projet (harnais, modèle, agent, titre) ; sa conversation a son propre journal dans le dossier de données (`chats/<id>/events.jsonl`), images à côté.
+- Sans agent `chat` dans le dossier racine, il faut choisir le harnais à la création (`harness_required`) ; l'application de bureau prend alors Claude.
+- Sans titre, le chat prend la première ligne de son premier message.
+- La session démarre au premier message, reste ouverte entre les messages jusqu'à son arrêt ; le message suivant la relance (avec l'identifiant de session du harnais quand il le permet).
+- Les demandes de permission du chat se répondent dans le chat, pas dans la boîte de réception.
+- Pas encore fait : choix du harnais et du modèle dans l'application de bureau, bouton d'arrêt, vignettes des images, « Créer une tâche », fichiers modifiés par le chat ; le chat ne prend pas de place dans l'ordonnanceur et ses outils MCP (hors permissions) ne sont pas branchés.
 
 ## 10. Serveur MCP interne
 
