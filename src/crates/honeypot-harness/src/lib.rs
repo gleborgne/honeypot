@@ -7,7 +7,33 @@
 //! - [`Harness`] / [`HarnessSession`]: the common contract.
 //! - [`fake::FakeHarness`]: replays scripted scenarios, with no LLM and no quota.
 //!
-//! Planned connectors: Claude Code (milestone 3), Codex via ACP (milestone 5).
+//! Connectors: [`claude::ClaudeHarness`] (Claude Code CLI) and [`codex::CodexHarness`]
+//! (`codex-acp`, over [`acp`]).
+//!
+//! # Agent options per harness
+//!
+//! The agent YAML stays harness-neutral (`mcp_servers`, `skills`, `tools`,
+//! `user_settings`); each connector translates what its harness can do and ignores the
+//! rest. [`honeypot_core::HarnessKind::supports`] is the single source of truth, and
+//! `honeypot validate` warns for every option the agent's harness ignores.
+//!
+//! | Option | Claude Code | Codex | Antigravity | OpenCode | Pi | Fake |
+//! |---|---|---|---|---|---|---|
+//! | `mcp_servers` | `--mcp-config` | ACP `mcpServers` | no connector | no connector | no connector | recorded |
+//! | `skills` | session dir + `--add-dir` | no | no connector | no connector | no connector | recorded |
+//! | `tools.allow` | `--tools` | no | no connector | no connector | no connector | recorded |
+//! | `tools.deny` | `--disallowedTools` | a few `-c` switches | no connector | no connector | no connector | recorded |
+//! | `user_settings: false` | `--setting-sources project,local` | no | no connector | no connector | no connector | recorded |
+//!
+//! Antigravity, OpenCode and Pi have no connector yet. What their docs offer, for when one
+//! is written: OpenCode takes MCP servers over ACP and reads skills from `.opencode/skills`,
+//! `.claude/skills` and `.agents/skills`; Antigravity reads MCP servers only from
+//! `mcp_config.json` files and skills from `.agents/skills`; Pi has `--tools`,
+//! `--exclude-tools`, `--skill <path>` and reads MCP servers only from `mcp.json`.
+//!
+//! Skills are copied ([`install_skills`]) into the session directory
+//! ([`SessionSpec::session_dir`], in the data folder): never into the repository, the
+//! worktree or the home folder, and never as symlinks.
 
 pub mod acp;
 pub mod claude;
@@ -15,10 +41,11 @@ pub mod codex;
 pub mod fake;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
+pub use honeypot_core::{McpServer, McpTransport, ToolSelection};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -52,10 +79,64 @@ pub struct SessionSpec {
     /// Connectors without an equivalent ignore it.
     #[serde(default = "default_user_settings")]
     pub user_settings: bool,
+    /// A private, empty-or-HoneyPot-owned directory for this session (in the data folder,
+    /// never in a repository nor in the user's home folder). Connectors that must place files
+    /// for the harness (skills…) write them there. `None`: nothing can be placed.
+    #[serde(default)]
+    pub session_dir: Option<PathBuf>,
+    /// Skills to make available, copied by the connector into `session_dir` where its
+    /// harness reads them.
+    #[serde(default)]
+    pub skills: Vec<SkillSource>,
+    /// Extra MCP servers of the agent, besides HoneyPot's own (`mcp_config`). Their tools are
+    /// never pre-approved.
+    #[serde(default)]
+    pub mcp_servers: Vec<McpServer>,
+    /// Built-in tools available to the agent (availability, not approval).
+    #[serde(default)]
+    pub tools: ToolSelection,
+}
+
+/// A skill to install: a folder holding a `SKILL.md`, copied whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillSource {
+    /// Skill name (the name of the folder it is installed as).
+    pub name: String,
+    /// Source folder (in the root folder or a project's home folder).
+    pub dir: PathBuf,
 }
 
 fn default_user_settings() -> bool {
     true
+}
+
+/// Copies every skill of `skills` into `<dest>/<name>/` (the whole folder, sub-folders
+/// included), replacing what was there. Plain copies: no symlinks (Windows).
+pub fn install_skills(skills: &[SkillSource], dest: &Path) -> std::io::Result<()> {
+    for skill in skills {
+        let target = dest.join(&skill.name);
+        if target.exists() {
+            std::fs::remove_dir_all(&target)?;
+        }
+        copy_dir(&skill.dir, &target)?;
+    }
+    Ok(())
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            // `fs::copy` follows a symlinked file: the copy holds its content.
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 impl Default for SessionSpec {
@@ -70,6 +151,10 @@ impl Default for SessionSpec {
             resume: None,
             env: BTreeMap::new(),
             user_settings: true,
+            session_dir: None,
+            skills: Vec::new(),
+            mcp_servers: Vec::new(),
+            tools: ToolSelection::default(),
         }
     }
 }

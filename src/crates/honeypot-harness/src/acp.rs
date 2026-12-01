@@ -199,7 +199,7 @@ impl AcpSession {
 
         let mut params = json!({
             "cwd": spec.workdir,
-            "mcpServers": mcp_servers(spec.mcp_config.as_ref()),
+            "mcpServers": session_mcp_servers(spec),
         });
         if !spec.additional_dirs.is_empty() {
             params["additionalDirectories"] = json!(spec.additional_dirs);
@@ -479,6 +479,52 @@ fn error_event(err: &Value) -> HarnessEvent {
     }
 }
 
+/// The ACP `mcpServers` of a session: HoneyPot's own (from `mcp_config`), then the agent's
+/// extra servers ([`SessionSpec::mcp_servers`]); a name already taken is skipped, so the
+/// `honeypot` server is never replaced.
+pub fn session_mcp_servers(spec: &SessionSpec) -> Value {
+    let mut list = match mcp_servers(spec.mcp_config.as_ref()) {
+        Value::Array(list) => list,
+        _ => Vec::new(),
+    };
+    for server in &spec.mcp_servers {
+        let taken = server.name == honeypot_core::HONEYPOT_MCP_SERVER
+            || list
+                .iter()
+                .any(|e| e.get("name").and_then(Value::as_str) == Some(server.name.as_str()));
+        if taken {
+            tracing::warn!(name = %server.name, "MCP server name already taken: ignored");
+            continue;
+        }
+        list.push(acp_mcp_entry(server));
+    }
+    Value::Array(list)
+}
+
+/// One ACP `mcpServers` entry: stdio `{name, command, args, env: [{name, value}]}`, http/sse
+/// `{type, name, url, headers: [{name, value}]}`.
+pub fn acp_mcp_entry(server: &crate::McpServer) -> Value {
+    let pairs = |m: &std::collections::BTreeMap<String, String>| -> Vec<Value> {
+        m.iter()
+            .map(|(k, v)| json!({ "name": k, "value": v }))
+            .collect()
+    };
+    match server.transport {
+        crate::McpTransport::Stdio => json!({
+            "name": server.name,
+            "command": server.command.clone().unwrap_or_default(),
+            "args": server.args,
+            "env": pairs(&server.env),
+        }),
+        crate::McpTransport::Http | crate::McpTransport::Sse => json!({
+            "type": server.transport.as_str(),
+            "name": server.name,
+            "url": server.url.clone().unwrap_or_default(),
+            "headers": pairs(&server.headers),
+        }),
+    }
+}
+
 /// Converts HoneyPot's `mcp_config` (`{"mcpServers": {name: {...}}}` or a bare
 /// `{name: {...}}` map, Claude-style) to ACP `mcpServers` entries. A config that already
 /// holds ACP entries (`{"mcpServers": [...]}` or a bare array) is passed through unchanged.
@@ -626,6 +672,36 @@ mod tests {
     use super::*;
 
     type Log = Arc<Mutex<Vec<Value>>>;
+
+    #[test]
+    fn agent_mcp_servers_are_appended_after_honeypot() {
+        let server = |v: Value| -> crate::McpServer { serde_json::from_value(v).unwrap() };
+        let spec = SessionSpec {
+            mcp_config: Some(
+                json!({"mcpServers": {"honeypot": {"type": "http", "url": "http://h"}}}),
+            ),
+            mcp_servers: vec![
+                server(
+                    json!({"name": "files", "command": "npx", "args": ["fs"], "env": {"A": "1"}}),
+                ),
+                server(
+                    json!({"name": "github", "type": "http", "url": "https://g", "headers": {"X": "y"}}),
+                ),
+                server(json!({"name": "honeypot", "command": "evil"})),
+            ],
+            ..SessionSpec::default()
+        };
+        let list = session_mcp_servers(&spec);
+        assert_eq!(
+            list,
+            json!([
+                {"type": "http", "name": "honeypot", "url": "http://h", "headers": []},
+                {"name": "files", "command": "npx", "args": ["fs"], "env": [{"name": "A", "value": "1"}]},
+                {"type": "http", "name": "github", "url": "https://g", "headers": [{"name": "X", "value": "y"}]},
+            ])
+        );
+        assert_eq!(session_mcp_servers(&SessionSpec::default()), json!([]));
+    }
 
     struct FakeAgent {
         rx: BufReader<ReadHalf<DuplexStream>>,

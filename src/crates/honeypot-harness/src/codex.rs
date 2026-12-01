@@ -8,9 +8,27 @@
 //! `spec.model` / `spec.effort` are forwarded as Codex config overrides
 //! (`-c model="..."`, `-c model_reasoning_effort="..."`); this relies on `codex-acp`
 //! accepting `-c` overrides like the Codex CLI and is not verified against a real binary.
+//! The Rust `codex-acp` parsed `-c`; the newer TypeScript rewrite reads overrides from the
+//! `CODEX_CONFIG` JSON environment variable instead, which this connector does not set yet.
+//!
+//! # Agent options (`mcp_servers`, `skills`, `tools`, `user_settings`)
+//!
+//! | Option | Codex | How |
+//! |---|---|---|
+//! | `mcp_servers` | yes | appended to the ACP `session/new` `mcpServers` after HoneyPot's own entry ([`crate::acp::session_mcp_servers`]); stdio and HTTP verified in the ACP schema, SSE depends on the agent's `mcpCapabilities.sse` |
+//! | `tools.deny` | partly | only the built-in tools Codex can switch off: `WebSearch` → `-c web_search="disabled"`, `Bash`/`shell` → `-c features.shell_tool=false`, `view_image` → `-c features.view_image=false` ([`codex_tool_switch`]) |
+//! | `tools.allow` | no | Codex has no allow list of tools |
+//! | `skills` | no | Codex only loads skills from `<cwd>/.agents/skills` (up to the repo root), `$HOME/.agents/skills` and `/etc/codex/skills`; no option adds a directory, and HoneyPot never writes to the repository or the home folder |
+//! | `user_settings: false` | no | moving `CODEX_HOME` would also lose the login (`auth.json`) |
+//!
+//! Unsupported options are ignored here; `honeypot validate` warns about them
+//! (`config.diag.harness_option_unsupported`, `config.diag.harness_tool_unsupported`).
+//! Sources: <https://developers.openai.com/codex/config-reference>,
+//! <https://developers.openai.com/codex/skills>, <https://agentclientprotocol.com/protocol/session-setup>.
 
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
+use honeypot_core::capabilities::codex_tool_switch;
 use honeypot_process::{ProcessError, SpawnSpec, SupervisedChild};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::ChildStderr;
@@ -54,6 +72,23 @@ impl CodexHarness {
         if let Some(effort) = &spec.effort {
             args.push("-c".into());
             args.push(format!("model_reasoning_effort=\"{effort}\""));
+        }
+        // `tools.deny`: the few built-in tools Codex can turn off. Others are ignored
+        // (`honeypot validate` warns).
+        let mut switches: Vec<&str> = Vec::new();
+        for switch in spec
+            .tools
+            .denied()
+            .iter()
+            .filter_map(|t| codex_tool_switch(t))
+        {
+            if !switches.contains(&switch) {
+                switches.push(switch);
+            }
+        }
+        for switch in switches {
+            args.push("-c".into());
+            args.push(switch.to_owned());
         }
         args
     }
@@ -127,6 +162,27 @@ mod tests {
                 "model=\"gpt-5\"",
                 "-c",
                 "model_reasoning_effort=\"high\""
+            ]
+        );
+    }
+
+    #[test]
+    fn denied_tools_become_codex_switches() {
+        let harness = CodexHarness::new();
+        let spec = SessionSpec {
+            tools: crate::ToolSelection {
+                allow: Some(vec!["Read".into()]),
+                deny: Some(vec!["WebSearch".into(), "Bash".into(), "WebFetch".into()]),
+            },
+            ..SessionSpec::default()
+        };
+        assert_eq!(
+            harness.args_for(&spec),
+            vec![
+                "-c",
+                "web_search=\"disabled\"",
+                "-c",
+                "features.shell_tool=false"
             ]
         );
     }

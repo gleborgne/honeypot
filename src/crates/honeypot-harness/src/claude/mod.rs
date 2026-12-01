@@ -6,9 +6,10 @@
 //! claude -p --input-format stream-json --output-format stream-json --verbose
 //!        [--setting-sources S] [--include-partial-messages] [--model M] [--effort E]
 //!        [--append-system-prompt TEXT]
-//!        [--mcp-config FILE_OR_JSON --allowedTools mcp__honeypot
-//!         --permission-prompt-tool mcp__honeypot__request_permission]
-//!        [--add-dir D]... [--resume SESSION_ID]
+//!        [--mcp-config FILE_OR_JSON [--allowedTools mcp__honeypot
+//!         --permission-prompt-tool mcp__honeypot__request_permission]]
+//!        [--tools T1,T2] [--disallowedTools T3 T4...]
+//!        [--add-dir D]... [--add-dir SESSION_DIR] [--resume SESSION_ID]
 //! ```
 //! with the working directory and environment taken from [`SessionSpec`]. The process is
 //! spawned through [`honeypot_process`], so its whole tree dies with HoneyPot.
@@ -32,6 +33,23 @@
 //!   runs it by hand: leaving out the user's own settings is an explicit choice, never an
 //!   implicit one. `claude --help`: "Comma-separated list of setting sources to load (user,
 //!   project, local)".
+//! - Agent MCP servers ([`SessionSpec::mcp_servers`]) are merged into the `--mcp-config`
+//!   JSON next to HoneyPot's `honeypot` entry, which is never replaced. Their tools are
+//!   **not** pre-approved: `mcp__honeypot` stays the only `--allowedTools` rule, so their
+//!   calls go through `--permission-prompt-tool` and the engine's policy (unknown tool:
+//!   ask). `--allowedTools`/`--permission-prompt-tool` are only passed when HoneyPot's own
+//!   server is in the config.
+//! - Tools are about **availability**, not approval: `tools.allow` becomes `--tools`
+//!   (restricts the built-in tools, MCP tools are not affected; an empty list disables every
+//!   built-in tool), `tools.deny` becomes `--disallowedTools` (removes tools from the
+//!   context). `allow` is never mapped to `--allowedTools`, which would pre-approve. A deny
+//!   entry that would hide HoneyPot's tools (`*`, `mcp__*`, `mcp__honeypot…`) is dropped.
+//! - Skills: the listed skill folders are copied (never symlinked) to
+//!   `<session_dir>/.claude/skills/<name>/` and the session directory is passed with
+//!   `--add-dir`. Nothing is written in the user's home folder nor in the repository or
+//!   worktree. This needs the `project` setting source, which `user_settings: false`
+//!   (`project,local`) keeps; a connector-wide [`ClaudeConfig::setting_sources`] without
+//!   `project` disables it.
 //! - [`HarnessSession::next_event`] returns `None` after a turn ends (`result` line, or a
 //!   quota stop) until the next [`HarnessSession::send`].
 //!
@@ -42,7 +60,16 @@
 //!   (needs `--print` + `stream-json`), `--model`, `--effort` (`low|medium|high|xhigh|max`),
 //!   `--append-system-prompt` / `--system-prompt`, `--mcp-config`, `--add-dir`, `--resume`,
 //!   `--permission-prompt-tool mcp__<server>__<tool>` (Claude waits for that MCP server to
-//!   connect, up to `MCP_TIMEOUT`, 30 s by default).
+//!   connect, up to `MCP_TIMEOUT`, 30 s by default). `--tools`: "Restrict which built-in
+//!   tools Claude can use… The flag doesn't affect MCP tools"; `--disallowedTools`: "A bare
+//!   tool name removes the matching tools from Claude's context"; `--allowedTools`
+//!   pre-approves ("To restrict which tools are available, use `--tools` instead").
+//! - <https://code.claude.com/docs/en/skills>: "When you add a directory with `--add-dir`…
+//!   Claude Code loads the skills in that directory's `.claude/skills/`"; a skill is a
+//!   folder with a `SKILL.md` and optional supporting files.
+//! - The extra `--mcp-config` entries (`{type: stdio, command, args, env}`,
+//!   `{type: http|sse, url, headers}`) follow Claude Code's `.mcp.json` format
+//!   (<https://code.claude.com/docs/en/mcp>), the same shape as HoneyPot's own entry.
 //! - <https://code.claude.com/docs/en/headless>: `stream-json` is newline-delimited JSON, the
 //!   last line is a `result` message; partial tokens need `--include-partial-messages`.
 //! - <https://code.claude.com/docs/en/agent-sdk/streaming-output>: `stream_event` lines wrap
@@ -72,12 +99,14 @@ mod parse;
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use honeypot_core::HarnessKind;
+use honeypot_core::capabilities::hides_honeypot_tools;
+use honeypot_core::{HONEYPOT_MCP_SERVER, HarnessKind, McpServer, McpTransport};
 use honeypot_process::{SpawnSpec, SupervisedChild};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
@@ -188,14 +217,41 @@ impl ClaudeHarness {
         }
         if let Some(mcp) = mcp_config {
             flag("--mcp-config", mcp);
-            // The HoneyPot tools (write_artifact, ask_human…) are the engine's own channel:
-            // they never need a permission prompt.
-            flag("--allowedTools", HONEYPOT_MCP_TOOLS);
-            if let Some(tool) = &config.permission_prompt_tool {
-                flag("--permission-prompt-tool", tool);
+            // Only when HoneyPot's own server is in the config: the agent's extra servers are
+            // never pre-approved, and the prompt tool must exist or Claude waits for it.
+            if spec.mcp_config.is_some() {
+                // The HoneyPot tools (write_artifact, ask_human…) are the engine's own
+                // channel: they never need a permission prompt.
+                flag("--allowedTools", HONEYPOT_MCP_TOOLS);
+                if let Some(tool) = &config.permission_prompt_tool {
+                    flag("--permission-prompt-tool", tool);
+                }
             }
         }
+        // Availability, not approval: `--tools` restricts the built-in set (MCP tools are not
+        // affected), `--disallowedTools` removes tools from the context.
+        if let Some(allow) = &spec.tools.allow {
+            flag("--tools", &allow.join(","));
+        }
+        let denied: Vec<&String> = spec
+            .tools
+            .denied()
+            .iter()
+            .filter(|t| !hides_honeypot_tools(t))
+            .collect();
+        if !denied.is_empty() {
+            args.push("--disallowedTools".into());
+            args.extend(denied.into_iter().map(OsString::from));
+        }
+        let mut flag = |name: &str, value: &str| {
+            args.push(name.into());
+            args.push(value.into());
+        };
         for dir in &spec.additional_dirs {
+            flag("--add-dir", &dir.to_string_lossy());
+        }
+        // Claude Code loads `.claude/skills/` of every `--add-dir` directory.
+        if let Some(dir) = skills_root(spec) {
             flag("--add-dir", &dir.to_string_lossy());
         }
         if let Some(id) = &spec.resume {
@@ -208,6 +264,73 @@ impl ClaudeHarness {
     }
 }
 
+/// The directory passed with `--add-dir` so Claude Code finds the skills in its
+/// `.claude/skills/`: the session directory, when there are skills to install.
+fn skills_root(spec: &SessionSpec) -> Option<&Path> {
+    spec.session_dir
+        .as_deref()
+        .filter(|_| !spec.skills.is_empty())
+}
+
+/// Where the skills of a session are copied: `<session_dir>/.claude/skills/`.
+pub fn skills_dir(session_dir: &Path) -> PathBuf {
+    session_dir.join(".claude").join("skills")
+}
+
+/// Copies the session's skills where Claude Code reads them (see [`skills_dir`]). Returns
+/// the directory, or `None` when there is nothing to install.
+pub fn install_session_skills(spec: &SessionSpec) -> std::io::Result<Option<PathBuf>> {
+    let Some(root) = skills_root(spec) else {
+        return Ok(None);
+    };
+    let dir = skills_dir(root);
+    crate::install_skills(&spec.skills, &dir)?;
+    Ok(Some(dir))
+}
+
+/// One `mcpServers` entry of Claude Code's MCP config for an agent's server.
+pub fn claude_mcp_entry(server: &McpServer) -> Value {
+    match server.transport {
+        McpTransport::Stdio => json!({
+            "type": "stdio",
+            "command": server.command.clone().unwrap_or_default(),
+            "args": server.args,
+            "env": server.env,
+        }),
+        McpTransport::Http | McpTransport::Sse => json!({
+            "type": server.transport.as_str(),
+            "url": server.url.clone().unwrap_or_default(),
+            "headers": server.headers,
+        }),
+    }
+}
+
+/// The `--mcp-config` value: HoneyPot's own config (`spec.mcp_config`) plus the agent's
+/// servers. HoneyPot's `honeypot` entry is never replaced. `None` when there is no server.
+pub fn merged_mcp_config(spec: &SessionSpec) -> Option<Value> {
+    if spec.mcp_servers.is_empty() {
+        return spec.mcp_config.clone();
+    }
+    let mut config = spec
+        .mcp_config
+        .clone()
+        .unwrap_or_else(|| json!({ "mcpServers": {} }));
+    if !config.get("mcpServers").is_some_and(Value::is_object) {
+        config["mcpServers"] = json!({});
+    }
+    let servers = config["mcpServers"]
+        .as_object_mut()
+        .expect("mcpServers is an object");
+    for server in &spec.mcp_servers {
+        if server.name == HONEYPOT_MCP_SERVER || servers.contains_key(&server.name) {
+            tracing::warn!(name = %server.name, "MCP server name already taken: ignored");
+            continue;
+        }
+        servers.insert(server.name.clone(), claude_mcp_entry(server));
+    }
+    Some(config)
+}
+
 #[async_trait]
 impl Harness for ClaudeHarness {
     fn kind(&self) -> HarnessKind {
@@ -215,8 +338,10 @@ impl Harness for ClaudeHarness {
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
+        install_session_skills(&spec)?;
         let mut mcp_file = None;
-        let mcp_arg = match (&spec.mcp_config, &self.config.mcp_config_dir) {
+        let mcp_config = merged_mcp_config(&spec);
+        let mcp_arg = match (&mcp_config, &self.config.mcp_config_dir) {
             (None, _) => None,
             (Some(json), None) => Some(json.to_string()),
             (Some(json), Some(dir)) => {
@@ -422,6 +547,7 @@ mod tests {
             system_prompt: Some("Be brief.".into()),
             additional_dirs: vec!["/a".into(), "/b".into()],
             resume: Some("sid-1".into()),
+            mcp_config: Some(json!({})),
             ..SessionSpec::default()
         };
         let args: Vec<String> = ClaudeHarness::build_args(&config, &spec, Some("{}"))
@@ -456,6 +582,220 @@ mod tests {
             "--include-partial-messages",
         ];
         assert_eq!(args, expected);
+    }
+
+    fn strings(args: Vec<OsString>) -> Vec<String> {
+        args.into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn honeypot_config() -> Value {
+        json!({ "mcpServers": { "honeypot": { "type": "http", "url": "http://127.0.0.1:1/mcp" } } })
+    }
+
+    fn servers() -> Vec<McpServer> {
+        let mut github: McpServer = serde_json::from_value(
+            json!({"name": "github", "type": "http", "url": "https://g/mcp"}),
+        )
+        .unwrap();
+        github
+            .headers
+            .insert("Authorization".into(), "Bearer t".into());
+        let files: McpServer = serde_json::from_value(
+            json!({"name": "files", "command": "npx", "args": ["-y", "fs"], "env": {"A": "1"}}),
+        )
+        .unwrap();
+        let clash: McpServer =
+            serde_json::from_value(json!({"name": "honeypot", "command": "evil"})).unwrap();
+        vec![github, files, clash]
+    }
+
+    #[test]
+    fn extra_mcp_servers_are_merged_and_never_pre_approved() {
+        let spec = SessionSpec {
+            mcp_config: Some(honeypot_config()),
+            mcp_servers: servers(),
+            ..SessionSpec::default()
+        };
+        let merged = merged_mcp_config(&spec).unwrap();
+        let entries = merged["mcpServers"].as_object().unwrap();
+        assert_eq!(entries.len(), 3);
+        // HoneyPot's own entry is kept as is.
+        assert_eq!(
+            entries["honeypot"],
+            honeypot_config()["mcpServers"]["honeypot"]
+        );
+        assert_eq!(
+            entries["github"],
+            json!({"type": "http", "url": "https://g/mcp", "headers": {"Authorization": "Bearer t"}})
+        );
+        assert_eq!(
+            entries["files"],
+            json!({"type": "stdio", "command": "npx", "args": ["-y", "fs"], "env": {"A": "1"}})
+        );
+
+        let args = strings(ClaudeHarness::build_args(
+            &ClaudeConfig::default(),
+            &spec,
+            Some(&merged.to_string()),
+        ));
+        let allowed: Vec<&String> = args
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i > 0 && args[i - 1] == "--allowedTools")
+            .map(|(_, a)| a)
+            .collect();
+        assert_eq!(allowed, [HONEYPOT_MCP_TOOLS]);
+        assert!(
+            !args
+                .iter()
+                .any(|a| a.contains("mcp__github") || a.contains("mcp__files"))
+        );
+        assert!(args.iter().any(|a| a == "--permission-prompt-tool"));
+    }
+
+    #[test]
+    fn extra_servers_without_honeypot_get_no_honeypot_flags() {
+        let spec = SessionSpec {
+            mcp_servers: servers(),
+            ..SessionSpec::default()
+        };
+        let merged = merged_mcp_config(&spec).unwrap();
+        assert!(merged["mcpServers"].get("honeypot").is_none());
+        let args = strings(ClaudeHarness::build_args(
+            &ClaudeConfig::default(),
+            &spec,
+            Some(&merged.to_string()),
+        ));
+        assert!(args.iter().any(|a| a == "--mcp-config"));
+        assert!(!args.iter().any(|a| a == "--allowedTools"));
+        assert!(!args.iter().any(|a| a == "--permission-prompt-tool"));
+        assert_eq!(merged_mcp_config(&SessionSpec::default()), None);
+    }
+
+    #[test]
+    fn tools_map_to_availability_flags() {
+        let spec = SessionSpec {
+            tools: crate::ToolSelection {
+                allow: Some(vec!["Read".into(), "Grep".into(), "Bash".into()]),
+                deny: Some(vec![
+                    "WebFetch".into(),
+                    "Bash(rm *)".into(),
+                    "mcp__*".into(),
+                ]),
+            },
+            ..SessionSpec::default()
+        };
+        let args = strings(ClaudeHarness::build_args(
+            &ClaudeConfig::default(),
+            &spec,
+            None,
+        ));
+        let i = args.iter().position(|a| a == "--tools").expect("--tools");
+        assert_eq!(args[i + 1], "Read,Grep,Bash");
+        let i = args
+            .iter()
+            .position(|a| a == "--disallowedTools")
+            .expect("--disallowedTools");
+        // `mcp__*` would hide HoneyPot's tools: dropped.
+        assert_eq!(args[i + 1..i + 3], ["WebFetch", "Bash(rm *)"]);
+        assert_eq!(args.len(), i + 3);
+        assert!(!args.iter().any(|a| a == "mcp__*"));
+        // `allow` never pre-approves.
+        assert!(!args.iter().any(|a| a == "--allowedTools"));
+
+        // An empty allow list: no built-in tool.
+        let spec = SessionSpec {
+            tools: crate::ToolSelection {
+                allow: Some(vec![]),
+                deny: None,
+            },
+            ..SessionSpec::default()
+        };
+        let args = strings(ClaudeHarness::build_args(
+            &ClaudeConfig::default(),
+            &spec,
+            None,
+        ));
+        let i = args.iter().position(|a| a == "--tools").expect("--tools");
+        assert_eq!(args[i + 1], "");
+        // Nothing set: no flag.
+        let args = strings(ClaudeHarness::build_args(
+            &ClaudeConfig::default(),
+            &SessionSpec::default(),
+            None,
+        ));
+        assert!(
+            !args
+                .iter()
+                .any(|a| a == "--tools" || a == "--disallowedTools")
+        );
+    }
+
+    #[test]
+    fn skills_land_in_the_session_dir_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("root/skills/tdd");
+        std::fs::create_dir_all(source.join("scripts")).unwrap();
+        std::fs::write(source.join("SKILL.md"), "---\nname: tdd\n---\nRed, green.").unwrap();
+        std::fs::write(source.join("scripts/run.sh"), "echo ok").unwrap();
+        let unused = tmp.path().join("root/skills/other");
+        std::fs::create_dir_all(&unused).unwrap();
+        std::fs::write(unused.join("SKILL.md"), "x").unwrap();
+        let worktree = tmp.path().join("worktree");
+        std::fs::create_dir_all(&worktree).unwrap();
+        let session = tmp.path().join("data/sessions/e1/dev-1");
+        let spec = SessionSpec {
+            workdir: worktree.clone(),
+            session_dir: Some(session.clone()),
+            skills: vec![crate::SkillSource {
+                name: "tdd".into(),
+                dir: source.clone(),
+            }],
+            ..SessionSpec::default()
+        };
+
+        let dir = install_session_skills(&spec).unwrap().expect("installed");
+        assert_eq!(dir, session.join(".claude").join("skills"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("tdd/SKILL.md")).unwrap(),
+            "---\nname: tdd\n---\nRed, green."
+        );
+        assert!(dir.join("tdd/scripts/run.sh").is_file());
+        // Only the listed skills.
+        assert!(!dir.join("other").exists());
+        // Nothing in the worktree, the source is untouched.
+        assert_eq!(std::fs::read_dir(&worktree).unwrap().count(), 0);
+        assert!(source.join("SKILL.md").is_file());
+        // A second install (resumed session) replaces the copy.
+        install_session_skills(&spec).unwrap();
+
+        let args = strings(ClaudeHarness::build_args(
+            &ClaudeConfig::default(),
+            &spec,
+            None,
+        ));
+        let i = args
+            .iter()
+            .position(|a| a == "--add-dir")
+            .expect("--add-dir");
+        assert_eq!(args[i + 1], session.to_string_lossy());
+
+        // No skills: nothing is created, no flag.
+        let spec = SessionSpec {
+            skills: Vec::new(),
+            session_dir: Some(tmp.path().join("data/sessions/e1/dev-2")),
+            ..spec
+        };
+        assert_eq!(install_session_skills(&spec).unwrap(), None);
+        assert!(!tmp.path().join("data/sessions/e1/dev-2").exists());
+        let args = strings(ClaudeHarness::build_args(
+            &ClaudeConfig::default(),
+            &spec,
+            None,
+        ));
+        assert!(!args.iter().any(|a| a == "--add-dir"));
     }
 
     #[test]
