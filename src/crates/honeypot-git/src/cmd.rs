@@ -24,6 +24,10 @@ impl Git {
         cmd.arg("-C").arg(repo);
         // Raw UTF-8 paths in output, no pager, no prompts.
         cmd.args(["-c", "core.quotepath=off"]);
+        // Worktrees live deep under the data folder (…/executions/<id>/worktrees/<repo>/…):
+        // without this, Windows' 260-character limit makes `git worktree add` fail with
+        // "Filename too long" on ordinary repositories. Ignored on other platforms.
+        cmd.args(["-c", "core.longpaths=true"]);
         cmd.env("GIT_TERMINAL_PROMPT", "0");
         cmd.env("GIT_PAGER", "cat");
         #[cfg(windows)]
