@@ -47,7 +47,10 @@ If you change the types in `honeypot-config/src/model.rs`, regenerate the schema
 
 - `honeypot-core` depends on no other HoneyPot crate, no UI, no tokio.
 - The UI (GPUI) is a thin layer over the core crates. No business logic in the UI.
-- GPUI: pin **one Git revision**, never mix with the crates.io version.
+- GPUI: use the crates.io `gpui-kit` / `gpui-pre` snapshots with **exact** versions (`=x.y.z`),
+  never a Git revision of Zed at the same time. Upgrade on purpose, never by accident: snapshots
+  rename APIs. Read the sources in `~/.cargo/registry` rather than writing GPUI code from memory.
+- The desktop app owns the tray icon; the service stays headless.
 - Event journal: one event = one line in one file. Append only, never rewrite.
   Any change to an event's format bumps `SCHEMA_VERSION` and adds a conversion in `upgrade`.
 - Live state goes in the data folder (`DataLayout`), **never** in the root folder
