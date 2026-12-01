@@ -110,6 +110,8 @@ async fn status(State(state): State<AppState>) -> Json<serde_json::Value> {
         "live_executions": core.engine.live_executions(),
         "diagnostics": { "errors": errors, "warnings": catalog.diagnostics.len() - errors },
         "startup": core.startup,
+        // Host problems, as codes the clients translate (`platform::warnings`).
+        "warnings": crate::platform::warnings(),
     }))
 }
 

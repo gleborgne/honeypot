@@ -11,6 +11,7 @@ pub mod auth;
 pub mod config;
 pub mod core;
 pub mod error;
+pub mod platform;
 mod watch;
 
 use std::net::SocketAddr;
@@ -98,6 +99,15 @@ impl Service {
                 .context("startup task")??
         };
         core.spawn_engine_listener();
+        let warnings = tokio::task::spawn_blocking(platform::warnings)
+            .await
+            .context("platform checks")?;
+        if warnings.contains(&platform::LONG_PATHS_DISABLED) {
+            tracing::warn!(
+                "Windows long paths are disabled (LongPathsEnabled is not 1): tools run by \
+                 agents may fail on paths longer than 260 characters"
+            );
+        }
         if watch_root && let Err(e) = watch::watch_root(&core) {
             tracing::warn!(error = %e, "cannot watch the root folder (use POST /api/v1/catalog/reload)");
         }

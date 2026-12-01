@@ -459,6 +459,16 @@ async fn status(client: &Client) -> anyhow::Result<()> {
     if interrupted > 0 {
         println!("{}", t!("cli.status.interrupted", count = interrupted));
     }
+    // Host warnings: codes from the service, translated here.
+    for code in items(&status, "warnings").iter().filter_map(Value::as_str) {
+        println!(
+            "{}",
+            t!(
+                "cli.status.warning",
+                text = translate_or("cli.status.warnings", code)
+            )
+        );
+    }
     Ok(())
 }
 
