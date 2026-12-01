@@ -162,6 +162,15 @@ impl McpBackend {
         }
     }
 
+    fn services(&self) -> ToolResult<Arc<Services>> {
+        match &self.target {
+            Target::Tools(tools) => Ok(tools.services()),
+            Target::Services(weak) => weak
+                .upgrade()
+                .ok_or_else(|| McpToolError::Failed("the engine is shut down".to_owned())),
+        }
+    }
+
     async fn call(
         &self,
         caller: &CallerIdentity,
@@ -218,6 +227,29 @@ impl ToolBackend for McpBackend {
         caller: &CallerIdentity,
         req: PermissionRequest,
     ) -> ToolResult<McpDecision> {
+        if caller.role == McpRole::Chat {
+            // Free chats (§9) have no execution: their own runtime decides.
+            let services = self.services()?;
+            let decision = crate::chat::mcp_permission(
+                &services,
+                &caller.execution,
+                &req.tool_name,
+                req.input.clone(),
+            )
+            .await
+            .map_err(|e| McpToolError::NotFound(e.to_string()))?;
+            return Ok(match decision {
+                PermissionDecision::AllowOnce | PermissionDecision::AllowAlways => {
+                    McpDecision::Allow {
+                        updated_input: req.input,
+                    }
+                }
+                PermissionDecision::Deny => McpDecision::Deny {
+                    message: PERMISSION_DENIED_MESSAGE.to_owned(),
+                    interrupt: None,
+                },
+            });
+        }
         let request = ToolRequest::RequestPermission {
             tool: req.tool_name,
             input: req.input.clone(),

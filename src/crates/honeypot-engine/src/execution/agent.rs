@@ -67,7 +67,7 @@ fn role_name(role: Role) -> &'static str {
     }
 }
 
-fn effort_name(agent: &ResolvedAgent) -> Option<String> {
+pub(crate) fn effort_name(agent: &ResolvedAgent) -> Option<String> {
     agent
         .effort
         .and_then(|e| serde_json::to_value(e).ok())
@@ -145,9 +145,9 @@ enum Turn {
 }
 
 /// Revokes the MCP token of a session when the session ends (or is dropped).
-struct TokenGuard {
-    registry: SessionRegistry,
-    token: SessionToken,
+pub(crate) struct TokenGuard {
+    pub registry: SessionRegistry,
+    pub token: SessionToken,
 }
 
 impl Drop for TokenGuard {
@@ -219,7 +219,7 @@ fn remove_session_dir(dir: &std::path::Path) {
 }
 
 /// The skills of the agent, with their source folders (resolved from the root folder).
-fn skill_sources(agent: &ResolvedAgent) -> Vec<SkillSource> {
+pub(crate) fn skill_sources(agent: &ResolvedAgent) -> Vec<SkillSource> {
     agent
         .skills
         .iter()

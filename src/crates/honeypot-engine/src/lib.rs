@@ -13,6 +13,7 @@
 
 pub mod actions;
 pub mod artifacts;
+pub mod chat;
 pub mod commands;
 pub mod error;
 pub mod events;

@@ -2,7 +2,7 @@
 //! [`ResolvedOrchestration`], drives its steps, journals every durable event and
 //! answers the API calls of the UI (human answers, permissions, cancellation).
 
-mod agent;
+pub(crate) mod agent;
 pub(crate) mod ctx;
 mod flow;
 mod inbox;
@@ -229,7 +229,7 @@ impl EngineConfig {
 /// The orchestration engine. Cheap to clone.
 #[derive(Clone)]
 pub struct Engine {
-    services: Arc<Services>,
+    pub(crate) services: Arc<Services>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -287,6 +287,7 @@ impl Engine {
             quota: QuotaBoard::default(),
             executions: std::sync::Mutex::new(Default::default()),
             mcp,
+            chats: Default::default(),
         });
         if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {
             let handle = McpServer::start_on(

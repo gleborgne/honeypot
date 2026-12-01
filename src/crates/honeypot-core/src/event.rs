@@ -253,6 +253,12 @@ pub enum ExecutionEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
     },
+    /// The harness told the id of its session (to resume it later: free chats).
+    HarnessSessionId {
+        step: StepId,
+        agent: String,
+        session_id: String,
+    },
     /// A human wrote to a running agent (text, plus images stored in the data folder).
     HumanMessage {
         step: StepId,

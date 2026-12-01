@@ -351,6 +351,37 @@ pub fn resolve_with(
     Ok(resolved)
 }
 
+/// Resolves one agent outside any orchestration (the free chat, §9): its definition,
+/// the project rules and the learned permissions. `Ok(None)` when no agent has that name.
+pub fn resolve_agent(
+    catalog: &Catalog,
+    project: &str,
+    name: &str,
+) -> Result<Option<ResolvedAgent>, ResolveError> {
+    let entry = catalog
+        .projects
+        .get(project)
+        .ok_or_else(|| ResolveError::UnknownProject(project.to_owned()))?;
+    let resolver = Resolver {
+        agents: catalog.agents_for(Some(project)),
+        skills: catalog.skills_for(Some(project)),
+        orchestrations: BTreeMap::new(),
+        project: entry,
+        options: ResolveOptions::default(),
+        errors: Vec::new(),
+    };
+    let none = Orchestration {
+        name: String::new(),
+        description: None,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        max_agents: None,
+        overrides: BTreeMap::new(),
+        steps: Vec::new(),
+    };
+    Ok(resolver.agent_inner(name, &none, None, &[], &mut Vec::new()))
+}
+
 /// Overrides inherited from the parents, lowest priority first.
 type Inherited<'a> = [&'a BTreeMap<String, AgentOverride>];
 
@@ -709,6 +740,19 @@ mod tests {
             panic!("sub-orchestration expected")
         };
         &agent_step(&sub.scope.steps, "s").agent
+    }
+
+    #[test]
+    fn resolves_one_agent_with_the_project_rules() {
+        let catalog = layered("permissions: { network: allow }", "", "");
+        let agent = resolve_agent(&catalog, "p", "a").unwrap().unwrap();
+        assert_eq!(agent.model.as_deref(), Some("sonnet"));
+        assert_eq!(agent.permissions.network, mode(PermissionMode::Allow));
+        assert_eq!(resolve_agent(&catalog, "p", "chat").unwrap(), None);
+        assert!(matches!(
+            resolve_agent(&catalog, "nope", "a"),
+            Err(ResolveError::UnknownProject(_))
+        ));
     }
 
     #[test]

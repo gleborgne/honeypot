@@ -50,6 +50,8 @@ pub(crate) struct Services {
     pub executions: Mutex<HashMap<ExecutionId, Arc<ExecutionCtx>>>,
     /// The internal MCP server, when the engine runs one.
     pub mcp: Option<McpLink>,
+    /// The live free chats (§9).
+    pub chats: crate::chat::Chats,
 }
 
 impl Services {

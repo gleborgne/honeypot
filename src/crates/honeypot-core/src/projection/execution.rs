@@ -182,6 +182,7 @@ impl Projection for ExecutionState {
             ExecutionEvent::AgentMessage { .. }
             | ExecutionEvent::ToolCall { .. }
             | ExecutionEvent::AgentSessionStarted { .. }
+            | ExecutionEvent::HarnessSessionId { .. }
             | ExecutionEvent::HumanMessage { .. }
             | ExecutionEvent::HumanMessageDelivered { .. }
             | ExecutionEvent::ToolResult { .. }

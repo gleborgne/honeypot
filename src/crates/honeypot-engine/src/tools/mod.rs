@@ -420,6 +420,12 @@ pub struct EngineTools {
     services: Arc<Services>,
 }
 
+impl EngineTools {
+    pub(crate) fn services(&self) -> Arc<Services> {
+        Arc::clone(&self.services)
+    }
+}
+
 impl fmt::Debug for EngineTools {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EngineTools").finish_non_exhaustive()
