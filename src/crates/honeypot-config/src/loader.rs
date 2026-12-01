@@ -16,6 +16,10 @@ use crate::model::{AgentDef, Orchestration, ProjectConfig};
 pub const PROJECTS_DIR: &str = "projets";
 /// Name of a project's config file.
 pub const PROJECT_FILE: &str = "projet.yaml";
+/// Name of the skills folder (root folder and project home folders).
+pub const SKILLS_DIR: &str = "skills";
+/// File that makes a folder of `skills/` a skill.
+pub const SKILL_FILE: &str = "SKILL.md";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -99,6 +103,17 @@ pub struct ProjectEntry {
     pub config: ConfigFile<ProjectConfig>,
     pub agents: BTreeMap<String, ConfigFile<AgentDef>>,
     pub orchestrations: BTreeMap<String, ConfigFile<Orchestration>>,
+    /// Skills of the project (`skills/<name>/SKILL.md`), by folder name.
+    pub skills: BTreeMap<String, Skill>,
+}
+
+/// A skill: a folder holding a `SKILL.md` (and any file it refers to). Its name is the
+/// folder's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skill {
+    pub name: String,
+    /// The skill folder (the one that holds `SKILL.md`).
+    pub dir: PathBuf,
 }
 
 /// Everything that was read from the root folder.
@@ -107,6 +122,8 @@ pub struct Catalog {
     pub root: PathBuf,
     pub agents: BTreeMap<String, ConfigFile<AgentDef>>,
     pub orchestrations: BTreeMap<String, ConfigFile<Orchestration>>,
+    /// Shared skills (`skills/<name>/SKILL.md`), by folder name.
+    pub skills: BTreeMap<String, Skill>,
     /// Key = name of the project's folder.
     pub projects: BTreeMap<String, ProjectEntry>,
     pub diagnostics: Vec<Diagnostic>,
@@ -125,6 +142,16 @@ impl Catalog {
         let mut out: BTreeMap<&str, _> = self.agents.iter().map(|(k, v)| (k.as_str(), v)).collect();
         if let Some(p) = project.and_then(|p| self.projects.get(p)) {
             out.extend(p.agents.iter().map(|(k, v)| (k.as_str(), v)));
+        }
+        out
+    }
+
+    /// Skills visible from a project: those of the root, replaced by the project's own when
+    /// the name is the same (same rule as [`Self::agents_for`]).
+    pub fn skills_for(&self, project: Option<&str>) -> BTreeMap<&str, &Skill> {
+        let mut out: BTreeMap<&str, _> = self.skills.iter().map(|(k, v)| (k.as_str(), v)).collect();
+        if let Some(p) = project.and_then(|p| self.projects.get(p)) {
+            out.extend(p.skills.iter().map(|(k, v)| (k.as_str(), v)));
         }
         out
     }
@@ -169,12 +196,14 @@ pub fn load_root(root: impl AsRef<Path>) -> Catalog {
         &mut diagnostics,
         |o: &Orchestration| &o.name,
     );
+    let skills = load_skills(&root.join(SKILLS_DIR), &mut diagnostics);
     let projects = load_projects(&root.join(PROJECTS_DIR), &mut diagnostics);
 
     Catalog {
         root,
         agents,
         orchestrations,
+        skills,
         projects,
         diagnostics,
     }
@@ -209,6 +238,7 @@ fn load_projects(dir: &Path, diagnostics: &mut Vec<Diagnostic>) -> BTreeMap<Stri
             diagnostics,
             |o: &Orchestration| &o.name,
         );
+        let skills = load_skills(&home_dir.join(SKILLS_DIR), diagnostics);
         out.insert(
             key,
             ProjectEntry {
@@ -219,6 +249,7 @@ fn load_projects(dir: &Path, diagnostics: &mut Vec<Diagnostic>) -> BTreeMap<Stri
                 },
                 agents,
                 orchestrations,
+                skills,
             },
         );
     }
@@ -246,6 +277,36 @@ fn load_named_dir<T: DeserializeOwned>(
             continue;
         }
         out.insert(name, ConfigFile { path, value });
+    }
+    out
+}
+
+/// Reads a `skills/` folder: every sub-folder holding a `SKILL.md` is a skill. A sub-folder
+/// without one is reported (warning) and left out.
+fn load_skills(dir: &Path, diagnostics: &mut Vec<Diagnostic>) -> BTreeMap<String, Skill> {
+    let mut out = BTreeMap::new();
+    for skill_dir in list_entries(dir, diagnostics, |p| p.is_dir()) {
+        let Some(name) = skill_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if !skill_dir.join(SKILL_FILE).is_file() {
+            diagnostics.push(
+                Diagnostic::warning(&skill_dir, "config.diag.skill_file_missing")
+                    .arg("file", SKILL_FILE),
+            );
+            continue;
+        }
+        out.insert(
+            name.clone(),
+            Skill {
+                name,
+                dir: skill_dir,
+            },
+        );
     }
     out
 }

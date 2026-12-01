@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use honeypot_core::HarnessKind;
+pub use honeypot_core::{McpServer, McpTransport, ToolSelection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -63,16 +64,24 @@ pub struct AgentDef {
     pub effort: Option<Effort>,
     #[serde(default)]
     pub instructions: Option<String>,
+    /// Skills given to the agent, by name: folders `skills/<name>/` (with a `SKILL.md`) of the
+    /// project's home folder or of the root folder (the project's wins). Only these are
+    /// installed, in the agent's session directory.
     #[serde(default)]
     pub skills: Vec<String>,
+    /// Built-in tools available to the agent (availability, not approval: approval is
+    /// `permissions`). HoneyPot's own MCP tools are always available.
+    #[serde(default, skip_serializing_if = "ToolSelection::is_empty")]
+    pub tools: ToolSelection,
     #[serde(default)]
     pub permissions: PermissionPolicy,
     /// Rules learned as "always for this agent" (§5). Added to `permissions`, never replacing them.
     #[serde(default, skip_serializing_if = "PermissionPolicy::is_empty")]
     pub learned_permissions: PermissionPolicy,
-    /// Extra MCP servers (HoneyPot's own is always plugged in).
+    /// Extra MCP servers (HoneyPot's own, `honeypot`, is always plugged in). Their tools are
+    /// not pre-approved: calls go through the permission policy like any tool.
     #[serde(default)]
-    pub mcp_servers: Vec<serde_json::Value>,
+    pub mcp_servers: Vec<McpServer>,
     /// Fallback agent used when the quota is exhausted.
     #[serde(default)]
     pub fallback: Option<String>,
@@ -194,7 +203,9 @@ pub enum PermissionMode {
     Workspace,
 }
 
-/// Override of an agent by an orchestration or a project.
+/// Override of an agent by an orchestration or a project. `tools` can be overridden like
+/// `permissions` (it narrows what a step may use); `skills` and `mcp_servers` belong to the
+/// agent's definition and are not overridable: use another agent.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentOverride {
@@ -206,6 +217,9 @@ pub struct AgentOverride {
     pub effort: Option<Effort>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permissions: Option<PermissionPolicy>,
+    /// Available built-in tools; each field set here wins over the lower levels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<ToolSelection>,
 }
 
 // ---------------------------------------------------------------------------

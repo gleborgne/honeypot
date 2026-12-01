@@ -13,9 +13,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::loader::{Catalog, ConfigFile, Diagnostic, PROJECT_FILE};
+use honeypot_core::capabilities::{codex_tool_switch, hides_honeypot_tools};
+use honeypot_core::{AgentOption, HONEYPOT_MCP_SERVER, HarnessKind};
+
+use crate::loader::{Catalog, ConfigFile, Diagnostic, PROJECT_FILE, Skill};
 use crate::model::{
-    ActionKind, AgentDef, ExitCondition, OnError, OnReject, Orchestration, ProjectConfig, Step,
+    ActionKind, AgentDef, ExitCondition, McpServer, McpTransport, OnError, OnReject, Orchestration,
+    ProjectConfig, Step,
 };
 
 /// Default maximum nesting depth of sub-orchestrations.
@@ -36,6 +40,7 @@ pub fn validate(catalog: &mut Catalog) {
     // Root view: shared agents and orchestrations.
     let root_view = View {
         agents: catalog.agents_for(None),
+        skills: catalog.skills_for(None),
         orchestrations: catalog.orchestrations_for(None),
         project: None,
     };
@@ -50,6 +55,7 @@ pub fn validate(catalog: &mut Catalog) {
     for (key, project) in &catalog.projects {
         let view = View {
             agents: catalog.agents_for(Some(key)),
+            skills: catalog.skills_for(Some(key)),
             orchestrations: catalog.orchestrations_for(Some(key)),
             project: Some(&project.config.value),
         };
@@ -66,20 +72,30 @@ pub fn validate(catalog: &mut Catalog) {
 
 struct View<'a> {
     agents: BTreeMap<&'a str, &'a ConfigFile<AgentDef>>,
+    skills: BTreeMap<&'a str, &'a Skill>,
     orchestrations: BTreeMap<&'a str, &'a ConfigFile<Orchestration>>,
     project: Option<&'a ProjectConfig>,
 }
 
 impl View<'_> {
     fn check_agent(&self, agent: &ConfigFile<AgentDef>, out: &mut Vec<Diagnostic>) {
-        if let Some(fallback) = &agent.value.fallback
+        let path = agent.path.as_path();
+        let def = &agent.value;
+        if let Some(fallback) = &def.fallback
             && !self.agents.contains_key(fallback.as_str())
         {
             out.push(
-                Diagnostic::error(&agent.path, "config.diag.unknown_fallback_agent")
-                    .arg("name", fallback),
+                Diagnostic::error(path, "config.diag.unknown_fallback_agent").arg("name", fallback),
             );
         }
+        for skill in &def.skills {
+            if !self.skills.contains_key(skill.as_str()) {
+                out.push(Diagnostic::error(path, "config.diag.unknown_skill").arg("name", skill));
+            }
+        }
+        check_mcp_servers(path, &def.mcp_servers, out);
+        check_tools(path, def, out);
+        check_harness_support(path, def, out);
     }
 
     fn check_orchestration(&self, orch: &ConfigFile<Orchestration>, out: &mut Vec<Diagnostic>) {
@@ -303,6 +319,123 @@ impl View<'_> {
     }
 }
 
+/// `mcp_servers`: unique names, `honeypot` reserved, the fields of each transport.
+fn check_mcp_servers(path: &Path, servers: &[McpServer], out: &mut Vec<Diagnostic>) {
+    let mut names = BTreeSet::new();
+    for server in servers {
+        let name = server.name.as_str();
+        let err = |key: &'static str| Diagnostic::error(path, key).arg("name", name);
+        if name.trim().is_empty() {
+            out.push(err("config.diag.mcp_empty_name"));
+            continue;
+        }
+        if name == HONEYPOT_MCP_SERVER {
+            out.push(err("config.diag.mcp_reserved_name"));
+        }
+        if !names.insert(name) {
+            out.push(err("config.diag.mcp_duplicate_name"));
+        }
+        let kind = server.transport.as_str();
+        let mismatch = |field: &str| {
+            err("config.diag.mcp_field_mismatch")
+                .arg("field", field)
+                .arg("type", kind)
+        };
+        match server.transport {
+            McpTransport::Stdio => {
+                if server
+                    .command
+                    .as_deref()
+                    .is_none_or(|c| c.trim().is_empty())
+                {
+                    out.push(err("config.diag.mcp_missing_command"));
+                }
+                if server.url.is_some() {
+                    out.push(mismatch("url"));
+                }
+                if !server.headers.is_empty() {
+                    out.push(mismatch("headers"));
+                }
+            }
+            McpTransport::Http | McpTransport::Sse => {
+                if server.url.as_deref().is_none_or(|u| u.trim().is_empty()) {
+                    out.push(err("config.diag.mcp_missing_url").arg("type", kind));
+                }
+                if server.command.is_some() {
+                    out.push(mismatch("command"));
+                }
+                if !server.args.is_empty() {
+                    out.push(mismatch("args"));
+                }
+                if !server.env.is_empty() {
+                    out.push(mismatch("env"));
+                }
+            }
+        }
+    }
+}
+
+/// `tools`: the agent needs HoneyPot's tools; `allow` only covers built-in tools; a skill
+/// needs Claude Code's `Skill` tool.
+fn check_tools(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
+    for entry in def.tools.denied() {
+        if hides_honeypot_tools(entry) {
+            out.push(Diagnostic::error(path, "config.diag.tools_deny_honeypot").arg("name", entry));
+        }
+    }
+    let Some(allow) = &def.tools.allow else {
+        return;
+    };
+    for entry in allow.iter().filter(|e| e.starts_with("mcp__")) {
+        out.push(Diagnostic::warning(path, "config.diag.tools_allow_mcp").arg("name", entry));
+    }
+    if def.harness == HarnessKind::Claude
+        && !def.skills.is_empty()
+        && !allow.iter().any(|t| t == CLAUDE_SKILL_TOOL)
+    {
+        out.push(
+            Diagnostic::warning(path, "config.diag.skills_need_skill_tool")
+                .arg("tool", CLAUDE_SKILL_TOOL),
+        );
+    }
+}
+
+/// Claude Code's tool that loads a skill.
+const CLAUDE_SKILL_TOOL: &str = "Skill";
+
+/// Options the agent's harness cannot honour (see `HarnessKind::supports`).
+fn check_harness_support(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
+    let used = [
+        (AgentOption::McpServers, !def.mcp_servers.is_empty()),
+        (AgentOption::Skills, !def.skills.is_empty()),
+        (AgentOption::ToolsAllow, def.tools.allow.is_some()),
+        (AgentOption::ToolsDeny, !def.tools.denied().is_empty()),
+        (AgentOption::NoUserSettings, !def.user_settings),
+    ];
+    for (option, _) in used
+        .iter()
+        .filter(|(o, used)| *used && !def.harness.supports(*o))
+    {
+        out.push(
+            Diagnostic::warning(path, "config.diag.harness_option_unsupported")
+                .arg("harness", def.harness)
+                .arg("field", option.field()),
+        );
+    }
+    // Codex can only turn off a few built-in tools.
+    if def.harness == HarnessKind::Codex {
+        for tool in def.tools.denied() {
+            if codex_tool_switch(tool).is_none() && !hides_honeypot_tools(tool) {
+                out.push(
+                    Diagnostic::warning(path, "config.diag.harness_tool_unsupported")
+                        .arg("harness", def.harness)
+                        .arg("name", tool),
+                );
+            }
+        }
+    }
+}
+
 /// Visits every step, loops included.
 fn walk<'a>(steps: &'a [Step], f: &mut impl FnMut(&'a Step)) {
     for step in steps {
@@ -388,6 +521,197 @@ steps:
         let errs = errors(dir.path());
         assert!(errs.iter().any(|e| e.contains("nowhere")), "{errs:#?}");
         assert!(errs.iter().any(|e| e.contains("plan.md")), "{errs:#?}");
+    }
+
+    fn diagnostics(root: &Path) -> Vec<(Severity, &'static str, String)> {
+        let mut catalog = load_root(root);
+        validate(&mut catalog);
+        catalog
+            .diagnostics
+            .into_iter()
+            .map(|d| (d.severity, d.key, d.message_in("en")))
+            .collect()
+    }
+
+    fn has(diags: &[(Severity, &'static str, String)], severity: Severity, key: &str) -> bool {
+        diags.iter().any(|(s, k, _)| *s == severity && *k == key)
+    }
+
+    #[test]
+    fn skills_are_loaded_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "skills/tdd/SKILL.md", "---\nname: tdd\n---\n");
+        write(dir.path(), "skills/not-a-skill/readme.txt", "x");
+        write(dir.path(), "projets/p/projet.yaml", "name: P\n");
+        write(dir.path(), "projets/p/skills/local/SKILL.md", "x");
+        write(
+            dir.path(),
+            "agents/dev.yaml",
+            "name: dev\nharness: claude\nskills: [tdd, ghost]\n",
+        );
+        write(
+            dir.path(),
+            "projets/p/agents/pdev.yaml",
+            "name: pdev\nharness: claude\nskills: [tdd, local]\n",
+        );
+        let catalog = load_root(dir.path());
+        assert_eq!(catalog.skills.keys().collect::<Vec<_>>(), ["tdd"]);
+        assert!(catalog.skills_for(Some("p")).contains_key("local"));
+        let diags = diagnostics(dir.path());
+        assert!(has(
+            &diags,
+            Severity::Warning,
+            "config.diag.skill_file_missing"
+        ));
+        let unknown: Vec<_> = diags
+            .iter()
+            .filter(|(_, k, _)| *k == "config.diag.unknown_skill")
+            .collect();
+        assert_eq!(unknown.len(), 1, "{diags:#?}");
+        assert!(unknown[0].2.contains("ghost"));
+        let fr = Diagnostic::error("a", "config.diag.unknown_skill").arg("name", "ghost");
+        assert!(fr.message_in("fr").contains("introuvable"));
+    }
+
+    #[test]
+    fn mcp_servers_are_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "agents/dev.yaml",
+            r#"
+name: dev
+harness: claude
+mcp_servers:
+  - { name: honeypot, command: x }
+  - { name: files, command: npx, args: [server] }
+  - { name: files, command: npx }
+  - { name: web, type: http }
+  - { name: mixed, type: sse, url: "http://h/sse", command: x }
+  - { name: local, url: "http://h" }
+"#,
+        );
+        let diags = diagnostics(dir.path());
+        for key in [
+            "config.diag.mcp_reserved_name",
+            "config.diag.mcp_duplicate_name",
+            "config.diag.mcp_missing_url",
+            "config.diag.mcp_field_mismatch",
+            "config.diag.mcp_missing_command",
+        ] {
+            assert!(has(&diags, Severity::Error, key), "{key}: {diags:#?}");
+        }
+    }
+
+    #[test]
+    fn bad_mcp_entry_is_a_read_error() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "agents/dev.yaml",
+            "name: dev\nharness: claude\nmcp_servers:\n  - { name: x, type: websocket }\n",
+        );
+        let diags = diagnostics(dir.path());
+        assert!(has(&diags, Severity::Error, "config.diag.read_error"));
+    }
+
+    #[test]
+    fn tools_are_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "skills/tdd/SKILL.md", "x");
+        write(
+            dir.path(),
+            "agents/dev.yaml",
+            r#"
+name: dev
+harness: claude
+skills: [tdd]
+tools:
+  allow: [Read, Edit, mcp__github__search]
+  deny: [WebFetch, "mcp__*"]
+"#,
+        );
+        let diags = diagnostics(dir.path());
+        assert!(has(
+            &diags,
+            Severity::Error,
+            "config.diag.tools_deny_honeypot"
+        ));
+        assert!(has(
+            &diags,
+            Severity::Warning,
+            "config.diag.tools_allow_mcp"
+        ));
+        assert!(has(
+            &diags,
+            Severity::Warning,
+            "config.diag.skills_need_skill_tool"
+        ));
+    }
+
+    #[test]
+    fn unsupported_options_warn_per_harness() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "skills/tdd/SKILL.md", "x");
+        let body = "skills: [tdd]\nmcp_servers: [{ name: f, command: x }]\n\
+                    tools: { allow: [Read], deny: [WebSearch, WebFetch] }\nuser_settings: false\n";
+        write(
+            dir.path(),
+            "agents/codex.yaml",
+            &format!("name: codex\nharness: codex\n{body}"),
+        );
+        write(
+            dir.path(),
+            "agents/pi.yaml",
+            &format!("name: pi\nharness: pi\n{body}"),
+        );
+        write(
+            dir.path(),
+            "agents/claude.yaml",
+            &format!("name: claude\nharness: claude\n{body}"),
+        );
+        let mut catalog = load_root(dir.path());
+        validate(&mut catalog);
+        let fields = |file: &str| -> Vec<String> {
+            catalog
+                .diagnostics
+                .iter()
+                .filter(|d| d.path.ends_with(file))
+                .filter(|d| {
+                    matches!(
+                        d.key,
+                        "config.diag.harness_option_unsupported"
+                            | "config.diag.harness_tool_unsupported"
+                    )
+                })
+                .map(|d| {
+                    d.args
+                        .iter()
+                        .map(|(_, v)| v.clone())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        assert!(fields("claude.yaml").is_empty());
+        assert_eq!(
+            fields("codex.yaml"),
+            [
+                "codex skills",
+                "codex tools.allow",
+                "codex user_settings",
+                "codex WebFetch"
+            ]
+        );
+        assert_eq!(fields("pi.yaml").len(), 5);
+        assert!(
+            catalog
+                .diagnostics
+                .iter()
+                .all(|d| d.severity == Severity::Warning),
+            "{:#?}",
+            catalog.diagnostics
+        );
     }
 
     #[test]

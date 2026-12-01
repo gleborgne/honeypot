@@ -20,6 +20,6 @@ pub mod resolve;
 pub mod schema;
 pub mod validate;
 
-pub use loader::{Catalog, ConfigFile, Diagnostic, Severity, load_root};
+pub use loader::{Catalog, ConfigFile, Diagnostic, Severity, Skill, load_root};
 pub use model::{AgentDef, Orchestration, ProjectConfig, Step};
 pub use resolve::{ResolveError, ResolveOptions, ResolvedOrchestration, resolve, resolve_with};
