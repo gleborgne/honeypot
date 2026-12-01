@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","session_id":"s-quota","model":"claude-sonnet-5-5","tools":[]}
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000,"rateLimitType":"five_hour"},"uuid":"u2","session_id":"s-quota"}
+{"type":"assistant","message":{"id":"msg_x","role":"assistant","content":[{"type":"text","text":"You've hit your limit · resets 3pm (Europe/Paris)"}]},"error":"rate_limit","session_id":"s-quota","parent_tool_use_id":null}
+{"type":"result","subtype":"success","is_error":true,"num_turns":1,"result":"You've hit your limit · resets 3pm (Europe/Paris)","session_id":"s-quota","usage":{"input_tokens":0,"output_tokens":0}}
