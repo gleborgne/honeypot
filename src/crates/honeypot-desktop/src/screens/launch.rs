@@ -156,16 +156,15 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                             let Some(dialog) = this.launch.take() else {
                                 return;
                             };
-                            let result = this
-                                .store
-                                .client
-                                .start_execution(&dialog.task, dialog.final_options());
-                            if this.store.keep(result).is_some() {
-                                this.refresh(cx);
-                                this.open_task(&dialog.task, window, cx);
-                            } else {
-                                cx.notify();
-                            }
+                            let task = dialog.task.clone();
+                            let options = dialog.final_options();
+                            this.call(
+                                window,
+                                cx,
+                                move |client| client.start_execution(&task, options),
+                                move |this, _, window, cx| this.open_task(&dialog.task, window, cx),
+                            );
+                            cx.notify();
                         }),
                     ),
                 ),

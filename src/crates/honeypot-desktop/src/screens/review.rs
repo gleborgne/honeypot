@@ -43,15 +43,22 @@ impl ReviewState {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) {
-        let result = store.client.review(task);
-        self.review = store.keep(result);
-        self.diff_lines = self
-            .review
-            .as_ref()
-            .map(|r| viewmodel::flatten_diff(&r.diff))
-            .unwrap_or_default();
+        self.reload(task, store);
         self.comment
             .update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    /// Reads the review again (service events); the comment being typed stays.
+    pub fn reload(&mut self, task: &TaskId, store: &mut Store) {
+        let result = store.client.review(task);
+        let review = store.keep(result);
+        if review != self.review {
+            self.diff_lines = review
+                .as_ref()
+                .map(|r| viewmodel::flatten_diff(&r.diff))
+                .unwrap_or_default();
+            self.review = review;
+        }
     }
 }
 
@@ -78,6 +85,7 @@ fn decide(shell: &mut Shell, answer: Answer, window: &mut Window, cx: &mut Conte
         &request,
         answer,
         (!comment.is_empty()).then_some(comment),
+        window,
         cx,
     );
     shell.go(Route::Inbox, window, cx);

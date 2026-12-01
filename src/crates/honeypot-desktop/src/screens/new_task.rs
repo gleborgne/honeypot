@@ -71,15 +71,30 @@ impl NewTaskState {
         if self.project.is_none() || project.is_some() {
             self.project = project.or_else(|| store.projects.first().map(|p| p.id.clone()));
         }
-        self.orchestrations = store
-            .client
-            .orchestrations()
-            .map(|l| l.into_iter().map(|o| o.id).collect())
-            .unwrap_or_default();
+        self.orchestrations.clear();
+        self.repos.clear();
+        self.fill(store);
+    }
+
+    /// Fills what is still missing once the service answered (the lists load in the background);
+    /// the user's choices stay.
+    pub fn fill(&mut self, store: &Store) {
+        if self.project.is_none() {
+            self.project = store.projects.first().map(|p| p.id.clone());
+        }
+        if self.orchestrations.is_empty() {
+            self.orchestrations = store
+                .client
+                .orchestrations()
+                .map(|l| l.into_iter().map(|o| o.id).collect())
+                .unwrap_or_default();
+        }
         if self.options.orchestration.is_empty() {
             self.options.orchestration = self.orchestrations.first().cloned().unwrap_or_default();
         }
-        self.sync_repos(store);
+        if self.repos.is_empty() {
+            self.sync_repos(store);
+        }
     }
 
     fn sync_repos(&mut self, store: &Store) {
@@ -136,23 +151,25 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             ..st.options.clone()
         },
     };
-    let result = shell.store.client.create_task(request);
-    let Some(id) = shell.store.keep(result) else {
-        cx.notify();
-        return;
-    };
-    let st = &shell.new_task;
-    for input in [&st.title, &st.ticket, &st.when_at] {
-        input.update(cx, |i, cx| i.set_value("", window, cx));
-    }
-    for area in [&st.description, &st.criteria] {
-        area.update(cx, |i, cx| i.set_value("", window, cx));
-    }
-    shell.refresh(cx);
-    match launch {
-        LaunchWhen::Todo => shell.go(Route::Kanban, window, cx),
-        _ => shell.open_task(&id, window, cx),
-    }
+    // The form is cleared only once the service accepted the task (it stays filled on error).
+    shell.call(
+        window,
+        cx,
+        move |client| client.create_task(request),
+        move |shell, id, window, cx| {
+            let st = &shell.new_task;
+            for input in [&st.title, &st.ticket, &st.when_at] {
+                input.update(cx, |i, cx| i.set_value("", window, cx));
+            }
+            for area in [&st.description, &st.criteria] {
+                area.update(cx, |i, cx| i.set_value("", window, cx));
+            }
+            match launch {
+                LaunchWhen::Todo => shell.go(Route::Kanban, window, cx),
+                _ => shell.open_task(&id, window, cx),
+            }
+        },
+    );
 }
 
 pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {

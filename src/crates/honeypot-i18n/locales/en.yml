@@ -159,6 +159,7 @@ engine:
 
 ui:
   app:
+    connection_lost: "Connection to the service lost, retrying…"
     service_error: "Service error:"
   artifact:
     by_engine: "engine"
@@ -217,6 +218,21 @@ ui:
   diff:
     empty: "No change yet."
     stats: "%{files} file(s) · +%{added} −%{removed}"
+  error:
+    api: "the service refused: %{detail}"
+    bad_response: "unexpected answer from the service (%{detail})"
+    loading: "loading…"
+    not_found: "not found: %{what}"
+    not_supported: "%{what}: not available with this version of the service"
+    unauthorized: "the service refused the token (check the token file or --token)"
+    unavailable: "cannot reach the service at %{detail}. Is `honeypot serve` running?"
+  feature:
+    cancel_step: "Cancel the step"
+    chat: "Chats"
+    message: "Message to an agent"
+    pause: "Pause"
+    reorder: "Reordering priorities"
+    rewind: "Going back to a checkpoint"
   header:
     active_tasks: "%{n} active"
     all_projects: "All projects"
@@ -306,7 +322,9 @@ ui:
     following: "Following live"
     kind:
       command: "command"
+      event: "event"
       mcp: "mcp"
+      message: "message"
       read: "read"
       write: "write"
       you: "you"

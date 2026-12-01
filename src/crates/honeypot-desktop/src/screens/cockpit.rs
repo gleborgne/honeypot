@@ -368,19 +368,27 @@ fn header(
         actions = actions
             .child(
                 button("pause", tr("ui.cockpit.pause"), BtnKind::Secondary).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        let result = this.store.client.control(&id, ControlAction::Pause);
-                        this.store.keep(result);
-                        this.refresh(cx);
+                    move |this, _, window, cx| {
+                        let id = id.clone();
+                        this.call(
+                            window,
+                            cx,
+                            move |client| client.control(&id, ControlAction::Pause),
+                            |_, _, _, _| {},
+                        );
                     },
                 )),
             )
             .child(
                 button("cancel-step", tr("ui.cockpit.cancel_step"), BtnKind::Danger).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        let result = this.store.client.control(&id2, ControlAction::CancelStep);
-                        this.store.keep(result);
-                        this.refresh(cx);
+                    cx.listener(move |this, _, window, cx| {
+                        let id = id2.clone();
+                        this.call(
+                            window,
+                            cx,
+                            move |client| client.control(&id, ControlAction::CancelStep),
+                            |_, _, _, _| {},
+                        );
                     }),
                 ),
             );
@@ -838,11 +846,15 @@ fn artifacts_tab(
             .rounded(theme::radius_small())
             .cursor_pointer()
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let result = this.store.client.artifact(&exec_id, &name);
-                let text = this.store.keep(result).unwrap_or_default();
-                this.cockpit.artifact = Some((name.clone(), text));
-                cx.notify();
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let (exec, wanted) = (exec_id.clone(), name.clone());
+                let shown = name.clone();
+                this.call(
+                    window,
+                    cx,
+                    move |client| client.artifact(&exec, &wanted),
+                    move |this, text, _, _| this.cockpit.artifact = Some((shown, text)),
+                );
             }))
             .child(
                 div()
@@ -1054,13 +1066,17 @@ fn side_panel(
                                 .text_color(c(theme::LINK))
                                 .cursor_pointer()
                                 .hover(|s| s.text_color(c(theme::LINK_HOVER)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let result = this
-                                        .store
-                                        .client
-                                        .control(&exec_id, ControlAction::GoBackTo(id.clone()));
-                                    this.store.keep(result);
-                                    this.refresh(cx);
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let (exec, checkpoint) = (exec_id.clone(), id.clone());
+                                    this.call(
+                                        window,
+                                        cx,
+                                        move |client| {
+                                            client
+                                                .control(&exec, ControlAction::GoBackTo(checkpoint))
+                                        },
+                                        |_, _, _, _| {},
+                                    );
                                 }))
                                 .child(tr("ui.cockpit.go_back_here")),
                         ),

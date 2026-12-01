@@ -1,0 +1,235 @@
+//! The live event stream: `GET /api/v1/events` (WebSocket), with reconnection and backoff.
+//!
+//! Every durable change (journal line, project event, catalog reload...) becomes a
+//! [`ServiceEvent::Changed`]: the cache refetches what the screens show. The ephemeral `delta`
+//! frames (text being typed) are not shown yet.
+
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde_json::Value;
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
+
+use super::{ClientError, ServiceEvent};
+
+/// Exponential backoff between reconnection attempts, reset after a successful connection.
+#[derive(Debug, Clone)]
+pub struct Backoff {
+    initial: Duration,
+    max: Duration,
+    next: Duration,
+}
+
+impl Backoff {
+    pub fn new(initial: Duration, max: Duration) -> Self {
+        Self {
+            initial,
+            max,
+            next: initial,
+        }
+    }
+
+    /// Delay before the next attempt; doubles each time, up to `max`.
+    pub fn next_delay(&mut self) -> Duration {
+        let delay = self.next;
+        self.next = (self.next * 2).min(self.max);
+        delay
+    }
+
+    pub fn reset(&mut self) {
+        self.next = self.initial;
+    }
+}
+
+impl Default for Backoff {
+    fn default() -> Self {
+        Self::new(Duration::from_millis(500), Duration::from_secs(10))
+    }
+}
+
+/// The event a text frame turns into, if any.
+pub fn frame_event(text: &str) -> Option<ServiceEvent> {
+    let frame: Value = serde_json::from_str(text).ok()?;
+    match frame.get("type").and_then(Value::as_str)? {
+        // Greeting, and streamed text that is not journaled.
+        "hello" | "delta" => None,
+        // journal, project_event, global_event, catalog_reloaded, notification, task_proposed,
+        // permission_learned, and `lagged` (frames were dropped: refetch everything).
+        _ => Some(ServiceEvent::Changed),
+    }
+}
+
+/// `http://127.0.0.1:7420` -> `ws://127.0.0.1:7420/api/v1/events`.
+pub fn events_url(base_url: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    let base = if let Some(rest) = base.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else if let Some(rest) = base.strip_prefix("http://") {
+        format!("ws://{rest}")
+    } else {
+        format!("ws://{base}")
+    };
+    format!("{base}/api/v1/events")
+}
+
+fn ws_error(error: &WsError, base_url: &str) -> ClientError {
+    match error {
+        WsError::Http(response) if response.status().as_u16() == 401 => ClientError::Unauthorized,
+        WsError::Io(_) | WsError::ConnectionClosed | WsError::AlreadyClosed => {
+            ClientError::Unavailable(base_url.to_owned())
+        }
+        other => ClientError::BadResponse(other.to_string()),
+    }
+}
+
+/// Follows the event stream until `events` is dropped. Sends [`ServiceEvent::Connected`] (and a
+/// `Changed`, to catch up) at each connection, [`ServiceEvent::Disconnected`] when it drops.
+/// `token` is read at each attempt (the token file may appear after the service starts).
+pub async fn follow(
+    base_url: String,
+    token: impl Fn() -> String,
+    events: Sender<ServiceEvent>,
+    mut backoff: Backoff,
+) {
+    let url = events_url(&base_url);
+    loop {
+        let reason = match connect(&url, &token()).await {
+            Ok(mut socket) => {
+                backoff.reset();
+                if events.send(ServiceEvent::Connected).is_err()
+                    || events.send(ServiceEvent::Changed).is_err()
+                {
+                    return;
+                }
+                loop {
+                    match socket.next().await {
+                        Some(Ok(Message::Text(text))) => {
+                            if let Some(event) = frame_event(text.as_str())
+                                && events.send(event).is_err()
+                            {
+                                return;
+                            }
+                        }
+                        Some(Ok(Message::Close(_))) | None => {
+                            break ClientError::Unavailable(base_url.clone());
+                        }
+                        Some(Err(error)) => break ws_error(&error, &base_url),
+                        Some(Ok(_)) => {}
+                    }
+                }
+            }
+            Err(error) => ws_error(&error, &base_url),
+        };
+        if events
+            .send(ServiceEvent::Disconnected(reason.to_string()))
+            .is_err()
+        {
+            return;
+        }
+        tokio::time::sleep(backoff.next_delay()).await;
+    }
+}
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect(url: &str, token: &str) -> Result<Socket, WsError> {
+    let mut request = url.into_client_request()?;
+    if let Ok(value) = HeaderValue::from_str(&format!("Bearer {token}")) {
+        request.headers_mut().insert("Authorization", value);
+    }
+    let connecting = connect_async(request);
+    match tokio::time::timeout(Duration::from_secs(5), connecting).await {
+        Ok(result) => result.map(|(socket, _)| socket),
+        Err(_) => Err(WsError::Io(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "connection timed out",
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_doubles_up_to_the_max_and_resets() {
+        let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(3));
+        let delays: Vec<u64> = (0..5)
+            .map(|_| backoff.next_delay().as_millis() as u64)
+            .collect();
+        assert_eq!(delays, [500, 1000, 2000, 3000, 3000]);
+        backoff.reset();
+        assert_eq!(backoff.next_delay(), Duration::from_millis(500));
+    }
+
+    #[test]
+    fn durable_frames_mean_changed_and_the_others_are_ignored() {
+        let journal = r#"{"type":"journal","execution":"e1","envelope":{"v":1,"seq":2,"ts":"2026-12-01T10:00:00Z","event":{"type":"status_changed","status":"running"}}}"#;
+        assert_eq!(frame_event(journal), Some(ServiceEvent::Changed));
+        assert_eq!(
+            frame_event(r#"{"type":"project_event","project":"demo","envelope":{}}"#),
+            Some(ServiceEvent::Changed)
+        );
+        assert_eq!(
+            frame_event(r#"{"type":"lagged","skipped":3}"#),
+            Some(ServiceEvent::Changed)
+        );
+        assert_eq!(frame_event(r#"{"type":"hello","version":"0.1.0"}"#), None);
+        assert_eq!(
+            frame_event(r#"{"type":"delta","execution":"e1","step":"s","agent":"a","text":"x"}"#),
+            None
+        );
+        assert_eq!(frame_event("not json"), None);
+    }
+
+    #[test]
+    fn events_url_follows_the_scheme() {
+        assert_eq!(
+            events_url("http://127.0.0.1:7420/"),
+            "ws://127.0.0.1:7420/api/v1/events"
+        );
+        assert_eq!(
+            events_url("127.0.0.1:9000"),
+            "ws://127.0.0.1:9000/api/v1/events"
+        );
+    }
+
+    /// Nothing listens on the port: each attempt reports a disconnection, spaced by the backoff.
+    #[test]
+    fn reconnects_with_backoff_while_the_service_is_down() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.local_addr().unwrap().port()
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let backoff = Backoff::new(Duration::from_millis(10), Duration::from_millis(20));
+        runtime.spawn(follow(
+            format!("http://127.0.0.1:{port}"),
+            String::new,
+            tx,
+            backoff,
+        ));
+        let mut disconnections = 0;
+        // A refused connection can take a couple of seconds on Windows.
+        while let Ok(event) = rx.recv_timeout(Duration::from_secs(15)) {
+            assert!(matches!(event, ServiceEvent::Disconnected(_)), "{event:?}");
+            disconnections += 1;
+            if disconnections == 2 {
+                break;
+            }
+        }
+        assert_eq!(disconnections, 2);
+        drop(rx);
+        runtime.shutdown_background();
+    }
+}

@@ -530,6 +530,8 @@ pub fn log_kind_key(kind: LogKind) -> &'static str {
         LogKind::Command => "ui.log.kind.command",
         LogKind::Mcp => "ui.log.kind.mcp",
         LogKind::You => "ui.log.kind.you",
+        LogKind::Message => "ui.log.kind.message",
+        LogKind::Event => "ui.log.kind.event",
     }
 }
 
@@ -540,6 +542,8 @@ pub fn log_kind_color(kind: LogKind) -> u32 {
         LogKind::Command => theme::TEXT,
         LogKind::Mcp => theme::LINK,
         LogKind::You => theme::SUCCESS,
+        LogKind::Message => theme::TEXT,
+        LogKind::Event => theme::TEXT_SUBTLE,
     }
 }
 

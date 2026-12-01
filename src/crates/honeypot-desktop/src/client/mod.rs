@@ -1,16 +1,23 @@
 //! The seam between the UI and the HoneyPot service.
 //!
 //! The UI never holds business logic: it asks a [`ServiceClient`] for data and sends the user's
-//! decisions back. Two implementations exist:
+//! decisions back. Implementations:
 //!
-//! - [`mock::MockClient`]: realistic in-memory data taken from the design mockups (default).
-//! - [`http::HttpClient`]: **stub**, to be completed once the service API lands.
+//! - [`mock::MockClient`]: realistic in-memory data taken from the design mockups (`--mock`).
+//! - [`http::HttpClient`]: the real local service (REST + WebSocket); its calls block.
+//! - [`cache::CachedClient`]: wraps the HTTP client so the UI thread never waits on the network:
+//!   reads come from a snapshot refreshed in the background, by calls and by service events.
 //!
-//! The DTOs below are what the screens need. When the HTTP API is final, derive `Deserialize`
-//! on them (or map the API types onto them in `http.rs`).
+//! The DTOs below are what the screens need; `api.rs` maps the service's JSON onto them.
 
+pub mod api;
+pub mod cache;
 pub mod http;
 pub mod mock;
+pub mod ws;
+
+#[cfg(test)]
+mod service_test;
 
 use std::fmt;
 use std::sync::mpsc::Receiver;
@@ -19,23 +26,57 @@ use honeypot_core::{
     ChatId, ExecutionId, ExecutionStatus, ProjectId, RequestId, StepId, StepState, TaskId,
 };
 
+/// Why a client call failed. [`fmt::Display`] gives the translated text of the error banner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientError {
-    /// Client method not written yet (the HTTP stub).
-    NotImplemented(&'static str),
-    /// The service cannot be reached or answered with an error.
-    #[allow(dead_code)] // returned by the HTTP client once written
+    /// The service has no endpoint for this yet (the screen degrades). Holds the name of a
+    /// `ui.feature.*` key.
+    NotSupported(&'static str),
+    /// The service cannot be reached.
     Unavailable(String),
+    /// The service refused the token.
+    Unauthorized,
+    /// The service answered with an error: its stable `code` and English `message`.
+    Api {
+        code: String,
+        message: String,
+    },
+    /// The answer could not be read.
+    BadResponse(String),
     NotFound(String),
+    /// Not in the cache yet: a background fetch is on its way (nothing to show to the user).
+    Loading,
 }
 
 impl fmt::Display for ClientError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotImplemented(what) => write!(f, "not implemented: {what}"),
-            Self::Unavailable(why) => write!(f, "service unavailable: {why}"),
-            Self::NotFound(what) => write!(f, "not found: {what}"),
-        }
+        let tr = honeypot_i18n::translate;
+        let text = match self {
+            Self::NotSupported(feature) => {
+                // `feature` names a key of `ui.feature.*` (pause, reorder, chat...).
+                let what = tr(&format!("ui.feature.{feature}"), &[]);
+                tr("ui.error.not_supported", &[("what", what)])
+            }
+            Self::Unavailable(why) => tr("ui.error.unavailable", &[("detail", why.clone())]),
+            Self::Unauthorized => tr("ui.error.unauthorized", &[]),
+            Self::Api { code, message } => {
+                // The service's codes are translated in the `api.error.*` catalogue.
+                let key = format!("api.error.{code}");
+                let known = tr(&key, &[]);
+                let detail = if known != key {
+                    known
+                } else if message.is_empty() {
+                    code.clone()
+                } else {
+                    message.clone()
+                };
+                tr("ui.error.api", &[("detail", detail)])
+            }
+            Self::BadResponse(why) => tr("ui.error.bad_response", &[("detail", why.clone())]),
+            Self::NotFound(what) => tr("ui.error.not_found", &[("what", what.clone())]),
+            Self::Loading => tr("ui.error.loading", &[]),
+        };
+        f.write_str(&text)
     }
 }
 
@@ -264,6 +305,10 @@ pub enum LogKind {
     Command,
     Mcp,
     You,
+    /// A complete message of an agent.
+    Message,
+    /// A step or status change reported by the engine.
+    Event,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -538,12 +583,16 @@ pub enum ServiceEvent {
     },
     /// Something changed (task, execution, inbox): refresh.
     Changed,
+    /// The live event stream is up (again): the connection banner can go.
+    Connected,
+    /// The live event stream dropped (translated reason); the client reconnects on its own.
+    Disconnected(String),
 }
 
 // ---------------------------------------------------------------- the trait
 
-/// Everything the UI needs from the service. Methods are blocking: the real client must be called
-/// from a background thread, or keep its own cache (to settle when the API lands).
+/// Everything the UI needs from the service. Methods may block on the network: the UI reads
+/// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
 pub trait ServiceClient: Send + Sync + 'static {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
     fn counters(&self) -> ClientResult<Counters>;
