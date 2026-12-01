@@ -223,6 +223,31 @@ impl Fixture {
         orchestrations: &[(&str, &str)],
         total_slots: Option<usize>,
     ) -> Self {
+        Self::custom(agents, orchestrations, |layout, router, git_host| {
+            let mut harnesses = HarnessRegistry::new();
+            harnesses.register_bridged(HarnessKind::Fake, Arc::new(router.clone()));
+            harnesses.register_bridged(
+                HarnessKind::Codex,
+                Arc::new(router.with_kind(HarnessKind::Codex)),
+            );
+            let mut limits = honeypot_engine::scheduler::SchedulerLimits::default();
+            if let Some(total) = total_slots {
+                limits = limits.with_total(total);
+            }
+            let config = EngineConfig::new(layout, harnesses)
+                .with_scheduler(honeypot_engine::scheduler::SchedulerHandle::new(limits))
+                .with_git_host(git_host);
+            Engine::new(config)
+        })
+    }
+
+    /// Same configuration root, with the engine built by `build` (harnesses,
+    /// limits, MCP server…).
+    pub fn custom(
+        agents: &[(&str, &str)],
+        orchestrations: &[(&str, &str)],
+        build: impl FnOnce(DataLayout, &Router, Arc<FakeGitHost>) -> Engine,
+    ) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
         init_repo(&repo);
@@ -262,21 +287,8 @@ impl Fixture {
 
         let layout = DataLayout::new(tmp.path().join("data"));
         let router = Router::new(HarnessKind::Fake);
-        let mut harnesses = HarnessRegistry::new();
-        harnesses.register_bridged(HarnessKind::Fake, Arc::new(router.clone()));
-        harnesses.register_bridged(
-            HarnessKind::Codex,
-            Arc::new(router.with_kind(HarnessKind::Codex)),
-        );
         let git_host = Arc::new(FakeGitHost::new());
-        let mut limits = honeypot_engine::scheduler::SchedulerLimits::default();
-        if let Some(total) = total_slots {
-            limits = limits.with_total(total);
-        }
-        let config = EngineConfig::new(layout.clone(), harnesses)
-            .with_scheduler(honeypot_engine::scheduler::SchedulerHandle::new(limits))
-            .with_git_host(git_host.clone());
-        let engine = Engine::new(config);
+        let engine = build(layout.clone(), &router, git_host.clone());
         Self {
             tmp,
             repo,

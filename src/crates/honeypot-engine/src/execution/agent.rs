@@ -5,25 +5,33 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedAgentStep, ResolvedSupervisedStep};
-use honeypot_core::{ExecutionEvent, ExecutionStatus, PermissionDecision, StepId};
+use honeypot_core::{
+    ExecutionEvent, ExecutionStatus, HarnessKind, HumanAnswer, PermissionDecision, StepId,
+};
 use honeypot_harness::{HarnessEvent, HarnessSession, SessionSpec};
-use tokio::sync::watch;
+use honeypot_mcp::{
+    CallerIdentity, SessionRegistry, SessionToken, TOKEN_ENV_VAR, acp_mcp_server,
+    claude_long_wait_env, claude_mcp_config,
+};
+use tokio::sync::{oneshot, watch};
 
 use crate::artifacts::{HUMAN_FEEDBACK_MD, TASK_MD};
 use crate::error::EngineError;
 use crate::events::EngineEvent;
-use crate::scheduler::{AgentRequest, QuotaKey};
+use crate::mcp::{answer_text, mcp_role};
+use crate::scheduler::{AgentRequest, QuotaKey, WaitReason};
 use crate::slot::AgentSlot;
 use crate::sync::lock;
 use crate::tools::{
     AgentId, AgentStatus, Role, SubAgentResult, ToolError, ToolRequest, engine_tool_name,
 };
 
-use super::ctx::{ExecutionCtx, Scope, SupervisorState};
+use super::ctx::{ExecutionCtx, ParkedRequest, Scope, SupervisorState, min_limit};
 use super::flow::{StepFail, StepOutcome, StepResult};
-use super::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_ROLE, ENV_STEP};
+use super::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP};
 
 /// One agent run: a session that plays one turn.
 pub(crate) struct AgentRun {
@@ -119,57 +127,209 @@ pub(crate) async fn run_with_fallback(
     }
 }
 
+/// How one session ended.
+enum Turn {
+    End(Attempt),
+    /// The agent waited on the human for longer than the scheduler's long-wait
+    /// delay: its process is stopped and its session resumed once answered.
+    Parked {
+        session: String,
+        parked: Vec<ParkedRequest>,
+        /// Senders of the agent's pending calls, kept alive until the process
+        /// is stopped (see [`ExecutionCtx::park_human_requests`]).
+        previous: Vec<oneshot::Sender<HumanAnswer>>,
+    },
+}
+
+/// Revokes the MCP token of a session when the session ends (or is dropped).
+struct TokenGuard {
+    registry: SessionRegistry,
+    token: SessionToken,
+}
+
+impl Drop for TokenGuard {
+    fn drop(&mut self) {
+        self.registry.revoke(&self.token);
+    }
+}
+
+/// Registers an MCP session token for this session (when the engine runs the
+/// server and the harness reaches tools over MCP) and returns the
+/// harness-specific MCP configuration. Fills `env` with the token and the URL.
+fn mcp_session(
+    ctx: &ExecutionCtx,
+    run: &AgentRun,
+    bridged: bool,
+    env: &mut BTreeMap<String, String>,
+) -> (Option<serde_json::Value>, Option<TokenGuard>) {
+    let Some(link) = ctx.services.mcp.as_ref().filter(|_| !bridged) else {
+        return (None, None);
+    };
+    let token = link.registry.register(CallerIdentity {
+        project: ctx.project.to_string(),
+        execution: ctx.id.to_string(),
+        step: Some(run.step.to_string()),
+        agent: run.id.to_string(),
+        role: mcp_role(run.role),
+    });
+    env.insert(TOKEN_ENV_VAR.to_owned(), token.expose().to_owned());
+    env.insert(ENV_MCP_URL.to_owned(), link.url.clone());
+    let config = match run.agent.harness {
+        // ACP connectors (`session/new`): an `mcpServers` array.
+        HarnessKind::Codex => serde_json::json!({
+            "mcpServers": [acp_mcp_server(&link.url, &token)]
+        }),
+        // Claude Code `--mcp-config` (also the default shape for other harnesses).
+        _ => claude_mcp_config(&link.url, &token),
+    };
+    if run.agent.harness == HarnessKind::Claude {
+        // Long tool waits (`ask_human`, permissions, `wait_agent`): see
+        // `honeypot_mcp::LONG_TOOL_TIMEOUT_MS`.
+        for (key, value) in claude_long_wait_env() {
+            env.insert(key.to_owned(), value);
+        }
+    }
+    let guard = TokenGuard {
+        registry: link.registry.clone(),
+        token,
+    };
+    (Some(config), Some(guard))
+}
+
+/// The prompt that resumes a parked session.
+fn resume_prompt(answers: &[(String, HumanAnswer)]) -> String {
+    let mut out = String::from(
+        "While you waited for the human, your session was paused. The human has now \
+         answered; continue your work with these answers.\n",
+    );
+    for (question, answer) in answers {
+        out.push_str(&format!(
+            "\nQuestion: {question}\nAnswer: {}\n",
+            answer_text(answer)
+        ));
+    }
+    out
+}
+
 async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, EngineError> {
     let kind = run.agent.harness;
     let Some(harness) = ctx.services.harnesses.get(kind) else {
         return Ok(Attempt::Failed(format!("no harness registered for {kind}")));
     };
     let bridged = ctx.services.harnesses.bridges_tools(kind);
-    ctx.set_agent_status(&run.id, AgentStatus::Queued);
-    let request = AgentRequest::new(ctx.project.clone(), QuotaKey::harness(kind))
-        .with_execution(ctx.id.clone())
-        .with_task(ctx.task.id.clone())
-        .with_step(run.step.clone());
-    let permit = ctx.services.scheduler.acquire(request).await;
-    run.slot.set(permit).await;
-    ctx.set_agent_status(&run.id, AgentStatus::Running);
+    let permissions = run.agent.permissions.clone();
+    ctx.with_agent(&run.id, |e| e.permissions = permissions);
+    // Session to resume (after a long human wait) and the prompt to send to it.
+    let mut resume: Option<(String, String)> = None;
+    loop {
+        ctx.set_agent_status(&run.id, AgentStatus::Queued);
+        let request = AgentRequest::new(ctx.project.clone(), QuotaKey::harness(kind))
+            .with_execution(ctx.id.clone())
+            .with_task(ctx.task.id.clone())
+            .with_step(run.step.clone());
+        let permit = ctx.services.scheduler.acquire(request).await;
+        run.slot.set(permit).await;
+        ctx.set_agent_status(&run.id, AgentStatus::Running);
 
-    let env = BTreeMap::from([
-        (ENV_EXECUTION.to_owned(), ctx.id.to_string()),
-        (ENV_AGENT_ID.to_owned(), run.id.to_string()),
-        (ENV_AGENT.to_owned(), run.agent.name.clone()),
-        (ENV_STEP.to_owned(), run.step.to_string()),
-        (ENV_ROLE.to_owned(), role_name(run.role).to_owned()),
-    ]);
-    let additional_dirs = ctx
-        .workspace
-        .repos()
-        .iter()
-        .map(|r| r.workdir.clone())
-        .filter(|d| *d != run.workdir)
-        .collect();
-    let spec = SessionSpec {
-        workdir: run.workdir.clone(),
-        additional_dirs,
-        model: run.agent.model.clone(),
-        effort: effort_name(&run.agent),
-        system_prompt: run.agent.instructions.clone(),
-        mcp_config: None,
-        resume: None,
-        env,
-    };
-    let result = match harness.start(spec).await {
-        Ok(mut session) => {
-            let result = play_turn(ctx, run, session.as_mut(), bridged).await;
-            if let Err(e) = session.stop().await {
-                tracing::debug!(agent = %run.id, error = %e, "stopping the session");
+        let mut env = BTreeMap::from([
+            (ENV_EXECUTION.to_owned(), ctx.id.to_string()),
+            (ENV_AGENT_ID.to_owned(), run.id.to_string()),
+            (ENV_AGENT.to_owned(), run.agent.name.clone()),
+            (ENV_STEP.to_owned(), run.step.to_string()),
+            (ENV_ROLE.to_owned(), role_name(run.role).to_owned()),
+        ]);
+        let (mcp_config, token) = mcp_session(ctx, run, bridged, &mut env);
+        let additional_dirs = ctx
+            .workspace
+            .repos()
+            .iter()
+            .map(|r| r.workdir.clone())
+            .filter(|d| *d != run.workdir)
+            .collect();
+        let (resume_id, prompt) = match resume.take() {
+            Some((session, prompt)) => (Some(session), prompt),
+            None => (None, run.prompt.clone()),
+        };
+        let spec = SessionSpec {
+            workdir: run.workdir.clone(),
+            additional_dirs,
+            model: run.agent.model.clone(),
+            effort: effort_name(&run.agent),
+            system_prompt: run.agent.instructions.clone(),
+            mcp_config,
+            resume: resume_id,
+            env,
+        };
+        let result = match harness.start(spec).await {
+            Ok(mut session) => {
+                let result = play_turn(ctx, run, session.as_mut(), bridged, prompt).await;
+                if let Err(e) = session.stop().await {
+                    tracing::debug!(agent = %run.id, error = %e, "stopping the session");
+                }
+                result
             }
-            result
+            Err(e) => Ok(Turn::End(Attempt::Failed(format!(
+                "cannot start the session: {e}"
+            )))),
+        };
+        // The session is over: its token no longer opens the MCP server.
+        drop(token);
+        run.slot.release().await;
+        let (session, parked, previous) = match result? {
+            Turn::End(attempt) => return Ok(attempt),
+            Turn::Parked {
+                session,
+                parked,
+                previous,
+            } => (session, parked, previous),
+        };
+        // The process is stopped: its pending calls are gone with it.
+        drop(previous);
+        tracing::info!(agent = %run.id, "agent parked until the human answers");
+        let mut answers = Vec::new();
+        for p in parked {
+            match p.answer.await {
+                Ok(answer) => answers.push((p.prompt, answer)),
+                Err(_) => {
+                    return Ok(Attempt::Failed(format!(
+                        "request {} was dropped while the agent was parked",
+                        p.request
+                    )));
+                }
+            }
         }
-        Err(e) => Ok(Attempt::Failed(format!("cannot start the session: {e}"))),
-    };
-    run.slot.release().await;
-    result
+        resume = Some((session, resume_prompt(&answers)));
+    }
+}
+
+/// Resolves when the agent has been waiting on its own `ask_human` for longer
+/// than the scheduler's long-wait delay (`SchedulerLimits::long_wait_after`).
+async fn long_human_wait(ctx: &ExecutionCtx, run: &AgentRun) {
+    loop {
+        let delay = ctx
+            .services
+            .scheduler
+            .inspect(|s| s.limits().long_wait_after);
+        let poll = delay.map_or(Duration::from_secs(1), |d| {
+            (d / 4).clamp(Duration::from_millis(10), Duration::from_secs(1))
+        });
+        tokio::time::sleep(poll).await;
+        if delay.is_none() {
+            continue;
+        }
+        let Some(id) = run.slot.yielded_id() else {
+            continue;
+        };
+        let long = ctx
+            .services
+            .scheduler
+            .long_waits()
+            .iter()
+            .any(|w| w.id == id && w.reason == WaitReason::Human);
+        if long && ctx.has_human_requests(&run.id) {
+            return;
+        }
+    }
 }
 
 async fn play_turn(
@@ -177,20 +337,42 @@ async fn play_turn(
     run: &AgentRun,
     session: &mut dyn HarnessSession,
     bridged: bool,
-) -> Result<Attempt, EngineError> {
-    if let Err(e) = session.send(run.prompt.clone()).await {
-        return Ok(Attempt::Failed(format!("cannot send the prompt: {e}")));
+    prompt: String,
+) -> Result<Turn, EngineError> {
+    if let Err(e) = session.send(prompt).await {
+        return Ok(Turn::End(Attempt::Failed(format!(
+            "cannot send the prompt: {e}"
+        ))));
     }
     let agent = run.id.to_string();
     let mut last_message = None;
+    let mut session_id: Option<String> = None;
     loop {
-        let Some(event) = session.next_event().await else {
-            return Ok(Attempt::Failed(
+        // Only MCP sessions with a known id can be parked: their tool calls run
+        // outside the event stream, and resuming needs the id.
+        let parkable = !bridged && session_id.is_some();
+        let event = if parkable {
+            tokio::select! {
+                event = session.next_event() => event,
+                () = long_human_wait(ctx, run) => {
+                    let (parked, previous) = ctx.park_human_requests(&run.id);
+                    if let (false, Some(session)) = (parked.is_empty(), session_id.clone()) {
+                        return Ok(Turn::Parked { session, parked, previous });
+                    }
+                    continue;
+                }
+            }
+        } else {
+            session.next_event().await
+        };
+        let Some(event) = event else {
+            return Ok(Turn::End(Attempt::Failed(
                 "the session ended before completing its turn".to_owned(),
-            ));
+            )));
         };
         match event {
-            HarnessEvent::SessionStarted { .. } | HarnessEvent::ToolResult { .. } => {}
+            HarnessEvent::SessionStarted { session_id: id } => session_id = Some(id),
+            HarnessEvent::ToolResult { .. } => {}
             HarnessEvent::MessageDelta { text } => ctx.emit(EngineEvent::Delta {
                 execution: ctx.id.clone(),
                 step: run.step.clone(),
@@ -237,18 +419,20 @@ async fn play_turn(
                     PermissionDecision::Deny => honeypot_harness::PermissionDecision::Deny,
                 };
                 if let Err(e) = session.answer_permission(&request_id, decision).await {
-                    return Ok(Attempt::Failed(format!(
+                    return Ok(Turn::End(Attempt::Failed(format!(
                         "cannot answer the permission: {e}"
-                    )));
+                    ))));
                 }
             }
-            HarnessEvent::TurnCompleted { .. } => return Ok(Attempt::Completed(last_message)),
-            HarnessEvent::QuotaExhausted { .. } => return Ok(Attempt::Quota),
-            HarnessEvent::Error { message } => return Ok(Attempt::Failed(message)),
+            HarnessEvent::TurnCompleted { .. } => {
+                return Ok(Turn::End(Attempt::Completed(last_message)));
+            }
+            HarnessEvent::QuotaExhausted { .. } => return Ok(Turn::End(Attempt::Quota)),
+            HarnessEvent::Error { message } => return Ok(Turn::End(Attempt::Failed(message))),
             HarnessEvent::Exited { code } => {
-                return Ok(Attempt::Failed(format!(
+                return Ok(Turn::End(Attempt::Failed(format!(
                     "the harness exited during the turn (code {code:?})"
-                )));
+                ))));
             }
         }
     }
@@ -399,7 +583,7 @@ pub(crate) async fn agent_step(
 // supervised step
 // ---------------------------------------------------------------------------
 
-fn supervisor_instructions(step: &ResolvedSupervisedStep) -> String {
+fn supervisor_instructions(step: &ResolvedSupervisedStep, max_agents: Option<u32>) -> String {
     let mut out = String::from(
         "## Supervision\n\nYou coordinate sub-agents. Start them with `spawn_agent`, wait for \
          them with `wait_agent`, then call `complete_step` once their work is done \
@@ -408,7 +592,7 @@ fn supervisor_instructions(step: &ResolvedSupervisedStep) -> String {
     for agent in &step.allowed_agents {
         out.push_str(&format!("- {}\n", agent.name));
     }
-    if let Some(max) = step.max_agents {
+    if let Some(max) = max_agents {
         out.push_str(&format!("\nAt most {max} sub-agent(s) at a time.\n"));
     }
     out
@@ -428,12 +612,15 @@ pub(crate) async fn supervised_step(
         scope,
         &inputs,
         &outputs,
-        Some(&supervisor_instructions(step)),
+        Some(&supervisor_instructions(
+            step,
+            min_limit(step.max_agents, scope.max_agents),
+        )),
     );
     let supervisor = Arc::new(SupervisorState {
         step: id.clone(),
         allowed: step.allowed_agents.clone(),
-        max_agents: step.max_agents,
+        max_agents: min_limit(step.max_agents, scope.max_agents),
         scope: scope.clone(),
         children: Default::default(),
         handles: Default::default(),

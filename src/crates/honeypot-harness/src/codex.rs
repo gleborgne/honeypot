@@ -11,7 +11,9 @@
 
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
-use tokio::process::{Child, Command};
+use honeypot_process::{ProcessError, SpawnSpec, SupervisedChild};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::ChildStderr;
 
 use crate::acp::AcpSession;
 use crate::{Harness, HarnessError, HarnessSession, SessionSpec};
@@ -57,18 +59,31 @@ impl CodexHarness {
     }
 }
 
-/// The single place where the agent process is spawned.
-// TODO: use honeypot-process (Job Object / process group)
-fn spawn_process(program: &str, args: &[String], spec: &SessionSpec) -> std::io::Result<Child> {
-    Command::new(program)
-        .args(args)
-        .current_dir(&spec.workdir)
-        .envs(&spec.env)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
+/// The single place where the agent process is spawned: through [`honeypot_process`], so
+/// the whole `codex-acp` process tree (and the commands it runs) dies with HoneyPot (§14).
+fn spawn_process(
+    program: &str,
+    args: &[String],
+    spec: &SessionSpec,
+) -> Result<SupervisedChild, ProcessError> {
+    let mut process = SpawnSpec::new(program).args(args);
+    if !spec.workdir.as_os_str().is_empty() {
+        process = process.cwd(&spec.workdir);
+    }
+    for (key, value) in &spec.env {
+        process = process.env(key, value);
+    }
+    SupervisedChild::spawn(&process)
+}
+
+/// Drains the agent's stderr (a full pipe would block it) into debug logs.
+fn drain_stderr(stderr: ChildStderr) {
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            tracing::debug!(target: "honeypot_harness::codex", "{line}");
+        }
+    });
 }
 
 #[async_trait]
@@ -80,7 +95,10 @@ impl Harness for CodexHarness {
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
         let args = self.args_for(&spec);
         let mut child = spawn_process(&self.program, &args, &spec)
-            .map_err(|e| HarnessError::Spawn(format!("{}: {e}", self.program)))?;
+            .map_err(|e| HarnessError::Spawn(e.to_string()))?;
+        if let Some(stderr) = child.stderr.take() {
+            drain_stderr(stderr);
+        }
         let (stdin, stdout) = match (child.stdin.take(), child.stdout.take()) {
             (Some(i), Some(o)) => (i, o),
             _ => return Err(HarnessError::Spawn("stdio pipes unavailable".into())),
@@ -117,6 +135,10 @@ mod tests {
     async fn missing_binary_is_a_spawn_error() {
         let harness = CodexHarness::with_command("honeypot-no-such-binary-xyz", vec![]);
         let err = harness.start(SessionSpec::default()).await.err();
-        assert!(matches!(err, Some(HarnessError::Spawn(_))));
+        // Spawned through honeypot-process: its error names the program.
+        assert!(
+            matches!(&err, Some(HarnessError::Spawn(m)) if m.contains("honeypot-no-such-binary-xyz")),
+            "{err:?}"
+        );
     }
 }

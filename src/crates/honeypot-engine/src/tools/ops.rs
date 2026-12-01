@@ -64,8 +64,9 @@ async fn run(
     match request {
         ToolRequest::AskHuman { question } => {
             let answer = ctx
-                .ask_human(
+                .ask_human_as(
                     &me.step,
+                    Some(&me.id),
                     HumanRequestKind::AskHuman,
                     question,
                     Some(&caller.slot),

@@ -17,7 +17,8 @@ pub mod tools;
 
 pub use backend::*;
 pub use config::{
-    SERVER_NAME, TOKEN_ENV_VAR, acp_mcp_server, claude_mcp_config, claude_mcp_config_env,
+    LONG_TOOL_TIMEOUT_MS, SERVER_NAME, TOKEN_ENV_VAR, acp_mcp_server, claude_long_wait_env,
+    claude_mcp_config, claude_mcp_config_env,
 };
 pub use identity::{CallerIdentity, Role, SessionRegistry, SessionToken};
 pub use server::{McpServer, McpServerHandle, ServerError, router};

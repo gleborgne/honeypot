@@ -46,9 +46,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
+use honeypot_process::SupervisedChild;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -131,7 +131,7 @@ pub struct AcpSession {
     writer: Box<dyn AsyncWrite + Send + Unpin>,
     rx: mpsc::UnboundedReceiver<Incoming>,
     reader_task: JoinHandle<()>,
-    child: Option<Child>,
+    child: Option<SupervisedChild>,
     session_id: String,
     next_id: u64,
     events: VecDeque<HarnessEvent>,
@@ -152,12 +152,13 @@ impl Drop for AcpSession {
 
 impl AcpSession {
     /// Performs `initialize` then `session/new` (or `session/load` when `spec.resume`
-    /// is set). `child`, when given, is killed on [`HarnessSession::stop`] and queried
-    /// for its exit code.
+    /// is set). `child`, when given, is the supervised agent process (see
+    /// [`honeypot_process`]): its whole tree is killed on [`HarnessSession::stop`] (and on
+    /// drop), and it is queried for its exit code. Tests pass `None` with in-memory streams.
     pub async fn connect(
         reader: impl AsyncRead + Send + Unpin + 'static,
         writer: impl AsyncWrite + Send + Unpin + 'static,
-        child: Option<Child>,
+        child: Option<SupervisedChild>,
         spec: &SessionSpec,
     ) -> Result<Self, HarnessError> {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -479,8 +480,12 @@ fn error_event(err: &Value) -> HarnessEvent {
 }
 
 /// Converts HoneyPot's `mcp_config` (`{"mcpServers": {name: {...}}}` or a bare
-/// `{name: {...}}` map, Claude-style) to ACP `mcpServers` entries.
+/// `{name: {...}}` map, Claude-style) to ACP `mcpServers` entries. A config that already
+/// holds ACP entries (`{"mcpServers": [...]}` or a bare array) is passed through unchanged.
 fn mcp_servers(config: Option<&Value>) -> Value {
+    if let Some(list) = config.and_then(|c| c.get("mcpServers").unwrap_or(c).as_array()) {
+        return Value::Array(list.clone());
+    }
     let Some(map) = config.and_then(|c| c.get("mcpServers").unwrap_or(c).as_object()) else {
         return json!([]);
     };
@@ -598,7 +603,8 @@ impl HarnessSession for AcpSession {
                     .await
                     .is_err()
                 {
-                    let _ = child.kill().await;
+                    child.kill_tree();
+                    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
                 }
             }
         }
@@ -881,6 +887,18 @@ mod tests {
         // Allow picks allow_once, not allow_always.
         let perm = log.iter().find(|m| m["id"] == json!(5)).unwrap();
         assert_eq!(perm["result"]["outcome"]["optionId"], "y");
+    }
+
+    #[test]
+    fn acp_mcp_entries_pass_through() {
+        let entry = json!({"type": "http", "name": "honeypot", "url": "http://h/mcp",
+            "headers": [{"name": "Authorization", "value": "Bearer t"}]});
+        assert_eq!(
+            mcp_servers(Some(&json!({"mcpServers": [entry.clone()]}))),
+            json!([entry.clone()])
+        );
+        assert_eq!(mcp_servers(Some(&json!([entry.clone()]))), json!([entry]));
+        assert_eq!(mcp_servers(None), json!([]));
     }
 
     #[tokio::test]

@@ -100,6 +100,25 @@ impl McpServer {
         bind: SocketAddr,
     ) -> Result<McpServerHandle, ServerError> {
         let listener = TcpListener::bind(bind).await?;
+        Self::serve(registry, backend, listener)
+    }
+
+    /// Starts serving on an already bound std listener (synchronous: lets a host bind first
+    /// and know the URL before building the backend). Must be called inside a tokio runtime.
+    pub fn start_on(
+        registry: SessionRegistry,
+        backend: Arc<dyn ToolBackend>,
+        listener: std::net::TcpListener,
+    ) -> Result<McpServerHandle, ServerError> {
+        listener.set_nonblocking(true)?;
+        Self::serve(registry, backend, TcpListener::from_std(listener)?)
+    }
+
+    fn serve(
+        registry: SessionRegistry,
+        backend: Arc<dyn ToolBackend>,
+        listener: TcpListener,
+    ) -> Result<McpServerHandle, ServerError> {
         let addr = listener.local_addr()?;
         let app = router(registry, backend);
         let task = tokio::spawn(async move {

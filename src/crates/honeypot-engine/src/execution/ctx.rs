@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use honeypot_config::ResolvedOrchestration;
+use honeypot_config::model::PermissionPolicy;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer, HumanRequestKind,
@@ -24,6 +25,8 @@ use crate::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::journal::Journal;
+use crate::mcp::McpLink;
+use crate::permissions::{self, PolicyVerdict};
 use crate::registry::HarnessRegistry;
 use crate::scheduler::{CheckLocks, SchedulerHandle, WaitReason};
 use crate::slot::AgentSlot;
@@ -45,6 +48,8 @@ pub(crate) struct Services {
     pub events: broadcast::Sender<EngineEvent>,
     pub quota: QuotaBoard,
     pub executions: Mutex<HashMap<ExecutionId, Arc<ExecutionCtx>>>,
+    /// The internal MCP server, when the engine runs one.
+    pub mcp: Option<McpLink>,
 }
 
 impl Services {
@@ -88,6 +93,9 @@ pub(crate) struct Scope {
     /// Prefix of journal step ids: `""` for the root, `"review."` for a child.
     pub prefix: String,
     pub artifacts: ArtifactScope,
+    /// `max_agents` of the orchestration (and of its parents): caps the sub-agents
+    /// a supervisor of this scope runs at once.
+    pub max_agents: Option<u32>,
 }
 
 impl Scope {
@@ -95,17 +103,54 @@ impl Scope {
         StepId::from(format!("{}{local}", self.prefix))
     }
 
-    pub fn child(&self, step: &str) -> Self {
+    /// Scope of a sub-orchestration: its own `max_agents` cannot exceed the parent's.
+    pub fn child(&self, step: &str, max_agents: Option<u32>) -> Self {
         Self {
             prefix: format!("{}{step}.", self.prefix),
             artifacts: self.artifacts.child(step),
+            max_agents: min_limit(self.max_agents, max_agents),
         }
+    }
+}
+
+/// The tighter of two optional limits.
+pub(crate) fn min_limit(a: Option<u32>, b: Option<u32>) -> Option<u32> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
     }
 }
 
 enum PendingTx {
     Human(oneshot::Sender<HumanAnswer>),
     Permission(oneshot::Sender<PermissionDecision>),
+}
+
+/// A request waiting for the human.
+struct Pending {
+    tx: PendingTx,
+    step: StepId,
+    /// Agent run that asked (`ask_human`, permission), if any.
+    agent: Option<AgentId>,
+    prompt: String,
+    /// Tool and input of a permission request.
+    permission: Option<(String, serde_json::Value)>,
+}
+
+/// An `ask_human` of a parked agent: the agent process was stopped while it
+/// waited; the answer is delivered here and the session resumed with it.
+pub(crate) struct ParkedRequest {
+    pub request: RequestId,
+    pub prompt: String,
+    pub answer: oneshot::Receiver<HumanAnswer>,
+}
+
+/// Permissions learned during the execution ("allow always"), per agent name.
+#[derive(Default, Clone)]
+struct Learned {
+    policy: PermissionPolicy,
+    /// Tools fitting no policy category, allowed by name.
+    tools: HashSet<String>,
 }
 
 /// State of a `supervised` step while its supervisor runs.
@@ -142,6 +187,9 @@ pub(crate) struct AgentEntry {
     pub workdir: PathBuf,
     pub mailbox: Vec<AgentMail>,
     pub supervisor: Option<Arc<SupervisorState>>,
+    /// Policy of the resolved agent currently running (set at each session start,
+    /// so a quota fallback brings its own policy).
+    pub permissions: PermissionPolicy,
 }
 
 pub(crate) struct ExecutionCtx {
@@ -154,7 +202,8 @@ pub(crate) struct ExecutionCtx {
     pub workspace: Workspace,
     pub root_scope: Scope,
     pub exec_dir: PathBuf,
-    pending: Mutex<HashMap<RequestId, PendingTx>>,
+    pending: Mutex<HashMap<RequestId, Pending>>,
+    learned: Mutex<HashMap<String, Learned>>,
     agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
     next_agent: AtomicU64,
     verdicts: Mutex<Vec<(u64, VerdictRecord)>>,
@@ -179,6 +228,7 @@ impl ExecutionCtx {
         exec_dir: PathBuf,
         artifacts_dir: PathBuf,
     ) -> Self {
+        let max_agents = resolved.root.max_agents;
         Self {
             id,
             project,
@@ -190,9 +240,11 @@ impl ExecutionCtx {
             root_scope: Scope {
                 prefix: String::new(),
                 artifacts: ArtifactScope::root(artifacts_dir),
+                max_agents,
             },
             exec_dir,
             pending: Mutex::new(HashMap::new()),
+            learned: Mutex::new(HashMap::new()),
             agents: Mutex::new(BTreeMap::new()),
             next_agent: AtomicU64::new(1),
             verdicts: Mutex::new(Vec::new()),
@@ -247,9 +299,31 @@ impl ExecutionCtx {
         prompt: String,
         slot: Option<&AgentSlot>,
     ) -> Result<HumanAnswer, EngineError> {
+        self.ask_human_as(step, None, kind, prompt, slot).await
+    }
+
+    /// [`Self::ask_human`] on behalf of the agent run `agent`: such a request can
+    /// be parked while the agent is stopped ([`Self::park_human_requests`]).
+    pub async fn ask_human_as(
+        &self,
+        step: &StepId,
+        agent: Option<&AgentId>,
+        kind: HumanRequestKind,
+        prompt: String,
+        slot: Option<&AgentSlot>,
+    ) -> Result<HumanAnswer, EngineError> {
         let request = RequestId::new();
         let (tx, rx) = oneshot::channel();
-        lock(&self.pending).insert(request.clone(), PendingTx::Human(tx));
+        lock(&self.pending).insert(
+            request.clone(),
+            Pending {
+                tx: PendingTx::Human(tx),
+                step: step.clone(),
+                agent: agent.cloned(),
+                prompt: prompt.clone(),
+                permission: None,
+            },
+        );
         if let Err(e) = self.append(ExecutionEvent::HumanRequested {
             request: request.clone(),
             step: step.clone(),
@@ -266,7 +340,47 @@ impl ExecutionCtx {
         answer.map_err(|_| EngineError::Invalid(format!("request {request} was dropped")))
     }
 
-    /// Journals a `PermissionRequested` and waits for the decision (slot given back).
+    /// Judges a permission request against the policy of the agent run `agent`
+    /// and what it learned during this execution. Deny wins.
+    pub fn policy_verdict(
+        &self,
+        agent: &AgentId,
+        tool: &str,
+        input: &serde_json::Value,
+    ) -> PolicyVerdict {
+        let Some((name, policy, workdir)) = self.with_agent(agent, |e| {
+            (
+                e.info.name.clone(),
+                e.permissions.clone(),
+                e.workdir.clone(),
+            )
+        }) else {
+            return PolicyVerdict::Ask;
+        };
+        let mut dirs: Vec<PathBuf> = self
+            .workspace
+            .repos()
+            .iter()
+            .map(|r| r.workdir.clone())
+            .collect();
+        dirs.push(workdir);
+        let verdict = permissions::evaluate(&policy, tool, input, &dirs);
+        if verdict != PolicyVerdict::Ask {
+            return verdict;
+        }
+        let learned = lock(&self.learned).get(&name).cloned().unwrap_or_default();
+        let by_name =
+            learned.tools.contains(tool) && permissions::categorize(tool, input).is_empty();
+        if by_name || permissions::allowed_by(&learned.policy, tool, input, &dirs) {
+            PolicyVerdict::Allow
+        } else {
+            PolicyVerdict::Ask
+        }
+    }
+
+    /// Decides a permission request: by policy when it covers the request
+    /// (not journaled, only traced), otherwise journals a `PermissionRequested`
+    /// and waits for the human (slot given back).
     pub async fn ask_permission(
         &self,
         step: &StepId,
@@ -275,9 +389,30 @@ impl ExecutionCtx {
         input: serde_json::Value,
         slot: Option<&AgentSlot>,
     ) -> Result<PermissionDecision, EngineError> {
+        let agent_id = AgentId::from(agent);
+        match self.policy_verdict(&agent_id, tool, &input) {
+            PolicyVerdict::Allow => {
+                tracing::debug!(%agent, tool, "permission allowed by policy");
+                return Ok(PermissionDecision::AllowOnce);
+            }
+            PolicyVerdict::Deny => {
+                tracing::debug!(%agent, tool, "permission denied by policy");
+                return Ok(PermissionDecision::Deny);
+            }
+            PolicyVerdict::Ask => {}
+        }
         let request = RequestId::new();
         let (tx, rx) = oneshot::channel();
-        lock(&self.pending).insert(request.clone(), PendingTx::Permission(tx));
+        lock(&self.pending).insert(
+            request.clone(),
+            Pending {
+                tx: PendingTx::Permission(tx),
+                step: step.clone(),
+                agent: Some(agent_id),
+                prompt: format!("{tool}: {input}"),
+                permission: Some((tool.to_owned(), input.clone())),
+            },
+        );
         if let Err(e) = self.append(ExecutionEvent::PermissionRequested {
             request: request.clone(),
             step: step.clone(),
@@ -301,7 +436,7 @@ impl ExecutionCtx {
         answer: HumanAnswer,
     ) -> Result<(), EngineError> {
         let mut pending = lock(&self.pending);
-        match pending.get(request) {
+        match pending.get(request).map(|p| &p.tx) {
             None => return Err(EngineError::UnknownRequest(request.clone())),
             Some(PendingTx::Permission(_)) => {
                 return Err(EngineError::WrongAnswerKind(request.clone()));
@@ -313,7 +448,11 @@ impl ExecutionCtx {
             request: request.clone(),
             answer: answer.clone(),
         })?;
-        if let Some(PendingTx::Human(tx)) = pending.remove(request) {
+        if let Some(Pending {
+            tx: PendingTx::Human(tx),
+            ..
+        }) = pending.remove(request)
+        {
             let _ = tx.send(answer);
         }
         Ok(())
@@ -325,7 +464,7 @@ impl ExecutionCtx {
         decision: PermissionDecision,
     ) -> Result<(), EngineError> {
         let mut pending = lock(&self.pending);
-        match pending.get(request) {
+        match pending.get(request).map(|p| &p.tx) {
             None => return Err(EngineError::UnknownRequest(request.clone())),
             Some(PendingTx::Human(_)) => {
                 return Err(EngineError::WrongAnswerKind(request.clone()));
@@ -336,10 +475,81 @@ impl ExecutionCtx {
             request: request.clone(),
             decision,
         })?;
-        if let Some(PendingTx::Permission(tx)) = pending.remove(request) {
+        let Some(entry) = pending.remove(request) else {
+            return Ok(());
+        };
+        drop(pending);
+        if decision == PermissionDecision::AllowAlways
+            && let (Some(agent), Some((tool, input))) = (&entry.agent, &entry.permission)
+        {
+            self.learn(&entry.step, agent, tool, input);
+        }
+        if let PendingTx::Permission(tx) = entry.tx {
             let _ = tx.send(decision);
         }
         Ok(())
+    }
+
+    /// "Allow always": the agent (by name) keeps the rule for the rest of the
+    /// execution, and [`EngineEvent::PermissionLearned`] lets the service persist it.
+    fn learn(&self, step: &StepId, agent: &AgentId, tool: &str, input: &serde_json::Value) {
+        let Some(name) = self.with_agent(agent, |e| e.info.name.clone()) else {
+            return;
+        };
+        let rule = permissions::learned_rules(tool, input)
+            .into_iter()
+            .fold(PermissionPolicy::default(), |policy, (category, rule)| {
+                policy.with_learned(&category.policy_with(rule))
+            });
+        {
+            let mut learned = lock(&self.learned);
+            let entry = learned.entry(name.clone()).or_default();
+            entry.policy = entry.policy.with_learned(&rule);
+            if rule.is_empty() {
+                entry.tools.insert(tool.to_owned());
+            }
+        }
+        self.emit(EngineEvent::PermissionLearned {
+            execution: self.id.clone(),
+            step: step.clone(),
+            agent: name,
+            tool: tool.to_owned(),
+            rule,
+        });
+    }
+
+    /// True when the agent run `agent` waits on an `ask_human` of its own.
+    pub fn has_human_requests(&self, agent: &AgentId) -> bool {
+        lock(&self.pending)
+            .values()
+            .any(|p| p.agent.as_ref() == Some(agent) && matches!(p.tx, PendingTx::Human(_)))
+    }
+
+    /// Parks the `ask_human` requests of `agent` before its process is stopped:
+    /// their answers now go to the returned [`ParkedRequest`]s. The previous
+    /// senders are returned too: keep them alive until the process is stopped, so
+    /// the agent never sees its pending call fail.
+    pub fn park_human_requests(
+        &self,
+        agent: &AgentId,
+    ) -> (Vec<ParkedRequest>, Vec<oneshot::Sender<HumanAnswer>>) {
+        let mut parked = Vec::new();
+        let mut previous = Vec::new();
+        for (request, p) in lock(&self.pending).iter_mut() {
+            if p.agent.as_ref() != Some(agent) || !matches!(p.tx, PendingTx::Human(_)) {
+                continue;
+            }
+            let (tx, rx) = oneshot::channel();
+            if let PendingTx::Human(old) = std::mem::replace(&mut p.tx, PendingTx::Human(tx)) {
+                previous.push(old);
+            }
+            parked.push(ParkedRequest {
+                request: request.clone(),
+                prompt: p.prompt.clone(),
+                answer: rx,
+            });
+        }
+        (parked, previous)
     }
 
     // -----------------------------------------------------------------------
@@ -493,6 +703,7 @@ impl ExecutionCtx {
                 workdir,
                 mailbox: Vec::new(),
                 supervisor,
+                permissions: PermissionPolicy::default(),
             },
         );
         Ok((id, slot))

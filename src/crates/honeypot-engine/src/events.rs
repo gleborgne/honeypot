@@ -3,6 +3,7 @@
 //! Durable events are journaled first, then broadcast as [`EngineEvent::Journal`].
 //! Streaming deltas only ever travel through this channel: they never reach a journal.
 
+use honeypot_config::model::PermissionPolicy;
 use honeypot_core::{EventEnvelope, ExecutionEvent, ExecutionId, StepId};
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +39,21 @@ pub enum EngineEvent {
         execution: ExecutionId,
         proposal: TaskProposal,
     },
+    /// A human answered "allow always" to a permission request: the rule applies to
+    /// this agent for the rest of the execution. Not journaled (the decision itself
+    /// is, as `PermissionAnswered`); the service may persist `rule` into the agent's
+    /// or the project's `learned_permissions` (spec §5).
+    PermissionLearned {
+        execution: ExecutionId,
+        step: StepId,
+        /// Agent definition name (`dev`), not the run id.
+        agent: String,
+        /// Tool of the request (`Bash`, `Edit`…).
+        tool: String,
+        /// Learned rules, as a policy: only the categories touched are set. Empty
+        /// when the tool fits no category (then `tool` itself is allowed).
+        rule: PermissionPolicy,
+    },
 }
 
 impl EngineEvent {
@@ -46,7 +62,8 @@ impl EngineEvent {
             Self::Journal { execution, .. }
             | Self::Delta { execution, .. }
             | Self::Notification { execution, .. }
-            | Self::TaskProposed { execution, .. } => execution,
+            | Self::TaskProposed { execution, .. }
+            | Self::PermissionLearned { execution, .. } => execution,
         }
     }
 }

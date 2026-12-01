@@ -6,6 +6,7 @@ mod agent;
 pub(crate) mod ctx;
 mod flow;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
@@ -13,6 +14,7 @@ use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
     PermissionDecision, ProjectId, RequestId, StepId, TaskId,
 };
+use honeypot_mcp::{McpServer, SessionRegistry};
 use honeypot_store::DataLayout;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -23,6 +25,7 @@ use crate::artifacts::{ArtifactScope, TASK_MD};
 use crate::error::EngineError;
 use crate::events::{EVENT_CHANNEL_CAPACITY, EngineEvent};
 use crate::journal::Journal;
+use crate::mcp::McpLink;
 use crate::registry::HarnessRegistry;
 use crate::scheduler::{CheckLocks, QuotaKey, SchedulerHandle, SchedulerLimits};
 use crate::sync::lock;
@@ -42,6 +45,9 @@ pub const ENV_AGENT: &str = "HONEYPOT_AGENT";
 pub const ENV_STEP: &str = "HONEYPOT_STEP";
 /// `step_agent`, `supervisor` or `sub_agent`.
 pub const ENV_ROLE: &str = "HONEYPOT_ROLE";
+/// URL of the internal MCP server (when the engine runs one). The session token
+/// is in `HONEYPOT_MCP_TOKEN` ([`honeypot_mcp::TOKEN_ENV_VAR`]).
+pub const ENV_MCP_URL: &str = "HONEYPOT_MCP_URL";
 
 /// The task an execution works on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +179,9 @@ pub struct EngineConfig {
     pub harnesses: HarnessRegistry,
     pub scheduler: SchedulerHandle,
     pub git_host: Arc<dyn GitHost>,
+    /// Address the internal MCP server binds (`127.0.0.1:0` for any free port).
+    /// `None`: no server; harnesses then only reach the tools when bridged.
+    pub mcp: Option<SocketAddr>,
 }
 
 impl std::fmt::Debug for EngineConfig {
@@ -180,6 +189,7 @@ impl std::fmt::Debug for EngineConfig {
         f.debug_struct("EngineConfig")
             .field("layout", &self.layout)
             .field("harnesses", &self.harnesses)
+            .field("mcp", &self.mcp)
             .finish_non_exhaustive()
     }
 }
@@ -192,7 +202,16 @@ impl EngineConfig {
             harnesses,
             scheduler: SchedulerHandle::new(SchedulerLimits::default()),
             git_host: Arc::new(UnconfiguredGitHost),
+            mcp: None,
         }
+    }
+
+    /// Runs the internal MCP server on `addr` (loopback only, e.g.
+    /// `127.0.0.1:0`): every agent session then gets a token, the server URL and
+    /// the harness-specific MCP configuration.
+    pub fn with_mcp(mut self, addr: SocketAddr) -> Self {
+        self.mcp = Some(addr);
+        self
     }
 
     pub fn with_scheduler(mut self, scheduler: SchedulerHandle) -> Self {
@@ -219,19 +238,84 @@ impl std::fmt::Debug for Engine {
 }
 
 impl Engine {
+    /// Builds the engine.
+    ///
+    /// # Panics
+    ///
+    /// Only with [`EngineConfig::with_mcp`], when the MCP server cannot start
+    /// (address in use, no tokio runtime): use [`Engine::try_new`] to handle it.
     pub fn new(config: EngineConfig) -> Self {
+        match Self::try_new(config) {
+            Ok(engine) => engine,
+            Err(e) => panic!("cannot build the engine: {e}"),
+        }
+    }
+
+    /// Builds the engine, starting the MCP server if configured. With a server,
+    /// must be called from a tokio runtime.
+    pub fn try_new(config: EngineConfig) -> Result<Self, EngineError> {
         let (events, _) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
-        Self {
-            services: Arc::new(Services {
-                layout: config.layout,
-                harnesses: config.harnesses,
-                scheduler: config.scheduler,
-                check_locks: CheckLocks::new(),
-                git_host: config.git_host,
-                events,
-                quota: QuotaBoard::default(),
-                executions: std::sync::Mutex::new(Default::default()),
-            }),
+        let listener = match config.mcp {
+            Some(addr) => {
+                if tokio::runtime::Handle::try_current().is_err() {
+                    return Err(EngineError::Invalid(
+                        "the MCP server needs a tokio runtime".to_owned(),
+                    ));
+                }
+                let listener = std::net::TcpListener::bind(addr)
+                    .map_err(|e| EngineError::Invalid(format!("cannot bind {addr}: {e}")))?;
+                let local = listener
+                    .local_addr()
+                    .map_err(|e| EngineError::Invalid(format!("MCP server address: {e}")))?;
+                Some((listener, local))
+            }
+            None => None,
+        };
+        let mcp = listener.as_ref().map(|(_, local)| McpLink {
+            registry: SessionRegistry::new(),
+            url: format!("http://{local}{}", honeypot_mcp::server::MCP_PATH),
+            handle: std::sync::Mutex::new(None),
+        });
+        let services = Arc::new(Services {
+            layout: config.layout,
+            harnesses: config.harnesses,
+            scheduler: config.scheduler,
+            check_locks: CheckLocks::new(),
+            git_host: config.git_host,
+            events,
+            quota: QuotaBoard::default(),
+            executions: std::sync::Mutex::new(Default::default()),
+            mcp,
+        });
+        if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {
+            let handle = McpServer::start_on(
+                link.registry.clone(),
+                crate::mcp::engine_backend(&services),
+                listener,
+            )
+            .map_err(|e| EngineError::Invalid(format!("cannot start the MCP server: {e}")))?;
+            *lock(&link.handle) = Some(handle);
+        }
+        Ok(Self { services })
+    }
+
+    /// URL of the internal MCP server (`http://127.0.0.1:<port>/mcp`), if running.
+    pub fn mcp_url(&self) -> Option<String> {
+        self.services.mcp.as_ref().map(|m| m.url.clone())
+    }
+
+    /// Session tokens of the internal MCP server, if running: one per live agent
+    /// session (registered when the session starts, revoked when it ends).
+    pub fn mcp_sessions(&self) -> Option<SessionRegistry> {
+        self.services.mcp.as_ref().map(|m| m.registry.clone())
+    }
+
+    /// Stops the internal MCP server (in-flight tool calls are cancelled).
+    pub fn shutdown_mcp(&self) {
+        if let Some(link) = &self.services.mcp
+            && let Some(handle) = lock(&link.handle).take()
+        {
+            handle.shutdown();
         }
     }
 
@@ -266,6 +350,11 @@ impl Engine {
         } = request;
         let id = ExecutionId::new();
         let project = ProjectId::from(resolved.project.key.clone());
+        if let Some(max) = resolved.project.max_agents {
+            self.services
+                .scheduler
+                .set_project_limit(project.clone(), Some(max as usize));
+        }
         let layout = &self.services.layout;
         let exec_dir = layout.execution_dir(&project, &id);
         std::fs::create_dir_all(&exec_dir).map_err(|e| EngineError::io(&exec_dir, e))?;
