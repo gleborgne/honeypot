@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use honeypot_core::projection::TaskRecord;
+use honeypot_core::projection::{ScheduledLaunch, TaskRecord};
 use honeypot_core::{
     ExecutionId, ExecutionStatus, KanbanColumn, ProjectEvent, ProjectId, ProjectState, TaskId,
 };
@@ -23,6 +23,7 @@ pub fn is_active(status: ExecutionStatus) -> bool {
         status,
         ExecutionStatus::Queued
             | ExecutionStatus::Running
+            | ExecutionStatus::Paused
             | ExecutionStatus::WaitingAnswer
             | ExecutionStatus::WaitingReview
             | ExecutionStatus::PausedQuota
@@ -55,6 +56,11 @@ pub struct TaskView {
     status: Option<ExecutionStatus>,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Place in the `To do` order chosen by the human (0 = first); `null` = after the
+    /// ordered tasks, by creation date.
+    todo_rank: Option<usize>,
+    /// Launch planned for later (§8), if any.
+    scheduled: Option<ScheduledLaunch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     executions: Option<Vec<ExecutionSummary>>,
 }
@@ -89,6 +95,8 @@ pub fn task_view(
         status,
         created_at: record.created_at,
         updated_at: record.updated_at,
+        todo_rank: state.todo_rank(id),
+        scheduled: state.scheduled.get(id).cloned(),
         executions: detail.then(|| {
             record
                 .executions
@@ -350,7 +358,8 @@ struct KanbanColumnView {
 }
 
 fn build_kanban(project: Option<ProjectId>, mut tasks: Vec<TaskView>) -> Kanban {
-    tasks.sort_by_key(|t| t.created_at);
+    // Ordered tasks first (the `To do` priorities), then by creation date.
+    tasks.sort_by_key(|t| (t.todo_rank.is_none(), t.todo_rank, t.created_at));
     let mut columns: Vec<KanbanColumnView> = COLUMNS
         .iter()
         .map(|c| KanbanColumnView {

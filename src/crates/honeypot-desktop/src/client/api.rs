@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::i18n::trf;
 
 // ---------------------------------------------------------------- API shapes
 
@@ -61,6 +62,14 @@ pub struct ApiTask {
     pub status: Option<ExecutionStatus>,
     #[serde(default)]
     pub executions: Option<Vec<ApiExecutionSummary>>,
+    /// A launch planned at a given time.
+    #[serde(default)]
+    pub scheduled: Option<ApiScheduled>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiScheduled {
+    pub at: Timestamp,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -116,7 +125,6 @@ pub struct ApiArtifact {
 pub struct ApiCheckpoint {
     pub step: StepId,
     pub repo: String,
-    pub git_ref: String,
     pub created_at: Timestamp,
 }
 
@@ -135,10 +143,62 @@ pub struct ApiExecution {
     pub artifacts: Vec<ApiArtifact>,
     #[serde(default)]
     pub checkpoints: Vec<ApiCheckpoint>,
+    /// Where the agents work; `None` for journals written before it was recorded.
+    #[serde(default)]
+    pub workspace: Option<ApiWorkspace>,
     #[serde(default)]
     pub started_at: Option<Timestamp>,
     #[serde(default)]
     pub updated_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiWorkspace {
+    /// `worktree` or `current_branch`.
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub repos: Vec<ApiWorkspaceRepo>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiWorkspaceRepo {
+    pub name: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+}
+
+/// An agent of `GET /executions/{e}/agents` (one cockpit lane).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiAgent {
+    pub name: String,
+    /// `queued`, `running`, `succeeded` or `failed`.
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub harness: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiAgents {
+    #[serde(default)]
+    pub agents: Vec<ApiAgent>,
+}
+
+/// One harness of `GET /harnesses`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiHarnessUsage {
+    pub quota: String,
+    #[serde(default)]
+    pub running: u32,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiHarnesses {
+    #[serde(default)]
+    pub harnesses: Vec<ApiHarnessUsage>,
 }
 
 impl ApiExecution {
@@ -421,38 +481,149 @@ pub fn execution_view(
         name: "execution.diff".into(),
         produced_by: Producer::Engine,
     });
+    let (mode, branch, repos) = workspace(exec);
+    ExecutionView {
+        id: exec.id.clone(),
+        task: exec.task.clone(),
+        orchestration: exec.orchestration.clone(),
+        status: exec.status,
+        mode,
+        branch,
+        repos,
+        minutes: duration_minutes(exec, now),
+        steps,
+        current_step: current,
+        lanes: Vec::new(),
+        checkpoints: checkpoints(exec, now),
+        artifacts,
+        next_decision: None,
+        diff_stats: DiffStats::default(),
+    }
+}
+
+/// Work mode, branch and repositories of an execution. Older journals have no workspace: the
+/// repositories then come from the checkpoints.
+fn workspace(exec: &ApiExecution) -> (WorkMode, Option<String>, Vec<String>) {
+    if let Some(ws) = &exec.workspace {
+        let mode = if ws.mode == "current_branch" {
+            WorkMode::CurrentBranch
+        } else {
+            WorkMode::Worktree
+        };
+        let mut branches: Vec<String> = Vec::new();
+        for branch in ws.repos.iter().filter_map(|r| r.branch.clone()) {
+            if !branches.contains(&branch) {
+                branches.push(branch);
+            }
+        }
+        let repos = ws.repos.iter().map(|r| r.name.clone()).collect();
+        let branch = (!branches.is_empty()).then(|| branches.join(", "));
+        return (mode, branch, repos);
+    }
     let mut repos: Vec<String> = Vec::new();
     for c in &exec.checkpoints {
         if !repos.contains(&c.repo) {
             repos.push(c.repo.clone());
         }
     }
-    ExecutionView {
-        id: exec.id.clone(),
-        task: exec.task.clone(),
-        orchestration: exec.orchestration.clone(),
-        status: exec.status,
-        // Not in the execution view of the API: the default mode, no branch name.
-        mode: WorkMode::Worktree,
-        branch: None,
-        repos,
-        minutes: duration_minutes(exec, now),
-        steps,
-        current_step: current,
-        lanes: Vec::new(),
-        checkpoints: exec
-            .checkpoints
-            .iter()
-            .map(|c| Checkpoint {
-                id: c.git_ref.clone(),
-                label: CheckpointLabel::AfterStep(c.step.clone()),
-                minutes_ago: minutes_between(c.created_at, now),
-            })
-            .collect(),
-        artifacts,
-        next_decision: None,
-        diff_stats: DiffStats::default(),
+    (WorkMode::Worktree, None, repos)
+}
+
+/// One checkpoint per step, newest first: the service takes one per repository before each
+/// step that can write. Its id is the step to go back before (`POST .../rewind`).
+pub fn checkpoints(exec: &ApiExecution, now: Timestamp) -> Vec<Checkpoint> {
+    let mut latest: Vec<&ApiCheckpoint> = Vec::new();
+    for c in &exec.checkpoints {
+        match latest.iter_mut().find(|l| l.step == c.step) {
+            Some(slot) if slot.created_at < c.created_at => *slot = c,
+            Some(_) => {}
+            None => latest.push(c),
+        }
     }
+    latest.sort_by_key(|c| std::cmp::Reverse(c.created_at));
+    latest
+        .into_iter()
+        .map(|c| Checkpoint {
+            id: c.step.to_string(),
+            label: CheckpointLabel::BeforeStep(c.step.clone()),
+            minutes_ago: minutes_between(c.created_at, now),
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------- lanes
+
+/// Tool calls of each agent, from the journal (the colored blocks of its lane).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AgentActivity {
+    /// Kind of each tool call, oldest first, per agent name.
+    pub calls: BTreeMap<String, Vec<BlockKind>>,
+}
+
+impl AgentActivity {
+    /// Counts one journal event.
+    pub fn record(&mut self, event: &ExecutionEvent) {
+        if let ExecutionEvent::ToolCall { agent, tool, .. } = event {
+            let kind = match tool_kind(tool) {
+                LogKind::Write => BlockKind::Write,
+                LogKind::Command => BlockKind::Command,
+                LogKind::Mcp => BlockKind::Mcp,
+                _ => BlockKind::Read,
+            };
+            self.calls.entry(agent.clone()).or_default().push(kind);
+        }
+    }
+}
+
+/// Most blocks shown in one lane: the latest calls.
+const LANE_BLOCKS: usize = 12;
+
+/// Consecutive calls of the same kind as one block, wider with more calls.
+fn blocks(calls: &[BlockKind]) -> Vec<(BlockKind, u8)> {
+    let mut out: Vec<(BlockKind, u8)> = Vec::new();
+    for kind in calls {
+        match out.last_mut() {
+            Some((last, width)) if last == kind => *width = width.saturating_add(1),
+            _ => out.push((*kind, 1)),
+        }
+    }
+    let skip = out.len().saturating_sub(LANE_BLOCKS);
+    out.split_off(skip)
+}
+
+/// The cockpit lanes: one per agent of the execution. `waiting` names the agents that wait for
+/// the human (a permission asked).
+pub fn lanes(agents: &[ApiAgent], activity: &AgentActivity, waiting: &[String]) -> Vec<LaneView> {
+    agents
+        .iter()
+        .map(|agent| {
+            let calls = activity
+                .calls
+                .get(&agent.name)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let harness = agent.harness.clone().unwrap_or_default();
+            let status = match agent.status.as_str() {
+                "succeeded" | "failed" => LaneStatus::Finished,
+                // Waiting for a slot of its harness.
+                "queued" => LaneStatus::WaitingFor(harness.clone()),
+                _ if waiting.contains(&agent.name) => {
+                    LaneStatus::WaitingFor(crate::i18n::tr("ui.lane.you").to_string())
+                }
+                _ => match calls.last() {
+                    Some(BlockKind::Write) => LaneStatus::Writing,
+                    Some(BlockKind::Command) => LaneStatus::RunningTests,
+                    _ => LaneStatus::Reading,
+                },
+            };
+            LaneView {
+                name: agent.name.clone(),
+                harness,
+                blocks: blocks(calls),
+                status,
+            }
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- kanban cards
@@ -497,6 +668,9 @@ pub fn task_card(
             }
         }
     }
+    if let Some(plan) = &task.scheduled {
+        badges.push(Badge::Scheduled(scheduled_text(plan.at)));
+    }
     let status = exec.map(|e| e.status).or(task.status);
     TaskCard {
         id: task.id.clone(),
@@ -537,15 +711,56 @@ pub fn task_card(
     }
 }
 
-/// Header counters, from the statuses of the tasks' latest executions.
-pub fn counters(tasks: &[ApiTask]) -> Counters {
+/// Header counters, from the statuses of the tasks' latest executions and the use of each
+/// harness (`GET /harnesses`; `None` for an older service without it).
+pub fn counters(tasks: &[ApiTask], harnesses: Option<&ApiHarnesses>) -> Counters {
     let count = |st: ExecutionStatus| tasks.iter().filter(|t| t.status == Some(st)).count();
     Counters {
         running: count(ExecutionStatus::Running),
         queued: count(ExecutionStatus::Queued),
-        // Harness slots are not exposed by the API.
-        harnesses: Vec::new(),
+        harnesses: harnesses
+            .map(|h| {
+                h.harnesses
+                    .iter()
+                    .map(|u| HarnessUsage {
+                        name: u.quota.clone(),
+                        used: u.running,
+                        // No limit: the slots in use are the total.
+                        total: u.limit.unwrap_or(u.running),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
+}
+
+/// `2026-12-02 09:00` (local time) typed by the user, as an instant. Also takes `09:00` (today)
+/// and RFC 3339.
+pub fn parse_local_time(text: &str, now: Timestamp) -> ClientResult<Timestamp> {
+    let raw = text.trim();
+    let bad = || ClientError::BadDate(raw.to_owned());
+    if let Ok(ts) = raw.parse::<Timestamp>() {
+        return Ok(ts);
+    }
+    let tz = TimeZone::system();
+    let civil = match raw.parse::<jiff::civil::DateTime>() {
+        Ok(dt) => dt,
+        Err(_) => {
+            let time: jiff::civil::Time = raw.parse().map_err(|_| bad())?;
+            now.to_zoned_datetime(tz.clone()).date().to_datetime(time)
+        }
+    };
+    civil
+        .to_zoned_datetime(tz)
+        .map(|z| z.timestamp())
+        .map_err(|_| bad())
+}
+
+/// Short local text of a planned launch on a card: `02/12 09:00`.
+pub fn scheduled_text(at: Timestamp) -> String {
+    at.to_zoned_datetime(TimeZone::system())
+        .strftime("%d/%m %H:%M")
+        .to_string()
 }
 
 /// Tasks still to do or going on (not succeeded, not cancelled), per project.
@@ -623,10 +838,11 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
     }
 }
 
-/// JSON body of `POST /inbox/{request}/answer`.
-pub fn answer_body(answer: &AnswerRequest) -> ClientResult<Value> {
+/// JSON body of `POST /inbox/{request}/answer`. `None` for [`Answer::PauseTask`]: nothing is
+/// answered, the execution is paused instead (the request waits).
+pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
     let comment = answer.comment.clone().filter(|c| !c.trim().is_empty());
-    Ok(match &answer.answer {
+    Some(match &answer.answer {
         Answer::Allow(PermissionScope::Once) => json!({ "decision": "allow_once" }),
         Answer::Allow(PermissionScope::Project | PermissionScope::Agent) => {
             json!({ "decision": "allow_always" })
@@ -640,7 +856,7 @@ pub fn answer_body(answer: &AnswerRequest) -> ClientResult<Value> {
         Answer::Retry => json!({ "kind": "retry" }),
         Answer::Skip => json!({ "kind": "skip" }),
         Answer::Abort => json!({ "kind": "abort" }),
-        Answer::PauseTask => return Err(ClientError::NotSupported("pause")),
+        Answer::PauseTask => return None,
     })
 }
 
@@ -736,7 +952,17 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         }
         ExecutionEvent::HumanAnswered { answer, .. } => (LogKind::You, snake_kind(answer)),
         ExecutionEvent::PermissionAnswered { decision, .. } => (LogKind::You, snake(decision)),
-        ExecutionEvent::Started { .. } | ExecutionEvent::CheckpointRestored { .. } => {
+        ExecutionEvent::Rewound { to, .. } => (
+            LogKind::You,
+            trf("ui.log.rewound", &[("step", to.to_string())]).to_string(),
+        ),
+        ExecutionEvent::RequestsWithdrawn { requests, .. } => (
+            LogKind::Event,
+            trf("ui.log.withdrawn", &[("n", requests.len().to_string())]).to_string(),
+        ),
+        ExecutionEvent::Started { .. }
+        | ExecutionEvent::CheckpointRestored { .. }
+        | ExecutionEvent::WorkspacePrepared { .. } => {
             return None;
         }
     };
@@ -1015,7 +1241,7 @@ mod tests {
         assert_eq!(card.current_step.as_deref(), Some("plan-review"));
         assert_eq!(card.badges, [Badge::BlockedBy(1), Badge::InReviewStep]);
         assert_eq!(card.depends_on_title.as_deref(), Some("Task t0"));
-        let counters = counters(&all);
+        let counters = counters(&all, None);
         assert_eq!((counters.running, counters.queued), (0, 0));
         assert_eq!(active_tasks(&all, &ProjectId::from("demo")), 2);
     }
@@ -1092,9 +1318,141 @@ mod tests {
             body(Answer::Reply("yes".into()), None).unwrap(),
             json!({"kind": "reply", "text": "yes"})
         );
+        assert_eq!(body(Answer::PauseTask, None), None);
+    }
+
+    #[test]
+    fn workspace_and_checkpoints_of_an_execution() {
+        let mut raw = execution_json();
+        raw["checkpoints"] = json!([
+            {"step": "spec", "repo": "app", "git_ref": "a1", "created_at": "2026-12-01T10:01:00Z"},
+            {"step": "spec", "repo": "lib", "git_ref": "b1", "created_at": "2026-12-01T10:01:00Z"},
+            {"step": "impl", "repo": "app", "git_ref": "a2", "created_at": "2026-12-01T10:07:00Z"},
+            {"step": "spec", "repo": "app", "git_ref": "a3", "created_at": "2026-12-01T10:08:00Z"}
+        ]);
+        raw["workspace"] = json!({"mode": "current_branch", "repos": [
+            {"name": "app", "branch": "main", "workdir": "/w/app"},
+            {"name": "lib", "branch": "main", "workdir": "/w/lib"}
+        ]});
+        let exec: ApiExecution = serde_json::from_value(raw).unwrap();
+        let view = execution_view(&exec, None, ts("2026-12-01T10:10:00Z"));
+        assert_eq!(view.mode, WorkMode::CurrentBranch);
+        assert_eq!(view.branch.as_deref(), Some("main"));
+        assert_eq!(view.repos, ["app", "lib"]);
+        // One per step, newest first; the id is the step to go back before.
+        let ids: Vec<&str> = view.checkpoints.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["spec", "impl"]);
+        assert_eq!(view.checkpoints[0].minutes_ago, 2);
         assert_eq!(
-            body(Answer::PauseTask, None),
-            Err(ClientError::NotSupported("pause"))
+            view.checkpoints[1].label,
+            CheckpointLabel::BeforeStep("impl".into())
+        );
+        // Without a workspace (older journal): the worktree mode, repos from the checkpoints.
+        let old: ApiExecution = serde_json::from_value(execution_json()).unwrap();
+        let view = execution_view(&old, None, ts("2026-12-01T10:10:00Z"));
+        assert_eq!((view.mode, view.branch.clone()), (WorkMode::Worktree, None));
+        assert_eq!(view.repos, ["app"]);
+    }
+
+    #[test]
+    fn lanes_follow_the_agents_and_their_tool_calls() {
+        let call = |agent: &str, tool: &str| ExecutionEvent::ToolCall {
+            step: "dev".into(),
+            agent: agent.into(),
+            tool: tool.into(),
+            input: Value::Null,
+        };
+        let mut activity = AgentActivity::default();
+        for event in [
+            call("dev", "Read"),
+            call("dev", "Grep"),
+            call("dev", "Edit"),
+            call("dev", "Bash"),
+            call("boss", "mcp__honeypot__list_agents"),
+        ] {
+            activity.record(&event);
+        }
+        let agents: ApiAgents = serde_json::from_value(json!({"execution": "e1", "live": true,
+            "agents": [
+                {"id": "a1", "name": "boss", "step": "dev", "role": "supervisor", "status": "running", "harness": "claude"},
+                {"id": "a2", "name": "dev", "step": "dev", "role": "sub_agent", "status": "running", "harness": "codex"},
+                {"id": "a3", "name": "qa", "step": "dev", "role": "sub_agent", "status": "queued", "harness": "claude"},
+                {"id": "a4", "name": "old", "step": "spec", "role": "step", "status": "succeeded"}
+            ]}))
+        .unwrap();
+        let lanes = lanes(&agents.agents, &activity, &["boss".to_owned()]);
+        assert_eq!(lanes.len(), 4);
+        assert!(matches!(lanes[0].status, LaneStatus::WaitingFor(_)));
+        assert_eq!(lanes[0].blocks, [(BlockKind::Mcp, 1)]);
+        assert_eq!(lanes[1].harness, "codex");
+        assert_eq!(
+            lanes[1].blocks,
+            [
+                (BlockKind::Read, 2),
+                (BlockKind::Write, 1),
+                (BlockKind::Command, 1)
+            ]
+        );
+        assert_eq!(lanes[1].status, LaneStatus::RunningTests);
+        assert_eq!(lanes[2].status, LaneStatus::WaitingFor("claude".into()));
+        assert!(lanes[2].blocks.is_empty());
+        assert_eq!(lanes[3].status, LaneStatus::Finished);
+    }
+
+    #[test]
+    fn harness_usage_and_planned_launches() {
+        let harnesses: ApiHarnesses = serde_json::from_value(json!({"total_limit": 4, "running": 3,
+            "harnesses": [
+                {"quota": "claude", "harness": "claude", "account": null, "running": 2, "waiting": 0, "queued": 1, "limit": 3, "paused": false},
+                {"quota": "codex/work", "harness": "codex", "account": "work", "running": 1, "waiting": 0, "queued": 0, "limit": null, "paused": false}
+            ]}))
+        .unwrap();
+        let counters = counters(&[], Some(&harnesses));
+        assert_eq!(
+            counters.harnesses,
+            [
+                HarnessUsage {
+                    name: "claude".into(),
+                    used: 2,
+                    total: 3
+                },
+                HarnessUsage {
+                    name: "codex/work".into(),
+                    used: 1,
+                    total: 1
+                }
+            ]
+        );
+        assert!(super::counters(&[], None).harnesses.is_empty());
+
+        let now = ts("2026-12-01T10:00:00Z");
+        assert_eq!(
+            parse_local_time("2026-12-02T08:00:00Z", now).unwrap(),
+            ts("2026-12-02T08:00:00Z")
+        );
+        let local = parse_local_time("2026-12-02 09:00", now).unwrap();
+        assert_eq!(
+            local
+                .to_zoned_datetime(TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M")
+                .to_string(),
+            "2026-12-02 09:00"
+        );
+        assert_eq!(scheduled_text(local), "02/12 09:00");
+        assert!(parse_local_time("09:30", now).is_ok());
+        assert_eq!(
+            parse_local_time(" tomorrow ", now),
+            Err(ClientError::BadDate("tomorrow".into()))
+        );
+
+        let mut raw = task_json("t1", &[], false);
+        raw["scheduled"] = json!({"at": "2026-12-02T08:00:00Z", "orchestration": "fake-flow",
+            "mode": "worktree", "repos": null, "scheduled_at": "2026-12-01T09:00:00Z"});
+        let task: ApiTask = serde_json::from_value(raw).unwrap();
+        let card = task_card(&task, None, None, std::slice::from_ref(&task), now);
+        assert_eq!(
+            card.badges,
+            [Badge::Scheduled(scheduled_text(ts("2026-12-02T08:00:00Z")))]
         );
     }
 

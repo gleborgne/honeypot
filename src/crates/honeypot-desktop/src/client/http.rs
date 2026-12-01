@@ -8,8 +8,8 @@
 //! through [`super::cache::CachedClient`]). The client owns its runtime, which also runs the
 //! WebSocket of [`ServiceClient::subscribe`].
 //!
-//! Gaps of the API v1, degraded here: no reorder, pause, step cancel, rewind, message to an
-//! agent, scratchpad, chats, scheduled launch, harness usage, branch / work mode of an execution.
+//! Gaps of the API v1, degraded here: no message to an agent, no chats. A launch planned "when
+//! the quota comes back" is not in the service: only a launch at a given time is.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -86,8 +86,18 @@ pub struct HttpClient {
     task_projects: Mutex<HashMap<TaskId, ProjectId>>,
     /// Ended executions do not change: fetched once.
     finished: Mutex<HashMap<ExecutionId, ApiExecution>>,
-    /// Log of each execution and the last journal `seq` read (incremental reads).
-    logs: Mutex<HashMap<ExecutionId, (u64, Vec<LogEntry>)>>,
+    /// Log of each execution, read incrementally from its journal.
+    logs: Mutex<HashMap<ExecutionId, ExecLog>>,
+}
+
+/// What the client keeps of an execution's journal.
+#[derive(Default)]
+struct ExecLog {
+    /// Last journal `seq` read.
+    seq: u64,
+    entries: Vec<LogEntry>,
+    /// Tool calls per agent (the cockpit lanes).
+    activity: api::AgentActivity,
 }
 
 impl HttpClient {
@@ -192,6 +202,90 @@ impl HttpClient {
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
 
+    // ------------------------------------------------------------ execution control, planning
+
+    /// Reads the journal events not read yet into the log cache.
+    fn read_journal(&self, execution: &ExecutionId) -> ClientResult<()> {
+        let from = lock(&self.logs).get(execution).map_or(0, |l| l.seq) + 1;
+        let fresh: api::ApiEvents = self.get(&format!(
+            "/executions/{}/events?from={from}",
+            segment(execution.as_str())
+        ))?;
+        let mut logs = lock(&self.logs);
+        let log = logs.entry(execution.clone()).or_default();
+        for envelope in &fresh.events {
+            if envelope.seq <= log.seq {
+                continue;
+            }
+            log.seq = envelope.seq;
+            log.activity.record(&envelope.event);
+            log.entries.extend(api::log_entry(envelope));
+        }
+        Ok(())
+    }
+
+    /// Lanes of a live execution: its agents and their tool calls. Empty when it ended or the
+    /// service is older than the route.
+    fn lanes(&self, exec: &ApiExecution) -> Vec<LaneView> {
+        if exec.is_final() {
+            return Vec::new();
+        }
+        let Ok(agents) = self
+            .get::<api::ApiAgents>(&format!("/executions/{}/agents", segment(exec.id.as_str())))
+        else {
+            return Vec::new();
+        };
+        // The lanes are as fresh as the log.
+        let _ = self.read_journal(&exec.id);
+        let waiting: Vec<String> = exec
+            .pending
+            .iter()
+            .filter(|p| p.kind == "permission")
+            .filter_map(|p| p.agent.clone())
+            .collect();
+        let logs = lock(&self.logs);
+        let activity = logs.get(&exec.id).map(|l| l.activity.clone());
+        api::lanes(&agents.agents, &activity.unwrap_or_default(), &waiting)
+    }
+
+    /// Plans the launch of a task at a time typed by the user.
+    fn schedule(
+        &self,
+        project: &ProjectId,
+        task: &TaskId,
+        at: &str,
+        options: &LaunchOptions,
+    ) -> ClientResult<()> {
+        let at = api::parse_local_time(at, Timestamp::now())?;
+        let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
+        self.send(
+            Method::PUT,
+            &format!(
+                "/projects/{}/tasks/{}/schedule",
+                segment(project.as_str()),
+                segment(task.as_str())
+            ),
+            Some(&json!({
+                "at": at.to_string(),
+                "orchestration": options.orchestration,
+                "mode": mode_name(options.mode),
+                "repos": repos,
+            })),
+        )?;
+        Ok(())
+    }
+
+    /// Pauses the execution that asked `request` (the inbox's "pause the task").
+    fn pause_for(&self, request: &RequestId) -> ClientResult<()> {
+        let inbox: api::ApiInbox = self.get("/inbox")?;
+        let item = inbox
+            .items
+            .iter()
+            .find(|i| &i.pending.request == request)
+            .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
+        self.control(&item.execution, ControlAction::Pause)
+    }
+
     // ------------------------------------------------------------ helpers
 
     fn all_tasks(&self) -> ClientResult<Vec<ApiTask>> {
@@ -267,10 +361,7 @@ impl HttpClient {
         task: &TaskId,
         options: &LaunchOptions,
     ) -> ClientResult<ExecutionId> {
-        let mode = match options.mode {
-            WorkMode::Worktree => "worktree",
-            WorkMode::CurrentBranch => "current_branch",
-        };
+        let mode = mode_name(options.mode);
         // No repo listed means "all of them" for the service.
         let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
         let exec: ApiExecution = self.post(
@@ -282,6 +373,13 @@ impl HttpClient {
             &json!({ "orchestration": options.orchestration, "mode": mode, "repos": repos }),
         )?;
         Ok(exec.id)
+    }
+}
+
+fn mode_name(mode: WorkMode) -> &'static str {
+    match mode {
+        WorkMode::Worktree => "worktree",
+        WorkMode::CurrentBranch => "current_branch",
     }
 }
 
@@ -327,8 +425,29 @@ impl ServiceClient for HttpClient {
             .collect())
     }
 
+    fn addable_projects(&self) -> ClientResult<Vec<ProjectId>> {
+        let projects: Vec<ApiProject> = self.get("/projects")?;
+        Ok(projects
+            .into_iter()
+            .filter(|p| !p.added)
+            .map(|p| p.id)
+            .collect())
+    }
+
+    fn add_project(&self, project: &ProjectId) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            "/projects",
+            Some(&json!({ "id": project.as_str() })),
+        )?;
+        Ok(())
+    }
+
     fn counters(&self) -> ClientResult<Counters> {
-        Ok(api::counters(&self.all_tasks()?))
+        let tasks = self.all_tasks()?;
+        // An older service has no `/harnesses`: the header shows no harness.
+        let harnesses = self.get::<api::ApiHarnesses>("/harnesses").ok();
+        Ok(api::counters(&tasks, harnesses.as_ref()))
     }
 
     fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
@@ -375,9 +494,13 @@ impl ServiceClient for HttpClient {
                 None,
             )?;
         }
-        // A scheduled launch is not in the API: the task stays in "To do".
-        if request.launch == LaunchWhen::Now {
-            self.start_in(&project, &task.id, &request.options)?;
+        match &request.launch {
+            LaunchWhen::Now => {
+                self.start_in(&project, &task.id, &request.options)?;
+            }
+            // The service starts it at that time; the task waits in "To do".
+            LaunchWhen::At(at) => self.schedule(&project, &task.id, at, &request.options)?,
+            LaunchWhen::Todo => {}
         }
         Ok(task.id)
     }
@@ -387,8 +510,13 @@ impl ServiceClient for HttpClient {
         self.start_in(&project, task, &options)
     }
 
-    fn reorder_todo(&self, _project: &ProjectId, _order: Vec<TaskId>) -> ClientResult<()> {
-        Err(ClientError::NotSupported("reorder"))
+    fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
+        self.send(
+            Method::PUT,
+            &format!("/projects/{}/todo-order", segment(project.as_str())),
+            Some(&json!({ "tasks": order })),
+        )?;
+        Ok(())
     }
 
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
@@ -399,6 +527,7 @@ impl ServiceClient for HttpClient {
         let exec = self.api_execution(&id)?;
         let defs = self.definitions(&detail.project);
         let mut view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
+        view.lanes = self.lanes(&exec);
         // The header counts the changed files and lines; no diff yet (no worktree) counts zero.
         if let Ok(diff) = self.diff(&id) {
             view.diff_stats = api::diff_stats(&diff);
@@ -406,12 +535,21 @@ impl ServiceClient for HttpClient {
         Ok(Some(view))
     }
 
-    fn control(&self, _execution: &ExecutionId, action: ControlAction) -> ClientResult<()> {
-        Err(ClientError::NotSupported(match action {
-            ControlAction::Pause => "pause",
-            ControlAction::CancelStep => "cancel_step",
-            ControlAction::GoBackTo(_) => "rewind",
-        }))
+    fn control(&self, execution: &ExecutionId, action: ControlAction) -> ClientResult<()> {
+        let base = format!("/executions/{}", segment(execution.as_str()));
+        let (path, body) = match action {
+            ControlAction::Pause => (format!("{base}/pause"), None),
+            ControlAction::Resume => (format!("{base}/resume"), None),
+            // The service cancels the innermost running step.
+            ControlAction::CancelStep => (format!("{base}/steps/cancel"), None),
+            ControlAction::GoBackTo(step) => {
+                (format!("{base}/rewind"), Some(json!({ "step": step })))
+            }
+        };
+        self.send(Method::POST, &path, body.as_ref())?;
+        // The execution changed: read it again next time.
+        lock(&self.finished).remove(execution);
+        Ok(())
     }
 
     fn send_message(
@@ -424,21 +562,11 @@ impl ServiceClient for HttpClient {
     }
 
     fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>> {
-        let from = lock(&self.logs).get(execution).map_or(0, |(seq, _)| *seq) + 1;
-        let fresh: api::ApiEvents = self.get(&format!(
-            "/executions/{}/events?from={from}",
-            segment(execution.as_str())
-        ))?;
-        let mut logs = lock(&self.logs);
-        let (last, entries) = logs.entry(execution.clone()).or_default();
-        for envelope in &fresh.events {
-            if envelope.seq <= *last {
-                continue;
-            }
-            *last = envelope.seq;
-            entries.extend(api::log_entry(envelope));
-        }
-        Ok(entries.clone())
+        self.read_journal(execution)?;
+        Ok(lock(&self.logs)
+            .get(execution)
+            .map(|l| l.entries.clone())
+            .unwrap_or_default())
     }
 
     fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData> {
@@ -463,9 +591,16 @@ impl ServiceClient for HttpClient {
         )
     }
 
-    fn scratchpad(&self, _execution: &ExecutionId) -> ClientResult<String> {
-        // `scratchpad.md` lives next to the artifacts but is not served by the API.
-        Ok(String::new())
+    fn scratchpad(&self, execution: &ExecutionId) -> ClientResult<String> {
+        match self.send(
+            Method::GET,
+            &format!("/executions/{}/scratchpad", segment(execution.as_str())),
+            None,
+        ) {
+            // An older service has no such route: nothing to show.
+            Err(ClientError::BadResponse(_)) => Ok(String::new()),
+            other => other,
+        }
     }
 
     fn inbox(&self) -> ClientResult<Vec<Decision>> {
@@ -479,7 +614,10 @@ impl ServiceClient for HttpClient {
     }
 
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {
-        let body = api::answer_body(&answer)?;
+        let Some(body) = api::answer_body(&answer) else {
+            // "Pause the task": the request stays waiting, the execution pauses.
+            return self.pause_for(request);
+        };
         self.send(
             Method::POST,
             &format!("/inbox/{}/answer", segment(request.as_str())),

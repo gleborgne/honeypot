@@ -233,6 +233,15 @@ impl ServiceClient for CachedClient {
         })
     }
 
+    /// Read on demand, straight from the service (call it off the UI thread).
+    fn addable_projects(&self) -> ClientResult<Vec<ProjectId>> {
+        self.inner.addable_projects()
+    }
+
+    fn add_project(&self, project: &ProjectId) -> ClientResult<()> {
+        self.wrote(self.inner.add_project(project))
+    }
+
     fn counters(&self) -> ClientResult<Counters> {
         self.read(Key::Counters, |v| match v {
             Value::Counters(x) => Some(x.clone()),
@@ -435,6 +444,12 @@ mod tests {
         impl ServiceClient for MockDown {
             fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
                 Err(ClientError::Unavailable("down".into()))
+            }
+            fn addable_projects(&self) -> ClientResult<Vec<ProjectId>> {
+                unimplemented!()
+            }
+            fn add_project(&self, _: &ProjectId) -> ClientResult<()> {
+                unimplemented!()
             }
             fn counters(&self) -> ClientResult<Counters> {
                 unimplemented!()

@@ -19,10 +19,10 @@ use crate::event::{EventEnvelope, EventPayload};
 
 pub use execution::{
     ArtifactRecord, CheckpointRecord, ExecutionState, PendingKind, PendingRequest, RestoreRecord,
-    StepRecord,
+    RewindRecord, StepRecord, WorkspaceRecord,
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
-pub use project::{ChatRecord, ExecutionRef, ProjectState, TaskRecord};
+pub use project::{ChatRecord, ExecutionRef, ProjectState, ScheduledLaunch, TaskRecord};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 
 /// State computed from a journal of `Self::Event`.

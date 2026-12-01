@@ -99,6 +99,7 @@ impl Service {
                 .context("startup task")??
         };
         core.spawn_engine_listener();
+        tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         let warnings = tokio::task::spawn_blocking(platform::warnings)
             .await
             .context("platform checks")?;

@@ -214,6 +214,22 @@ pub struct QueuedAgent {
     pub reason: QueueReason,
 }
 
+/// How much of one harness/account quota is used ([`Scheduler::quota_usage`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuotaUsage {
+    pub quota: QuotaKey,
+    /// Agents working now (they hold a slot).
+    pub running: usize,
+    /// Agents waiting on a human or a sub-agent (their slot is given back).
+    pub waiting: usize,
+    /// Agents waiting for a slot.
+    pub queued: usize,
+    /// `None` = no limit.
+    pub limit: Option<usize>,
+    /// The quota is exhausted: nothing starts until it comes back.
+    pub paused: bool,
+}
+
 /// A yielded agent waiting on a human for longer than the configured delay.
 /// The engine may stop its process to free RAM.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -529,6 +545,37 @@ impl Scheduler {
             .collect()
     }
 
+    /// Use of each harness/account: every quota with a limit, a pause or a run, sorted.
+    pub fn quota_usage(&self) -> Vec<QuotaUsage> {
+        fn entry<'a>(
+            map: &'a mut BTreeMap<String, QuotaUsage>,
+            scheduler: &Scheduler,
+            quota: &QuotaKey,
+        ) -> &'a mut QuotaUsage {
+            map.entry(quota.to_string()).or_insert_with(|| QuotaUsage {
+                quota: quota.clone(),
+                running: 0,
+                waiting: 0,
+                queued: 0,
+                limit: scheduler.limits.quota_limit(quota),
+                paused: scheduler.paused.contains(quota),
+            })
+        }
+        let mut by_quota: BTreeMap<String, QuotaUsage> = BTreeMap::new();
+        for quota in self.limits.per_quota.keys().chain(self.paused.iter()) {
+            entry(&mut by_quota, self, quota);
+        }
+        for run in self.runs.values() {
+            let usage = entry(&mut by_quota, self, &run.request.quota);
+            match run.state {
+                RunState::Running { .. } => usage.running += 1,
+                RunState::Yielded { .. } => usage.waiting += 1,
+                RunState::Queued { .. } => usage.queued += 1,
+            }
+        }
+        by_quota.into_values().collect()
+    }
+
     pub fn running(&self) -> Vec<AgentRunId> {
         self.ids_where(|state| matches!(state, RunState::Running { .. }))
     }
@@ -627,6 +674,39 @@ mod tests {
             .find(|q| q.id == id)
             .map(|q| q.reason)
             .expect("request is queued")
+    }
+
+    #[test]
+    fn quota_usage_counts_each_harness() {
+        let t = Instant::now();
+        let mut s = Scheduler::new(SchedulerLimits::default().with_quota(claude(), 1));
+        assert_eq!(
+            s.quota_usage(),
+            vec![QuotaUsage {
+                quota: claude(),
+                running: 0,
+                waiting: 0,
+                queued: 0,
+                limit: Some(1),
+                paused: false,
+            }]
+        );
+        let first = s.submit(req("a", claude()), t);
+        s.submit(req("a", claude()), t);
+        let other = s.submit(req("a", codex()), t);
+        s.schedule(t);
+        s.yield_slot(other, WaitReason::Human, t).unwrap();
+        s.pause_quota(codex());
+        let usage = s.quota_usage();
+        assert_eq!(usage.len(), 2);
+        let claude_use = &usage[0];
+        assert_eq!(claude_use.quota, claude());
+        assert_eq!((claude_use.running, claude_use.queued), (1, 1));
+        let codex_use = &usage[1];
+        assert_eq!((codex_use.waiting, codex_use.limit), (1, None));
+        assert!(codex_use.paused);
+        s.release(first).unwrap();
+        assert_eq!(s.quota_usage()[0].running, 0);
     }
 
     #[test]

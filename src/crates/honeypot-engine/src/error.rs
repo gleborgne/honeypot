@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use honeypot_core::{ChatId, ExecutionId, RequestId};
+use honeypot_core::{ChatId, ExecutionId, RequestId, StepId};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -53,6 +53,17 @@ pub enum EngineError {
     /// The agent's harness takes no images.
     #[error("this agent's harness does not accept images")]
     ImagesUnsupported,
+    /// "Cancel this step" when that step (or any step, for `None`) is not running.
+    #[error("step {0:?} is not running")]
+    StepNotRunning(Option<StepId>),
+    /// "Go back before X" when X is not in the step list of a running step.
+    #[error("cannot go back to step {0}: it is not part of the running steps' lists")]
+    RewindUnreachable(StepId),
+    #[error("step {0} has no checkpoint to go back to")]
+    NoCheckpoint(StepId),
+    /// Other executions work on the same current branch (§8): forcing is needed.
+    #[error("other executions share the branch: going back would erase their work")]
+    RollbackBlocked,
 }
 
 impl EngineError {

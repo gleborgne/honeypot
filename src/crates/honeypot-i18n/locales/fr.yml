@@ -100,6 +100,7 @@ cli:
     waiting_answer: "en attente de réponse"
     waiting_review: "en attente de relecture"
     paused_quota: "en pause (quota)"
+    paused: "en pause"
     interrupted: "interrompue"
     succeeded: "réussie"
     failed: "en échec"
@@ -129,6 +130,10 @@ api:
     execution_active: "la tâche a déjà une exécution en cours"
     project_busy: "le projet a des exécutions en cours"
     dependency_cycle: "cette dépendance créerait un cycle"
+    step_not_running: "cette étape ne tourne pas"
+    rewind_unreachable: "impossible de revenir à cette étape depuis les étapes en cours"
+    no_checkpoint: "cette étape n’a pas de point de sauvegarde"
+    rollback_blocked: "d’autres exécutions travaillent sur la même branche : forcer effacerait aussi leur travail"
 
 config:
   severity:
@@ -211,6 +216,7 @@ ui:
   checkpoint:
     after_step: "Après l'étape %{step}"
     agent_finished: "%{agent} a terminé"
+    before_step: "Avant l’étape %{step}"
     tests_green: "Tests au vert"
   cockpit:
     answer_now: "Répondre (%{n} en attente)"
@@ -232,6 +238,7 @@ ui:
     not_started: "Cette tâche n'a pas démarré."
     open_review: "Ouvrir la relecture"
     pause: "Pause"
+    resume: "Reprendre"
     steps: "Étapes"
     tab:
       artifacts: "Artefacts"
@@ -247,6 +254,7 @@ ui:
     stats: "%{files} fichier(s) · +%{added} −%{removed}"
   error:
     api: "le service a refusé : %{detail}"
+    bad_date: "impossible de lire la date et l’heure « %{value} » (attendu : 2026-12-02 09:00)"
     bad_response: "réponse inattendue du service (%{detail})"
     loading: "chargement…"
     not_found: "introuvable : %{what}"
@@ -262,6 +270,7 @@ ui:
     rewind: "Revenir à un checkpoint"
   header:
     active_tasks: "%{n} active(s)"
+    add_project: "Ajouter un projet du dossier racine"
     all_projects: "Tous les projets"
     new_task: "Nouvelle tâche"
     queued: "%{n} en file"
@@ -336,6 +345,7 @@ ui:
     running_tests: "lance les tests"
     waiting_for: "attend %{name}"
     writing: "écrit"
+    you: "vous"
   launch:
     confirm: "Lancer"
     mode: "Où travailler"
@@ -356,6 +366,8 @@ ui:
       write: "écriture"
       you: "toi"
     lines: "%{n} lignes"
+    rewound: "retour avant l’étape %{step}"
+    withdrawn: "%{n} demande(s) retirée(s)"
   mode:
     current_branch: "Branche actuelle"
     worktree: "Worktree séparé"
@@ -449,6 +461,7 @@ ui:
     failed: "En échec"
     interrupted: "Interrompue"
     paused_quota: "En pause (quota)"
+    paused: "En pause"
     queued: "En file"
     running: "En cours"
     succeeded: "Terminée"

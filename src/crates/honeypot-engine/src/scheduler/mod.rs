@@ -45,6 +45,6 @@ mod property_tests;
 pub use check_lock::{CheckLockTable, CheckTicket};
 pub use runtime::{CheckGuard, CheckLocks, PendingAgent, Permit, SchedulerHandle, YieldedAgent};
 pub use state::{
-    AgentRequest, AgentRunId, AgentState, LongWait, QueueReason, QueuedAgent, QuotaKey, Scheduler,
-    SchedulerError, SchedulerLimits, WaitReason,
+    AgentRequest, AgentRunId, AgentState, LongWait, QueueReason, QueuedAgent, QuotaKey, QuotaUsage,
+    Scheduler, SchedulerError, SchedulerLimits, WaitReason,
 };

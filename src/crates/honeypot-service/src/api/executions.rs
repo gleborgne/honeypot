@@ -10,7 +10,9 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use honeypot_config::ResolveError;
 use honeypot_config::model::RepoConfig;
-use honeypot_core::projection::{ArtifactRecord, CheckpointRecord, ExecutionState, StepRecord};
+use honeypot_core::projection::{
+    ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, StepRecord, WorkspaceRecord,
+};
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionStatus, ProjectEvent, ProjectId, StepId, TaskId,
 };
@@ -42,12 +44,28 @@ pub struct ExecutionView {
     pending: Vec<PendingView>,
     artifacts: Vec<ArtifactRecord>,
     checkpoints: Vec<CheckpointRecord>,
+    /// Work mode and repositories (branch, directory); `null` for journals written
+    /// before this was recorded.
+    workspace: Option<WorkspaceRecord>,
+    /// "Go back before step X" done so far, oldest first.
+    rewinds: Vec<RewindRecord>,
+    /// Steps running now, innermost last (live executions only): what "cancel the
+    /// step" and "go back" act on.
+    running_steps: Vec<StepId>,
     started_at: Option<Timestamp>,
     updated_at: Option<Timestamp>,
 }
 
-fn view(core: &Core, id: &ExecutionId, exec: &ExecRef, state: ExecutionState) -> ExecutionView {
+pub(crate) fn view(
+    core: &Core,
+    id: &ExecutionId,
+    exec: &ExecRef,
+    state: ExecutionState,
+) -> ExecutionView {
     ExecutionView {
+        workspace: state.workspace.clone(),
+        rewinds: state.rewinds.clone(),
+        running_steps: core.engine.running_steps(id),
         id: id.clone(),
         project: exec.project.clone(),
         task: exec.task.clone(),
@@ -64,7 +82,7 @@ fn view(core: &Core, id: &ExecutionId, exec: &ExecRef, state: ExecutionState) ->
     }
 }
 
-fn lookup(core: &Core, id: &ExecutionId) -> ApiResult<(ExecRef, ExecutionState)> {
+pub(crate) fn lookup(core: &Core, id: &ExecutionId) -> ApiResult<(ExecRef, ExecutionState)> {
     let exec = core
         .exec_ref(id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
@@ -88,6 +106,20 @@ pub struct StartBody {
     repos: Option<Vec<String>>,
 }
 
+impl StartBody {
+    pub(crate) fn new(
+        orchestration: String,
+        mode: Option<WorkspaceMode>,
+        repos: Option<Vec<String>>,
+    ) -> Self {
+        Self {
+            orchestration,
+            mode,
+            repos,
+        }
+    }
+}
+
 pub async fn start(
     State(state): State<AppState>,
     axum::extract::Path((project, task)): axum::extract::Path<(String, String)>,
@@ -95,7 +127,21 @@ pub async fn start(
 ) -> ApiResult<(StatusCode, Json<ExecutionView>)> {
     let core = Arc::clone(&state.core);
     let (project, task) = (project_id(project), task_id(task));
+    let (id, exec, state_now) = launch(Arc::clone(&core), project, task, body).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(view(&core, &id, &exec, state_now)),
+    ))
+}
 
+/// Starts an execution of `task` (button or scheduled launch). A planned launch of the
+/// task is dropped: the task runs now.
+pub(crate) async fn launch(
+    core: Arc<Core>,
+    project: ProjectId,
+    task: TaskId,
+    body: StartBody,
+) -> ApiResult<(ExecutionId, ExecRef, ExecutionState)> {
     let pstate = core.project_state(&project)?;
     let record = find_task(&pstate, &task)?;
     if pstate.is_blocked(&task, |e| core.exec_status(&project, e)) {
@@ -168,16 +214,25 @@ pub async fn start(
     ) {
         tracing::error!(execution = %id, error = %e, "cannot journal the execution creation");
     }
+    if pstate.scheduled.contains_key(&task) {
+        let unscheduled = core.append_project(
+            &project,
+            ProjectEvent::LaunchUnscheduled {
+                task: task.clone(),
+                reason: Some(format!("started as {id}")),
+            },
+        );
+        if let Err(e) = unscheduled {
+            tracing::error!(task = %task, error = %e, "cannot journal the end of a planned launch");
+        }
+    }
     let state_now = handle.state();
     let waiter_id = id.clone();
     tokio::spawn(async move {
         let outcome = handle.wait().await;
         tracing::info!(execution = %waiter_id, status = ?outcome.status, "execution ended");
     });
-    Ok((
-        StatusCode::CREATED,
-        Json(view(&core, &id, &exec, state_now)),
-    ))
+    Ok((id, exec, state_now))
 }
 
 pub async fn list_for_task(

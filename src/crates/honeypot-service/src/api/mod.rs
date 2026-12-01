@@ -2,12 +2,16 @@
 
 mod catalog;
 mod chats;
+mod control;
 mod executions;
 mod inbox;
+mod planning;
 mod projects;
 mod sessions;
 mod tasks;
 mod ws;
+
+pub(crate) use planning::run_due_launches;
 
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};
 use axum::routing::{delete, get, post, put};
@@ -116,6 +120,34 @@ pub fn routes() -> Router<AppState> {
         )
         // WebSocket
         .route("/events", get(ws::events))
+        .merge(control_and_planning_routes())
+}
+
+/// Execution control (pause, cancel a step, go back), cockpit extras and planning of
+/// the `To do` column.
+fn control_and_planning_routes() -> Router<AppState> {
+    Router::new()
+        .route("/executions/{execution}/pause", post(control::pause))
+        .route("/executions/{execution}/resume", post(control::resume))
+        .route(
+            "/executions/{execution}/steps/cancel",
+            post(control::cancel_step),
+        )
+        .route("/executions/{execution}/rewind", post(control::rewind))
+        .route(
+            "/executions/{execution}/scratchpad",
+            get(control::scratchpad),
+        )
+        .route("/executions/{execution}/agents", get(control::agents))
+        .route("/harnesses", get(control::harnesses))
+        .route(
+            "/projects/{project}/todo-order",
+            get(planning::todo_order).put(planning::set_todo_order),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}/schedule",
+            put(planning::schedule).delete(planning::unschedule),
+        )
 }
 
 async fn info(State(state): State<AppState>) -> Json<serde_json::Value> {

@@ -53,6 +53,8 @@ pub struct Shell {
     /// Project filter of the header (`None` = all projects).
     pub project: Option<ProjectId>,
     pub project_menu: bool,
+    /// Projects of the root folder that can be added (read when the project menu opens).
+    pub addable_projects: Vec<ProjectId>,
     pub launch: Option<launch::LaunchDialog>,
     pub cockpit: cockpit::CockpitState,
     pub inbox: inbox::InboxState,
@@ -80,6 +82,7 @@ impl Shell {
             route,
             project: None,
             project_menu: false,
+            addable_projects: Vec::new(),
             launch: None,
             cockpit: cockpit::CockpitState::new(window, cx),
             inbox: inbox::InboxState::default(),
@@ -247,6 +250,34 @@ impl Shell {
         self.go(Route::Cockpit, window, cx);
     }
 
+    /// Reads the projects of the root folder not added yet (shown in the project menu).
+    fn load_addable_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.call(
+            window,
+            cx,
+            |client| client.addable_projects(),
+            |shell, list, _, cx| {
+                shell.addable_projects = list;
+                cx.notify();
+            },
+        );
+    }
+
+    /// Adds a project of the root folder, then filters on it.
+    fn add_project(&mut self, project: ProjectId, window: &mut Window, cx: &mut Context<Self>) {
+        self.project_menu = false;
+        let id = project.clone();
+        self.call(
+            window,
+            cx,
+            move |client| client.add_project(&id),
+            move |shell, (), window, cx| {
+                shell.addable_projects.retain(|p| p != &project);
+                shell.set_project(Some(project), window, cx);
+            },
+        );
+    }
+
     pub fn set_project(
         &mut self,
         project: Option<ProjectId>,
@@ -374,8 +405,11 @@ impl Shell {
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.project_menu = !this.project_menu;
+                        if this.project_menu {
+                            this.load_addable_projects(window, cx);
+                        }
                         cx.notify();
                     }))
                     .child(project_label)
@@ -507,6 +541,30 @@ impl Shell {
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.set_project(Some(id.clone()), window, cx)
+                })),
+            );
+        }
+        if !self.addable_projects.is_empty() {
+            menu = menu.child(
+                div()
+                    .px_2()
+                    .pt_2()
+                    .pb_1()
+                    .text_size(px(theme::TEXT_META))
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(tr("ui.header.add_project")),
+            );
+        }
+        for project in self.addable_projects.clone() {
+            menu = menu.child(
+                row(
+                    format!("pa-{project}").into(),
+                    format!("+ {project}").into(),
+                    None,
+                    false,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.add_project(project.clone(), window, cx)
                 })),
             );
         }

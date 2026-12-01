@@ -100,6 +100,7 @@ cli:
     waiting_answer: "waiting for an answer"
     waiting_review: "waiting for a review"
     paused_quota: "paused (quota)"
+    paused: "paused"
     interrupted: "interrupted"
     succeeded: "succeeded"
     failed: "failed"
@@ -129,6 +130,10 @@ api:
     execution_active: "the task already has an execution in progress"
     project_busy: "the project has executions in progress"
     dependency_cycle: "this dependency would create a cycle"
+    step_not_running: "this step is not running"
+    rewind_unreachable: "cannot go back to this step from the running steps"
+    no_checkpoint: "this step has no checkpoint"
+    rollback_blocked: "other executions work on the same branch: forcing would erase their work too"
 
 config:
   severity:
@@ -211,6 +216,7 @@ ui:
   checkpoint:
     after_step: "After step %{step}"
     agent_finished: "%{agent} finished"
+    before_step: "Before step %{step}"
     tests_green: "Tests green"
   cockpit:
     answer_now: "Answer (%{n} waiting)"
@@ -232,6 +238,7 @@ ui:
     not_started: "This task has not started."
     open_review: "Open the review"
     pause: "Pause"
+    resume: "Resume"
     steps: "Steps"
     tab:
       artifacts: "Artifacts"
@@ -247,6 +254,7 @@ ui:
     stats: "%{files} file(s) · +%{added} −%{removed}"
   error:
     api: "the service refused: %{detail}"
+    bad_date: "cannot read the date and time “%{value}” (expected 2026-12-02 09:00)"
     bad_response: "unexpected answer from the service (%{detail})"
     loading: "loading…"
     not_found: "not found: %{what}"
@@ -262,6 +270,7 @@ ui:
     rewind: "Going back to a checkpoint"
   header:
     active_tasks: "%{n} active"
+    add_project: "Add a project of the root folder"
     all_projects: "All projects"
     new_task: "New task"
     queued: "%{n} queued"
@@ -336,6 +345,7 @@ ui:
     running_tests: "running tests"
     waiting_for: "waits for %{name}"
     writing: "writing"
+    you: "you"
   launch:
     confirm: "Launch"
     mode: "Where to work"
@@ -356,6 +366,8 @@ ui:
       write: "write"
       you: "you"
     lines: "%{n} lines"
+    rewound: "back before step %{step}"
+    withdrawn: "%{n} request(s) withdrawn"
   mode:
     current_branch: "Current branch"
     worktree: "Separate worktree"
@@ -449,6 +461,7 @@ ui:
     failed: "Failed"
     interrupted: "Interrupted"
     paused_quota: "Paused (quota)"
+    paused: "Paused"
     queued: "Queued"
     running: "Running"
     succeeded: "Done"

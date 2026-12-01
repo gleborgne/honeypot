@@ -119,7 +119,7 @@ pub(crate) async fn run_with_fallback(
                     Some(format!("quota exhausted on {kind}")),
                 )?;
                 ctx.services.quota.wait_restored(kind).await;
-                ctx.set_status(ExecutionStatus::Running, None)?;
+                ctx.set_status(ctx.active_status(), None)?;
                 if let Some(step) = restore
                     && !ctx.rollback_blocked()
                 {
@@ -264,7 +264,15 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
             .with_execution(ctx.id.clone())
             .with_task(ctx.task.id.clone())
             .with_step(run.step.clone());
-        let permit = ctx.services.scheduler.acquire(request).await;
+        // Nothing new starts while the human holds the execution (a slot granted
+        // meanwhile goes back).
+        let permit = loop {
+            ctx.wait_resumed().await;
+            let permit = ctx.services.scheduler.acquire(request.clone()).await;
+            if !ctx.control.is_paused() {
+                break permit;
+            }
+        };
         run.slot.set(permit).await;
         ctx.set_agent_status(&run.id, AgentStatus::Running);
 

@@ -26,7 +26,12 @@ struct State {
     chats: Vec<ChatDetail>,
     subscribers: Vec<Sender<ServiceEvent>>,
     next_id: u32,
+    /// Projects of the root folder added from the app.
+    added: Vec<ProjectId>,
 }
+
+/// Projects of the demo root folder that are not added at first.
+const ADDABLE: [&str; 2] = ["docs-site", "mobile-app"];
 
 /// The task whose execution has the full demo data (lanes, log, checkpoints).
 const LIVE_TASK: &str = "t-azure";
@@ -41,6 +46,7 @@ impl MockClient {
             chats: sample_chats(),
             subscribers: Vec::new(),
             next_id: 1,
+            added: Vec::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -115,11 +121,34 @@ impl ServiceClient for MockClient {
             repos: repos.iter().map(|r| r.to_string()).collect(),
             active_tasks: active(id),
         };
-        Ok(vec![
+        let mut projects = vec![
             mk("honeypot", &["honeypot-core", "honeypot-ui"]),
             mk("inwink-front", &["front", "design-system"]),
             mk("api-events", &["api", "workers"]),
-        ])
+        ];
+        projects.extend(s.added.iter().map(|p| mk(p.as_str(), &["main"])));
+        Ok(projects)
+    }
+
+    fn addable_projects(&self) -> ClientResult<Vec<ProjectId>> {
+        let s = self.lock();
+        Ok(ADDABLE
+            .iter()
+            .map(|p| ProjectId::from(*p))
+            .filter(|p| !s.added.contains(p))
+            .collect())
+    }
+
+    fn add_project(&self, project: &ProjectId) -> ClientResult<()> {
+        let mut s = self.lock();
+        if !ADDABLE.contains(&project.as_str()) {
+            return Err(ClientError::NotFound(project.to_string()));
+        }
+        if !s.added.contains(project) {
+            s.added.push(project.clone());
+        }
+        s.changed();
+        Ok(())
     }
 
     fn counters(&self) -> ClientResult<Counters> {
@@ -340,7 +369,8 @@ impl ServiceClient for MockClient {
         let mut s = self.lock();
         let task = task_of_exec(execution);
         match action {
-            ControlAction::Pause => s.task_mut(&task)?.status = Some(ExecutionStatus::Interrupted),
+            ControlAction::Pause => s.task_mut(&task)?.status = Some(ExecutionStatus::Paused),
+            ControlAction::Resume => s.task_mut(&task)?.status = Some(ExecutionStatus::Running),
             ControlAction::CancelStep | ControlAction::GoBackTo(_) => {
                 let card = s.task_mut(&task)?;
                 card.steps_done = card.steps_done.saturating_sub(1);
@@ -421,7 +451,7 @@ impl ServiceClient for MockClient {
         });
         match answer.answer {
             Answer::Abort => card.status = Some(ExecutionStatus::Cancelled),
-            Answer::PauseTask => card.status = Some(ExecutionStatus::Interrupted),
+            Answer::PauseTask => card.status = Some(ExecutionStatus::Paused),
             Answer::Skip => {
                 card.steps_done += 1;
                 card.status = Some(ExecutionStatus::Running);

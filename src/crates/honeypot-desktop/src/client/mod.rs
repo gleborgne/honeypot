@@ -46,6 +46,8 @@ pub enum ClientError {
     NotFound(String),
     /// Not in the cache yet: a background fetch is on its way (nothing to show to the user).
     Loading,
+    /// A date and time typed by the user could not be read (the text as typed).
+    BadDate(String),
 }
 
 impl fmt::Display for ClientError {
@@ -75,6 +77,7 @@ impl fmt::Display for ClientError {
             Self::BadResponse(why) => tr("ui.error.bad_response", &[("detail", why.clone())]),
             Self::NotFound(what) => tr("ui.error.not_found", &[("what", what.clone())]),
             Self::Loading => tr("ui.error.loading", &[]),
+            Self::BadDate(text) => tr("ui.error.bad_date", &[("value", text.clone())]),
         };
         f.write_str(&text)
     }
@@ -241,6 +244,8 @@ pub struct LaneView {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CheckpointLabel {
     AfterStep(StepId),
+    /// Taken before the step started (what the service records): going back runs it again.
+    BeforeStep(StepId),
     AgentFinished(String),
     TestsGreen,
 }
@@ -352,7 +357,10 @@ pub struct DiffData {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ControlAction {
     Pause,
+    Resume,
+    /// Cancels the step running now: it fails and follows its `on_error`.
     CancelStep,
+    /// Goes back before a step (the id of a [`Checkpoint`]): its code is restored, it runs again.
     GoBackTo(String),
 }
 
@@ -595,6 +603,10 @@ pub enum ServiceEvent {
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
 pub trait ServiceClient: Send + Sync + 'static {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
+    /// Projects of the root folder not added yet: they can be added from the app.
+    fn addable_projects(&self) -> ClientResult<Vec<ProjectId>>;
+    /// Adds a project of the root folder to the active list (`POST /projects`).
+    fn add_project(&self, project: &ProjectId) -> ClientResult<()>;
     fn counters(&self) -> ClientResult<Counters>;
 
     /// All tasks of all projects, in priority order (the "To do" order matters).

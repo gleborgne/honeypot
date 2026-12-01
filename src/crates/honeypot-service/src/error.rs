@@ -98,6 +98,12 @@ impl From<EngineError> for ApiError {
                 e.to_string(),
             ),
             EngineError::ImagesUnsupported => Self::invalid("images_unsupported", e.to_string()),
+            EngineError::StepNotRunning(_) => Self::conflict("step_not_running", e.to_string()),
+            EngineError::RewindUnreachable(_) => {
+                Self::conflict("rewind_unreachable", e.to_string())
+            }
+            EngineError::NoCheckpoint(_) => Self::conflict("no_checkpoint", e.to_string()),
+            EngineError::RollbackBlocked => Self::conflict("rollback_blocked", e.to_string()),
             _ => Self::internal(e),
         }
     }
