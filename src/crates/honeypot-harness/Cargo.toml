@@ -7,17 +7,36 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Builds the fake `claude` executable used by the connector tests.
+test-support = []
+
+[[bin]]
+name = "fake_claude"
+path = "src/bin/fake_claude.rs"
+required-features = ["test-support"]
+
+[[test]]
+name = "claude_process"
+required-features = ["test-support"]
+
 [dependencies]
 async-trait.workspace = true
 honeypot-core.workspace = true
+honeypot-process.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
+# Self dev-dependency: enables `test-support` (fake `claude` binary) for `cargo test`.
+honeypot-harness = { path = ".", features = ["test-support"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

@@ -9,6 +9,7 @@
 //!
 //! Planned connectors: Claude Code (milestone 3), Codex via ACP (milestone 5).
 
+pub mod claude;
 pub mod fake;
 
 use std::collections::BTreeMap;
@@ -120,6 +121,8 @@ pub enum HarnessError {
     Closed,
     #[error("unknown permission request: {0}")]
     UnknownPermission(String),
+    #[error("unsupported operation: {0}")]
+    Unsupported(String),
     #[error("invalid scenario: {0}")]
     Script(String),
     #[error(transparent)]
