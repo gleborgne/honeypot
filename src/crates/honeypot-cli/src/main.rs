@@ -6,6 +6,7 @@
 //! the local service (`honeypot serve`).
 
 mod client;
+mod task_show;
 mod watch;
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -135,6 +136,14 @@ enum TaskAction {
         /// Link to the ticket (GitHub, Azure DevOps).
         #[arg(long)]
         ticket: Option<String>,
+    },
+    /// Shows a task and its executions.
+    Show {
+        /// Task identifier (a unique prefix is enough).
+        task: String,
+        /// Project of the task (default: found from the task identifier).
+        #[arg(long)]
+        project: Option<String>,
     },
 }
 
@@ -337,11 +346,11 @@ fn run_validate(root: PathBuf) -> ExitCode {
     }
 }
 
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+pub(crate) fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn items<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+pub(crate) fn items<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     value
         .get(key)
         .and_then(Value::as_array)
@@ -354,38 +363,7 @@ async fn run_client_command(client: &Client, command: Command) -> anyhow::Result
         Command::Status => status(client).await,
         Command::Projects { action } => projects(client, action).await,
         Command::Tasks { project } => tasks(client, project, style).await,
-        Command::Task {
-            action:
-                TaskAction::New {
-                    title,
-                    project,
-                    description,
-                    criteria,
-                    ticket,
-                },
-        } => {
-            let project = pick_project(client, project).await?;
-            let created = client
-                .post(
-                    &format!("/projects/{project}/tasks"),
-                    json!({
-                        "title": title,
-                        "description": description,
-                        "success_criteria": criteria,
-                        "ticket_url": ticket,
-                    }),
-                )
-                .await?;
-            println!(
-                "{}",
-                t!(
-                    "cli.task.created",
-                    id = text(&created, "id"),
-                    project = project
-                )
-            );
-            Ok(())
-        }
+        Command::Task { action } => task(client, action, style).await,
         Command::Run(args) => run(client, args, style).await,
         Command::Inbox => inbox(client, style).await,
         Command::Answer(args) => {
@@ -584,6 +562,49 @@ async fn tasks(client: &Client, project: Option<String>, style: Style) -> anyhow
     }
     if !any {
         println!("{}", t!("cli.tasks.none"));
+    }
+    Ok(())
+}
+
+async fn task(client: &Client, action: TaskAction, style: Style) -> anyhow::Result<()> {
+    match action {
+        TaskAction::New {
+            title,
+            project,
+            description,
+            criteria,
+            ticket,
+        } => {
+            let project = pick_project(client, project).await?;
+            let created = client
+                .post(
+                    &format!("/projects/{project}/tasks"),
+                    json!({
+                        "title": title,
+                        "description": description,
+                        "success_criteria": criteria,
+                        "ticket_url": ticket,
+                    }),
+                )
+                .await?;
+            println!(
+                "{}",
+                t!(
+                    "cli.task.created",
+                    id = text(&created, "id"),
+                    project = project
+                )
+            );
+        }
+        TaskAction::Show { task, project } => {
+            let (project, id) = resolve_task(client, &task, project.as_deref()).await?;
+            let view = client
+                .get(&format!("/projects/{project}/tasks/{id}"))
+                .await?;
+            for line in task_show::render(&view, style) {
+                println!("{line}");
+            }
+        }
     }
     Ok(())
 }
