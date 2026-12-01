@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>HoneyPot — Pilotage d'une tâche</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F5F1}
+a{color:#7A4B00}a:hover{color:#4F3000}
+input::placeholder{color:#76726A}
+</style>
+</helmet>
+<div style="min-height: 960px; display: flex; flex-direction: column; background: #F6F5F1; color: #1C1B19; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+
+<dc-import name="Header" active="taches" accent="{{accent}}" hint-size="100%,64px"></dc-import>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1">
+
+<aside aria-label="Tâches du projet" style="flex: 1 1 260px; max-width: 300px; display: flex; flex-direction: column; gap: 18px; padding: 22px 16px 22px 20px; border-right: 1px solid #E4E1D9">
+<h2 style="margin: 0; font-size: 16px; font-weight: 600">Tâches · honeypot</h2>
+<sc-for list="{{taskGroups}}" as="g" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h3 style="margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #6A665E">{{g.name}} · {{g.count}}</h3>
+<sc-for list="{{g.items}}" as="t" hint-placeholder-count="2">
+<a href="{{t.href}}" style="{{t.style}}">
+<span style="{{t.dot}}" aria-hidden="true"></span>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font-weight: 600">{{t.title}}</span>
+<span style="font-size: 12px; color: #6A665E">{{t.meta}}</span>
+</span>
+</a>
+</sc-for>
+</div>
+</sc-for>
+</aside>
+
+<main style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 24px 28px; background: #FFFFFF">
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px">
+<div style="flex: 1 1 380px; min-width: 0">
+<p style="margin: 0 0 4px; font-size: 13px; color: #5F5C55"><span style="font-family: 'IBM Plex Mono', monospace">honeypot</span> · lien ticket <a href="#">AB#4812</a></p>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">Import des tickets Azure DevOps</h1>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 13px">
+<span style="display: flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: #E3F1E8; color: #1F5A37"><span style="width: 7px; height: 7px; border-radius: 50%; background: #2F7D4F"></span>En cours · 18 min</span>
+<span style="padding: 2px 10px; border-radius: 999px; background: #F1EFE9; color: #3D3A34"><span style="font-family: 'IBM Plex Mono', monospace">feature-standard</span> · étape 3 sur 7</span>
+<span style="padding: 2px 10px; border-radius: 999px; background: #F1EFE9; color: #3D3A34">worktree <span style="font-family: 'IBM Plex Mono', monospace">hp/import-ado</span></span>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" style="padding: 8px 14px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19; cursor: pointer">Mettre en pause</button>
+<button type="button" style="padding: 8px 14px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19; cursor: pointer">Ouvrir dans l'IDE</button>
+<button type="button" style="padding: 8px 14px; border: 1px solid #E0B4AE; border-radius: 10px; background: #FFFFFF; font: inherit; color: #9A2C20; cursor: pointer">Annuler l'étape</button>
+</div>
+</div>
+
+<section aria-label="Fil d'exécution" style="padding: 16px 18px; border: 1px solid #E4E1D9; border-radius: 14px; background: #FFFFFF">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 14px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">feature-standard</h2>
+<span style="color: #5F5C55">7 étapes · worktree · dépôts : honeypot-core, honeypot-ui</span>
+</div>
+<div style="overflow-x: auto">
+<ol style="list-style: none; margin: 0; padding: 0 0 4px; display: flex; align-items: center; min-width: min-content">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="7">
+<li style="display: flex; align-items: center">
+<div style="{{s.box}}">
+<div style="display: flex; align-items: center; gap: 6px">
+<span style="{{s.icon}}" aria-hidden="true">{{s.mark}}</span>
+<span style="font-weight: 600; white-space: nowrap">{{s.name}}</span>
+</div>
+<span style="font-size: 12px; color: #5F5C55; white-space: nowrap">{{s.meta}}</span>
+</div>
+<sc-if value="{{s.hasNext}}" hint-placeholder-val="{{ true }}"><span style="{{s.link}}" aria-hidden="true"></span></sc-if>
+</li>
+</sc-for>
+</ol>
+</div>
+</section>
+
+<section aria-label="Agents de l'étape implementation" style="padding: 16px 18px; border: 1px solid #E4E1D9; border-radius: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">implementation · 4 agents</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: #5F5C55">
+<sc-for list="{{legend}}" as="l" hint-placeholder-count="4">
+<span style="display: flex; align-items: center; gap: 5px"><span style="{{l.swatch}}" aria-hidden="true"></span>{{l.label}}</span>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{lanes}}" as="ln" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="flex: none; width: 150px; display: flex; flex-direction: column">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500">{{ln.name}}</span>
+<span style="font-size: 12px; color: #6A665E">{{ln.harness}}</span>
+</div>
+<div style="flex: 1; min-width: 0; display: flex; gap: 3px; height: 22px; padding: 3px; border-radius: 8px; background: #F6F5F1">
+<sc-for list="{{ln.blocks}}" as="b" hint-placeholder-count="6">
+<span style="{{b}}"></span>
+</sc-for>
+</div>
+<span style="flex: none; width: 110px; font-size: 12px; color: {{ln.statusColor}}">{{ln.status}}</span>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section aria-label="Suivi de l'agent dev-1" style="flex: 1; display: flex; flex-direction: column; border: 1px solid #E4E1D9; border-radius: 14px; overflow: hidden">
+<div role="tablist" style="display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid #E4E1D9; background: #FCFBF8">
+<sc-for list="{{tabs}}" as="tb" hint-placeholder-count="4">
+<button type="button" role="tab" aria-selected="{{tb.selected}}" onClick="{{tb.pick}}" style="{{tb.style}}">{{tb.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{showLog}}" hint-placeholder-val="{{ true }}">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px">
+<sc-for list="{{log}}" as="lg" hint-placeholder-count="6">
+<div style="display: flex; gap: 12px"><span style="flex: none; color: #76726A">{{lg.t}}</span><span style="flex: none; width: 64px; color: {{lg.color}}">{{lg.kind}}</span><span style="min-width: 0; color: #1C1B19">{{lg.text}}</span></div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{showOther}}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 16px; color: #5F5C55">
+<p style="margin: 0">{{otherText}}</p>
+<a href="Relecture.dc.html" style="align-self: flex-start">Ouvrir la relecture complète</a>
+</div>
+</sc-if>
+<form style="display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #E4E1D9; background: #FCFBF8" onsubmit="return false">
+<label for="msg" style="flex: none; align-self: center; font-size: 13px; color: #5F5C55">À <span style="font-family: 'IBM Plex Mono', monospace; color: #1C1B19">dev-1</span></label>
+<input id="msg" type="text" placeholder="Écrire à l'agent sans l'arrêter…" style="flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19">
+<button type="submit" style="padding: 8px 14px; border: 0; border-radius: 10px; background: #1C1B19; font: inherit; font-weight: 600; color: #FFFFFF; cursor: pointer">Envoyer</button>
+</form>
+</section>
+</main>
+
+<aside aria-label="Sauvegardes et artefacts" style="flex: 1 1 260px; max-width: 300px; display: flex; flex-direction: column; gap: 22px; padding: 22px 20px; border-left: 1px solid #E4E1D9">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Points de sauvegarde</h2>
+<sc-for list="{{checkpoints}}" as="c" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #E4E1D9; border-radius: 10px; background: #FFFFFF">
+<span style="display: flex; flex-direction: column; flex: 1; min-width: 0"><span style="font-weight: 600; font-size: 13px">{{c.name}}</span><span style="font-size: 12px; color: #6A665E">{{c.when}}</span></span>
+<button type="button" style="padding: 4px 10px; border: 1px solid #D6D2C8; border-radius: 8px; background: #FCFBF8; font: inherit; font-size: 12px; color: #1C1B19; cursor: pointer">Revenir ici</button>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Artefacts</h2>
+<sc-for list="{{artifacts}}" as="a" hint-placeholder-count="4">
+<a href="#" style="display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 1px solid #E4E1D9; border-radius: 10px; background: #FFFFFF; color: #1C1B19; text-decoration: none"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px">{{a.name}}</span><span style="font-size: 12px; color: #6A665E">{{a.by}}</span></a>
+</sc-for>
+</div>
+<a href="Decisions.dc.html" style="margin-top: auto; display: block; padding: 12px; border-radius: 10px; background: {{accentSoft}}; font-size: 13px; color: #1C1B19; text-decoration: none">
+<strong style="display: block; font-weight: 600">Prochaine décision pour toi</strong>
+<span>relecture-humaine, dans environ 25 min.</span>
+</a>
+</aside>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E9A422","options":["#E9A422","#3E7BFA","#2F7D4F"]},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? "#E9A422";
+    const accentSoft = accent + "33";
+    const tab0 = (this.state && this.state.tab) || "Journal";
+    const tdot = (c) => "flex: none; margin-top: 6px; width: 8px; height: 8px; border-radius: 50%; " + c;
+    const task = (title, meta, dot, active, href) => ({
+      title, meta, dot: tdot(dot), href: href || "Main.dc.html",
+      style: "display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: #1C1B19; " + (active ? "background: #FFFFFF; border: 1px solid #1C1B19; box-shadow: 0 1px 0 #1C1B19" : "background: transparent; border: 1px solid #E4E1D9")
+    });
+    const look = {
+      done: { border: "#D6D2C8", bg: "#FFFFFF", iconBg: "#2F7D4F", iconFg: "#FFFFFF", mark: "✓" },
+      run: { border: "#3E7BFA", bg: "#EEF4FF", iconBg: "#3E7BFA", iconFg: "#FFFFFF", mark: "▸" },
+      human: { border: accent, bg: "#FFFFFF", iconBg: accent, iconFg: "#1C1B19", mark: "H" },
+      todo: { border: "#D6D2C8", bg: "#FFFFFF", iconBg: "#ECE9E2", iconFg: "#5F5C55", mark: "·" }
+    };
+    const rawSteps = [
+      ["spec", "agent · Codex gpt-5 · 4 min", "done"],
+      ["validation-plan", "toi · validé en 2 min", "done"],
+      ["implementation", "supervised · 3 agents", "run"],
+      ["review", "review-adverse · boucle 0/3", "todo"],
+      ["relecture-humaine", "toi · relecture", "human"],
+      ["push", "action moteur", "todo"],
+      ["pr", "action moteur", "todo"]
+    ];
+    const steps = rawSteps.map(([name, meta, st], i) => {
+      const L = look[st];
+      return {
+        name, meta, mark: L.mark, hasNext: i < rawSteps.length - 1,
+        box: "display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px; border: " + (st === "run" ? "2px" : "1px") + " solid " + L.border + "; background: " + L.bg,
+        icon: "width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; background: " + L.iconBg + "; color: " + L.iconFg,
+        link: "display: block; width: 28px; height: 2px; background: " + (st === "done" ? "#2F7D4F" : "#D6D2C8")
+      };
+    });
+    const C = { r: "#C9CDD5", w: "#3E7BFA", c: "#1C1B19", m: accent, i: "#F6F5F1" };
+    const blk = (k, grow) => "flex: " + grow + " 1 0; border-radius: 4px; background: " + C[k];
+    const lane = (name, harness, seq, status, statusColor) => ({ name, harness, status, statusColor, blocks: seq.map(([k, g]) => blk(k, g)) });
+    const sw = (c) => "width: 10px; height: 10px; border-radius: 3px; background: " + c;
+    const tabNames = ["Journal", "Diff · 9 fichiers", "Artefacts", "Scratchpad"];
+    const otherTexts = {
+      "Diff · 9 fichiers": "9 fichiers changés depuis le dernier point de sauvegarde : +214 lignes, −37 lignes.",
+      "Artefacts": "4 artefacts produits par cette exécution. Ils sont listés dans la colonne de droite.",
+      "Scratchpad": "Les notes de travail partagées entre les agents de cette étape."
+    };
+    const tabs = tabNames.map((label) => ({
+      label, selected: label === tab0 ? "true" : "false",
+      pick: () => this.setState({ tab: label }),
+      style: "padding: 8px 12px; border: 0; border-bottom: 2px solid " + (label === tab0 ? "#1C1B19" : "transparent") + "; background: transparent; font: inherit; font-size: 13px; cursor: pointer; color: " + (label === tab0 ? "#1C1B19; font-weight: 600" : "#5F5C55")
+    }));
+    const lg = (t, kind, text) => ({ t, kind, text, color: { lecture: "#6A665E", écriture: "#2F5FC4", commande: "#1C1B19", mcp: "#7A4B00", toi: "#2F7D4F" }[kind] });
+    return {
+      accent, accentSoft, steps, tabs,
+      showLog: tab0 === "Journal", showOther: tab0 !== "Journal", otherText: otherTexts[tab0] || "",
+      taskGroups: [
+        { name: "En cours", count: 2, items: [
+          task("Import des tickets Azure DevOps", "implementation · 18 min", "background: #2F7D4F", true),
+          task("Quota Claude dans la barre", "review · 4 min", "background: #2F7D4F", false)
+        ]},
+        { name: "Attendent ta réponse", count: 1, items: [
+          task("Schéma JSON des orchestrations", "validation du plan · 8 min", "background: " + accent, false, "Decisions.dc.html")
+        ]},
+        { name: "À faire", count: 2, items: [
+          task("Connecteur Codex en ACP", "dépend de « Quota Claude »", "border: 1.5px solid #6A665E", false),
+          task("Bouton Transformer en test", "prévue demain 9 h", "border: 1.5px solid #6A665E", false)
+        ]}
+      ],
+      legend: [
+        { label: "lecture", swatch: sw(C.r) }, { label: "écriture", swatch: sw(C.w) },
+        { label: "commande", swatch: sw(C.c) }, { label: "outil HoneyPot", swatch: sw(C.m) }
+      ],
+      lanes: [
+        lane("superviseur", "claude · opus", [["r", 2], ["m", 1], ["i", 3], ["m", 1], ["i", 4], ["m", 1]], "attend dev-2", "#6A665E"),
+        lane("dev-1", "claude · sonnet", [["r", 3], ["w", 2], ["c", 1], ["w", 3], ["r", 1], ["w", 2]], "écrit", "#2F5FC4"),
+        lane("dev-2", "codex", [["r", 2], ["w", 3], ["c", 2], ["c", 1], ["m", 1]], "lance les tests", "#1C1B19"),
+        lane("dev-3", "codex", [["r", 4], ["w", 1], ["m", 1], ["i", 5]], "a fini", "#2F7D4F")
+      ],
+      log: [
+        lg("14:02", "lecture", "src/tickets/azure.rs"),
+        lg("14:03", "écriture", "src/tickets/azure.rs  +42 −3"),
+        lg("14:03", "commande", "cargo test tickets::  →  11 réussis"),
+        lg("14:04", "mcp", "write_artifact ado_mapping.json"),
+        lg("14:05", "toi", "« Garde le titre du ticket tel quel. »"),
+        lg("14:05", "écriture", "src/tickets/mapping.rs  +18 −6")
+      ],
+      checkpoints: [
+        { name: "Après validation-plan", when: "il y a 18 min" },
+        { name: "dev-3 a fini", when: "il y a 6 min" },
+        { name: "Tests verts", when: "il y a 1 min" }
+      ],
+      artifacts: [
+        { name: "task.md", by: "toi" }, { name: "plan.md", by: "analyste" },
+        { name: "ado_mapping.json", by: "dev-2" }, { name: "execution.diff", by: "moteur" }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

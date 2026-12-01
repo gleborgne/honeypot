@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>HoneyPot — À toi de jouer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F5F1}
+a{color:#7A4B00}a:hover{color:#4F3000}
+textarea::placeholder{color:#76726A}
+</style>
+</helmet>
+<div style="min-height: 960px; display: flex; flex-direction: column; background: #F6F5F1; color: #1C1B19; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+
+<dc-import name="Header" active="decisions" accent="{{accent}}" hint-size="100%,64px"></dc-import>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1">
+
+<section aria-label="File des décisions" style="flex: 1 1 340px; max-width: 420px; display: flex; flex-direction: column; gap: 18px; padding: 28px 20px 28px 24px; border-right: 1px solid #E4E1D9">
+<div>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">À toi de jouer</h1>
+<p style="margin: 4px 0 0; color: #5F5C55">4 décisions, tous projets confondus. Les agents bloqués passent en premier.</p>
+</div>
+<sc-for list="{{groups}}" as="grp" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #6A665E">{{grp.name}}</h2>
+<sc-for list="{{grp.items}}" as="it" hint-placeholder-count="2">
+<button type="button" onClick="{{it.pick}}" aria-pressed="{{it.pressed}}" style="{{it.style}}">
+<span style="{{it.iconStyle}}" aria-hidden="true">{{it.letter}}</span>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font-size: 12px; color: #6A665E">{{it.kind}}</span>
+<span style="font-weight: 600">{{it.title}}</span>
+<span style="font-size: 12px; color: #6A665E"><span style="font-family: 'IBM Plex Mono', monospace">{{it.project}}</span> · {{it.age}}</span>
+</span>
+</button>
+</sc-for>
+</div>
+</sc-for>
+<p style="margin: auto 0 0; font-size: 12px; color: #6A665E">Touches <span style="font-family: 'IBM Plex Mono', monospace">J</span> et <span style="font-family: 'IBM Plex Mono', monospace">K</span> : décision suivante ou précédente.</p>
+</section>
+
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; background: #FFFFFF">
+<div style="display: flex; flex-direction: column; gap: 22px; padding: 28px 36px; flex: 1">
+
+<div>
+<p style="margin: 0 0 4px; font-size: 13px; color: #5F5C55">{{sel.kind}} · <span style="font-family: 'IBM Plex Mono', monospace">{{sel.project}}</span> · <a href="Main.dc.html">voir la tâche</a></p>
+<h2 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.01em">{{sel.title}}</h2>
+<p style="margin: 6px 0 0; color: #5F5C55">{{sel.context}}</p>
+</div>
+
+<sc-if value="{{isPermission}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0">L'agent <span style="font-family: 'IBM Plex Mono', monospace">dev-2</span> veut lancer cette commande. Elle n'est pas dans les commandes autorisées du projet.</p>
+<pre style="margin: 0; padding: 14px 16px; border: 1px solid #E4E1D9; border-radius: 10px; background: #FCFBF8; font-family: 'IBM Plex Mono', monospace; font-size: 13px; white-space: pre-wrap">psql $DATABASE_URL -f migrations/0042_dates_utc.sql</pre>
+<p style="margin: 0; font-size: 13px; color: #5F5C55">Pourquoi : « La migration change le type de 3 colonnes de dates. Je dois l'appliquer à la base de test pour lancer les tests. »</p>
+</div>
+</sc-if>
+
+<sc-if value="{{isQuestion}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0; padding: 14px 16px; border-radius: 10px; background: #F1EFE9">« L'export CSV doit-il garder les dates en heure de Paris, ou passer en UTC (l'heure universelle, sans décalage) ? Les deux formats existent déjà dans le code. »</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" style="padding: 8px 14px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19; cursor: pointer">Heure de Paris</button>
+<button type="button" style="padding: 8px 14px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19; cursor: pointer">UTC</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isPlan}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<article style="flex: 2 1 380px; min-width: 0; padding: 18px 20px; border: 1px solid #E4E1D9; border-radius: 12px; background: #FCFBF8">
+<p style="margin: 0 0 8px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6A665E">plan.md · rédigé par l'analyste</p>
+<h3 style="margin: 0 0 8px; font-size: 16px; font-weight: 600">Plan en 4 étapes</h3>
+<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px">
+<li>Lire un lien Azure DevOps et en extraire l'organisation, le projet et l'identifiant.</li>
+<li>Appeler l'API pour lire le titre, la description et les critères du ticket.</li>
+<li>Créer la tâche avec ces champs, et garder le lien dans <span style="font-family: 'IBM Plex Mono', monospace">task.md</span>.</li>
+<li>Ajouter un test avec un faux serveur Azure DevOps.</li>
+</ol>
+</article>
+<div style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 14px; font-weight: 600">Critères de réussite</h3>
+<ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: #3D3A34">
+<li>Coller un lien de ticket crée une tâche avec ce lien.</li>
+<li>Le lien est visible sur la carte et dans task.md.</li>
+<li>Les anciens journaux se relisent sans erreur.</li>
+</ul>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{isDiff}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border: 1px solid #E4E1D9; border-radius: 12px; background: #FCFBF8">
+<p style="margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6A665E">summary.md · rédigé par le rapporteur</p>
+<p style="margin: 0">Le thème sombre couvre les 14 écrans du back-office. Les contrastes passent le seuil d'accessibilité. Un point reste ouvert : les graphiques gardent un fond blanc.</p>
+<a href="Relecture.dc.html" style="align-self: flex-start; font-weight: 600">Ouvrir la relecture complète</a>
+</div>
+</sc-if>
+
+<div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding-top: 18px; border-top: 1px solid #E4E1D9">
+<label for="comment" style="font-weight: 600">Commentaire pour l'agent <span style="font-weight: 400; color: #6A665E">(facultatif)</span></label>
+<textarea id="comment" rows="3" placeholder="Ex. : garde le titre du ticket tel quel." style="padding: 10px 12px; border: 1px solid #D6D2C8; border-radius: 10px; font: inherit; color: #1C1B19; resize: vertical"></textarea>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end">
+<button type="button" style="padding: 10px 16px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19; cursor: pointer">{{sel.secondary}}</button>
+<sc-if value="{{isPermission}}" hint-placeholder-val="{{ true }}">
+<button type="button" style="padding: 10px 16px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19; cursor: pointer">Toujours autoriser dans ce projet</button>
+</sc-if>
+<button type="button" style="padding: 10px 18px; border: 0; border-radius: 10px; background: #1C1B19; font: inherit; font-weight: 600; color: #FFFFFF; cursor: pointer">{{sel.primary}}</button>
+</div>
+</div>
+
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E9A422","options":["#E9A422","#3E7BFA","#2F7D4F"]},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? "#E9A422";
+    const accentSoft = accent + "33";
+    const picked = (this.state && this.state.picked) || "plan";
+    const all = {
+      perm: { kind: "Permission demandée", letter: "P", title: "Appliquer une migration de base", project: "api-events", age: "il y a 2 min", color: accentSoft, type: "permission",
+        context: "Tâche « Migrer l'API dates » · étape implementation · l'agent attend.", primary: "Autoriser une fois", secondary: "Refuser" },
+      q: { kind: "Question de l'agent", letter: "?", title: "Quel format de date pour l'export ?", project: "inwink-front", age: "il y a 6 min", color: "#E3ECFF", type: "question",
+        context: "Tâche « Export CSV des inscrits » · étape implementation · l'agent attend.", primary: "Envoyer la réponse", secondary: "Mettre en pause la tâche" },
+      plan: { kind: "Validation du plan", letter: "V", title: "Import des tickets Azure DevOps", project: "honeypot", age: "il y a 8 min", color: accentSoft, type: "plan",
+        context: "Étape validation-plan · après ta validation, 3 agents codent le plan.", primary: "Valider le plan", secondary: "Renvoyer à l'analyste" },
+      diff: { kind: "Relecture du diff", letter: "R", title: "Thème sombre du back-office", project: "inwink-front", age: "il y a 25 min", color: "#EDE6FF", type: "diff",
+        context: "Étape relecture-humaine · 14 fichiers changés · la relecture complète s'ouvre dans son propre écran.", primary: "Ouvrir la relecture", secondary: "Plus tard" }
+    };
+    const item = (id) => {
+      const d = all[id]; const on = id === picked;
+      return { ...d, pressed: on ? "true" : "false", pick: () => this.setState({ picked: id }),
+        style: "display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px; border-radius: 12px; font: inherit; text-align: left; color: #1C1B19; cursor: pointer; " + (on ? "background: #FFFFFF; border: 1px solid #1C1B19; box-shadow: 0 1px 0 #1C1B19" : "background: transparent; border: 1px solid #E4E1D9"),
+        iconStyle: "flex: none; width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-family: IBM Plex Mono, monospace; font-size: 12px; font-weight: 600; color: #1C1B19; background: " + d.color };
+    };
+    const sel = all[picked];
+    return {
+      accent, sel,
+      isPermission: sel.type === "permission", isQuestion: sel.type === "question", isPlan: sel.type === "plan", isDiff: sel.type === "diff",
+      groups: [
+        { name: "Bloquent un agent", items: [item("perm"), item("q")] },
+        { name: "Validations", items: [item("plan"), item("diff")] }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

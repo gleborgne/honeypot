@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>HoneyPot — Relecture humaine</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F5F1}
+a{color:#7A4B00}a:hover{color:#4F3000}
+textarea::placeholder{color:#76726A}
+</style>
+</helmet>
+<div style="min-height: 960px; display: flex; flex-direction: column; background: #F6F5F1; color: #1C1B19; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+
+<dc-import name="Header" active="decisions" accent="{{accent}}" hint-size="100%,64px"></dc-import>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; padding: 20px 28px 16px; border-bottom: 1px solid #E4E1D9; background: #FFFFFF">
+<div style="flex: 1 1 420px; min-width: 0">
+<p style="margin: 0 0 4px; font-size: 13px; color: #5F5C55"><a href="Decisions.dc.html">À toi de jouer</a> · relecture-humaine · étape 5 sur 7 · <span style="font-family: 'IBM Plex Mono', monospace">inwink-front</span></p>
+<h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.01em">Thème sombre du back-office</h1>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px">
+<span style="padding: 2px 10px; border-radius: 999px; background: #F1EFE9; color: #3D3A34">14 fichiers · <span style="color: #1F5A37">+612</span> <span style="color: #9A2C20">−188</span></span>
+<span style="padding: 2px 10px; border-radius: 999px; background: #E3F1E8; color: #1F5A37">review-adverse : 0 point bloquant</span>
+<span style="padding: 2px 10px; border-radius: 999px; background: #F1EFE9; color: #3D3A34">tests : 212 réussis</span>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1">
+
+<nav aria-label="Fichiers changés" style="flex: 1 1 240px; max-width: 280px; display: flex; flex-direction: column; gap: 4px; padding: 18px 14px 18px 20px; border-right: 1px solid #E4E1D9">
+<h2 style="margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #6A665E">Fichiers</h2>
+<sc-for list="{{files}}" as="f" hint-placeholder-count="8">
+<button type="button" onClick="{{f.pick}}" aria-pressed="{{f.pressed}}" style="{{f.style}}">
+<span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px">{{f.name}}</span>
+<span style="flex: none; font-size: 12px; color: #1F5A37">+{{f.add}}</span>
+<span style="flex: none; font-size: 12px; color: #9A2C20">−{{f.del}}</span>
+</button>
+</sc-for>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 20px 24px; background: #FFFFFF">
+<article aria-label="Résumé de l'exécution" style="padding: 16px 18px; border: 1px solid #E4E1D9; border-radius: 12px; background: #FCFBF8">
+<p style="margin: 0 0 6px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6A665E">summary.md · rédigé par le rapporteur</p>
+<p style="margin: 0 0 8px">Le thème sombre couvre les 14 écrans du back-office. Les couleurs passent par des variables : un seul fichier change le thème.</p>
+<ul style="margin: 0; padding-left: 18px; color: #3D3A34; display: flex; flex-direction: column; gap: 2px">
+<li>Les contrastes passent le seuil d'accessibilité (4,5 pour 1).</li>
+<li>Point ouvert : les graphiques gardent un fond blanc. L'agent propose une tâche à part.</li>
+</ul>
+</article>
+
+<section aria-label="Diff du fichier" style="flex: 1; display: flex; flex-direction: column; border: 1px solid #E4E1D9; border-radius: 12px; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #E4E1D9; background: #FCFBF8">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500">{{current}}</span>
+<span style="font-size: 12px; color: #6A665E">Clique sur une ligne pour la commenter</span>
+</div>
+<div style="overflow-x: auto; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px">
+<sc-for list="{{lines}}" as="ln" hint-placeholder-count="12">
+<div style="{{ln.style}}"><span style="flex: none; width: 40px; padding-right: 10px; text-align: right; color: #76726A">{{ln.n}}</span><span style="flex: none; width: 16px; color: {{ln.signColor}}">{{ln.sign}}</span><span style="white-space: pre">{{ln.text}}</span></div>
+</sc-for>
+</div>
+<div style="margin: 8px 14px 14px 70px; padding: 10px 12px; border: 1px solid {{accent}}; border-radius: 10px; background: {{accentSoft}}">
+<p style="margin: 0 0 2px; font-size: 12px; color: #5F5C55">Ton commentaire sur la ligne 14</p>
+<p style="margin: 0">Garde la bordure du focus visible en sombre aussi.</p>
+</div>
+</section>
+</main>
+
+<aside aria-label="Décision" style="flex: 1 1 280px; max-width: 320px; display: flex; flex-direction: column; gap: 18px; padding: 20px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Critères de réussite</h2>
+<sc-for list="{{criteria}}" as="c" hint-placeholder-count="3">
+<label style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid #E4E1D9; border-radius: 10px; background: #FFFFFF">
+<input type="checkbox" checked="{{c.checked}}" style="margin-top: 3px; width: 16px; height: 16px; accent-color: #1C1B19">
+<span style="display: flex; flex-direction: column"><span>{{c.text}}</span><span style="font-size: 12px; color: #6A665E">{{c.proof}}</span></span>
+</label>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="verdict" style="font-weight: 600">Message pour les agents</label>
+<textarea id="verdict" rows="3" placeholder="Ce qu'il faut corriger, si tu demandes des corrections." style="padding: 10px 12px; border: 1px solid #D6D2C8; border-radius: 10px; font: inherit; color: #1C1B19; resize: vertical"></textarea>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; margin-top: auto">
+<button type="button" style="padding: 11px 16px; border: 0; border-radius: 10px; background: #1C1B19; font: inherit; font-weight: 600; color: #FFFFFF; cursor: pointer">Valider · passer à push</button>
+<button type="button" style="padding: 11px 16px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19; cursor: pointer">Demander des corrections</button>
+<button type="button" style="padding: 11px 16px; border: 1px solid #E0B4AE; border-radius: 10px; background: #FFFFFF; font: inherit; color: #9A2C20; cursor: pointer">Rejeter et revenir à la sauvegarde</button>
+<p style="margin: 0; font-size: 12px; color: #6A665E">« Demander des corrections » renvoie le travail à l'étape implementation, avec ton message et tes commentaires.</p>
+</div>
+</aside>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E9A422","options":["#E9A422","#3E7BFA","#2F7D4F"]},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? "#E9A422";
+    const accentSoft = accent + "33";
+    const current = (this.state && this.state.file) || "src/theme/tokens.css";
+    const raw = [
+      ["src/theme/tokens.css", 86, 12], ["src/theme/dark.css", 140, 0], ["src/layout/Sidebar.tsx", 22, 18],
+      ["src/layout/Topbar.tsx", 18, 14], ["src/pages/Events.tsx", 31, 27], ["src/pages/Attendees.tsx", 29, 25],
+      ["src/components/Table.tsx", 44, 30], ["src/components/Modal.tsx", 16, 9], ["src/settings/Theme.tsx", 58, 0],
+      ["tests/theme.spec.ts", 72, 0]
+    ];
+    const files = raw.map(([name, add, del]) => ({
+      name, add, del, pressed: name === current ? "true" : "false",
+      pick: () => this.setState({ file: name }),
+      style: "display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 8px; font: inherit; text-align: left; color: #1C1B19; cursor: pointer; border: 1px solid " + (name === current ? "#1C1B19" : "transparent") + "; background: " + (name === current ? "#FFFFFF" : "transparent")
+    }));
+    const L = (n, sign, text) => ({
+      n, sign, text,
+      signColor: sign === "+" ? "#1F5A37" : sign === "−" ? "#9A2C20" : "#76726A",
+      style: "display: flex; padding: 1px 14px 1px 0; background: " + (sign === "+" ? "#E9F4EC" : sign === "−" ? "#FBECEA" : "transparent")
+    });
+    return {
+      accent, accentSoft, files, current,
+      lines: [
+        L(8, " ", ":root {"),
+        L(9, "−", "  --bg: #ffffff;"),
+        L(10, "−", "  --text: #1a1a1a;"),
+        L(9, "+", "  --bg: var(--surface-0);"),
+        L(10, "+", "  --text: var(--ink-0);"),
+        L(11, " ", "  --radius: 8px;"),
+        L(12, " ", "}"),
+        L(13, "+", ""),
+        L(14, "+", "[data-theme=\"dark\"] {"),
+        L(15, "+", "  --surface-0: #15161a;"),
+        L(16, "+", "  --ink-0: #ececef;"),
+        L(17, "+", "  --focus: #8ab4ff;"),
+        L(18, "+", "}")
+      ],
+      criteria: [
+        { text: "Tous les écrans du back-office suivent le thème.", proof: "Vérifié par review-adverse sur 14 écrans", checked: true },
+        { text: "Les contrastes passent 4,5 pour 1.", proof: "Test automatique theme.spec.ts", checked: true },
+        { text: "Le choix du thème est gardé après rechargement.", proof: "À vérifier par toi", checked: false }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

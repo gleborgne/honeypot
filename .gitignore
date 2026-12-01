@@ -1,0 +1,10 @@
+/src/target/
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
+
+# GPUI prototype (milestone 1) build output
+/src/crates/honeypot-desktop/target/

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>HoneyPot — Kanban</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F5F1}
+a{color:#7A4B00}a:hover{color:#4F3000}
+input::placeholder{color:#76726A}
+</style>
+</helmet>
+<div style="min-height: 960px; display: flex; flex-direction: column; background: #F6F5F1; color: #1C1B19; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+
+<dc-import name="Header" active="kanban" accent="{{accent}}" hint-size="100%,64px"></dc-import>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 20px 24px 12px">
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">Kanban</h1>
+<div role="group" aria-label="Filtrer par projet" style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{filters}}" as="fl" hint-placeholder-count="4">
+<button type="button" onClick="{{fl.pick}}" aria-pressed="{{fl.pressed}}" style="{{fl.style}}">{{fl.label}}</button>
+</sc-for>
+</div>
+<label for="q" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Chercher une tâche</label>
+<input id="q" type="search" placeholder="Chercher une tâche" style="margin-left: auto; width: 240px; padding: 8px 12px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19">
+</div>
+<p style="margin: 0 24px 14px; font-size: 13px; color: #5F5C55">Glisser une carte dans sa colonne change sa priorité. La glisser de « À faire » vers « En cours » la lance.</p>
+
+<div style="flex: 1; overflow-x: auto; padding: 0 24px 24px">
+<div style="display: flex; gap: 14px; min-width: min-content; align-items: flex-start">
+<sc-for list="{{columns}}" as="col" hint-placeholder-count="5">
+<section aria-label="{{col.name}}" style="flex: none; width: 262px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: #EFEDE7">
+<h2 style="display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 13px; font-weight: 600"><span style="{{col.dot}}" aria-hidden="true"></span>{{col.name}}<span style="margin-left: auto; font-weight: 400; color: #5F5C55">{{col.count}}</span></h2>
+<sc-for list="{{col.cards}}" as="c" hint-placeholder-count="2">
+<a href="{{c.href}}" style="display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #E4E1D9; border-radius: 12px; background: #FFFFFF; color: #1C1B19; text-decoration: none">
+<span style="font-size: 12px; color: #6A665E"><span style="font-family: 'IBM Plex Mono', monospace">{{c.project}}</span> · {{c.orch}}</span>
+<span style="font-weight: 600">{{c.title}}</span>
+<span style="display: flex; gap: 3px" aria-label="{{c.progressLabel}}">
+<sc-for list="{{c.steps}}" as="st" hint-placeholder-count="7"><span style="{{st}}"></span></sc-for>
+</span>
+<span style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px">
+<sc-for list="{{c.tags}}" as="tg" hint-placeholder-count="2"><span style="{{tg.style}}">{{tg.label}}</span></sc-for>
+</span>
+</a>
+</sc-for>
+</section>
+</sc-for>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E9A422","options":["#E9A422","#3E7BFA","#2F7D4F"]},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? "#E9A422";
+    const accentSoft = accent + "33";
+    const f = (this.state && this.state.f) || "tous";
+    const filters = [["tous", "Tous les projets"], ["honeypot", "honeypot"], ["inwink-front", "inwink-front"], ["api-events", "api-events"]].map(([id, label]) => ({
+      label, pressed: id === f ? "true" : "false", pick: () => this.setState({ f: id }),
+      style: "padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; " + (id === f ? "border: 1px solid #1C1B19; background: #1C1B19; color: #FFFFFF; font-weight: 600" : "border: 1px solid #D6D2C8; background: #FFFFFF; color: #3D3A34")
+    }));
+    const seg = (c) => "flex: 1; height: 5px; border-radius: 3px; background: " + c;
+    const prog = (done, run, human) => Array.from({ length: 7 }, (_, i) => seg(i < done ? "#2F7D4F" : i === done && run ? "#3E7BFA" : i === human ? accent : "#E4E1D9"));
+    const tag = (label, kind) => ({ label, style: "padding: 1px 8px; border-radius: 999px; " + ({ wait: "background: " + accentSoft + "; color: #5A3A00", info: "background: #F1EFE9; color: #3D3A34", ok: "background: #E3F1E8; color: #1F5A37", run: "background: #EEF4FF; color: #23468F" }[kind]) });
+    const card = (project, title, orch, done, run, human, tags, href) => ({
+      project, title, orch, steps: prog(done, run, human), tags, href: href || "Main.dc.html",
+      progressLabel: "Étape " + Math.min(done + 1, 7) + " sur 7"
+    });
+    const cols = [
+      { name: "À faire", color: "#6A665E", cards: [
+        card("honeypot", "Connecteur Codex en ACP", "feature-standard", 0, false, -1, [tag("dépend de 1 tâche", "info")]),
+        card("honeypot", "Bouton Transformer en test", "feature-standard", 0, false, -1, [tag("demain 9 h", "info")]),
+        card("inwink-front", "Corriger le tri des sessions", "bugfix", 0, false, -1, [])
+      ]},
+      { name: "En cours", color: "#3E7BFA", cards: [
+        card("honeypot", "Import des tickets Azure DevOps", "feature-standard", 2, true, 4, [tag("4 agents", "run"), tag("18 min", "info")]),
+        card("honeypot", "Quota Claude dans la barre", "feature-standard", 3, true, 4, [tag("review", "run")]),
+        card("api-events", "Migrer l'API dates", "feature-standard", 2, true, 4, [tag("permission demandée", "wait")], "Decisions.dc.html")
+      ]},
+      { name: "Attend ta réponse", color: accent, cards: [
+        card("honeypot", "Schéma JSON des orchestrations", "feature-standard", 1, false, 1, [tag("plan à valider", "wait")], "Decisions.dc.html"),
+        card("inwink-front", "Export CSV des inscrits", "bugfix", 1, false, 1, [tag("question", "wait")], "Decisions.dc.html")
+      ]},
+      { name: "En relecture", color: "#7A4B00", cards: [
+        card("inwink-front", "Thème sombre du back-office", "feature-standard", 4, false, 4, [tag("14 fichiers", "info")], "Relecture.dc.html")
+      ]},
+      { name: "Terminé", color: "#2F7D4F", cards: [
+        card("honeypot", "Journal JSONL versionné", "feature-standard", 7, false, -1, [tag("PR #41 fusionnée", "ok")]),
+        card("api-events", "Webhook d'inscription", "bugfix", 7, false, -1, [tag("PR #208", "ok")])
+      ]}
+    ];
+    const columns = cols.map((c) => {
+      const cards = f === "tous" ? c.cards : c.cards.filter((k) => k.project === f);
+      return { name: c.name, count: cards.length, cards, dot: "width: 8px; height: 8px; border-radius: 50%; background: " + c.color };
+    });
+    return { accent, filters, columns };
+  }
+}
+</script>
+</body>
+</html>

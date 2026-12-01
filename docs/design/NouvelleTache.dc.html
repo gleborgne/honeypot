@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>HoneyPot — Nouvelle tâche</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F5F1}
+a{color:#7A4B00}a:hover{color:#4F3000}
+input::placeholder,textarea::placeholder{color:#76726A}
+</style>
+</helmet>
+<div style="min-height: 960px; display: flex; flex-direction: column; background: #F6F5F1; color: #1C1B19; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+
+<dc-import name="Header" active="taches" accent="{{accent}}" hint-size="100%,64px"></dc-import>
+
+<div style="display: flex; flex-wrap: wrap; gap: 24px; flex: 1; width: 100%; max-width: 1240px; box-sizing: border-box; margin: 0 auto; padding: 28px 24px">
+
+<form onsubmit="return false" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 22px; padding: 28px 32px; border: 1px solid #E4E1D9; border-radius: 16px; background: #FFFFFF">
+<div>
+<p style="margin: 0 0 4px; font-size: 13px; color: #5F5C55">Projet <span style="font-family: 'IBM Plex Mono', monospace">honeypot</span></p>
+<h1 style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">Nouvelle tâche</h1>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<div style="flex: 2 1 320px; display: flex; flex-direction: column; gap: 6px">
+<label for="t" style="font-weight: 600">Titre</label>
+<input id="t" type="text" value="Import des tickets Azure DevOps" style="padding: 10px 12px; border: 1px solid #D6D2C8; border-radius: 10px; font: inherit; color: #1C1B19">
+</div>
+<div style="flex: 1 1 220px; display: flex; flex-direction: column; gap: 6px">
+<label for="ticket" style="font-weight: 600">Lien du ticket <span style="font-weight: 400; color: #6A665E">(facultatif)</span></label>
+<input id="ticket" type="url" placeholder="https://dev.azure.com/…" style="padding: 10px 12px; border: 1px solid #D6D2C8; border-radius: 10px; font: inherit; color: #1C1B19">
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="d" style="font-weight: 600">Ce que l'agent doit faire</label>
+<textarea id="d" rows="4" style="padding: 10px 12px; border: 1px solid #D6D2C8; border-radius: 10px; font: inherit; color: #1C1B19; resize: vertical">Quand je colle un lien de ticket Azure DevOps, HoneyPot crée la tâche avec le titre, la description et les critères du ticket.</textarea>
+<span style="font-size: 12px; color: #6A665E">Ce texte devient le fichier task.md, lu par tous les agents de la tâche.</span>
+</div>
+
+<fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="padding: 0; margin-bottom: 8px; font-weight: 600">Critères de réussite</legend>
+<sc-for list="{{criteria}}" as="c" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #E4E1D9; border-radius: 10px; background: #FCFBF8"><span aria-hidden="true" style="color: #6A665E">{{c.n}}.</span><span style="flex: 1">{{c.text}}</span></div>
+</sc-for>
+<button type="button" style="align-self: flex-start; padding: 6px 12px; border: 1px dashed #B9B4A8; border-radius: 10px; background: transparent; font: inherit; color: #3D3A34; cursor: pointer">+ Ajouter un critère</button>
+</fieldset>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-weight: 600">Pièces jointes</span>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px; border: 1px dashed #B9B4A8; border-radius: 12px; color: #5F5C55">
+<span style="padding: 4px 10px; border-radius: 8px; background: #F1EFE9; color: #1C1B19; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px">maquette-import.png</span>
+<span>Dépose des fichiers ici, ou <button type="button" style="padding: 0; border: 0; background: none; font: inherit; color: #7A4B00; text-decoration: underline; cursor: pointer">choisis-les</button>.</span>
+</div>
+</div>
+
+<fieldset style="margin: 0; padding: 0; border: 0">
+<legend style="padding: 0; margin-bottom: 8px; font-weight: 600">Orchestration</legend>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{orchs}}" as="o" hint-placeholder-count="3">
+<button type="button" onClick="{{o.pick}}" aria-pressed="{{o.pressed}}" style="{{o.style}}">
+<span style="font-family: 'IBM Plex Mono', monospace; font-weight: 500">{{o.name}}</span>
+<span style="font-size: 12px; color: #5F5C55">{{o.desc}}</span>
+</button>
+</sc-for>
+</div>
+</fieldset>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<fieldset style="flex: 1 1 240px; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
+<legend style="padding: 0; margin-bottom: 8px; font-weight: 600">Dépôts</legend>
+<label style="display: flex; gap: 8px; align-items: center"><input type="checkbox" checked="{{ true }}" style="width: 16px; height: 16px; accent-color: #1C1B19">honeypot-core</label>
+<label style="display: flex; gap: 8px; align-items: center"><input type="checkbox" style="width: 16px; height: 16px; accent-color: #1C1B19">honeypot-ui</label>
+</fieldset>
+<fieldset style="flex: 1 1 240px; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px">
+<legend style="padding: 0; margin-bottom: 8px; font-weight: 600">Où travailler</legend>
+<label style="display: flex; gap: 8px; align-items: center"><input type="radio" name="where" checked="{{ true }}" style="width: 16px; height: 16px; accent-color: #1C1B19">Un worktree à part (conseillé)</label>
+<label style="display: flex; gap: 8px; align-items: center"><input type="radio" name="where" style="width: 16px; height: 16px; accent-color: #1C1B19">La branche courante</label>
+<span style="font-size: 12px; color: #6A665E">Sur la branche courante, le diff mélange ton travail et celui des agents.</span>
+</fieldset>
+<div style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 6px">
+<label for="dep" style="font-weight: 600">Attendre une autre tâche</label>
+<select id="dep" style="padding: 9px 10px; border: 1px solid #D6D2C8; border-radius: 10px; background: #FFFFFF; font: inherit; color: #1C1B19">
+<option>Aucune</option>
+<option>Quota Claude dans la barre</option>
+<option>Schéma JSON des orchestrations</option>
+</select>
+</div>
+</div>
+
+<fieldset style="margin: 0; padding: 0; border: 0">
+<legend style="padding: 0; margin-bottom: 8px; font-weight: 600">Lancement</legend>
+<div role="radiogroup" style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{launches}}" as="l" hint-placeholder-count="3">
+<button type="button" role="radio" aria-checked="{{l.pressed}}" onClick="{{l.pick}}" style="{{l.style}}">{{l.label}}</button>
+</sc-for>
+</div>
+<sc-if value="{{isLater}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; gap: 10px; align-items: center; margin-top: 10px">
+<label for="when" style="color: #5F5C55">Date et heure</label>
+<input id="when" type="datetime-local" value="2026-12-02T09:00" style="padding: 8px 10px; border: 1px solid #D6D2C8; border-radius: 10px; font: inherit; color: #1C1B19">
+</div>
+</sc-if>
+</fieldset>
+
+<div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding-top: 16px; border-top: 1px solid #E4E1D9">
+<a href="Kanban.dc.html" style="padding: 10px 16px; border: 1px solid #D6D2C8; border-radius: 10px; color: #1C1B19; text-decoration: none">Annuler</a>
+<a href="Main.dc.html" style="padding: 10px 18px; border-radius: 10px; background: #1C1B19; color: #FFFFFF; font-weight: 600; text-decoration: none">{{submitLabel}}</a>
+</div>
+</form>
+
+<aside aria-label="Ce qui va se passer" style="flex: 1 1 300px; max-width: 380px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600">Ce qui va se passer</h2>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0">
+<sc-for list="{{preview}}" as="p" hint-placeholder-count="7">
+<li style="display: flex; gap: 12px">
+<span style="display: flex; flex-direction: column; align-items: center"><span style="{{p.dot}}" aria-hidden="true"></span><span style="{{p.line}}" aria-hidden="true"></span></span>
+<span style="display: flex; flex-direction: column; padding-bottom: 14px"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 500">{{p.name}}</span><span style="font-size: 12px; color: #5F5C55">{{p.who}}</span></span>
+</li>
+</sc-for>
+</ol>
+<p style="margin: 0; padding: 12px; border-radius: 10px; background: {{accentSoft}}; font-size: 13px">Les pastilles ambre sont les moments où HoneyPot t'attend. Ils arrivent dans « À toi de jouer ».</p>
+</aside>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#E9A422","options":["#E9A422","#3E7BFA","#2F7D4F"]},"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? "#E9A422";
+    const accentSoft = accent + "33";
+    const orch = (this.state && this.state.orch) || "feature-standard";
+    const launch = (this.state && this.state.launch) || "now";
+    const defs = {
+      "feature-standard": { desc: "Spec, plan validé, code à plusieurs, relecture, PR.", steps: [["spec", "analyste", 0], ["validation-plan", "toi", 1], ["implementation", "superviseur + agents", 0], ["review", "relecteur adverse", 0], ["relecture-humaine", "toi", 1], ["push", "moteur", 0], ["pr", "moteur", 0]] },
+      "bugfix": { desc: "Reproduire, corriger, tester, relire.", steps: [["reproduire", "agent", 0], ["corriger", "agent", 0], ["tests", "moteur", 0], ["relecture-humaine", "toi", 1], ["pr", "moteur", 0]] },
+      "exploration": { desc: "Un agent cherche et rend un rapport, sans toucher au code.", steps: [["recherche", "agent", 0], ["rapport", "rapporteur", 0], ["lecture", "toi", 1]] }
+    };
+    const orchs = Object.keys(defs).map((name) => ({
+      name, desc: defs[name].desc, pressed: name === orch ? "true" : "false",
+      pick: () => this.setState({ orch: name }),
+      style: "display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; font: inherit; text-align: left; color: #1C1B19; cursor: pointer; " + (name === orch ? "border: 1px solid #1C1B19; background: #FFFFFF; box-shadow: 0 1px 0 #1C1B19" : "border: 1px solid #E4E1D9; background: #FCFBF8")
+    }));
+    const st = defs[orch].steps;
+    const preview = st.map(([name, who, human], i) => ({
+      name, who,
+      dot: "flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; " + (human ? "background: " + accent : "border: 2px solid #6A665E; box-sizing: border-box"),
+      line: "flex: 1; width: 2px; background: " + (i < st.length - 1 ? "#D6D2C8" : "transparent")
+    }));
+    const ls = [["now", "Lancer maintenant", "Créer et lancer"], ["later", "À une date", "Programmer le lancement"], ["todo", "Mettre dans « À faire »", "Créer la tâche"]];
+    const launches = ls.map(([id, label]) => ({
+      label, pressed: id === launch ? "true" : "false", pick: () => this.setState({ launch: id }),
+      style: "padding: 8px 14px; border-radius: 999px; font: inherit; cursor: pointer; " + (id === launch ? "border: 1px solid #1C1B19; background: #1C1B19; color: #FFFFFF; font-weight: 600" : "border: 1px solid #D6D2C8; background: #FFFFFF; color: #3D3A34")
+    }));
+    return {
+      accent, accentSoft, orchs, preview, launches,
+      isLater: launch === "later",
+      submitLabel: ls.find((l) => l[0] === launch)[2],
+      criteria: [
+        { n: 1, text: "Coller un lien de ticket crée une tâche avec ce lien." },
+        { n: 2, text: "Le lien est visible sur la carte et dans task.md." }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
