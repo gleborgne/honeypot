@@ -10,6 +10,7 @@ mod client;
 mod components;
 mod fonts;
 mod i18n;
+mod notify;
 mod screens;
 mod store;
 mod theme;
@@ -123,6 +124,8 @@ fn main() {
         eprintln!("honeypot-desktop: service {}", address.base_url);
         Arc::new(CachedClient::new(Arc::new(HttpClient::new(address))))
     };
+    // OS toasts for new inbox items and ended executions; independent of the window.
+    notify::spawn(client.clone(), notify::OsNotifier);
     let route = args
         .screen
         .as_deref()
