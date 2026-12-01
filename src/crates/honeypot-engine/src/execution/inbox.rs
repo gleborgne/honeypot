@@ -11,7 +11,7 @@ use honeypot_harness::UserMessage;
 use super::Engine;
 use super::ctx::ExecutionCtx;
 use crate::error::EngineError;
-use crate::messages::{self, InboxMessage, SentMessage};
+use crate::messages::{self, InboxMessage, SentMessage, SessionInfo};
 use crate::tools::AgentId;
 
 impl Engine {
@@ -24,6 +24,15 @@ impl Engine {
         message: UserMessage,
     ) -> Result<SentMessage, EngineError> {
         self.live(execution)?.send_human_message(agent, message)
+    }
+
+    /// The live session of `agent`, if it runs one now.
+    pub fn agent_session(&self, execution: &ExecutionId, agent: &str) -> Option<SessionInfo> {
+        let ctx = self.services.execution(execution)?;
+        ctx.with_agent(&AgentId::from(agent.to_owned()), |e| {
+            e.live.as_ref().map(|l| l.info(true))
+        })
+        .flatten()
     }
 }
 

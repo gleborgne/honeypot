@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use honeypot_config::{Catalog, load_root, validate::validate};
 use honeypot_core::{
-    EventEnvelope, ExecutionId, ExecutionState, ExecutionStatus, GlobalEvent, GlobalState,
+    ChatId, EventEnvelope, ExecutionId, ExecutionState, ExecutionStatus, GlobalEvent, GlobalState,
     ProjectEvent, ProjectId, ProjectState, Projection, TaskId,
 };
 use honeypot_engine::tools::TaskProposal;
@@ -123,6 +123,12 @@ pub enum Frame {
         envelope: serde_json::Value,
     },
     GlobalEvent {
+        envelope: serde_json::Value,
+    },
+    /// A durable event of a free chat journal (§9).
+    ChatEvent {
+        project: ProjectId,
+        chat: ChatId,
         envelope: serde_json::Value,
     },
     CatalogReloaded {
@@ -534,6 +540,7 @@ impl Core {
 
     /// Forwards what the engine emits that the service must remember (task proposals).
     pub fn spawn_engine_listener(self: &Arc<Self>) {
+        self.spawn_chat_forwarder();
         let core = Arc::clone(self);
         let mut rx = core.engine.subscribe();
         let mut stop = core.subscribe_shutdown();
@@ -546,6 +553,36 @@ impl Core {
                             core.add_proposal(&execution, proposal);
                         }
                         Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        });
+    }
+
+    /// Forwards the chat journal events to the WebSocket frames.
+    fn spawn_chat_forwarder(self: &Arc<Self>) {
+        let core = Arc::clone(self);
+        let mut rx = core.engine.subscribe_chats();
+        let mut stop = core.subscribe_shutdown();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = stop.changed() => break,
+                    event = rx.recv() => match event {
+                        Ok(event) => {
+                            let Ok(envelope) = serde_json::to_value(&event.envelope) else {
+                                continue;
+                            };
+                            core.publish(Frame::ChatEvent {
+                                project: event.project,
+                                chat: event.chat,
+                                envelope,
+                            });
+                        }
+                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                            core.publish(Frame::Lagged { skipped });
+                        }
                         Err(broadcast::error::RecvError::Closed) => break,
                     }
                 }

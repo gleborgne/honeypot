@@ -89,7 +89,7 @@ async fn a_chat_session_starts_in_the_home_folder_and_lives_across_turns() {
         .unwrap();
     assert_eq!(first.delivery, MessageDelivery::Immediate);
     turn_end(&mut rx).await;
-    assert_eq!(f.engine.chat_activity(&chat), Some(false));
+    assert!(!f.engine.chat_session(&chat).unwrap().busy);
 
     let second = f
         .engine
@@ -172,7 +172,7 @@ turns:
         _ => None,
     })
     .await;
-    assert_eq!(f.engine.chat_activity(&chat), Some(true));
+    assert!(f.engine.chat_session(&chat).unwrap().busy);
     // A message written meanwhile is delivered in the running turn (fake: mid-turn input).
     let during = f
         .engine
@@ -212,7 +212,7 @@ async fn a_stopped_chat_resumes_its_harness_session() {
 
     assert!(f.engine.stop_chat(&chat));
     tokio::time::timeout(Duration::from_secs(10), async {
-        while f.engine.chat_activity(&chat).is_some() {
+        while f.engine.chat_session(&chat).is_some() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })

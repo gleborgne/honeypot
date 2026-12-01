@@ -12,7 +12,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use honeypot_core::{ExecutionEvent, ExecutionId, ProjectEvent, ProjectId};
+use honeypot_core::{ChatId, ExecutionEvent, ExecutionId, ProjectEvent, ProjectId};
 use honeypot_engine::EngineEvent;
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
@@ -27,6 +27,8 @@ use crate::error::{ApiError, ApiResult};
 pub struct WsQuery {
     execution: Option<String>,
     project: Option<String>,
+    /// Only the events of this free chat.
+    chat: Option<String>,
     since: Option<u64>,
     project_since: Option<u64>,
     /// Consumed by the authentication middleware.
@@ -56,6 +58,7 @@ pub async fn events(
     let filter = Filter {
         execution,
         project,
+        chat: q.chat.map(ChatId::from),
         since: q.since,
         project_since: q.project_since,
     };
@@ -65,6 +68,7 @@ pub async fn events(
 struct Filter {
     execution: Option<ExecutionId>,
     project: Option<ProjectId>,
+    chat: Option<ChatId>,
     since: Option<u64>,
     project_since: Option<u64>,
 }
@@ -207,6 +211,9 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
 }
 
 fn wanted_engine(core: &Core, filter: &Filter, event: &EngineEvent) -> bool {
+    if filter.chat.is_some() {
+        return false;
+    }
     let id = event.execution();
     if let Some(wanted) = &filter.execution {
         return wanted == id;
@@ -219,7 +226,14 @@ fn wanted_engine(core: &Core, filter: &Filter, event: &EngineEvent) -> bool {
 
 fn wanted_frame(filter: &Filter, frame: &Frame) -> bool {
     match frame {
-        Frame::ProjectEvent { project, .. } => filter.project.as_ref().is_none_or(|p| p == project),
+        Frame::ProjectEvent { project, .. } => {
+            filter.chat.is_none() && filter.project.as_ref().is_none_or(|p| p == project)
+        }
+        Frame::ChatEvent { project, chat, .. } => {
+            filter.execution.is_none()
+                && filter.project.as_ref().is_none_or(|p| p == project)
+                && filter.chat.as_ref().is_none_or(|c| c == chat)
+        }
         _ => true,
     }
 }

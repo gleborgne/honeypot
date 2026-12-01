@@ -1,13 +1,15 @@
 //! REST API v1 (JSON) and the WebSocket. Documented in `API.md`.
 
 mod catalog;
+mod chats;
 mod executions;
 mod inbox;
 mod projects;
+mod sessions;
 mod tasks;
 mod ws;
 
-use axum::extract::{FromRequest, FromRequestParts, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use honeypot_core::{ExecutionId, ProjectId, TaskId};
@@ -74,6 +76,36 @@ pub fn routes() -> Router<AppState> {
             "/executions/{execution}/requests/{request}/answer",
             post(inbox::answer_in_execution),
         )
+        // Agent sessions as a chat, human messages (§6 "Mode chat")
+        .route("/executions/{execution}/sessions", get(sessions::list))
+        .route(
+            "/executions/{execution}/sessions/{agent}/transcript",
+            get(sessions::get_transcript),
+        )
+        .route(
+            "/executions/{execution}/sessions/{agent}/messages",
+            post(sessions::send).layer(DefaultBodyLimit::max(sessions::MESSAGE_BODY_LIMIT)),
+        )
+        .route(
+            "/executions/{execution}/attachments/{file}",
+            get(sessions::attachment),
+        )
+        // Free chats (§9)
+        .route(
+            "/projects/{project}/chats",
+            get(chats::list).post(chats::create),
+        )
+        .route("/chats/{chat}", get(chats::get))
+        .route(
+            "/chats/{chat}/messages",
+            post(chats::send).layer(DefaultBodyLimit::max(sessions::MESSAGE_BODY_LIMIT)),
+        )
+        .route(
+            "/chats/{chat}/requests/{request}/answer",
+            post(chats::answer),
+        )
+        .route("/chats/{chat}/stop", post(chats::stop))
+        .route("/chats/{chat}/attachments/{file}", get(chats::attachment))
         // Inbox
         .route("/inbox", get(inbox::list))
         .route("/inbox/{request}/answer", post(inbox::answer))

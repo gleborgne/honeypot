@@ -52,6 +52,25 @@ impl LiveSession {
             MidTurn::Queue => MessageDelivery::NextTurn,
         }
     }
+
+    pub fn info(&self, busy: bool) -> SessionInfo {
+        SessionInfo {
+            busy,
+            accepts_images: self.accepts_images,
+            queues_mid_turn: self.mid_turn == MidTurn::Queue,
+        }
+    }
+}
+
+/// What a client needs to know to write to a live session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    /// A turn is running (always true for the agents of an execution).
+    pub busy: bool,
+    /// The harness takes images.
+    pub accepts_images: bool,
+    /// A message written during a turn waits for the turn end.
+    pub queues_mid_turn: bool,
 }
 
 /// Checks a message against the limits (text or images, image count, size and type, and

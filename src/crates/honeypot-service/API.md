@@ -19,6 +19,11 @@ Clients translate the `code`. Statuses: 400 `bad_request`, 401 (empty body), 403
 `wrong_answer_kind`, `unknown_repo`, `invalid_orchestration`, `invalid_artifact_name`,
 `start_failed`, `invalid`), 500 `internal`.
 
+Human messages and chats add: 404 `unknown_agent`, `unknown_chat`, `unknown_attachment`;
+409 `agent_not_running`; 413 `image_too_large` (over 5 MB); 415 `image_type_unsupported`
+(not png, jpeg, gif or webp); 422 `empty_message`, `too_many_images` (over 4),
+`images_unsupported` (the harness takes no images), `harness_required`.
+
 ## Routes (prefix `/api/v1`)
 
 ### Service
@@ -71,6 +76,45 @@ depends_on, blocked, column, latest_execution, status, created_at, updated_at`.
 | GET | `/executions/{e}/artifacts/{name}` | raw text |
 | GET | `/executions/{e}/diff` | diff of the execution (computed with git) |
 
+### Agent sessions as a chat (§6 "Mode chat")
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/executions/{e}/sessions` | agents that had a session: `agent` (id, `dev-1`), `name`, `step`, `harness`, `model`, `started_at`, `last_activity`, `messages`, `live` |
+| GET | `/executions/{e}/sessions/{agent}/transcript` | `{agent, live, entries}`, folded from the journal |
+| POST | `/executions/{e}/sessions/{agent}/messages` | message body (below) -> 201 `{id, delivery, attachments}`; 409 `agent_not_running` when the agent has no running session |
+| GET | `/executions/{e}/attachments/{file}` | an image of a message, with its media type |
+
+`live` is `null` when the agent is not running, otherwise `{busy, accepts_images,
+queues_mid_turn}`. `queues_mid_turn: true` means a message written during a turn waits for the
+turn end (`delivery: "next_turn"`); otherwise the harness reads it at once (`"immediate"`).
+
+Message body (up to 32 MB): `{"text": "...", "images": [{"media_type": "image/png", "data":
+"<base64>"}]}`; text or at least one image; at most 4 images of 5 MB each. Images are stored
+in the data folder (`attachments/<message>-<n>.<ext>` next to the journal), never in the journal.
+
+Transcript entries: `{seq, ts, kind, ...}` with `kind` one of `session_started {step, name,
+harness, model}`, `agent_message {text}`, `tool_call {call_id, tool, input, output, is_error}`,
+`permission {request, tool, input, decision}` (`decision: null` while pending),
+`human_message {id, text, attachments: [{id, media_type, size, file}], delivery, delivered}`,
+`turn_completed`, `error {message}`.
+
+### Free chats (§9)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/projects/{p}/chats` | chats of the project, most recent activity first |
+| POST | `/projects/{p}/chats` | `{harness?, model?, agent?, title?}` -> 201 chat view; harness and model default to the `chat` agent's, 422 `harness_required` without one |
+| GET | `/chats/{c}` | chat view plus `home` (the project's home folder) and `entries` (transcript) |
+| POST | `/chats/{c}/messages` | message body -> 201 `{id, delivery, attachments}`; starts the session, or resumes it |
+| POST | `/chats/{c}/requests/{request}/answer` | `{"decision": "allow_once"\|"allow_always"\|"deny"}` -> 204 |
+| POST | `/chats/{c}/stop` | stops the session (204); the next message resumes it |
+| GET | `/chats/{c}/attachments/{file}` | an image of a message |
+
+Chat view: `id, project, harness, model, agent, title, created_at, last_activity, messages,
+live`. The session runs in the project's home folder with the repositories as additional
+directories, on their current branch, under the permission policy of the `chat` agent (project
+rules applied). Its journal is `chats/<id>/events.jsonl` (same events as an execution agent,
+step and agent `chat`).
+
 ### Inbox (decisions waiting for a human)
 | Method | Path | Notes |
 |---|---|---|
@@ -86,7 +130,8 @@ permission requests take `{"decision": "allow_once"|"allow_always"|"deny"}`. A m
 
 ## WebSocket `GET /api/v1/events`
 
-Query: `execution=<id>` and/or `project=<id>` filter the stream; `since=<seq>` (with `execution`)
+Query: `execution=<id>` and/or `project=<id>` filter the stream, `chat=<id>` keeps only that
+chat's events; `since=<seq>` (with `execution`)
 first replays the execution's durable events from that seq; `project_since=<seq>` (with `project`)
 does the same for the project journal. Events are subscribed to before the journals are read and
 deduplicated by seq: nothing is lost or repeated.
@@ -95,6 +140,7 @@ Text frames, tagged by `type`:
 - Engine events, as is: `journal` (`execution`, `envelope {v, seq, ts, event}`), `delta` (ephemeral
   streamed text: `execution, step, agent, text`), `notification`, `task_proposed`.
 - Service frames: `hello`, `project_event` (`project`, `envelope`), `global_event`,
+  `chat_event` (`project`, `chat`, `envelope`: a durable event of a chat journal),
   `catalog_reloaded` (`errors`, `warnings`), `lagged` (`skipped`): the client was too slow and
   deltas were dropped; durable events can be re-read with the catch-up parameters.
 

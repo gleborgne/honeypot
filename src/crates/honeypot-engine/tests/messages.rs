@@ -77,6 +77,8 @@ async fn a_message_with_an_image_reaches_the_running_agent() {
     let mut rx = f.engine.subscribe();
     let (handle, id, agent, request) = started(&f, &mut rx).await;
 
+    let live = f.engine.agent_session(&id, &agent).unwrap();
+    assert!(live.accepts_images && !live.queues_mid_turn);
     let sent = f
         .engine
         .send_message(

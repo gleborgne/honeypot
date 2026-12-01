@@ -81,6 +81,23 @@ impl From<EngineError> for ApiError {
                 Self::invalid("invalid_artifact_name", e.to_string())
             }
             EngineError::Invalid(_) => Self::invalid("invalid", e.to_string()),
+            // Human messages and chats.
+            EngineError::UnknownAgent(_) => Self::not_found("unknown_agent", e.to_string()),
+            EngineError::UnknownChat(_) => Self::not_found("unknown_chat", e.to_string()),
+            EngineError::AgentNotRunning(_) => Self::conflict("agent_not_running", e.to_string()),
+            EngineError::EmptyMessage => Self::invalid("empty_message", e.to_string()),
+            EngineError::TooManyImages { .. } => Self::invalid("too_many_images", e.to_string()),
+            EngineError::ImageTooLarge { .. } => Self::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "image_too_large",
+                e.to_string(),
+            ),
+            EngineError::ImageTypeUnsupported(_) => Self::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "image_type_unsupported",
+                e.to_string(),
+            ),
+            EngineError::ImagesUnsupported => Self::invalid("images_unsupported", e.to_string()),
             _ => Self::internal(e),
         }
     }

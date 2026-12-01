@@ -1,0 +1,322 @@
+//! Free chats (§9): create, list, read as a chat, write to, answer their permissions.
+//!
+//! The chat itself is journaled in the project journal (`ChatCreated`: harness and model
+//! fixed at creation); its conversation in `chats/<id>/events.jsonl`, written by the engine.
+
+use std::path::PathBuf;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use honeypot_config::ResolveError;
+use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::projection::{ChatRecord, TranscriptEntry, transcript};
+use honeypot_core::{
+    ChatId, EventEnvelope, ExecutionEvent, HarnessKind, PermissionDecision, ProjectEvent,
+    ProjectId, RequestId,
+};
+use honeypot_engine::chat::{CHAT_AGENT, ChatSpec, default_chat_agent};
+use honeypot_engine::messages::{SentMessage, SessionInfo};
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use super::sessions::{MessageBody, attachment_response};
+use super::{ApiJson, project_id};
+use crate::AppState;
+use crate::core::Core;
+use crate::error::{ApiError, ApiResult};
+
+#[derive(Serialize)]
+pub struct ChatView {
+    id: ChatId,
+    project: ProjectId,
+    harness: HarnessKind,
+    model: Option<String>,
+    /// Agent definition (`chat` by default).
+    agent: String,
+    title: Option<String>,
+    created_at: Timestamp,
+    last_activity: Timestamp,
+    /// Agent and human messages.
+    messages: usize,
+    /// The running session, `null` when it is stopped (the next message resumes it).
+    live: Option<SessionInfo>,
+}
+
+#[derive(Serialize)]
+pub struct ChatDetailView {
+    #[serde(flatten)]
+    chat: ChatView,
+    /// The project's home folder, where the chat agent works.
+    home: PathBuf,
+    entries: Vec<TranscriptEntry>,
+}
+
+fn chat_journal(
+    core: &Core,
+    project: &ProjectId,
+    chat: &ChatId,
+) -> Vec<EventEnvelope<ExecutionEvent>> {
+    let path = core.layout.chat_events(project, chat);
+    if !path.exists() {
+        return Vec::new();
+    }
+    honeypot_store::read_from::<ExecutionEvent>(path, 1).unwrap_or_default()
+}
+
+fn chat_view(
+    core: &Core,
+    project: &ProjectId,
+    id: &ChatId,
+    record: &ChatRecord,
+    events: &[EventEnvelope<ExecutionEvent>],
+) -> ChatView {
+    let messages = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.event,
+                ExecutionEvent::AgentMessage { .. } | ExecutionEvent::HumanMessage { .. }
+            )
+        })
+        .count();
+    ChatView {
+        id: id.clone(),
+        project: project.clone(),
+        harness: record.harness,
+        model: record.model.clone(),
+        agent: record
+            .agent
+            .clone()
+            .unwrap_or_else(|| CHAT_AGENT.to_owned()),
+        title: record.title.clone(),
+        created_at: record.created_at,
+        last_activity: events.last().map_or(record.created_at, |e| e.ts),
+        messages,
+        live: core.engine.chat_session(id),
+    }
+}
+
+/// The project and record of a chat.
+fn find(core: &Core, chat: &ChatId) -> ApiResult<(ProjectId, ChatRecord)> {
+    for project in core.project_ids() {
+        if let Ok(state) = core.project_state(&project)
+            && let Some(record) = state.chats.get(chat)
+        {
+            return Ok((project, record.clone()));
+        }
+    }
+    Err(ApiError::not_found(
+        "unknown_chat",
+        format!("no chat {chat}"),
+    ))
+}
+
+/// The chat agent of a project: `name` from the root folder, or the default one.
+fn chat_agent(core: &Core, project: &ProjectId, name: &str) -> ApiResult<Option<ResolvedAgent>> {
+    honeypot_config::resolve_agent(&core.catalog(), project.as_str(), name).map_err(|e| match &e {
+        ResolveError::UnknownProject(_) => {
+            ApiError::not_found("unknown_project", e.message_in("en"))
+        }
+        _ => ApiError::invalid("invalid_agent", e.message_in("en")),
+    })
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    Path(project): Path<String>,
+) -> ApiResult<Json<Vec<ChatView>>> {
+    let core = &state.core;
+    let project = project_id(project);
+    let pstate = core.project_state(&project)?;
+    let mut chats: Vec<ChatView> = pstate
+        .chats
+        .iter()
+        .map(|(id, record)| {
+            chat_view(
+                core,
+                &project,
+                id,
+                record,
+                &chat_journal(core, &project, id),
+            )
+        })
+        .collect();
+    chats.sort_by_key(|c| std::cmp::Reverse(c.last_activity));
+    Ok(Json(chats))
+}
+
+#[derive(Deserialize, Default)]
+pub struct CreateBody {
+    /// Default: the harness of the chat agent.
+    #[serde(default)]
+    harness: Option<HarnessKind>,
+    #[serde(default)]
+    model: Option<String>,
+    /// Agent definition; default `chat`.
+    #[serde(default)]
+    agent: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    Path(project): Path<String>,
+    ApiJson(body): ApiJson<CreateBody>,
+) -> ApiResult<(StatusCode, Json<ChatView>)> {
+    let core = &state.core;
+    let project = project_id(project);
+    core.project(&project)?;
+    let name = body.agent.clone().unwrap_or_else(|| CHAT_AGENT.to_owned());
+    let agent = chat_agent(core, &project, &name)?;
+    if agent.is_none() && body.agent.is_some() {
+        return Err(ApiError::not_found(
+            "unknown_agent",
+            format!("no agent {name} in project {project}"),
+        ));
+    }
+    let harness = body
+        .harness
+        .or(agent.as_ref().map(|a| a.harness))
+        .ok_or_else(|| {
+            ApiError::invalid(
+                "harness_required",
+                "no `chat` agent is defined: choose a harness",
+            )
+        })?;
+    let model = body
+        .model
+        .clone()
+        .or_else(|| agent.as_ref().and_then(|a| a.model.clone()));
+    let id = ChatId::new();
+    let title = body.title.filter(|t| !t.trim().is_empty());
+    let envelope = core.append_project(
+        &project,
+        ProjectEvent::ChatCreated {
+            chat: id.clone(),
+            harness,
+            model: model.clone(),
+            agent: body.agent,
+            title: title.clone(),
+        },
+    )?;
+    let record = ChatRecord {
+        harness,
+        model,
+        created_at: envelope.ts,
+        agent: Some(name),
+        title,
+    };
+    Ok((
+        StatusCode::CREATED,
+        Json(chat_view(core, &project, &id, &record, &[])),
+    ))
+}
+
+pub async fn get(
+    State(state): State<AppState>,
+    Path(chat): Path<String>,
+) -> ApiResult<Json<ChatDetailView>> {
+    let core = &state.core;
+    let id = ChatId::from(chat);
+    let (project, record) = find(core, &id)?;
+    let events = chat_journal(core, &project, &id);
+    let home = core
+        .catalog()
+        .projects
+        .get(project.as_str())
+        .map(|p| p.home_dir.clone())
+        .unwrap_or_default();
+    Ok(Json(ChatDetailView {
+        chat: chat_view(core, &project, &id, &record, &events),
+        home,
+        entries: transcript(&events, CHAT_AGENT),
+    }))
+}
+
+/// Writes to a chat; starts (or resumes) its session when it is not running.
+pub async fn send(
+    State(state): State<AppState>,
+    Path(chat): Path<String>,
+    ApiJson(body): ApiJson<MessageBody>,
+) -> ApiResult<(StatusCode, Json<SentMessage>)> {
+    let core = &state.core;
+    let id = ChatId::from(chat);
+    let (project, record) = find(core, &id)?;
+    let catalog = core.catalog();
+    let entry = catalog.projects.get(project.as_str()).ok_or_else(|| {
+        ApiError::not_found(
+            "unknown_project",
+            format!("project {project} is not in the root folder"),
+        )
+    })?;
+    let name = record
+        .agent
+        .clone()
+        .unwrap_or_else(|| CHAT_AGENT.to_owned());
+    // Harness and model stay those of the creation (§9).
+    let mut agent = chat_agent(core, &project, &name)?
+        .unwrap_or_else(|| default_chat_agent(record.harness, record.model.clone()));
+    if agent.harness != record.harness {
+        agent.fallback = None;
+    }
+    agent.harness = record.harness;
+    agent.model = record.model.clone();
+    let spec = ChatSpec {
+        project,
+        chat: id,
+        home: entry.home_dir.clone(),
+        repos: entry
+            .config
+            .value
+            .repos
+            .iter()
+            .map(|r| PathBuf::from(&r.path))
+            .collect(),
+        agent,
+    };
+    let sent = core.engine.send_chat_message(spec, body.into()).await?;
+    Ok((StatusCode::CREATED, Json(sent)))
+}
+
+#[derive(Deserialize)]
+pub struct PermissionBody {
+    decision: PermissionDecision,
+}
+
+pub async fn answer(
+    State(state): State<AppState>,
+    Path((chat, request)): Path<(String, String)>,
+    ApiJson(body): ApiJson<PermissionBody>,
+) -> ApiResult<StatusCode> {
+    let core = &state.core;
+    let id = ChatId::from(chat);
+    find(core, &id)?;
+    core.engine
+        .answer_chat_permission(&id, &RequestId::from(request), body.decision)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Stops the chat session (the next message resumes it).
+pub async fn stop(
+    State(state): State<AppState>,
+    Path(chat): Path<String>,
+) -> ApiResult<StatusCode> {
+    let core = &state.core;
+    let id = ChatId::from(chat);
+    find(core, &id)?;
+    core.engine.stop_chat(&id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn attachment(
+    State(state): State<AppState>,
+    Path((chat, file)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let core = &state.core;
+    let id = ChatId::from(chat);
+    let (project, _) = find(core, &id)?;
+    attachment_response(&core.layout.chat_attachments(&project, &id), &file)
+}

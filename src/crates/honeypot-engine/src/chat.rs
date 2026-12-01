@@ -38,7 +38,7 @@ use crate::error::EngineError;
 use crate::execution::Engine;
 use crate::execution::agent::{TokenGuard, effort_name, skill_sources};
 use crate::execution::ctx::Services;
-use crate::messages::{self, InboxMessage, LiveSession, SentMessage, journal_output};
+use crate::messages::{self, InboxMessage, LiveSession, SentMessage, SessionInfo, journal_output};
 use crate::permissions::{self, PolicyVerdict};
 use crate::sync::lock;
 use crate::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP};
@@ -289,12 +289,12 @@ impl Engine {
         self.services.chats.events.subscribe()
     }
 
-    /// Whether the chat has a running session, and whether a turn is running.
-    pub fn chat_activity(&self, chat: &ChatId) -> Option<bool> {
+    /// The running session of a chat, if any.
+    pub fn chat_session(&self, chat: &ChatId) -> Option<SessionInfo> {
         self.services
             .chats
             .get(chat)
-            .map(|c| c.busy.load(Ordering::SeqCst))
+            .map(|c| c.live.info(c.busy.load(Ordering::SeqCst)))
     }
 
     /// Stops the session of a chat (it resumes on the next message).

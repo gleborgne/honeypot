@@ -125,8 +125,13 @@ impl Env {
     }
 
     pub fn config(&self) -> ServiceConfig {
+        self.config_with_script(FAKE_SCRIPT)
+    }
+
+    /// [`Env::config`] with another fake scenario (every session plays it).
+    pub fn config_with_script(&self, yaml: &str) -> ServiceConfig {
         let mut registry = HarnessRegistry::new();
-        let script = FakeScript::from_yaml(FAKE_SCRIPT).unwrap();
+        let script = FakeScript::from_yaml(yaml).unwrap();
         registry.register_bridged(HarnessKind::Fake, Arc::new(FakeHarness::new(script)));
         let mut config = ServiceConfig::new(self.layout.clone(), &self.root);
         config.addr = SocketAddr::from(([127, 0, 0, 1], 0));
