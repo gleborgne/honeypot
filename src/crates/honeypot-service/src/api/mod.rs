@@ -1,0 +1,126 @@
+//! REST API v1 (JSON) and the WebSocket. Documented in `API.md`.
+
+mod catalog;
+mod executions;
+mod inbox;
+mod projects;
+mod tasks;
+mod ws;
+
+use axum::extract::{FromRequest, FromRequestParts, State};
+use axum::routing::{delete, get, post, put};
+use axum::{Json, Router};
+use honeypot_core::{ExecutionId, ProjectId, TaskId};
+use serde_json::json;
+
+use crate::AppState;
+use crate::error::ApiError;
+
+/// JSON body whose parse errors become [`ApiError`]s.
+#[derive(FromRequest)]
+#[from_request(via(axum::Json), rejection(ApiError))]
+pub struct ApiJson<T>(pub T);
+
+/// Query string whose parse errors become [`ApiError`]s.
+#[derive(FromRequestParts)]
+#[from_request(via(axum::extract::Query), rejection(ApiError))]
+pub struct ApiQuery<T>(pub T);
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/info", get(info))
+        .route("/status", get(status))
+        // Projects
+        .route("/projects", get(projects::list).post(projects::add))
+        .route("/projects/{project}", delete(projects::remove))
+        // Catalog
+        .route("/catalog/agents", get(catalog::agents))
+        .route("/catalog/orchestrations", get(catalog::orchestrations))
+        .route("/catalog/diagnostics", get(catalog::diagnostics))
+        .route("/catalog/reload", post(catalog::reload))
+        // Tasks and kanban
+        .route(
+            "/projects/{project}/tasks",
+            get(tasks::list).post(tasks::create),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}",
+            get(tasks::get).patch(tasks::update).delete(tasks::remove),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}/dependencies/{dependency}",
+            put(tasks::add_dependency).delete(tasks::remove_dependency),
+        )
+        .route("/projects/{project}/kanban", get(tasks::project_kanban))
+        .route("/kanban", get(tasks::global_kanban))
+        // Executions
+        .route(
+            "/projects/{project}/tasks/{task}/executions",
+            get(executions::list_for_task).post(executions::start),
+        )
+        .route("/executions/{execution}", get(executions::get))
+        .route("/executions/{execution}/cancel", post(executions::cancel))
+        .route("/executions/{execution}/events", get(executions::events))
+        .route(
+            "/executions/{execution}/artifacts",
+            get(executions::artifacts),
+        )
+        .route(
+            "/executions/{execution}/artifacts/{*name}",
+            get(executions::artifact),
+        )
+        .route("/executions/{execution}/diff", get(executions::diff))
+        .route(
+            "/executions/{execution}/requests/{request}/answer",
+            post(inbox::answer_in_execution),
+        )
+        // Inbox
+        .route("/inbox", get(inbox::list))
+        .route("/inbox/{request}/answer", post(inbox::answer))
+        .route("/proposals/{proposal}/accept", post(inbox::accept_proposal))
+        .route(
+            "/proposals/{proposal}/dismiss",
+            post(inbox::dismiss_proposal),
+        )
+        // WebSocket
+        .route("/events", get(ws::events))
+}
+
+async fn info(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "data_dir": state.core.layout.root(),
+        "root": state.core.root,
+    }))
+}
+
+async fn status(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let core = &state.core;
+    let catalog = core.catalog();
+    let errors = catalog
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == honeypot_config::Severity::Error)
+        .count();
+    Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "root": core.root,
+        "data_dir": core.layout.root(),
+        "projects": core.project_ids(),
+        "live_executions": core.engine.live_executions(),
+        "diagnostics": { "errors": errors, "warnings": catalog.diagnostics.len() - errors },
+        "startup": core.startup,
+    }))
+}
+
+pub(crate) fn project_id(raw: String) -> ProjectId {
+    ProjectId::from(raw)
+}
+
+pub(crate) fn task_id(raw: String) -> TaskId {
+    TaskId::from(raw)
+}
+
+pub(crate) fn execution_id(raw: String) -> ExecutionId {
+    ExecutionId::from(raw)
+}

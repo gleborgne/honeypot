@@ -1,0 +1,407 @@
+//! Executions: start, state, cancel, journal, artifacts, diff (spec §8).
+
+use std::collections::BTreeMap;
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use honeypot_config::ResolveError;
+use honeypot_config::model::RepoConfig;
+use honeypot_core::projection::{ArtifactRecord, CheckpointRecord, ExecutionState, StepRecord};
+use honeypot_core::{
+    ExecutionEvent, ExecutionId, ExecutionStatus, ProjectEvent, ProjectId, StepId, TaskId,
+};
+use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
+use honeypot_engine::{EngineError, StartRequest, TaskSpec, WorkspaceMode};
+use honeypot_git::Repo;
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use super::inbox::{PendingView, pending_views};
+use super::tasks::{ExecutionSummary, find_task, is_active};
+use super::{ApiJson, ApiQuery, execution_id, project_id, task_id};
+use crate::AppState;
+use crate::core::{Core, ExecRef};
+use crate::error::{ApiError, ApiResult};
+
+#[derive(Serialize)]
+pub struct ExecutionView {
+    id: ExecutionId,
+    project: ProjectId,
+    task: TaskId,
+    orchestration: String,
+    /// Status shown to the user (pending requests taken into account).
+    status: ExecutionStatus,
+    reason: Option<String>,
+    /// Running in this service process (otherwise rebuilt from its journal).
+    live: bool,
+    steps: BTreeMap<StepId, StepRecord>,
+    pending: Vec<PendingView>,
+    artifacts: Vec<ArtifactRecord>,
+    checkpoints: Vec<CheckpointRecord>,
+    started_at: Option<Timestamp>,
+    updated_at: Option<Timestamp>,
+}
+
+fn view(core: &Core, id: &ExecutionId, exec: &ExecRef, state: ExecutionState) -> ExecutionView {
+    ExecutionView {
+        id: id.clone(),
+        project: exec.project.clone(),
+        task: exec.task.clone(),
+        orchestration: exec.orchestration.clone(),
+        status: state.status(),
+        reason: state.status_reason.clone(),
+        live: core.engine.live_executions().contains(id),
+        pending: pending_views(&state),
+        steps: state.steps,
+        artifacts: state.artifacts,
+        checkpoints: state.checkpoints,
+        started_at: state.started_at,
+        updated_at: state.updated_at,
+    }
+}
+
+fn lookup(core: &Core, id: &ExecutionId) -> ApiResult<(ExecRef, ExecutionState)> {
+    let exec = core
+        .exec_ref(id)
+        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
+    let state = core.exec_state(&exec.project, id).ok_or_else(|| {
+        ApiError::not_found(
+            "unknown_execution",
+            format!("no journal for execution {id}"),
+        )
+    })?;
+    Ok((exec, state))
+}
+
+#[derive(Deserialize)]
+pub struct StartBody {
+    orchestration: String,
+    /// `worktree` (default) or `current_branch`.
+    #[serde(default)]
+    mode: Option<WorkspaceMode>,
+    /// Repositories (names from `projet.yaml`); absent = all of them.
+    #[serde(default)]
+    repos: Option<Vec<String>>,
+}
+
+pub async fn start(
+    State(state): State<AppState>,
+    axum::extract::Path((project, task)): axum::extract::Path<(String, String)>,
+    ApiJson(body): ApiJson<StartBody>,
+) -> ApiResult<(StatusCode, Json<ExecutionView>)> {
+    let core = Arc::clone(&state.core);
+    let (project, task) = (project_id(project), task_id(task));
+
+    let pstate = core.project_state(&project)?;
+    let record = find_task(&pstate, &task)?;
+    if pstate.is_blocked(&task, |e| core.exec_status(&project, e)) {
+        return Err(ApiError::conflict(
+            "task_blocked",
+            "a dependency of the task is not done",
+        ));
+    }
+    let active = record
+        .latest_execution()
+        .and_then(|e| core.exec_status(&project, e))
+        .is_some_and(is_active);
+    if active {
+        return Err(ApiError::conflict(
+            "execution_active",
+            "the task already has an execution in progress",
+        ));
+    }
+
+    // The configuration is frozen here (§3): later edits of the YAML do not touch it.
+    let catalog = core.catalog();
+    let resolved = honeypot_config::resolve(&catalog, project.as_str(), &body.orchestration)
+        .map_err(|e| match &e {
+            ResolveError::UnknownProject(_) => {
+                ApiError::not_found("unknown_project", e.message_in("en"))
+            }
+            ResolveError::UnknownOrchestration { .. } => {
+                ApiError::not_found("unknown_orchestration", e.message_in("en"))
+            }
+            ResolveError::InvalidCatalog(_) => {
+                ApiError::invalid("invalid_orchestration", e.message_in("en"))
+            }
+        })?;
+
+    let request = StartRequest {
+        task: TaskSpec {
+            id: task.clone(),
+            title: record.title.clone(),
+            description: record.description.clone(),
+            success_criteria: record.success_criteria.clone(),
+        },
+        resolved,
+        mode: body.mode.unwrap_or(WorkspaceMode::Worktree),
+        repos: body.repos,
+    };
+    let engine = core.engine.clone();
+    // Preparing worktrees runs git: off the async threads.
+    let handle = tokio::task::spawn_blocking(move || engine.start(request))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(|e| match e {
+            EngineError::UnknownRepo(_) => ApiError::from(e),
+            other => ApiError::invalid("start_failed", other.to_string()),
+        })?;
+
+    let id = handle.id().clone();
+    let exec = ExecRef {
+        project: project.clone(),
+        task: task.clone(),
+        orchestration: body.orchestration.clone(),
+    };
+    core.register_execution(id.clone(), exec.clone());
+    if let Err(e) = core.append_project(
+        &project,
+        ProjectEvent::ExecutionCreated {
+            task: task.clone(),
+            execution: id.clone(),
+            orchestration: body.orchestration,
+        },
+    ) {
+        tracing::error!(execution = %id, error = %e, "cannot journal the execution creation");
+    }
+    let state_now = handle.state();
+    let waiter_id = id.clone();
+    tokio::spawn(async move {
+        let outcome = handle.wait().await;
+        tracing::info!(execution = %waiter_id, status = ?outcome.status, "execution ended");
+    });
+    Ok((
+        StatusCode::CREATED,
+        Json(view(&core, &id, &exec, state_now)),
+    ))
+}
+
+pub async fn list_for_task(
+    State(state): State<AppState>,
+    Path((project, task)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<ExecutionSummary>>> {
+    let core = &state.core;
+    let (project, task) = (project_id(project), task_id(task));
+    let pstate = core.project_state(&project)?;
+    let record = find_task(&pstate, &task)?;
+    Ok(Json(
+        record
+            .executions
+            .iter()
+            .map(|e| ExecutionSummary::new(core, &project, e))
+            .collect(),
+    ))
+}
+
+pub async fn get(
+    State(state): State<AppState>,
+    Path(execution): Path<String>,
+) -> ApiResult<Json<ExecutionView>> {
+    let core = &state.core;
+    let id = execution_id(execution);
+    let (exec, st) = lookup(core, &id)?;
+    Ok(Json(view(core, &id, &exec, st)))
+}
+
+pub async fn cancel(
+    State(state): State<AppState>,
+    Path(execution): Path<String>,
+) -> ApiResult<Json<ExecutionView>> {
+    let core = &state.core;
+    let id = execution_id(execution);
+    let (exec, _) = lookup(core, &id)?;
+    core.engine.cancel(&id).await.map_err(|e| match e {
+        EngineError::UnknownExecution(_) => {
+            ApiError::conflict("not_running", format!("execution {id} is not running"))
+        }
+        other => other.into(),
+    })?;
+    let (_, st) = lookup(core, &id)?;
+    Ok(Json(view(core, &id, &exec, st)))
+}
+
+#[derive(Deserialize)]
+pub struct EventsQuery {
+    /// First `seq` to return (default 1).
+    from: Option<u64>,
+}
+
+/// Durable events of the execution journal, from a sequence number (catch-up, rewind).
+pub async fn events(
+    State(state): State<AppState>,
+    Path(execution): Path<String>,
+    ApiQuery(q): ApiQuery<EventsQuery>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let core = &state.core;
+    let id = execution_id(execution);
+    let (exec, _) = lookup(core, &id)?;
+    let path = core.layout.execution_events(&exec.project, &id);
+    let events = honeypot_store::read_from::<ExecutionEvent>(path, q.from.unwrap_or(1))?;
+    Ok(Json(
+        serde_json::json!({ "execution": id, "events": events }),
+    ))
+}
+
+#[derive(Serialize)]
+pub struct ArtifactFile {
+    name: String,
+    size: u64,
+}
+
+fn collect_artifacts(dir: &FsPath, prefix: &str, out: &mut Vec<ArtifactFile>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue; // temporary files of atomic writes
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            collect_artifacts(&path, &format!("{prefix}{name}/"), out);
+        } else if let Ok(meta) = entry.metadata() {
+            out.push(ArtifactFile {
+                name: format!("{prefix}{name}"),
+                size: meta.len(),
+            });
+        }
+    }
+}
+
+pub async fn artifacts(
+    State(state): State<AppState>,
+    Path(execution): Path<String>,
+) -> ApiResult<Json<Vec<ArtifactFile>>> {
+    let core = &state.core;
+    let id = execution_id(execution);
+    let (exec, _) = lookup(core, &id)?;
+    let mut files = Vec::new();
+    collect_artifacts(
+        &core.layout.execution_artifacts(&exec.project, &id),
+        "",
+        &mut files,
+    );
+    // The diff is computed on demand, like for the agents.
+    if !files.iter().any(|f| f.name == EXECUTION_DIFF) {
+        files.push(ArtifactFile {
+            name: EXECUTION_DIFF.to_owned(),
+            size: 0,
+        });
+    }
+    Ok(Json(files))
+}
+
+/// Raw content of an artifact (`review/findings` addresses a sub-orchestration scope).
+pub async fn artifact(
+    State(state): State<AppState>,
+    Path((execution, name)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let core = &state.core;
+    let id = execution_id(execution);
+    let (exec, st) = lookup(core, &id)?;
+    let segments: Vec<&str> = name.split('/').collect();
+    for segment in &segments {
+        ArtifactScope::validate_name(segment)?;
+    }
+    let bytes = if name == EXECUTION_DIFF {
+        diff_of(Arc::clone(core), &id, &exec, &st)
+            .await?
+            .into_bytes()
+    } else {
+        let mut path: PathBuf = core.layout.execution_artifacts(&exec.project, &id);
+        path.extend(&segments);
+        std::fs::read(&path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => {
+                ApiError::not_found("unknown_artifact", format!("no artifact {name}"))
+            }
+            _ => ApiError::internal(e),
+        })?
+    };
+    let content_type = if std::str::from_utf8(&bytes).is_ok() {
+        "text/plain; charset=utf-8"
+    } else {
+        "application/octet-stream"
+    };
+    let mut response = bytes.into_response();
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    Ok(response)
+}
+
+/// Unified diff of the repositories of the execution against their first checkpoint.
+pub async fn diff(
+    State(state): State<AppState>,
+    Path(execution): Path<String>,
+) -> ApiResult<Response> {
+    let core = &state.core;
+    let id = execution_id(execution);
+    let (exec, st) = lookup(core, &id)?;
+    let text = diff_of(Arc::clone(core), &id, &exec, &st).await?;
+    let mut response = text.into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    Ok(response)
+}
+
+async fn diff_of(
+    core: Arc<Core>,
+    id: &ExecutionId,
+    exec: &ExecRef,
+    st: &ExecutionState,
+) -> ApiResult<String> {
+    let repos: Vec<RepoConfig> = st
+        .resolved_config
+        .get("project")
+        .and_then(|p| p.get("repos"))
+        .cloned()
+        .and_then(|r| serde_json::from_value(r).ok())
+        .unwrap_or_default();
+    let mut bases: BTreeMap<String, String> = BTreeMap::new();
+    for c in &st.checkpoints {
+        bases
+            .entry(c.repo.clone())
+            .or_insert_with(|| c.git_ref.clone());
+    }
+    let exec_dir = core.layout.execution_dir(&exec.project, id);
+
+    tokio::task::spawn_blocking(move || {
+        let mut selected: Vec<(String, PathBuf)> = Vec::new();
+        for repo in &repos {
+            let worktree = exec_dir.join("worktrees").join(&repo.name);
+            if worktree.is_dir() {
+                selected.push((repo.name.clone(), worktree));
+            } else if bases.contains_key(&repo.name) {
+                // Current-branch mode: only repositories that got a checkpoint were selected.
+                selected.push((repo.name.clone(), PathBuf::from(&repo.path)));
+            }
+        }
+        let mut out = String::new();
+        for (name, workdir) in &selected {
+            let git = Repo::open(workdir).map_err(ApiError::internal)?;
+            let base = bases.get(name).map_or("HEAD", String::as_str);
+            if git.head().map_err(ApiError::internal)?.is_none() && !bases.contains_key(name) {
+                continue;
+            }
+            let diff = git.diff(base).map_err(ApiError::internal)?;
+            if selected.len() > 1 {
+                out.push_str(&format!("# repository: {name}\n"));
+            }
+            out.push_str(&diff);
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(ApiError::internal)?
+}

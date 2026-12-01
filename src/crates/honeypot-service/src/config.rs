@@ -1,0 +1,101 @@
+//! Configuration of the service process.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::Context;
+use honeypot_core::HarnessKind;
+use honeypot_engine::HarnessRegistry;
+use honeypot_harness::claude::ClaudeHarness;
+use honeypot_harness::codex::CodexHarness;
+use honeypot_harness::fake::{FakeHarness, FakeScript};
+use honeypot_store::DataLayout;
+
+/// Default port of the local API.
+pub const DEFAULT_PORT: u16 = 7420;
+
+/// When to write snapshots of the projected states (journals stay the source of truth).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SnapshotPolicy {
+    /// A snapshot after this many events appended to a journal.
+    pub every: u64,
+    /// Number of snapshots kept per journal.
+    pub keep: usize,
+}
+
+impl Default for SnapshotPolicy {
+    fn default() -> Self {
+        Self {
+            every: 200,
+            keep: 3,
+        }
+    }
+}
+
+/// Dev option: the fake harness (spec §6), never a real LLM.
+#[derive(Debug, Clone, Default)]
+pub struct FakeSetup {
+    /// YAML scenario (see `honeypot_harness::fake`). `None` = a single message turn.
+    pub script: Option<PathBuf>,
+}
+
+/// Where the harnesses come from.
+#[derive(Clone)]
+pub enum HarnessSetup {
+    /// Real Claude Code and Codex connectors, plus the fake one when asked.
+    Real { fake: Option<FakeSetup> },
+    /// A registry built by the caller (tests).
+    Custom(HarnessRegistry),
+}
+
+impl HarnessSetup {
+    pub fn build(&self) -> anyhow::Result<HarnessRegistry> {
+        match self {
+            Self::Custom(registry) => Ok(registry.clone()),
+            Self::Real { fake } => {
+                let mut registry = HarnessRegistry::new();
+                registry.register(HarnessKind::Claude, Arc::new(ClaudeHarness::default()));
+                registry.register(HarnessKind::Codex, Arc::new(CodexHarness::new()));
+                if let Some(fake) = fake {
+                    let script = match &fake.script {
+                        Some(path) => FakeScript::from_file(path)
+                            .with_context(|| format!("reading {}", path.display()))?,
+                        None => FakeScript::from_yaml(
+                            "turns:\n  - events:\n      - { type: message, text: \"fake agent: done\" }\n",
+                        )?,
+                    };
+                    registry
+                        .register_bridged(HarnessKind::Fake, Arc::new(FakeHarness::new(script)));
+                }
+                Ok(registry)
+            }
+        }
+    }
+}
+
+/// Everything `Service::start` needs.
+#[derive(Clone)]
+pub struct ServiceConfig {
+    pub layout: DataLayout,
+    /// HoneyPot root folder (configuration, spec §4).
+    pub root: PathBuf,
+    pub addr: SocketAddr,
+    pub harnesses: HarnessSetup,
+    pub snapshots: SnapshotPolicy,
+    /// Watch the root folder and reload the catalog on change.
+    pub watch_root: bool,
+}
+
+impl ServiceConfig {
+    pub fn new(layout: DataLayout, root: impl Into<PathBuf>) -> Self {
+        Self {
+            layout,
+            root: root.into(),
+            addr: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
+            harnesses: HarnessSetup::Real { fake: None },
+            snapshots: SnapshotPolicy::default(),
+            watch_root: true,
+        }
+    }
+}

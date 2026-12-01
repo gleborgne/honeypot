@@ -1,0 +1,312 @@
+//! Test support: a copy of the example root folder with a fake agent and
+//! orchestration, a temporary git repository, a temporary data folder, and a
+//! service running on its own tokio runtime (so a "crash" can be simulated by
+//! dropping that runtime without a clean shutdown).
+
+#![allow(dead_code)]
+#![allow(clippy::unwrap_used)]
+
+use std::future::Future;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use honeypot_core::HarnessKind;
+use honeypot_engine::HarnessRegistry;
+use honeypot_harness::fake::{FakeHarness, FakeScript};
+use honeypot_service::{HarnessSetup, Service, ServiceConfig, SnapshotPolicy};
+use honeypot_store::DataLayout;
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+pub const PROJECT: &str = "demo";
+pub const ORCHESTRATION: &str = "fake-flow";
+
+const FAKE_AGENT: &str = "name: fake-analyst\nharness: fake\ninstructions: You write the plan.\n";
+
+const FAKE_FLOW: &str = r#"
+name: fake-flow
+steps:
+  - id: spec
+    type: agent
+    agent: fake-analyst
+    input: task.md
+    output: plan.md
+  - id: plan-review
+    type: human_gate
+    kind: review
+    show: plan.md
+"#;
+
+const FAKE_SCRIPT: &str = r#"
+turns:
+  - events:
+      - { type: message, text: "Plan written." }
+      - { type: tool_call, id: t1, name: write_artifact, input: { name: plan.md, content: "1. Print hello" } }
+"#;
+
+pub fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=HoneyPot Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// Folders of one test: the root folder, the data folder and the git repository.
+pub struct Env {
+    pub tmp: TempDir,
+    pub root: PathBuf,
+    pub repo: PathBuf,
+    pub layout: DataLayout,
+}
+
+impl Env {
+    pub fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("README.md"), "demo\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "initial"]);
+
+        let root = tmp.path().join("root");
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/root");
+        copy_dir(&example, &root);
+        std::fs::write(root.join("agents/fake-analyst.yaml"), FAKE_AGENT).unwrap();
+        std::fs::write(root.join("orchestrations/fake-flow.yaml"), FAKE_FLOW).unwrap();
+        let repo_path = repo.display().to_string().replace('\\', "/");
+        std::fs::write(
+            root.join("projets").join(PROJECT).join("projet.yaml"),
+            format!("name: Demo\nrepos:\n  - name: app\n    path: '{repo_path}'\n"),
+        )
+        .unwrap();
+
+        let layout = DataLayout::new(tmp.path().join("data"));
+        Self {
+            tmp,
+            root,
+            repo,
+            layout,
+        }
+    }
+
+    pub fn config(&self) -> ServiceConfig {
+        let mut registry = HarnessRegistry::new();
+        let script = FakeScript::from_yaml(FAKE_SCRIPT).unwrap();
+        registry.register_bridged(HarnessKind::Fake, Arc::new(FakeHarness::new(script)));
+        let mut config = ServiceConfig::new(self.layout.clone(), &self.root);
+        config.addr = SocketAddr::from(([127, 0, 0, 1], 0));
+        config.harnesses = HarnessSetup::Custom(registry);
+        config.watch_root = false;
+        config.snapshots = SnapshotPolicy {
+            every: 200,
+            keep: 3,
+        };
+        config
+    }
+
+    pub fn start(&self) -> Running {
+        Running::start(self.config())
+    }
+}
+
+enum Stop {
+    Graceful,
+    Crash,
+}
+
+/// A service on its own thread and runtime.
+pub struct Running {
+    pub addr: SocketAddr,
+    pub token: String,
+    http: reqwest::Client,
+    stop: mpsc::Sender<Stop>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Running {
+    pub fn start(config: ServiceConfig) -> Self {
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let service = rt.block_on(Service::start(config)).unwrap();
+            ready_tx
+                .send((service.addr, service.token.clone()))
+                .unwrap();
+            match stop_rx.recv() {
+                Ok(Stop::Graceful) => rt.block_on(service.shutdown()).unwrap(),
+                // Simulated crash: nothing is flushed, the runtime just disappears.
+                Ok(Stop::Crash) | Err(_) => drop(service),
+            }
+            drop(rt);
+        });
+        let (addr, token) = ready_rx.recv_timeout(TIMEOUT).expect("service starts");
+        Self {
+            addr,
+            token,
+            http: reqwest::Client::builder().no_proxy().build().unwrap(),
+            stop: stop_tx,
+            thread: Some(thread),
+        }
+    }
+
+    /// Clean stop: snapshots are written.
+    pub fn shutdown(mut self) {
+        let _ = self.stop.send(Stop::Graceful);
+        self.thread.take().unwrap().join().unwrap();
+    }
+
+    /// Dies without a clean shutdown (the service process was killed).
+    pub fn crash(mut self) {
+        let _ = self.stop.send(Stop::Crash);
+        self.thread.take().unwrap().join().unwrap();
+    }
+
+    pub fn url(&self, path: &str) -> String {
+        format!("http://{}/api/v1{path}", self.addr)
+    }
+
+    pub async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = self
+            .http
+            .request(method, self.url(path))
+            .bearer_auth(&self.token);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        (status, value)
+    }
+
+    pub async fn get(&self, path: &str) -> Value {
+        let (status, value) = self.call(Method::GET, path, None).await;
+        assert!(status.is_success(), "GET {path}: {status} {value}");
+        value
+    }
+
+    pub async fn post(&self, path: &str, body: Value) -> Value {
+        let (status, value) = self.call(Method::POST, path, Some(body)).await;
+        assert!(status.is_success(), "POST {path}: {status} {value}");
+        value
+    }
+
+    /// Adds the demo project and creates a task; returns the task id.
+    pub async fn new_task(&self, title: &str) -> String {
+        let (status, _) = self
+            .call(Method::POST, "/projects", Some(json!({ "id": PROJECT })))
+            .await;
+        assert!(status.is_success());
+        let task = self
+            .post(
+                &format!("/projects/{PROJECT}/tasks"),
+                json!({
+                    "title": title,
+                    "description": "Print hello on start.",
+                    "success_criteria": ["the greeting is printed"],
+                    "ticket_url": "https://github.com/example/repo/issues/1",
+                }),
+            )
+            .await;
+        task["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Starts the fake orchestration on a task; returns the execution id.
+    pub async fn run(&self, task: &str) -> String {
+        let execution = self
+            .post(
+                &format!("/projects/{PROJECT}/tasks/{task}/executions"),
+                json!({ "orchestration": ORCHESTRATION, "mode": "worktree" }),
+            )
+            .await;
+        execution["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Waits until the inbox holds a request; returns it.
+    pub async fn wait_for_inbox(&self) -> Value {
+        wait_for("an inbox item", || async {
+            let inbox = self.get("/inbox").await;
+            inbox["items"].as_array().and_then(|i| i.first().cloned())
+        })
+        .await
+    }
+
+    pub async fn wait_for_status(&self, execution: &str, status: &str) -> Value {
+        wait_for(&format!("status {status}"), || async {
+            let view = self.get(&format!("/executions/{execution}")).await;
+            (view["status"] == status).then_some(view)
+        })
+        .await
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // A test that panicked leaves the service running: stop it anyway.
+        if let Some(thread) = self.thread.take() {
+            let _ = self.stop.send(Stop::Crash);
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Polls until `probe` returns something, or fails after [`TIMEOUT`].
+pub async fn wait_for<T, F, Fut>(what: &str, mut probe: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Option<T>>,
+{
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        if let Some(found) = probe().await {
+            return found;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}

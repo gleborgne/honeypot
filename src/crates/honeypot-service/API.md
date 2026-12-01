@@ -1,0 +1,106 @@
+# HoneyPot local API v1
+
+The service listens on `127.0.0.1:7420` (`--port`, `HONEYPOT_PORT`). Everything is JSON.
+
+## Authentication
+
+Every route under `/api/v1` requires `Authorization: Bearer <token>`. The token is created at the
+first start in the data folder (`api-token`, see `DataLayout::api_token_file`). Only `GET /health`
+is public. WebSocket upgrades may pass `?token=<token>` instead (browsers cannot set headers);
+on any other request the query token is ignored. A WebSocket `Origin` that is not
+`localhost` / `127.0.0.1` / `[::1]` is refused (403); clients without `Origin` pass.
+
+## Errors
+
+Non-2xx answers carry `{"error": {"code": "<stable code>", "message": "<English text>"}}`.
+Clients translate the `code`. Statuses: 400 `bad_request`, 401 (empty body), 403
+`forbidden_origin`, 404 `unknown_*`, 409 conflicts (`task_blocked`, `execution_active`,
+`not_running`, `project_busy`), 422 invalid input (`empty_title`, `dependency_cycle`,
+`wrong_answer_kind`, `unknown_repo`, `invalid_orchestration`, `invalid_artifact_name`,
+`start_failed`, `invalid`), 500 `internal`.
+
+## Routes (prefix `/api/v1`)
+
+### Service
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/info` | version, data folder, root folder |
+| GET | `/status` | version, projects, live executions, diagnostics counts, `startup` report (snapshots used, executions marked interrupted) |
+
+### Projects
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/projects` | projects of the root folder and added ones: `id, name, home_dir, added, in_catalog, repos, tasks` |
+| POST | `/projects` | `{"id": "<folder under projets/>"}`; 201 when added, 200 if already; 404 if not in the root folder |
+| DELETE | `/projects/{project}` | removes from the active list (data kept); 409 if executions are running |
+
+### Catalog (root folder)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/catalog/agents?project=` | `name, scope (root/project), path, definition` |
+| GET | `/catalog/orchestrations?project=` | same |
+| GET | `/catalog/diagnostics?lang=en\|fr` | `{has_errors, diagnostics: [{severity, path, key, args, message}]}` |
+| POST | `/catalog/reload` | forces a reload (the root folder is also watched with `notify`, 300 ms debounce) |
+
+A reload only affects executions started afterwards: running ones keep their frozen configuration.
+
+### Tasks and kanban
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/projects/{p}/tasks` | list of task views |
+| POST | `/projects/{p}/tasks` | `{title, description?, success_criteria?, ticket_url?}` -> 201 task view |
+| GET | `/projects/{p}/tasks/{t}` | task view with `executions` |
+| PATCH | `/projects/{p}/tasks/{t}` | `{title?, description?, success_criteria?}` |
+| DELETE | `/projects/{p}/tasks/{t}` | 409 while an execution is in progress |
+| PUT / DELETE | `/projects/{p}/tasks/{t}/dependencies/{d}` | "t waits for d"; cycles refused |
+| GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
+| GET | `/kanban` | same, all added projects (`project: null`) |
+
+Task view: `id, project, title, description, success_criteria, ticket_url, external_content,
+depends_on, blocked, column, latest_execution, status, created_at, updated_at`.
+
+### Executions
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/projects/{p}/tasks/{t}/executions` | `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names]}`; freezes the configuration; 201 execution view |
+| GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
+| GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
+| POST | `/executions/{e}/cancel` | 409 `not_running` when it already ended |
+| GET | `/executions/{e}/events?from=` | durable journal events from a seq |
+| GET | `/executions/{e}/artifacts` | artifacts, plus the virtual `execution.diff` |
+| GET | `/executions/{e}/artifacts/{name}` | raw text |
+| GET | `/executions/{e}/diff` | diff of the execution (computed with git) |
+
+### Inbox (decisions waiting for a human)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/inbox` | `{items: [{request, kind, prompt, agent, tool, input, execution, project, task, task_title, ...}], proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission` |
+| POST | `/inbox/{request}/answer` | the execution is found from the request |
+| POST | `/executions/{e}/requests/{request}/answer` | same, execution known |
+| POST | `/proposals/{id}/accept` / `dismiss` | tasks proposed by agents (kept in memory only) |
+
+Answer bodies: human requests take `{"kind": "approve", "comment"?}`, `{"kind": "reject", "feedback"}`,
+`{"kind": "reply", "text"}`, `{"kind": "retry"}`, `{"kind": "skip"}`, `{"kind": "abort"}`;
+permission requests take `{"decision": "allow_once"|"allow_always"|"deny"}`. A mismatch is 422
+`wrong_answer_kind`.
+
+## WebSocket `GET /api/v1/events`
+
+Query: `execution=<id>` and/or `project=<id>` filter the stream; `since=<seq>` (with `execution`)
+first replays the execution's durable events from that seq; `project_since=<seq>` (with `project`)
+does the same for the project journal. Events are subscribed to before the journals are read and
+deduplicated by seq: nothing is lost or repeated.
+
+Text frames, tagged by `type`:
+- Engine events, as is: `journal` (`execution`, `envelope {v, seq, ts, event}`), `delta` (ephemeral
+  streamed text: `execution, step, agent, text`), `notification`, `task_proposed`.
+- Service frames: `hello`, `project_event` (`project`, `envelope`), `global_event`,
+  `catalog_reloaded` (`errors`, `warnings`), `lagged` (`skipped`): the client was too slow and
+  deltas were dropped; durable events can be re-read with the catch-up parameters.
+
+## Journals
+
+The service is the single writer of the global and project journals (one event per line, append
+only). Snapshots are written every 200 events per journal and at clean shutdown (3 kept). At start,
+states are restored from the latest snapshot plus the journal tail, and executions left unfinished
+are marked `interrupted`.
