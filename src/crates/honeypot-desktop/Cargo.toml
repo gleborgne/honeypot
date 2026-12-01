@@ -1,0 +1,19 @@
+# THROWAWAY prototype (milestone 1): validates GPUI on Windows before the real UI.
+# Standalone workspace: excluded from src/Cargo.toml, built from this directory.
+[workspace]
+
+[package]
+name = "honeypot-desktop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Throwaway GPUI prototype (live log, diff, kanban, tray)"
+
+[dependencies]
+# One single dependency, exact version. gpui-kit re-exports GPUI (gpui-pre snapshot,
+# zed@a36d485), gpui-base and gpui-component. See README.md for why crates.io and not git.
+gpui-kit = "=0.12.0"
+tray-icon = "=0.27.0"
+
+[profile.dev]
+debug = "line-tables-only"
