@@ -69,8 +69,7 @@ impl ToolBackend for Fake {
         _: ScratchpadReadRequest,
     ) -> ToolResult<ScratchpadReadResponse> {
         Ok(ScratchpadReadResponse {
-            content: Some(format!("agent={}", c.agent)),
-            keys: vec![],
+            content: format!("agent={}", c.agent),
         })
     }
     async fn scratchpad_write(

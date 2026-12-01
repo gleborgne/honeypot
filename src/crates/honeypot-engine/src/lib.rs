@@ -17,6 +17,8 @@ pub mod error;
 pub mod events;
 mod execution;
 mod journal;
+pub mod mcp;
+pub mod permissions;
 pub mod recovery;
 pub mod registry;
 pub mod scheduler;
@@ -29,9 +31,10 @@ pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequ
 pub use error::EngineError;
 pub use events::EngineEvent;
 pub use execution::{
-    ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_ROLE, ENV_STEP, Engine, EngineConfig,
+    ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP, Engine, EngineConfig,
     ExecutionHandle, ExecutionOutcome, StartRequest, TaskSpec,
 };
+pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;
 pub use tools::{Caller, EngineTools, ToolError, ToolRequest, ToolResponse};
 pub use workspace::WorkspaceMode;

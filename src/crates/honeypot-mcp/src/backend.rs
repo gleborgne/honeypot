@@ -91,6 +91,9 @@ pub enum PermissionDecision {
 pub struct RunCheckRequest {
     /// Name of the check to run, as declared in the project configuration (e.g. `build`, `test`).
     pub check: String,
+    /// Repository whose check to run. Omit to use your own repository.
+    #[serde(default)]
+    pub repo: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -106,30 +109,38 @@ pub struct RunCheckResponse {
 
 // ---- scratchpad ----------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+/// Which shared scratchpad to use.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScratchpadScope {
+    /// Temporary notes shared by the agents of this execution (default).
+    #[default]
+    Execution,
+    /// Durable notes shared by every execution of the project.
+    Project,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ScratchpadReadRequest {
-    /// Note name. Omit to list all note names of the shared scratchpad.
+    /// `execution` (default): notes of this execution. `project`: durable project notes.
     #[serde(default)]
-    pub key: Option<String>,
+    pub scope: ScratchpadScope,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ScratchpadReadResponse {
-    /// Content of the note, or `null` if it does not exist or when listing.
-    #[serde(default)]
-    pub content: Option<String>,
-    /// Names of existing notes (only filled when no `key` was given).
-    #[serde(default)]
-    pub keys: Vec<String>,
+    /// Full content of the scratchpad (Markdown); empty when nothing was written yet.
+    pub content: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ScratchpadWriteRequest {
-    /// Note name.
-    pub key: String,
-    /// Text to store.
+    /// `execution` (default): notes of this execution. `project`: durable project notes.
+    #[serde(default)]
+    pub scope: ScratchpadScope,
+    /// Text to store (Markdown).
     pub content: String,
-    /// Append to the existing note instead of replacing it.
+    /// Append to the scratchpad instead of replacing its whole content. Prefer appending.
     #[serde(default)]
     pub append: bool,
 }
@@ -219,6 +230,9 @@ pub struct SpawnAgentRequest {
     /// Optional display name.
     #[serde(default)]
     pub name: Option<String>,
+    /// Optional repository: the agent starts directly in that repository (or its worktree).
+    #[serde(default)]
+    pub repo: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

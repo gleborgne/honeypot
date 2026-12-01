@@ -76,14 +76,14 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<ScratchpadReadRequest>(
             "scratchpad_read",
-            "Read a note from the shared scratchpad used by all agents of this execution. \
-             Without a key, lists the existing note names.",
+            "Read the shared scratchpad: the notes of all agents of this execution, or the \
+             durable notes of the project (scope `project`).",
             false,
         ),
         spec::<ScratchpadWriteRequest>(
             "scratchpad_write",
-            "Write a note to the shared scratchpad so other agents can see it. Keep notes short \
-             and factual (decisions, findings, interfaces).",
+            "Write to the shared scratchpad so other agents can see it (append by default is \
+             recommended). Keep notes short and factual (decisions, findings, interfaces).",
             false,
         ),
         spec::<SendMessageRequest>(

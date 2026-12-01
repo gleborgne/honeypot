@@ -10,6 +10,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
+use honeypot_core::ProjectId;
 use tokio::sync::oneshot;
 
 use super::check_lock::{CheckLockTable, CheckTicket};
@@ -87,6 +88,24 @@ impl SchedulerHandle {
     /// Config reload.
     pub fn set_limits(&self, limits: SchedulerLimits) {
         self.update(|core| core.set_limits(limits));
+    }
+
+    /// Sets (or, with `None`, removes) the limit of one project, keeping the
+    /// other limits: what the engine does with the project's `max_agents` when
+    /// it starts an execution.
+    pub fn set_project_limit(&self, project: ProjectId, limit: Option<usize>) {
+        self.update(|core| {
+            let mut limits = core.limits().clone();
+            match limit {
+                Some(limit) => {
+                    limits.per_project.insert(project, limit);
+                }
+                None => {
+                    limits.per_project.remove(&project);
+                }
+            }
+            core.set_limits(limits);
+        });
     }
 
     /// Quota exhausted: no new grants on this key.
