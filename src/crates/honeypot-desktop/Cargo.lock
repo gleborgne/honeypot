@@ -3452,11 +3452,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "honeypot-core"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "honeypot-desktop"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "honeypot-core",
+ "honeypot-i18n",
  "tray-icon",
+]
+
+[[package]]
+name = "honeypot-i18n"
+version = "0.1.0"
+dependencies = [
+ "rust-i18n",
+ "sys-locale",
 ]
 
 [[package]]

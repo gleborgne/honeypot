@@ -1,0 +1,288 @@
+//! Shared building blocks: buttons, chips, status dots, step boxes, tabs, cards.
+//! They only know the theme tokens; screens add behavior (`on_click`, ...).
+
+use gpui_kit::*;
+
+use crate::theme::{self, c};
+use crate::viewmodel::{StepVisual, TagKind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BtnKind {
+    /// Amber, the one main action of a screen.
+    Primary,
+    /// White with a border.
+    Secondary,
+    /// White with a red border and text (reject, abort).
+    Danger,
+    /// No border, for toolbars and "Copy all".
+    Ghost,
+}
+
+/// A button. The caller adds `.on_click(cx.listener(..))`.
+pub fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    kind: BtnKind,
+) -> Stateful<Div> {
+    let base = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .px(px(12.))
+        .h(px(32.))
+        .rounded(theme::radius_small())
+        .text_size(px(theme::TEXT_SECONDARY))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .cursor_pointer();
+    let base = match kind {
+        BtnKind::Primary => base
+            .bg(c(theme::ACCENT))
+            .text_color(c(theme::TEXT))
+            .border_1()
+            .border_color(c(theme::ACCENT)),
+        BtnKind::Secondary => base
+            .bg(c(theme::SURFACE))
+            .text_color(c(theme::TEXT))
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG)),
+        BtnKind::Danger => base
+            .bg(c(theme::SURFACE))
+            .text_color(c(theme::DANGER))
+            .border_1()
+            .border_color(c(theme::DANGER_BORDER)),
+        BtnKind::Ghost => base
+            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .border_1()
+            .border_color(c(theme::SURFACE)),
+    };
+    let base = match kind {
+        BtnKind::Primary => base.hover(|s| s.opacity(0.88)),
+        BtnKind::Danger => base.hover(|s| s.bg(c(theme::DANGER_BG))),
+        _ => base.hover(|s| s.bg(c(theme::SURFACE_MUTED))),
+    };
+    base.child(label.into())
+}
+
+/// Colors of a tag: `(background, text)`.
+pub fn tag_colors(kind: TagKind) -> (Hsla, Hsla) {
+    match kind {
+        TagKind::Wait => (theme::accent_soft(), c(theme::ACCENT_TEXT_ON_SOFT)),
+        TagKind::Info => (c(theme::SURFACE_MUTED), c(theme::TEXT_STRONG_MUTED)),
+        TagKind::Ok => (c(theme::SUCCESS_BG), c(theme::SUCCESS_TEXT)),
+        TagKind::Run => (c(theme::RUNNING_BG), c(theme::RUNNING_TEXT)),
+        TagKind::Bad => (c(theme::DANGER_BG), c(theme::DANGER)),
+    }
+}
+
+/// Small rounded label of a card.
+pub fn tag(text: impl Into<SharedString>, kind: TagKind) -> Div {
+    let (bg, fg) = tag_colors(kind);
+    div()
+        .flex_none()
+        .px(px(8.))
+        .rounded_full()
+        .bg(bg)
+        .text_color(fg)
+        .text_size(px(theme::TEXT_META))
+        .child(text.into())
+}
+
+/// A pill with free colors (status chip of the cockpit header).
+pub fn chip(text: impl Into<SharedString>, bg: u32, fg: u32, dot: Option<u32>) -> Div {
+    let mut row = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .px(px(10.))
+        .py(px(2.))
+        .rounded_full()
+        .bg(c(bg))
+        .text_color(c(fg))
+        .text_size(px(theme::TEXT_META))
+        .font_weight(FontWeight::MEDIUM);
+    if let Some(dot) = dot {
+        row = row.child(div().size(px(7.)).rounded_full().bg(c(dot)));
+    }
+    row.child(text.into())
+}
+
+/// Filled dot, or a ring when `color` is `None` ("to do").
+pub fn status_dot(color: Option<u32>) -> Div {
+    let dot = div().flex_none().size(px(9.)).rounded_full();
+    match color {
+        Some(color) => dot.bg(c(color)),
+        None => dot.border_1().border_color(c(theme::TEXT_SUBTLE)),
+    }
+}
+
+/// Square marker of a timeline step.
+pub fn step_box(visual: StepVisual, label: impl Into<SharedString>) -> Div {
+    let base = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(22.))
+        .rounded(px(6.))
+        .text_size(px(theme::TEXT_META))
+        .font_weight(FontWeight::SEMIBOLD);
+    let base = match visual {
+        StepVisual::Done => base.bg(c(theme::SUCCESS)).text_color(c(theme::SURFACE)),
+        StepVisual::Running => base.bg(c(theme::RUNNING)).text_color(c(theme::SURFACE)),
+        StepVisual::Human => base.bg(c(theme::ACCENT)).text_color(c(theme::TEXT)),
+        StepVisual::Todo => base
+            .bg(c(theme::SURFACE_MUTED))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .border_1()
+            .border_color(c(theme::BORDER)),
+        StepVisual::Failed => base.bg(c(theme::DANGER)).text_color(c(theme::SURFACE)),
+    };
+    base.child(label.into())
+}
+
+/// A tab of a tab bar. The caller adds `.on_click(..)`.
+pub fn tab(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<Div> {
+    let base = div()
+        .id(id)
+        .px(px(12.))
+        .py(px(8.))
+        .text_size(px(theme::TEXT_SECONDARY))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .border_b_2();
+    let base = if selected {
+        base.text_color(c(theme::TEXT))
+            .border_color(c(theme::ACCENT))
+    } else {
+        base.text_color(c(theme::TEXT_SUBTLE))
+            .border_color(c(theme::SURFACE))
+            .hover(|s| s.text_color(c(theme::TEXT)))
+    };
+    base.child(label.into())
+}
+
+/// A selectable option (orchestration, mode, repo checkbox). The caller adds `.on_click(..)`.
+pub fn choice(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Stateful<Div> {
+    let base = div()
+        .id(id)
+        .px(px(10.))
+        .py(px(5.))
+        .rounded(theme::radius_small())
+        .text_size(px(theme::TEXT_SECONDARY))
+        .cursor_pointer()
+        .border_1();
+    let base = if selected {
+        base.bg(theme::accent_soft())
+            .border_color(c(theme::ACCENT))
+            .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
+            .font_weight(FontWeight::MEDIUM)
+    } else {
+        base.bg(c(theme::SURFACE))
+            .border_color(c(theme::BORDER_STRONG))
+            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+    };
+    base.child(label.into())
+}
+
+/// White panel with a border.
+pub fn card() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .bg(c(theme::SURFACE))
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .rounded(theme::radius())
+}
+
+pub fn page_title(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(theme::TEXT_PAGE_TITLE))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(theme::TEXT))
+        .child(text.into())
+}
+
+/// Small grey heading above a block.
+pub fn section_label(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(theme::TEXT_META))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(text.into())
+}
+
+pub fn muted(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(theme::TEXT_SECONDARY))
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(text.into())
+}
+
+pub fn empty_state(text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .p_8()
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(text.into())
+}
+
+/// Monospace block (YAML, commands, scratchpad).
+pub fn mono_block(text: impl Into<SharedString>) -> Div {
+    div()
+        .p_3()
+        .rounded(theme::radius_small())
+        .bg(c(theme::SURFACE_SOFT))
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .font_family(theme::MONO)
+        .text_size(px(theme::TEXT_LOG))
+        .text_color(c(theme::TEXT))
+        .child(text.into())
+}
+
+/// Square icon-like letter (inbox kinds, kind markers).
+pub fn letter_icon(letter: impl Into<SharedString>, bg: u32, fg: u32) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded_full()
+        .bg(c(bg))
+        .text_color(c(fg))
+        .text_size(px(theme::TEXT_SECONDARY))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(letter.into())
+}
+
+/// A segmented progress bar (kanban card).
+pub fn segment_bar(segments: &[crate::viewmodel::Segment]) -> Div {
+    use crate::viewmodel::Segment;
+    div().flex().gap(px(3.)).children(segments.iter().map(|s| {
+        let color = match s {
+            Segment::Done => c(theme::SUCCESS),
+            Segment::Running => c(theme::RUNNING),
+            Segment::Human => c(theme::ACCENT),
+            Segment::Todo => c(theme::BORDER),
+        };
+        div().flex_1().h(px(5.)).rounded(px(3.)).bg(color)
+    }))
+}
