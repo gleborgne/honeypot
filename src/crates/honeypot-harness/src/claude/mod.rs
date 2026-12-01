@@ -6,7 +6,8 @@
 //! claude -p --input-format stream-json --output-format stream-json --verbose
 //!        [--include-partial-messages] [--model M] [--effort E]
 //!        [--append-system-prompt TEXT]
-//!        [--mcp-config FILE_OR_JSON --permission-prompt-tool mcp__honeypot__request_permission]
+//!        [--mcp-config FILE_OR_JSON --allowedTools mcp__honeypot
+//!         --permission-prompt-tool mcp__honeypot__request_permission]
 //!        [--add-dir D]... [--resume SESSION_ID]
 //! ```
 //! with the working directory and environment taken from [`SessionSpec`]. The process is
@@ -81,6 +82,9 @@ pub use parse::Parser as StreamParser;
 
 /// Name of the HoneyPot MCP tool that answers Claude's permission prompts.
 pub const DEFAULT_PERMISSION_TOOL: &str = "mcp__honeypot__request_permission";
+
+/// `--allowedTools` rule that pre-approves every tool of the HoneyPot MCP server.
+pub const HONEYPOT_MCP_TOOLS: &str = "mcp__honeypot";
 
 const STDERR_TAIL_LINES: usize = 20;
 
@@ -167,6 +171,9 @@ impl ClaudeHarness {
         }
         if let Some(mcp) = mcp_config {
             flag("--mcp-config", mcp);
+            // The HoneyPot tools (write_artifact, ask_human…) are the engine's own channel:
+            // they never need a permission prompt.
+            flag("--allowedTools", HONEYPOT_MCP_TOOLS);
             if let Some(tool) = &config.permission_prompt_tool {
                 flag("--permission-prompt-tool", tool);
             }
@@ -419,6 +426,8 @@ mod tests {
             "Be brief.",
             "--mcp-config",
             "{}",
+            "--allowedTools",
+            HONEYPOT_MCP_TOOLS,
             "--permission-prompt-tool",
             DEFAULT_PERMISSION_TOOL,
             "--add-dir",

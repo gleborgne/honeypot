@@ -144,6 +144,9 @@ async fn command_line_cwd_env_and_transcript() {
     ];
     assert_eq!(&args[..expected_prefix.len()], expected_prefix);
     let tail = &args[expected_prefix.len() + 1..];
+    assert_eq!(tail[0], "--allowedTools");
+    assert_eq!(tail[1], "mcp__honeypot");
+    let tail = &tail[2..];
     assert_eq!(tail[0], "--permission-prompt-tool");
     assert_eq!(tail[1], "mcp__honeypot__request_permission");
     assert_eq!(

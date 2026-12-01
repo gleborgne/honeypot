@@ -814,3 +814,37 @@ async fn unfinished_executions_become_interrupted_on_recovery() {
     // Idempotent.
     assert!(f.engine.recover_interrupted(&project).unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn output_written_without_extension_is_adopted() {
+    // A real Claude run wrote `result` for the expected `result.md`.
+    let orchestration = r#"
+name: bare
+steps:
+  - id: write
+    type: agent
+    agent: dev
+    input: task.md
+    output: result.md
+"#;
+    let script = r#"
+turns:
+  - events:
+      - { type: tool_call, id: t1, name: mcp__honeypot__write_artifact, input: { name: result, content: "Done." } }
+      - { type: message, text: "Done." }
+"#;
+    let f = Fixture::new(&[("dev", "")], &[("bare", orchestration)], None);
+    f.router.script("dev", script);
+    let handle = f.start("bare", WorkspaceMode::Worktree);
+    let id = handle.id().clone();
+    let state = finish(handle).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+    assert_eq!(
+        std::fs::read_to_string(f.artifacts_dir(&id).join("result.md")).unwrap(),
+        "Done."
+    );
+    // The prompt names the exact artifact name.
+    let dev = f.router.sessions_of("dev");
+    assert!(dev[0].prompts[0].contains("`result.md`"));
+    assert_eq!(f.replay(&id), state);
+}

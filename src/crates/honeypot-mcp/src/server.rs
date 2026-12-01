@@ -271,12 +271,15 @@ async fn call_tool(state: &AppState, caller: &CallerIdentity, id: Value, params:
     let args = params.get("arguments").cloned().unwrap_or(Value::Null);
     match tools::dispatch(state.backend.as_ref(), caller, name, args).await {
         Ok(value) => {
+            // Text only, no `structuredContent`: no tool declares an `outputSchema`, and Claude
+            // Code maps a result that carries `structuredContent` to a non-text block, which
+            // makes the `--permission-prompt-tool` answer invalid ("Expected a single text
+            // block param with type=\"text\"").
             let text = value.to_string();
-            let mut result = json!({"content": [{"type": "text", "text": text}], "isError": false});
-            if value.is_object() {
-                result["structuredContent"] = value;
-            }
-            ok(id, result)
+            ok(
+                id,
+                json!({"content": [{"type": "text", "text": text}], "isError": false}),
+            )
         }
         Err(DispatchError::UnknownTool) => rpc_error(id, -32602, format!("unknown tool: {name}")),
         Err(DispatchError::InvalidArguments(e)) => {

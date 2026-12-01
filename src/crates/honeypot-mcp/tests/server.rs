@@ -207,6 +207,19 @@ impl Harness {
     }
 }
 
+/// The JSON result of a successful `tools/call`, parsed from its single text block.
+/// Results carry no `structuredContent` (see `call_tool`).
+fn text_json(response: &Value) -> Value {
+    assert!(
+        response["result"].get("structuredContent").is_none(),
+        "no structuredContent expected: {response}"
+    );
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no text block in {response}"));
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("text is not JSON: {e}"))
+}
+
 fn tool_names(list: &Value) -> Vec<String> {
     list["result"]["tools"]
         .as_array()
@@ -264,7 +277,7 @@ async fn initialize_and_role_filtering() {
             json!({"profile":"x","task":"y"}),
         )
         .await;
-    assert_eq!(allowed["result"]["structuredContent"]["agent_id"], "a-1");
+    assert_eq!(text_json(&allowed)["agent_id"], "a-1");
 }
 
 #[tokio::test]
@@ -335,10 +348,7 @@ async fn tools_receive_caller_identity_and_errors_are_tool_errors() {
     let t = h.registry.register(identity(Role::Agent));
 
     let r = h.call(t.expose(), "scratchpad_read", json!({})).await;
-    assert_eq!(
-        r["result"]["structuredContent"]["content"],
-        "agent=claude-1"
-    );
+    assert_eq!(text_json(&r)["content"], "agent=claude-1");
     assert_eq!(r["result"]["isError"], false);
 
     let r = h
@@ -362,7 +372,7 @@ async fn tools_receive_caller_identity_and_errors_are_tool_errors() {
             json!({"verdict":"request_changes","comments":"fix"}),
         )
         .await;
-    assert_eq!(r["result"]["structuredContent"]["ok"], true);
+    assert_eq!(text_json(&r)["ok"], true);
 }
 
 #[tokio::test]
@@ -374,10 +384,7 @@ async fn long_running_call_completes() {
         .call(t.expose(), "ask_human", json!({"question":"which db?"}))
         .await;
     assert!(started.elapsed() >= Duration::from_millis(400));
-    assert_eq!(
-        r["result"]["structuredContent"]["answer"],
-        "answer to: which db?"
-    );
+    assert_eq!(text_json(&r)["answer"], "answer to: which db?");
 }
 
 #[tokio::test]

@@ -56,7 +56,7 @@ impl Agent {
             .1
     }
 
-    /// `tools/call` that must succeed; returns its structured content.
+    /// `tools/call` that must succeed; returns its JSON result, parsed from the text block.
     async fn ok(&self, name: &str, arguments: Value) -> Value {
         let response = self.tool(name, arguments).await;
         assert_eq!(
@@ -64,7 +64,10 @@ impl Agent {
             json!(false),
             "{name} failed: {response}"
         );
-        response["result"]["structuredContent"].clone()
+        let text = response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}: no text block in {response}"));
+        serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: text is not JSON: {e}"))
     }
 
     fn record(&self, key: &str, value: Value) {

@@ -488,10 +488,11 @@ fn build_prompt(
     }
     if !outputs.is_empty() {
         out.push_str(
-            "## Outputs\n\nWrite each of these artifacts with the `write_artifact` tool:\n\n",
+            "## Outputs\n\nWrite each of these artifacts with the `write_artifact` tool. \
+             Pass the name exactly as written here, extension included:\n\n",
         );
         for name in outputs {
-            out.push_str(&format!("- {name}\n"));
+            out.push_str(&format!("- `{name}`\n"));
         }
         out.push('\n');
     }
@@ -500,6 +501,37 @@ fn build_prompt(
         out.push('\n');
     }
     out
+}
+
+/// Agents sometimes drop the extension (`result` for `result.md`). When an expected output
+/// is missing but an artifact with its bare stem exists, copy it under the expected name
+/// (journaled as a normal write) so the step does not fail on a naming slip.
+fn adopt_bare_outputs(
+    ctx: &ExecutionCtx,
+    scope: &Scope,
+    step: &StepId,
+    outputs: &[String],
+) -> Result<(), EngineError> {
+    for output in outputs {
+        let Some((stem, _ext)) = output.rsplit_once('.') else {
+            continue;
+        };
+        if stem.is_empty() || scope.artifacts.exists(output) || !scope.artifacts.exists(stem) {
+            continue;
+        }
+        let bytes = std::fs::read(scope.artifacts.path(stem)).map_err(|e| {
+            EngineError::Invalid(format!(
+                "cannot read artifact {stem} to adopt it as {output}: {e}"
+            ))
+        })?;
+        tracing::debug!(
+            stem,
+            output,
+            "adopting an artifact written without its extension"
+        );
+        ctx.put_artifact(scope, step, output, &bytes)?;
+    }
+    Ok(())
 }
 
 fn missing_outputs(scope: &Scope, outputs: &[String]) -> Vec<String> {
@@ -557,6 +589,7 @@ pub(crate) async fn agent_step(
     ctx.release_all_claims(&agent_id);
     let result = match outcome? {
         AgentOutcome::Completed(_) => {
+            adopt_bare_outputs(ctx, scope, id, &outputs)?;
             let missing = missing_outputs(scope, &outputs);
             if missing.is_empty() {
                 Ok(StepOutcome::Done)
@@ -664,6 +697,7 @@ pub(crate) async fn supervised_step(
             )))
         }
         AgentOutcome::Completed(_) => {
+            adopt_bare_outputs(ctx, scope, id, &outputs)?;
             let missing = missing_outputs(scope, &outputs);
             if missing.is_empty() {
                 Ok(StepOutcome::Done)
