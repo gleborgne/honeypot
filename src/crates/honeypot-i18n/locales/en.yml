@@ -47,6 +47,17 @@ cli:
     blocked: " (blocked)"
   task:
     created: "task %{id} created in %{project}"
+    project: "project: %{project}"
+    status: "status: %{status}"
+    last_execution: "last execution: %{status}"
+    ticket: "ticket: %{url}"
+    description: "description:"
+    criteria: "success criteria:"
+    dependencies: "depends on:"
+    none: "none"
+    executions: "executions (%{count}):"
+    no_executions: "no execution yet"
+    execution_line: "%{id}  %{orchestration}  %{status}  %{started}"
   run:
     started: "execution %{id} started (%{status})"
   inbox:
