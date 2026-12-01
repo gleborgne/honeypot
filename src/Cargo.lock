@@ -517,6 +517,11 @@ dependencies = [
 [[package]]
 name = "honeypot-engine"
 version = "0.1.0"
+dependencies = [
+ "honeypot-core",
+ "thiserror",
+ "tokio",
+]
 
 [[package]]
 name = "honeypot-harness"
