@@ -100,6 +100,7 @@ cli:
     waiting_answer: "en attente de réponse"
     waiting_review: "en attente de relecture"
     paused_quota: "en pause (quota)"
+    paused: "en pause"
     interrupted: "interrompue"
     succeeded: "réussie"
     failed: "en échec"
@@ -129,6 +130,10 @@ api:
     execution_active: "la tâche a déjà une exécution en cours"
     project_busy: "le projet a des exécutions en cours"
     dependency_cycle: "cette dépendance créerait un cycle"
+    step_not_running: "cette étape ne tourne pas"
+    rewind_unreachable: "impossible de revenir à cette étape depuis les étapes en cours"
+    no_checkpoint: "cette étape n’a pas de point de sauvegarde"
+    rollback_blocked: "d’autres exécutions travaillent sur la même branche : forcer effacerait aussi leur travail"
 
 config:
   severity:
@@ -449,6 +454,7 @@ ui:
     failed: "En échec"
     interrupted: "Interrompue"
     paused_quota: "En pause (quota)"
+    paused: "En pause"
     queued: "En file"
     running: "En cours"
     succeeded: "Terminée"

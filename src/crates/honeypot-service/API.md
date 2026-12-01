@@ -57,7 +57,23 @@ A reload only affects executions started afterwards: running ones keep their fro
 | GET | `/kanban` | same, all added projects (`project: null`) |
 
 Task view: `id, project, title, description, success_criteria, ticket_url, external_content,
-depends_on, blocked, column, latest_execution, status, created_at, updated_at`.
+depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
+scheduled`. In each column, tasks with a `todo_rank` come first (in that order), then the others by
+creation date. A paused execution (`status: paused`) stays in `in_progress`.
+
+### Planning of the `To do` column
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/projects/{p}/todo-order` | `{project, tasks}`: the order set by the human (drag and drop) |
+| PUT | `/projects/{p}/todo-order` | `{tasks: [ids]}`, first = highest priority; tasks left out go after them; 404 `unknown_task` |
+| PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`, 409 `execution_active`; task view |
+| DELETE | `/projects/{p}/tasks/{t}/schedule` | cancels the plan (no-op without one); task view |
+
+A planned launch is `scheduled: {at, orchestration, mode, repos, scheduled_at}` in the task view.
+The service checks every 2 seconds: a due plan starts like `POST .../executions`, then disappears
+(`launch_unscheduled` in the project journal). A task blocked by a dependency, or still running,
+keeps its plan and starts later; any other refusal drops the plan with its reason. Starting the
+task by hand also drops its plan.
 
 ### Executions
 | Method | Path | Notes |
@@ -70,6 +86,24 @@ depends_on, blocked, column, latest_execution, status, created_at, updated_at`.
 | GET | `/executions/{e}/artifacts` | artifacts, plus the virtual `execution.diff` |
 | GET | `/executions/{e}/artifacts/{name}` | raw text |
 | GET | `/executions/{e}/diff` | diff of the execution (computed with git) |
+
+The execution view also has `workspace: {mode, repos: [{name, branch, workdir}]}` (`null` for
+journals written before it was recorded), `rewinds: [{to, forced, seq, rewound_at}]` and
+`running_steps` (live executions: the steps running now, innermost last).
+
+### Execution control (§8)
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/executions/{e}/pause` | agent turns already running finish; no step, agent or retry starts until `resume`; `status: paused`; idempotent; execution view |
+| POST | `/executions/{e}/resume` | goes on where it stopped; execution view |
+| POST | `/executions/{e}/steps/cancel` | optional body `{step?}` (default: innermost running step); stops its agents, withdraws its pending requests (`requests_withdrawn`), and the step fails "cancelled by the human" then follows its `on_error` (§7); `{step, execution}`; 409 `step_not_running` |
+| POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`) |
+| GET | `/executions/{e}/scratchpad` | the execution's scratchpad, as text (empty if none) |
+| GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, harness}]}` (the cockpit lanes; live executions only) |
+| GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler |
+
+Control actions on an execution that ended answer 409 `not_running`. Cancel and rewind are applied
+by the execution's own task: the answer can come before their events.
 
 ### Inbox (decisions waiting for a human)
 | Method | Path | Notes |

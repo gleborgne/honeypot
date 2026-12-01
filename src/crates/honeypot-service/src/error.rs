@@ -81,6 +81,12 @@ impl From<EngineError> for ApiError {
                 Self::invalid("invalid_artifact_name", e.to_string())
             }
             EngineError::Invalid(_) => Self::invalid("invalid", e.to_string()),
+            EngineError::StepNotRunning(_) => Self::conflict("step_not_running", e.to_string()),
+            EngineError::RewindUnreachable(_) => {
+                Self::conflict("rewind_unreachable", e.to_string())
+            }
+            EngineError::NoCheckpoint(_) => Self::conflict("no_checkpoint", e.to_string()),
+            EngineError::RollbackBlocked => Self::conflict("rollback_blocked", e.to_string()),
             _ => Self::internal(e),
         }
     }

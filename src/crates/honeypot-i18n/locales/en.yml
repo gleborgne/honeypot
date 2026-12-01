@@ -100,6 +100,7 @@ cli:
     waiting_answer: "waiting for an answer"
     waiting_review: "waiting for a review"
     paused_quota: "paused (quota)"
+    paused: "paused"
     interrupted: "interrupted"
     succeeded: "succeeded"
     failed: "failed"
@@ -129,6 +130,10 @@ api:
     execution_active: "the task already has an execution in progress"
     project_busy: "the project has executions in progress"
     dependency_cycle: "this dependency would create a cycle"
+    step_not_running: "this step is not running"
+    rewind_unreachable: "cannot go back to this step from the running steps"
+    no_checkpoint: "this step has no checkpoint"
+    rollback_blocked: "other executions work on the same branch: forcing would erase their work too"
 
 config:
   severity:
@@ -449,6 +454,7 @@ ui:
     failed: "Failed"
     interrupted: "Interrupted"
     paused_quota: "Paused (quota)"
+    paused: "Paused"
     queued: "Queued"
     running: "Running"
     succeeded: "Done"
