@@ -23,7 +23,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      # rust-toolchain.toml installe la bonne chaîne d'outils (rustfmt + clippy).
+      # rust-toolchain.toml installs the right toolchain (rustfmt + clippy).
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
