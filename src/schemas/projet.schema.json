@@ -1,5 +1,92 @@
 {
   "$defs": {
+    "AgentOverride": {
+      "additionalProperties": false,
+      "description": "Override of an agent by an orchestration or a project.",
+      "properties": {
+        "effort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Effort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "harness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HarnessKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Effort": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "type": "string"
+    },
+    "HarnessKind": {
+      "description": "CLI program that runs an LLM.",
+      "oneOf": [
+        {
+          "const": "claude",
+          "description": "Claude Code, via the official `claude` binary (V1).",
+          "type": "string"
+        },
+        {
+          "const": "codex",
+          "description": "Codex, via `codex-acp` (V1).",
+          "type": "string"
+        },
+        {
+          "const": "antigravity",
+          "description": "Antigravity, via `agy` (V1.1).",
+          "type": "string"
+        },
+        {
+          "const": "opencode",
+          "description": "OpenCode (later).",
+          "type": "string"
+        },
+        {
+          "const": "pi",
+          "description": "Pi (later).",
+          "type": "string"
+        },
+        {
+          "const": "fake",
+          "description": "Fake harness that replays scripted scenarios (tests, demos).",
+          "type": "string"
+        }
+      ]
+    },
     "PermissionMode": {
       "oneOf": [
         {
@@ -126,6 +213,17 @@
   "additionalProperties": false,
   "description": "Content of `projets/<project>/projet.yaml`.",
   "properties": {
+    "agents": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AgentOverride"
+      },
+      "description": "Project rules for one agent, by agent name (harness, model, effort, permissions).",
+      "type": "object"
+    },
+    "learned_permissions": {
+      "$ref": "#/$defs/PermissionPolicy",
+      "description": "Rules learned as \"always in this project\" (§5). Added to the policies, never replacing them."
+    },
     "max_agents": {
       "default": null,
       "description": "Maximum number of agents active at the same time for this project.",
@@ -142,7 +240,7 @@
     "permissions": {
       "$ref": "#/$defs/PermissionPolicy",
       "default": {},
-      "description": "Project rules (including permissions learned as \"always in this project\")."
+      "description": "Project rules applying to every agent of the project."
     },
     "repos": {
       "default": [],
