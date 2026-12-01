@@ -41,3 +41,12 @@ config:
     resolve_unknown_orchestration: "orchestration « %{name} » introuvable pour le projet « %{project} »"
     resolve_invalid_catalog: "la configuration ne peut pas être résolue (%{count} problème(s))"
     artifact_not_produced: "étape « %{id} » : l'artefact « %{name} » n'est produit par aucune étape précédente"
+
+engine:
+  human:
+    review: "Relecture demandée pour l'étape « %{step} » : %{artifacts}"
+    question: "Décision demandée pour l'étape « %{step} » : %{artifacts}"
+    step_failure: "L'étape « %{step} » a échoué : %{reason}. Réessayer, ignorer l'étape ou abandonner ?"
+    loop_max: "La boucle « %{step} » a atteint sa limite de %{max} tour(s). Un tour de plus, accepter tel quel, ou abandonner ?"
+  notify:
+    step: "Notification de l'étape « %{step} »"

@@ -717,9 +717,19 @@ dependencies = [
 name = "honeypot-engine"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "honeypot-config",
  "honeypot-core",
+ "honeypot-git",
+ "honeypot-harness",
+ "honeypot-i18n",
+ "honeypot-store",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

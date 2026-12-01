@@ -1,0 +1,425 @@
+//! The execution runner: starts an execution from a frozen
+//! [`ResolvedOrchestration`], drives its steps, journals every durable event and
+//! answers the API calls of the UI (human answers, permissions, cancellation).
+
+mod agent;
+pub(crate) mod ctx;
+mod flow;
+
+use std::sync::Arc;
+
+use honeypot_config::ResolvedOrchestration;
+use honeypot_core::{
+    ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
+    PermissionDecision, ProjectId, RequestId, StepId, TaskId,
+};
+use honeypot_store::DataLayout;
+use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast;
+use tokio::task::JoinHandle;
+
+use crate::actions::{GitHost, UnconfiguredGitHost};
+use crate::artifacts::{ArtifactScope, TASK_MD};
+use crate::error::EngineError;
+use crate::events::{EVENT_CHANNEL_CAPACITY, EngineEvent};
+use crate::journal::Journal;
+use crate::registry::HarnessRegistry;
+use crate::scheduler::{CheckLocks, QuotaKey, SchedulerHandle, SchedulerLimits};
+use crate::sync::lock;
+use crate::tools::{AgentId, AgentInfo, EngineTools};
+use crate::workspace::{Workspace, WorkspaceMode};
+
+pub(crate) use agent::spawn_sub_agent;
+use ctx::{ExecutionCtx, QuotaBoard, Services};
+
+/// Environment variables given to every agent session.
+pub const ENV_EXECUTION: &str = "HONEYPOT_EXECUTION";
+/// Id of the agent run (`dev-3`): with the execution, what a tool [`crate::tools::Caller`] is.
+pub const ENV_AGENT_ID: &str = "HONEYPOT_AGENT_ID";
+/// Name of the agent definition (`dev`).
+pub const ENV_AGENT: &str = "HONEYPOT_AGENT";
+/// Journal id of the step.
+pub const ENV_STEP: &str = "HONEYPOT_STEP";
+/// `step_agent`, `supervisor` or `sub_agent`.
+pub const ENV_ROLE: &str = "HONEYPOT_ROLE";
+
+/// The task an execution works on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskSpec {
+    pub id: TaskId,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub success_criteria: Vec<String>,
+}
+
+impl TaskSpec {
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            id: TaskId::new(),
+            title: title.into(),
+            description: String::new(),
+            success_criteria: Vec::new(),
+        }
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = description.into();
+        self
+    }
+
+    pub fn with_criteria<I, S>(mut self, criteria: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.success_criteria = criteria.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Content of the `task.md` virtual artifact.
+    pub fn to_markdown(&self) -> String {
+        let mut out = format!("# {}\n", self.title);
+        if !self.description.trim().is_empty() {
+            out.push('\n');
+            out.push_str(self.description.trim_end());
+            out.push('\n');
+        }
+        if !self.success_criteria.is_empty() {
+            out.push_str("\n## Success criteria\n\n");
+            for c in &self.success_criteria {
+                out.push_str(&format!("- {c}\n"));
+            }
+        }
+        out
+    }
+}
+
+/// What to launch.
+#[derive(Debug, Clone)]
+pub struct StartRequest {
+    pub task: TaskSpec,
+    /// Frozen configuration (journaled in `Started`).
+    pub resolved: ResolvedOrchestration,
+    pub mode: WorkspaceMode,
+    /// Selected repositories (names from `projet.yaml`); `None` = all of them.
+    pub repos: Option<Vec<String>>,
+}
+
+/// How an execution ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExecutionOutcome {
+    pub status: ExecutionStatus,
+    pub reason: Option<String>,
+}
+
+/// A started execution.
+pub struct ExecutionHandle {
+    id: ExecutionId,
+    project: ProjectId,
+    ctx: Arc<ExecutionCtx>,
+    join: JoinHandle<ExecutionOutcome>,
+}
+
+impl std::fmt::Debug for ExecutionHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecutionHandle")
+            .field("id", &self.id)
+            .field("project", &self.project)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ExecutionHandle {
+    pub fn id(&self) -> &ExecutionId {
+        &self.id
+    }
+
+    pub fn project(&self) -> &ProjectId {
+        &self.project
+    }
+
+    /// State projected from the journal so far.
+    pub fn state(&self) -> ExecutionState {
+        self.ctx.journal.state()
+    }
+
+    /// Waits for the end of the execution (or its cancellation).
+    pub async fn wait(self) -> ExecutionOutcome {
+        self.finish().await.0
+    }
+
+    /// Waits for the end, and returns the final state the engine holds in memory.
+    pub async fn finish(self) -> (ExecutionOutcome, ExecutionState) {
+        let outcome = match self.join.await {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                let state = self.ctx.journal.state();
+                ExecutionOutcome {
+                    status: state.lifecycle,
+                    reason: state.status_reason,
+                }
+            }
+        };
+        (outcome, self.ctx.journal.state())
+    }
+}
+
+/// Everything the engine needs.
+#[derive(Clone)]
+pub struct EngineConfig {
+    pub layout: DataLayout,
+    pub harnesses: HarnessRegistry,
+    pub scheduler: SchedulerHandle,
+    pub git_host: Arc<dyn GitHost>,
+}
+
+impl std::fmt::Debug for EngineConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EngineConfig")
+            .field("layout", &self.layout)
+            .field("harnesses", &self.harnesses)
+            .finish_non_exhaustive()
+    }
+}
+
+impl EngineConfig {
+    /// Default scheduler (no limit) and no git host.
+    pub fn new(layout: DataLayout, harnesses: HarnessRegistry) -> Self {
+        Self {
+            layout,
+            harnesses,
+            scheduler: SchedulerHandle::new(SchedulerLimits::default()),
+            git_host: Arc::new(UnconfiguredGitHost),
+        }
+    }
+
+    pub fn with_scheduler(mut self, scheduler: SchedulerHandle) -> Self {
+        self.scheduler = scheduler;
+        self
+    }
+
+    pub fn with_git_host(mut self, git_host: Arc<dyn GitHost>) -> Self {
+        self.git_host = git_host;
+        self
+    }
+}
+
+/// The orchestration engine. Cheap to clone.
+#[derive(Clone)]
+pub struct Engine {
+    services: Arc<Services>,
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine").finish_non_exhaustive()
+    }
+}
+
+impl Engine {
+    pub fn new(config: EngineConfig) -> Self {
+        let (events, _) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
+        Self {
+            services: Arc::new(Services {
+                layout: config.layout,
+                harnesses: config.harnesses,
+                scheduler: config.scheduler,
+                check_locks: CheckLocks::new(),
+                git_host: config.git_host,
+                events,
+                quota: QuotaBoard::default(),
+                executions: std::sync::Mutex::new(Default::default()),
+            }),
+        }
+    }
+
+    /// Live events of every execution: journaled events, streaming deltas,
+    /// notifications, task proposals.
+    pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
+        self.services.events.subscribe()
+    }
+
+    /// The tools API, for the MCP server.
+    pub fn tools(&self) -> EngineTools {
+        EngineTools::new(Arc::clone(&self.services))
+    }
+
+    pub fn scheduler(&self) -> &SchedulerHandle {
+        &self.services.scheduler
+    }
+
+    pub fn layout(&self) -> &DataLayout {
+        &self.services.layout
+    }
+
+    /// Starts an execution: journals `Started` (with the frozen configuration),
+    /// prepares the workspace (worktrees), writes `task.md`, then runs the steps
+    /// on a tokio task. Must be called from a tokio runtime.
+    pub fn start(&self, request: StartRequest) -> Result<ExecutionHandle, EngineError> {
+        let StartRequest {
+            task,
+            resolved,
+            mode,
+            repos,
+        } = request;
+        let id = ExecutionId::new();
+        let project = ProjectId::from(resolved.project.key.clone());
+        let layout = &self.services.layout;
+        let exec_dir = layout.execution_dir(&project, &id);
+        std::fs::create_dir_all(&exec_dir).map_err(|e| EngineError::io(&exec_dir, e))?;
+        let journal = Journal::open(
+            &layout.execution_events(&project, &id),
+            id.clone(),
+            self.services.events.clone(),
+        )?;
+        journal.append(ExecutionEvent::Started {
+            task: task.id.clone(),
+            resolved_config: serde_json::to_value(&resolved)?,
+        })?;
+
+        let artifacts_dir = layout.execution_artifacts(&project, &id);
+        let prepared = Workspace::prepare(
+            mode,
+            &resolved.project.repos,
+            repos.as_deref(),
+            &exec_dir,
+            id.as_str(),
+        )
+        .and_then(|workspace| {
+            ArtifactScope::root(&artifacts_dir).write(TASK_MD, task.to_markdown().as_bytes())?;
+            Ok(workspace)
+        });
+        let workspace = match prepared {
+            Ok(workspace) => workspace,
+            Err(e) => {
+                journal.append(ExecutionEvent::StatusChanged {
+                    status: ExecutionStatus::Failed,
+                    reason: Some(e.to_string()),
+                })?;
+                return Err(e);
+            }
+        };
+
+        let ctx = Arc::new(ExecutionCtx::new(
+            id.clone(),
+            project.clone(),
+            task,
+            resolved,
+            Arc::clone(&self.services),
+            journal,
+            workspace,
+            exec_dir,
+            artifacts_dir,
+        ));
+        lock(&self.services.executions).insert(id.clone(), Arc::clone(&ctx));
+        ctx.set_status(ExecutionStatus::Running, None)?;
+
+        let driver = Arc::clone(&ctx);
+        let join = tokio::spawn(async move { flow::drive(driver).await });
+        *lock(&ctx.abort) = Some(join.abort_handle());
+        Ok(ExecutionHandle {
+            id,
+            project,
+            ctx,
+            join,
+        })
+    }
+
+    fn live(&self, execution: &ExecutionId) -> Result<Arc<ExecutionCtx>, EngineError> {
+        self.services
+            .execution(execution)
+            .ok_or_else(|| EngineError::UnknownExecution(execution.clone()))
+    }
+
+    /// Answers a pending `HumanRequested` (journaled before the step resumes).
+    pub fn answer_human(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        answer: HumanAnswer,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?.answer_human(request, answer)
+    }
+
+    /// Answers a pending `PermissionRequested`.
+    pub fn answer_permission(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        decision: PermissionDecision,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?.answer_permission(request, decision)
+    }
+
+    /// The human asks a loop to stop after its current step (`until: human`).
+    pub fn request_loop_exit(
+        &self,
+        execution: &ExecutionId,
+        step: &StepId,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?.request_loop_exit(step.clone());
+        Ok(())
+    }
+
+    /// The quota of `harness` is back: paused executions resume.
+    pub fn restore_quota(&self, harness: HarnessKind) {
+        self.services
+            .scheduler
+            .restore_quota(&QuotaKey::harness(harness));
+        self.services.quota.restore(harness);
+    }
+
+    /// State of a live execution.
+    pub fn state(&self, execution: &ExecutionId) -> Option<ExecutionState> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.journal.state())
+    }
+
+    /// Agents of a live execution (what `list_agents` shows).
+    pub fn agents(&self, execution: &ExecutionId) -> Vec<AgentInfo> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.agents())
+            .unwrap_or_default()
+    }
+
+    /// Files announced by the agents of a live execution (`claim_file`), by path.
+    pub fn claims(
+        &self,
+        execution: &ExecutionId,
+    ) -> std::collections::BTreeMap<String, Vec<AgentId>> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.claims())
+            .unwrap_or_default()
+    }
+
+    pub fn live_executions(&self) -> Vec<ExecutionId> {
+        lock(&self.services.executions).keys().cloned().collect()
+    }
+
+    /// Cancels a live execution: its task stops, its agents are released, and
+    /// `Cancelled` is journaled.
+    pub async fn cancel(&self, execution: &ExecutionId) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        if let Some(abort) = lock(&ctx.abort).take() {
+            abort.abort();
+        }
+        ctx.shutdown_agents().await;
+        lock(&self.services.executions).remove(execution);
+        ctx.set_status(ExecutionStatus::Cancelled, None)
+    }
+
+    /// At service start: marks the unfinished executions of `project` as
+    /// `Interrupted` (live ones excepted). Returns their ids.
+    pub fn recover_interrupted(
+        &self,
+        project: &ProjectId,
+    ) -> Result<Vec<ExecutionId>, EngineError> {
+        let live: Vec<ExecutionId> = self.live_executions();
+        crate::recovery::mark_interrupted(&self.services.layout, project, &live)
+    }
+}

@@ -1,0 +1,625 @@
+//! Semantics of HoneyPot's internal MCP tools (spec §10), as a plain async Rust API.
+//!
+//! [`EngineTools`] executes one tool call for a [`Caller`]: the execution and the
+//! agent run that made the call. The engine resolves the rest (step, agent name,
+//! role) from its registry of live agents, so a caller cannot claim a role it does
+//! not have. The MCP transport (`honeypot-mcp`) maps each session token to a
+//! [`Caller`] and forwards [`ToolRequest`]s here; every request and response type is
+//! serde-friendly and transport-free.
+//!
+//! Harnesses registered as *bridged* (the fake harness, which has no MCP client)
+//! get their HoneyPot tool calls executed by the engine directly, from the
+//! `tool_call` events of their stream (see [`engine_tool_name`]).
+
+mod ops;
+
+use std::fmt;
+
+use honeypot_core::{ExecutionId, HumanAnswer, PermissionDecision, StepId};
+use serde::{Deserialize, Serialize};
+
+pub(crate) use ops::dispatch;
+
+use crate::execution::ctx::Services;
+use std::sync::Arc;
+
+/// Identifier of one agent run inside an execution (`dev-3`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AgentId(String);
+
+impl AgentId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for AgentId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<String> for AgentId {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl From<&str> for AgentId {
+    fn from(value: &str) -> Self {
+        Self(value.to_owned())
+    }
+}
+
+/// Who calls a tool.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Caller {
+    pub execution: ExecutionId,
+    pub agent: AgentId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// The agent of an `agent` step.
+    StepAgent,
+    /// The supervisor of a `supervised` step.
+    Supervisor,
+    /// An agent spawned by a supervisor.
+    SubAgent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentStatus {
+    /// Waiting for a scheduler slot.
+    Queued,
+    Running,
+    Succeeded,
+    Failed,
+}
+
+/// What `list_agents` shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInfo {
+    pub id: AgentId,
+    pub name: String,
+    pub step: StepId,
+    pub role: Role,
+    pub status: AgentStatus,
+    pub repo: Option<String>,
+    /// The supervisor of a sub-agent.
+    pub parent: Option<AgentId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScratchpadScope {
+    /// Temporary, attached to the execution.
+    Execution,
+    /// Durable, shared by the project.
+    Project,
+}
+
+/// A direct message between agents of one execution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentMail {
+    pub from: AgentId,
+    pub from_name: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Approved,
+    ChangesRequested,
+}
+
+impl Verdict {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::ChangesRequested => "changes_requested",
+        }
+    }
+}
+
+/// Verdict on one success criterion of the task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CriterionVerdict {
+    pub criterion: String,
+    pub met: bool,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// Content of the `verdict` artifact written by `submit_verdict`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerdictRecord {
+    pub verdict: Verdict,
+    #[serde(default)]
+    pub points: Vec<String>,
+    #[serde(default)]
+    pub criteria: Vec<CriterionVerdict>,
+    /// Name of the agent that gave it.
+    pub agent: String,
+    /// Step (journal id) and local id of the step, as written in its YAML.
+    pub step: StepId,
+    pub step_local: String,
+}
+
+/// Result of a sub-agent, returned by `wait_agent`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubAgentResult {
+    pub agent: AgentId,
+    pub name: String,
+    pub succeeded: bool,
+    /// Last complete message of the agent.
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// Result of `run_check`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckResult {
+    pub repo: String,
+    pub check: String,
+    pub command: String,
+    pub exit_code: Option<i32>,
+    pub success: bool,
+    /// Last lines of stdout + stderr.
+    pub output: String,
+}
+
+/// A task proposed by an agent (`propose_task`), for the inbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskProposal {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub success_criteria: Vec<String>,
+    pub proposed_by: String,
+    pub step: StepId,
+}
+
+/// One tool call. The JSON shape is `{"tool": "<name>", ...arguments}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum ToolRequest {
+    AskHuman {
+        question: String,
+    },
+    RequestPermission {
+        #[serde(rename = "tool_name")]
+        tool: String,
+        #[serde(default)]
+        input: serde_json::Value,
+    },
+    RunCheck {
+        #[serde(default)]
+        repo: Option<String>,
+        check: String,
+    },
+    ScratchpadRead {
+        scope: ScratchpadScope,
+    },
+    ScratchpadWrite {
+        scope: ScratchpadScope,
+        content: String,
+        #[serde(default)]
+        append: bool,
+    },
+    SendMessage {
+        /// Agent id or agent name.
+        to: String,
+        text: String,
+    },
+    ReadMessages,
+    ListAgents,
+    ClaimFile {
+        path: String,
+    },
+    ReleaseFile {
+        path: String,
+    },
+    SpawnAgent {
+        agent: String,
+        prompt: String,
+        #[serde(default)]
+        repo: Option<String>,
+    },
+    WaitAgent {
+        /// Empty: every sub-agent of the step.
+        #[serde(default)]
+        agents: Vec<AgentId>,
+    },
+    CompleteStep {
+        #[serde(default)]
+        summary: Option<String>,
+    },
+    WriteArtifact {
+        name: String,
+        #[serde(default)]
+        content: Option<String>,
+        /// File to copy, absolute or relative to the agent's working directory.
+        #[serde(default)]
+        path: Option<String>,
+    },
+    SubmitVerdict {
+        verdict: Verdict,
+        #[serde(default)]
+        points: Vec<String>,
+        #[serde(default)]
+        criteria: Vec<CriterionVerdict>,
+    },
+    ProposeTask {
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        success_criteria: Vec<String>,
+    },
+}
+
+/// Names of the tools, as the MCP server exposes them.
+pub const TOOL_NAMES: &[&str] = &[
+    "ask_human",
+    "request_permission",
+    "run_check",
+    "scratchpad_read",
+    "scratchpad_write",
+    "send_message",
+    "read_messages",
+    "list_agents",
+    "claim_file",
+    "release_file",
+    "spawn_agent",
+    "wait_agent",
+    "complete_step",
+    "write_artifact",
+    "submit_verdict",
+    "propose_task",
+];
+
+/// The HoneyPot tool called by `name`, if any: accepts the bare name and the
+/// `mcp__honeypot__` / `honeypot__` prefixed forms used by harnesses.
+pub fn engine_tool_name(name: &str) -> Option<&str> {
+    let bare = name
+        .strip_prefix("mcp__honeypot__")
+        .or_else(|| name.strip_prefix("honeypot__"))
+        .unwrap_or(name);
+    TOOL_NAMES.contains(&bare).then_some(bare)
+}
+
+impl ToolRequest {
+    /// Builds a request from a tool name and its JSON arguments.
+    pub fn from_call(name: &str, input: serde_json::Value) -> Result<Self, ToolError> {
+        let tool = engine_tool_name(name)
+            .ok_or_else(|| ToolError::invalid(format!("unknown tool {name:?}")))?;
+        let mut object = match input {
+            serde_json::Value::Object(map) => map,
+            serde_json::Value::Null => serde_json::Map::new(),
+            other => {
+                return Err(ToolError::invalid(format!(
+                    "arguments must be an object, got {other}"
+                )));
+            }
+        };
+        object.insert("tool".into(), serde_json::Value::String(tool.to_owned()));
+        serde_json::from_value(serde_json::Value::Object(object))
+            .map_err(|e| ToolError::invalid(e.to_string()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ToolResponse {
+    /// Nothing to return.
+    Ok,
+    HumanAnswer {
+        answer: HumanAnswer,
+    },
+    Permission {
+        decision: PermissionDecision,
+    },
+    Check(CheckResult),
+    Scratchpad {
+        content: String,
+    },
+    Messages {
+        messages: Vec<AgentMail>,
+    },
+    MessageSent {
+        recipients: Vec<AgentId>,
+    },
+    Agents {
+        agents: Vec<AgentInfo>,
+    },
+    Claimed {
+        /// Other agents that announced the same file (indicative, not a lock).
+        also_claimed_by: Vec<AgentId>,
+    },
+    Spawned {
+        agent: AgentId,
+    },
+    Waited {
+        results: Vec<SubAgentResult>,
+    },
+    ArtifactWritten {
+        name: String,
+        path: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolErrorCode {
+    /// The execution or the agent is not live.
+    NotFound,
+    /// The caller's role does not allow this tool.
+    Forbidden,
+    InvalidInput,
+    /// Allowed, but not now (e.g. `complete_step` while a sub-agent runs).
+    Refused,
+    Internal,
+}
+
+/// Error of a tool call (developer-facing message, English).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("{code:?}: {message}")]
+pub struct ToolError {
+    pub code: ToolErrorCode,
+    pub message: String,
+}
+
+impl ToolError {
+    pub fn new(code: ToolErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(ToolErrorCode::InvalidInput, message)
+    }
+
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(ToolErrorCode::Forbidden, message)
+    }
+
+    pub fn refused(message: impl Into<String>) -> Self {
+        Self::new(ToolErrorCode::Refused, message)
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(ToolErrorCode::NotFound, message)
+    }
+}
+
+impl From<crate::error::EngineError> for ToolError {
+    fn from(e: crate::error::EngineError) -> Self {
+        use crate::error::EngineError as E;
+        let code = match &e {
+            E::InvalidArtifactName(_) | E::UnknownRepo(_) => ToolErrorCode::InvalidInput,
+            E::UnknownExecution(_) | E::UnknownRequest(_) => ToolErrorCode::NotFound,
+            _ => ToolErrorCode::Internal,
+        };
+        Self::new(code, e.to_string())
+    }
+}
+
+/// Entry point of the tools for the MCP adapter (and tests).
+#[derive(Clone)]
+pub struct EngineTools {
+    services: Arc<Services>,
+}
+
+impl fmt::Debug for EngineTools {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EngineTools").finish_non_exhaustive()
+    }
+}
+
+impl EngineTools {
+    pub(crate) fn new(services: Arc<Services>) -> Self {
+        Self { services }
+    }
+
+    /// Executes one tool call.
+    pub async fn call(
+        &self,
+        caller: &Caller,
+        request: ToolRequest,
+    ) -> Result<ToolResponse, ToolError> {
+        let ctx = self
+            .services
+            .execution(&caller.execution)
+            .ok_or_else(|| ToolError::not_found(format!("execution {}", caller.execution)))?;
+        dispatch(&ctx, &caller.agent, request).await
+    }
+
+    /// Executes one tool call given as a name and JSON arguments; returns JSON.
+    pub async fn call_json(
+        &self,
+        caller: &Caller,
+        name: &str,
+        input: serde_json::Value,
+    ) -> Result<serde_json::Value, ToolError> {
+        let request = ToolRequest::from_call(name, input)?;
+        let response = self.call(caller, request).await?;
+        serde_json::to_value(response)
+            .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))
+    }
+
+    /// Information about the calling agent (what its session token stands for).
+    pub fn whoami(&self, caller: &Caller) -> Result<AgentInfo, ToolError> {
+        let ctx = self
+            .services
+            .execution(&caller.execution)
+            .ok_or_else(|| ToolError::not_found(format!("execution {}", caller.execution)))?;
+        ctx.with_agent(&caller.agent, |e| e.info.clone())
+            .ok_or_else(|| ToolError::not_found(format!("agent {}", caller.agent)))
+    }
+
+    pub async fn ask_human(
+        &self,
+        caller: &Caller,
+        question: &str,
+    ) -> Result<HumanAnswer, ToolError> {
+        match self
+            .call(
+                caller,
+                ToolRequest::AskHuman {
+                    question: question.to_owned(),
+                },
+            )
+            .await?
+        {
+            ToolResponse::HumanAnswer { answer } => Ok(answer),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    pub async fn write_artifact(
+        &self,
+        caller: &Caller,
+        name: &str,
+        content: &str,
+    ) -> Result<(), ToolError> {
+        self.call(
+            caller,
+            ToolRequest::WriteArtifact {
+                name: name.to_owned(),
+                content: Some(content.to_owned()),
+                path: None,
+            },
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn submit_verdict(
+        &self,
+        caller: &Caller,
+        verdict: Verdict,
+        points: Vec<String>,
+    ) -> Result<(), ToolError> {
+        self.call(
+            caller,
+            ToolRequest::SubmitVerdict {
+                verdict,
+                points,
+                criteria: Vec::new(),
+            },
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn spawn_agent(
+        &self,
+        caller: &Caller,
+        agent: &str,
+        prompt: &str,
+        repo: Option<&str>,
+    ) -> Result<AgentId, ToolError> {
+        match self
+            .call(
+                caller,
+                ToolRequest::SpawnAgent {
+                    agent: agent.to_owned(),
+                    prompt: prompt.to_owned(),
+                    repo: repo.map(str::to_owned),
+                },
+            )
+            .await?
+        {
+            ToolResponse::Spawned { agent } => Ok(agent),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    pub async fn wait_agent(
+        &self,
+        caller: &Caller,
+        agents: Vec<AgentId>,
+    ) -> Result<Vec<SubAgentResult>, ToolError> {
+        match self.call(caller, ToolRequest::WaitAgent { agents }).await? {
+            ToolResponse::Waited { results } => Ok(results),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    pub async fn complete_step(&self, caller: &Caller) -> Result<(), ToolError> {
+        self.call(caller, ToolRequest::CompleteStep { summary: None })
+            .await
+            .map(|_| ())
+    }
+
+    pub async fn list_agents(&self, caller: &Caller) -> Result<Vec<AgentInfo>, ToolError> {
+        match self.call(caller, ToolRequest::ListAgents).await? {
+            ToolResponse::Agents { agents } => Ok(agents),
+            other => Err(unexpected(other)),
+        }
+    }
+}
+
+fn unexpected(response: ToolResponse) -> ToolError {
+    ToolError::new(
+        ToolErrorCode::Internal,
+        format!("unexpected response {response:?}"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_names_accept_mcp_prefixes() {
+        assert_eq!(engine_tool_name("write_artifact"), Some("write_artifact"));
+        assert_eq!(
+            engine_tool_name("mcp__honeypot__complete_step"),
+            Some("complete_step")
+        );
+        assert_eq!(engine_tool_name("Bash"), None);
+    }
+
+    #[test]
+    fn requests_parse_from_name_and_arguments() {
+        let r = ToolRequest::from_call(
+            "write_artifact",
+            serde_json::json!({"name": "plan.md", "content": "x"}),
+        )
+        .unwrap();
+        assert_eq!(
+            r,
+            ToolRequest::WriteArtifact {
+                name: "plan.md".into(),
+                content: Some("x".into()),
+                path: None
+            }
+        );
+        assert_eq!(
+            ToolRequest::from_call("list_agents", serde_json::Value::Null).unwrap(),
+            ToolRequest::ListAgents
+        );
+        let err = ToolRequest::from_call("spawn_agent", serde_json::json!({})).unwrap_err();
+        assert_eq!(err.code, ToolErrorCode::InvalidInput);
+        // Round trip of a response.
+        let json = serde_json::to_value(ToolResponse::Spawned {
+            agent: AgentId::from("dev-2"),
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"type": "spawned", "agent": "dev-2"})
+        );
+    }
+}

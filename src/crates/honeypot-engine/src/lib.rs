@@ -1,13 +1,37 @@
-//! Orchestration engine (spec milestone 2).
+//! Orchestration engine (spec milestone 2), with no dependency on the UI.
 //!
-//! To be built here, with no dependency on the UI:
-//! - **execution** of an orchestration *resolved* and frozen at launch (§3, "Frozen config");
-//! - the 6 step types, `on_reject` + `rollback`, `on_error`, `complete_step`,
-//!   evaluation of `until` conditions after each step (§7);
-//! - two-level **scheduler** (global + per project), deadlock-free:
-//!   an agent that is waiting gives up its slot (§3, "Scheduler") — see [`scheduler`];
-//! - state recomputed from the journals (`honeypot-store`).
+//! - [`Engine`] runs an orchestration *resolved* and frozen at launch (§3): the
+//!   6 step types, `on_reject` + `rollback`, `on_error`, `complete_step`, the
+//!   `until` conditions of loops (§7), checkpoints before each step that may write.
+//! - Every durable event goes to the execution's journal (`honeypot-store`) and is
+//!   broadcast; streaming deltas are only broadcast ([`EngineEvent`]).
+//! - Two-level **scheduler** (global + per project), deadlock-free: an agent that
+//!   waits gives up its slot (§3) — see [`scheduler`].
+//! - [`EngineTools`]: the semantics of HoneyPot's MCP tools, transport-free.
 //!
 //! Everything is testable with the fake harness (`honeypot_harness::fake`).
 
+pub mod actions;
+pub mod artifacts;
+pub mod error;
+pub mod events;
+mod execution;
+mod journal;
+pub mod recovery;
+pub mod registry;
 pub mod scheduler;
+mod slot;
+mod sync;
+pub mod tools;
+pub mod workspace;
+
+pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
+pub use error::EngineError;
+pub use events::EngineEvent;
+pub use execution::{
+    ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_ROLE, ENV_STEP, Engine, EngineConfig,
+    ExecutionHandle, ExecutionOutcome, StartRequest, TaskSpec,
+};
+pub use registry::HarnessRegistry;
+pub use tools::{Caller, EngineTools, ToolError, ToolRequest, ToolResponse};
+pub use workspace::WorkspaceMode;

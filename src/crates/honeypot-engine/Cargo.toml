@@ -7,11 +7,22 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Dependencies still to add in milestone 2: honeypot-config, honeypot-harness, honeypot-store.
 [dependencies]
+async-trait.workspace = true
+honeypot-config.workspace = true
 honeypot-core.workspace = true
+honeypot-git.workspace = true
+honeypot-harness.workspace = true
+honeypot-i18n.workspace = true
+honeypot-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
