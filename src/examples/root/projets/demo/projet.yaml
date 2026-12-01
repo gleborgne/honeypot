@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../../../../schemas/projet.schema.json
+name: Demo
+max_agents: 3
+repos:
+  - name: app
+    path: C:/code/demo-app
+    setup: npm install
+    checks:
+      test: npm test
+      build: npm run build
+permissions:
+  network: allow

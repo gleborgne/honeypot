@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../../schemas/agent.schema.json
+name: superviseur
+harness: claude
+model: opus
+instructions: |
+  You split the plan into subtasks and launch agents with spawn_agent.
+  When everything is done, you call complete_step.
+permissions:
+  edit_files: deny
+  git_push: deny

@@ -1,0 +1,60 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# The GPUI desktop app has its own workspace while the framework is being evaluated
+# (milestone 1): its heavy build stays separate from the core crates.
+exclude = ["crates/honeypot-desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+honeypot-core = { path = "crates/honeypot-core" }
+honeypot-config = { path = "crates/honeypot-config" }
+honeypot-store = { path = "crates/honeypot-store" }
+honeypot-i18n = { path = "crates/honeypot-i18n" }
+
+# External
+anyhow = "1.0.105"
+async-trait = "0.1.92"
+axum = "0.8.9"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+dirs = "7.0.0"
+jiff = { version = "1.0.3", features = ["serde"] }
+rust-i18n = "4.2.4"
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+serde_yaml_ng = "0.10.0"
+sys-locale = "0.3.2"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
+
+[workspace.lints.rust]
+# Windows Job Objects (§14) will lift this rule locally, in a dedicated module.
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.dev]
+# Faster incremental builds (milestone 1 Go/No-Go criterion).
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

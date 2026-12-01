@@ -1,0 +1,22 @@
+[package]
+name = "honeypot-cli"
+description = "The `honeypot` command: config validation, JSON schemas, diagnostic tools."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "honeypot"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+honeypot-config.workspace = true
+honeypot-i18n.workspace = true
+honeypot-store.workspace = true
+
+[lints]
+workspace = true

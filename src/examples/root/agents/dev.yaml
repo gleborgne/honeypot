@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=../../../schemas/agent.schema.json
+name: dev
+harness: claude
+model: sonnet
+effort: medium
+instructions: |
+  You are a developer. You implement the part of the plan assigned to you.
+skills: []
+permissions:
+  edit_files: workspace
+  run_commands: ask
+  network: ask
+  delete_files: ask
+  git_push: deny
+fallback: dev-codex

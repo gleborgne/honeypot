@@ -1,0 +1,22 @@
+//! HoneyPot configuration, read from the **root folder** (spec §4).
+//!
+//! ```text
+//! <root>/
+//!   agents/*.yaml
+//!   orchestrations/*.yaml
+//!   skills/<name>/SKILL.md
+//!   projets/<project>/projet.yaml (+ local agents/, orchestrations/, skills/)
+//! ```
+//!
+//! - [`model`]: the Rust types of the YAML files (also used to generate the JSON schemas).
+//! - [`loader`]: reads the root folder, with the "project overrides root" rule.
+//! - [`validate`]: the checks of `honeypot validate` (§7).
+//! - [`schema`]: the JSON schemas published for editor autocompletion.
+
+pub mod loader;
+pub mod model;
+pub mod schema;
+pub mod validate;
+
+pub use loader::{Catalog, ConfigFile, Diagnostic, Severity, load_root};
+pub use model::{AgentDef, Orchestration, ProjectConfig, Step};

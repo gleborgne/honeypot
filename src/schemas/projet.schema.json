@@ -1,0 +1,160 @@
+{
+  "$defs": {
+    "PermissionMode": {
+      "oneOf": [
+        {
+          "enum": [
+            "allow",
+            "ask",
+            "deny"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "workspace",
+          "description": "Free inside the workspace, asks elsewhere.",
+          "type": "string"
+        }
+      ]
+    },
+    "PermissionPolicy": {
+      "additionalProperties": false,
+      "description": "Permission policy. A missing field = unspecified (the next level decides).",
+      "properties": {
+        "delete_files": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edit_files": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "git_push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "network": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_commands": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PermissionRule": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PermissionMode"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "`allow` | `ask` | `deny` | `workspace`, or a list of allowed patterns."
+    },
+    "RepoConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Build / test commands, run through the MCP tool `run_check` (one at a time per repository).",
+          "type": "object"
+        },
+        "name": {
+          "description": "Short name, used by `workdir:` and the `repo` parameter of `spawn_agent`.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "setup": {
+          "default": null,
+          "description": "Command run when each worktree is created (e.g. `npm install`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Content of `projets/<project>/projet.yaml`.",
+  "properties": {
+    "max_agents": {
+      "default": null,
+      "description": "Maximum number of agents active at the same time for this project.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "permissions": {
+      "$ref": "#/$defs/PermissionPolicy",
+      "default": {},
+      "description": "Project rules (including permissions learned as \"always in this project\")."
+    },
+    "repos": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/RepoConfig"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "ProjectConfig",
+  "type": "object"
+}

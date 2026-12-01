@@ -1,0 +1,104 @@
+//! Layout of the application's data folder.
+//!
+//! ```text
+//! <app data>/
+//!   global/events.jsonl
+//!   global/snapshots/
+//!   projects/<project>/
+//!     events.jsonl
+//!     executions/<id>/events.jsonl
+//!     executions/<id>/artifacts/
+//!     chats/<id>/events.jsonl
+//!     snapshots/
+//!   sessions/                 ← ephemeral agent session directories
+//! ```
+//!
+//! This folder is **never** the root folder (risk of corruption under OneDrive).
+
+use std::path::{Path, PathBuf};
+
+use honeypot_core::{ChatId, ExecutionId, ProjectId};
+
+/// Environment variable that overrides the default data folder.
+pub const DATA_DIR_ENV: &str = "HONEYPOT_DATA_DIR";
+
+const EVENTS_FILE: &str = "events.jsonl";
+
+#[derive(Debug, Clone)]
+pub struct DataLayout {
+    root: PathBuf,
+}
+
+impl DataLayout {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// Default folder: `$HONEYPOT_DATA_DIR`, otherwise `%LOCALAPPDATA%\HoneyPot`
+    /// (Windows), `~/.local/share/HoneyPot` (Linux), `~/Library/Application Support/HoneyPot` (macOS).
+    pub fn default_location() -> Option<Self> {
+        if let Some(dir) = std::env::var_os(DATA_DIR_ENV) {
+            return Some(Self::new(dir));
+        }
+        dirs::data_local_dir().map(|d| Self::new(d.join("HoneyPot")))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn global_dir(&self) -> PathBuf {
+        self.root.join("global")
+    }
+
+    pub fn global_events(&self) -> PathBuf {
+        self.global_dir().join(EVENTS_FILE)
+    }
+
+    pub fn global_snapshots(&self) -> PathBuf {
+        self.global_dir().join("snapshots")
+    }
+
+    pub fn project_dir(&self, project: &ProjectId) -> PathBuf {
+        self.root.join("projects").join(project.as_str())
+    }
+
+    pub fn project_events(&self, project: &ProjectId) -> PathBuf {
+        self.project_dir(project).join(EVENTS_FILE)
+    }
+
+    pub fn project_snapshots(&self, project: &ProjectId) -> PathBuf {
+        self.project_dir(project).join("snapshots")
+    }
+
+    pub fn execution_dir(&self, project: &ProjectId, execution: &ExecutionId) -> PathBuf {
+        self.project_dir(project)
+            .join("executions")
+            .join(execution.as_str())
+    }
+
+    pub fn execution_events(&self, project: &ProjectId, execution: &ExecutionId) -> PathBuf {
+        self.execution_dir(project, execution).join(EVENTS_FILE)
+    }
+
+    pub fn execution_artifacts(&self, project: &ProjectId, execution: &ExecutionId) -> PathBuf {
+        self.execution_dir(project, execution).join("artifacts")
+    }
+
+    pub fn chat_events(&self, project: &ProjectId, chat: &ChatId) -> PathBuf {
+        self.project_dir(project)
+            .join("chats")
+            .join(chat.as_str())
+            .join(EVENTS_FILE)
+    }
+
+    /// Root of the agents' ephemeral session directories (§4).
+    pub fn sessions_dir(&self) -> PathBuf {
+        self.root.join("sessions")
+    }
+
+    /// File holding the local API access token (§12).
+    pub fn api_token_file(&self) -> PathBuf {
+        self.root.join("api-token")
+    }
+}

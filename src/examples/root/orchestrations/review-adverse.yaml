@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=../../../schemas/orchestration.schema.json
+name: review-adverse
+inputs: [plan]
+outputs: [verdict, findings]
+steps:
+  - id: review-loop
+    type: loop
+    max_iterations: 3
+    exit: any
+    until:
+      - verdict: { from: relecteur, equals: approved }
+    steps:
+      - id: relecteur
+        type: agent
+        agent: relecteur
+        input: [plan, execution.diff]
+        output: [findings, verdict]
+      - id: correctif
+        type: supervised
+        supervisor: superviseur
+        allowed_agents: [dev]
+        input: findings

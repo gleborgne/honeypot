@@ -1,0 +1,204 @@
+{
+  "$defs": {
+    "Effort": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "type": "string"
+    },
+    "HarnessKind": {
+      "description": "CLI program that runs an LLM.",
+      "oneOf": [
+        {
+          "const": "claude",
+          "description": "Claude Code, via the official `claude` binary (V1).",
+          "type": "string"
+        },
+        {
+          "const": "codex",
+          "description": "Codex, via `codex-acp` (V1).",
+          "type": "string"
+        },
+        {
+          "const": "antigravity",
+          "description": "Antigravity, via `agy` (V1.1).",
+          "type": "string"
+        },
+        {
+          "const": "opencode",
+          "description": "OpenCode (later).",
+          "type": "string"
+        },
+        {
+          "const": "pi",
+          "description": "Pi (later).",
+          "type": "string"
+        },
+        {
+          "const": "fake",
+          "description": "Fake harness that replays scripted scenarios (tests, demos).",
+          "type": "string"
+        }
+      ]
+    },
+    "PermissionMode": {
+      "oneOf": [
+        {
+          "enum": [
+            "allow",
+            "ask",
+            "deny"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "workspace",
+          "description": "Free inside the workspace, asks elsewhere.",
+          "type": "string"
+        }
+      ]
+    },
+    "PermissionPolicy": {
+      "additionalProperties": false,
+      "description": "Permission policy. A missing field = unspecified (the next level decides).",
+      "properties": {
+        "delete_files": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edit_files": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "git_push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "network": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_commands": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PermissionRule": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PermissionMode"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "`allow` | `ask` | `deny` | `workspace`, or a list of allowed patterns."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Agent definition: harness + model + instructions + skills + permissions.",
+  "properties": {
+    "effort": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Effort"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Effort level, if the harness supports it."
+    },
+    "fallback": {
+      "default": null,
+      "description": "Fallback agent used when the quota is exhausted.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "harness": {
+      "$ref": "#/$defs/HarnessKind"
+    },
+    "instructions": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mcp_servers": {
+      "default": [],
+      "description": "Extra MCP servers (HoneyPot's own is always plugged in).",
+      "items": true,
+      "type": "array"
+    },
+    "model": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "permissions": {
+      "$ref": "#/$defs/PermissionPolicy",
+      "default": {}
+    },
+    "skills": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "harness"
+  ],
+  "title": "AgentDef",
+  "type": "object"
+}

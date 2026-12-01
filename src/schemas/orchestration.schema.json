@@ -1,0 +1,698 @@
+{
+  "$defs": {
+    "ActionKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "git_push",
+            "create_pr",
+            "run_command",
+            "notify"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "wait_ci",
+          "description": "Later.",
+          "type": "string"
+        }
+      ]
+    },
+    "AgentOverride": {
+      "additionalProperties": false,
+      "description": "Override of an agent by an orchestration or a project.",
+      "properties": {
+        "effort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Effort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "harness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HarnessKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Effort": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "max"
+      ],
+      "type": "string"
+    },
+    "ExitCondition": {
+      "description": "Loop exit condition, evaluated after each step of the loop.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Verdict returned by `submit_verdict` (shorthand for `artifact`).",
+          "properties": {
+            "verdict": {
+              "properties": {
+                "equals": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "equals"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "verdict"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A command succeeds (exit code 0).",
+          "properties": {
+            "command": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A field of a structured artifact has a given value.",
+          "properties": {
+            "artifact": {
+              "properties": {
+                "equals": true,
+                "field": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "field",
+                "equals"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "artifact"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "human",
+          "description": "The human says \"that's enough\".",
+          "type": "string"
+        }
+      ]
+    },
+    "ExitMode": {
+      "oneOf": [
+        {
+          "const": "any",
+          "description": "Exit as soon as one condition is met.",
+          "type": "string"
+        },
+        {
+          "const": "all",
+          "description": "Exit when all conditions are met.",
+          "type": "string"
+        }
+      ]
+    },
+    "GateKind": {
+      "oneOf": [
+        {
+          "const": "review",
+          "description": "Review of a result → `To review` column.",
+          "type": "string"
+        },
+        {
+          "const": "question",
+          "description": "Decision → `Waiting for your answer` column.",
+          "type": "string"
+        }
+      ]
+    },
+    "HarnessKind": {
+      "description": "CLI program that runs an LLM.",
+      "oneOf": [
+        {
+          "const": "claude",
+          "description": "Claude Code, via the official `claude` binary (V1).",
+          "type": "string"
+        },
+        {
+          "const": "codex",
+          "description": "Codex, via `codex-acp` (V1).",
+          "type": "string"
+        },
+        {
+          "const": "antigravity",
+          "description": "Antigravity, via `agy` (V1.1).",
+          "type": "string"
+        },
+        {
+          "const": "opencode",
+          "description": "OpenCode (later).",
+          "type": "string"
+        },
+        {
+          "const": "pi",
+          "description": "Pi (later).",
+          "type": "string"
+        },
+        {
+          "const": "fake",
+          "description": "Fake harness that replays scripted scenarios (tests, demos).",
+          "type": "string"
+        }
+      ]
+    },
+    "OnError": {
+      "description": "`ask_human`, `{ retry: N }` ou `{ goto: <step_id> }`.",
+      "oneOf": [
+        {
+          "enum": [
+            "ask_human"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "retry": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "retry"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "goto": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "goto"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OnReject": {
+      "description": "`abort` ou `{ goto: <step_id> }`.",
+      "oneOf": [
+        {
+          "enum": [
+            "abort"
+          ],
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "goto": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "goto"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OneOrMany": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A single value or a list: `input: plan.md` ou `input: [plan.md, task.md]`."
+    },
+    "PermissionMode": {
+      "oneOf": [
+        {
+          "enum": [
+            "allow",
+            "ask",
+            "deny"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "workspace",
+          "description": "Free inside the workspace, asks elsewhere.",
+          "type": "string"
+        }
+      ]
+    },
+    "PermissionPolicy": {
+      "additionalProperties": false,
+      "description": "Permission policy. A missing field = unspecified (the next level decides).",
+      "properties": {
+        "delete_files": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edit_files": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "git_push": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "network": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_commands": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PermissionRule": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PermissionMode"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "`allow` | `ask` | `deny` | `workspace`, or a list of allowed patterns."
+    },
+    "Step": {
+      "description": "The 6 step types.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "input": {
+              "$ref": "#/$defs/OneOrMany",
+              "default": []
+            },
+            "on_error": {
+              "$ref": "#/$defs/OnError",
+              "default": "ask_human"
+            },
+            "output": {
+              "$ref": "#/$defs/OneOrMany",
+              "default": []
+            },
+            "override": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AgentOverride"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "type": {
+              "const": "agent",
+              "type": "string"
+            },
+            "workdir": {
+              "default": null,
+              "description": "Runs the agent directly in this repository (name declared in `projet.yaml`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "agent"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/GateKind",
+              "default": "question"
+            },
+            "on_error": {
+              "$ref": "#/$defs/OnError",
+              "default": "ask_human"
+            },
+            "on_reject": {
+              "$ref": "#/$defs/OnReject",
+              "default": "abort"
+            },
+            "rollback": {
+              "default": false,
+              "description": "With `goto`: first go back to the checkpoint taken before the target step.",
+              "type": "boolean"
+            },
+            "show": {
+              "$ref": "#/$defs/OneOrMany",
+              "default": [],
+              "description": "Artifacts shown to the human."
+            },
+            "type": {
+              "const": "human_gate",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "allowed_agents": {
+              "default": [],
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "input": {
+              "$ref": "#/$defs/OneOrMany",
+              "default": []
+            },
+            "max_agents": {
+              "default": null,
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "on_error": {
+              "$ref": "#/$defs/OnError",
+              "default": "ask_human"
+            },
+            "output": {
+              "$ref": "#/$defs/OneOrMany",
+              "default": []
+            },
+            "supervisor": {
+              "type": "string"
+            },
+            "type": {
+              "const": "supervised",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "supervisor"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "exit": {
+              "$ref": "#/$defs/ExitMode",
+              "default": "any"
+            },
+            "id": {
+              "type": "string"
+            },
+            "max_iterations": {
+              "description": "Required: a loop always has a limit.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "on_error": {
+              "$ref": "#/$defs/OnError",
+              "default": "ask_human"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "loop",
+              "type": "string"
+            },
+            "until": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/ExitCondition"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "max_iterations",
+            "steps"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/ActionKind"
+            },
+            "command": {
+              "default": null,
+              "description": "Command for `run_command`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "input": {
+              "$ref": "#/$defs/OneOrMany",
+              "default": []
+            },
+            "on_error": {
+              "$ref": "#/$defs/OnError",
+              "default": "ask_human"
+            },
+            "output": {
+              "$ref": "#/$defs/OneOrMany",
+              "default": []
+            },
+            "repo": {
+              "default": null,
+              "description": "Target repository (name declared in `projet.yaml`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "action",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "inputs": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {},
+              "description": "Child inputs: `name in the child` → `parent artifact`.",
+              "type": "object"
+            },
+            "on_error": {
+              "$ref": "#/$defs/OnError",
+              "default": "ask_human"
+            },
+            "override": {
+              "additionalProperties": {
+                "$ref": "#/$defs/AgentOverride"
+              },
+              "default": {},
+              "description": "Overrides of the child's agents, by agent name.",
+              "type": "object"
+            },
+            "type": {
+              "const": "orchestration",
+              "type": "string"
+            },
+            "use": {
+              "description": "Name of the called orchestration.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "use"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "inputs": {
+      "default": [],
+      "description": "Input contract (artifacts expected from the parent).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "name": {
+      "type": "string"
+    },
+    "outputs": {
+      "default": [],
+      "description": "Output contract (artifacts returned to the parent).",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "steps"
+  ],
+  "title": "Orchestration",
+  "type": "object"
+}

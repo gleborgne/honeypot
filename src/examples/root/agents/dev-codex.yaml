@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schemas/agent.schema.json
+name: dev-codex
+harness: codex
+instructions: |
+  You are a developer. You implement the part of the plan assigned to you.
+permissions:
+  edit_files: workspace
+  git_push: deny

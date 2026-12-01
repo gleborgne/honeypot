@@ -1,0 +1,82 @@
+//! Execution states and kanban columns (spec §8).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// State of an orchestration step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StepState {
+    /// Waiting for a slot in the scheduler.
+    Queued,
+    Running,
+    /// Waiting for a human (question, approval, permission).
+    WaitingHuman,
+    Succeeded,
+    Failed,
+    Skipped,
+}
+
+/// Overall state of an execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutionStatus {
+    Queued,
+    Running,
+    /// `human_gate` of kind `question`, `ask_human`, permission, loop at its maximum, step failure.
+    WaitingAnswer,
+    /// `human_gate` of kind `review`.
+    WaitingReview,
+    PausedQuota,
+    /// The service stopped during the execution.
+    Interrupted,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+/// Kanban column. It is **computed** from the current execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum KanbanColumn {
+    Todo,
+    InProgress,
+    WaitingAnswer,
+    ToReview,
+    Done,
+    Failed,
+    Cancelled,
+    PausedQuota,
+    Interrupted,
+}
+
+impl KanbanColumn {
+    /// Column of a task given the state of its latest execution (`None` = never started).
+    pub fn from_execution(status: Option<ExecutionStatus>) -> Self {
+        match status {
+            None => Self::Todo,
+            Some(ExecutionStatus::Queued | ExecutionStatus::Running) => Self::InProgress,
+            Some(ExecutionStatus::WaitingAnswer) => Self::WaitingAnswer,
+            Some(ExecutionStatus::WaitingReview) => Self::ToReview,
+            Some(ExecutionStatus::PausedQuota) => Self::PausedQuota,
+            Some(ExecutionStatus::Interrupted) => Self::Interrupted,
+            Some(ExecutionStatus::Succeeded) => Self::Done,
+            Some(ExecutionStatus::Failed) => Self::Failed,
+            Some(ExecutionStatus::Cancelled) => Self::Cancelled,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn column_is_derived_from_execution() {
+        assert_eq!(KanbanColumn::from_execution(None), KanbanColumn::Todo);
+        assert_eq!(
+            KanbanColumn::from_execution(Some(ExecutionStatus::WaitingReview)),
+            KanbanColumn::ToReview
+        );
+    }
+}

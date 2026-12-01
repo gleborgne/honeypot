@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../schemas/agent.schema.json
+name: relecteur
+harness: codex
+instructions: |
+  You review the diff (execution.diff) against the plan and the success criteria.
+  You give your verdict with submit_verdict.
+permissions:
+  edit_files: deny
+  git_push: deny

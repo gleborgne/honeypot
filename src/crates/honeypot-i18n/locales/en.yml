@@ -1,0 +1,40 @@
+cli:
+  validate:
+    summary: "%{agents} agent(s), %{orchestrations} orchestration(s), %{projects} project(s) — %{errors} error(s), %{warnings} warning(s)"
+  paths:
+    data: "data: %{path}"
+    global_journal: "global journal: %{path}"
+    sessions: "sessions: %{path}"
+  error:
+    create_dir: "creating %{path}"
+    write_file: "writing %{path}"
+    no_data_dir: "cannot find the user data folder"
+
+config:
+  severity:
+    warning: "warning"
+    error: "error"
+  diag:
+    root_missing: "the root folder does not exist"
+    project_file_missing: "no %{file}: folder ignored"
+    name_taken: "the name \"%{name}\" is already used by %{other}"
+    read_error: "%{detail}"
+    unknown_fallback_agent: "fallback agent \"%{name}\" not found"
+    duplicate_step_id: "duplicate step id \"%{id}\""
+    output_not_produced: "the declared output \"%{name}\" is not produced by any step"
+    unknown_agent: "step \"%{id}\": agent \"%{name}\" not found"
+    unknown_supervisor: "step \"%{id}\": supervisor \"%{name}\" not found"
+    unknown_allowed_agent: "step \"%{id}\": allowed agent \"%{name}\" not found"
+    on_error_goto_unknown: "step \"%{id}\": on_error.goto to \"%{target}\": unknown step"
+    on_reject_goto_unknown: "step \"%{id}\": on_reject.goto to \"%{target}\": unknown step"
+    rollback_needs_goto: "step \"%{id}\": rollback only makes sense with on_reject.goto"
+    max_iterations_zero: "step \"%{id}\": max_iterations must be at least 1"
+    empty_loop: "step \"%{id}\": a loop must contain at least one step"
+    verdict_not_in_loop: "step \"%{id}\": verdict condition: \"%{from}\" is not a step of the loop"
+    run_command_missing_command: "step \"%{id}\": run_command action without `command`"
+    unknown_sub_orchestration: "step \"%{id}\": sub-orchestration \"%{name}\" not found"
+    override_unknown_agent: "step \"%{id}\": override of unknown agent \"%{name}\""
+    repo_not_in_project: "step \"%{id}\": repository \"%{repo}\" not found in %{file}"
+    recursion: "recursion: %{chain}"
+    depth_exceeded: "depth %{depth} > %{max}: %{chain}"
+    artifact_not_produced: "step \"%{id}\": artifact \"%{name}\" is not produced by any previous step"

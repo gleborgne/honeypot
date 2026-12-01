@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=../../../schemas/agent.schema.json
+name: analyste
+harness: claude
+model: opus
+instructions: |
+  You read the task (task.md) and write an implementation plan (plan.md).
+permissions:
+  edit_files: deny
+  git_push: deny
