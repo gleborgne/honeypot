@@ -2,13 +2,11 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use anyhow::Context;
 use clap::Parser;
-use honeypot_core::GlobalEvent;
-use honeypot_service::{AppState, auth, router};
-use honeypot_store::{DataLayout, EventLog};
+use honeypot_service::{FakeSetup, HarnessSetup, Service, ServiceConfig};
+use honeypot_store::DataLayout;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
@@ -21,6 +19,15 @@ struct Args {
     /// App data folder (default: %LOCALAPPDATA%\HoneyPot).
     #[arg(long, env = "HONEYPOT_DATA_DIR")]
     data_dir: Option<PathBuf>,
+
+    /// HoneyPot root folder (agents, orchestrations, projects).
+    #[arg(long, env = "HONEYPOT_ROOT")]
+    root: PathBuf,
+
+    /// Dev option: also register the fake harness (`fake` agents), with an optional
+    /// YAML scenario. Never a real LLM.
+    #[arg(long, env = "HONEYPOT_FAKE_HARNESS", num_args = 0..=1, default_missing_value = "")]
+    fake: Option<String>,
 }
 
 #[tokio::main]
@@ -36,32 +43,14 @@ async fn main() -> anyhow::Result<()> {
         Some(dir) => DataLayout::new(dir),
         None => DataLayout::default_location().context("cannot find the user data folder")?,
     };
-    tracing::info!(data_dir = %layout.root().display(), "starting");
-
-    // Re-reads the global journal: checks it is readable before accepting clients.
-    let (_global_log, events) = EventLog::<GlobalEvent>::open(layout.global_events())
-        .context("reading the global journal")?;
-    tracing::info!(events = events.len(), "global journal loaded");
-
-    let token =
-        auth::load_or_create_token(&layout.api_token_file()).context("reading the API token")?;
-
-    let state = AppState {
-        layout: Arc::new(layout),
-        api_token: Arc::from(token),
-    };
-
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, args.port));
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .with_context(|| format!("listening on {addr}"))?;
-    tracing::info!(%addr, "local API ready");
-
-    axum::serve(listener, router(state))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-            tracing::info!("shutdown requested");
-        })
-        .await?;
-    Ok(())
+    let mut config = ServiceConfig::new(layout, args.root);
+    config.addr = SocketAddr::from((Ipv4Addr::LOCALHOST, args.port));
+    if let Some(fake) = args.fake {
+        let script =
+            (!fake.is_empty() && fake != "1" && fake != "true").then(|| PathBuf::from(fake));
+        config.harnesses = HarnessSetup::Real {
+            fake: Some(FakeSetup { script }),
+        };
+    }
+    Service::run(config).await
 }

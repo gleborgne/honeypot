@@ -1,6 +1,6 @@
 [package]
 name = "honeypot-cli"
-description = "The `honeypot` command: config validation, JSON schemas, diagnostic tools."
+description = "The `honeypot` command: runs the service and drives it (projects, tasks, executions, inbox), plus config validation and JSON schemas."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,9 +14,15 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+futures-util.workspace = true
 honeypot-config.workspace = true
 honeypot-i18n.workspace = true
+honeypot-service.workspace = true
 honeypot-store.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
 
 [lints]
 workspace = true

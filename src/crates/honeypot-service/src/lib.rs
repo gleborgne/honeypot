@@ -1,33 +1,41 @@
 //! HoneyPot central service (spec §3).
 //!
 //! Separate process: tasks keep running when the desktop app is closed.
-//! The desktop app and the mobile web app are only clients of this API.
+//! The desktop app, the CLI and the mobile web app are only clients of this API.
 //!
 //! Security (§12): authentication is mandatory, even on `localhost`.
 //! The token lives in the app's data folder (`api-token`).
 
+pub mod api;
 pub mod auth;
+pub mod config;
+pub mod core;
+pub mod error;
+mod watch;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
+use anyhow::Context;
 use axum::{Json, Router, middleware, routing::get};
-use honeypot_store::DataLayout;
 use serde_json::json;
+use tokio::task::JoinHandle;
+
+pub use crate::config::{DEFAULT_PORT, FakeSetup, HarnessSetup, ServiceConfig, SnapshotPolicy};
+pub use crate::core::Core;
 
 /// State shared by all requests.
 #[derive(Clone)]
 pub struct AppState {
-    pub layout: Arc<DataLayout>,
+    pub core: Arc<Core>,
     pub api_token: Arc<str>,
 }
 
 pub fn router(state: AppState) -> Router {
-    let api = Router::new()
-        .route("/info", get(info))
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth::require_token,
-        ));
+    let api = api::routes().route_layer(middleware::from_fn_with_state(
+        state.clone(),
+        auth::require_token,
+    ));
 
     Router::new()
         .route("/health", get(health))
@@ -39,55 +47,87 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))
 }
 
-async fn info(
-    axum::extract::State(state): axum::extract::State<AppState>,
-) -> Json<serde_json::Value> {
-    Json(json!({
-        "version": env!("CARGO_PKG_VERSION"),
-        "data_dir": state.layout.root(),
-    }))
+/// A started service: the engine is running and the API is listening.
+pub struct RunningService {
+    pub addr: SocketAddr,
+    pub token: String,
+    pub core: Arc<Core>,
+    server: JoinHandle<std::io::Result<()>>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode, header};
-    use tower::ServiceExt;
+impl RunningService {
+    /// Stops accepting clients, closes the WebSockets and writes the final snapshots.
+    /// Running executions are left unfinished: they are marked interrupted at the
+    /// next start (spec §14).
+    pub async fn shutdown(self) -> anyhow::Result<()> {
+        self.core.signal_shutdown();
+        self.server.await.context("server task")??;
+        let core = Arc::clone(&self.core);
+        tokio::task::spawn_blocking(move || core.snapshot_all())
+            .await
+            .context("snapshot task")?;
+        Ok(())
+    }
+}
 
-    fn app() -> Router {
-        router(AppState {
-            layout: Arc::new(DataLayout::new("/tmp/honeypot-test")),
-            api_token: Arc::from("secret"),
+pub struct Service;
+
+impl Service {
+    /// Startup (spec §3): token, journals, projections, recovery, engine, API.
+    pub async fn start(config: ServiceConfig) -> anyhow::Result<RunningService> {
+        let ServiceConfig {
+            layout,
+            root,
+            addr,
+            harnesses,
+            snapshots,
+            watch_root,
+        } = config;
+        let token = auth::load_or_create_token(&layout.api_token_file())
+            .context("reading the API token")?;
+        let registry = harnesses.build()?;
+        let listener = tokio::net::TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("listening on {addr}"))?;
+        let addr = listener.local_addr()?;
+
+        let core = {
+            let layout = layout.clone();
+            tokio::task::spawn_blocking(move || Core::open(layout, root, registry, snapshots))
+                .await
+                .context("startup task")??
+        };
+        core.spawn_engine_listener();
+        if watch_root && let Err(e) = watch::watch_root(&core) {
+            tracing::warn!(error = %e, "cannot watch the root folder (use POST /api/v1/catalog/reload)");
+        }
+
+        let state = AppState {
+            core: Arc::clone(&core),
+            api_token: Arc::from(token.as_str()),
+        };
+        let mut stop = core.subscribe_shutdown();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(state))
+                .with_graceful_shutdown(async move {
+                    let _ = stop.wait_for(|stopped| *stopped).await;
+                })
+                .await
+        });
+        tracing::info!(%addr, "local API ready");
+        Ok(RunningService {
+            addr,
+            token,
+            core,
+            server,
         })
     }
 
-    #[tokio::test]
-    async fn health_is_public() {
-        let res = app()
-            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn api_requires_token() {
-        let res = app()
-            .oneshot(Request::get("/api/v1/info").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
-
-        let res = app()
-            .oneshot(
-                Request::get("/api/v1/info")
-                    .header(header::AUTHORIZATION, "Bearer secret")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
+    /// Runs until Ctrl+C, then shuts down cleanly.
+    pub async fn run(config: ServiceConfig) -> anyhow::Result<()> {
+        let service = Self::start(config).await?;
+        let _ = tokio::signal::ctrl_c().await;
+        tracing::info!("shutdown requested");
+        service.shutdown().await
     }
 }

@@ -2,15 +2,26 @@
 //!
 //! Clap help text stays in English; everything printed at run time goes through
 //! `honeypot-i18n` (language: `--lang`, then `HONEYPOT_LANG`, then the system locale).
+//! Except for `serve`, `validate`, `schema` and `paths`, every command is a client of
+//! the local service (`honeypot serve`).
 
+mod client;
+mod watch;
+
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::Context;
-use clap::{Parser, Subcommand};
+use anyhow::{Context, anyhow};
+use clap::{ArgGroup, Args, Parser, Subcommand};
 use honeypot_config::{Severity, load_root, schema, validate::validate};
 use honeypot_i18n::t;
+use honeypot_service::{DEFAULT_PORT, FakeSetup, HarnessSetup, Service, ServiceConfig};
 use honeypot_store::DataLayout;
+use serde_json::{Value, json};
+
+use crate::client::{Client, translate_or};
+use crate::watch::Style;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -22,6 +33,14 @@ struct Cli {
     /// Output language (default: HONEYPOT_LANG, then the system locale, then en).
     #[arg(long, global = true, value_parser = ["en", "fr"])]
     lang: Option<String>,
+
+    /// Port of the local service.
+    #[arg(long, global = true, env = "HONEYPOT_PORT", default_value_t = DEFAULT_PORT)]
+    port: u16,
+
+    /// App data folder (default: the user data folder).
+    #[arg(long, global = true, env = "HONEYPOT_DATA_DIR")]
+    data_dir: Option<PathBuf>,
 
     #[command(subcommand)]
     command: Command,
@@ -43,9 +62,174 @@ enum Command {
     },
     /// Prints the folders used by HoneyPot.
     Paths,
+    /// Runs the local service in this terminal (Ctrl+C stops it cleanly).
+    Serve {
+        /// HoneyPot root folder.
+        #[arg(long, env = "HONEYPOT_ROOT")]
+        root: PathBuf,
+        /// Dev option: also register the fake harness, with an optional YAML scenario.
+        #[arg(long, env = "HONEYPOT_FAKE_HARNESS", num_args = 0..=1, default_missing_value = "")]
+        fake: Option<String>,
+    },
+    /// Shows the state of the service.
+    Status,
+    /// Lists the projects, or adds / removes one.
+    Projects {
+        #[command(subcommand)]
+        action: Option<ProjectAction>,
+    },
+    /// Lists the tasks by kanban column.
+    Tasks {
+        /// Only this project.
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// Creates or changes tasks.
+    Task {
+        #[command(subcommand)]
+        action: TaskAction,
+    },
+    /// Starts an execution of a task.
+    Run(RunArgs),
+    /// Lists what waits for a human decision.
+    Inbox,
+    /// Answers a pending request of the inbox.
+    Answer(AnswerArgs),
+    /// Follows an execution live.
+    Watch {
+        /// Execution identifier.
+        execution: String,
+        /// Replay the journal from this sequence number (default: the beginning).
+        #[arg(long, default_value_t = 1)]
+        from: u64,
+    },
+    /// Cancels a running execution.
+    Cancel {
+        /// Execution identifier.
+        execution: String,
+    },
 }
 
-fn main() -> anyhow::Result<ExitCode> {
+#[derive(Debug, Subcommand)]
+enum ProjectAction {
+    /// Adds a project of the root folder (folder name under `projets/`).
+    Add { id: String },
+    /// Removes a project from the active list (its data is kept).
+    Remove { id: String },
+}
+
+#[derive(Debug, Subcommand)]
+enum TaskAction {
+    /// Creates a task.
+    New {
+        /// Title of the task.
+        title: String,
+        /// Project (optional when only one project was added).
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long, default_value = "")]
+        description: String,
+        /// A success criterion (repeatable).
+        #[arg(long = "criterion")]
+        criteria: Vec<String>,
+        /// Link to the ticket (GitHub, Azure DevOps).
+        #[arg(long)]
+        ticket: Option<String>,
+    },
+}
+
+#[derive(Debug, Args)]
+struct RunArgs {
+    /// Task identifier (a unique prefix is enough).
+    task: String,
+    /// Orchestration to run.
+    #[arg(long, short = 'o')]
+    orchestration: String,
+    /// Where the agents work.
+    #[arg(long, default_value = "worktree", value_parser = ["worktree", "current_branch"])]
+    mode: String,
+    /// Repository of the project (repeatable; default: all of them).
+    #[arg(long = "repo")]
+    repos: Vec<String>,
+    /// Project of the task (default: found from the task identifier).
+    #[arg(long)]
+    project: Option<String>,
+}
+
+#[derive(Debug, Args)]
+#[command(group(ArgGroup::new("answer").multiple(false).args([
+    "approve", "reject", "reply", "retry", "skip", "abort", "allow", "always", "deny",
+])))]
+struct AnswerArgs {
+    /// Request identifier (see `honeypot inbox`).
+    request: String,
+    /// Approve a review.
+    #[arg(long)]
+    approve: bool,
+    /// Optional comment with --approve.
+    #[arg(long, requires = "approve")]
+    comment: Option<String>,
+    /// Reject a review, with the feedback for the agent.
+    #[arg(long, value_name = "FEEDBACK")]
+    reject: Option<String>,
+    /// Free-text answer to a question.
+    #[arg(long, value_name = "TEXT")]
+    reply: Option<String>,
+    /// Run the step (or the loop) again.
+    #[arg(long)]
+    retry: bool,
+    /// Skip the step.
+    #[arg(long)]
+    skip: bool,
+    /// Stop the execution.
+    #[arg(long)]
+    abort: bool,
+    /// Permission: allow this once.
+    #[arg(long)]
+    allow: bool,
+    /// Permission: allow always.
+    #[arg(long)]
+    always: bool,
+    /// Permission: deny.
+    #[arg(long)]
+    deny: bool,
+}
+
+impl AnswerArgs {
+    fn body(&self) -> Option<Value> {
+        if self.approve {
+            Some(json!({ "kind": "approve", "comment": self.comment }))
+        } else if let Some(feedback) = &self.reject {
+            Some(json!({ "kind": "reject", "feedback": feedback }))
+        } else if let Some(text) = &self.reply {
+            Some(json!({ "kind": "reply", "text": text }))
+        } else if self.retry {
+            Some(json!({ "kind": "retry" }))
+        } else if self.skip {
+            Some(json!({ "kind": "skip" }))
+        } else if self.abort {
+            Some(json!({ "kind": "abort" }))
+        } else if self.allow {
+            Some(json!({ "decision": "allow_once" }))
+        } else if self.always {
+            Some(json!({ "decision": "allow_always" }))
+        } else if self.deny {
+            Some(json!({ "decision": "deny" }))
+        } else {
+            None
+        }
+    }
+}
+
+fn layout_of(data_dir: Option<PathBuf>) -> anyhow::Result<DataLayout> {
+    match data_dir {
+        Some(dir) => Ok(DataLayout::new(dir)),
+        None => DataLayout::default_location().with_context(|| t!("cli.error.no_data_dir")),
+    }
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
     honeypot_i18n::init_from_env();
     if let Some(lang) = &cli.lang {
@@ -66,8 +250,7 @@ fn main() -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Paths => {
-            let layout =
-                DataLayout::default_location().with_context(|| t!("cli.error.no_data_dir"))?;
+            let layout = layout_of(cli.data_dir)?;
             println!("{}", t!("cli.paths.data", path = layout.root().display()));
             println!(
                 "{}",
@@ -82,7 +265,44 @@ fn main() -> anyhow::Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        Command::Serve { root, fake } => {
+            serve(layout_of(cli.data_dir)?, cli.port, root, fake).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        command => {
+            let client = Client::new(&layout_of(cli.data_dir)?, cli.port)?;
+            run_client_command(&client, command).await?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
+}
+
+async fn serve(
+    layout: DataLayout,
+    port: u16,
+    root: PathBuf,
+    fake: Option<String>,
+) -> anyhow::Result<()> {
+    let mut config = ServiceConfig::new(layout.clone(), root);
+    config.addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    if let Some(fake) = fake {
+        let script = (!fake.is_empty()).then(|| PathBuf::from(fake));
+        config.harnesses = HarnessSetup::Real {
+            fake: Some(FakeSetup { script }),
+        };
+    }
+    let service = Service::start(config).await?;
+    println!(
+        "{}",
+        t!(
+            "cli.serve.listening",
+            addr = service.addr,
+            data = layout.root().display()
+        )
+    );
+    let _ = tokio::signal::ctrl_c().await;
+    println!("{}", t!("cli.serve.stopping"));
+    service.shutdown().await
 }
 
 fn run_validate(root: PathBuf) -> ExitCode {
@@ -115,4 +335,356 @@ fn run_validate(root: PathBuf) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn items<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+}
+
+async fn run_client_command(client: &Client, command: Command) -> anyhow::Result<()> {
+    let style = Style::detect();
+    match command {
+        Command::Status => status(client).await,
+        Command::Projects { action } => projects(client, action).await,
+        Command::Tasks { project } => tasks(client, project, style).await,
+        Command::Task {
+            action:
+                TaskAction::New {
+                    title,
+                    project,
+                    description,
+                    criteria,
+                    ticket,
+                },
+        } => {
+            let project = pick_project(client, project).await?;
+            let created = client
+                .post(
+                    &format!("/projects/{project}/tasks"),
+                    json!({
+                        "title": title,
+                        "description": description,
+                        "success_criteria": criteria,
+                        "ticket_url": ticket,
+                    }),
+                )
+                .await?;
+            println!(
+                "{}",
+                t!(
+                    "cli.task.created",
+                    id = text(&created, "id"),
+                    project = project
+                )
+            );
+            Ok(())
+        }
+        Command::Run(args) => run(client, args, style).await,
+        Command::Inbox => inbox(client, style).await,
+        Command::Answer(args) => {
+            let body = args
+                .body()
+                .ok_or_else(|| anyhow!(t!("cli.error.no_answer")))?;
+            client
+                .post(&format!("/inbox/{}/answer", args.request), body)
+                .await?;
+            println!("{}", t!("cli.answer.sent"));
+            Ok(())
+        }
+        Command::Watch { execution, from } => watch::watch(client, &execution, from).await,
+        Command::Cancel { execution } => {
+            client
+                .post(&format!("/executions/{execution}/cancel"), json!({}))
+                .await?;
+            println!("{}", t!("cli.cancel.done", id = execution));
+            Ok(())
+        }
+        Command::Validate { .. }
+        | Command::Schema { .. }
+        | Command::Paths
+        | Command::Serve { .. } => Ok(()),
+    }
+}
+
+async fn status(client: &Client) -> anyhow::Result<()> {
+    let status = client.get("/status").await?;
+    println!(
+        "{}",
+        t!("cli.status.running", version = text(&status, "version"))
+    );
+    println!("{}", t!("cli.status.root", path = text(&status, "root")));
+    println!(
+        "{}",
+        t!("cli.status.data", path = text(&status, "data_dir"))
+    );
+    println!(
+        "{}",
+        t!(
+            "cli.status.projects",
+            count = items(&status, "projects").len()
+        )
+    );
+    println!(
+        "{}",
+        t!(
+            "cli.status.live",
+            count = items(&status, "live_executions").len()
+        )
+    );
+    let diagnostics = status.get("diagnostics").unwrap_or(&Value::Null);
+    println!(
+        "{}",
+        t!(
+            "cli.status.diagnostics",
+            errors = diagnostics
+                .get("errors")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+            warnings = diagnostics
+                .get("warnings")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        )
+    );
+    let interrupted = status
+        .get("startup")
+        .map_or(0, |s| items(s, "interrupted").len());
+    if interrupted > 0 {
+        println!("{}", t!("cli.status.interrupted", count = interrupted));
+    }
+    Ok(())
+}
+
+async fn projects(client: &Client, action: Option<ProjectAction>) -> anyhow::Result<()> {
+    match action {
+        Some(ProjectAction::Add { id }) => {
+            let reply = client.post("/projects", json!({ "id": id })).await?;
+            let created = reply
+                .get("created")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let key = if created {
+                "cli.projects.added"
+            } else {
+                "cli.projects.already_added"
+            };
+            println!("{}", honeypot_i18n::translate(key, &[("id", id)]));
+        }
+        Some(ProjectAction::Remove { id }) => {
+            client.delete(&format!("/projects/{id}")).await?;
+            println!("{}", t!("cli.projects.removed", id = id));
+        }
+        None => {
+            let list = client.get("/projects").await?;
+            let list = list.as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("{}", t!("cli.projects.none"));
+            }
+            for p in &list {
+                let added = p.get("added").and_then(Value::as_bool).unwrap_or(false);
+                let in_catalog = p.get("in_catalog").and_then(Value::as_bool).unwrap_or(true);
+                let state = match (added, in_catalog) {
+                    (_, false) => t!("cli.projects.state_missing"),
+                    (true, _) => t!("cli.projects.state_added"),
+                    (false, _) => t!("cli.projects.state_available"),
+                };
+                println!(
+                    "{}",
+                    t!(
+                        "cli.projects.line",
+                        id = text(p, "id"),
+                        state = state,
+                        tasks = p.get("tasks").and_then(Value::as_u64).unwrap_or(0)
+                    )
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The explicit project, or the only added one.
+async fn pick_project(client: &Client, project: Option<String>) -> anyhow::Result<String> {
+    if let Some(project) = project {
+        return Ok(project);
+    }
+    let list = client.get("/projects").await?;
+    let added: Vec<&str> = list
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|p| p.get("added").and_then(Value::as_bool).unwrap_or(false))
+                .map(|p| text(p, "id"))
+                .collect()
+        })
+        .unwrap_or_default();
+    match added.as_slice() {
+        [only] => Ok((*only).to_owned()),
+        _ => Err(anyhow!(t!("cli.error.project_needed"))),
+    }
+}
+
+fn kanban_path(project: Option<&str>) -> String {
+    match project {
+        Some(p) => format!("/projects/{p}/kanban"),
+        None => "/kanban".to_owned(),
+    }
+}
+
+async fn tasks(client: &Client, project: Option<String>, style: Style) -> anyhow::Result<()> {
+    let kanban = client.get(&kanban_path(project.as_deref())).await?;
+    let mut any = false;
+    for column in items(&kanban, "columns") {
+        let tasks = items(column, "tasks");
+        if tasks.is_empty() {
+            continue;
+        }
+        any = true;
+        let name = translate_or("cli.column", text(column, "column"));
+        println!("{}", style.bold(&format!("{name} ({})", tasks.len())));
+        for task in tasks {
+            let blocked = if task
+                .get("blocked")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                t!("cli.tasks.blocked")
+            } else {
+                String::new()
+            };
+            println!(
+                "  {}  {}{}{}",
+                style.dim(text(task, "id")),
+                text(task, "title"),
+                style.yellow(&blocked),
+                if project.is_none() {
+                    style.dim(&format!("  [{}]", text(task, "project")))
+                } else {
+                    String::new()
+                }
+            );
+        }
+    }
+    if !any {
+        println!("{}", t!("cli.tasks.none"));
+    }
+    Ok(())
+}
+
+async fn run(client: &Client, args: RunArgs, style: Style) -> anyhow::Result<()> {
+    let (project, task) = resolve_task(client, &args.task, args.project.as_deref()).await?;
+    let mut body = json!({ "orchestration": args.orchestration, "mode": args.mode });
+    if !args.repos.is_empty() {
+        body["repos"] = json!(args.repos);
+    }
+    let execution = client
+        .post(
+            &format!("/projects/{project}/tasks/{task}/executions"),
+            body,
+        )
+        .await?;
+    let status = text(&execution, "status");
+    println!(
+        "{}",
+        style.status(
+            status,
+            &t!(
+                "cli.run.started",
+                id = text(&execution, "id"),
+                status = translate_or("cli.exec_status", status)
+            )
+        )
+    );
+    Ok(())
+}
+
+/// Finds a task by identifier or unique identifier prefix in the global kanban.
+async fn resolve_task(
+    client: &Client,
+    wanted: &str,
+    project: Option<&str>,
+) -> anyhow::Result<(String, String)> {
+    let kanban = client.get(&kanban_path(project)).await?;
+    let wanted_lower = wanted.to_lowercase();
+    let mut matches: Vec<(String, String)> = Vec::new();
+    for column in items(&kanban, "columns") {
+        for task in items(column, "tasks") {
+            let id = text(task, "id");
+            if id == wanted {
+                return Ok((text(task, "project").to_owned(), id.to_owned()));
+            }
+            if id.to_lowercase().starts_with(&wanted_lower) {
+                matches.push((text(task, "project").to_owned(), id.to_owned()));
+            }
+        }
+    }
+    match matches.len() {
+        1 => Ok(matches.remove(0)),
+        0 => Err(anyhow!(t!("cli.error.unknown_task", task = wanted))),
+        _ => Err(anyhow!(t!("cli.error.ambiguous_task", task = wanted))),
+    }
+}
+
+async fn inbox(client: &Client, style: Style) -> anyhow::Result<()> {
+    let inbox = client.get("/inbox").await?;
+    let pending = items(&inbox, "items");
+    let proposals = items(&inbox, "proposals");
+    if pending.is_empty() && proposals.is_empty() {
+        println!("{}", t!("cli.inbox.empty"));
+        return Ok(());
+    }
+    for item in pending {
+        let title = match text(item, "task_title") {
+            "" => text(item, "task"),
+            title => title,
+        };
+        println!(
+            "{}",
+            style.magenta_bold(&t!(
+                "cli.inbox.item",
+                request = text(item, "request"),
+                kind = text(item, "kind"),
+                project = text(item, "project"),
+                task = title
+            ))
+        );
+        if text(item, "kind") == "permission" {
+            println!(
+                "  {}",
+                t!(
+                    "cli.inbox.permission",
+                    agent = text(item, "agent"),
+                    tool = text(item, "tool")
+                )
+            );
+        } else {
+            for line in text(item, "prompt").lines() {
+                println!("  {line}");
+            }
+        }
+        println!(
+            "  {}",
+            style.dim(&format!("execution {}", text(item, "execution")))
+        );
+    }
+    for proposal in proposals {
+        let title = proposal.get("proposal").map_or("", |p| text(p, "title"));
+        println!(
+            "{}",
+            style.cyan(&t!(
+                "cli.inbox.proposal",
+                id = text(proposal, "id"),
+                project = text(proposal, "project"),
+                title = title
+            ))
+        );
+    }
+    Ok(())
 }
