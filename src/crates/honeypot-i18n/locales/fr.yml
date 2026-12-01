@@ -14,6 +14,8 @@ cli:
     unauthorized: "le service a refusé le jeton d'API (%{path})"
     unknown_task: "aucune tâche ne correspond à « %{task} »"
     ambiguous_task: "« %{task} » correspond à plusieurs tâches : soyez plus précis"
+    ambiguous_request: "« %{request} » correspond à plusieurs demandes : %{matches}"
+    ambiguous_execution: "« %{execution} » correspond à plusieurs exécutions : %{matches}"
     unknown_project: "projet « %{project} » introuvable"
     project_needed: "plusieurs projets existent : choisissez-en un avec --project"
     bad_response: "réponse inattendue du service : %{detail}"

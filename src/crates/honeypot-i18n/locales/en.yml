@@ -14,6 +14,8 @@ cli:
     unauthorized: "the service refused the API token (%{path})"
     unknown_task: "no task matches \"%{task}\""
     ambiguous_task: "\"%{task}\" matches several tasks: be more precise"
+    ambiguous_request: "\"%{request}\" matches several requests: %{matches}"
+    ambiguous_execution: "\"%{execution}\" matches several executions: %{matches}"
     unknown_project: "no project \"%{project}\""
     project_needed: "several projects exist: choose one with --project"
     bad_response: "unexpected response from the service: %{detail}"
