@@ -1,0 +1,388 @@
+//! The semantics of every tool live behind [`ToolBackend`]; the server only does transport,
+//! auth and schema work. The engine implements this trait through an adapter.
+//!
+//! Doc comments on request structs and fields become the JSON schema descriptions shown to
+//! the LLM, so they are written for the model and must stay in English.
+
+use async_trait::async_trait;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::identity::CallerIdentity;
+
+/// Error a backend can return. It is shown to the calling agent as a tool error
+/// (`isError: true`), so messages should be actionable.
+#[derive(Debug, thiserror::Error)]
+pub enum ToolError {
+    /// The arguments were well-formed JSON but semantically wrong.
+    #[error("invalid request: {0}")]
+    Invalid(String),
+    /// The caller is not allowed to do this right now.
+    #[error("not allowed: {0}")]
+    Forbidden(String),
+    /// A referenced entity (agent, check, file...) does not exist.
+    #[error("not found: {0}")]
+    NotFound(String),
+    /// Anything else.
+    #[error("{0}")]
+    Failed(String),
+}
+
+pub type ToolResult<T> = Result<T, ToolError>;
+
+// ---- ask_human ----------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AskHumanRequest {
+    /// The question for the human. Be specific and self-contained.
+    pub question: String,
+    /// Optional list of suggested answers the human can pick from.
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// Optional background that helps the human answer.
+    #[serde(default)]
+    pub context: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AskHumanResponse {
+    /// The human's answer.
+    pub answer: String,
+}
+
+// ---- request_permission --------------------------------------------------------------------
+
+/// Input sent by Claude Code to a `--permission-prompt-tool`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PermissionRequest {
+    /// Name of the tool the agent wants to use.
+    pub tool_name: String,
+    /// The input the agent wants to pass to that tool.
+    #[serde(default)]
+    pub input: Value,
+    /// Identifier of the pending tool use, when the harness provides it.
+    #[serde(default)]
+    pub tool_use_id: Option<String>,
+}
+
+/// Decision in the exact shape Claude Code expects from a permission prompt tool.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "behavior", rename_all = "snake_case")]
+pub enum PermissionDecision {
+    Allow {
+        /// The (possibly modified) input to run the tool with. Pass the original input
+        /// back unchanged to approve as-is.
+        #[serde(rename = "updatedInput")]
+        updated_input: Value,
+    },
+    Deny {
+        /// Why the request was refused; shown to the agent.
+        message: String,
+        /// When true, the agent run is interrupted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        interrupt: Option<bool>,
+    },
+}
+
+// ---- run_check -----------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RunCheckRequest {
+    /// Name of the check to run, as declared in the project configuration (e.g. `build`, `test`).
+    pub check: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RunCheckResponse {
+    /// Whether the check succeeded.
+    pub passed: bool,
+    /// Process exit code, if the check ran a process to completion.
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    /// Captured output, possibly truncated to its most relevant part.
+    pub output: String,
+}
+
+// ---- scratchpad ----------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ScratchpadReadRequest {
+    /// Note name. Omit to list all note names of the shared scratchpad.
+    #[serde(default)]
+    pub key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ScratchpadReadResponse {
+    /// Content of the note, or `null` if it does not exist or when listing.
+    #[serde(default)]
+    pub content: Option<String>,
+    /// Names of existing notes (only filled when no `key` was given).
+    #[serde(default)]
+    pub keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ScratchpadWriteRequest {
+    /// Note name.
+    pub key: String,
+    /// Text to store.
+    pub content: String,
+    /// Append to the existing note instead of replacing it.
+    #[serde(default)]
+    pub append: bool,
+}
+
+// ---- messaging -----------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SendMessageRequest {
+    /// Id or name of the agent to message, as returned by `list_agents`.
+    pub to: String,
+    /// Message text.
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReadMessagesRequest {
+    /// Only return messages not yet read (default true).
+    #[serde(default = "default_true")]
+    pub unread_only: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AgentMessage {
+    pub from: String,
+    pub body: String,
+    /// RFC 3339 timestamp.
+    pub sent_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReadMessagesResponse {
+    pub messages: Vec<AgentMessage>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ListAgentsRequest {}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AgentInfo {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    /// Current state, e.g. `running`, `waiting`, `done`.
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ListAgentsResponse {
+    pub agents: Vec<AgentInfo>,
+}
+
+// ---- file claims ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ClaimFileRequest {
+    /// Path relative to the workspace root.
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ClaimFileResponse {
+    /// True if you now hold the claim.
+    pub granted: bool,
+    /// Agent currently holding the claim when it was not granted.
+    #[serde(default)]
+    pub held_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReleaseFileRequest {
+    /// Path relative to the workspace root.
+    pub path: String,
+}
+
+// ---- supervisor tools ----------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SpawnAgentRequest {
+    /// Agent profile to launch, as declared in the project configuration.
+    pub profile: String,
+    /// Complete instructions for the new agent. It has no other context.
+    pub task: String,
+    /// Optional display name.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SpawnAgentResponse {
+    pub agent_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WaitAgentRequest {
+    /// Id returned by `spawn_agent`.
+    pub agent_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WaitAgentResponse {
+    /// Final status of the agent: `done`, `failed` or `cancelled`.
+    pub status: String,
+    /// The agent's final report, if any.
+    #[serde(default)]
+    pub result: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CompleteStepRequest {
+    /// Short summary of what the step accomplished.
+    pub summary: String,
+}
+
+// ---- artifacts, verdicts, tasks -------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WriteArtifactRequest {
+    /// Artifact name as declared by the step (e.g. `plan`, `report`).
+    pub name: String,
+    /// Full artifact content (Markdown unless the step says otherwise).
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VerdictKind {
+    Approve,
+    RequestChanges,
+    Reject,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SubmitVerdictRequest {
+    /// Your decision.
+    pub verdict: VerdictKind,
+    /// Justification; for `request_changes`, the concrete changes required.
+    pub comments: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ProposeTaskRequest {
+    /// Short title of the follow-up task.
+    pub title: String,
+    /// What should be done and why.
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ProposeTaskResponse {
+    pub task_id: String,
+}
+
+/// Generic acknowledgement for tools with no payload to return.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Ack {
+    pub ok: bool,
+}
+
+impl Ack {
+    pub fn ok() -> Self {
+        Self { ok: true }
+    }
+}
+
+/// One method per MCP tool. Every method receives the verified identity of the caller.
+///
+/// Long-running methods (`ask_human`, `request_permission`, `wait_agent`, `run_check`) just
+/// await. The server drops the future if the client disconnects, so implementations must be
+/// cancellation-safe (use drop guards for any state they register).
+#[async_trait]
+pub trait ToolBackend: Send + Sync + 'static {
+    async fn ask_human(
+        &self,
+        caller: &CallerIdentity,
+        req: AskHumanRequest,
+    ) -> ToolResult<AskHumanResponse>;
+    async fn request_permission(
+        &self,
+        caller: &CallerIdentity,
+        req: PermissionRequest,
+    ) -> ToolResult<PermissionDecision>;
+    async fn run_check(
+        &self,
+        caller: &CallerIdentity,
+        req: RunCheckRequest,
+    ) -> ToolResult<RunCheckResponse>;
+    async fn scratchpad_read(
+        &self,
+        caller: &CallerIdentity,
+        req: ScratchpadReadRequest,
+    ) -> ToolResult<ScratchpadReadResponse>;
+    async fn scratchpad_write(
+        &self,
+        caller: &CallerIdentity,
+        req: ScratchpadWriteRequest,
+    ) -> ToolResult<Ack>;
+    async fn send_message(
+        &self,
+        caller: &CallerIdentity,
+        req: SendMessageRequest,
+    ) -> ToolResult<Ack>;
+    async fn read_messages(
+        &self,
+        caller: &CallerIdentity,
+        req: ReadMessagesRequest,
+    ) -> ToolResult<ReadMessagesResponse>;
+    async fn list_agents(
+        &self,
+        caller: &CallerIdentity,
+        req: ListAgentsRequest,
+    ) -> ToolResult<ListAgentsResponse>;
+    async fn claim_file(
+        &self,
+        caller: &CallerIdentity,
+        req: ClaimFileRequest,
+    ) -> ToolResult<ClaimFileResponse>;
+    async fn release_file(
+        &self,
+        caller: &CallerIdentity,
+        req: ReleaseFileRequest,
+    ) -> ToolResult<Ack>;
+    async fn spawn_agent(
+        &self,
+        caller: &CallerIdentity,
+        req: SpawnAgentRequest,
+    ) -> ToolResult<SpawnAgentResponse>;
+    async fn wait_agent(
+        &self,
+        caller: &CallerIdentity,
+        req: WaitAgentRequest,
+    ) -> ToolResult<WaitAgentResponse>;
+    async fn complete_step(
+        &self,
+        caller: &CallerIdentity,
+        req: CompleteStepRequest,
+    ) -> ToolResult<Ack>;
+    async fn write_artifact(
+        &self,
+        caller: &CallerIdentity,
+        req: WriteArtifactRequest,
+    ) -> ToolResult<Ack>;
+    async fn submit_verdict(
+        &self,
+        caller: &CallerIdentity,
+        req: SubmitVerdictRequest,
+    ) -> ToolResult<Ack>;
+    async fn propose_task(
+        &self,
+        caller: &CallerIdentity,
+        req: ProposeTaskRequest,
+    ) -> ToolResult<ProposeTaskResponse>;
+}

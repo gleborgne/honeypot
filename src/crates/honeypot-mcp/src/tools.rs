@@ -1,0 +1,211 @@
+//! Tool catalogue (names, LLM-facing descriptions, input schemas, role visibility) and dispatch.
+
+use std::future::Future;
+
+use schemars::JsonSchema;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use crate::backend::*;
+use crate::identity::{CallerIdentity, Role};
+
+/// Static description of one tool.
+#[derive(Debug, Clone)]
+pub struct ToolSpec {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// Listed and callable only for [`Role::Supervisor`].
+    pub supervisor_only: bool,
+    pub input_schema: Value,
+}
+
+impl ToolSpec {
+    pub fn visible_to(&self, role: Role) -> bool {
+        !self.supervisor_only || role == Role::Supervisor
+    }
+}
+
+fn schema_of<T: JsonSchema>() -> Value {
+    let mut v = serde_json::to_value(schemars::schema_for!(T)).unwrap_or_else(|_| json!({}));
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("$schema");
+        obj.remove("title");
+        obj.entry("type").or_insert(json!("object"));
+        obj.entry("properties").or_insert(json!({}));
+    }
+    v
+}
+
+fn spec<T: JsonSchema>(
+    name: &'static str,
+    description: &'static str,
+    supervisor_only: bool,
+) -> ToolSpec {
+    ToolSpec {
+        name,
+        description,
+        supervisor_only,
+        input_schema: schema_of::<T>(),
+    }
+}
+
+/// The full catalogue, in a stable order (spec section 10).
+pub fn catalogue() -> Vec<ToolSpec> {
+    vec![
+        spec::<AskHumanRequest>(
+            "ask_human",
+            "Ask the human operator a question and wait for the answer. Use it only when you are \
+             blocked on a decision that cannot be inferred from the code, the task or the \
+             documentation. Blocks until the human replies, which may take a long time.",
+            false,
+        ),
+        spec::<PermissionRequest>(
+            "request_permission",
+            "Permission prompt: decide whether the agent may use a tool with a given input. \
+             Returns {\"behavior\":\"allow\",\"updatedInput\":...} or \
+             {\"behavior\":\"deny\",\"message\":...}. Blocks until a decision is made.",
+            false,
+        ),
+        spec::<RunCheckRequest>(
+            "run_check",
+            "Run a named project check (build, tests, lint...) in your workspace and get its \
+             result. Prefer this over running the command yourself: the check is serialized with \
+             other agents so results are reliable. Blocks until the check finishes.",
+            false,
+        ),
+        spec::<ScratchpadReadRequest>(
+            "scratchpad_read",
+            "Read a note from the shared scratchpad used by all agents of this execution. \
+             Without a key, lists the existing note names.",
+            false,
+        ),
+        spec::<ScratchpadWriteRequest>(
+            "scratchpad_write",
+            "Write a note to the shared scratchpad so other agents can see it. Keep notes short \
+             and factual (decisions, findings, interfaces).",
+            false,
+        ),
+        spec::<SendMessageRequest>(
+            "send_message",
+            "Send a message to another agent of this execution. Use list_agents to find ids.",
+            false,
+        ),
+        spec::<ReadMessagesRequest>(
+            "read_messages",
+            "Read messages other agents sent you. Non-blocking; returns an empty list when there \
+             is nothing new.",
+            false,
+        ),
+        spec::<ListAgentsRequest>(
+            "list_agents",
+            "List the agents of this execution with their role and status.",
+            false,
+        ),
+        spec::<ClaimFileRequest>(
+            "claim_file",
+            "Claim exclusive write access to a file before editing it, to avoid conflicting edits \
+             with other agents working in parallel. Returns granted=false and the holder when the \
+             file is already claimed; work on something else or message the holder.",
+            false,
+        ),
+        spec::<ReleaseFileRequest>(
+            "release_file",
+            "Release a file claim you no longer need so others can edit the file.",
+            false,
+        ),
+        spec::<SpawnAgentRequest>(
+            "spawn_agent",
+            "Supervisor only. Launch a sub-agent with a given profile and a self-contained task. \
+             Returns immediately with the agent id; use wait_agent to collect its result.",
+            true,
+        ),
+        spec::<WaitAgentRequest>(
+            "wait_agent",
+            "Supervisor only. Wait until a spawned agent finishes and return its final status \
+             and report. Blocks, possibly for a long time.",
+            true,
+        ),
+        spec::<CompleteStepRequest>(
+            "complete_step",
+            "Supervisor only. Declare the supervised step finished, with a summary. Call it once, \
+             after all sub-agents are done and the expected artifacts are written.",
+            true,
+        ),
+        spec::<WriteArtifactRequest>(
+            "write_artifact",
+            "Write one of the artifacts the current step must produce (for example a plan or a \
+             report). Replaces any previous content of the same artifact.",
+            false,
+        ),
+        spec::<SubmitVerdictRequest>(
+            "submit_verdict",
+            "Submit your review verdict for the current step: approve, request_changes or \
+             reject, with comments. Call it exactly once when your review is complete.",
+            false,
+        ),
+        spec::<ProposeTaskRequest>(
+            "propose_task",
+            "Propose a follow-up task you noticed but that is out of scope for the current step. \
+             It is added to the backlog for a human to accept; do not work on it yourself.",
+            false,
+        ),
+    ]
+}
+
+/// Outcome of dispatching a call.
+#[derive(Debug)]
+pub enum DispatchError {
+    /// No such tool, or hidden from this role (indistinguishable on purpose).
+    UnknownTool,
+    /// Arguments did not match the schema.
+    InvalidArguments(String),
+    /// The backend reported an error.
+    Tool(ToolError),
+}
+
+async fn run<Req, Resp, F, Fut>(args: Value, f: F) -> Result<Value, DispatchError>
+where
+    Req: DeserializeOwned,
+    Resp: Serialize,
+    F: FnOnce(Req) -> Fut,
+    Fut: Future<Output = ToolResult<Resp>>,
+{
+    let args = if args.is_null() { json!({}) } else { args };
+    let req: Req =
+        serde_json::from_value(args).map_err(|e| DispatchError::InvalidArguments(e.to_string()))?;
+    let resp = f(req).await.map_err(DispatchError::Tool)?;
+    serde_json::to_value(resp).map_err(|e| DispatchError::Tool(ToolError::Failed(e.to_string())))
+}
+
+/// Calls `name` on the backend after checking role visibility.
+pub async fn dispatch(
+    backend: &dyn ToolBackend,
+    caller: &CallerIdentity,
+    name: &str,
+    args: Value,
+) -> Result<Value, DispatchError> {
+    let supervisor_only = matches!(name, "spawn_agent" | "wait_agent" | "complete_step");
+    if supervisor_only && caller.role != Role::Supervisor {
+        return Err(DispatchError::UnknownTool);
+    }
+    match name {
+        "ask_human" => run(args, |r| backend.ask_human(caller, r)).await,
+        "request_permission" => run(args, |r| backend.request_permission(caller, r)).await,
+        "run_check" => run(args, |r| backend.run_check(caller, r)).await,
+        "scratchpad_read" => run(args, |r| backend.scratchpad_read(caller, r)).await,
+        "scratchpad_write" => run(args, |r| backend.scratchpad_write(caller, r)).await,
+        "send_message" => run(args, |r| backend.send_message(caller, r)).await,
+        "read_messages" => run(args, |r| backend.read_messages(caller, r)).await,
+        "list_agents" => run(args, |r| backend.list_agents(caller, r)).await,
+        "claim_file" => run(args, |r| backend.claim_file(caller, r)).await,
+        "release_file" => run(args, |r| backend.release_file(caller, r)).await,
+        "spawn_agent" => run(args, |r| backend.spawn_agent(caller, r)).await,
+        "wait_agent" => run(args, |r| backend.wait_agent(caller, r)).await,
+        "complete_step" => run(args, |r| backend.complete_step(caller, r)).await,
+        "write_artifact" => run(args, |r| backend.write_artifact(caller, r)).await,
+        "submit_verdict" => run(args, |r| backend.submit_verdict(caller, r)).await,
+        "propose_task" => run(args, |r| backend.propose_task(caller, r)).await,
+        _ => Err(DispatchError::UnknownTool),
+    }
+}
