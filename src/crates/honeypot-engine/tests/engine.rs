@@ -176,6 +176,17 @@ async fn happy_path_of_a_feature_orchestration() {
     assert!(dev[0].prompts[0].contains("Add a greeting"));
     assert!(dev[0].prompts[0].contains("plan.md"));
     assert_eq!(dev[0].env["HONEYPOT_ROLE"], "step_agent");
+    // The artifacts folder is readable without a prompt (`--add-dir`).
+    assert!(dev[0].additional_dirs.contains(&f.artifacts_dir(&id)));
+    // The agent's own git gets `core.longpaths` on Windows.
+    if cfg!(windows) {
+        let last = dev[0].env["GIT_CONFIG_COUNT"].parse::<usize>().unwrap() - 1;
+        assert_eq!(
+            dev[0].env[&format!("GIT_CONFIG_KEY_{last}")],
+            "core.longpaths"
+        );
+        assert_eq!(dev[0].env[&format!("GIT_CONFIG_VALUE_{last}")], "true");
+    }
     assert!(
         std::fs::read_to_string(f.artifacts_dir(&id).join("task.md"))
             .unwrap()
@@ -758,6 +769,46 @@ turns:
     assert_eq!(
         std::fs::read_to_string(f.execution_dir(&id).join("scratchpad.md")).unwrap(),
         "notes"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn read_only_requests_never_reach_the_human() {
+    let orchestration = r#"
+name: reads
+steps:
+  - id: work
+    type: agent
+    agent: dev
+"#;
+    let f = Fixture::new(
+        &[(
+            "dev",
+            "permissions:\n  run_commands: ['cargo *', 'git status*']\n",
+        )],
+        &[("reads", orchestration)],
+        Some(1),
+    );
+    f.router.script(
+        "dev",
+        r#"
+turns:
+  - events:
+      - { type: permission_requested, request_id: p1, tool: Bash, input: { command: "cd src && ls crates 2>/dev/null; ls; git ls-files | grep -i cli" } }
+      - { type: permission_requested, request_id: p2, tool: PowerShell, input: { command: "Get-ChildItem -Recurse | Select-String TODO" } }
+      - { type: permission_requested, request_id: p3, tool: Bash, input: { command: "cargo test 2>&1 | tail -n 20" } }
+      - { type: permission_requested, request_id: p4, tool: Read, input: { file_path: "src/lib.rs" } }
+      - { type: message, text: "OK" }
+"#,
+    );
+    let handle = f.start("reads", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let state = finish(handle).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+    assert!(
+        !f.journal(&id)
+            .iter()
+            .any(|e| matches!(e.event, ExecutionEvent::PermissionRequested { .. }))
     );
 }
 

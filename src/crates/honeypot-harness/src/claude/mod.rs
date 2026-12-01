@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! claude -p --input-format stream-json --output-format stream-json --verbose
-//!        [--include-partial-messages] [--model M] [--effort E]
+//!        [--setting-sources project,local] [--include-partial-messages] [--model M] [--effort E]
 //!        [--append-system-prompt TEXT]
 //!        [--mcp-config FILE_OR_JSON --allowedTools mcp__honeypot
 //!         --permission-prompt-tool mcp__honeypot__request_permission]
@@ -26,6 +26,11 @@
 //! - `--permission-prompt-tool` is only passed together with an MCP config. Permissions are
 //!   answered by the engine through the HoneyPot MCP tool, never through this session, so
 //!   [`HarnessSession::answer_permission`] always fails.
+//! - `--setting-sources project,local` (default, [`ClaudeConfig::setting_sources`]): the
+//!   user's personal settings (`~/.claude/settings.json`: output style, hooks, personal
+//!   permissions) must not leak into agents, while the repository's own project and local
+//!   settings and its `CLAUDE.md` still apply. `claude --help`: "Comma-separated list of
+//!   setting sources to load (user, project, local)".
 //! - [`HarnessSession::next_event`] returns `None` after a turn ends (`result` line, or a
 //!   quota stop) until the next [`HarnessSession::send`].
 //!
@@ -101,7 +106,14 @@ pub struct ClaudeConfig {
     pub replace_system_prompt: bool,
     /// Directory where the MCP config is written as a file. `None`: passed inline.
     pub mcp_config_dir: Option<PathBuf>,
+    /// Value of `--setting-sources`: the settings Claude Code loads. Default
+    /// `project,local`, which leaves out the user's personal settings. `None`: flag not
+    /// passed (Claude Code loads every source).
+    pub setting_sources: Option<String>,
 }
+
+/// Default `--setting-sources`: the repository's settings, not the user's personal ones.
+pub const DEFAULT_SETTING_SOURCES: &str = "project,local";
 
 impl Default for ClaudeConfig {
     fn default() -> Self {
@@ -111,6 +123,7 @@ impl Default for ClaudeConfig {
             permission_prompt_tool: Some(DEFAULT_PERMISSION_TOOL.to_owned()),
             replace_system_prompt: false,
             mcp_config_dir: None,
+            setting_sources: Some(DEFAULT_SETTING_SOURCES.to_owned()),
         }
     }
 }
@@ -155,6 +168,9 @@ impl ClaudeHarness {
             args.push(name.into());
             args.push(value.into());
         };
+        if let Some(sources) = &config.setting_sources {
+            flag("--setting-sources", sources);
+        }
         if let Some(model) = &spec.model {
             flag("--model", model);
         }
@@ -418,6 +434,8 @@ mod tests {
             "--output-format",
             "stream-json",
             "--verbose",
+            "--setting-sources",
+            "project,local",
             "--model",
             "opus",
             "--effort",
@@ -446,5 +464,22 @@ mod tests {
         let args =
             ClaudeHarness::build_args(&ClaudeConfig::default(), &SessionSpec::default(), None);
         assert!(!args.iter().any(|a| a == "--permission-prompt-tool"));
+    }
+
+    #[test]
+    fn setting_sources_configurable() {
+        let spec = SessionSpec::default();
+        let args = ClaudeHarness::build_args(&ClaudeConfig::default(), &spec, None);
+        let i = args
+            .iter()
+            .position(|a| a == "--setting-sources")
+            .expect("flag");
+        assert_eq!(args[i + 1], DEFAULT_SETTING_SOURCES);
+        let config = ClaudeConfig {
+            setting_sources: None,
+            ..ClaudeConfig::default()
+        };
+        let args = ClaudeHarness::build_args(&config, &spec, None);
+        assert!(!args.iter().any(|a| a == "--setting-sources"));
     }
 }

@@ -239,13 +239,22 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
             (ENV_ROLE.to_owned(), role_name(run.role).to_owned()),
         ]);
         let (mcp_config, token) = mcp_session(ctx, run, bridged, &mut env);
-        let additional_dirs = ctx
+        // The agent's own git commands need `core.longpaths` on Windows too.
+        crate::git_env::add_platform_git_config(&mut env);
+        let mut additional_dirs: Vec<PathBuf> = ctx
             .workspace
             .repos()
             .iter()
             .map(|r| r.workdir.clone())
             .filter(|d| *d != run.workdir)
             .collect();
+        // The artifacts folder, so the agent reads its inputs (`task.md`, `plan.md`…)
+        // without a permission prompt. Writing there is denied by the policy.
+        if let Some(artifacts) =
+            ctx.with_agent(&run.id, |e| e.scope.artifacts.root_dir().to_path_buf())
+        {
+            additional_dirs.push(artifacts);
+        }
         let (resume_id, prompt) = match resume.take() {
             Some((session, prompt)) => (Some(session), prompt),
             None => (None, run.prompt.clone()),

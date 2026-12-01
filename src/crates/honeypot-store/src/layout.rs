@@ -31,8 +31,13 @@ pub struct DataLayout {
 }
 
 impl DataLayout {
+    /// A relative `root` is made absolute (against the current directory): on Windows,
+    /// only absolute paths get the `\\?\` form that lifts the 260-character limit of
+    /// the file APIs, and worktrees make paths under the data folder long.
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        let root = root.into();
+        let root = std::path::absolute(&root).unwrap_or(root);
+        Self { root }
     }
 
     /// Default folder: `$HONEYPOT_DATA_DIR`, otherwise `%LOCALAPPDATA%\HoneyPot`
@@ -107,5 +112,17 @@ impl DataLayout {
     /// File holding the local API access token (§12).
     pub fn api_token_file(&self) -> PathBuf {
         self.root.join("api-token")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_root_becomes_absolute() {
+        let layout = DataLayout::new("rel-data");
+        assert!(layout.root().is_absolute());
+        assert!(layout.root().ends_with("rel-data"));
     }
 }

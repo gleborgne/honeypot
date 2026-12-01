@@ -30,6 +30,9 @@ cli:
     live: "exécutions en cours : %{count}"
     diagnostics: "diagnostics : %{errors} erreur(s), %{warnings} avertissement(s)"
     interrupted: "interrompues au démarrage : %{count}"
+    warning: "attention : %{text}"
+    warnings:
+      long_paths_disabled: 'les chemins longs de Windows sont désactivés : les outils lancés par les agents peuvent échouer sur les chemins de plus de 260 caractères (les worktrees sont rangés loin dans le dossier de données). Pour les activer, en administrateur : reg add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 1 /f (ou la stratégie de groupe « Activer les chemins longs Win32 »), puis redémarre HoneyPot.'
   projects:
     none: "aucun projet dans le dossier racine"
     line: "%{id}  %{state}  %{tasks} tâche(s)"
