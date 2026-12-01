@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use honeypot_core::HarnessKind;
+use honeypot_core::{ExecutionStatus, HarnessKind};
 use honeypot_engine::HarnessRegistry;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_service::{HarnessSetup, Service, ServiceConfig};
@@ -170,7 +170,10 @@ fn lists_projects_and_follows_events_of_the_real_service() {
 
     // Projects are listed once added to HoneyPot.
     assert!(client.projects().unwrap().is_empty());
-    assert!(add_project(service.addr, &layout));
+    let addable = client.addable_projects().unwrap();
+    assert_eq!(addable, [ProjectId::from(PROJECT)]);
+    client.add_project(&addable[0]).unwrap();
+    assert!(client.addable_projects().unwrap().is_empty());
     let projects = client.projects().unwrap();
     assert_eq!(projects.len(), 1, "{projects:?}");
     assert_eq!(projects[0].id.as_str(), PROJECT);
@@ -212,30 +215,88 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     assert_eq!(view.steps.len(), 2);
     assert!(!client.log(&view.id).unwrap().is_empty());
 
+    // Where it works, and where it can go back to.
+    assert_eq!(view.mode, WorkMode::Worktree);
+    assert_eq!(view.repos, ["app"]);
+    assert!(
+        view.branch.as_deref().is_some_and(|b| b.starts_with("hp/")),
+        "{view:?}"
+    );
+    assert_eq!(
+        view.checkpoints.first().map(|c| c.id.as_str()),
+        Some("spec")
+    );
+    assert_eq!(client.scratchpad(&view.id).unwrap(), "");
+    assert!(client.counters().is_ok());
+
+    // "Pause the task" from the inbox, then resume from the cockpit.
+    client
+        .answer(
+            &decision.id,
+            AnswerRequest {
+                answer: Answer::PauseTask,
+                comment: None,
+            },
+        )
+        .unwrap();
+    let status = |client: &HttpClient| client.execution(&task).unwrap().unwrap().status;
+    assert_eq!(status(&client), ExecutionStatus::Paused);
+    client.control(&view.id, ControlAction::Resume).unwrap();
+    assert_eq!(status(&client), ExecutionStatus::WaitingReview);
+
+    // Going back before the agent step: it runs again and the gate asks again.
+    client
+        .control(&view.id, ControlAction::GoBackTo("spec".into()))
+        .unwrap();
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if client.inbox().unwrap().iter().any(|d| d.id != decision.id) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no new review after going back");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // Planning of the "To do" column: the order, and a launch at a given time.
+    let todo = |title: &str, launch: LaunchWhen| {
+        client.create_task(NewTaskRequest {
+            project: projects[0].id.clone(),
+            title: title.into(),
+            ticket: None,
+            description: String::new(),
+            criteria: Vec::new(),
+            attachments: Vec::new(),
+            depends_on: None,
+            launch,
+            options: LaunchOptions {
+                orchestration: "fake-flow".into(),
+                mode: WorkMode::Worktree,
+                repos: Vec::new(),
+            },
+        })
+    };
+    let first = todo("First", LaunchWhen::Todo).unwrap();
+    let later = todo("Later", LaunchWhen::At("2099-01-01 08:00".into())).unwrap();
+    assert_eq!(
+        todo("Bad", LaunchWhen::At("someday".into())),
+        Err(ClientError::BadDate("someday".into()))
+    );
+    client
+        .reorder_todo(&projects[0].id, vec![later.clone(), first.clone()])
+        .unwrap();
+    let cards = client.kanban().unwrap();
+    let at = |id: &TaskId| cards.iter().position(|c| &c.id == id).unwrap();
+    assert!(at(&later) < at(&first), "{cards:?}");
+    let planned = &cards[at(&later)];
+    assert!(
+        planned
+            .badges
+            .iter()
+            .any(|b| matches!(b, Badge::Scheduled(_))),
+        "{planned:?}"
+    );
+
     drop(events);
     drop(client);
     drop(service);
-}
-
-/// `POST /projects` is not part of the client (no UI to add a project yet): plain HTTP here.
-fn add_project(addr: SocketAddr, layout: &DataLayout) -> bool {
-    let token = std::fs::read_to_string(layout.api_token_file()).unwrap();
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    rt.block_on(async {
-        reqwest::Client::builder()
-            .no_proxy()
-            .build()
-            .unwrap()
-            .post(format!("http://{addr}/api/v1/projects"))
-            .bearer_auth(token.trim())
-            .json(&serde_json::json!({ "id": PROJECT }))
-            .send()
-            .await
-            .unwrap()
-            .status()
-            .is_success()
-    })
 }

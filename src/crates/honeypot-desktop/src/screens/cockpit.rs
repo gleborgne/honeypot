@@ -361,12 +361,33 @@ fn header(
             })),
         );
     }
+    if exec.status == ExecutionStatus::Paused {
+        let id = exec.id.clone();
+        actions = actions.child(
+            button("resume", tr("ui.cockpit.resume"), BtnKind::Primary).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    let id = id.clone();
+                    this.call(
+                        window,
+                        cx,
+                        move |client| client.control(&id, ControlAction::Resume),
+                        |_, _, _, _| {},
+                    );
+                },
+            )),
+        );
+    }
     if matches!(
         exec.status,
-        ExecutionStatus::Running | ExecutionStatus::WaitingAnswer
+        ExecutionStatus::Running
+            | ExecutionStatus::WaitingAnswer
+            | ExecutionStatus::WaitingReview
+            | ExecutionStatus::Paused
     ) {
-        actions = actions
-            .child(
+        let pausable = exec.status != ExecutionStatus::Paused;
+        if pausable {
+            let id = id.clone();
+            actions = actions.child(
                 button("pause", tr("ui.cockpit.pause"), BtnKind::Secondary).on_click(cx.listener(
                     move |this, _, window, cx| {
                         let id = id.clone();
@@ -378,20 +399,21 @@ fn header(
                         );
                     },
                 )),
-            )
-            .child(
-                button("cancel-step", tr("ui.cockpit.cancel_step"), BtnKind::Danger).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        let id = id2.clone();
-                        this.call(
-                            window,
-                            cx,
-                            move |client| client.control(&id, ControlAction::CancelStep),
-                            |_, _, _, _| {},
-                        );
-                    }),
-                ),
             );
+        }
+        actions = actions.child(
+            button("cancel-step", tr("ui.cockpit.cancel_step"), BtnKind::Danger).on_click(
+                cx.listener(move |this, _, window, cx| {
+                    let id = id2.clone();
+                    this.call(
+                        window,
+                        cx,
+                        move |client| client.control(&id, ControlAction::CancelStep),
+                        |_, _, _, _| {},
+                    );
+                }),
+            ),
+        );
     }
     div()
         .flex()

@@ -60,13 +60,14 @@ else the user data folder).
 Gaps of the service API v1. The screens degrade: the action shows a "not available with this version
 of the service" banner, or the panel stays empty.
 
-- No reorder of "To do", pause, cancel of one step, rewind to a checkpoint, message to an agent.
-- No chat routes (the Chats screen stays empty), no scratchpad route (empty), no scheduled launch
-  (a task "at a date" is created in "To do").
-- No harness slots or per-agent lanes; no branch, work mode or repos in an execution view.
+- No message to an agent and no chat routes (the Chats screen stays empty).
+- A launch "when the quota comes back" does not exist: only a launch at a given time (`2026-12-02
+  09:00`, local time) is planned by the service.
+- Lanes exist only while the execution runs in the service process (its agents are not journaled).
 - No raw YAML of an orchestration (the file at `path` is read when local, else pretty JSON); no repo
   `setup`, rules or notification settings.
-- Only projects added to HoneyPot are listed, and there is no UI to add one yet.
+- A project is added from the project menu of the header (projects of the root folder not added
+  yet); removing one is not in the UI.
 - Task proposals and streaming `delta` frames are not shown. The kanban fetches each latest execution
   (ended ones are kept in memory).
 

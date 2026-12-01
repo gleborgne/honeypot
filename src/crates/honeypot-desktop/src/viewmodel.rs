@@ -369,6 +369,9 @@ pub fn checkpoint_label(label: &CheckpointLabel) -> String {
         CheckpointLabel::AfterStep(step) => {
             trf("ui.checkpoint.after_step", &[("step", step.to_string())]).to_string()
         }
+        CheckpointLabel::BeforeStep(step) => {
+            trf("ui.checkpoint.before_step", &[("step", step.to_string())]).to_string()
+        }
         CheckpointLabel::AgentFinished(agent) => {
             trf("ui.checkpoint.agent_finished", &[("agent", agent.clone())]).to_string()
         }
@@ -391,6 +394,7 @@ pub fn status_label_key(status: ExecutionStatus) -> &'static str {
         ExecutionStatus::WaitingAnswer => "ui.status.waiting_answer",
         ExecutionStatus::WaitingReview => "ui.status.waiting_review",
         ExecutionStatus::PausedQuota => "ui.status.paused_quota",
+        ExecutionStatus::Paused => "ui.status.paused",
         ExecutionStatus::Interrupted => "ui.status.interrupted",
         ExecutionStatus::Succeeded => "ui.status.succeeded",
         ExecutionStatus::Failed => "ui.status.failed",
@@ -401,7 +405,10 @@ pub fn status_label_key(status: ExecutionStatus) -> &'static str {
 /// `(background, text, dot)` tokens of the state chip (DESIGN.md "States to colors").
 pub fn status_colors(status: ExecutionStatus) -> (u32, u32, u32) {
     match status {
-        ExecutionStatus::Queued | ExecutionStatus::PausedQuota | ExecutionStatus::Interrupted => (
+        ExecutionStatus::Queued
+        | ExecutionStatus::PausedQuota
+        | ExecutionStatus::Paused
+        | ExecutionStatus::Interrupted => (
             theme::SURFACE_MUTED,
             theme::TEXT_STRONG_MUTED,
             theme::TEXT_SUBTLE,
