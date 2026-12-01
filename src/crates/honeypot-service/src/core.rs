@@ -209,7 +209,12 @@ impl Core {
         let (global, global_snapshot) =
             Journal::<GlobalState>::open(layout.global_events(), layout.global_snapshots(), policy)
                 .context("reading the global journal")?;
-        let engine = Engine::new(EngineConfig::new(layout.clone(), harnesses));
+        // The internal MCP server listens on loopback, on a free port chosen by the OS:
+        // every agent session gets its URL and a session token from the engine.
+        let mcp_addr = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        let engine =
+            Engine::try_new(EngineConfig::new(layout.clone(), harnesses).with_mcp(mcp_addr))
+                .context("starting the engine and its MCP server")?;
         let (frames, _) = broadcast::channel(FRAME_CHANNEL_CAPACITY);
         let (shutdown, _) = watch::channel(false);
 
