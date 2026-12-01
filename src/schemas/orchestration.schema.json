@@ -671,6 +671,16 @@
       },
       "type": "array"
     },
+    "max_agents": {
+      "default": null,
+      "description": "Maximum number of agents active at the same time inside this orchestration's own scope.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "name": {
       "type": "string"
     },
@@ -681,6 +691,13 @@
         "type": "string"
       },
       "type": "array"
+    },
+    "override": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AgentOverride"
+      },
+      "description": "Overrides of the agents used by this orchestration, by agent name\n(\"child orchestration\" level of the priority order, §5).",
+      "type": "object"
     },
     "steps": {
       "items": {

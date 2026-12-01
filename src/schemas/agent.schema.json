@@ -167,6 +167,10 @@
         "null"
       ]
     },
+    "learned_permissions": {
+      "$ref": "#/$defs/PermissionPolicy",
+      "description": "Rules learned as \"always for this agent\" (§5). Added to `permissions`, never replacing them."
+    },
     "mcp_servers": {
       "default": [],
       "description": "Extra MCP servers (HoneyPot's own is always plugged in).",

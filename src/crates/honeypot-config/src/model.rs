@@ -67,6 +67,9 @@ pub struct AgentDef {
     pub skills: Vec<String>,
     #[serde(default)]
     pub permissions: PermissionPolicy,
+    /// Rules learned as "always for this agent" (§5). Added to `permissions`, never replacing them.
+    #[serde(default, skip_serializing_if = "PermissionPolicy::is_empty")]
+    pub learned_permissions: PermissionPolicy,
     /// Extra MCP servers (HoneyPot's own is always plugged in).
     #[serde(default)]
     pub mcp_servers: Vec<serde_json::Value>,
@@ -101,6 +104,27 @@ pub struct PermissionPolicy {
 }
 
 impl PermissionPolicy {
+    /// No field is set.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Adds learned rules on top of `self` (see [`PermissionRule::merge_learned`]).
+    pub fn with_learned(&self, learned: &Self) -> Self {
+        let merge = |base: &Option<PermissionRule>, l: &Option<PermissionRule>| match (base, l) {
+            (base, None) => base.clone(),
+            (None, Some(l)) => Some(l.clone()),
+            (Some(base), Some(l)) => Some(base.merge_learned(l)),
+        };
+        Self {
+            edit_files: merge(&self.edit_files, &learned.edit_files),
+            run_commands: merge(&self.run_commands, &learned.run_commands),
+            network: merge(&self.network, &learned.network),
+            delete_files: merge(&self.delete_files, &learned.delete_files),
+            git_push: merge(&self.git_push, &learned.git_push),
+        }
+    }
+
     /// Applies `other` on top of `self`: each field set in `other` wins.
     pub fn overlay(&self, other: &Self) -> Self {
         Self {
@@ -125,6 +149,29 @@ impl PermissionPolicy {
 pub enum PermissionRule {
     Mode(PermissionMode),
     Patterns(Vec<String>),
+}
+
+impl PermissionRule {
+    /// Merges a learned rule into this one:
+    /// - `deny` is never loosened by a learned rule, and a learned `deny` always wins;
+    /// - `allow` stays `allow`;
+    /// - two pattern lists are united (sorted, without duplicates);
+    /// - otherwise the learned rule replaces `ask` / `workspace` / a pattern list.
+    #[must_use]
+    pub fn merge_learned(&self, learned: &Self) -> Self {
+        use PermissionMode::{Allow, Deny};
+        match (self, learned) {
+            (_, Self::Mode(Deny)) | (Self::Mode(Deny), _) => Self::Mode(Deny),
+            (Self::Mode(Allow), _) => Self::Mode(Allow),
+            (Self::Patterns(a), Self::Patterns(b)) => {
+                let mut all: Vec<String> = a.iter().chain(b).cloned().collect();
+                all.sort();
+                all.dedup();
+                Self::Patterns(all)
+            }
+            (_, learned) => learned.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -165,9 +212,15 @@ pub struct ProjectConfig {
     /// Maximum number of agents active at the same time for this project.
     #[serde(default)]
     pub max_agents: Option<u32>,
-    /// Project rules (including permissions learned as "always in this project").
+    /// Project rules applying to every agent of the project.
     #[serde(default)]
     pub permissions: PermissionPolicy,
+    /// Project rules for one agent, by agent name (harness, model, effort, permissions).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agents: BTreeMap<String, AgentOverride>,
+    /// Rules learned as "always in this project" (§5). Added to the policies, never replacing them.
+    #[serde(default, skip_serializing_if = "PermissionPolicy::is_empty")]
+    pub learned_permissions: PermissionPolicy,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -200,6 +253,17 @@ pub struct Orchestration {
     /// Output contract (artifacts returned to the parent).
     #[serde(default)]
     pub outputs: Vec<String>,
+    /// Maximum number of agents active at the same time inside this orchestration's own scope.
+    #[serde(default)]
+    pub max_agents: Option<u32>,
+    /// Overrides of the agents used by this orchestration, by agent name
+    /// ("child orchestration" level of the priority order, §5).
+    #[serde(
+        default,
+        rename = "override",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub overrides: BTreeMap<String, AgentOverride>,
     pub steps: Vec<Step>,
 }
 

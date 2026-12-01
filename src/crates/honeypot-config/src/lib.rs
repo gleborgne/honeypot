@@ -10,13 +10,16 @@
 //!
 //! - [`model`]: the Rust types of the YAML files (also used to generate the JSON schemas).
 //! - [`loader`]: reads the root folder, with the "project overrides root" rule.
+//! - [`resolve`]: freezes an orchestration for an execution (sub-orchestrations, overrides, learned permissions).
 //! - [`validate`]: the checks of `honeypot validate` (§7).
 //! - [`schema`]: the JSON schemas published for editor autocompletion.
 
 pub mod loader;
 pub mod model;
+pub mod resolve;
 pub mod schema;
 pub mod validate;
 
 pub use loader::{Catalog, ConfigFile, Diagnostic, Severity, load_root};
 pub use model::{AgentDef, Orchestration, ProjectConfig, Step};
+pub use resolve::{ResolveError, ResolveOptions, ResolvedOrchestration, resolve, resolve_with};

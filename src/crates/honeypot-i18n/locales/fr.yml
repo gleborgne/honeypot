@@ -37,4 +37,7 @@ config:
     repo_not_in_project: "étape « %{id} » : dépôt « %{repo} » absent de %{file}"
     recursion: "récursion : %{chain}"
     depth_exceeded: "profondeur %{depth} > %{max} : %{chain}"
+    resolve_unknown_project: "projet « %{project} » introuvable"
+    resolve_unknown_orchestration: "orchestration « %{name} » introuvable pour le projet « %{project} »"
+    resolve_invalid_catalog: "la configuration ne peut pas être résolue (%{count} problème(s))"
     artifact_not_produced: "étape « %{id} » : l'artefact « %{name} » n'est produit par aucune étape précédente"
