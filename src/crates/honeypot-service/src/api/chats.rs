@@ -90,12 +90,30 @@ fn chat_view(
             .agent
             .clone()
             .unwrap_or_else(|| CHAT_AGENT.to_owned()),
-        title: record.title.clone(),
+        title: record.title.clone().or_else(|| first_words(events)),
         created_at: record.created_at,
         last_activity: events.last().map_or(record.created_at, |e| e.ts),
         messages,
         live: core.engine.chat_session(id),
     }
+}
+
+/// Longest title taken from the first message of an untitled chat, in characters.
+const TITLE_CHARS: usize = 60;
+
+/// The title of an untitled chat: the first line of its first human message.
+fn first_words(events: &[EventEnvelope<ExecutionEvent>]) -> Option<String> {
+    events.iter().find_map(|e| match &e.event {
+        ExecutionEvent::HumanMessage { text, .. } => {
+            let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+            let mut title: String = line.chars().take(TITLE_CHARS).collect();
+            if line.chars().count() > TITLE_CHARS {
+                title.push('…');
+            }
+            Some(title)
+        }
+        _ => None,
+    })
 }
 
 /// The project and record of a chat.

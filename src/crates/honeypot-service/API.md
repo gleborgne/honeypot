@@ -144,7 +144,7 @@ harness, model}`, `agent_message {text}`, `tool_call {call_id, tool, input, outp
 | GET | `/chats/{c}/attachments/{file}` | an image of a message |
 
 Chat view: `id, project, harness, model, agent, title, created_at, last_activity, messages,
-live`. The session runs in the project's home folder with the repositories as additional
+live`; an untitled chat takes the first line of its first message as `title`. The session runs in the project's home folder with the repositories as additional
 directories, on their current branch, under the permission policy of the `chat` agent (project
 rules applied). Its journal is `chats/<id>/events.jsonl` (same events as an execution agent,
 step and agent `chat`).
