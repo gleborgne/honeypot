@@ -3653,6 +3653,7 @@ dependencies = [
  "honeypot-service",
  "honeypot-store",
  "jiff",
+ "notify-rust",
  "reqwest",
  "serde",
  "serde_json",

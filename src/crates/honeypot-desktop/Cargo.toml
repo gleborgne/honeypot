@@ -14,6 +14,8 @@ license = "MIT OR Apache-2.0"
 # Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
 gpui-kit = "=0.12.0"
 tray-icon = "=0.27.0"
+# OS notifications (WinRT toasts on Windows, Notification Center, D-Bus). See src/notify.rs.
+notify-rust = "=4.19.0"
 # Core types only (ids, statuses, kanban column) and the FR/EN catalogue.
 honeypot-core = { path = "../honeypot-core" }
 honeypot-i18n = { path = "../honeypot-i18n" }

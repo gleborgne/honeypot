@@ -365,6 +365,16 @@ ui:
     when_now: "Maintenant"
     when_placeholder: "2026-12-02 09:00"
     when_todo: "Plus tard (À faire)"
+  notify:
+    failed: "Exécution en échec"
+    finished: "Exécution terminée"
+    permission: "Permission demandée"
+    plan_review: "Relecture du plan demandée"
+    question: "Question d'un agent"
+    review: "Relecture demandée"
+    step_failure: "Une étape attend une décision"
+    body: "%{project} · %{task}"
+    detail: "%{body} — %{detail}"
   orch:
     count: "%{n} orchestration(s)"
     empty: "Aucune orchestration."

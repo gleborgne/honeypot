@@ -487,7 +487,7 @@ Toujours branché sur chaque agent lancé par HoneyPot. **Authentification par s
 
 ## 13. Notifications
 
-Via **ntfy** **[V1.2]**, avec le mobile : question d'un agent, validation attendue, exécution terminée / échouée, quota épuisé. En V1, la boîte de réception et un badge sur l'icône de la zone de notification suffisent. Web push natif éventuellement plus tard (demande HTTPS, contraignant sur iPhone).
+Via **ntfy** **[V1.2]**, avec le mobile : question d'un agent, validation attendue, exécution terminée / échouée, quota épuisé. En V1, l'app de bureau affiche aussi une **notification du système** (toast Windows ; macOS et Linux via la même bibliothèque) pour chaque nouvel élément de la boîte de réception (permission, validation, question d'un agent) et quand une exécution se termine ou échoue, selon les réglages `notify_waiting` et `notify_finished` ; la boîte de réception reste la source de vérité. Web push natif éventuellement plus tard (demande HTTPS, contraignant sur iPhone).
 
 ## 14. Quotas, consommation et robustesse
 

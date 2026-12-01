@@ -1,0 +1,498 @@
+//! Operating-system notifications (spec §13): a toast when something needs the human (a new
+//! inbox item) and when an execution ends.
+//!
+//! The module has three parts:
+//!
+//! - [`Tracker`]: pure logic. It diffs the inbox and the task cards between two polls and says
+//!   which [`Toast`]s to show (dedupe, the two settings, texts). Unit-tested, no I/O.
+//! - [`Notifier`]: the one-method seam over the OS. [`OsNotifier`] is the real one.
+//! - [`spawn`]: a background thread that feeds the tracker from a [`ServiceClient`]. It lives
+//!   as long as the process, not as long as the window: the tray keeps the app running with
+//!   no window open, and that is exactly when a toast is most useful.
+//!
+//! Detection works on the data the client cache already fetches (inbox list and kanban cards),
+//! not on raw WebSocket frames: a frame does not say whether the item is new, and a reconnect
+//! replays nothing. The first successful read of each list only records what already exists,
+//! so nothing is notified for items that were there when the app started.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
+
+use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
+
+use crate::client::{Decision, DecisionBody, ServiceClient, TaskCard};
+
+/// Longest detail text in a toast body (Windows truncates anyway; keep it readable).
+const DETAIL_MAX_CHARS: usize = 120;
+/// How often the lists are read even without a service event (the cache refetches by TTL).
+const POLL_EVERY: Duration = Duration::from_secs(3);
+
+/// A notification, already translated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toast {
+    pub title: String,
+    pub body: String,
+}
+
+/// The OS side. Tests use a recording fake so no toast pops up.
+pub trait Notifier: Send + 'static {
+    fn show(&self, toast: &Toast) -> Result<(), String>;
+}
+
+/// The two switches of the project settings (`notify_waiting`, `notify_finished`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotifyPrefs {
+    pub waiting: bool,
+    pub finished: bool,
+}
+
+impl Default for NotifyPrefs {
+    /// Used while the settings are not known yet: both on. A toast for the end of an execution
+    /// is low volume (one per run) and the usual reason to leave the app in the tray.
+    fn default() -> Self {
+        Self {
+            waiting: true,
+            finished: true,
+        }
+    }
+}
+
+/// Remembers what was already seen between two polls. See the module docs.
+#[derive(Debug, Default)]
+pub struct Tracker {
+    inbox: Option<HashSet<RequestId>>,
+    /// Latest execution status per task; `None` once the first read recorded the baseline.
+    tasks: Option<HashMap<TaskId, Option<ExecutionStatus>>>,
+}
+
+impl Tracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Toasts for the inbox items that appeared since the last call. The first call only
+    /// records the baseline.
+    pub fn observe_inbox(
+        &mut self,
+        lang: &str,
+        items: &[Decision],
+        prefs: impl Fn(&ProjectId) -> NotifyPrefs,
+    ) -> Vec<Toast> {
+        let current: HashSet<RequestId> = items.iter().map(|d| d.id.clone()).collect();
+        // Answered items leave the set, so it never grows without bound.
+        let Some(previous) = self.inbox.replace(current) else {
+            return Vec::new();
+        };
+        items
+            .iter()
+            .filter(|d| !previous.contains(&d.id) && prefs(&d.project).waiting)
+            .map(|d| decision_toast(lang, d))
+            .collect()
+    }
+
+    /// Toasts for the executions that ended (succeeded or failed) since the last call. The
+    /// first call only records the baseline.
+    pub fn observe_tasks(
+        &mut self,
+        lang: &str,
+        cards: &[TaskCard],
+        prefs: impl Fn(&ProjectId) -> NotifyPrefs,
+    ) -> Vec<Toast> {
+        let current: HashMap<TaskId, Option<ExecutionStatus>> =
+            cards.iter().map(|c| (c.id.clone(), c.status)).collect();
+        let Some(previous) = self.tasks.replace(current) else {
+            return Vec::new();
+        };
+        cards
+            .iter()
+            .filter(|card| {
+                let was_running = matches!(previous.get(&card.id), Some(Some(s)) if !ended(*s));
+                let ends_now = matches!(
+                    card.status,
+                    Some(ExecutionStatus::Succeeded | ExecutionStatus::Failed)
+                );
+                was_running && ends_now && prefs(&card.project).finished
+            })
+            .map(|card| finished_toast(lang, card))
+            .collect()
+    }
+}
+
+/// An execution that will not move on its own.
+fn ended(status: ExecutionStatus) -> bool {
+    matches!(
+        status,
+        ExecutionStatus::Succeeded
+            | ExecutionStatus::Failed
+            | ExecutionStatus::Cancelled
+            | ExecutionStatus::Interrupted
+    )
+}
+
+fn tr(lang: &str, key: &str, args: &[(&str, String)]) -> String {
+    honeypot_i18n::translate_in(lang, key, args)
+}
+
+fn title(lang: &str, key: &str) -> String {
+    format!("HoneyPot — {}", tr(lang, key, &[]))
+}
+
+fn body(lang: &str, project: &ProjectId, task: &str, detail: &str) -> String {
+    let base = tr(
+        lang,
+        "ui.notify.body",
+        &[("project", project.to_string()), ("task", task.to_owned())],
+    );
+    let detail = shorten(detail);
+    if detail.is_empty() {
+        base
+    } else {
+        tr(
+            lang,
+            "ui.notify.detail",
+            &[("body", base), ("detail", detail)],
+        )
+    }
+}
+
+/// One line, at most [`DETAIL_MAX_CHARS`] characters.
+fn shorten(text: &str) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= DETAIL_MAX_CHARS {
+        return flat;
+    }
+    let cut: String = flat.chars().take(DETAIL_MAX_CHARS - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+fn decision_toast(lang: &str, d: &Decision) -> Toast {
+    let (key, detail) = match &d.body {
+        DecisionBody::Permission { command, .. } => ("ui.notify.permission", command.as_str()),
+        DecisionBody::Question { text, .. } => ("ui.notify.question", text.as_str()),
+        DecisionBody::PlanReview { title, .. } => ("ui.notify.plan_review", title.as_str()),
+        DecisionBody::DiffReview { summary, .. } => ("ui.notify.review", summary.as_str()),
+        DecisionBody::StepFailure { error, .. } => ("ui.notify.step_failure", error.as_str()),
+    };
+    Toast {
+        title: title(lang, key),
+        body: body(lang, &d.project, &d.task_title, detail),
+    }
+}
+
+fn finished_toast(lang: &str, card: &TaskCard) -> Toast {
+    let key = if card.status == Some(ExecutionStatus::Failed) {
+        "ui.notify.failed"
+    } else {
+        "ui.notify.finished"
+    };
+    Toast {
+        title: title(lang, key),
+        body: body(lang, &card.project, &card.title, ""),
+    }
+}
+
+// ---------------------------------------------------------------- the OS
+
+/// Real toasts through `notify-rust`: WinRT toasts on Windows, Notification Center on macOS,
+/// the freedesktop D-Bus service on Linux.
+///
+/// Windows: a toast needs an AppUserModelID. An unpackaged exe has none registered, and a toast
+/// sent under an unknown id is dropped silently. `notify-rust` therefore uses the id of Windows
+/// PowerShell, which is always registered: the toast shows and works, but its source line reads
+/// "Windows PowerShell". A proper id needs a Start Menu shortcut carrying it (installer work).
+pub struct OsNotifier;
+
+impl Notifier for OsNotifier {
+    fn show(&self, toast: &Toast) -> Result<(), String> {
+        notify_rust::Notification::new()
+            .summary(&toast.title)
+            .body(&toast.body)
+            .show()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
+// ---------------------------------------------------------------- the feed
+
+/// Settings of a project, or the defaults while they are not available.
+fn prefs_of(client: &dyn ServiceClient, project: &ProjectId) -> NotifyPrefs {
+    client
+        .project_settings(project)
+        .map(|s| NotifyPrefs {
+            waiting: s.notify_waiting,
+            finished: s.notify_finished,
+        })
+        .unwrap_or_default()
+}
+
+/// One round: read the lists, show the toasts. A failed read (service down, cache still
+/// loading) is skipped; the next round tries again.
+pub fn poll_once(client: &dyn ServiceClient, tracker: &mut Tracker, notifier: &dyn Notifier) {
+    let lang = honeypot_i18n::current_locale();
+    let mut toasts = Vec::new();
+    if let Ok(items) = client.inbox() {
+        toasts.extend(tracker.observe_inbox(&lang, &items, |p| prefs_of(client, p)));
+    }
+    if let Ok(cards) = client.kanban() {
+        toasts.extend(tracker.observe_tasks(&lang, &cards, |p| prefs_of(client, p)));
+    }
+    for toast in &toasts {
+        if let Err(error) = notifier.show(toast) {
+            eprintln!("honeypot-desktop: cannot show a notification: {error}");
+        }
+    }
+}
+
+/// Starts the notification thread. It ends when the client drops its event stream.
+pub fn spawn(client: Arc<dyn ServiceClient>, notifier: impl Notifier) {
+    let events = client.subscribe();
+    let started = std::thread::Builder::new()
+        .name("honeypot-notify".into())
+        .spawn(move || {
+            let mut tracker = Tracker::new();
+            loop {
+                poll_once(client.as_ref(), &mut tracker, &notifier);
+                match events.recv_timeout(POLL_EVERY) {
+                    Ok(_) => while events.try_recv().is_ok() {},
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        });
+    if let Err(error) = started {
+        eprintln!("honeypot-desktop: cannot start the notification thread: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    fn decision(id: &str, project: &str, body: DecisionBody) -> Decision {
+        Decision {
+            id: id.into(),
+            execution: "e1".into(),
+            task: "t1".into(),
+            task_title: "Add login".into(),
+            project: project.into(),
+            step: "s1".into(),
+            minutes_ago: 0,
+            body,
+        }
+    }
+
+    fn permission(id: &str) -> Decision {
+        decision(
+            id,
+            "demo",
+            DecisionBody::Permission {
+                agent: "dev".into(),
+                command: "Bash: cargo test".into(),
+                reason: String::new(),
+            },
+        )
+    }
+
+    fn card(task: &str, status: Option<ExecutionStatus>) -> TaskCard {
+        TaskCard {
+            id: task.into(),
+            project: "demo".into(),
+            title: "Add login".into(),
+            orchestration: "flow".into(),
+            status,
+            steps_total: 0,
+            steps_done: 0,
+            human_step: None,
+            current_step: None,
+            minutes: None,
+            badges: Vec::new(),
+            ticket: None,
+            depends_on: Vec::new(),
+            depends_on_title: None,
+        }
+    }
+
+    fn all_on(_: &ProjectId) -> NotifyPrefs {
+        NotifyPrefs::default()
+    }
+
+    #[test]
+    fn items_present_at_start_are_not_notified_but_new_ones_are_once() {
+        let mut tracker = Tracker::new();
+        let first = tracker.observe_inbox("en", &[permission("r1")], all_on);
+        assert!(first.is_empty());
+        let both = [permission("r1"), permission("r2")];
+        let toasts = tracker.observe_inbox("en", &both, all_on);
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].title, "HoneyPot — Permission requested");
+        assert_eq!(toasts[0].body, "demo · Add login — Bash: cargo test");
+        // Same list again (a refresh, a reconnect): nothing.
+        assert!(tracker.observe_inbox("en", &both, all_on).is_empty());
+    }
+
+    #[test]
+    fn an_empty_first_read_is_a_baseline_too() {
+        let mut tracker = Tracker::new();
+        assert!(tracker.observe_inbox("en", &[], all_on).is_empty());
+        assert_eq!(
+            tracker
+                .observe_inbox("en", &[permission("r1")], all_on)
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn every_inbox_kind_has_its_own_title() {
+        let kinds = [
+            (
+                DecisionBody::Question {
+                    text: "Which   db?".into(),
+                    options: Vec::new(),
+                },
+                "HoneyPot — Question from an agent",
+                "demo · Add login — Which db?",
+            ),
+            (
+                DecisionBody::DiffReview {
+                    summary: String::new(),
+                    files: 2,
+                },
+                "HoneyPot — Review requested",
+                "demo · Add login",
+            ),
+            (
+                DecisionBody::PlanReview {
+                    plan_file: "plan.md".into(),
+                    author: "a".into(),
+                    title: "The plan".into(),
+                    steps: Vec::new(),
+                    criteria: Vec::new(),
+                },
+                "HoneyPot — Plan review requested",
+                "demo · Add login — The plan",
+            ),
+            (
+                DecisionBody::StepFailure {
+                    agent: None,
+                    error: "boom".into(),
+                },
+                "HoneyPot — A step needs a decision",
+                "demo · Add login — boom",
+            ),
+        ];
+        for (body, title, text) in kinds {
+            let toast = decision_toast("en", &decision("r", "demo", body));
+            assert_eq!(toast.title, title);
+            assert_eq!(toast.body, text);
+        }
+    }
+
+    #[test]
+    fn the_waiting_switch_filters_by_project() {
+        let mut tracker = Tracker::new();
+        tracker.observe_inbox("en", &[], all_on);
+        let items = [
+            permission("r1"),
+            decision(
+                "r2",
+                "quiet",
+                DecisionBody::Question {
+                    text: "?".into(),
+                    options: Vec::new(),
+                },
+            ),
+        ];
+        let toasts = tracker.observe_inbox("en", &items, |p| NotifyPrefs {
+            waiting: p.to_string() != "quiet",
+            finished: true,
+        });
+        assert_eq!(toasts.len(), 1);
+        // A muted item is still remembered: it does not toast later when the switch flips.
+        assert!(tracker.observe_inbox("en", &items, all_on).is_empty());
+    }
+
+    #[test]
+    fn french_texts_come_from_the_catalog() {
+        let toast = decision_toast("fr", &permission("r1"));
+        assert_eq!(toast.title, "HoneyPot — Permission demandée");
+    }
+
+    #[test]
+    fn long_details_are_cut_on_one_line() {
+        let long = "word ".repeat(100);
+        let short = shorten(&long);
+        assert_eq!(short.chars().count(), DETAIL_MAX_CHARS);
+        assert!(short.ends_with('…') && !short.contains('\n'));
+    }
+
+    #[test]
+    fn a_running_execution_that_ends_notifies_once() {
+        let mut tracker = Tracker::new();
+        let running = [card("t1", Some(ExecutionStatus::Running))];
+        assert!(tracker.observe_tasks("en", &running, all_on).is_empty());
+        let done = [card("t1", Some(ExecutionStatus::Succeeded))];
+        let toasts = tracker.observe_tasks("en", &done, all_on);
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].title, "HoneyPot — Execution finished");
+        assert_eq!(toasts[0].body, "demo · Add login");
+        assert!(tracker.observe_tasks("en", &done, all_on).is_empty());
+    }
+
+    #[test]
+    fn failures_notify_but_cancellations_and_old_endings_do_not() {
+        let mut tracker = Tracker::new();
+        // Already ended at start-up: baseline, no toast.
+        let start = [
+            card("t1", Some(ExecutionStatus::Failed)),
+            card("t2", Some(ExecutionStatus::Running)),
+            card("t3", Some(ExecutionStatus::WaitingReview)),
+        ];
+        assert!(tracker.observe_tasks("en", &start, all_on).is_empty());
+        let later = [
+            card("t1", Some(ExecutionStatus::Failed)),
+            card("t2", Some(ExecutionStatus::Failed)),
+            card("t3", Some(ExecutionStatus::Cancelled)),
+        ];
+        let toasts = tracker.observe_tasks("en", &later, all_on);
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].title, "HoneyPot — Execution failed");
+    }
+
+    #[test]
+    fn the_finished_switch_turns_the_toast_off() {
+        let mut tracker = Tracker::new();
+        tracker.observe_tasks("en", &[card("t1", Some(ExecutionStatus::Running))], all_on);
+        let done = [card("t1", Some(ExecutionStatus::Succeeded))];
+        let off = |_: &ProjectId| NotifyPrefs {
+            waiting: true,
+            finished: false,
+        };
+        assert!(tracker.observe_tasks("en", &done, off).is_empty());
+    }
+
+    struct Recorder(Arc<Mutex<Vec<Toast>>>);
+
+    impl Notifier for Recorder {
+        fn show(&self, toast: &Toast) -> Result<(), String> {
+            self.0.lock().unwrap().push(toast.clone());
+            Ok(())
+        }
+    }
+
+    /// The whole loop against the mock client: nothing at start-up, so no toast is shown.
+    #[test]
+    fn poll_once_stays_quiet_on_the_first_read() {
+        let client = crate::client::mock::MockClient::new();
+        let shown = Arc::new(Mutex::new(Vec::new()));
+        let notifier = Recorder(shown.clone());
+        let mut tracker = Tracker::new();
+        poll_once(&client, &mut tracker, &notifier);
+        poll_once(&client, &mut tracker, &notifier);
+        assert!(shown.lock().unwrap().is_empty());
+    }
+}

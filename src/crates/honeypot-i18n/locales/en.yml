@@ -365,6 +365,16 @@ ui:
     when_now: "Now"
     when_placeholder: "2026-12-02 09:00"
     when_todo: "Later (To do)"
+  notify:
+    failed: "Execution failed"
+    finished: "Execution finished"
+    permission: "Permission requested"
+    plan_review: "Plan review requested"
+    question: "Question from an agent"
+    review: "Review requested"
+    step_failure: "A step needs a decision"
+    body: "%{project} · %{task}"
+    detail: "%{body} — %{detail}"
   orch:
     count: "%{n} orchestration(s)"
     empty: "No orchestration."
