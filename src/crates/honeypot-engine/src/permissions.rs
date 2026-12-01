@@ -528,6 +528,24 @@ mod tests {
             evaluate(&policy, "mystery", &json!({}), &dirs(&ws())),
             PolicyVerdict::Ask
         );
+        // The tools of an agent's own MCP servers are never pre-approved.
+        let allow_all = PermissionPolicy {
+            edit_files: Some(PermissionRule::Mode(PermissionMode::Allow)),
+            run_commands: Some(PermissionRule::Mode(PermissionMode::Allow)),
+            network: Some(PermissionRule::Mode(PermissionMode::Allow)),
+            ..PermissionPolicy::default()
+        };
+        for policy in [&policy, &allow_all] {
+            assert_eq!(
+                evaluate(
+                    policy,
+                    "mcp__github__create_issue",
+                    &json!({"title": "x"}),
+                    &dirs(&ws())
+                ),
+                PolicyVerdict::Ask
+            );
+        }
     }
 
     #[test]

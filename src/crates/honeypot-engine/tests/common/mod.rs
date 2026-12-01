@@ -40,6 +40,8 @@ pub struct SessionRecord {
     pub env: BTreeMap<String, String>,
     pub additional_dirs: Vec<PathBuf>,
     pub prompts: Vec<String>,
+    /// The full spec the session was started with.
+    pub spec: SessionSpec,
 }
 
 #[derive(Default)]
@@ -125,6 +127,7 @@ impl Harness for Router {
                 env: spec.env.clone(),
                 additional_dirs: spec.additional_dirs.clone(),
                 prompts: Vec::new(),
+                spec: spec.clone(),
             }));
             state.sessions.push(Arc::clone(&record));
             (script, record)
