@@ -5,7 +5,17 @@ model: sonnet
 effort: medium
 instructions: |
   You are a developer. You implement the part of the plan assigned to you.
-skills: []
+# Folders of skills/ (root folder or project), copied into the session folder.
+skills: [tdd]
+# Extra MCP servers, next to HoneyPot's own server. Their tools are not pre-approved.
+mcp_servers:
+  - name: context7
+    type: http
+    url: https://mcp.context7.com/mcp
+# Available built-in tools (availability, not approval: see permissions).
+tools:
+  allow: [Read, Edit, Write, Glob, Grep, Bash, Skill]
+  deny: [WebFetch]
 permissions:
   edit_files: workspace
   run_commands: ask

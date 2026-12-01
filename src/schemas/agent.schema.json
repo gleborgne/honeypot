@@ -44,6 +44,79 @@
         }
       ]
     },
+    "McpServer": {
+      "additionalProperties": false,
+      "description": "One extra MCP server of an agent (`mcp_servers:` of the agent YAML).\n\n```yaml\nmcp_servers:\n  - name: github\n    type: http                       # stdio (default) | http | sse\n    url: https://api.githubcopilot.com/mcp/\n    headers: { Authorization: \"Bearer ${GITHUB_TOKEN}\" }\n  - name: files\n    command: npx                      # stdio\n    args: [\"-y\", \"@modelcontextprotocol/server-filesystem\", \".\"]\n    env: { LOG_LEVEL: warn }\n```",
+      "properties": {
+        "args": {
+          "description": "`stdio`: arguments of `command`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command": {
+          "description": "`stdio`: program to run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "`stdio`: environment variables of the process.",
+          "type": "object"
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "`http` / `sse`: HTTP headers sent with each request.",
+          "type": "object"
+        },
+        "name": {
+          "description": "Server name; tools show up as `mcp__<name>__<tool>`. `honeypot` is reserved.",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/McpTransport",
+          "default": "stdio"
+        },
+        "url": {
+          "description": "`http` / `sse`: server URL.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "McpTransport": {
+      "description": "How HoneyPot reaches an MCP server.",
+      "oneOf": [
+        {
+          "const": "stdio",
+          "description": "A local process spoken to on stdin/stdout (`command`, `args`, `env`).",
+          "type": "string"
+        },
+        {
+          "const": "http",
+          "description": "Streamable HTTP (`url`, `headers`).",
+          "type": "string"
+        },
+        {
+          "const": "sse",
+          "description": "Server-sent events, the older remote transport (`url`, `headers`).",
+          "type": "string"
+        }
+      ]
+    },
     "PermissionMode": {
       "oneOf": [
         {
@@ -131,6 +204,33 @@
         }
       ],
       "description": "`allow` | `ask` | `deny` | `workspace`, or a list of allowed patterns."
+    },
+    "ToolSelection": {
+      "additionalProperties": false,
+      "description": "Which built-in tools of the harness are **available** to the agent (`tools:` of the agent\nYAML). Availability only: whether a call needs approval stays the job of the permission\npolicy. HoneyPot's own MCP tools are never removed.",
+      "properties": {
+        "allow": {
+          "description": "The only built-in tools available (harness names, e.g. `Read`, `Bash`). Unset: the\nharness's default set. An empty list: no built-in tool at all.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "deny": {
+          "description": "Tools removed from the agent's context.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -173,8 +273,10 @@
     },
     "mcp_servers": {
       "default": [],
-      "description": "Extra MCP servers (HoneyPot's own is always plugged in).",
-      "items": true,
+      "description": "Extra MCP servers (HoneyPot's own, `honeypot`, is always plugged in). Their tools are\nnot pre-approved: calls go through the permission policy like any tool.",
+      "items": {
+        "$ref": "#/$defs/McpServer"
+      },
       "type": "array"
     },
     "model": {
@@ -193,10 +295,15 @@
     },
     "skills": {
       "default": [],
+      "description": "Skills given to the agent, by name: folders `skills/<name>/` (with a `SKILL.md`) of the\nproject's home folder or of the root folder (the project's wins). Only these are\ninstalled, in the agent's session directory.",
       "items": {
         "type": "string"
       },
       "type": "array"
+    },
+    "tools": {
+      "$ref": "#/$defs/ToolSelection",
+      "description": "Built-in tools available to the agent (availability, not approval: approval is\n`permissions`). HoneyPot's own MCP tools are always available."
     },
     "user_settings": {
       "default": true,

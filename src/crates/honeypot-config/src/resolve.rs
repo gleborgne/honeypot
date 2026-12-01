@@ -10,9 +10,11 @@
 //! - copies the full definition of every agent used by a step;
 //! - applies the overrides with a single priority order, the rightmost wins:
 //!   `agent` < `project rules` < `child orchestration` < `parent orchestration`
-//!   (harness, model, effort and permission policy, by agent name);
+//!   (harness, model, effort, permission policy and tools, by agent name);
 //! - merges the learned permissions into the policies;
 //! - embeds the project settings needed at run time (repositories, checks, limits);
+//! - records the folder of every skill an agent lists (the path only: the files are copied
+//!   when a session starts, so editing a skill affects the next session of a running execution);
 //! - stamps a content hash (sha256 of the canonical JSON), so two executions can tell they ran
 //!   the same configuration.
 //!
@@ -22,11 +24,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
+use std::path::PathBuf;
 
-use crate::loader::{Catalog, ConfigFile, Diagnostic, PROJECT_FILE, ProjectEntry};
+use crate::loader::{Catalog, ConfigFile, Diagnostic, PROJECT_FILE, ProjectEntry, Skill};
 use crate::model::{
-    ActionStep, AgentDef, AgentOverride, Effort, HumanGateStep, OnError, OneOrMany, Orchestration,
-    PermissionPolicy, RepoConfig, Step,
+    ActionStep, AgentDef, AgentOverride, Effort, HumanGateStep, McpServer, OnError, OneOrMany,
+    Orchestration, PermissionPolicy, RepoConfig, Step, ToolSelection,
 };
 use crate::validate::DEFAULT_MAX_DEPTH;
 use honeypot_core::HarnessKind;
@@ -178,8 +181,15 @@ pub struct ResolvedAgent {
     pub effort: Option<Effort>,
     pub instructions: Option<String>,
     pub skills: Vec<String>,
+    /// Source folder of each skill of `skills` (the project's skill wins over the root's).
+    /// The engine copies them into the agent's session directory when the session starts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_dirs: BTreeMap<String, PathBuf>,
+    /// Available built-in tools, after overrides.
+    #[serde(default, skip_serializing_if = "ToolSelection::is_empty")]
+    pub tools: ToolSelection,
     pub permissions: PermissionPolicy,
-    pub mcp_servers: Vec<serde_json::Value>,
+    pub mcp_servers: Vec<McpServer>,
     /// Whether the harness loads the user's personal settings (see `AgentDef::user_settings`).
     #[serde(default = "default_true")]
     pub user_settings: bool,
@@ -312,6 +322,7 @@ pub fn resolve_with(
 
     let mut resolver = Resolver {
         agents: catalog.agents_for(Some(project)),
+        skills: catalog.skills_for(Some(project)),
         orchestrations,
         project: entry,
         options,
@@ -345,6 +356,7 @@ type Inherited<'a> = [&'a BTreeMap<String, AgentOverride>];
 
 struct Resolver<'a> {
     agents: BTreeMap<&'a str, &'a ConfigFile<AgentDef>>,
+    skills: BTreeMap<&'a str, &'a Skill>,
     orchestrations: BTreeMap<&'a str, &'a ConfigFile<Orchestration>>,
     project: &'a ProjectEntry,
     options: ResolveOptions,
@@ -524,6 +536,20 @@ impl<'a> Resolver<'a> {
                     .arg("name", name),
             );
         }
+        // Skills that no `skills/` folder provides (the agent and its fallbacks).
+        let mut next = agent.as_ref();
+        while let Some(a) = next {
+            for skill in a.skills.iter().filter(|s| !a.skill_dirs.contains_key(*s)) {
+                let path = self
+                    .agents
+                    .get(a.name.as_str())
+                    .map_or(file.path.clone(), |f| f.path.clone());
+                self.report(
+                    Diagnostic::error(path, "config.diag.unknown_skill").arg("name", skill),
+                );
+            }
+            next = a.fallback.as_deref();
+        }
         agent
     }
 
@@ -546,6 +572,12 @@ impl<'a> Resolver<'a> {
             effort: def.effort,
             instructions: def.instructions.clone(),
             skills: def.skills.clone(),
+            skill_dirs: def
+                .skills
+                .iter()
+                .filter_map(|s| Some((s.clone(), self.skills.get(s.as_str())?.dir.clone())))
+                .collect(),
+            tools: def.tools.clone(),
             permissions: def.permissions.with_learned(&def.learned_permissions),
             mcp_servers: def.mcp_servers.clone(),
             user_settings: def.user_settings,
@@ -598,6 +630,9 @@ fn apply_override(agent: &mut ResolvedAgent, rule: &AgentOverride) {
     }
     if let Some(permissions) = &rule.permissions {
         agent.permissions = agent.permissions.overlay(permissions);
+    }
+    if let Some(tools) = &rule.tools {
+        agent.tools = agent.tools.overlay(tools);
     }
 }
 
@@ -750,6 +785,59 @@ mod tests {
         assert_eq!(a.model.as_deref(), Some("parent-model"));
         // Fields the parent leaves unset still come from the child.
         assert_eq!(a.harness, HarnessKind::Codex);
+    }
+
+    #[test]
+    fn tools_override_field_by_field() {
+        let c = layered(
+            "agents:\n  a: { tools: { allow: [Read, Edit], deny: [WebFetch] } }",
+            "",
+            ", override: { a: { tools: { deny: [WebSearch] } } }",
+        );
+        let r = resolve(&c, "p", "parent").unwrap();
+        let tools = &child_agent(&r).tools;
+        assert_eq!(tools.allow, Some(vec!["Read".into(), "Edit".into()]));
+        assert_eq!(tools.deny, Some(vec!["WebSearch".into()]));
+    }
+
+    #[test]
+    fn skills_and_mcp_servers_are_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        write(r, "skills/tdd/SKILL.md", "root");
+        write(r, "skills/shared/SKILL.md", "root");
+        write(r, "projets/p/projet.yaml", "name: P\n");
+        write(r, "projets/p/skills/tdd/SKILL.md", "project");
+        write(
+            r,
+            "agents/a.yaml",
+            "name: a\nharness: claude\nskills: [tdd, shared]\n\
+             mcp_servers: [{ name: web, type: http, url: 'http://h/mcp' }]\n",
+        );
+        write(
+            r,
+            "orchestrations/o.yaml",
+            "name: o\nsteps:\n  - { id: s, type: agent, agent: a }\n",
+        );
+        let catalog = load_root(r);
+        let resolved = resolve(&catalog, "p", "o").unwrap();
+        let agent = &agent_step(&resolved.root.steps, "s").agent;
+        // The project's skill wins over the root's.
+        assert_eq!(agent.skill_dirs["tdd"], r.join("projets/p/skills/tdd"));
+        assert_eq!(agent.skill_dirs["shared"], r.join("skills/shared"));
+        assert_eq!(agent.mcp_servers[0].url.as_deref(), Some("http://h/mcp"));
+
+        // An unknown skill makes the resolution fail.
+        write(
+            r,
+            "agents/a.yaml",
+            "name: a\nharness: claude\nskills: [ghost]\n",
+        );
+        let catalog = load_root(r);
+        let Err(ResolveError::InvalidCatalog(diags)) = resolve(&catalog, "p", "o") else {
+            panic!("unknown skill must fail")
+        };
+        assert_eq!(diags[0].key, "config.diag.unknown_skill");
     }
 
     #[test]

@@ -164,6 +164,8 @@ Le chemin du dossier racine est configurable.
 ### Prompt système et skills
 HoneyPot **traduit** : on écrit une seule fois (`AGENTS.md` + skills au format `SKILL.md`), et au lancement HoneyPot génère le prompt et les skills là où chaque harnais les attend (ex. `CLAUDE.md` / `.claude/skills` pour Claude, `AGENTS.md` pour Codex…) **dans le répertoire de session de l'agent** (par copie ou via les flags CLI dédiés — pas de symlinks Windows, aucune écriture dans le dossier maison partagé ni dans les dépôts git). Ainsi, plusieurs agents aux skills différents peuvent tourner en parallèle sur le même projet sans collision.
 
+Mise en œuvre pour Claude Code : seuls les skills listés par l'agent sont **copiés** (dossier complet) dans `<dossier de données>/sessions/<exécution>/<agent>/.claude/skills/<nom>/`, et ce répertoire de session est passé avec `--add-dir` (Claude Code charge les skills du `.claude/skills/` de chaque dossier ajouté, voir <https://code.claude.com/docs/en/skills>). Le répertoire de session est supprimé à la fin de la session. Un skill du projet remplace celui du même nom au niveau racine.
+
 ## 5. Agents
 
 Un agent est défini en YAML :
@@ -176,20 +178,34 @@ model: sonnet
 effort: medium           # si le harnais le permet
 instructions: |
   Tu es un développeur. Tu implémentes la partie du plan qui t'est confiée…
-skills: [tdd, conventions-projet]
+skills: [tdd, conventions-projet]   # dossiers skills/<nom>/SKILL.md (racine ou projet)
 permissions:
   edit_files: workspace  # libre dans l'espace de travail
   run_commands: ask      # allow | ask | deny, ou liste de motifs autorisés
   network: ask
   delete_files: ask
   git_push: deny
-mcp_servers: []          # serveurs MCP en plus (celui de HoneyPot est toujours branché)
+tools:                   # outils intégrés disponibles (disponibilité, pas autorisation)
+  allow: [Read, Edit, Write, Glob, Grep, Bash, Skill]   # absent = tous les outils du harnais
+  deny: [WebFetch]       # retirés du contexte de l'agent
+mcp_servers:             # serveurs MCP en plus (celui de HoneyPot est toujours branché)
+  - name: github
+    type: http           # stdio (défaut) | http | sse
+    url: https://api.githubcopilot.com/mcp/
+    headers: { X-Client: honeypot }   # en-têtes HTTP (optionnel)
+  - name: fichiers
+    command: npx         # stdio : command, args, env
+    args: [-y, "@modelcontextprotocol/server-filesystem", "."]
+    env: { LOG_LEVEL: warn }
 fallback: dev-codex      # agent remplaçant si quota épuisé (optionnel)
 user_settings: true      # charge les réglages personnels de l'utilisateur pour le harnais (défaut true)
 ```
 
 - **Politique par défaut** : modification libre des fichiers de l'espace de travail ; demande pour le reste (réseau, suppression, push git).
-- **Surcharges** : un seul ordre de priorité, le plus à droite gagne → `définition de l'agent` < `règles du projet` (dans `projet.yaml`, dont les permissions apprises « dans ce projet ») < `orchestration enfant` < `orchestration parente`. Une orchestration peut changer le harnais, le modèle et la politique de permissions d'un agent pour une étape. Rien n'est redéfini au lancement d'une tâche.
+- **Surcharges** : un seul ordre de priorité, le plus à droite gagne → `définition de l'agent` < `règles du projet` (dans `projet.yaml`, dont les permissions apprises « dans ce projet ») < `orchestration enfant` < `orchestration parente`. Une orchestration peut changer le harnais, le modèle, la politique de permissions et les outils (`tools`) d'un agent pour une étape ; pour `tools`, chaque champ défini (`allow`, `deny`) remplace celui du niveau inférieur. `skills` et `mcp_servers` font partie de la définition de l'agent et ne se surchargent pas (utiliser un autre agent). Rien n'est redéfini au lancement d'une tâche.
+- **`tools`** : décide quels outils intégrés **existent** pour l'agent, pas lesquels sont **autorisés** (c'est le rôle de `permissions`). Claude Code : `allow` → `--tools` (n'affecte pas les outils MCP ; liste vide = aucun outil intégré), `deny` → `--disallowedTools`. Jamais `--allowedTools`, qui pré-autoriserait. Les outils du MCP HoneyPot (`mcp__honeypot__*`) ne peuvent pas être retirés : `honeypot validate` refuse un `deny` qui les masquerait. Avec des `skills` et une liste `allow`, ajouter `Skill` (avertissement sinon).
+- **`mcp_servers`** : `name` (unique, `honeypot` est réservé), `type` (`stdio` par défaut, `http`, `sse`), puis `command`/`args`/`env` (stdio) ou `url`/`headers` (http, sse). Ils s'ajoutent au serveur HoneyPot ; leurs outils ne sont **pas** pré-autorisés : chaque appel passe par la politique de permissions (outil inconnu = demande).
+- **`skills`** : noms de dossiers `skills/<nom>/` contenant un `SKILL.md`, cherchés dans le projet puis à la racine ; un nom inconnu est une erreur de `honeypot validate`. Voir §4 pour l'installation.
 - **`user_settings`** (défaut `true`) : `true` = le harnais se comporte comme lorsque l'utilisateur le lance à la main (réglages personnels chargés) ; `false` = ils sont écartés et seuls ceux du dépôt s'appliquent (Claude Code : `--setting-sources project,local`). Sans effet pour les harnais qui n'ont pas d'équivalent ; propre à l'agent, une orchestration ne le surcharge pas.
 - Les demandes de permission non couvertes par la politique remontent dans la **boîte de réception**.
 
@@ -221,6 +237,19 @@ Modèle interne : HoneyPot parle un format interne inspiré de **ACP** (Agent Cl
 | Pi (plus tard) | `pi --mode rpc` ou `pi-acp` | Oui | Non (Pi ne demande pas) | Oui |
 
 Gemini CLI n'est pas visé : il ne sert plus les abonnés grand public depuis juin 2026 (remplacé par Antigravity).
+
+### Options d'agent par harnais
+Le YAML d'un agent reste neutre ; chaque connecteur traduit ce que son harnais sait faire et ignore le reste. `honeypot validate` émet un **avertissement** pour chaque option ignorée par le harnais de l'agent.
+
+| Option | Claude Code | Codex | Antigravity | OpenCode | Pi |
+|---|---|---|---|---|---|
+| `mcp_servers` | Oui (`--mcp-config`) | Oui (`mcpServers` ACP) | Non (pas de connecteur ; fichiers `mcp_config.json` seulement) | Non (pas de connecteur ; ACP le permet) | Non (pas de connecteur ; `mcp.json` seulement) |
+| `skills` | Oui (copie + `--add-dir`) | Non (lus seulement dans le dépôt et le dossier personnel) | Non (pas de connecteur) | Non (pas de connecteur) | Non (pas de connecteur ; `--skill` existe) |
+| `tools.allow` | Oui (`--tools`) | Non (pas de liste d'outils) | Non | Non | Non (pas de connecteur ; `--tools` existe) |
+| `tools.deny` | Oui (`--disallowedTools`) | En partie : `WebSearch`, `Bash`/`shell`, `view_image` (options `-c`) | Non | Non | Non (pas de connecteur ; `--exclude-tools` existe) |
+| `user_settings: false` | Oui (`--setting-sources project,local`) | Non (déplacer `CODEX_HOME` perdrait la connexion) | Non | Non | Non |
+
+Le faux harnais accepte tout (il enregistre la demande de session pour les tests).
 
 ### Faux harnais **[MVP]**
 Un harnais `fake` qui rejoue des conversations scriptées ou enregistrées (messages, appels d'outils, demandes de permission, verdicts, erreurs de quota, plantages).

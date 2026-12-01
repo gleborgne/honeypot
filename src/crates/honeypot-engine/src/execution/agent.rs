@@ -11,7 +11,7 @@ use honeypot_config::resolve::{ResolvedAgent, ResolvedAgentStep, ResolvedSupervi
 use honeypot_core::{
     ExecutionEvent, ExecutionStatus, HarnessKind, HumanAnswer, PermissionDecision, StepId,
 };
-use honeypot_harness::{HarnessEvent, HarnessSession, SessionSpec};
+use honeypot_harness::{HarnessEvent, HarnessSession, SessionSpec, SkillSource};
 use honeypot_mcp::{
     CallerIdentity, SessionRegistry, SessionToken, TOKEN_ENV_VAR, acp_mcp_server,
     claude_long_wait_env, claude_mcp_config,
@@ -196,6 +196,40 @@ fn mcp_session(
     (Some(config), Some(guard))
 }
 
+/// The agent's private session directory (§4): `<data>/sessions/<execution>/<agent>/`, in
+/// the data folder, never in a repository nor in the user's home folder. The connector
+/// creates it if it has something to place there (skills…).
+fn session_dir(ctx: &ExecutionCtx, run: &AgentRun) -> PathBuf {
+    ctx.services
+        .layout
+        .sessions_dir()
+        .join(ctx.id.as_str())
+        .join(run.id.as_str())
+}
+
+fn remove_session_dir(dir: &std::path::Path) {
+    if dir.exists()
+        && let Err(e) = std::fs::remove_dir_all(dir)
+    {
+        tracing::debug!(dir = %dir.display(), error = %e, "removing a session directory");
+    }
+}
+
+/// The skills of the agent, with their source folders (resolved from the root folder).
+fn skill_sources(agent: &ResolvedAgent) -> Vec<SkillSource> {
+    agent
+        .skills
+        .iter()
+        .filter_map(|name| {
+            let dir = agent.skill_dirs.get(name)?;
+            Some(SkillSource {
+                name: name.clone(),
+                dir: dir.clone(),
+            })
+        })
+        .collect()
+}
+
 /// The prompt that resumes a parked session.
 fn resume_prompt(answers: &[(String, HumanAnswer)]) -> String {
     let mut out = String::from(
@@ -259,6 +293,7 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
             Some((session, prompt)) => (Some(session), prompt),
             None => (None, run.prompt.clone()),
         };
+        let session_dir = session_dir(ctx, run);
         let spec = SessionSpec {
             workdir: run.workdir.clone(),
             additional_dirs,
@@ -269,6 +304,10 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
             resume: resume_id,
             env,
             user_settings: run.agent.user_settings,
+            session_dir: Some(session_dir.clone()),
+            skills: skill_sources(&run.agent),
+            mcp_servers: run.agent.mcp_servers.clone(),
+            tools: run.agent.tools.clone(),
         };
         let result = match harness.start(spec).await {
             Ok(mut session) => {
@@ -282,8 +321,10 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
                 "cannot start the session: {e}"
             )))),
         };
-        // The session is over: its token no longer opens the MCP server.
+        // The session is over: its token no longer opens the MCP server, and what the
+        // connector placed for it (skills…) goes away. A resumed session gets a fresh copy.
         drop(token);
+        remove_session_dir(&session_dir);
         run.slot.release().await;
         let (session, parked, previous) = match result? {
             Turn::End(attempt) => return Ok(attempt),

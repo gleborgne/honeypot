@@ -3,12 +3,14 @@
 //! This crate depends on neither the UI, nor storage, nor any specific harness.
 //! All other crates build on it (spec §3: "UI-independent core").
 
+pub mod capabilities;
 pub mod event;
 pub mod harness;
 pub mod ids;
 pub mod projection;
 pub mod status;
 
+pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
 pub use event::{
     EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer, HumanRequestKind,
     PermissionDecision, ProjectEvent,

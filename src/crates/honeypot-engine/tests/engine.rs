@@ -899,3 +899,47 @@ turns:
     assert!(dev[0].prompts[0].contains("`result.md`"));
     assert_eq!(f.replay(&id), state);
 }
+
+const DEV_CAPABILITIES: &str = "skills: [tdd]
+mcp_servers:
+  - name: github
+    type: http
+    url: https://example.invalid/mcp
+    headers: { Authorization: Bearer t }
+  - name: files
+    command: npx
+    args: [-y, fs-server]
+tools:
+  allow: [Read, Skill]
+  deny: [WebFetch]";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn session_spec_carries_skills_mcp_servers_and_tools() {
+    let f = Fixture::new(&[("dev", DEV_CAPABILITIES)], &[("solo", SOLO)], None);
+    let skill = f.config_root.join("skills").join("tdd");
+    std::fs::create_dir_all(skill.join("scripts")).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: tdd\n---\nRed, green.").unwrap();
+    std::fs::write(skill.join("scripts").join("run.sh"), "echo ok").unwrap();
+    f.router.script("dev", DEV_SUMMARY);
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let state = finish(handle).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+
+    let spec = &f.router.sessions_of("dev")[0].spec;
+    let session_dir = spec.session_dir.clone().expect("session dir");
+    assert!(session_dir.starts_with(f.layout.sessions_dir()));
+    assert_eq!(spec.skills.len(), 1);
+    assert_eq!(spec.skills[0].name, "tdd");
+    assert!(spec.skills[0].dir.join("SKILL.md").is_file());
+    assert!(spec.skills[0].dir.starts_with(&f.config_root));
+    let names: Vec<&str> = spec.mcp_servers.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["github", "files"]);
+    assert_eq!(
+        spec.tools.allow.as_deref(),
+        Some(&["Read".to_owned(), "Skill".to_owned()][..])
+    );
+    assert_eq!(spec.tools.denied(), ["WebFetch".to_owned()]);
+    // Nothing is written in the repository, and the session folder is cleaned up.
+    assert!(!f.repo.join(".claude").exists());
+    assert!(!session_dir.exists());
+}

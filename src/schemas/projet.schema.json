@@ -2,7 +2,7 @@
   "$defs": {
     "AgentOverride": {
       "additionalProperties": false,
-      "description": "Override of an agent by an orchestration or a project.",
+      "description": "Override of an agent by an orchestration or a project. `tools` can be overridden like\n`permissions` (it narrows what a step may use); `skills` and `mcp_servers` belong to the\nagent's definition and are not overridable: use another agent.",
       "properties": {
         "effort": {
           "anyOf": [
@@ -39,6 +39,17 @@
               "type": "null"
             }
           ]
+        },
+        "tools": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Available built-in tools; each field set here wins over the lower levels."
         }
       },
       "type": "object"
@@ -206,6 +217,33 @@
         "name",
         "path"
       ],
+      "type": "object"
+    },
+    "ToolSelection": {
+      "additionalProperties": false,
+      "description": "Which built-in tools of the harness are **available** to the agent (`tools:` of the agent\nYAML). Availability only: whether a call needs approval stays the job of the permission\npolicy. HoneyPot's own MCP tools are never removed.",
+      "properties": {
+        "allow": {
+          "description": "The only built-in tools available (harness names, e.g. `Read`, `Bash`). Unset: the\nharness's default set. An empty list: no built-in tool at all.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "deny": {
+          "description": "Tools removed from the agent's context.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     }
   },
