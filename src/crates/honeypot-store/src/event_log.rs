@@ -72,7 +72,8 @@ impl<E: EventPayload> EventLog<E> {
             .open(&path)
             .map_err(io)?;
 
-        let (events, valid_len) = read_events::<E>(&path, &mut file)?;
+        file.seek(SeekFrom::Start(0)).map_err(io)?;
+        let (events, valid_len) = scan_events::<E>(&path, BufReader::new(&file), 1)?;
 
         let file_len = file.metadata().map_err(io)?.len();
         if valid_len < file_len {
@@ -136,20 +137,51 @@ impl<E: EventPayload> EventLog<E> {
     pub fn next_seq(&self) -> u64 {
         self.next_seq
     }
+
+    /// Events of this journal whose `seq` is `from_seq` or more (see [`read_from`]).
+    pub fn read_from(&self, from_seq: u64) -> Result<Vec<EventEnvelope<E>>, StoreError> {
+        read_from(&self.path, from_seq)
+    }
 }
 
-/// Reads the complete lines. Returns the events and the size in bytes of the valid part.
-fn read_events<E: EventPayload>(
+/// Reads the events of a journal whose `seq` is `from_seq` or more, oldest first.
+///
+/// Read-only API for clients: rewinding an execution, catching up a WebSocket
+/// subscriber after a reconnection (`from_seq` = last seq seen + 1). It can run
+/// while the service appends to the same file: an incomplete last line is ignored
+/// (but never repaired: only [`EventLog::open`] does that). A missing file is an
+/// empty journal. Old formats are converted via [`EventPayload::upgrade`].
+pub fn read_from<E: EventPayload>(
+    path: impl AsRef<Path>,
+    from_seq: u64,
+) -> Result<Vec<EventEnvelope<E>>, StoreError> {
+    let path = path.as_ref();
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(source) => {
+            return Err(StoreError::Io {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
+    let (events, _) = scan_events::<E>(path, BufReader::new(file), from_seq)?;
+    Ok(events)
+}
+
+/// Reads the complete lines and keeps the events with `seq >= from_seq`.
+/// Returns them with the size in bytes of the valid part of the file.
+fn scan_events<E: EventPayload>(
     path: &Path,
-    file: &mut File,
+    mut reader: impl BufRead,
+    from_seq: u64,
 ) -> Result<(Vec<EventEnvelope<E>>, u64), StoreError> {
     let io = |source| StoreError::Io {
         path: path.to_path_buf(),
         source,
     };
-    file.seek(SeekFrom::Start(0)).map_err(io)?;
 
-    let mut reader = BufReader::new(&*file);
     let mut events = Vec::new();
     let mut valid_len = 0u64;
     let mut line_no = 0usize;
@@ -173,6 +205,20 @@ fn read_events<E: EventPayload>(
             continue;
         }
 
+        if from_seq > 1 {
+            // Cheap pre-parse: skip older events without decoding (or upgrading) them.
+            let head: SeqOnly =
+                serde_json::from_slice(content).map_err(|source| StoreError::Corrupted {
+                    path: path.to_path_buf(),
+                    line: line_no,
+                    source,
+                })?;
+            if head.seq < from_seq {
+                valid_len += read as u64;
+                continue;
+            }
+        }
+
         let parsed = parse_line::<E>(content).map_err(|err| match err {
             LineError::Json(source) => StoreError::Corrupted {
                 path: path.to_path_buf(),
@@ -190,6 +236,11 @@ fn read_events<E: EventPayload>(
     }
 
     Ok((events, valid_len))
+}
+
+#[derive(serde::Deserialize)]
+struct SeqOnly {
+    seq: u64,
 }
 
 fn trim_line(buf: &[u8]) -> &[u8] {
@@ -283,6 +334,84 @@ mod tests {
 
         let err = EventLog::<GlobalEvent>::open(&path).err().unwrap();
         assert!(matches!(err, StoreError::Corrupted { line: 1, .. }));
+    }
+
+    /// Test-only payload at version 1. Version 0 named the field `old_name`.
+    #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum Renamed {
+        Hello { name: String },
+    }
+
+    impl EventPayload for Renamed {
+        const SCHEMA_VERSION: u32 = 1;
+
+        fn upgrade(
+            from: u32,
+            mut raw: serde_json::Value,
+        ) -> Result<serde_json::Value, UpgradeError> {
+            match from {
+                0 => {
+                    if let Some(obj) = raw.as_object_mut()
+                        && let Some(value) = obj.remove("old_name")
+                    {
+                        obj.insert("name".into(), value);
+                    }
+                    Ok(raw)
+                }
+                _ => Err(UpgradeError::Unsupported {
+                    found: from,
+                    current: Self::SCHEMA_VERSION,
+                }),
+            }
+        }
+    }
+
+    #[test]
+    fn old_versions_are_upgraded_on_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        fs::write(
+            &path,
+            concat!(
+                "{\"v\":0,\"seq\":1,\"ts\":\"2026-12-01T00:00:00Z\",",
+                "\"event\":{\"type\":\"hello\",\"old_name\":\"a\"}}\n",
+            ),
+        )
+        .unwrap();
+
+        let (mut log, events) = EventLog::<Renamed>::open(&path).unwrap();
+        assert_eq!(events[0].v, 1);
+        assert_eq!(events[0].event, Renamed::Hello { name: "a".into() });
+
+        // Mixed old and new lines in the same file.
+        log.append(Renamed::Hello { name: "b".into() }).unwrap();
+        let all = read_from::<Renamed>(&path, 1).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[1].event, Renamed::Hello { name: "b".into() });
+    }
+
+    #[test]
+    fn read_from_returns_the_tail_and_tolerates_a_partial_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("events.jsonl");
+        assert!(read_from::<GlobalEvent>(&path, 1).unwrap().is_empty());
+
+        let (mut log, _) = EventLog::<GlobalEvent>::open(&path).unwrap();
+        for n in 1..=5 {
+            log.append(sample(n)).unwrap();
+        }
+        // A write in progress by the service.
+        let mut f = OpenOptions::new().append(true).open(&path).unwrap();
+        f.write_all(br#"{"v":1,"seq":6,"#).unwrap();
+        drop(f);
+
+        let tail = log.read_from(4).unwrap();
+        assert_eq!(tail.iter().map(|e| e.seq).collect::<Vec<_>>(), [4, 5]);
+        assert_eq!(read_from::<GlobalEvent>(&path, 1).unwrap().len(), 5);
+        assert!(read_from::<GlobalEvent>(&path, 99).unwrap().is_empty());
+        // The reader never repairs the file.
+        assert!(fs::read_to_string(&path).unwrap().ends_with(r#""seq":6,"#));
     }
 
     #[test]

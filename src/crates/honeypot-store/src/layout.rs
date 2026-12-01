@@ -8,6 +8,7 @@
 //!     events.jsonl
 //!     executions/<id>/events.jsonl
 //!     executions/<id>/artifacts/
+//!     executions/<id>/snapshots/
 //!     chats/<id>/events.jsonl
 //!     snapshots/
 //!   sessions/                 ← ephemeral agent session directories
@@ -79,6 +80,12 @@ impl DataLayout {
 
     pub fn execution_events(&self, project: &ProjectId, execution: &ExecutionId) -> PathBuf {
         self.execution_dir(project, execution).join(EVENTS_FILE)
+    }
+
+    /// Snapshots of the execution state (sequence numbers are per journal, so each
+    /// journal has its own snapshots folder).
+    pub fn execution_snapshots(&self, project: &ProjectId, execution: &ExecutionId) -> PathBuf {
+        self.execution_dir(project, execution).join("snapshots")
     }
 
     pub fn execution_artifacts(&self, project: &ProjectId, execution: &ExecutionId) -> PathBuf {
