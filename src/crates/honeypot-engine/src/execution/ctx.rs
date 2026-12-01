@@ -1,0 +1,647 @@
+//! Shared state of one running execution: journal, workspace, artifacts, live
+//! agents, pending human requests, verdicts, file claims.
+//!
+//! Every std mutex here guards a short, synchronous critical section and is never
+//! held across an `.await`.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use honeypot_config::ResolvedOrchestration;
+use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::{
+    ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer, HumanRequestKind,
+    PermissionDecision, ProjectId, RequestId, StepId, StepState,
+};
+use honeypot_store::DataLayout;
+use tokio::sync::{Notify, broadcast, oneshot, watch};
+use tokio::task::{AbortHandle, JoinHandle};
+
+use crate::actions::GitHost;
+use crate::artifacts::{ArtifactScope, EXECUTION_DIFF};
+use crate::error::EngineError;
+use crate::events::EngineEvent;
+use crate::journal::Journal;
+use crate::registry::HarnessRegistry;
+use crate::scheduler::{CheckLocks, SchedulerHandle, WaitReason};
+use crate::slot::AgentSlot;
+use crate::sync::lock;
+use crate::tools::{
+    AgentId, AgentInfo, AgentMail, AgentStatus, Role, SubAgentResult, VerdictRecord,
+};
+use crate::workspace::{Workspace, WorkspaceMode};
+
+use super::TaskSpec;
+
+/// Engine-wide services shared by every execution.
+pub(crate) struct Services {
+    pub layout: DataLayout,
+    pub harnesses: HarnessRegistry,
+    pub scheduler: SchedulerHandle,
+    pub check_locks: CheckLocks<PathBuf>,
+    pub git_host: Arc<dyn GitHost>,
+    pub events: broadcast::Sender<EngineEvent>,
+    pub quota: QuotaBoard,
+    pub executions: Mutex<HashMap<ExecutionId, Arc<ExecutionCtx>>>,
+}
+
+impl Services {
+    pub fn execution(&self, id: &ExecutionId) -> Option<Arc<ExecutionCtx>> {
+        lock(&self.executions).get(id).cloned()
+    }
+}
+
+/// Harnesses whose quota is exhausted, and a wake-up when one comes back.
+#[derive(Default)]
+pub(crate) struct QuotaBoard {
+    paused: Mutex<HashSet<HarnessKind>>,
+    notify: Notify,
+}
+
+impl QuotaBoard {
+    pub fn pause(&self, kind: HarnessKind) {
+        lock(&self.paused).insert(kind);
+    }
+
+    pub fn restore(&self, kind: HarnessKind) {
+        lock(&self.paused).remove(&kind);
+        self.notify.notify_waiters();
+    }
+
+    pub async fn wait_restored(&self, kind: HarnessKind) {
+        loop {
+            // Created before the check: `notify_waiters` reaches it even if not polled yet.
+            let notified = self.notify.notified();
+            if !lock(&self.paused).contains(&kind) {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+/// A scope of steps: the root orchestration or a sub-orchestration.
+#[derive(Debug, Clone)]
+pub(crate) struct Scope {
+    /// Prefix of journal step ids: `""` for the root, `"review."` for a child.
+    pub prefix: String,
+    pub artifacts: ArtifactScope,
+}
+
+impl Scope {
+    pub fn step_id(&self, local: &str) -> StepId {
+        StepId::from(format!("{}{local}", self.prefix))
+    }
+
+    pub fn child(&self, step: &str) -> Self {
+        Self {
+            prefix: format!("{}{step}.", self.prefix),
+            artifacts: self.artifacts.child(step),
+        }
+    }
+}
+
+enum PendingTx {
+    Human(oneshot::Sender<HumanAnswer>),
+    Permission(oneshot::Sender<PermissionDecision>),
+}
+
+/// State of a `supervised` step while its supervisor runs.
+pub(crate) struct SupervisorState {
+    pub step: StepId,
+    pub allowed: Vec<ResolvedAgent>,
+    pub max_agents: Option<u32>,
+    pub scope: Scope,
+    pub children: Mutex<BTreeMap<AgentId, watch::Receiver<Option<SubAgentResult>>>>,
+    pub handles: Mutex<Vec<JoinHandle<()>>>,
+    pub completed: AtomicBool,
+}
+
+impl SupervisorState {
+    pub fn running_children(&self) -> Vec<AgentId> {
+        lock(&self.children)
+            .iter()
+            .filter(|(_, rx)| rx.borrow().is_none())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    pub fn abort_children(&self) {
+        for handle in lock(&self.handles).drain(..) {
+            handle.abort();
+        }
+    }
+}
+
+pub(crate) struct AgentEntry {
+    pub info: AgentInfo,
+    pub slot: Arc<AgentSlot>,
+    pub scope: Scope,
+    pub workdir: PathBuf,
+    pub mailbox: Vec<AgentMail>,
+    pub supervisor: Option<Arc<SupervisorState>>,
+}
+
+pub(crate) struct ExecutionCtx {
+    pub id: ExecutionId,
+    pub project: ProjectId,
+    pub task: TaskSpec,
+    pub resolved: ResolvedOrchestration,
+    pub services: Arc<Services>,
+    pub journal: Journal,
+    pub workspace: Workspace,
+    pub root_scope: Scope,
+    pub exec_dir: PathBuf,
+    pending: Mutex<HashMap<RequestId, PendingTx>>,
+    agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
+    next_agent: AtomicU64,
+    verdicts: Mutex<Vec<(u64, VerdictRecord)>>,
+    verdict_counter: AtomicU64,
+    claims: Mutex<BTreeMap<String, BTreeSet<AgentId>>>,
+    loop_exits: Mutex<HashSet<StepId>>,
+    feedback_target: Mutex<Option<StepId>>,
+    pub scratchpad_lock: Mutex<()>,
+    pub abort: Mutex<Option<AbortHandle>>,
+}
+
+impl ExecutionCtx {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        id: ExecutionId,
+        project: ProjectId,
+        task: TaskSpec,
+        resolved: ResolvedOrchestration,
+        services: Arc<Services>,
+        journal: Journal,
+        workspace: Workspace,
+        exec_dir: PathBuf,
+        artifacts_dir: PathBuf,
+    ) -> Self {
+        Self {
+            id,
+            project,
+            task,
+            resolved,
+            services,
+            journal,
+            workspace,
+            root_scope: Scope {
+                prefix: String::new(),
+                artifacts: ArtifactScope::root(artifacts_dir),
+            },
+            exec_dir,
+            pending: Mutex::new(HashMap::new()),
+            agents: Mutex::new(BTreeMap::new()),
+            next_agent: AtomicU64::new(1),
+            verdicts: Mutex::new(Vec::new()),
+            verdict_counter: AtomicU64::new(0),
+            claims: Mutex::new(BTreeMap::new()),
+            loop_exits: Mutex::new(HashSet::new()),
+            feedback_target: Mutex::new(None),
+            scratchpad_lock: Mutex::new(()),
+            abort: Mutex::new(None),
+        }
+    }
+
+    pub fn append(&self, event: ExecutionEvent) -> Result<(), EngineError> {
+        self.journal.append(event).map(|_| ())
+    }
+
+    pub fn set_step(
+        &self,
+        step: &StepId,
+        state: StepState,
+        reason: Option<String>,
+    ) -> Result<(), EngineError> {
+        self.append(ExecutionEvent::StepStateChanged {
+            step: step.clone(),
+            state,
+            reason,
+        })
+    }
+
+    pub fn set_status(
+        &self,
+        status: ExecutionStatus,
+        reason: Option<String>,
+    ) -> Result<(), EngineError> {
+        self.append(ExecutionEvent::StatusChanged { status, reason })
+    }
+
+    pub fn emit(&self, event: EngineEvent) {
+        let _ = self.services.events.send(event);
+    }
+
+    // -----------------------------------------------------------------------
+    // Human requests
+    // -----------------------------------------------------------------------
+
+    /// Journals a `HumanRequested` and waits for the answer. With `slot`, the
+    /// calling agent gives its scheduler slot back meanwhile.
+    pub async fn ask_human(
+        &self,
+        step: &StepId,
+        kind: HumanRequestKind,
+        prompt: String,
+        slot: Option<&AgentSlot>,
+    ) -> Result<HumanAnswer, EngineError> {
+        let request = RequestId::new();
+        let (tx, rx) = oneshot::channel();
+        lock(&self.pending).insert(request.clone(), PendingTx::Human(tx));
+        if let Err(e) = self.append(ExecutionEvent::HumanRequested {
+            request: request.clone(),
+            step: step.clone(),
+            kind,
+            prompt,
+        }) {
+            lock(&self.pending).remove(&request);
+            return Err(e);
+        }
+        let answer = match slot {
+            Some(slot) => slot.wait(WaitReason::Human, rx).await,
+            None => rx.await,
+        };
+        answer.map_err(|_| EngineError::Invalid(format!("request {request} was dropped")))
+    }
+
+    /// Journals a `PermissionRequested` and waits for the decision (slot given back).
+    pub async fn ask_permission(
+        &self,
+        step: &StepId,
+        agent: &str,
+        tool: &str,
+        input: serde_json::Value,
+        slot: Option<&AgentSlot>,
+    ) -> Result<PermissionDecision, EngineError> {
+        let request = RequestId::new();
+        let (tx, rx) = oneshot::channel();
+        lock(&self.pending).insert(request.clone(), PendingTx::Permission(tx));
+        if let Err(e) = self.append(ExecutionEvent::PermissionRequested {
+            request: request.clone(),
+            step: step.clone(),
+            agent: agent.to_owned(),
+            tool: tool.to_owned(),
+            input,
+        }) {
+            lock(&self.pending).remove(&request);
+            return Err(e);
+        }
+        let decision = match slot {
+            Some(slot) => slot.wait(WaitReason::Permission, rx).await,
+            None => rx.await,
+        };
+        decision.map_err(|_| EngineError::Invalid(format!("request {request} was dropped")))
+    }
+
+    pub fn answer_human(
+        &self,
+        request: &RequestId,
+        answer: HumanAnswer,
+    ) -> Result<(), EngineError> {
+        let mut pending = lock(&self.pending);
+        match pending.get(request) {
+            None => return Err(EngineError::UnknownRequest(request.clone())),
+            Some(PendingTx::Permission(_)) => {
+                return Err(EngineError::WrongAnswerKind(request.clone()));
+            }
+            Some(PendingTx::Human(_)) => {}
+        }
+        // Journal first: the answer is durable before anything reacts to it.
+        self.append(ExecutionEvent::HumanAnswered {
+            request: request.clone(),
+            answer: answer.clone(),
+        })?;
+        if let Some(PendingTx::Human(tx)) = pending.remove(request) {
+            let _ = tx.send(answer);
+        }
+        Ok(())
+    }
+
+    pub fn answer_permission(
+        &self,
+        request: &RequestId,
+        decision: PermissionDecision,
+    ) -> Result<(), EngineError> {
+        let mut pending = lock(&self.pending);
+        match pending.get(request) {
+            None => return Err(EngineError::UnknownRequest(request.clone())),
+            Some(PendingTx::Human(_)) => {
+                return Err(EngineError::WrongAnswerKind(request.clone()));
+            }
+            Some(PendingTx::Permission(_)) => {}
+        }
+        self.append(ExecutionEvent::PermissionAnswered {
+            request: request.clone(),
+            decision,
+        })?;
+        if let Some(PendingTx::Permission(tx)) = pending.remove(request) {
+            let _ = tx.send(decision);
+        }
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Checkpoints and artifacts
+    // -----------------------------------------------------------------------
+
+    pub fn checkpoint(&self, step: &StepId) -> Result<(), EngineError> {
+        for r in self.workspace.checkpoint(self.id.as_str(), step.as_str())? {
+            self.append(ExecutionEvent::Checkpoint {
+                step: step.clone(),
+                repo: r.repo,
+                git_ref: r.git_ref,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Puts the code back to the checkpoint taken before `step` (where one exists).
+    pub fn restore(&self, step: &StepId) -> Result<(), EngineError> {
+        for (r, safety) in self.workspace.restore(self.id.as_str(), step.as_str())? {
+            self.append(ExecutionEvent::CheckpointRestored {
+                step: step.clone(),
+                repo: r.repo,
+                git_ref: r.git_ref,
+                safety_ref: Some(safety),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// A rollback would also erase the work of other executions running on the
+    /// same current branch (§8): it is refused then.
+    pub fn rollback_blocked(&self) -> bool {
+        if self.workspace.mode() != WorkspaceMode::CurrentBranch {
+            return false;
+        }
+        let mine: BTreeSet<PathBuf> = self
+            .workspace
+            .repos()
+            .iter()
+            .map(|r| r.source.clone())
+            .collect();
+        let others: Vec<Arc<ExecutionCtx>> = lock(&self.services.executions)
+            .values()
+            .filter(|c| c.id != self.id)
+            .cloned()
+            .collect();
+        others.iter().any(|other| {
+            other.workspace.mode() == WorkspaceMode::CurrentBranch
+                && other
+                    .workspace
+                    .repos()
+                    .iter()
+                    .any(|r| mine.contains(&r.source))
+        })
+    }
+
+    /// Computes `execution.diff`: current code against the first checkpoint of the execution.
+    pub fn execution_diff(&self) -> Result<String, EngineError> {
+        let bases: BTreeMap<String, String> = self.journal.with_state(|state| {
+            let mut bases = BTreeMap::new();
+            for c in &state.checkpoints {
+                bases
+                    .entry(c.repo.clone())
+                    .or_insert_with(|| c.git_ref.clone());
+            }
+            bases
+        });
+        self.workspace.diff(&bases)
+    }
+
+    /// Writes the virtual artifacts among `names` that are computed on demand.
+    pub fn materialize<'a>(
+        &self,
+        scope: &Scope,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(), EngineError> {
+        for name in names {
+            if name == EXECUTION_DIFF {
+                let diff = self.execution_diff()?;
+                scope.artifacts.write(EXECUTION_DIFF, diff.as_bytes())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes an artifact of `scope` and journals it as written by `step`.
+    pub fn put_artifact(
+        &self,
+        scope: &Scope,
+        step: &StepId,
+        name: &str,
+        content: &[u8],
+    ) -> Result<PathBuf, EngineError> {
+        let path = scope.artifacts.write(name, content)?;
+        self.append(ExecutionEvent::ArtifactWritten {
+            step: step.clone(),
+            name: scope.artifacts.journal_name(name),
+        })?;
+        Ok(path)
+    }
+
+    pub fn set_feedback_target(&self, step: StepId) {
+        *lock(&self.feedback_target) = Some(step);
+    }
+
+    /// True (once) when `step` is the target of the last rejected `human_gate`.
+    pub fn take_feedback_target(&self, step: &StepId) -> bool {
+        let mut target = lock(&self.feedback_target);
+        if target.as_ref() == Some(step) {
+            *target = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Agents
+    // -----------------------------------------------------------------------
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_agent(
+        &self,
+        name: &str,
+        step: &StepId,
+        role: Role,
+        scope: &Scope,
+        repo: Option<String>,
+        parent: Option<AgentId>,
+        supervisor: Option<Arc<SupervisorState>>,
+    ) -> Result<(AgentId, Arc<AgentSlot>), EngineError> {
+        let workdir = self.workspace.dir_for(repo.as_deref())?;
+        let n = self.next_agent.fetch_add(1, Ordering::SeqCst);
+        let id = AgentId::from(format!("{name}-{n}"));
+        let slot = Arc::new(AgentSlot::new());
+        lock(&self.agents).insert(
+            id.clone(),
+            AgentEntry {
+                info: AgentInfo {
+                    id: id.clone(),
+                    name: name.to_owned(),
+                    step: step.clone(),
+                    role,
+                    status: AgentStatus::Queued,
+                    repo,
+                    parent,
+                },
+                slot: Arc::clone(&slot),
+                scope: scope.clone(),
+                workdir,
+                mailbox: Vec::new(),
+                supervisor,
+            },
+        );
+        Ok((id, slot))
+    }
+
+    pub fn set_agent_status(&self, id: &AgentId, status: AgentStatus) {
+        if let Some(entry) = lock(&self.agents).get_mut(id) {
+            entry.info.status = status;
+        }
+    }
+
+    pub fn with_agent<R>(&self, id: &AgentId, f: impl FnOnce(&mut AgentEntry) -> R) -> Option<R> {
+        lock(&self.agents).get_mut(id).map(f)
+    }
+
+    pub fn agents(&self) -> Vec<AgentInfo> {
+        lock(&self.agents)
+            .values()
+            .map(|e| e.info.clone())
+            .collect()
+    }
+
+    /// Stops what still runs (cancellation): sub-agent tasks are aborted, every
+    /// scheduler slot goes back, unfinished agents are marked failed.
+    pub async fn shutdown_agents(&self) {
+        let entries: Vec<(AgentId, Arc<AgentSlot>, Option<Arc<SupervisorState>>)> =
+            lock(&self.agents)
+                .values()
+                .map(|e| (e.info.id.clone(), Arc::clone(&e.slot), e.supervisor.clone()))
+                .collect();
+        for (_, _, supervisor) in &entries {
+            if let Some(supervisor) = supervisor {
+                supervisor.abort_children();
+            }
+        }
+        for (id, slot, _) in entries {
+            slot.release().await;
+            if let Some(entry) = lock(&self.agents).get_mut(&id)
+                && matches!(
+                    entry.info.status,
+                    AgentStatus::Queued | AgentStatus::Running
+                )
+            {
+                entry.info.status = AgentStatus::Failed;
+            }
+        }
+    }
+
+    /// Delivers a message to every live agent whose id or name is `to`.
+    /// Returns the recipients.
+    pub fn deliver(&self, from: &AgentInfo, to: &str, text: &str) -> Vec<AgentId> {
+        let mut agents = lock(&self.agents);
+        let mut recipients = Vec::new();
+        for entry in agents.values_mut() {
+            let matches = entry.info.id.as_str() == to || entry.info.name == to;
+            let live = !matches!(
+                entry.info.status,
+                AgentStatus::Succeeded | AgentStatus::Failed
+            );
+            if matches && live && entry.info.id != from.id {
+                entry.mailbox.push(AgentMail {
+                    from: from.id.clone(),
+                    from_name: from.name.clone(),
+                    text: text.to_owned(),
+                });
+                recipients.push(entry.info.id.clone());
+            }
+        }
+        recipients
+    }
+
+    // -----------------------------------------------------------------------
+    // Verdicts, loop exits, claims
+    // -----------------------------------------------------------------------
+
+    /// Current position in the verdict history (verdicts recorded later are newer).
+    pub fn verdict_mark(&self) -> u64 {
+        self.verdict_counter.load(Ordering::SeqCst)
+    }
+
+    pub fn record_verdict(&self, record: VerdictRecord) {
+        let n = self.verdict_counter.fetch_add(1, Ordering::SeqCst) + 1;
+        lock(&self.verdicts).push((n, record));
+    }
+
+    /// Latest verdict newer than `since` from an agent or a step called `from`.
+    pub fn latest_verdict(&self, from: &str, since: u64) -> Option<VerdictRecord> {
+        lock(&self.verdicts)
+            .iter()
+            .rev()
+            .take_while(|(n, _)| *n > since)
+            .find(|(_, v)| v.agent == from || v.step_local == from)
+            .map(|(_, v)| v.clone())
+    }
+
+    pub fn request_loop_exit(&self, step: StepId) {
+        lock(&self.loop_exits).insert(step);
+    }
+
+    pub fn clear_loop_exit(&self, step: &StepId) {
+        lock(&self.loop_exits).remove(step);
+    }
+
+    pub fn loop_exit_requested(&self, step: &StepId) -> bool {
+        lock(&self.loop_exits).contains(step)
+    }
+
+    /// Records a claim and returns the other agents claiming the same file.
+    pub fn claim(&self, path: &str, agent: &AgentId) -> Vec<AgentId> {
+        let mut claims = lock(&self.claims);
+        let set = claims.entry(path.to_owned()).or_default();
+        set.insert(agent.clone());
+        set.iter().filter(|a| *a != agent).cloned().collect()
+    }
+
+    pub fn release_claim(&self, path: &str, agent: &AgentId) {
+        let mut claims = lock(&self.claims);
+        if let Some(set) = claims.get_mut(path) {
+            set.remove(agent);
+            if set.is_empty() {
+                claims.remove(path);
+            }
+        }
+    }
+
+    pub fn release_all_claims(&self, agent: &AgentId) {
+        let mut claims = lock(&self.claims);
+        claims.retain(|_, set| {
+            set.remove(agent);
+            !set.is_empty()
+        });
+    }
+
+    /// File claims, by path.
+    pub fn claims(&self) -> BTreeMap<String, Vec<AgentId>> {
+        lock(&self.claims)
+            .iter()
+            .map(|(p, s)| (p.clone(), s.iter().cloned().collect()))
+            .collect()
+    }
+
+    pub fn scratchpad_path(&self, project: bool) -> PathBuf {
+        if project {
+            self.services
+                .layout
+                .project_dir(&self.project)
+                .join("scratchpad.md")
+        } else {
+            self.exec_dir.join("scratchpad.md")
+        }
+    }
+}

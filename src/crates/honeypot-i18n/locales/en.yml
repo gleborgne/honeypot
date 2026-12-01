@@ -41,3 +41,12 @@ config:
     resolve_unknown_orchestration: "orchestration \"%{name}\" not found for project \"%{project}\""
     resolve_invalid_catalog: "the configuration cannot be resolved (%{count} problem(s))"
     artifact_not_produced: "step \"%{id}\": artifact \"%{name}\" is not produced by any previous step"
+
+engine:
+  human:
+    review: "Review requested for step \"%{step}\": %{artifacts}"
+    question: "Decision requested for step \"%{step}\": %{artifacts}"
+    step_failure: "Step \"%{step}\" failed: %{reason}. Retry, skip the step or abort?"
+    loop_max: "Loop \"%{step}\" reached its limit of %{max} iteration(s). One more round, accept as is, or abort?"
+  notify:
+    step: "Notification from step \"%{step}\""

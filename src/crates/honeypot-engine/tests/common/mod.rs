@@ -1,0 +1,404 @@
+//! Test support: a configuration root on disk, a temporary git repository, and a
+//! fake harness that plays one scripted scenario per agent name.
+
+#![allow(dead_code)]
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use honeypot_config::ResolvedOrchestration;
+use honeypot_core::{
+    EventEnvelope, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind,
+    HumanRequestKind, ProjectId, Projection, RequestId,
+};
+use honeypot_engine::{
+    ENV_AGENT, Engine, EngineConfig, EngineEvent, ExecutionHandle, FakeGitHost, HarnessRegistry,
+    StartRequest, TaskSpec, WorkspaceMode,
+};
+use honeypot_harness::fake::{FakeHarness, FakeScript};
+use honeypot_harness::{
+    Harness, HarnessError, HarnessEvent, HarnessSession, PermissionDecision, SessionSpec,
+};
+use honeypot_store::{DataLayout, EventLog};
+use tempfile::TempDir;
+use tokio::sync::broadcast;
+
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+
+// ---------------------------------------------------------------------------
+// Router harness
+// ---------------------------------------------------------------------------
+
+/// One session started by the router.
+#[derive(Debug, Clone)]
+pub struct SessionRecord {
+    pub agent: String,
+    pub env: BTreeMap<String, String>,
+    pub prompts: Vec<String>,
+}
+
+#[derive(Default)]
+struct RouterState {
+    /// Scripts by agent name; the last one is replayed forever.
+    scripts: HashMap<String, VecDeque<FakeScript>>,
+    sessions: Vec<Arc<Mutex<SessionRecord>>>,
+}
+
+/// Harness that picks the fake scenario from the agent name (`HONEYPOT_AGENT`).
+#[derive(Clone)]
+pub struct Router {
+    kind: HarnessKind,
+    state: Arc<Mutex<RouterState>>,
+}
+
+impl Router {
+    pub fn new(kind: HarnessKind) -> Self {
+        Self {
+            kind,
+            state: Arc::default(),
+        }
+    }
+
+    /// Same scenarios, another harness kind.
+    pub fn with_kind(&self, kind: HarnessKind) -> Self {
+        Self {
+            kind,
+            state: Arc::clone(&self.state),
+        }
+    }
+
+    /// Queues a scenario (YAML of `FakeScript`) for `agent`.
+    pub fn script(&self, agent: &str, yaml: &str) -> &Self {
+        let script = FakeScript::from_yaml(yaml).expect("valid fake script");
+        self.state
+            .lock()
+            .unwrap()
+            .scripts
+            .entry(agent.to_owned())
+            .or_default()
+            .push_back(script);
+        self
+    }
+
+    pub fn sessions(&self) -> Vec<SessionRecord> {
+        self.state
+            .lock()
+            .unwrap()
+            .sessions
+            .iter()
+            .map(|s| s.lock().unwrap().clone())
+            .collect()
+    }
+
+    pub fn sessions_of(&self, agent: &str) -> Vec<SessionRecord> {
+        self.sessions()
+            .into_iter()
+            .filter(|s| s.agent == agent)
+            .collect()
+    }
+}
+
+#[async_trait]
+impl Harness for Router {
+    fn kind(&self) -> HarnessKind {
+        self.kind
+    }
+
+    async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
+        let agent = spec.env.get(ENV_AGENT).cloned().unwrap_or_default();
+        let (script, record) = {
+            let mut state = self.state.lock().unwrap();
+            let queue = state.scripts.entry(agent.clone()).or_default();
+            let script = if queue.len() > 1 {
+                queue.pop_front()
+            } else {
+                queue.front().cloned()
+            }
+            .ok_or_else(|| HarnessError::Script(format!("no script for agent {agent:?}")))?;
+            let record = Arc::new(Mutex::new(SessionRecord {
+                agent,
+                env: spec.env.clone(),
+                prompts: Vec::new(),
+            }));
+            state.sessions.push(Arc::clone(&record));
+            (script, record)
+        };
+        let inner = FakeHarness::new(script).start(spec).await?;
+        Ok(Box::new(Recording { inner, record }))
+    }
+}
+
+struct Recording {
+    inner: Box<dyn HarnessSession>,
+    record: Arc<Mutex<SessionRecord>>,
+}
+
+#[async_trait]
+impl HarnessSession for Recording {
+    fn session_id(&self) -> Option<&str> {
+        self.inner.session_id()
+    }
+
+    async fn send(&mut self, text: String) -> Result<(), HarnessError> {
+        self.record.lock().unwrap().prompts.push(text.clone());
+        self.inner.send(text).await
+    }
+
+    async fn next_event(&mut self) -> Option<HarnessEvent> {
+        self.inner.next_event().await
+    }
+
+    async fn answer_permission(
+        &mut self,
+        request_id: &str,
+        decision: PermissionDecision,
+    ) -> Result<(), HarnessError> {
+        self.inner.answer_permission(request_id, decision).await
+    }
+
+    async fn stop(&mut self) -> Result<(), HarnessError> {
+        self.inner.stop().await
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Git repository
+// ---------------------------------------------------------------------------
+
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=HoneyPot Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+pub fn init_repo(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("README.md"), "demo\n").unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "initial"]);
+}
+
+// ---------------------------------------------------------------------------
+// Fixture
+// ---------------------------------------------------------------------------
+
+pub struct Fixture {
+    pub tmp: TempDir,
+    pub repo: PathBuf,
+    pub config_root: PathBuf,
+    pub layout: DataLayout,
+    pub router: Router,
+    pub git_host: Arc<FakeGitHost>,
+    pub engine: Engine,
+}
+
+pub const PROJECT: &str = "demo";
+
+impl Fixture {
+    /// `agents`: (name, extra YAML lines, e.g. `"fallback: dev-codex"`), harness `fake`
+    /// unless the extra lines say otherwise.
+    pub fn new(
+        agents: &[(&str, &str)],
+        orchestrations: &[(&str, &str)],
+        total_slots: Option<usize>,
+    ) -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        init_repo(&repo);
+        let config_root = tmp.path().join("config");
+        std::fs::create_dir_all(config_root.join("agents")).unwrap();
+        std::fs::create_dir_all(config_root.join("orchestrations")).unwrap();
+        std::fs::create_dir_all(config_root.join("projets").join(PROJECT)).unwrap();
+        for (name, extra) in agents {
+            let harness = if extra.contains("harness:") {
+                String::new()
+            } else {
+                "harness: fake\n".to_owned()
+            };
+            std::fs::write(
+                config_root.join("agents").join(format!("{name}.yaml")),
+                format!("name: {name}\n{harness}instructions: You are {name}.\n{extra}\n"),
+            )
+            .unwrap();
+        }
+        for (name, yaml) in orchestrations {
+            std::fs::write(
+                config_root
+                    .join("orchestrations")
+                    .join(format!("{name}.yaml")),
+                yaml,
+            )
+            .unwrap();
+        }
+        let repo_path = repo.display().to_string().replace('\\', "/");
+        std::fs::write(
+            config_root.join("projets").join(PROJECT).join("projet.yaml"),
+            format!(
+                "name: Demo\nrepos:\n  - name: app\n    path: '{repo_path}'\n    checks:\n      status: git status --short\n"
+            ),
+        )
+        .unwrap();
+
+        let layout = DataLayout::new(tmp.path().join("data"));
+        let router = Router::new(HarnessKind::Fake);
+        let mut harnesses = HarnessRegistry::new();
+        harnesses.register_bridged(HarnessKind::Fake, Arc::new(router.clone()));
+        harnesses.register_bridged(
+            HarnessKind::Codex,
+            Arc::new(router.with_kind(HarnessKind::Codex)),
+        );
+        let git_host = Arc::new(FakeGitHost::new());
+        let mut limits = honeypot_engine::scheduler::SchedulerLimits::default();
+        if let Some(total) = total_slots {
+            limits = limits.with_total(total);
+        }
+        let config = EngineConfig::new(layout.clone(), harnesses)
+            .with_scheduler(honeypot_engine::scheduler::SchedulerHandle::new(limits))
+            .with_git_host(git_host.clone());
+        let engine = Engine::new(config);
+        Self {
+            tmp,
+            repo,
+            config_root,
+            layout,
+            router,
+            git_host,
+            engine,
+        }
+    }
+
+    pub fn resolve(&self, orchestration: &str) -> ResolvedOrchestration {
+        let catalog = honeypot_config::load_root(&self.config_root);
+        honeypot_config::resolve(&catalog, PROJECT, orchestration)
+            .unwrap_or_else(|e| panic!("cannot resolve {orchestration}: {e:?}"))
+    }
+
+    pub fn start(&self, orchestration: &str, mode: WorkspaceMode) -> ExecutionHandle {
+        let task = TaskSpec::new("Add a greeting")
+            .with_description("Print hello on start.")
+            .with_criteria(["The greeting is printed"]);
+        self.engine
+            .start(StartRequest {
+                task,
+                resolved: self.resolve(orchestration),
+                mode,
+                repos: None,
+            })
+            .expect("execution starts")
+    }
+
+    pub fn project(&self) -> ProjectId {
+        ProjectId::from(PROJECT)
+    }
+
+    pub fn artifacts_dir(&self, execution: &ExecutionId) -> PathBuf {
+        self.layout.execution_artifacts(&self.project(), execution)
+    }
+
+    pub fn execution_dir(&self, execution: &ExecutionId) -> PathBuf {
+        self.layout.execution_dir(&self.project(), execution)
+    }
+
+    pub fn journal_path(&self, execution: &ExecutionId) -> PathBuf {
+        self.layout.execution_events(&self.project(), execution)
+    }
+
+    pub fn journal(&self, execution: &ExecutionId) -> Vec<EventEnvelope<ExecutionEvent>> {
+        let (_, events) = EventLog::<ExecutionEvent>::open(self.journal_path(execution)).unwrap();
+        events
+    }
+
+    pub fn replay(&self, execution: &ExecutionId) -> ExecutionState {
+        ExecutionState::replay(&self.journal(execution))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Waiting on events
+// ---------------------------------------------------------------------------
+
+/// Next `HumanRequested` of `execution`.
+pub async fn next_human(
+    rx: &mut broadcast::Receiver<EngineEvent>,
+    execution: &ExecutionId,
+) -> (RequestId, HumanRequestKind, String) {
+    next_journal(rx, execution, |event| match event {
+        ExecutionEvent::HumanRequested {
+            request,
+            kind,
+            step,
+            ..
+        } => Some((request.clone(), *kind, step.to_string())),
+        _ => None,
+    })
+    .await
+}
+
+/// Waits for the first journaled event of `execution` that `pick` accepts.
+pub async fn next_journal<T>(
+    rx: &mut broadcast::Receiver<EngineEvent>,
+    execution: &ExecutionId,
+    mut pick: impl FnMut(&ExecutionEvent) -> Option<T>,
+) -> T {
+    tokio::time::timeout(TIMEOUT, async {
+        loop {
+            match rx.recv().await {
+                Ok(EngineEvent::Journal {
+                    execution: e,
+                    envelope,
+                }) if &e == execution => {
+                    if let Some(found) = pick(&envelope.event) {
+                        return found;
+                    }
+                }
+                Ok(_) => {}
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => panic!("event channel closed"),
+            }
+        }
+    })
+    .await
+    .expect("expected event in time")
+}
+
+/// Waits for the end of the execution; returns the engine's final state.
+pub async fn finish(handle: ExecutionHandle) -> ExecutionState {
+    let (_, state) = tokio::time::timeout(TIMEOUT, handle.finish())
+        .await
+        .expect("execution ends in time");
+    state
+}
+
+/// Steps of the final state, as `(step, state)`.
+pub fn step_states(state: &ExecutionState) -> BTreeMap<String, honeypot_core::StepState> {
+    state
+        .steps
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.state))
+        .collect()
+}
+
+pub fn assert_finished(state: &ExecutionState, status: ExecutionStatus) {
+    assert_eq!(state.lifecycle, status, "reason: {:?}", state.status_reason);
+}
