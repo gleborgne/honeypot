@@ -1,19 +1,22 @@
-# THROWAWAY prototype (milestone 1): validates GPUI on Windows before the real UI.
-# Standalone workspace: excluded from src/Cargo.toml, built from this directory.
+# HoneyPot desktop app (GPUI). Standalone workspace: excluded from src/Cargo.toml,
+# built from this directory with `cargo build`.
 [workspace]
 
 [package]
 name = "honeypot-desktop"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Throwaway GPUI prototype (live log, diff, kanban, tray)"
+description = "HoneyPot desktop app: a thin GPUI layer over the HoneyPot service API"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
-# One single dependency, exact version. gpui-kit re-exports GPUI (gpui-pre snapshot,
-# zed@a36d485), gpui-base and gpui-component. See README.md for why crates.io and not git.
+# Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
 gpui-kit = "=0.12.0"
 tray-icon = "=0.27.0"
+# Core types only (ids, statuses, kanban column) and the FR/EN catalogue.
+honeypot-core = { path = "../honeypot-core" }
+honeypot-i18n = { path = "../honeypot-i18n" }
 
 [profile.dev]
 debug = "line-tables-only"
