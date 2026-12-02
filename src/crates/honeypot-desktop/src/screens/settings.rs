@@ -1830,3 +1830,8 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     }
     root.into_any_element()
 }
+
+/// Esc: closes the "unsaved changes" question (staying on the page). `true` when it closed.
+pub fn close_dialog(shell: &mut Shell) -> bool {
+    shell.settings.guard.take().is_some()
+}

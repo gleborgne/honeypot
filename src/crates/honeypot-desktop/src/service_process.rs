@@ -141,6 +141,11 @@ impl Supervisor {
         self.inner.live.is_some()
     }
 
+    /// The address of the service (`None` in mock mode).
+    pub fn url(&self) -> Option<String> {
+        self.inner.live.as_ref().map(|l| l.address.base_url.clone())
+    }
+
     pub fn state(&self) -> ServiceState {
         lock(&self.inner.state).clone()
     }

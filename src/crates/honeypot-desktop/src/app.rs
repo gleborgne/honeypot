@@ -577,6 +577,12 @@ impl Shell {
             self.remove_project = None;
             return true;
         }
+        if agents::close_dialog(self)
+            || orchestrations::close_dialog(self)
+            || settings::close_dialog(self)
+        {
+            return true;
+        }
         // Screen-owned dialogs: add a line above this one.
         self.launch.take().is_some()
     }
@@ -770,6 +776,9 @@ impl Shell {
             ),
         };
         let mut lines = vec![long];
+        if let Some(url) = self.service.url() {
+            lines.push(trf("ui.header.service_url", &[("url", url)]));
+        }
         if let Some(view) = &self.global.view {
             lines.push(trf(
                 "ui.header.service_root",

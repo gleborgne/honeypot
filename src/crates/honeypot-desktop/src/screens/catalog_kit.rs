@@ -1127,8 +1127,7 @@ pub fn list_row(
         );
     }
     head = head.children(tags);
-    let mut row = div()
-        .id(id)
+    let mut row = focusable(div().id(id))
         .flex()
         .flex_col()
         .gap_0p5()

@@ -2106,3 +2106,17 @@ fn delete_dialog(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     );
     dialog("orch-delete-dialog", 520., panel)
 }
+
+/// Esc: closes the "new" or "delete" dialog, unless it is working. `true` when one closed.
+pub fn close_dialog(shell: &mut Shell) -> bool {
+    let st = &mut shell.orchestrations;
+    if st.delete.as_ref().is_some_and(|d| !d.busy) {
+        st.delete = None;
+        return true;
+    }
+    if st.new.as_ref().is_some_and(|d| !d.busy) {
+        st.new = None;
+        return true;
+    }
+    false
+}

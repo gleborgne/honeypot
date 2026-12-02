@@ -14,7 +14,7 @@ use gpui_kit::component::input::EditorState;
 use gpui_kit::*;
 
 use crate::client::config::{ConfigDiagnostic, DiagnosticSeverity};
-use crate::components::{AppIcon, ICON_SMALL, icon};
+use crate::components::{AppIcon, ICON_SMALL, focusable, icon};
 use crate::i18n::{tr, trf};
 use crate::theme::{self, c};
 
@@ -83,7 +83,7 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
                 .text_color(c(theme::TEXT))
                 .shadow_sm();
         } else {
-            seg = seg
+            seg = focusable(seg)
                 .text_color(c(theme::TEXT_SUBTLE))
                 .cursor_pointer()
                 .hover(|s| s.text_color(c(theme::TEXT)))

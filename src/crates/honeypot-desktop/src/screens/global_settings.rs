@@ -224,7 +224,8 @@ fn toggle(id: impl Into<ElementId>, on: bool, enabled: bool) -> Stateful<Div> {
         .p(px(2.))
         .rounded_full()
         .bg(c(if on {
-            theme::ACCENT
+            // Neutral: the accent is kept for "your turn".
+            theme::TEXT
         } else {
             theme::BORDER_STRONG
         }))
@@ -237,7 +238,7 @@ fn toggle(id: impl Into<ElementId>, on: bool, enabled: bool) -> Stateful<Div> {
         );
     let track = if on { track.justify_end() } else { track };
     if enabled {
-        track.cursor_pointer().hover(|s| s.opacity(0.85))
+        focusable(track).cursor_pointer().hover(|s| s.opacity(0.85))
     } else {
         track.opacity(0.5)
     }
