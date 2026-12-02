@@ -21,6 +21,29 @@ pub fn format_age(minutes: u32) -> String {
     }
 }
 
+/// Seconds from `from` to `now` (0 when `from` is in the future: clocks drift).
+pub fn seconds_since(from: jiff::Timestamp, now: jiff::Timestamp) -> u64 {
+    u64::try_from(now.as_second() - from.as_second()).unwrap_or(0)
+}
+
+/// Like [`format_age`], to the second under a minute: "just now", "12 s ago", "5 min ago".
+pub fn format_age_seconds(seconds: u64) -> String {
+    match seconds {
+        0..=4 => tr("ui.time.now").to_string(),
+        5..=59 => trn("ui.time.seconds_ago", seconds as u32).to_string(),
+        _ => format_age((seconds / 60).min(u32::MAX as u64) as u32),
+    }
+}
+
+/// Like [`format_duration`], to the second under a minute: "40 s", "12 min", "3 h".
+pub fn format_span(seconds: u64) -> String {
+    if seconds < 60 {
+        trn("ui.duration.seconds", seconds as u32).to_string()
+    } else {
+        format_duration((seconds / 60).min(u32::MAX as u64) as u32)
+    }
+}
+
 // ---------------------------------------------------------------- kanban
 
 /// Column order of the board. The four exceptional columns only show when they hold a card.
@@ -385,6 +408,71 @@ pub fn step_meta(step: &StepView) -> String {
         tr(step_kind_key(step.kind)).to_string()
     } else {
         format!("{} · {}", tr(step_kind_key(step.kind)), step.detail)
+    }
+}
+
+/// "started 5 min ago" for the step that runs or waits for the human, when its start is known.
+pub fn step_started_text(step: &StepView, now: jiff::Timestamp) -> Option<String> {
+    if !matches!(step.state, StepState::Running | StepState::WaitingHuman) {
+        return None;
+    }
+    let started = step.started_at?;
+    Some(
+        trf(
+            "ui.cockpit.step_started",
+            &[("age", format_age_seconds(seconds_since(started, now)))],
+        )
+        .to_string(),
+    )
+}
+
+/// How long an ended step ran ("4 min"), when both ends are known.
+pub fn step_duration(step: &StepView) -> Option<String> {
+    let (started, ended) = (step.started_at?, step.ended_at?);
+    Some(format_span(seconds_since(started, ended)))
+}
+
+/// An agent silent for this long while it works is shown as idle (it may be stuck).
+pub const LANE_IDLE_SECONDS: u64 = 5 * 60;
+
+/// The last activity of a lane, as shown under its status.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaneActivity {
+    /// "12 s ago", or "quiet for 7 min" when idle.
+    pub text: String,
+    /// Tooltip: the full sentence.
+    pub tip: String,
+    /// Working, but silent for [`LANE_IDLE_SECONDS`] or more.
+    pub idle: bool,
+}
+
+pub fn lane_activity(lane: &LaneView, now: jiff::Timestamp) -> Option<LaneActivity> {
+    let seconds = seconds_since(lane.last_activity?, now);
+    let age = format_age_seconds(seconds);
+    // Only an agent that should be working can be idle: one waiting (for a slot, an agent or
+    // the human) or finished is silent on purpose.
+    let working = matches!(
+        lane.status,
+        LaneStatus::Writing | LaneStatus::RunningTests | LaneStatus::Reading
+    );
+    let idle = working && seconds >= LANE_IDLE_SECONDS;
+    let tip = trf("ui.lane.last_activity", &[("age", age.clone())]).to_string();
+    if idle {
+        let duration = format_span(seconds);
+        Some(LaneActivity {
+            text: trf("ui.lane.idle_for", &[("duration", duration.clone())]).to_string(),
+            tip: format!(
+                "{tip}\n{}",
+                trf("ui.lane.idle_help", &[("duration", duration)])
+            ),
+            idle,
+        })
+    } else {
+        Some(LaneActivity {
+            text: age,
+            tip,
+            idle,
+        })
     }
 }
 
@@ -1403,6 +1491,7 @@ mod tests {
         TaskCard {
             id: TaskId::from(id),
             project: ProjectId::from("honeypot"),
+            project_name: String::new(),
             title: format!("Task {id}"),
             orchestration: "feature-standard".into(),
             status,
@@ -1576,6 +1665,8 @@ mod tests {
             kind,
             state,
             detail: String::new(),
+            started_at: None,
+            ended_at: None,
         };
         assert_eq!(
             step_visual(&step(StepKind::Agent, StepState::Succeeded)),
@@ -1835,6 +1926,56 @@ mod tests {
         assert_eq!(format_age(5), "5 min ago");
         assert_eq!(format_age(120), "2 h ago");
         assert_eq!(format_age(3 * 1440), "3 d ago");
+    }
+
+    #[test]
+    fn step_times_and_lane_activity() {
+        honeypot_i18n::set_locale("en");
+        let t = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+        let now = t("2026-12-02T10:00:00Z");
+        assert_eq!(format_age_seconds(3), "just now");
+        assert_eq!(format_age_seconds(12), "12 s ago");
+        assert_eq!(format_age_seconds(300), "5 min ago");
+        assert_eq!(format_span(40), "40 s");
+
+        let mut step = StepView {
+            id: "build".into(),
+            kind: StepKind::Agent,
+            state: StepState::Running,
+            detail: String::new(),
+            started_at: Some(t("2026-12-02T09:55:00Z")),
+            ended_at: None,
+        };
+        assert_eq!(
+            step_started_text(&step, now).as_deref(),
+            Some("started 5 min ago")
+        );
+        assert_eq!(step_duration(&step), None);
+        step.state = StepState::Succeeded;
+        step.ended_at = Some(t("2026-12-02T09:59:00Z"));
+        assert_eq!(step_started_text(&step, now), None);
+        assert_eq!(step_duration(&step).as_deref(), Some("4 min"));
+
+        let mut lane = LaneView {
+            name: "dev-1".into(),
+            harness: "codex".into(),
+            blocks: Vec::new(),
+            status: LaneStatus::Writing,
+            last_activity: Some(t("2026-12-02T09:59:48Z")),
+        };
+        let recent = lane_activity(&lane, now).unwrap();
+        assert_eq!(recent.text, "12 s ago");
+        assert!(!recent.idle);
+        // Working but silent for 7 min: idle.
+        lane.last_activity = Some(t("2026-12-02T09:53:00Z"));
+        let idle = lane_activity(&lane, now).unwrap();
+        assert!(idle.idle);
+        assert!(idle.text.contains("7 min"), "{}", idle.text);
+        // Finished agents are silent on purpose.
+        lane.status = LaneStatus::Finished;
+        assert!(!lane_activity(&lane, now).unwrap().idle);
+        lane.last_activity = None;
+        assert_eq!(lane_activity(&lane, now), None);
     }
 
     fn at(seq: u64, item: TranscriptItem) -> TranscriptEntry {
