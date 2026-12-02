@@ -61,6 +61,24 @@ impl InboxState {
             .clone()
     }
 
+    /// The optional reason of "Refuse" on a launch request.
+    fn launch_reason_input(
+        &mut self,
+        id: &RequestId,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Entity<InputState> {
+        self.replies
+            .entry(id.to_string())
+            .or_insert_with(|| {
+                cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(tr("ui.inbox.launch.reason_placeholder"))
+                })
+            })
+            .clone()
+    }
+
     /// The optional message of "Have the agents fix it", one per failed step.
     fn fix_input(
         &mut self,
@@ -1017,7 +1035,7 @@ pub fn decision_card(
             orchestration,
             feedback,
         } => {
-            let input = shell.inbox.reply_input(&decision.id, window, cx);
+            let input = shell.inbox.launch_reason_input(&decision.id, window, cx);
             let mut body = div()
                 .flex()
                 .flex_col()
@@ -1034,14 +1052,8 @@ pub fn decision_card(
                     .child(section_label(tr("ui.inbox.launch.feedback")))
                     .child(div().child(note.clone()));
             }
-            body.child(choice_row(decision, &[], numbered, cx)).child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(section_label(tr("ui.inbox.launch.reason")))
-                    .child(Input::new(&input)),
-            )
+            body.child(choice_row(decision, &[], numbered, cx))
+                .child(div().flex().flex_col().gap_1().child(Input::new(&input)))
         }
     };
 

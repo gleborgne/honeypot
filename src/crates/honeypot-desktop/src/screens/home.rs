@@ -320,7 +320,7 @@ fn row_view(
     why_width: f32,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let family = row.state.family();
+    let family = row.badge.family();
     let id = row.card.id.clone();
     let review = row.review;
     let mut why = div()
@@ -394,8 +394,8 @@ fn row_view(
             div()
                 .id(format!("home-state-{}", row.card.id))
                 .flex_none()
-                .child(icon_colored(row.state.icon(), ICON, family.color())),
-            tr(row.state.label_key()),
+                .child(icon_colored(row.badge.icon(), ICON, family.color())),
+            tr(row.badge.label_key()),
         ))
         .child(
             div()

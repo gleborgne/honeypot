@@ -155,10 +155,18 @@ fn pill_view(
     parent: TaskId,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let (bg, border) = match (pill.your_turn, selected) {
-        (true, _) => (theme::accent_soft(), c(theme::ACCENT)),
-        (false, true) => (c(theme::SURFACE), c(theme::TEXT_SUBTLE)),
-        (false, false) => (c(theme::SURFACE), c(theme::BORDER)),
+    // Amber says "needs you"; the chosen pill has its own mark: a dark 2 px ring.
+    let bg = if pill.your_turn {
+        theme::accent_soft()
+    } else if selected {
+        c(theme::SURFACE_MUTED)
+    } else {
+        c(theme::SURFACE)
+    };
+    let border = match (selected, pill.your_turn) {
+        (true, _) => c(theme::TEXT),
+        (false, true) => c(theme::ACCENT),
+        (false, false) => c(theme::BORDER),
     };
     let icon_color = if pill.family == StateFamily::YourTurn {
         theme::TEXT
@@ -179,6 +187,7 @@ fn pill_view(
         .bg(bg)
         .cursor_pointer()
         .role(Role::Tab)
+        .aria_selected(selected)
         .aria_label(SharedString::from(format!("{name} · {}", pill.state)))
         .text_size(px(theme::TEXT_SECONDARY))
         .whitespace_nowrap()
@@ -206,6 +215,7 @@ fn pill_view(
             this.workstreams.selected = child.clone().map(|c| (parent.clone(), c));
             cx.notify();
         }));
+    let view = if selected { view.border_2() } else { view };
     with_tooltip(view, SharedString::from(pill.title.clone()))
 }
 

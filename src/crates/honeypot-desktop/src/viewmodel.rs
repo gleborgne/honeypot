@@ -753,6 +753,26 @@ pub struct HomeRow {
     pub review: bool,
     /// Its workstreams, as the compact strip of the line.
     pub workstreams: Vec<WorkstreamPill>,
+    /// The state its icon shows: the group's family wins over the task's own run (a running
+    /// parent whose workstream waits for you shows the amber hand).
+    pub badge: TaskState,
+}
+
+/// The state a Home line shows for `state` in `group`: the same family as its group.
+pub fn home_badge(state: TaskState, group: HomeGroup) -> TaskState {
+    let family = state.family();
+    match group {
+        HomeGroup::YourTurn if family != StateFamily::YourTurn => TaskState::Answer,
+        HomeGroup::ToResume if family != StateFamily::Problem => TaskState::Interrupted,
+        HomeGroup::Running if family != StateFamily::Runs => TaskState::Running,
+        _ => state,
+    }
+}
+
+/// "fait partie de Nouvelle API des inscriptions": the marker of a workstream's task in lists.
+pub fn part_of_text(card: &TaskCard) -> Option<String> {
+    let parent = card.live_parent()?;
+    Some(trf("ui.workstream.part_of_task", &[("task", parent.label())]).to_string())
 }
 
 /// "3/7 · implementation", "3/7", or the step id alone.
@@ -857,6 +877,7 @@ fn home_row(
         decisions: decisions.len(),
         review: state == TaskState::Review,
         workstreams: card.workstream_list().iter().map(workstream_pill).collect(),
+        badge: home_badge(state, group),
     }
 }
 
@@ -3748,6 +3769,43 @@ mod tests {
             items: vec![workstream("c1", F::Runs)],
         });
         assert_eq!(home_group(&waiting, &[], day), Some(HomeGroup::Running));
+    }
+
+    #[test]
+    fn a_parent_line_shows_the_state_of_its_group() {
+        use honeypot_core::StateFamily as F;
+        let now = jiff::Timestamp::now();
+        let mut parent = card("parent", Some(ExecutionStatus::Running));
+        parent.workstreams = Some(TaskWorkstreams {
+            family: F::YourTurn,
+            items: vec![workstream("c1", F::YourTurn)],
+        });
+        let group = home_group(&parent, &[], now).unwrap();
+        assert_eq!(group, HomeGroup::YourTurn);
+        let row = home_row(&parent, group, &[], now);
+        assert_eq!(row.badge, TaskState::Answer);
+        assert_eq!(row.badge.family(), StateFamily::YourTurn);
+        assert_eq!(row.badge.icon(), AppIcon::HumanGate);
+        // A task in its own group keeps its own state.
+        let plain = card("plain", Some(ExecutionStatus::Running));
+        let row = home_row(&plain, HomeGroup::Running, &[], now);
+        assert_eq!(row.badge, TaskState::Running);
+        assert_eq!(
+            home_badge(TaskState::Todo, HomeGroup::ToResume),
+            TaskState::Interrupted
+        );
+    }
+
+    #[test]
+    fn a_child_task_says_which_task_it_belongs_to() {
+        let mut child = card("child", Some(ExecutionStatus::Running));
+        assert_eq!(part_of_text(&child), None);
+        child.parent = Some(parent_ref("parent"));
+        let text = part_of_text(&child).unwrap();
+        assert!(
+            text.contains(&child.parent.as_ref().unwrap().label()),
+            "{text}"
+        );
     }
 
     #[test]

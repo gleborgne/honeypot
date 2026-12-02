@@ -462,7 +462,19 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
                                 .text_size(px(theme::TEXT_META))
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(meta),
-                        ),
+                        )
+                        // A workstream's task: "fait partie de <tâche mère>".
+                        .children(viewmodel::part_of_text(&card).map(|text| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .min_w_0()
+                                .text_size(px(theme::TEXT_META))
+                                .text_color(c(theme::TEXT_SUBTLE))
+                                .child(icon_colored(AppIcon::Link, ICON_SMALL, theme::TEXT_SUBTLE))
+                                .child(div().min_w_0().truncate().child(text))
+                        })),
                 );
             if is_selected {
                 row = row.bg(c(theme::SURFACE)).border_color(c(theme::BORDER));
@@ -567,7 +579,10 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
     // decisions of that workstream only.
     if let Some(child) = shell.workstreams.shown(&card.id).cloned() {
         let mine: Vec<Decision> = waiting.into_iter().filter(|d| d.task == child).collect();
-        let decisions = decision_cards(shell, &mine, breakpoint, window, cx);
+        // A lower band, so the workstream's detail starts above the fold.
+        let band_max = px(layout::viewport_height(window) * 0.3);
+        let decisions =
+            decision_cards(shell, &mine, breakpoint, window, cx).map(|d| d.max_h(band_max));
         let has_chat = false;
         let detail = workstreams::detail(
             shell,
