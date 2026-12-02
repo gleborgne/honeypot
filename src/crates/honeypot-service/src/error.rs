@@ -104,6 +104,7 @@ impl From<EngineError> for ApiError {
             }
             EngineError::NoCheckpoint(_) => Self::conflict("no_checkpoint", e.to_string()),
             EngineError::RollbackBlocked => Self::conflict("rollback_blocked", e.to_string()),
+            EngineError::NotInterrupted(_) => Self::conflict("not_interrupted", e.to_string()),
             _ => Self::internal(e),
         }
     }

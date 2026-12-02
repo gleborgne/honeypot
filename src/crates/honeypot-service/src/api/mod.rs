@@ -140,6 +140,7 @@ fn control_and_planning_routes() -> Router<AppState> {
         )
         .route("/executions/{execution}/agents", get(control::agents))
         .route("/harnesses", get(control::harnesses))
+        .route("/harnesses/{quota}/retry", post(control::retry_quota))
         .route(
             "/projects/{project}/todo-order",
             get(planning::todo_order).put(planning::set_todo_order),

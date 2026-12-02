@@ -764,6 +764,12 @@ impl ExecutionCtx {
         Ok((id, slot))
     }
 
+    /// A resumed execution numbers its new agent runs after the ones its journal holds,
+    /// so their ids (`dev-3`) never collide.
+    pub fn skip_agent_ids(&self, used: u64) {
+        self.next_agent.fetch_max(used + 1, Ordering::SeqCst);
+    }
+
     pub fn set_agent_status(&self, id: &AgentId, status: AgentStatus) {
         let changed = {
             let mut agents = lock(&self.agents);

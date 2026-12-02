@@ -14,7 +14,7 @@ use std::sync::Arc;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
-    PermissionDecision, ProjectId, RequestId, StepId, TaskId, WorkMode, WorkspaceRepo,
+    PermissionDecision, ProjectId, RequestId, StepId, StepState, TaskId, WorkMode, WorkspaceRepo,
 };
 use honeypot_mcp::{McpServer, SessionRegistry};
 use honeypot_store::DataLayout;
@@ -36,6 +36,13 @@ use crate::workspace::{Workspace, WorkspaceMode};
 
 pub(crate) use agent::spawn_sub_agent;
 use ctx::{ExecutionCtx, QuotaBoard, Services};
+
+/// Every event of an execution journal, from the start.
+fn journal_events(
+    path: &std::path::Path,
+) -> Result<Vec<honeypot_core::EventEnvelope<ExecutionEvent>>, EngineError> {
+    Ok(honeypot_store::read_from::<ExecutionEvent>(path, 1)?)
+}
 
 /// Environment variables given to every agent session.
 pub const ENV_EXECUTION: &str = "HONEYPOT_EXECUTION";
@@ -440,6 +447,111 @@ impl Engine {
         Ok(ExecutionHandle {
             id,
             project,
+            ctx,
+            join,
+        })
+    }
+
+    /// Resumes an execution the service left `Interrupted` (a crash or a stop while it
+    /// ran, §8). Its frozen configuration and workspace are reused; the requests nobody
+    /// will answer are withdrawn, the steps that were running fail ("interrupted"), and
+    /// the run starts again at the first top-level step that did not succeed, after
+    /// restoring the checkpoint taken before it (unless other executions share the
+    /// branch). Journals `Running`. Must be called from a tokio runtime.
+    pub fn resume_interrupted(
+        &self,
+        project: &ProjectId,
+        execution: &ExecutionId,
+        task: TaskSpec,
+    ) -> Result<ExecutionHandle, EngineError> {
+        if self.services.execution(execution).is_some() {
+            return Err(EngineError::NotInterrupted(execution.clone()));
+        }
+        let layout = &self.services.layout;
+        let events = layout.execution_events(project, execution);
+        if !events.exists() {
+            return Err(EngineError::UnknownExecution(execution.clone()));
+        }
+        let journal = Journal::open(&events, execution.clone(), self.services.events.clone())?;
+        let state = journal.state();
+        if state.lifecycle != ExecutionStatus::Interrupted {
+            return Err(EngineError::NotInterrupted(execution.clone()));
+        }
+        let resolved: ResolvedOrchestration =
+            serde_json::from_value(state.resolved_config.clone())?;
+        if let Some(max) = resolved.project.max_agents {
+            self.services
+                .scheduler
+                .set_project_limit(project.clone(), Some(max as usize));
+        }
+        let exec_dir = layout.execution_dir(project, execution);
+        let record = state.workspace.clone().ok_or_else(|| {
+            EngineError::Invalid("the execution never prepared its workspace".to_owned())
+        })?;
+        let workspace = Workspace::reopen(&record, &resolved.project.repos, &exec_dir)?;
+        let artifacts_dir = layout.execution_artifacts(project, execution);
+
+        let reason = crate::recovery::INTERRUPTED_REASON.to_owned();
+        if !state.pending.is_empty() {
+            journal.append(ExecutionEvent::RequestsWithdrawn {
+                requests: state.pending.keys().cloned().collect(),
+                reason: Some(reason.clone()),
+            })?;
+        }
+        for (step, record) in &state.steps {
+            if matches!(
+                record.state,
+                StepState::Queued | StepState::Running | StepState::WaitingHuman
+            ) {
+                journal.append(ExecutionEvent::StepStateChanged {
+                    step: step.clone(),
+                    state: StepState::Failed,
+                    reason: Some(reason.clone()),
+                })?;
+            }
+        }
+        let start = resolved
+            .root
+            .steps
+            .iter()
+            .position(|s| {
+                !state.steps.get(&StepId::from(s.id())).is_some_and(|r| {
+                    matches!(r.state, StepState::Succeeded | StepState::Skipped)
+                })
+            })
+            .unwrap_or(resolved.root.steps.len());
+        let used_agents = honeypot_core::projection::lanes(&journal_events(&events)?).len() as u64;
+
+        let ctx = Arc::new(ExecutionCtx::new(
+            execution.clone(),
+            project.clone(),
+            task,
+            resolved,
+            Arc::clone(&self.services),
+            journal,
+            workspace,
+            exec_dir,
+            artifacts_dir,
+        ));
+        ctx.skip_agent_ids(used_agents);
+        if let Some(step) = ctx.resolved.root.steps.get(start) {
+            let step = StepId::from(step.id());
+            let has_checkpoint = state.checkpoints.iter().any(|c| c.step == step);
+            if has_checkpoint && !ctx.rollback_blocked() {
+                ctx.restore(&step)?;
+            }
+        }
+        lock(&self.services.executions).insert(execution.clone(), Arc::clone(&ctx));
+        if let Err(e) = ctx.set_status(ExecutionStatus::Running, None) {
+            lock(&self.services.executions).remove(execution);
+            return Err(e);
+        }
+        let driver = Arc::clone(&ctx);
+        let join = tokio::spawn(async move { flow::drive_from(driver, start).await });
+        *lock(&ctx.abort) = Some(join.abort_handle());
+        Ok(ExecutionHandle {
+            id: execution.clone(),
+            project: project.clone(),
             ctx,
             join,
         })

@@ -468,6 +468,11 @@ impl Core {
         lock(&self.execs).get(id).cloned()
     }
 
+    /// Drops the cached state of a settled execution that runs again (a resumed one).
+    pub fn forget_settled(&self, id: &ExecutionId) {
+        lock(&self.exec_cache).remove(id);
+    }
+
     pub fn register_execution(&self, id: ExecutionId, exec: ExecRef) {
         lock(&self.execs).insert(id, exec);
     }
