@@ -19,7 +19,7 @@ cli:
     unknown_project: "no project \"%{project}\""
     project_needed: "several projects exist: choose one with --project"
     bad_response: "unexpected response from the service: %{detail}"
-    no_answer: "choose an answer: --approve, --reject, --reply, --retry, --skip, --abort, --allow, --always or --deny"
+    no_answer: "choose an answer: --approve, --reject, --reply, --retry, --skip, --abort, --allow, --always [project|agent] or --deny"
     watch_failed: "cannot open the event stream: %{detail}"
   serve:
     listening: "HoneyPot service listening on %{addr} (data: %{data})"
@@ -146,6 +146,16 @@ api:
     image_type_unsupported: "only png, jpeg, gif or webp images"
     images_unsupported: "this agent cannot read images"
     harness_required: "choose a harness for this chat"
+    # Batch A: root-folder writer.
+    config_conflict: "the file changed since it was opened: reload it"
+    config_exists: "a file with this name already exists"
+    config_in_use: "still used elsewhere (see the list)"
+    config_not_found: "file not found"
+    invalid_config: "the configuration is invalid (see the diagnostics)"
+    invalid_name: "invalid name: letters, digits, dot, dash and underscore only"
+    unknown_template: "unknown template"
+    unknown_rule: "no such learned permission"
+    repo_inside_project: "a repository lies inside the project folder: its files cannot be deleted"
 
 config:
   severity:
@@ -191,6 +201,12 @@ config:
     resolve_unknown_orchestration: "orchestration \"%{name}\" not found for project \"%{project}\""
     resolve_invalid_catalog: "the configuration cannot be resolved (%{count} problem(s))"
     artifact_not_produced: "step \"%{id}\": artifact \"%{name}\" is not produced by any previous step"
+    # Batch A: root-folder writer.
+    empty_field: "\"%{field}\" must not be empty"
+    max_agents_zero: "max_agents must be at least 1"
+    duplicate_repo: "repository \"%{name}\" is declared twice"
+    project_override_unknown_agent: "agents: override of unknown agent \"%{name}\""
+    name_change: "the name cannot change here (\"%{name}\"): duplicate the file, then delete the old one"
 
 engine:
   human:

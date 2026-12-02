@@ -135,6 +135,18 @@ pub enum Frame {
         errors: usize,
         warnings: usize,
     },
+    /// The app wrote a file of the root folder (`api::config`). Sent after the reload.
+    ConfigChanged {
+        /// `project`, `prompt`, `agent` or `orchestration`.
+        kind: &'static str,
+        /// Agent or orchestration name, or project key.
+        name: String,
+        /// Project the file lives in (`None` = root level).
+        project: Option<String>,
+        path: PathBuf,
+        /// `false` when the file was deleted.
+        exists: bool,
+    },
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
         skipped: u64,
@@ -551,6 +563,13 @@ impl Core {
                     event = rx.recv() => match event {
                         Ok(EngineEvent::TaskProposed { execution, proposal }) => {
                             core.add_proposal(&execution, proposal);
+                        }
+                        Ok(EngineEvent::PermissionLearned { execution, agent, tool, rule, scope, .. }) => {
+                            // "Always allow" is written to the root folder (spec §5).
+                            let core = Arc::clone(&core);
+                            tokio::task::spawn_blocking(move || {
+                                core.persist_learned(&execution, &agent, &tool, &rule, scope);
+                            });
                         }
                         Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                         Err(broadcast::error::RecvError::Closed) => break,

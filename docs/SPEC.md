@@ -161,6 +161,13 @@ Le chemin du dossier racine est configurable.
 - Les agents de dev **ne modifient pas** le dossier maison, sauf via les outils MCP (scratchpad, propositions de mémoire). Seul l'agent du chat libre démarre dans le dossier maison (voir §9).
 - Un agent ou une orchestration défini dans le projet **remplace** celui du même nom au niveau racine.
 
+### Édition depuis l'interface
+L'interface permet de créer, modifier et supprimer les projets (`projet.yaml`, `AGENTS.md`), les agents et les orchestrations, sans ouvrir les fichiers. **Les fichiers YAML restent la source de vérité** : l'interface écrit dans ces mêmes fichiers, et une modification faite à la main reste possible à tout moment.
+- Chaque écriture est **validée avant de remplacer le fichier** (écriture atomique) : un contenu invalide est refusé, avec les erreurs et leur position (ligne, colonne).
+- **Pas d'écrasement silencieux** : si le fichier a changé depuis sa lecture (édition à la main, autre fenêtre), l'écriture est refusée et l'interface propose de recharger.
+- Les commentaires sont conservés autant que possible (les clés non modifiées gardent leur texte ; l'éditeur d'orchestration travaille sur le texte brut).
+- Supprimer un agent ou une orchestration encore utilisé demande une confirmation, avec la liste de ce qui l'utilise. Supprimer un projet ne touche **jamais** à ses dépôts ; effacer aussi son dossier maison est un choix explicite.
+
 ### Prompt système et skills
 HoneyPot **traduit** : on écrit une seule fois (`AGENTS.md` + skills au format `SKILL.md`), et au lancement HoneyPot génère le prompt et les skills là où chaque harnais les attend (ex. `CLAUDE.md` / `.claude/skills` pour Claude, `AGENTS.md` pour Codex…) **dans le répertoire de session de l'agent** (par copie ou via les flags CLI dédiés — pas de symlinks Windows, aucune écriture dans le dossier maison partagé ni dans les dépôts git). Ainsi, plusieurs agents aux skills différents peuvent tourner en parallèle sur le même projet sans collision.
 
@@ -215,7 +222,7 @@ Une demande de permission propose trois réponses positives :
 - **Toujours dans ce projet** → la règle est ajoutée à la politique du projet ;
 - **Toujours pour cet agent** → la règle est ajoutée à la définition de l'agent.
 
-La boîte de réception se vide avec le temps. Les règles apprises sont visibles et révocables (fichiers YAML du dossier racine).
+La boîte de réception se vide avec le temps. Les règles apprises sont écrites dans les fichiers YAML du dossier racine (`learned_permissions` de `projet.yaml` ou de l'agent), visibles et révocables depuis l'interface ou à la main.
 
 ### Ce que les permissions protègent (et ce qu'elles ne protègent pas)
 - Les permissions sont un **garde-fou contre les erreurs** d'un agent de bonne foi. Ce n'est **pas un bac à sable** : une règle `git_push: deny` se contourne (un script qui pousse, un alias git…). La vraie protection du push, c'est qu'il passe par l'action déterministe du moteur.

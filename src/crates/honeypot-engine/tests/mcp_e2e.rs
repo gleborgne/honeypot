@@ -403,7 +403,7 @@ async fn agents_use_the_tools_over_http_with_their_token() {
     assert_eq!(input, json!({"command": "npm install"}));
     assert_eq!(registry.len(), 1, "one live session token");
     f.engine
-        .answer_permission(&id, &request, PermissionDecision::AllowAlways)
+        .answer_permission(&id, &request, PermissionDecision::AllowAlwaysAgent)
         .unwrap();
 
     let (question, _, _) = next_human(&mut rx, &id).await;
@@ -444,12 +444,16 @@ async fn agents_use_the_tools_over_http_with_their_token() {
     assert_eq!(asked, 1, "only the uncovered request is journaled");
     let mut learned = None;
     while let Ok(event) = learned_rx.try_recv() {
-        if let EngineEvent::PermissionLearned { agent, rule, .. } = event {
-            learned = Some((agent, rule));
+        if let EngineEvent::PermissionLearned {
+            agent, rule, scope, ..
+        } = event
+        {
+            learned = Some((agent, rule, scope));
         }
     }
-    let (agent, rule) = learned.expect("PermissionLearned emitted");
+    let (agent, rule, scope) = learned.expect("PermissionLearned emitted");
     assert_eq!(agent, "dev");
+    assert_eq!(scope, honeypot_core::LearnScope::Agent);
     assert_eq!(
         serde_json::to_value(&rule).unwrap(),
         json!({"run_commands": ["npm install"]})

@@ -495,3 +495,101 @@ fn opens_agents_and_free_chats_of_the_real_service() {
     drop(client);
     drop(service);
 }
+
+#[test]
+fn edits_the_root_folder_through_the_real_service() {
+    use config::{
+        ConfigClient, DeleteOutcome, NewAgentSource, NewOrchestrationSource, WriteOutcome,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, layout) = prepare(tmp.path());
+    let service = Running::start(&root, layout.clone());
+    let client = HttpClient::new(ServiceAddress {
+        base_url: format!("http://{}", service.addr),
+        token: None,
+        token_file: Some(layout.api_token_file()),
+    });
+    let project = ProjectId::from(PROJECT);
+    client.add_project(&project).unwrap();
+
+    // Project: read, a stale hash is a conflict, the right one saves.
+    let file = client.project_config(&project).unwrap();
+    assert_eq!(file.config.name, "Demo");
+    let mut draft = file.config.clone();
+    draft.max_agents = Some(2);
+    assert!(matches!(
+        client
+            .save_project_config(&project, "stale", &draft)
+            .unwrap(),
+        WriteOutcome::Conflict { .. }
+    ));
+    let WriteOutcome::Saved(saved) = client
+        .save_project_config(&project, &file.hash, &draft)
+        .unwrap()
+    else {
+        panic!("saved expected");
+    };
+    assert_ne!(saved.hash, file.hash);
+    assert_eq!(
+        client.project_config(&project).unwrap().config.max_agents,
+        Some(2)
+    );
+    let repos = client.repos_status(&project).unwrap();
+    assert_eq!(repos[0].branch.as_deref(), Some("main"));
+
+    // Agent: a template, used by an orchestration, so deleting it asks first.
+    let created = client
+        .create_agent(
+            None,
+            &NewAgentSource::Template {
+                template: "developer".into(),
+                name: "builder".into(),
+            },
+        )
+        .unwrap();
+    assert!(matches!(created, WriteOutcome::Saved(_)), "{created:?}");
+    let flow = "name: build-flow\nsteps:\n  - id: build\n    type: agent\n    agent: builder\n    input: task.md\n";
+    assert!(matches!(
+        client
+            .create_orchestration(None, &NewOrchestrationSource::Text(flow.into()))
+            .unwrap(),
+        WriteOutcome::Saved(_)
+    ));
+    let agent = client.agent_file("builder", None).unwrap();
+    assert_eq!(agent.used_by[0].name, "build-flow");
+    assert!(matches!(
+        client.delete_agent("builder", None, false).unwrap(),
+        DeleteOutcome::InUse(_)
+    ));
+
+    // Orchestration: an unknown agent is reported on its line.
+    let broken = flow.replace("agent: builder", "agent: ghost");
+    let diagnostics = client
+        .validate_orchestration(None, Some("build-flow"), &broken)
+        .unwrap();
+    assert!(
+        diagnostics.iter().any(|d| d.line == Some(5)),
+        "{diagnostics:?}"
+    );
+    let orchestration = client.orchestration_file("build-flow", None).unwrap();
+    assert!(matches!(
+        client
+            .save_orchestration("build-flow", None, &orchestration.hash, &broken)
+            .unwrap(),
+        WriteOutcome::Invalid(_)
+    ));
+    assert_eq!(
+        client
+            .delete_orchestration("build-flow", None, false)
+            .unwrap(),
+        DeleteOutcome::Deleted
+    );
+    assert_eq!(
+        client.delete_agent("builder", None, false).unwrap(),
+        DeleteOutcome::Deleted
+    );
+
+    drop(client);
+    drop(service);
+}

@@ -15,9 +15,11 @@ on any other request the query token is ignored. A WebSocket `Origin` that is no
 Non-2xx answers carry `{"error": {"code": "<stable code>", "message": "<English text>"}}`.
 Clients translate the `code`. Statuses: 400 `bad_request`, 401 (empty body), 403
 `forbidden_origin`, 404 `unknown_*`, 409 conflicts (`task_blocked`, `execution_active`,
-`not_running`, `project_busy`), 422 invalid input (`empty_title`, `dependency_cycle`,
+`not_running`, `project_busy`, `config_conflict`, `config_exists`, `config_in_use`,
+`repo_inside_project`), 422 invalid input (`empty_title`, `dependency_cycle`,
 `wrong_answer_kind`, `unknown_repo`, `invalid_orchestration`, `invalid_artifact_name`,
-`start_failed`, `invalid`), 500 `internal`.
+`start_failed`, `invalid`, `invalid_config`, `invalid_name`, `unknown_template`), 500 `internal`.
+Root folder edits also return 404 `config_not_found` and `unknown_rule`.
 
 Human messages and chats add: 404 `unknown_agent`, `unknown_chat`, `unknown_attachment`;
 409 `agent_not_running`; 413 `image_too_large` (over 5 MB); 415 `image_type_unsupported`
@@ -36,8 +38,8 @@ Human messages and chats add: 404 `unknown_agent`, `unknown_chat`, `unknown_atta
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/projects` | projects of the root folder and added ones: `id, name, home_dir, added, in_catalog, repos, tasks` |
-| POST | `/projects` | `{"id": "<folder under projets/>"}`; 201 when added, 200 if already; 404 if not in the root folder |
-| DELETE | `/projects/{project}` | removes from the active list (data kept); 409 if executions are running |
+| POST | `/projects` | `{"id": "<folder under projets/>"}`; 201 when added, 200 if already; 404 if not in the root folder. With `{"id"?, "config": {..projet.yaml..}}`: creates the project in the root folder, then adds it |
+| DELETE | `/projects/{project}?files=true` | removes from the active list (data kept); 409 if executions are running. `files=true` also deletes `projets/<p>/` (never the repositories) |
 
 ### Catalog (root folder)
 | Method | Path | Notes |
@@ -48,6 +50,33 @@ Human messages and chats add: 404 `unknown_agent`, `unknown_chat`, `unknown_atta
 | POST | `/catalog/reload` | forces a reload (the root folder is also watched with `notify`, 300 ms debounce) |
 
 A reload only affects executions started afterwards: running ones keep their frozen configuration.
+
+### Editing the root folder
+
+The app creates and edits projects, `AGENTS.md`, agents, orchestrations and learned permissions;
+the YAML files stay the source of truth. Reads return a `hash`; writes send it back (409
+`config_conflict` with `current_hash` when the file changed); invalid content is refused with 422
+`invalid_config` and `diagnostics` (`{severity, key, args, message, path, line?, column?}`).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET / PUT | `/projects/{p}/config` | `{id, path, hash, text, config, prompt}` / `{hash, config}` |
+| PUT | `/projects/{p}/prompt` | `{hash\|null, text}`: writes `AGENTS.md` |
+| GET | `/projects/{p}/repos/status` | `[{name, path, exists, git, branch, dirty, ahead, behind}]` |
+| GET | `/projects/{p}/learned-permissions` | `{project: {path, rules}, agents: [{name, project, path, rules}]}` |
+| DELETE | `/projects/{p}/learned-permissions/{category}?agent=&pattern=` | revokes a learned rule |
+| POST | `/catalog/agents` | `{project?, name?, definition \| template \| from, from_project?}` -> 201 |
+| GET / PUT / DELETE | `/catalog/agents/{name}?project=` | `{.., hash, text, definition, used_by}` / `{hash, definition}` / `?force=&hash=` (409 `config_in_use` with `used_by`) |
+| GET | `/catalog/agents/{name}/used-by?project=` | `[{kind, name, project, path}]` |
+| POST | `/catalog/orchestrations` | `{project?, text \| template, name, agent? \| from, name}` -> 201 |
+| GET / PUT / DELETE | `/catalog/orchestrations/{name}?project=` | as agents; PUT takes `{hash, text}` (raw YAML) |
+| GET | `/catalog/orchestrations/{name}/used-by?project=` | other orchestrations' `use:` |
+| POST | `/catalog/validate-orchestration` | `{project?, name?, text}` -> `{valid, diagnostics}`, writes nothing |
+
+The full contract is at the top of `src/api/config.rs`. Every write is followed by
+`catalog_reloaded` and `config_changed` (`kind, name, project, path, exists`). An "always allow"
+answer (`allow_always_project` / `allow_always_agent`) is written into `projet.yaml` or the agent
+file the same way.
 
 ### Tasks and kanban
 | Method | Path | Notes |
@@ -139,7 +168,7 @@ harness, model}`, `agent_message {text}`, `tool_call {call_id, tool, input, outp
 | POST | `/projects/{p}/chats` | `{harness?, model?, agent?, title?}` -> 201 chat view; harness and model default to the `chat` agent's, 422 `harness_required` without one |
 | GET | `/chats/{c}` | chat view plus `home` (the project's home folder) and `entries` (transcript) |
 | POST | `/chats/{c}/messages` | message body -> 201 `{id, delivery, attachments}`; starts the session, or resumes it |
-| POST | `/chats/{c}/requests/{request}/answer` | `{"decision": "allow_once"\|"allow_always"\|"deny"}` -> 204 |
+| POST | `/chats/{c}/requests/{request}/answer` | `{"decision": "allow_once"\|"allow_always_project"\|"allow_always_agent"\|"deny"}` -> 204 |
 | POST | `/chats/{c}/stop` | stops the session (204); the next message resumes it |
 | GET | `/chats/{c}/attachments/{file}` | an image of a message |
 
@@ -159,7 +188,7 @@ step and agent `chat`).
 
 Answer bodies: human requests take `{"kind": "approve", "comment"?}`, `{"kind": "reject", "feedback"}`,
 `{"kind": "reply", "text"}`, `{"kind": "retry"}`, `{"kind": "skip"}`, `{"kind": "abort"}`;
-permission requests take `{"decision": "allow_once"|"allow_always"|"deny"}`. A mismatch is 422
+permission requests take `{"decision": "allow_once"|"allow_always_project"|"allow_always_agent"|"deny"}`. A mismatch is 422
 `wrong_answer_kind`.
 
 ## WebSocket `GET /api/v1/events`
@@ -175,7 +204,8 @@ Text frames, tagged by `type`:
   streamed text: `execution, step, agent, text`), `notification`, `task_proposed`.
 - Service frames: `hello`, `project_event` (`project`, `envelope`), `global_event`,
   `chat_event` (`project`, `chat`, `envelope`: a durable event of a chat journal),
-  `catalog_reloaded` (`errors`, `warnings`), `lagged` (`skipped`): the client was too slow and
+  `catalog_reloaded` (`errors`, `warnings`), `config_changed` (`kind, name, project, path,
+  exists`: the app wrote a root folder file), `lagged` (`skipped`): the client was too slow and
   deltas were dropped; durable events can be re-read with the catch-up parameters.
 
 ## Journals

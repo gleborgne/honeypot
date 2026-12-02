@@ -16,6 +16,8 @@ use super::*;
 
 pub struct MockClient {
     state: Arc<Mutex<State>>,
+    /// The demo root folder (projects, agents, orchestrations as files).
+    pub(super) config: config::SharedMockConfig,
 }
 
 struct State {
@@ -79,7 +81,25 @@ impl MockClient {
                 s.subscribers.retain(|tx| tx.send(event.clone()).is_ok());
             }
         });
-        Self { state }
+        Self {
+            state,
+            config: Default::default(),
+        }
+    }
+
+    /// Lists a project created from the app.
+    pub(super) fn add_mock_project(&self, project: &ProjectId) {
+        let mut s = self.lock();
+        s.removed.retain(|p| p != project);
+        if !s.added.contains(project) && !BASE_PROJECTS.contains(&project.as_str()) {
+            s.added.push(project.clone());
+        }
+        s.changed();
+    }
+
+    /// What the service's `config_changed` frame does: screens read again.
+    pub(super) fn notify_changed(&self) {
+        self.lock().changed();
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

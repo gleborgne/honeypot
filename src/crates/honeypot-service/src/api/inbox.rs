@@ -112,7 +112,7 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
 }
 
 /// Answer to a human request (`{"kind": "approve" | "reject" | ...}`) or to a
-/// permission request (`{"decision": "allow_once" | "allow_always" | "deny"}`).
+/// permission request (`{"decision": "allow_once" | "allow_always_project" | "allow_always_agent" | "deny"}`).
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub enum AnswerBody {

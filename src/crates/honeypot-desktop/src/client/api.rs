@@ -848,9 +848,8 @@ pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
     let comment = answer.comment.clone().filter(|c| !c.trim().is_empty());
     Some(match &answer.answer {
         Answer::Allow(PermissionScope::Once) => json!({ "decision": "allow_once" }),
-        Answer::Allow(PermissionScope::Project | PermissionScope::Agent) => {
-            json!({ "decision": "allow_always" })
-        }
+        Answer::Allow(PermissionScope::Project) => json!({ "decision": "allow_always_project" }),
+        Answer::Allow(PermissionScope::Agent) => json!({ "decision": "allow_always_agent" }),
         Answer::Deny => json!({ "decision": "deny" }),
         Answer::Reply(text) => json!({ "kind": "reply", "text": text }),
         Answer::Approve => json!({ "kind": "approve", "comment": comment }),
@@ -1626,7 +1625,11 @@ mod tests {
         };
         assert_eq!(
             body(Answer::Allow(PermissionScope::Project), None).unwrap(),
-            json!({"decision": "allow_always"})
+            json!({"decision": "allow_always_project"})
+        );
+        assert_eq!(
+            body(Answer::Allow(PermissionScope::Agent), None).unwrap(),
+            json!({"decision": "allow_always_agent"})
         );
         assert_eq!(
             body(Answer::Reject, Some("redo")).unwrap(),

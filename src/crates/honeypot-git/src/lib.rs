@@ -508,6 +508,54 @@ impl Repo {
             .run()?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
+
+    /// Branch, uncommitted changes and distance to the upstream (`git status`). Read-only.
+    pub fn status_summary(&self) -> Result<StatusSummary> {
+        let out = self
+            .git()
+            .args([
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "--untracked-files=normal",
+            ])
+            .run()?;
+        Ok(StatusSummary::parse(&String::from_utf8_lossy(&out.stdout)))
+    }
+}
+
+/// What `git status` says about a working tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatusSummary {
+    /// Short branch name, `None` when HEAD is detached.
+    pub branch: Option<String>,
+    /// Changed, staged and untracked entries.
+    pub dirty: usize,
+    /// Commits ahead of / behind the upstream, `None` without an upstream.
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+}
+
+impl StatusSummary {
+    fn parse(text: &str) -> Self {
+        let mut out = Self::default();
+        for line in text.lines() {
+            if let Some(head) = line.strip_prefix("# branch.head ") {
+                out.branch = (head != "(detached)").then(|| head.to_owned());
+            } else if let Some(ab) = line.strip_prefix("# branch.ab ") {
+                let mut parts = ab.split_whitespace();
+                out.ahead = parts
+                    .next()
+                    .and_then(|a| a.trim_start_matches('+').parse().ok());
+                out.behind = parts
+                    .next()
+                    .and_then(|b| b.trim_start_matches('-').parse().ok());
+            } else if !line.starts_with('#') && !line.trim().is_empty() {
+                out.dirty += 1;
+            }
+        }
+        out
+    }
 }
 
 /// A temporary index file, deleted on drop.

@@ -12,6 +12,10 @@
 
 pub mod api;
 pub mod cache;
+// The configuration screens are built on this API in the next batches; until then parts of it
+// are not called yet. Remove the `allow` once they use it.
+#[allow(dead_code)]
+pub mod config;
 pub mod http;
 pub mod mock;
 pub mod ws;
@@ -709,7 +713,7 @@ pub enum ServiceEvent {
 
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
-pub trait ServiceClient: Send + Sync + 'static {
+pub trait ServiceClient: config::ConfigClient + Send + Sync + 'static {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
     /// Projects of the root folder not added yet: they can be added from the app.
     fn addable_projects(&self) -> ClientResult<Vec<ProjectId>>;

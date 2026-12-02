@@ -192,6 +192,54 @@ impl HttpClient {
         })
     }
 
+    /// One request whatever its status: `(status, body)`. Transport errors and a refused token
+    /// are still errors (the token is reloaded once, as in `send`).
+    pub(super) fn send_raw(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<(u16, String)> {
+        let result = self.send_raw_once(method.clone(), path, body);
+        if result == Err(ClientError::Unauthorized) && self.reload_token() {
+            return self.send_raw_once(method, path, body);
+        }
+        result
+    }
+
+    fn send_raw_once(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<(u16, String)> {
+        let mut request = self
+            .http
+            .request(method, self.url(path))
+            .bearer_auth(self.token());
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        self.runtime.block_on(async {
+            let response = request.send().await.map_err(|e| {
+                if e.is_connect() || e.is_timeout() {
+                    ClientError::Unavailable(self.base_url.clone())
+                } else {
+                    ClientError::BadResponse(e.to_string())
+                }
+            })?;
+            let status = response.status().as_u16();
+            let text = response
+                .text()
+                .await
+                .map_err(|e| ClientError::BadResponse(e.to_string()))?;
+            if status == 401 {
+                return Err(ClientError::Unauthorized);
+            }
+            Ok((status, text))
+        })
+    }
+
     fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
         let text = self.send(Method::GET, path, None)?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
@@ -416,7 +464,7 @@ fn attachment_path(source: &AttachmentSource, file: &str) -> String {
 }
 
 /// Percent-encodes one path segment (ids are plain, names may hold anything).
-fn segment(raw: &str) -> String {
+pub(super) fn segment(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for byte in raw.bytes() {
         match byte {
