@@ -720,15 +720,6 @@ pub fn proof_text(proof: &Proof) -> String {
 
 // ---------------------------------------------------------------- settings, chats
 
-pub fn permission_profile_key(profile: PermissionProfile) -> &'static str {
-    match profile {
-        PermissionProfile::ReadOnly => "ui.settings.perm.read_only",
-        PermissionProfile::ReadPlusTools => "ui.settings.perm.read_plus_tools",
-        PermissionProfile::WriteWorktree => "ui.settings.perm.write_worktree",
-        PermissionProfile::WriteHome => "ui.settings.perm.write_home",
-    }
-}
-
 pub fn scope_key(scope: Scope) -> &'static str {
     match scope {
         Scope::Global => "ui.scope.global",

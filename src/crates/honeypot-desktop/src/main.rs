@@ -16,6 +16,7 @@ mod components;
 mod editor;
 mod fonts;
 mod i18n;
+mod icons;
 mod images;
 mod logo;
 mod notify;
@@ -25,6 +26,7 @@ mod service_process;
 mod setup;
 mod store;
 mod theme;
+mod view_switch;
 mod viewmodel;
 
 use std::sync::Arc;
@@ -52,6 +54,8 @@ struct Config {
     service: Supervisor,
     /// Show the "ready" panel of the end of the onboarding (`--screen onboarding-done`).
     ready: bool,
+    /// `--screen`, for the demos that put a screen in a given state.
+    screen: Option<String>,
 }
 
 impl Global for Config {}
@@ -111,6 +115,11 @@ fn show_window(cx: &mut App) {
                 cx,
             );
             shell.startup.ready = config.ready;
+            if let Some(screen) = config.screen.as_deref()
+                && screens::settings::DEMOS.contains(&screen)
+            {
+                screens::settings::demo(&mut shell, screen, window, cx);
+            }
             if let Some((task, execution)) = &config.task {
                 shell.open_task(task, window, cx);
                 if execution.is_some() {
@@ -174,6 +183,7 @@ fn main() {
         let mock = match args.screen.as_deref() {
             Some("inbox-empty") => mock.without_decisions(),
             Some("review-bare") => mock.without_verdict(),
+            Some("project-empty") => mock.without_projects(),
             _ => mock,
         };
         (Arc::new(mock), Supervisor::fixed(state), ready)
@@ -202,6 +212,7 @@ fn main() {
         )
     });
     let on_quit = service.clone();
+    let screen = args.screen.clone();
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
     gpui_kit::application()
@@ -216,6 +227,7 @@ fn main() {
                 task,
                 service,
                 ready,
+                screen,
             });
 
             // The tray icon belongs to this app (not to the service). Created on the main thread.

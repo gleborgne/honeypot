@@ -13,6 +13,8 @@ pub mod lifecycle;
 pub mod new_task;
 pub mod onboarding;
 pub mod orchestrations;
+pub mod project_form;
+pub mod project_learned;
 pub mod remove_project;
 pub mod review;
 pub mod settings;

@@ -337,14 +337,23 @@ fn decision_card(
                         BtnKind::Primary,
                         Answer::Allow(PermissionScope::Once),
                     ),
-                    // One honest button: the service keeps the rule for the rest of this run
-                    // only, whatever the scope. The project / agent scopes come with the API
-                    // that stores them.
+                    // "Always" is remembered: in `projet.yaml` for every agent of the project,
+                    // or in the agent's file for that agent everywhere (spec §5). Both can be
+                    // revoked from the project page.
                     (
-                        format!("allow-always-{key}"),
-                        tr("ui.inbox.permission.always"),
+                        format!("allow-always-project-{key}"),
+                        tr("ui.inbox.permission.always_project"),
                         BtnKind::Secondary,
                         Answer::Allow(PermissionScope::Project),
+                    ),
+                    (
+                        format!("allow-always-agent-{key}"),
+                        trf(
+                            "ui.inbox.permission.always_agent",
+                            &[("agent", agent.clone())],
+                        ),
+                        BtnKind::Secondary,
+                        Answer::Allow(PermissionScope::Agent),
                     ),
                     (
                         format!("deny-{key}"),
@@ -356,9 +365,19 @@ fn decision_card(
             ))
             .child(
                 div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
                     .text_size(px(theme::TEXT_META))
                     .text_color(c(theme::TEXT_SUBTLE))
-                    .child(tr("ui.inbox.permission.always_note")),
+                    .child(trf(
+                        "ui.inbox.permission.always_project_note",
+                        &[("project", decision.project_name.clone())],
+                    ))
+                    .child(trf(
+                        "ui.inbox.permission.always_agent_note",
+                        &[("agent", agent.clone())],
+                    )),
             ),
         DecisionBody::Question { text, options } => {
             let input = shell.inbox.reply_input(&decision.id, window, cx);

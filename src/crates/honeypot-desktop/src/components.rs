@@ -24,6 +24,11 @@ pub fn button(
     label: impl Into<SharedString>,
     kind: BtnKind,
 ) -> Stateful<Div> {
+    button_frame(id, kind).child(label.into())
+}
+
+/// The frame of a [`button`], without its content (an icon and a label, for instance).
+pub fn button_frame(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
     let base = div()
         .id(id)
         .flex()
@@ -63,7 +68,7 @@ pub fn button(
         BtnKind::Danger => base.hover(|s| s.bg(c(theme::DANGER_BG))),
         _ => base.hover(|s| s.bg(c(theme::SURFACE_MUTED))),
     };
-    base.child(label.into())
+    base
 }
 
 /// Colors of a tag: `(background, text)`.

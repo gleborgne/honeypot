@@ -12,8 +12,8 @@
 
 pub mod api;
 pub mod cache;
-// The configuration screens are built on this API in the next batches; until then parts of it
-// are not called yet. Remove the `allow` once they use it.
+// The agents and orchestrations half of this API is for their editors (next batch); remove the
+// `allow` once they call it. The project half is used by the project page.
 #[allow(dead_code)]
 pub mod config;
 pub mod http;
@@ -449,9 +449,9 @@ pub struct Decision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PermissionScope {
     Once,
+    /// Remembered for every agent of the project.
     Project,
-    /// Reserved for the per-agent rule, once the service stores it.
-    #[allow(dead_code)]
+    /// Remembered for this agent, in every project.
     Agent,
 }
 
