@@ -49,6 +49,9 @@ pub struct TaskRecord {
     pub executions: Vec<ExecutionRef>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// When the human closed the task (§8); `None` while it is open.
+    #[serde(default)]
+    pub closed_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,6 +76,11 @@ impl TaskRecord {
     /// The most recent execution, which drives the kanban column.
     pub fn latest_execution(&self) -> Option<&ExecutionId> {
         self.executions.last().map(|e| &e.execution)
+    }
+
+    /// A closed task (§8) is out of the kanban and of the default lists.
+    pub fn is_closed(&self) -> bool {
+        self.closed_at.is_some()
     }
 }
 
@@ -118,7 +126,7 @@ impl ProjectState {
 
 impl Projection for ProjectState {
     type Event = ProjectEvent;
-    const STATE_VERSION: u32 = 2;
+    const STATE_VERSION: u32 = 3;
 
     fn apply(&mut self, envelope: &EventEnvelope<ProjectEvent>) {
         let ts = envelope.ts;
@@ -143,6 +151,7 @@ impl Projection for ProjectState {
                         executions: Vec::new(),
                         created_at: ts,
                         updated_at: ts,
+                        closed_at: None,
                     },
                 );
             }
@@ -251,6 +260,20 @@ impl Projection for ProjectState {
             ProjectEvent::LaunchUnscheduled { task, .. } => {
                 self.scheduled.remove(task);
             }
+            ProjectEvent::TaskClosed { task } => {
+                if let Some(record) = self.tasks.get_mut(task) {
+                    record.closed_at = Some(ts);
+                    record.updated_at = ts;
+                }
+                self.todo_order.retain(|t| t != task);
+                self.scheduled.remove(task);
+            }
+            ProjectEvent::TaskReopened { task } => {
+                if let Some(record) = self.tasks.get_mut(task) {
+                    record.closed_at = None;
+                    record.updated_at = ts;
+                }
+            }
         }
     }
 }
@@ -355,6 +378,32 @@ mod tests {
         assert_eq!(state.todo_order, vec![TaskId::from("c")]);
         assert_eq!(state.todo_rank(&"c".into()), Some(0));
         assert_eq!(state.todo_rank(&"b".into()), None);
+    }
+
+    #[test]
+    fn closing_and_reopening_a_task() {
+        let state = ProjectState::replay(&envelopes(vec![
+            created("a"),
+            ProjectEvent::TodoReordered {
+                order: vec!["a".into()],
+            },
+            ProjectEvent::TaskClosed { task: "a".into() },
+            ProjectEvent::TaskClosed {
+                task: "ghost".into(),
+            },
+        ]));
+        let a = TaskId::from("a");
+        assert!(state.tasks[&a].is_closed());
+        assert!(state.todo_order.is_empty());
+        let mut events = envelopes(vec![
+            created("a"),
+            ProjectEvent::TaskClosed { task: "a".into() },
+            ProjectEvent::TaskReopened { task: "a".into() },
+        ]);
+        let reopened = ProjectState::replay(&events);
+        assert!(!reopened.tasks[&a].is_closed());
+        events.truncate(2);
+        assert!(ProjectState::replay(&events).tasks[&a].is_closed());
     }
 
     #[test]
