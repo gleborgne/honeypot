@@ -37,7 +37,9 @@ impl Route {
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "cockpit" => Self::Cockpit,
-            "inbox" => Self::Inbox,
+            "inbox" | "inbox-empty" => Self::Inbox,
+            // The mock demo has one review waiting (`t-theme`).
+            "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
             "kanban" => Self::Kanban,
             "new-task" => Self::NewTask,
             "orchestrations" => Self::Orchestrations,

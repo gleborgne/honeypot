@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use super::{ApiJson, execution_id};
 use crate::AppState;
-use crate::core::Core;
+use crate::core::{Core, StoredProposal};
 use crate::error::{ApiError, ApiResult};
 
 #[derive(Serialize)]
@@ -97,6 +97,41 @@ fn priority(kind: &str) -> u8 {
     }
 }
 
+/// A task proposal with the names the inbox shows (the task of the proposing execution).
+#[derive(Serialize)]
+struct ProposalItem {
+    #[serde(flatten)]
+    stored: StoredProposal,
+    task: Option<TaskId>,
+    task_title: Option<String>,
+    project_name: Option<String>,
+}
+
+fn proposal_items(core: &Core) -> Vec<ProposalItem> {
+    let catalog = core.catalog();
+    core.proposals()
+        .into_iter()
+        .map(|stored| {
+            let task = core.exec_ref(&stored.execution).map(|e| e.task);
+            let task_title = task.as_ref().and_then(|t| {
+                core.project_state(&stored.project)
+                    .ok()
+                    .and_then(|p| p.tasks.get(t).map(|r| r.title.clone()))
+            });
+            let project_name = catalog
+                .projects
+                .get(stored.project.as_str())
+                .map(|e| e.config.value.name.clone());
+            ProposalItem {
+                stored,
+                task,
+                task_title,
+                project_name,
+            }
+        })
+        .collect()
+}
+
 pub async fn list(State(state): State<AppState>) -> Json<Value> {
     let core = &state.core;
     let mut items = Vec::new();
@@ -124,7 +159,7 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
         }
     }
     items.sort_by_key(|i| (priority(&i.pending.kind), i.pending.requested_at));
-    Json(json!({ "items": items, "proposals": core.proposals() }))
+    Json(json!({ "items": items, "proposals": proposal_items(core) }))
 }
 
 /// Answer to a human request (`{"kind": "approve" | "reject" | ...}`) or to a

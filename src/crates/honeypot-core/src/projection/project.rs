@@ -11,9 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Projection;
 use crate::event::{EventEnvelope, ProjectEvent, WorkMode};
-use crate::{
-    ChatId, ExecutionId, ExecutionStatus, HarnessKind, KanbanColumn, StepId, TaskId,
-};
+use crate::{ChatId, ExecutionId, ExecutionStatus, HarnessKind, KanbanColumn, StepId, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectState {

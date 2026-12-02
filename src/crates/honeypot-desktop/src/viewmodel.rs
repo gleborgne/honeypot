@@ -455,6 +455,7 @@ pub fn status_colors(status: ExecutionStatus) -> (u32, u32, u32) {
 pub enum DecisionGroup {
     BlocksAgent,
     Validation,
+    Proposals,
 }
 
 impl DecisionGroup {
@@ -462,6 +463,7 @@ impl DecisionGroup {
         match self {
             Self::BlocksAgent => "ui.inbox.group.blocks_agent",
             Self::Validation => "ui.inbox.group.validations",
+            Self::Proposals => "ui.inbox.group.proposals",
         }
     }
 }
@@ -474,26 +476,31 @@ pub fn decision_group(decision: &Decision) -> DecisionGroup {
         DecisionBody::PlanReview { .. } | DecisionBody::DiffReview { .. } => {
             DecisionGroup::Validation
         }
+        DecisionBody::TaskProposal { .. } => DecisionGroup::Proposals,
     }
 }
 
 /// Blocked agents come first; inside a group the oldest... the most recent request first, as in
 /// the mockup (the service already sorts, this only groups).
 pub fn group_decisions(inbox: &[Decision]) -> Vec<(DecisionGroup, Vec<Decision>)> {
-    [DecisionGroup::BlocksAgent, DecisionGroup::Validation]
-        .into_iter()
-        .map(|g| {
-            (
-                g,
-                inbox
-                    .iter()
-                    .filter(|d| decision_group(d) == g)
-                    .cloned()
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .filter(|(_, items)| !items.is_empty())
-        .collect()
+    [
+        DecisionGroup::BlocksAgent,
+        DecisionGroup::Validation,
+        DecisionGroup::Proposals,
+    ]
+    .into_iter()
+    .map(|g| {
+        (
+            g,
+            inbox
+                .iter()
+                .filter(|d| decision_group(d) == g)
+                .cloned()
+                .collect::<Vec<_>>(),
+        )
+    })
+    .filter(|(_, items)| !items.is_empty())
+    .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -503,6 +510,7 @@ pub enum DecisionKind {
     Plan,
     Diff,
     Failure,
+    Proposal,
 }
 
 pub fn decision_kind(decision: &Decision) -> DecisionKind {
@@ -512,6 +520,7 @@ pub fn decision_kind(decision: &Decision) -> DecisionKind {
         DecisionBody::PlanReview { .. } => DecisionKind::Plan,
         DecisionBody::DiffReview { .. } => DecisionKind::Diff,
         DecisionBody::StepFailure { .. } => DecisionKind::Failure,
+        DecisionBody::TaskProposal { .. } => DecisionKind::Proposal,
     }
 }
 
@@ -523,6 +532,7 @@ impl DecisionKind {
             Self::Plan => "ui.inbox.kind.plan",
             Self::Diff => "ui.inbox.kind.diff",
             Self::Failure => "ui.inbox.kind.failure",
+            Self::Proposal => "ui.inbox.kind.proposal",
         }
     }
     pub fn letter(self) -> &'static str {
@@ -532,6 +542,7 @@ impl DecisionKind {
             Self::Plan => "V",
             Self::Diff => "R",
             Self::Failure => "!",
+            Self::Proposal => "+",
         }
     }
 }
@@ -694,6 +705,7 @@ pub fn proof_text(proof: &Proof) -> String {
         Proof::AutoTest(name) => {
             trf("ui.review.proof.auto_test", &[("name", name.clone())]).to_string()
         }
+        Proof::NotMet(who) => trf("ui.review.proof.not_met", &[("who", who.clone())]).to_string(),
         Proof::ToVerify => tr("ui.review.proof.to_verify").to_string(),
     }
 }
@@ -1458,6 +1470,7 @@ mod tests {
             task: "t".into(),
             task_title: "T".into(),
             project: "p".into(),
+            project_name: "P".into(),
             step: "s".into(),
             minutes_ago: 1,
             body,
@@ -1475,11 +1488,18 @@ mod tests {
                 text: String::new(),
                 options: vec![],
             }),
+            decision(DecisionBody::TaskProposal {
+                title: String::new(),
+                description: String::new(),
+                criteria: vec![],
+                proposed_by: "dev".into(),
+            }),
         ];
         let groups = group_decisions(&inbox);
         assert_eq!(groups[0].0, DecisionGroup::BlocksAgent);
         assert_eq!(groups[0].1.len(), 2);
         assert_eq!(groups[1].0, DecisionGroup::Validation);
+        assert_eq!(groups[2].0, DecisionGroup::Proposals);
     }
 
     #[test]

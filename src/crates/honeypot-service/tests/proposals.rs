@@ -46,6 +46,8 @@ async fn proposals_are_listed_with_their_origin() {
     assert_eq!(list[0]["proposal"]["proposed_by"], "fake-analyst");
     assert_eq!(list[0]["proposal"]["step"], "spec");
     assert!(list[0]["execution"].is_string());
+    assert_eq!(list[0]["task_title"], "Parent task");
+    assert_eq!(list[0]["project_name"], "Demo");
     assert_eq!(list[1]["proposal"]["title"], "Remove dead code");
     service.shutdown();
 }
