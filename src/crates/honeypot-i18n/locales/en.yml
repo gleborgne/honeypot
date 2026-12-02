@@ -1222,3 +1222,13 @@ ui.settings.no_project.title: "No project yet"
 "ui.icons.step_live": "Running"
 "ui.icons.step_yours": "Your turn"
 "ui.icons.open_chat_with": "Open the chat with %{agent}"
+
+# --- polish batch 1 ---
+"ui.header.shortcut": "Ctrl+%{key}"
+"ui.header.decisions_waiting": "Decisions waiting for you: %{n}"
+"ui.header.counters_title": "Whole machine"
+"ui.header.counters_all": "All projects"
+"ui.header.service_ok": "Service OK"
+"ui.header.service_root": "Root folder: %{path}"
+"ui.header.app_version": "HoneyPot %{version}"
+"ui.header.service_open": "Click for the machine settings"

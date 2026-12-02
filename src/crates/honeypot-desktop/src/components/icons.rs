@@ -120,6 +120,9 @@ app_icons! {
     MoveUp => ArrowUp,
     MoveDown => ArrowDown,
     Info => Info,
+    // Header navigation (one icon per section).
+    NavTasks => ListChecks,
+    NavKanban => Columns3,
 }
 
 /// The app's asset source: the selected Lucide icons, then the default component icons.
@@ -163,36 +166,53 @@ pub enum IconBtnKind {
     Danger,
 }
 
-/// The dark label shown when the pointer rests on an icon button.
+/// The dark label shown when the pointer rests on an icon button. One line per entry; the
+/// first line is the title (600), the others are details.
 pub struct TooltipView {
-    text: SharedString,
+    lines: Vec<SharedString>,
 }
 
 impl Render for TooltipView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(theme::radius_small())
+            .bg(c(theme::TEXT))
+            .text_color(c(theme::SURFACE))
+            .font_family(theme::SANS)
+            .text_size(px(theme::TEXT_META))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .shadow_md();
+        for (i, line) in self.lines.iter().enumerate() {
+            let row = div().child(line.clone());
+            body = body.child(if i == 0 && self.lines.len() > 1 {
+                row.font_weight(FontWeight::SEMIBOLD)
+            } else if i > 0 {
+                row.text_color(c(theme::BORDER_STRONG))
+            } else {
+                row
+            });
+        }
         // Offset from the pointer, so the label does not sit under it.
-        div().pl(px(10.)).pt(px(16.)).child(
-            div()
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(theme::radius_small())
-                .bg(c(theme::TEXT))
-                .text_color(c(theme::SURFACE))
-                .font_family(theme::SANS)
-                .text_size(px(theme::TEXT_META))
-                .font_weight(FontWeight::MEDIUM)
-                .whitespace_nowrap()
-                .shadow_md()
-                .child(self.text.clone()),
-        )
+        div().pl(px(10.)).pt(px(16.)).child(body)
     }
 }
 
 /// Attaches the tooltip `text` to an element.
 pub fn with_tooltip(element: Stateful<Div>, text: SharedString) -> Stateful<Div> {
+    with_tooltip_lines(element, vec![text])
+}
+
+/// Attaches a tooltip of several lines: a title, then details (counters, paths, versions).
+pub fn with_tooltip_lines(element: Stateful<Div>, lines: Vec<SharedString>) -> Stateful<Div> {
     element.tooltip(move |_, cx| {
-        let text = text.clone();
-        cx.new(|_| TooltipView { text }).into()
+        let lines = lines.clone();
+        cx.new(|_| TooltipView { lines }).into()
     })
 }
 
@@ -208,7 +228,7 @@ fn icon_button_base(id: impl Into<ElementId>, name: AppIcon, label: SharedString
         .role(Role::Button)
         .aria_label(label.clone())
         .child(icon(name, ICON));
-    with_tooltip(base, label)
+    with_tooltip(super::focusable(base), label)
 }
 
 /// A square button that only shows an icon. `label` is its tooltip and its accessible name
@@ -241,6 +261,7 @@ pub fn icon_button_disabled(
     icon_button_base(id, name, label.into())
         .text_color(c(theme::BORDER_STRONG))
         .cursor_default()
+        .tab_stop(false)
 }
 
 /// A round colored badge with an icon (decision kinds, orchestration step kinds).

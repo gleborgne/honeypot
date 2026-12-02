@@ -12,8 +12,13 @@ use crate::viewmodel::TagKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BtnKind {
-    /// Amber, the one main action of a screen.
+    /// Dark (`text`) with a white label: the one main action of a screen or a dialog.
     Primary,
+    /// Amber with a dark label. Only for the user's answer to what waits for them: Approve on a
+    /// human gate, Allow on a permission request (DESIGN.md: accent = "your turn").
+    // The screens opt in one by one; until one does, nothing builds it.
+    #[allow(dead_code)]
+    Accent,
     /// White with a border.
     Secondary,
     /// White with a red border and text (reject, abort).
@@ -44,9 +49,16 @@ pub fn button_with_icon(
         .child(label.into())
 }
 
-/// A button shown but not usable now (an action in progress, or not possible yet).
+/// A button shown but not usable now (an action in progress, or not possible yet). It leaves
+/// the keyboard tab order.
 pub fn disabled(button: Stateful<Div>) -> Stateful<Div> {
-    button.opacity(0.45).cursor_default()
+    button.opacity(0.45).cursor_default().tab_stop(false)
+}
+
+/// Makes a clickable element reachable with Tab, activated with Enter or Space (GPUI turns
+/// them into a click), and shows the focus ring when focus came from the keyboard.
+pub fn focusable(element: Stateful<Div>) -> Stateful<Div> {
+    element.tab_index(0).focus_visible(theme::focus_ring)
 }
 
 fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
@@ -62,11 +74,20 @@ fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
         .text_size(px(theme::TEXT_SECONDARY))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
-        .cursor_pointer();
+        .cursor_pointer()
+        .role(Role::Button);
+    let base = focusable(base);
     let base = match kind {
         BtnKind::Primary => base
+            .bg(c(theme::TEXT))
+            .text_color(c(theme::SURFACE))
+            .font_weight(FontWeight::SEMIBOLD)
+            .border_1()
+            .border_color(c(theme::TEXT)),
+        BtnKind::Accent => base
             .bg(c(theme::ACCENT))
             .text_color(c(theme::TEXT))
+            .font_weight(FontWeight::SEMIBOLD)
             .border_1()
             .border_color(c(theme::ACCENT)),
         BtnKind::Secondary => base
@@ -85,7 +106,11 @@ fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
             .border_color(c(theme::SURFACE)),
     };
     match kind {
-        BtnKind::Primary => base.hover(|s| s.opacity(0.88)),
+        BtnKind::Primary => base.hover(|s| {
+            s.bg(c(theme::PRIMARY_HOVER))
+                .border_color(c(theme::PRIMARY_HOVER))
+        }),
+        BtnKind::Accent => base.hover(|s| s.opacity(0.88)),
         BtnKind::Danger => base.hover(|s| s.bg(c(theme::DANGER_BG))),
         _ => base.hover(|s| s.bg(c(theme::SURFACE_MUTED))),
     }
@@ -158,17 +183,23 @@ pub fn tab(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Stateful<Div> {
-    let base = div()
-        .id(id)
-        .px(px(12.))
-        .py(px(8.))
-        .text_size(px(theme::TEXT_SECONDARY))
-        .font_weight(FontWeight::MEDIUM)
-        .cursor_pointer()
-        .border_b_2();
+    let base = focusable(
+        div()
+            .id(id)
+            .px(px(12.))
+            .py(px(8.))
+            .text_size(px(theme::TEXT_SECONDARY))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .role(Role::Tab)
+            .border_b_2(),
+    );
+    // Selected: `text` underline and 600 weight (DESIGN.md "Tabs"); the accent is not a
+    // selection color.
     let base = if selected {
         base.text_color(c(theme::TEXT))
-            .border_color(c(theme::ACCENT))
+            .font_weight(FontWeight::SEMIBOLD)
+            .border_color(c(theme::TEXT))
     } else {
         base.text_color(c(theme::TEXT_SUBTLE))
             .border_color(c(theme::SURFACE))
@@ -183,18 +214,21 @@ pub fn choice(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Stateful<Div> {
-    let base = div()
-        .id(id)
-        .px(px(10.))
-        .py(px(5.))
-        .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
-        .cursor_pointer()
-        .border_1();
+    let base = focusable(
+        div()
+            .id(id)
+            .px(px(10.))
+            .py(px(5.))
+            .rounded(theme::radius_small())
+            .text_size(px(theme::TEXT_SECONDARY))
+            .cursor_pointer()
+            .border_1(),
+    );
+    // Selected: neutral, like the selected task (`text` border on `surface-muted`).
     let base = if selected {
-        base.bg(theme::accent_soft())
-            .border_color(c(theme::ACCENT))
-            .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
+        base.bg(c(theme::SURFACE_MUTED))
+            .border_color(c(theme::TEXT))
+            .text_color(c(theme::TEXT))
             .font_weight(FontWeight::MEDIUM)
     } else {
         base.bg(c(theme::SURFACE))
