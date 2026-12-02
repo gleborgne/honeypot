@@ -64,6 +64,9 @@ pub enum EngineError {
     /// Other executions work on the same current branch (§8): forcing is needed.
     #[error("other executions share the branch: going back would erase their work")]
     RollbackBlocked,
+    /// Only an execution the service stopped by crashing or closing can be resumed.
+    #[error("execution {0} was not interrupted: there is nothing to resume")]
+    NotInterrupted(ExecutionId),
 }
 
 impl EngineError {

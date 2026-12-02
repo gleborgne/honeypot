@@ -176,6 +176,10 @@ api:
     unknown_template: "modèle inconnu"
     unknown_rule: "permission apprise introuvable"
     repo_inside_project: "un dépôt se trouve dans le dossier du projet : ses fichiers ne peuvent pas être supprimés"
+    # Batch D — execution lifecycle
+    not_interrupted: "cette exécution n'a pas été interrompue : il n'y a rien à reprendre"
+    resume_failed: "l'exécution n'a pas pu reprendre"
+    unknown_harness: "harnais inconnu"
 
 config:
   severity:
@@ -648,6 +652,7 @@ ui:
       supervised: "supervisé"
   tasks:
     group:
+      attention: "À reprendre"
       in_progress: "En cours"
       other: "Autres"
       todo: "À faire"
@@ -664,6 +669,77 @@ ui:
     quit: "Quitter"
     show: "Afficher HoneyPot"
     tooltip: "HoneyPot"
+  # Batch D — execution lifecycle
+  lifecycle:
+    action:
+      answer: "Répondre (%{n})"
+      cancel_execution: "Annuler l'exécution"
+      open_ide: "Ouvrir dans mon IDE"
+      open_inbox: "Voir ses demandes (%{n})"
+      open_terminal: "Ouvrir un terminal"
+      relaunch: "Relancer"
+      resume: "Reprendre"
+      retry_now: "Réessayer maintenant"
+      working: "En cours…"
+    confirm:
+      cancel_execution_body: "Tous les agents s'arrêtent et l'exécution se termine comme annulée. Le worktree, la branche et les points de reprise restent : tu pourras relancer la tâche ou la clôturer plus tard."
+      cancel_execution_go: "Annuler l'exécution"
+      cancel_execution_title: "Annuler toute l'exécution ?"
+      cancel_step_body: "L'étape en cours s'arrête et échoue ; l'orchestration suit alors sa règle on_error (réessayer, passer ou arrêter). Ce que les agents ont déjà écrit reste dans le worktree."
+      cancel_step_go: "Annuler l'étape"
+      cancel_step_title: "Annuler l'étape en cours ?"
+      force_body: "D'autres exécutions travaillent sur la même branche. Revenir en arrière effacerait aussi leur travail. Ne force que si ce travail peut être perdu."
+      force_go: "Forcer le retour"
+      force_title: "Cette branche est partagée"
+      keep: "Ne rien faire"
+      rewind_body: "Le code revient à ce point de reprise et « %{step} » s'exécute à nouveau. Ce qui a suivi est défait ; le journal garde tout l'historique."
+      rewind_go: "Revenir en arrière"
+      rewind_title: "Revenir avant « %{step} » ?"
+    duration:
+      days: "%{n} j"
+      hours: "%{n} h"
+      minutes: "%{n} min"
+    history:
+      back_to_latest: "Revenir à la dernière"
+      latest: "dernière"
+      older_notice: "Tu lis une exécution plus ancienne. Son journal, son diff et ses étapes restent lisibles ; les actions portent sur la dernière."
+      run: "Exécution %{n}"
+      title: "Exécutions"
+      unknown_status: "inconnu"
+    meta:
+      changed: "%{files} fichiers · +%{added} −%{removed}"
+      no_change: "aucun changement pour l'instant"
+      ran: "a duré %{duration}"
+      since: "depuis %{duration}"
+    notice:
+      interrupted: "Des exécutions se sont arrêtées avec le service : %{tasks}. Ouvres-en une pour la reprendre."
+      dismiss: "Masquer"
+    open_failed: "Impossible de l'ouvrir : %{detail}"
+    queue:
+      harness_limit: "attend une place %{quota} (limite %{limit})"
+      project_limit: "attend une place du projet (limite %{limit})"
+      quota_paused: "attend : quota %{quota} en pause"
+      ready: "démarre dans un instant"
+      total_limit: "attend une place HoneyPot (limite %{limit})"
+    quota:
+      paused: "quota %{quota} en pause"
+      title: "Quotas en pause"
+    reason:
+      cancelled_title: "Annulée"
+      failed_help: "Lis le journal de l'étape en échec, puis relance la tâche ou reviens à un point de reprise."
+      failed_title: "Pourquoi elle a échoué"
+      interrupted_help: "Reprendre la relance à partir de la première étape non terminée ; les étapes déjà faites sont gardées."
+      interrupted_title: "Le service s'est arrêté pendant l'exécution"
+      none: "Le service n'a pas donné de raison."
+      paused_help: "Ses agents repartent quand le quota revient. Réessaie maintenant si tu penses qu'il est revenu."
+      paused_title: "En attente d'un quota de harnais"
+    step:
+      calls: "peut appeler %{names}"
+    task:
+      criteria: "Critères de réussite"
+      no_description: "Pas de description. Modifie la tâche pour dire ce que « fini » veut dire."
+      ticket: "Ouvrir le ticket"
+      title: "À propos de cette tâche"
 
 # Batch E (inbox, task proposals, human review), flat keys
 "ui.inbox.group.proposals": "Tâches proposées par les agents"

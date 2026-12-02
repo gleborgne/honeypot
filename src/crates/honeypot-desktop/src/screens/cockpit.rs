@@ -5,14 +5,15 @@ use std::time::Duration;
 
 use gpui_kit::base::SelectableText;
 use gpui_kit::*;
-use honeypot_core::{ExecutionId, ExecutionStatus, RequestId, TaskId};
+use honeypot_core::{ExecutionId, RequestId, TaskId};
 
-use crate::app::{Route, Shell};
+use crate::app::Shell;
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::conversation::{self, Composer};
 use crate::screens::launch::LaunchDialog;
+use crate::screens::lifecycle::{self, LifecycleState};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, LogRow};
@@ -50,6 +51,8 @@ pub struct CockpitState {
     chat_agent: Option<String>,
     transcript: Option<AgentTranscript>,
     copied: bool,
+    /// History, confirmations and the "why" of the execution (`screens/lifecycle.rs`).
+    pub life: LifecycleState,
 }
 
 impl CockpitState {
@@ -79,6 +82,7 @@ impl CockpitState {
             chat_agent: None,
             transcript: None,
             copied: false,
+            life: LifecycleState::default(),
         }
     }
 
@@ -86,11 +90,13 @@ impl CockpitState {
     pub fn rebuilt(&self, store: &mut Store, window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let mut fresh = Self::new(window, cx);
         fresh.tab = self.tab;
+        fresh.life.notice_dismissed = self.life.notice_dismissed;
         if let Some(task) = self.selected.clone() {
             fresh.select(&task, store, window, cx);
         }
         fresh.target = self.target;
         fresh.chat_agent = self.chat_agent.clone();
+        fresh.life.viewing = self.life.viewing.clone();
         fresh.reload(store);
         fresh
     }
@@ -103,6 +109,7 @@ impl CockpitState {
         _cx: &mut Context<Shell>,
     ) {
         if self.selected.as_ref() != Some(task) {
+            self.life.reset();
             self.target = 0;
             self.chat_agent = None;
             if self.tab == Tab::Chat {
@@ -120,8 +127,20 @@ impl CockpitState {
         let Some(task) = self.selected.clone() else {
             return;
         };
-        let exec = store.client.execution(&task);
-        self.exec = store.keep(exec).flatten();
+        self.exec = match self.life.viewing.clone() {
+            Some(older) => {
+                let exec = store.client.execution_by_id(&task, &older);
+                // While the cache loads, keep the older execution on screen.
+                store
+                    .keep(exec)
+                    .or_else(|| self.exec.take().filter(|e| e.id == older))
+            }
+            None => {
+                let exec = store.client.execution(&task);
+                store.keep(exec).flatten()
+            }
+        };
+        self.life.reload(&task, store);
         self.entries.clear();
         self.rows.clear();
         self.diff_lines.clear();
@@ -258,7 +277,8 @@ fn task_list(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .gap_1()
         .p_3()
         .overflow_y_scroll()
-        .size_full();
+        .size_full()
+        .children(lifecycle::interrupted_notice(shell, cx));
     for (group, cards) in groups {
         list = list.child(div().mt_2().child(section_label(format!(
             "{} · {}",
@@ -383,13 +403,18 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .into_any_element();
     };
 
+    let older = shell.cockpit.life.viewing.is_some();
     div()
+        .relative()
         .flex_1()
         .min_w_0()
         .h_full()
         .flex()
         .flex_col()
         .child(header(shell, &card, &exec, cx))
+        .children(older.then(|| lifecycle::older_banner(cx)))
+        .children(lifecycle::error_line(shell, cx))
+        .children(lifecycle::reason_panel(shell, &exec, cx))
         .child(
             div()
                 .flex_1()
@@ -406,6 +431,7 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
                 )
                 .child(side_panel(shell, &exec, cx)),
         )
+        .children(lifecycle::confirm_overlay(shell, cx))
         .into_any_element()
 }
 
@@ -416,9 +442,6 @@ fn header(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let (bg, fg, dot) = viewmodel::status_colors(exec.status);
-    let id = exec.id.clone();
-    let id2 = exec.id.clone();
-    let task = card.id.clone();
     let mode = match exec.mode {
         WorkMode::Worktree => tr("ui.mode.worktree"),
         WorkMode::CurrentBranch => tr("ui.mode.current_branch"),
@@ -428,80 +451,15 @@ fn header(
         .clone()
         .map(|b| format!(" · {b}"))
         .unwrap_or_default();
-    let _ = shell;
-    let mut actions = div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .children(super::close_task::close_button(card, exec.status, cx));
-    if exec.status == ExecutionStatus::WaitingReview {
-        actions = actions.child(
-            button(
-                "open-review",
-                tr("ui.cockpit.open_review"),
-                BtnKind::Primary,
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.go(Route::Review(task.clone()), window, cx)
-            })),
-        );
-    }
-    if exec.status == ExecutionStatus::Paused {
-        let id = exec.id.clone();
-        actions = actions.child(
-            button("resume", tr("ui.cockpit.resume"), BtnKind::Primary).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    let id = id.clone();
-                    this.call(
-                        window,
-                        cx,
-                        move |client| client.control(&id, ControlAction::Resume),
-                        |_, _, _, _| {},
-                    );
-                },
-            )),
-        );
-    }
-    if matches!(
-        exec.status,
-        ExecutionStatus::Running
-            | ExecutionStatus::WaitingAnswer
-            | ExecutionStatus::WaitingReview
-            | ExecutionStatus::Paused
-    ) {
-        let pausable = exec.status != ExecutionStatus::Paused;
-        if pausable {
-            let id = id.clone();
-            actions = actions.child(
-                button("pause", tr("ui.cockpit.pause"), BtnKind::Secondary).on_click(cx.listener(
-                    move |this, _, window, cx| {
-                        let id = id.clone();
-                        this.call(
-                            window,
-                            cx,
-                            move |client| client.control(&id, ControlAction::Pause),
-                            |_, _, _, _| {},
-                        );
-                    },
-                )),
-            );
-        }
-        actions = actions.child(
-            button("cancel-step", tr("ui.cockpit.cancel_step"), BtnKind::Danger).on_click(
-                cx.listener(move |this, _, window, cx| {
-                    let id = id2.clone();
-                    this.call(
-                        window,
-                        cx,
-                        move |client| client.control(&id, ControlAction::CancelStep),
-                        |_, _, _, _| {},
-                    );
-                }),
-            ),
-        );
-    }
+    // An older execution is only read: the actions apply to the latest one.
+    let actions = if shell.cockpit.life.viewing.is_some() {
+        div()
+    } else {
+        lifecycle::action_bar(shell, card, exec, cx)
+    };
     div()
         .flex()
+        .flex_wrap()
         .flex_none()
         .items_center()
         .gap_3()
@@ -526,12 +484,13 @@ fn header(
                         .text_size(px(theme::TEXT_META))
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(format!(
-                            "{} · {} · {}{} · {}",
+                            "{} · {} · {}{} · {} · {}",
                             card.project,
                             exec.orchestration,
                             mode,
                             branch,
-                            viewmodel::format_age(exec.minutes)
+                            viewmodel::format_age(exec.minutes),
+                            lifecycle::header_meta(exec)
                         )),
                 ),
         )
@@ -542,6 +501,30 @@ fn header(
             Some(dot),
         ))
         .child(actions)
+}
+
+/// The agents of a step (harness, model, who it may call) and why it waits for a slot.
+fn step_extra(exec: &ExecutionView, step: &StepView) -> Vec<Div> {
+    let line = |text: String, color: u32| {
+        div()
+            .text_size(px(theme::TEXT_META))
+            .text_color(c(color))
+            .child(text)
+    };
+    let mut lines = Vec::new();
+    if let Some(agents) = exec.step_agents.get(step.id.as_str()) {
+        let (main, calls) = viewmodel::step_agents_text(agents);
+        lines.extend(main.map(|t| line(t, theme::TEXT_STRONG_MUTED)));
+        lines.extend(calls.map(|t| line(t, theme::TEXT_SUBTLE)));
+    }
+    for queued in exec
+        .queue
+        .iter()
+        .filter(|q| q.step.as_ref() == Some(&step.id))
+    {
+        lines.push(line(viewmodel::queue_text(queued), theme::LINK));
+    }
+    lines
 }
 
 fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
@@ -577,7 +560,8 @@ fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
                                 .text_size(px(theme::TEXT_META))
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(viewmodel::step_meta(step)),
-                        ),
+                        )
+                        .children(step_extra(exec, step)),
                 ),
         );
     }
@@ -586,6 +570,15 @@ fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
     lanes = lanes.child(section_label(tr("ui.cockpit.lanes")));
     if exec.lanes.is_empty() {
         lanes = lanes.child(muted(tr("ui.cockpit.no_lanes")));
+    }
+    // Agents waiting for a slot outside a known step.
+    for queued in exec.queue.iter().filter(|q| q.step.is_none()) {
+        lanes = lanes.child(
+            div()
+                .text_size(px(theme::TEXT_META))
+                .text_color(c(theme::LINK))
+                .child(viewmodel::queue_text(queued)),
+        );
     }
     for lane in &exec.lanes {
         let total: f32 = lane
@@ -1189,6 +1182,10 @@ fn side_panel(
         .border_l_1()
         .border_color(c(theme::BORDER))
         .overflow_y_scroll();
+    let older = shell.cockpit.life.viewing.is_some();
+    panel = panel
+        .child(lifecycle::task_section(shell, cx))
+        .child(lifecycle::history_section(shell, &exec.id, cx));
     if let Some(next) = &exec.next_decision {
         panel = panel.child(
             div()
@@ -1216,22 +1213,6 @@ fn side_panel(
                 ))),
         );
     }
-    let waiting: Vec<_> = shell
-        .store
-        .inbox
-        .iter()
-        .filter(|d| d.execution == exec.id)
-        .collect();
-    if !waiting.is_empty() {
-        panel = panel.child(
-            button(
-                "answer-now",
-                trn("ui.cockpit.answer_now", waiting.len()),
-                BtnKind::Primary,
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Inbox, window, cx))),
-        );
-    }
     panel = panel.child(sessions_section(shell, cx));
     panel = panel.child(section_label(tr("ui.cockpit.checkpoints")));
     if exec.checkpoints.is_empty() {
@@ -1239,7 +1220,7 @@ fn side_panel(
     }
     for checkpoint in &exec.checkpoints {
         let id = checkpoint.id.clone();
-        let exec_id = exec.id.clone();
+        let label = viewmodel::checkpoint_label(&checkpoint.label);
         panel = panel.child(
             div()
                 .flex()
@@ -1266,7 +1247,7 @@ fn side_panel(
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(viewmodel::format_age(checkpoint.minutes_ago)),
                         )
-                        .child(
+                        .children((!older).then(|| {
                             div()
                                 .id(format!("goback-{}", checkpoint.id))
                                 .text_size(px(theme::TEXT_META))
@@ -1274,20 +1255,11 @@ fn side_panel(
                                 .text_color(c(theme::LINK))
                                 .cursor_pointer()
                                 .hover(|s| s.text_color(c(theme::LINK_HOVER)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    let (exec, checkpoint) = (exec_id.clone(), id.clone());
-                                    this.call(
-                                        window,
-                                        cx,
-                                        move |client| {
-                                            client
-                                                .control(&exec, ControlAction::GoBackTo(checkpoint))
-                                        },
-                                        |_, _, _, _| {},
-                                    );
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    lifecycle::ask_rewind(this, id.clone(), label.clone(), cx)
                                 }))
-                                .child(tr("ui.cockpit.go_back_here")),
-                        ),
+                                .child(tr("ui.cockpit.go_back_here"))
+                        })),
                 ),
         );
     }

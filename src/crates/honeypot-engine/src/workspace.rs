@@ -186,6 +186,51 @@ impl Workspace {
         })
     }
 
+    /// Reopens the workspace an interrupted execution prepared (its `WorkspacePrepared`
+    /// record), to resume it. Nothing is created: every working directory must still be
+    /// there. `repos` is the frozen configuration of the execution (sources and checks).
+    pub fn reopen(
+        record: &honeypot_core::projection::WorkspaceRecord,
+        repos: &[RepoConfig],
+        exec_dir: &Path,
+    ) -> Result<Self, EngineError> {
+        let mode = match record.mode {
+            honeypot_core::WorkMode::Worktree => WorkspaceMode::Worktree,
+            honeypot_core::WorkMode::CurrentBranch => WorkspaceMode::CurrentBranch,
+        };
+        let mut out = Vec::new();
+        for repo in &record.repos {
+            let config = repos
+                .iter()
+                .find(|r| r.name == repo.name)
+                .ok_or_else(|| EngineError::UnknownRepo(repo.name.clone()))?;
+            if !repo.workdir.is_dir() {
+                return Err(EngineError::Invalid(format!(
+                    "the working directory of repository {:?} is gone: {}",
+                    repo.name,
+                    repo.workdir.display()
+                )));
+            }
+            out.push(RepoWorkspace {
+                name: repo.name.clone(),
+                source: PathBuf::from(&config.path),
+                workdir: repo.workdir.clone(),
+                branch: match mode {
+                    WorkspaceMode::Worktree => repo.branch.clone(),
+                    WorkspaceMode::CurrentBranch => None,
+                },
+                checks: config.checks.clone(),
+            });
+        }
+        let scratch_dir = exec_dir.join("workspace");
+        std::fs::create_dir_all(&scratch_dir).map_err(|e| EngineError::io(&scratch_dir, e))?;
+        Ok(Self {
+            mode,
+            repos: out,
+            scratch_dir,
+        })
+    }
+
     /// Removes the worktrees and `hp/` branches of a workspace whose execution never
     /// started (a later start step failed). Best effort: errors are only traced.
     pub fn discard(&self) {

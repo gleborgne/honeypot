@@ -155,7 +155,12 @@ impl HttpClient {
     }
 
     /// One request; the body of a 2xx answer as text.
-    fn send(&self, method: Method, path: &str, body: Option<&Value>) -> ClientResult<String> {
+    pub(super) fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<String> {
         let result = self.send_once(method.clone(), path, body);
         if result == Err(ClientError::Unauthorized) && self.reload_token() {
             return self.send_once(method, path, body);
@@ -240,7 +245,7 @@ impl HttpClient {
         })
     }
 
-    fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
+    pub(super) fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
         let text = self.send(Method::GET, path, None)?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
@@ -345,7 +350,7 @@ impl HttpClient {
         Ok(tasks)
     }
 
-    fn project_of(&self, task: &TaskId) -> ClientResult<ProjectId> {
+    pub(super) fn project_of(&self, task: &TaskId) -> ClientResult<ProjectId> {
         if let Some(project) = lock(&self.task_projects).get(task) {
             return Ok(project.clone());
         }
@@ -356,13 +361,35 @@ impl HttpClient {
             .ok_or_else(|| ClientError::NotFound(task.to_string()))
     }
 
-    fn task_detail(&self, task: &TaskId) -> ClientResult<ApiTask> {
+    pub(super) fn task_detail(&self, task: &TaskId) -> ClientResult<ApiTask> {
         let project = self.project_of(task)?;
         self.get(&format!(
             "/projects/{}/tasks/{}",
             segment(project.as_str()),
             segment(task.as_str())
         ))
+    }
+
+    /// The execution changed: read it again next time.
+    pub(super) fn forget(&self, id: &ExecutionId) {
+        lock(&self.finished).remove(id);
+    }
+
+    /// The cockpit view of any execution of a project.
+    pub(super) fn view_of(
+        &self,
+        project: &ProjectId,
+        id: &ExecutionId,
+    ) -> ClientResult<ExecutionView> {
+        let exec = self.api_execution(id)?;
+        let defs = self.definitions(project);
+        let mut view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
+        view.lanes = self.lanes(&exec);
+        // The header counts the changed files and lines; no diff yet (no worktree) counts zero.
+        if let Ok(diff) = self.diff(id) {
+            view.diff_stats = api::diff_stats(&diff);
+        }
+        Ok(view)
     }
 
     fn api_execution(&self, id: &ExecutionId) -> ClientResult<ApiExecution> {
@@ -685,31 +712,19 @@ impl ServiceClient for HttpClient {
         let Some(id) = detail.latest_execution else {
             return Ok(None);
         };
-        let exec = self.api_execution(&id)?;
-        let defs = self.definitions(&detail.project);
-        let mut view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
-        view.lanes = self.lanes(&exec);
-        // The header counts the changed files and lines; no diff yet (no worktree) counts zero.
-        if let Ok(diff) = self.diff(&id) {
-            view.diff_stats = api::diff_stats(&diff);
-        }
-        Ok(Some(view))
+        self.view_of(&detail.project, &id).map(Some)
     }
 
     fn control(&self, execution: &ExecutionId, action: ControlAction) -> ClientResult<()> {
         let base = format!("/executions/{}", segment(execution.as_str()));
-        let (path, body) = match action {
-            ControlAction::Pause => (format!("{base}/pause"), None),
-            ControlAction::Resume => (format!("{base}/resume"), None),
+        let path = match action {
+            ControlAction::Pause => format!("{base}/pause"),
+            ControlAction::Resume => format!("{base}/resume"),
             // The service cancels the innermost running step.
-            ControlAction::CancelStep => (format!("{base}/steps/cancel"), None),
-            ControlAction::GoBackTo(step) => {
-                (format!("{base}/rewind"), Some(json!({ "step": step })))
-            }
+            ControlAction::CancelStep => format!("{base}/steps/cancel"),
         };
-        self.send(Method::POST, &path, body.as_ref())?;
-        // The execution changed: read it again next time.
-        lock(&self.finished).remove(execution);
+        self.send(Method::POST, &path, None)?;
+        self.forget(execution);
         Ok(())
     }
 

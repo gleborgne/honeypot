@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! honeypot-desktop [--mock] [--url http://127.0.0.1:7420] [--token <token>] [--lang fr|en] [--screen <name>]
+//!                  [--task <id> [--execution <id>]]
 //! ```
 
 mod app;
@@ -14,6 +15,7 @@ mod i18n;
 mod images;
 mod logo;
 mod notify;
+mod opener;
 mod screens;
 mod store;
 mod theme;
@@ -38,6 +40,8 @@ use i18n::tr;
 struct Config {
     client: Arc<dyn ServiceClient>,
     route: Route,
+    /// The task opened at start (`--task`), and one of its older executions (`--execution`).
+    task: Option<(honeypot_core::TaskId, Option<honeypot_core::ExecutionId>)>,
 }
 
 impl Global for Config {}
@@ -49,6 +53,8 @@ struct Args {
     token: Option<String>,
     lang: Option<String>,
     screen: Option<String>,
+    task: Option<String>,
+    execution: Option<String>,
 }
 
 fn parse_args() -> Args {
@@ -61,6 +67,8 @@ fn parse_args() -> Args {
             "--token" => args.token = it.next(),
             "--lang" => args.lang = it.next(),
             "--screen" => args.screen = it.next(),
+            "--task" => args.task = it.next(),
+            "--execution" => args.execution = it.next(),
             other => eprintln!("honeypot-desktop: ignoring unknown argument `{other}`"),
         }
     }
@@ -84,7 +92,17 @@ fn show_window(cx: &mut App) {
         ..Default::default()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| Shell::new(config.client.clone(), config.route.clone(), window, cx))
+        cx.new(|cx| {
+            let mut shell = Shell::new(config.client.clone(), config.route.clone(), window, cx);
+            if let Some((task, execution)) = &config.task {
+                shell.open_task(task, window, cx);
+                if execution.is_some() {
+                    shell.cockpit.life.viewing = execution.clone();
+                    shell.cockpit.reload(&mut shell.store);
+                }
+            }
+            shell
+        })
     });
     if let Err(error) = opened {
         eprintln!("honeypot-desktop: cannot open the window: {error}");
@@ -128,6 +146,14 @@ fn main() {
         .as_deref()
         .and_then(Route::from_name)
         .unwrap_or(Route::Cockpit);
+    let task = args.task.as_deref().map(|task| {
+        (
+            honeypot_core::TaskId::from(task),
+            args.execution
+                .as_deref()
+                .map(honeypot_core::ExecutionId::from),
+        )
+    });
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
     gpui_kit::application()
@@ -136,7 +162,11 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             fonts::register(cx);
-            cx.set_global(Config { client, route });
+            cx.set_global(Config {
+                client,
+                route,
+                task,
+            });
 
             // The tray icon belongs to this app (not to the service). Created on the main thread.
             let menu = Menu::new();
