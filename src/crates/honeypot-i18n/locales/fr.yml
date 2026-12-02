@@ -45,9 +45,13 @@ cli:
     already_added: "le projet %{id} était déjà ajouté"
     removed: "projet %{id} retiré"
   tasks:
+    closed: "Fermées"
     none: "aucune tâche"
     blocked: " (bloquée)"
   task:
+    closed: "tâche %{id} fermée"
+    reopened: "tâche %{id} rouverte"
+    closed_at: "fermée : %{at}"
     created: "tâche %{id} créée dans %{project}"
     project: "projet : %{project}"
     status: "statut : %{status}"
@@ -60,6 +64,21 @@ cli:
     executions: "exécutions (%{count}) :"
     no_executions: "aucune exécution pour l'instant"
     execution_line: "%{id}  %{orchestration}  %{status}  %{started}"
+  release:
+    nothing: "rien à libérer"
+    freed: "libéré : %{kind} %{target}"
+    kept: "conservé : %{kind} %{target} (%{reason})"
+    failed: "non libéré : %{kind} %{target} : %{error}"
+    kind:
+      worktree: "worktree"
+      checkpoint_refs: "points de sauvegarde"
+      branch: "branche"
+      session_dir: "dossier de session"
+    reason:
+      unmerged: "commits non fusionnés dans la branche de base"
+      uncommitted_changes: "modifications non commitées"
+      worktree_kept: "son worktree est conservé"
+      checked_out: "branche active du dépôt"
   run:
     started: "exécution %{id} démarrée (%{status})"
   inbox:
@@ -110,6 +129,7 @@ cli:
 
 api:
   error:
+    task_closed: "la tâche est fermée : rouvrez-la d'abord"
     bad_request: "requête invalide"
     empty_title: "le titre est vide"
     forbidden_origin: "l'en-tête Origin n'est pas une adresse locale"
@@ -313,6 +333,32 @@ ui:
     agent_finished: "%{agent} a terminé"
     before_step: "Avant l’étape %{step}"
     tests_green: "Tests au vert"
+  close_task:
+    button: "Fermer la tâche"
+    cancel: "La garder ouverte"
+    closed_group: "Fermées"
+    confirm: "Fermer la tâche"
+    done: "La tâche est fermée. Ce qui a été libéré et ce qui a été gardé :"
+    explain: "La tâche quitte le kanban et les listes de tâches. Son historique, ses artefacts et ses journaux sont conservés. HoneyPot supprime les worktrees de ses exécutions, leurs checkpoints, leurs dossiers de session et les branches hp/ déjà fusionnées dans la branche de base."
+    failed: "%{kind} %{target} : non libéré (%{error})"
+    freed: "%{kind} %{target} : supprimé"
+    keeps: "Rien n’est perdu : une branche non fusionnée et un worktree avec des modifications non commitées sont gardés. Vous pourrez rouvrir la tâche plus tard."
+    kept: "%{kind} %{target} : gardé, %{reason}"
+    kind:
+      branch: "Branche"
+      checkpoint_refs: "Checkpoints"
+      session_dir: "Dossier de session"
+      worktree: "Worktree"
+    none_closed: "Aucune tâche fermée."
+    nothing: "Rien à libérer : les exécutions avaient déjà été nettoyées."
+    ok: "OK"
+    reason:
+      checked_out: "c’est la branche courante"
+      uncommitted_changes: "il contient des modifications non commitées"
+      unmerged: "non fusionnée dans la branche de base"
+      worktree_kept: "son worktree est gardé"
+    reopen: "Rouvrir"
+    title: "Fermer « %{task} » ?"
   cockpit:
     no_sessions: "Aucun agent n'a encore démarré."
     open_chat: "Ouvrir la discussion"

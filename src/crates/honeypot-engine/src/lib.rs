@@ -25,6 +25,7 @@ pub mod messages;
 pub mod permissions;
 pub mod recovery;
 pub mod registry;
+pub mod release;
 pub mod scheduler;
 mod slot;
 mod sync;

@@ -3,12 +3,14 @@
 use std::collections::BTreeSet;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use honeypot_config::model::RepoConfig;
 use honeypot_core::projection::{ScheduledLaunch, TaskRecord};
 use honeypot_core::{
     ExecutionId, ExecutionStatus, KanbanColumn, ProjectEvent, ProjectId, ProjectState, TaskId,
 };
+use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +63,9 @@ pub struct TaskView {
     todo_rank: Option<usize>,
     /// Launch planned for later (§8), if any.
     scheduled: Option<ScheduledLaunch>,
+    /// When the task was closed (§8); `null` while it is open. A closed task is out of
+    /// the kanban columns and of the default lists.
+    closed_at: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     executions: Option<Vec<ExecutionSummary>>,
 }
@@ -97,6 +102,7 @@ pub fn task_view(
         updated_at: record.updated_at,
         todo_rank: state.todo_rank(id),
         scheduled: state.scheduled.get(id).cloned(),
+        closed_at: record.closed_at,
         executions: detail.then(|| {
             record
                 .executions
@@ -134,9 +140,20 @@ pub fn find_task<'a>(state: &'a ProjectState, id: &TaskId) -> ApiResult<&'a Task
         .ok_or_else(|| ApiError::not_found("unknown_task", format!("no task {id}")))
 }
 
-fn views_of(core: &Core, project: &ProjectId) -> ApiResult<Vec<TaskView>> {
+/// Query of the task lists and kanbans: closed tasks are left out by default.
+#[derive(Debug, Default, Deserialize)]
+pub struct ListQuery {
+    #[serde(default)]
+    include_closed: bool,
+}
+
+fn views_of(core: &Core, project: &ProjectId, include_closed: bool) -> ApiResult<Vec<TaskView>> {
     let state = core.project_state(project)?;
-    let mut tasks: Vec<(&TaskId, &TaskRecord)> = state.tasks.iter().collect();
+    let mut tasks: Vec<(&TaskId, &TaskRecord)> = state
+        .tasks
+        .iter()
+        .filter(|(_, r)| include_closed || !r.is_closed())
+        .collect();
     tasks.sort_by_key(|(_, r)| r.created_at);
     Ok(tasks
         .into_iter()
@@ -144,11 +161,17 @@ fn views_of(core: &Core, project: &ProjectId) -> ApiResult<Vec<TaskView>> {
         .collect())
 }
 
+/// `GET /projects/{p}/tasks[?include_closed=true]`.
 pub async fn list(
     State(state): State<AppState>,
     Path(project): Path<String>,
+    Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<TaskView>>> {
-    Ok(Json(views_of(&state.core, &project_id(project))?))
+    Ok(Json(views_of(
+        &state.core,
+        &project_id(project),
+        query.include_closed,
+    )?))
 }
 
 #[derive(Deserialize)]
@@ -347,8 +370,11 @@ const COLUMNS: [KanbanColumn; 9] = [
 pub struct Kanban {
     /// `null` for the global kanban.
     project: Option<ProjectId>,
-    /// Every column, in display order, possibly empty.
+    /// Every column, in display order, possibly empty. Never holds a closed task.
     columns: Vec<KanbanColumnView>,
+    /// Closed tasks, most recently closed first; only with `?include_closed=true`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed: Option<Vec<TaskView>>,
 }
 
 #[derive(Serialize)]
@@ -357,7 +383,9 @@ struct KanbanColumnView {
     tasks: Vec<TaskView>,
 }
 
-fn build_kanban(project: Option<ProjectId>, mut tasks: Vec<TaskView>) -> Kanban {
+fn build_kanban(project: Option<ProjectId>, tasks: Vec<TaskView>, include_closed: bool) -> Kanban {
+    let (mut closed, mut tasks): (Vec<TaskView>, Vec<TaskView>) =
+        tasks.into_iter().partition(|t| t.closed_at.is_some());
     // Ordered tasks first (the `To do` priorities), then by creation date.
     tasks.sort_by_key(|t| (t.todo_rank.is_none(), t.todo_rank, t.created_at));
     let mut columns: Vec<KanbanColumnView> = COLUMNS
@@ -372,23 +400,140 @@ fn build_kanban(project: Option<ProjectId>, mut tasks: Vec<TaskView>) -> Kanban 
             col.tasks.push(task);
         }
     }
-    Kanban { project, columns }
+    closed.sort_by_key(|t| std::cmp::Reverse(t.closed_at));
+    Kanban {
+        project,
+        columns,
+        closed: include_closed.then_some(closed),
+    }
 }
 
+/// `GET /projects/{p}/kanban[?include_closed=true]`.
 pub async fn project_kanban(
     State(state): State<AppState>,
     Path(project): Path<String>,
+    Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Kanban>> {
     let project = project_id(project);
-    let tasks = views_of(&state.core, &project)?;
-    Ok(Json(build_kanban(Some(project), tasks)))
+    let tasks = views_of(&state.core, &project, query.include_closed)?;
+    Ok(Json(build_kanban(
+        Some(project),
+        tasks,
+        query.include_closed,
+    )))
 }
 
-pub async fn global_kanban(State(state): State<AppState>) -> ApiResult<Json<Kanban>> {
+/// `GET /kanban[?include_closed=true]`.
+pub async fn global_kanban(
+    State(state): State<AppState>,
+    Query(query): Query<ListQuery>,
+) -> ApiResult<Json<Kanban>> {
     let core = &state.core;
     let mut all = Vec::new();
     for project in core.project_ids() {
-        all.extend(views_of(core, &project)?);
+        all.extend(views_of(core, &project, query.include_closed)?);
     }
-    Ok(Json(build_kanban(None, all)))
+    Ok(Json(build_kanban(None, all, query.include_closed)))
+}
+
+/// Answer of `close`: the task, and what happened to each resource of its executions.
+#[derive(Serialize)]
+pub struct CloseReport {
+    task: TaskView,
+    /// Worktrees, checkpoint refs, branches and session directories handled, one line
+    /// each (freed, kept with a reason, or failed with an error).
+    resources: Vec<ReleasedResource>,
+}
+
+/// `POST /projects/{p}/tasks/{t}/close` (§8): only when every execution of the task is
+/// finished. Journals `TaskClosed`, then frees the resources of each execution, best
+/// effort. Closing a closed task again retries the freeing.
+pub async fn close(
+    State(state): State<AppState>,
+    Path((project, task)): Path<(String, String)>,
+) -> ApiResult<Json<CloseReport>> {
+    let core = &state.core;
+    let (project, task) = (project_id(project), task_id(task));
+    let pstate = core.project_state(&project)?;
+    let record = find_task(&pstate, &task)?;
+    let live = record.executions.iter().any(|e| {
+        core.exec_status(&project, &e.execution)
+            .is_some_and(is_active)
+    });
+    if live {
+        return Err(ApiError::conflict(
+            "execution_active",
+            "the task has an execution in progress",
+        ));
+    }
+    if !record.is_closed() {
+        core.append_project(&project, ProjectEvent::TaskClosed { task: task.clone() })?;
+    }
+    let targets: Vec<ReleaseTarget> = record
+        .executions
+        .iter()
+        .map(|e| release_target(core, &project, &e.execution))
+        .collect();
+    let resources = tokio::task::spawn_blocking(move || {
+        targets
+            .iter()
+            .flat_map(release_execution)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(ApiError::internal)?;
+    for line in &resources {
+        tracing::info!(task = %task, resource = ?line, "closing a task");
+    }
+    let pstate = core.project_state(&project)?;
+    let record = find_task(&pstate, &task)?;
+    Ok(Json(CloseReport {
+        task: task_view(core, &project, &pstate, &task, record, true),
+        resources,
+    }))
+}
+
+/// What an execution may have left: the repositories of its frozen configuration
+/// (only those it worked on, when known), its worktrees and session directories.
+fn release_target(core: &Core, project: &ProjectId, execution: &ExecutionId) -> ReleaseTarget {
+    let state = core.exec_state(project, execution);
+    let mut repos: Vec<RepoConfig> = state
+        .as_ref()
+        .and_then(|st| st.resolved_config.get("project")?.get("repos").cloned())
+        .and_then(|r| serde_json::from_value(r).ok())
+        .unwrap_or_default();
+    if let Some(workspace) = state.as_ref().and_then(|st| st.workspace.as_ref()) {
+        repos.retain(|r| workspace.repos.iter().any(|w| w.name == r.name));
+    }
+    ReleaseTarget {
+        execution: execution.clone(),
+        exec_dir: core.layout.execution_dir(project, execution),
+        session_dir: core.layout.sessions_dir().join(execution.as_str()),
+        repos: repos
+            .into_iter()
+            .map(|r| ReleaseRepo {
+                name: r.name,
+                source: r.path.into(),
+            })
+            .collect(),
+    }
+}
+
+/// `POST /projects/{p}/tasks/{t}/reopen`: the task is back in the kanban. Worktrees
+/// are not recreated: the next launch prepares a new workspace.
+pub async fn reopen(
+    State(state): State<AppState>,
+    Path((project, task)): Path<(String, String)>,
+) -> ApiResult<Json<TaskView>> {
+    let core = &state.core;
+    let (project, task) = (project_id(project), task_id(task));
+    let pstate = core.project_state(&project)?;
+    if find_task(&pstate, &task)?.is_closed() {
+        core.append_project(&project, ProjectEvent::TaskReopened { task: task.clone() })?;
+    }
+    let pstate = core.project_state(&project)?;
+    let record = find_task(&pstate, &task)?;
+    Ok(Json(task_view(
+        core, &project, &pstate, &task, record, true,
+    )))
 }

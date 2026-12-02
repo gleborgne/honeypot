@@ -44,6 +44,10 @@ pub fn render(task: &Value, style: Style) -> Vec<String> {
         ));
     }
     lines.push(status);
+    let closed_at = text(task, "closed_at");
+    if !closed_at.is_empty() {
+        lines.push(style.dim(&t!("cli.task.closed_at", at = closed_at)));
+    }
 
     let ticket = text(task, "ticket_url");
     if !ticket.is_empty() {

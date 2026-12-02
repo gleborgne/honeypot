@@ -57,6 +57,11 @@ pub fn routes() -> Router<AppState> {
             "/projects/{project}/tasks/{task}/dependencies/{dependency}",
             put(tasks::add_dependency).delete(tasks::remove_dependency),
         )
+        .route("/projects/{project}/tasks/{task}/close", post(tasks::close))
+        .route(
+            "/projects/{project}/tasks/{task}/reopen",
+            post(tasks::reopen),
+        )
         .route("/projects/{project}/kanban", get(tasks::project_kanban))
         .route("/kanban", get(tasks::global_kanban))
         // Executions

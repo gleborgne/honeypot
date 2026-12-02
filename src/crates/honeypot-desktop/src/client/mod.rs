@@ -758,6 +758,41 @@ pub enum ServiceEvent {
     Disconnected(String),
 }
 
+// ---------------------------------------------------------------- closed tasks
+
+/// A closed task (§8): out of the kanban and the task lists, it can be reopened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClosedTask {
+    pub id: TaskId,
+    pub project: ProjectId,
+    pub title: String,
+    pub closed_at: Option<jiff::Timestamp>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseOutcome {
+    Freed,
+    Kept,
+    Failed,
+}
+
+/// One line of the report of a closed task: a worktree, the checkpoints, a branch or a session
+/// folder of one execution, freed, kept (with the reason) or not freed (with the error).
+/// `kind` and `reason` are the service's codes, translated by the screen.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ReleasedLine {
+    pub kind: String,
+    #[serde(default)]
+    pub repo: Option<String>,
+    pub target: String,
+    pub outcome: ReleaseOutcome,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 // ---------------------------------------------------------------- the trait
 
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
@@ -784,6 +819,13 @@ pub trait ServiceClient: Send + Sync + 'static {
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId>;
     /// Sorts the priorities of the "To do" column.
     fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()>;
+    /// Closed tasks of all projects, most recently closed first.
+    fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>>;
+    /// Closes a finished task and frees its worktrees, checkpoints and merged branches; returns
+    /// what was freed and what was kept. The service refuses while an execution is live.
+    fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>>;
+    /// Puts a closed task back in the kanban.
+    fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()>;
 
     /// Latest execution of a task, `None` if it never started.
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>>;
