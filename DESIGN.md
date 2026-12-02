@@ -8,15 +8,79 @@ exact layout; this file extracts the rules so the desktop app (GPUI) stays consi
 Do not edit the files in `docs/design/`: they are reference copies. Change the canvas, then
 copy the new version.
 
-## Principles
+## Identity (read this first)
 
+HoneyPot is a **hive**. The agents work; the human passes by to check the hive and harvest
+decisions, then leaves. The user does **not** live in HoneyPot. They come for two short gestures:
+
+1. **Take stock** — "where is each task?" Answered in ten seconds, without a click.
+2. **Decide** — answer what waits for them, fast and safely, then go back to their own work.
+
+Every screen serves one of these gestures. Watching agents work live is possible (the task
+screen) but it is never the default path. When in doubt, remove what invites the user to stay.
+
+- **Honey amber means "your turn".** The accent (`accent`, the color of honey) marks what waits
+  for the human, and nothing else: a badge, a dot, a band, a group title. It is **not** a button
+  color. Buttons that answer a decision are `Primary` (dark), so that a "Yes" on a database
+  command does not invite a reflex click.
 - **Calm and dense.** A warm off-white background, white work surfaces, thin borders.
   No shadows except on floating menus. Color carries meaning (state), never decoration.
-- **The human is the bottleneck.** What waits for the user ("À toi de jouer") is the only
-  thing painted with the accent color.
+- **The screen speaks the situation.** The main button follows the state (the reviewer asks for
+  changes → "Ask for changes" is primary; a step failed → "Have the agents fix it" is primary).
+  After the user answers, the place of the buttons says what was done ("Allowed at 10:42").
+- **One number, one definition.** A count shown in two places is the same count, computed by the
+  same function, with the same words.
 - **Names from the YAML are code.** Project names, step ids, agent names, branches,
-  file names and quotas use the monospace font.
-- **Every screen works at narrow widths.** Side columns wrap under the main column.
+  file names and quotas use the monospace font. Show the project **display name**, not its id.
+- **Every screen works from 1280 to 2560px.** Side columns wrap under the main column when
+  narrow; wide screens use the space (more columns), never a narrow column lost in the middle.
+
+## Voice
+
+- French uses **tu**. Short, calm, factual sentences. One idea per sentence.
+- Say what happens and what it costs, not how it works: "Revenir ici · annule 3 étapes".
+- Empty states speak the situation and the next thing: "Rien ne t'attend. 2 tâches avancent sans
+  toi." Never a bare "Aucun élément".
+- Help text lives in tooltips, not under every button.
+- **One word per notion**, in both languages:
+
+| Notion | FR | EN |
+|---|---|---|
+| A human gate in a task | décision | decision |
+| Code review by an agent step | revue (par un agent) | agent review |
+| Review by the human | relecture | review |
+| Saved point to go back to | point de reprise | checkpoint |
+| Conditions a task must meet | critères de réussite | success criteria |
+| One run of an orchestration | exécution | run |
+| Folder of a project | dossier du projet | project folder |
+| Failed / interrupted / quota-paused tasks | à reprendre | to resume |
+| Waiting for a free harness slot | en attente d'une place | waiting for a slot |
+
+## Navigation
+
+Four header entries, with their label at every width (icon + text):
+
+| Entry | Route | Content |
+|---|---|---|
+| **Accueil / Home** (default) | `Home` | The dashboard: "your turn" group first, then every active task on one line. |
+| **Tâches / Tasks** | `Tasks` | All tasks (to do, active, done, closed). List or kanban toggle; the task screen opens from a row. |
+| **Discussion / Chat** | `Chats` | Free chats, grouped by project. |
+| **Configuration** | `Config` | Projects, agents, orchestrations, this machine (sub-navigation on the left). |
+
+Shortcuts Ctrl+1 … Ctrl+4 follow this order. The decision series ("À ton tour") and the review
+are reached from Home; they are not header entries.
+
+## Dashboard (Home)
+
+- One line per active task: name + project · step `3/7 · implementation` · state (color **and**
+  icon shape) · reason when blocked (`permission · 2 min`, `tests en échec`) · since when ·
+  `silencieux depuis 7 min` when an agent went quiet.
+- Groups in this order: **À toi** · **Avancent seules** · **En attente d'une place** ·
+  **À reprendre** · **Terminées aujourd'hui** (folded). Empty groups are hidden.
+- A summary line on top: "Depuis 9 h 10 : 2 terminées · 1 en échec · 3 t'attendent".
+- The "À toi" group starts the decision series (button + keyboard). When nothing waits: "Rien ne
+  t'attend" and what runs.
+- Readable on a second screen: no hover needed to understand a line.
 
 ## Screens
 
@@ -31,6 +95,9 @@ copy the new version.
 | 7 | `Orchestrations.dc.html` | Orchestrations | Browse and inspect orchestrations |
 | 8 | `Projet.dc.html` | Réglages du projet / Project settings | Repos, harnesses, limits, permissions |
 | — | `Header.dc.html` | Shared header | Logo, project switcher, sections, live counters, "New task" |
+
+The mockups predate the Identity, Navigation and Dashboard sections above. Where they disagree,
+this file wins (the Home dashboard has no mockup; the nav has four entries, not seven).
 
 ## Color tokens
 
@@ -77,9 +144,8 @@ copy the new version.
 
 - **Buttons.** Primary (`BtnKind::Primary`): `text` background, white 600 text, hover
   `#3A3833`. Secondary: white, `border-strong`. Destructive: white, `danger` text, `#E0B4AE`
-  border. Accent (`BtnKind::Accent`): `accent` background, `text` 600 label; only for the answer
-  that unblocks an agent (Approve on a gate, Allow on a permission). Small: 4px 10px, 12px,
-  radius 8px. The accent is never the generic "primary" color.
+  border. Small: 4px 10px, 12px, radius 8px. Answers to a decision (Approve, Allow) are
+  `Primary`; `BtnKind::Accent` is not used for buttons (see Identity).
 - **Selection.** Selected tabs, choices, toggles and nav items are neutral: `text` color and
   weight, `surface-muted` background or `text` border/underline. Never `accent`: the accent
   means "waiting for you".
@@ -99,11 +165,9 @@ copy the new version.
   Kinds: read `text-subtle`, write `write`, command `text`, mcp `link`, you `success`.
 - **Tabs.** 13px, 2px `text` bottom border on the selected tab, selected text 600.
 - **Header.** Logo, project switcher (chevron-down icon, ellipsis, full name in the tooltip),
-  nav (Lucide icon + label), counters, service chip, "New task". Three tiers on the window
-  width (`HeaderSize` in `app.rs`): below 1560px the nav is icon-only with a tooltip
-  (label, shortcut) and the counters fold into one chip (`2 running +2`); from 1560px the labels
-  come back and the chip reads `2 running · 2 queued`; from 1900px the counters are inline with
-  the harness quotas. The counters chip tooltip lists the details and says whether they cover
+  nav (the four entries of Navigation, Lucide icon + label at every width), counters, "New task".
+  The counters read `2 actifs · 2 en attente` (never `+2`); from 1900px they are inline with the
+  harness quotas. The service chip shows only when the service has a problem. The counters chip tooltip lists the details and says whether they cover
   "All projects" (they are machine-wide). The "Your turn" badge (`accent`) counts the decisions
   the inbox lists for the current project filter. The service chip reads "Service OK" and its
   tooltip gives the state, the root folder and the app version.
@@ -117,8 +181,8 @@ copy the new version.
   tab stop. A custom clickable div goes through `components::focusable(div().id(..))`. A
   disabled element sets `.tab_stop(false)`. Tab / Shift+Tab move between them (gpui-kit root);
   Enter and Space fire `on_click`.
-- **App shortcuts** (`app::bind_keys`, context `HoneyPot`): Ctrl+N new task, Ctrl+1 … Ctrl+7
-  the nav sections in order, Esc closes the open dialog (`Shell::close_top_dialog`). On macOS
+- **App shortcuts** (`app::bind_keys`, context `HoneyPot`): Ctrl+N new task, Ctrl+1 … Ctrl+4
+  the nav entries in order, Esc closes the open dialog (`Shell::close_top_dialog`). On macOS
   the `primary!` macro turns Ctrl into Cmd.
 - **Screen shortcuts.** A screen that wants its own keys (A/R to approve or reject, J/K to move):
   1. declare `actions!(inbox, [Approve, Reject, Next, Previous])` in the screen module and a
@@ -151,14 +215,18 @@ copy the new version.
 
 ## States → colors
 
-| State | Color |
-|-------|-------|
-| Queued / to do | ring `text-subtle` |
-| Running | `running` (steps), `success` dot (task) |
-| Waiting for the human (answer, review, permission) | `accent` |
-| Succeeded | `success` |
-| Failed / cancelled | `danger` |
-| Paused (quota) / interrupted | `text-subtle` |
+Five families, the same everywhere (task list, dashboard, kanban, steps, chips). Each state also
+has its own icon shape, so color is never the only signal.
+
+| Family | States | Color |
+|-------|-------|-------|
+| Runs | running (task and step) | `running` (blue) |
+| Your turn | answer, review, permission | `accent` (amber) |
+| Done | succeeded | `success` (green) |
+| Waiting | to do, waiting for a slot, paused (human or quota) | `text-subtle` (gray) |
+| Problem | failed, interrupted | `danger` (red) |
+
+A task that waits for a harness slot is **not** running: gray, "en attente d'une place".
 
 ## Language
 
