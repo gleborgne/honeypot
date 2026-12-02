@@ -7,8 +7,13 @@
 //! ```
 //!
 //! Without `--mock`, the app connects to the local service, or starts it (`service_process.rs`).
-//! With `--mock`, `--screen` also takes `onboarding`, `connection-failed` and `onboarding-done`
-//! to show the start-up screens.
+//! With `--mock`, `--screen` also takes the start-up screens (`demo::STARTUP`):
+//!
+//! - First run: `onboarding` (step 1, Claude Code found, Codex missing),
+//!   `onboarding-tools-found`, `onboarding-tools-missing`, `onboarding-tools-checking`,
+//!   `onboarding-root` (step 2), `onboarding-project` (step 3), `onboarding-done`.
+//! - Connection failed: `connection-failed` (= `connection-failed-port`),
+//!   `connection-failed-no-service`, `connection-failed-token`, `connection-failed-other`.
 //!
 //! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings.rs`):
 //!
@@ -36,6 +41,7 @@ mod components;
 mod demo;
 mod editor;
 mod fonts;
+mod harness_check;
 mod i18n;
 mod images;
 mod layout;
@@ -63,7 +69,7 @@ use client::cache::CachedClient;
 use client::http::{HttpClient, ServiceAddress};
 use client::mock::MockClient;
 use i18n::tr;
-use service_process::{Failure, ServiceState, Supervisor};
+use service_process::Supervisor;
 
 /// What the windows need to build a shell. Lives as long as the process (the tray keeps it alive).
 #[derive(Clone)]
@@ -183,21 +189,6 @@ fn tray_icon_image() -> Icon {
     Icon::from_rgba(rgba.into_raw(), w, h).expect("valid icon buffer")
 }
 
-/// The service state shown by the mock for a start-up `--screen`.
-fn mock_service(screen: Option<&str>) -> (ServiceState, bool) {
-    match screen {
-        Some("onboarding") => (ServiceState::NeedsRoot, false),
-        Some("connection-failed") => (
-            ServiceState::Failed(Failure::Exited(
-                "address 127.0.0.1:7420 already in use (os error 10048)".into(),
-            )),
-            false,
-        ),
-        Some("onboarding-done") => (ServiceState::Running { managed: true }, true),
-        _ => (ServiceState::Running { managed: false }, false),
-    }
-}
-
 /// The language: `--lang`, else the machine settings, else `HONEYPOT_LANG` and the system.
 fn init_language(lang: Option<&str>) {
     honeypot_i18n::init_from_env();
@@ -215,7 +206,8 @@ fn main() {
     let mut args = parse_args();
     init_language(args.lang.as_deref());
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
-        let (state, ready) = mock_service(args.screen.as_deref());
+        let (state, ready) = demo::startup_service(args.screen.as_deref());
+        harness_check::set_fixed(demo::mock_harnesses(args.screen.as_deref()));
         // Some screens need a demo in a given state (the empty inbox, a review without verdict).
         args.screen = args.screen.map(|s| demo::canonical(&s).to_owned());
         screens::catalog_kit::set_demo(args.screen.clone());
@@ -223,7 +215,7 @@ fn main() {
         let mock = match args.screen.as_deref() {
             Some("inbox-empty") => mock.without_decisions(),
             Some("review-bare") => mock.without_verdict(),
-            Some("project-empty") => mock.without_projects(),
+            Some("project-empty" | "onboarding-project") => mock.without_projects(),
             _ => mock,
         };
         (Arc::new(mock), Supervisor::fixed(state), ready)
@@ -233,6 +225,8 @@ fn main() {
         eprintln!("honeypot-desktop: service {}", address.base_url);
         let service = Supervisor::new(address.clone(), service_process::data_layout());
         service.start();
+        // Claude Code / Codex installed? PATH and `--version` only, in the background.
+        harness_check::start();
         let client = Arc::new(CachedClient::new(Arc::new(HttpClient::new(address))));
         (client, service, false)
     };
