@@ -807,9 +807,44 @@ pub async fn get_orchestration(
             .get(name.as_str())
             .ok_or_else(|| not_found("orchestration", &name))?;
         let used_by = usage::orchestration_users(&catalog, &file.path);
-        item_json(&catalog, view, &name, file, &used_by).map(Json)
+        let mut item = item_json(&catalog, view, &name, file, &used_by)?;
+        item["tasks"] = orchestration_tasks(core, &catalog, &file.path);
+        Ok(Json(item))
     })
     .await
+}
+
+/// The open tasks that run the orchestration at `path`: their latest execution uses it, or a
+/// launch is planned with it. Only in the projects where that file is the one seen by name.
+fn orchestration_tasks(core: &Core, catalog: &Catalog, path: &Path) -> Value {
+    let mut out = Vec::new();
+    for project in catalog.projects.keys() {
+        let orchestrations = catalog.orchestrations_for(Some(project.as_str()));
+        let Some((&name, _)) = orchestrations.iter().find(|(_, f)| f.path == path) else {
+            continue;
+        };
+        let id = ProjectId::from(project.as_str());
+        let Ok(state) = core.project_state(&id) else {
+            continue;
+        };
+        for (task, record) in &state.tasks {
+            if record.is_closed() {
+                continue;
+            }
+            let runs = record
+                .executions
+                .last()
+                .is_some_and(|e| e.orchestration == name);
+            let planned = state
+                .scheduled
+                .get(task)
+                .is_some_and(|s| s.orchestration == name);
+            if runs || planned {
+                out.push(json!({ "project": project, "id": task, "title": record.title }));
+            }
+        }
+    }
+    Value::Array(out)
 }
 
 pub async fn orchestration_used_by(

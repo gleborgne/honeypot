@@ -240,6 +240,7 @@ fn source_of(item: AgentFile) -> DocSource {
         hash: item.hash,
         text: item.text,
         used_by: item.used_by,
+        tasks: item.tasks,
     }
 }
 
@@ -1004,7 +1005,12 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
             )
             .on_click(cx.listener(|this, _, _, cx| ask_delete(this, cx))),
         )
-        .child(div().w(px(1.)).h(px(20.)).mx_2().bg(c(theme::BORDER)))
+        ;
+    let save_bar = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .children(save_status(dirty, doc.saved, match doc.view { ViewMode::Form => form_errors.len(), ViewMode::Yaml => doc.problems.iter().filter(|p| !p.warning).count() }))
         .child(if dirty && !doc.saving {
             icon_button(
                 "agent-discard",
@@ -1018,7 +1024,6 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
         } else {
             icon_button_disabled("agent-discard", AppIcon::Rollback, tr("ui.catalog.discard"))
         })
-        .children((doc.saved && !dirty).then(saved_note))
         .child(save_btn);
 
     let mut meta = doc_meta(doc);
@@ -1035,50 +1040,22 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
         meta = meta.children(harness_health_tag(&harness, &health));
     }
 
+    let head = editor_head(
+        icon_badge(AppIcon::Agent, theme::RUNNING_BG, theme::RUNNING_TEXT),
+        doc.name.clone(),
+        meta,
+        used_by_row("ui.catalog.used_by.label", &doc.used_by, &doc.tasks),
+        actions,
+        save_bar,
+        960.,
+    );
     let mut page = div()
         .w_full()
-        .max_w(px(920.))
+        .max_w(px(960.))
         .flex()
         .flex_col()
         .gap_4()
-        .p_6()
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .min_w_0()
-                                .child(icon_badge(
-                                    AppIcon::Agent,
-                                    theme::RUNNING_BG,
-                                    theme::RUNNING_TEXT,
-                                ))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(22.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(doc.name.clone()),
-                                ),
-                        )
-                        .child(meta),
-                )
-                .child(actions),
-        )
-        .child(used_by_row(&doc.used_by));
+        .p_6();
 
     if let Some(pending) = &pending {
         page = page.child(pending_banner(
@@ -1163,7 +1140,7 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
             }
         }
     }
-    page_scroller("agent-page", page)
+    editor_frame("agent-page", head, page)
 }
 
 /// Quiet lines over the form: what it cannot show, what a save from it does to comments.

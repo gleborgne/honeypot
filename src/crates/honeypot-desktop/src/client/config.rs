@@ -129,6 +129,14 @@ pub struct UsedBy {
     pub path: PathBuf,
 }
 
+/// An open task that runs an orchestration (its latest execution, or a planned launch).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TaskUse {
+    pub project: ProjectId,
+    pub id: String,
+    pub title: String,
+}
+
 /// An agent or orchestration file as read: `definition` is the parsed form.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct ConfigItem<T> {
@@ -142,6 +150,9 @@ pub struct ConfigItem<T> {
     pub text: String,
     pub definition: T,
     pub used_by: Vec<UsedBy>,
+    /// The open tasks that run it (orchestrations only).
+    #[serde(default)]
+    pub tasks: Vec<TaskUse>,
 }
 
 pub type AgentFile = ConfigItem<AgentDraft>;
@@ -1689,6 +1700,7 @@ impl ConfigClient for MockClient {
             text,
             definition: def.clone(),
             used_by: s.agent_users(name),
+            tasks: Vec::new(),
         })
     }
 
@@ -1801,6 +1813,7 @@ impl ConfigClient for MockClient {
             text: text.clone(),
             definition: json!({ "name": name }),
             used_by: s.orchestration_users(name),
+            tasks: self.tasks_running(name),
         })
     }
 

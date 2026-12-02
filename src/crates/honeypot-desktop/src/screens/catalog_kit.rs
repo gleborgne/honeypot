@@ -14,7 +14,7 @@ use honeypot_core::ProjectId;
 use crate::app::Shell;
 use crate::catalog_draft::LocalProblem;
 use crate::client::config::{
-    ConfigDiagnostic, ConfigScope, DiagnosticSeverity, UsedBy, UsedByKind,
+    ConfigDiagnostic, ConfigScope, DiagnosticSeverity, TaskUse, UsedBy, UsedByKind,
 };
 use crate::components::*;
 use crate::i18n::{tr, trf};
@@ -525,6 +525,8 @@ pub struct Doc {
     pub yaml: Entity<EditorState>,
     pub view: ViewMode,
     pub used_by: Vec<UsedBy>,
+    /// The open tasks that run the file (orchestrations).
+    pub tasks: Vec<TaskUse>,
     pub problems: Vec<Problem>,
     /// The file changed since it was read (`Some(None)`: it is gone).
     pub conflict: Option<Option<String>>,
@@ -543,6 +545,7 @@ pub struct DocSource {
     pub hash: String,
     pub text: String,
     pub used_by: Vec<UsedBy>,
+    pub tasks: Vec<TaskUse>,
 }
 
 impl Doc {
@@ -576,6 +579,7 @@ impl Doc {
             yaml,
             view: ViewMode::Form,
             used_by: source.used_by,
+            tasks: source.tasks,
             problems: Vec::new(),
             conflict: None,
             saving: false,
@@ -600,6 +604,7 @@ impl Doc {
         self.hash = source.hash;
         self.base_text = source.text;
         self.used_by = source.used_by;
+        self.tasks = source.tasks;
         self.path = source.path;
         self.scope = source.scope;
         self.location = source.location;
@@ -690,20 +695,140 @@ pub fn doc_meta(doc: &Doc) -> Div {
         .child(div().font_family(theme::MONO).child(short_path(&doc.path)))
 }
 
-/// "Used by": one chip per file.
-pub fn used_by_row(used_by: &[UsedBy]) -> Div {
+/// The status next to Save: problems to fix first, else unsaved changes, else "Saved".
+pub fn save_status(dirty: bool, saved: bool, problems: usize) -> Option<Div> {
+    let line = || {
+        div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .text_size(px(theme::TEXT_SECONDARY))
+    };
+    if problems > 0 {
+        return Some(
+            line()
+                .text_color(c(theme::DANGER))
+                .child(icon(AppIcon::CircleAlert, ICON_SMALL))
+                .child(trf(
+                    "ui.catalog.problems_count",
+                    &[("n", problems.to_string())],
+                )),
+        );
+    }
+    if dirty {
+        return Some(
+            line()
+                .text_color(c(theme::TEXT_STRONG_MUTED))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(7.))
+                        .rounded_full()
+                        .bg(c(theme::ACCENT)),
+                )
+                .child(tr("ui.catalog.unsaved")),
+        );
+    }
+    saved.then(saved_note)
+}
+
+/// The pinned top of an editor: who the file is (badge, name, place, users) on the left, the
+/// file actions and the save bar on the right. It stays in view while the form scrolls, so
+/// Save is never below the fold.
+pub fn editor_head(
+    badge: Div,
+    name: String,
+    meta: Div,
+    used_by: Div,
+    file_actions: Div,
+    save_bar: Div,
+    max_w: f32,
+) -> Div {
+    div()
+        .flex_none()
+        .w_full()
+        .flex()
+        .justify_center()
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(
+            div()
+                .w_full()
+                .max_w(px(max_w))
+                .px_6()
+                .pt_5()
+                .pb_3()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .min_w_0()
+                                        .child(badge)
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(22.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(name),
+                                        ),
+                                )
+                                .child(meta),
+                        )
+                        .child(file_actions.flex_none()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_3()
+                        .child(div().flex_1().min_w_0().child(used_by))
+                        .child(save_bar.flex_none()),
+                ),
+        )
+}
+
+/// An editor: the pinned head over the scrolling page.
+pub fn editor_frame(id: &'static str, head: Div, page: Div) -> AnyElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .flex_col()
+        .child(head)
+        .child(div().flex_1().min_h_0().child(page_scroller(id, page)))
+        .into_any_element()
+}
+
+/// "Used by": one chip per file. `label` is the catalogue key of the label (its gender
+/// follows the kind of file in French).
+pub fn used_by_row(label: &str, used_by: &[UsedBy], tasks: &[TaskUse]) -> Div {
     let mut row = div()
         .flex()
         .flex_wrap()
         .items_center()
         .gap_1p5()
         .text_size(px(theme::TEXT_META))
-        .child(
-            div()
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(tr("ui.catalog.used_by.label")),
-        );
-    if used_by.is_empty() {
+        .child(div().text_color(c(theme::TEXT_SUBTLE)).child(tr(label)));
+    if used_by.is_empty() && tasks.is_empty() {
         return row.child(
             div()
                 .text_color(c(theme::TEXT_SUBTLE))
@@ -713,6 +838,18 @@ pub fn used_by_row(used_by: &[UsedBy]) -> Div {
     for u in used_by {
         row = row.child(chip(
             used_by_name(u),
+            theme::SURFACE_MUTED,
+            theme::TEXT_STRONG_MUTED,
+            None,
+        ));
+    }
+    for t in tasks {
+        row = row.child(chip(
+            trf(
+                "ui.catalog.used_by.task",
+                &[("title", t.title.clone()), ("project", t.project.to_string())],
+            )
+            .to_string(),
             theme::SURFACE_MUTED,
             theme::TEXT_STRONG_MUTED,
             None,
@@ -921,7 +1058,9 @@ pub fn list_column(
         .flex()
         .flex_col()
         .gap_1()
-        .w(px(290.))
+        .w(relative(0.2))
+        .min_w(px(260.))
+        .max_w(px(380.))
         .flex_none()
         .p_3()
         .border_r_1()

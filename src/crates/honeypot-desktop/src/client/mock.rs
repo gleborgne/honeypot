@@ -56,6 +56,26 @@ const ADDABLE: [&str; 2] = ["docs-site", "mobile-app"];
 const LIVE_TASK: &str = "t-azure";
 
 impl MockClient {
+    /// The open demo tasks whose orchestration is `name`.
+    pub(super) fn tasks_running(&self, name: &str) -> Vec<super::config::TaskUse> {
+        self.lock()
+            .tasks
+            .iter()
+            .filter(|t| t.orchestration == name)
+            .filter(|t| {
+                !matches!(
+                    t.status,
+                    Some(ExecutionStatus::Succeeded | ExecutionStatus::Cancelled)
+                )
+            })
+            .map(|t| super::config::TaskUse {
+                project: t.project.clone(),
+                id: t.id.to_string(),
+                title: t.title.clone(),
+            })
+            .collect()
+    }
+
     /// A demo where nothing waits for the human (the empty inbox).
     pub fn without_decisions(self) -> Self {
         {

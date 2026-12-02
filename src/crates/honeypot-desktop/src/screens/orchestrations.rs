@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::component::input::{Editor, Input, InputState};
+use gpui_kit::component::input::{Editor, Input, InputState, Textarea, TextareaState};
 use gpui_kit::*;
 use honeypot_config::model::{ActionKind, GateKind, Orchestration, Step};
 use honeypot_core::ProjectId;
@@ -51,7 +51,7 @@ struct OrchDoc {
 /// overrides and the inner steps of loops travel in it untouched.
 struct OrchForm {
     base: Orchestration,
-    description: Entity<InputState>,
+    description: Entity<TextareaState>,
     steps: Vec<StepRow>,
     selected: Option<usize>,
 }
@@ -171,12 +171,25 @@ impl StepRow {
 
 impl OrchForm {
     fn new(base: Orchestration, window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let description = text_input(
-            base.description.as_deref().unwrap_or_default(),
-            tr("ui.catalog.orch.description_placeholder"),
+        // Several lines: a description often explains when to pick the orchestration.
+        let text = base.description.clone().unwrap_or_default();
+        let description = cx.new(|cx| {
+            let mut state = TextareaState::new(window, cx)
+                .auto_grow(2, 8)
+                .placeholder(tr("ui.catalog.orch.description_placeholder"));
+            state.set_value(text, window, cx);
+            state
+        });
+        cx.subscribe_in(
+            &description,
             window,
-            cx,
-        );
+            |_: &mut Shell, _, event: &gpui_kit::component::input::InputEvent, _, cx| {
+                if matches!(event, gpui_kit::component::input::InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         let steps = base
             .steps
             .iter()
@@ -251,6 +264,7 @@ fn source_of(item: OrchestrationFile) -> DocSource {
         hash: item.hash,
         text: item.text,
         used_by: item.used_by,
+        tasks: item.tasks,
     }
 }
 
@@ -1100,7 +1114,12 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
             )
             .on_click(cx.listener(|this, _, _, cx| ask_delete(this, cx))),
         )
-        .child(div().w(px(1.)).h(px(20.)).mx_2().bg(c(theme::BORDER)))
+        ;
+    let save_bar = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .children(save_status(dirty, doc.saved, match doc.view { ViewMode::Form => form_errors.len(), ViewMode::Yaml => doc.problems.iter().filter(|p| !p.warning).count() }))
         .child(if dirty && !doc.saving {
             icon_button(
                 "orch-discard",
@@ -1114,53 +1133,24 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
         } else {
             icon_button_disabled("orch-discard", AppIcon::Rollback, tr("ui.catalog.discard"))
         })
-        .children((doc.saved && !dirty).then(saved_note))
         .child(save_btn);
 
+    let head = editor_head(
+        icon_badge(AppIcon::Workflow, theme::KIND_QUESTION_BG, theme::RUNNING_TEXT),
+        doc.name.clone(),
+        doc_meta(doc),
+        used_by_row("ui.catalog.used_by.label_feminine", &doc.used_by, &doc.tasks),
+        actions,
+        save_bar,
+        1180.,
+    );
     let mut page = div()
         .w_full()
         .max_w(px(1180.))
         .flex()
         .flex_col()
         .gap_4()
-        .p_6()
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .min_w_0()
-                                .child(icon_badge(
-                                    AppIcon::Workflow,
-                                    theme::KIND_QUESTION_BG,
-                                    theme::RUNNING_TEXT,
-                                ))
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(22.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(doc.name.clone()),
-                                ),
-                        )
-                        .child(doc_meta(doc)),
-                )
-                .child(actions),
-        )
-        .child(used_by_row(&doc.used_by));
+        .p_6();
 
     if let Some(pending) = &pending {
         page = page.child(pending_banner(
@@ -1266,7 +1256,7 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
             .child(div().flex_1().min_w_0().child(main))
             .child(flow),
     );
-    page_scroller("orch-page", page)
+    editor_frame("orch-page", head, page)
 }
 
 fn problems(list: &[Problem], cx: &mut Context<Shell>) -> Div {
@@ -1291,7 +1281,9 @@ fn problems(list: &[Problem], cx: &mut Context<Shell>) -> Div {
 /// The steps in order, as a vertical flow; loops show their inner steps indented.
 fn flow_column(steps: Option<&[Step]>, _cx: &mut Context<Shell>) -> Div {
     let mut column = div()
-        .w(px(280.))
+        .w(relative(0.3))
+        .min_w(px(220.))
+        .max_w(px(320.))
         .flex_none()
         .flex()
         .flex_col()
@@ -1388,7 +1380,7 @@ fn form_view(
         field(
             tr("ui.catalog.orch.description"),
             Some(tr("ui.catalog.orch.description_hint")),
-            Input::new(&form.description),
+            Textarea::new(&form.description),
         ),
     );
     let mut list = div().flex().flex_col().gap_2();
