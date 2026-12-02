@@ -358,12 +358,10 @@ fn failed(failure: &Failure, url: Option<String>, cx: &mut Context<Shell>) -> An
             },
             BtnKind::Primary,
         )
-        .on_click(cx.listener(
-            |shell, _, _, cx| {
-                shell.service.start();
-                cx.notify();
-            },
-        )),
+        .on_click(cx.listener(|shell, _, _, cx| {
+            shell.service.start();
+            cx.notify();
+        })),
     );
     if let Some(log) = log.filter(|l| l.is_file()) {
         actions = actions.child(

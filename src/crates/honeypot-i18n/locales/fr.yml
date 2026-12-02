@@ -1296,6 +1296,8 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.service.failure.port_in_use": "Le service n'a pas pu démarrer : son port est déjà utilisé par un autre programme, ou par un service HoneyPot qui démarre encore."
 "ui.service.failure.port_in_use_help": "Si un service HoneyPot tourne déjà à l'adresse %{url}, connecte-toi à lui. Sinon ferme le programme qui occupe le port, ou lance l'application sur un autre port (HONEYPOT_PORT), puis réessaie."
 "ui.service.connect_existing": "Se connecter au service existant"
+"ui.chats.list_project": "Projet %{project}"
+"ui.chats.list_project_help": "Discussions du projet %{project}. Choisis un autre projet dans le filtre de l'en-tête."
 # --- polish batch 1 ---
 "ui.header.shortcut": "Ctrl+%{key}"
 "ui.header.decisions_waiting": "Décisions qui t'attendent : %{n}"

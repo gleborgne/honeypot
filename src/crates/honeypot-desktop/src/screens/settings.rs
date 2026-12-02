@@ -1047,8 +1047,16 @@ pub fn settings_tabs(current: SettingsTab, cx: &mut Context<Shell>) -> Div {
         "settings-tabs",
         current,
         &[
-            (SettingsTab::Projects, AppIcon::FolderOpen, tr("ui.settings.tab.projects")),
-            (SettingsTab::Machine, AppIcon::Settings, tr("ui.settings.tab.machine")),
+            (
+                SettingsTab::Projects,
+                AppIcon::FolderOpen,
+                tr("ui.settings.tab.projects"),
+            ),
+            (
+                SettingsTab::Machine,
+                AppIcon::Settings,
+                tr("ui.settings.tab.machine"),
+            ),
         ],
         cx,
         |this: &mut Shell, tab, window, cx| match tab {
@@ -1669,7 +1677,10 @@ fn stats(shell: &Shell, d: &Detail) -> Div {
             .count()
     };
     let running = count(&[ExecutionStatus::Running]);
-    let waiting = count(&[ExecutionStatus::WaitingAnswer, ExecutionStatus::WaitingReview]);
+    let waiting = count(&[
+        ExecutionStatus::WaitingAnswer,
+        ExecutionStatus::WaitingReview,
+    ]);
     let ahead: u32 = d.repos.iter().filter_map(|r| r.ahead).sum();
     let behind: u32 = d.repos.iter().filter_map(|r| r.behind).sum();
     let stat = |value: SharedString, label: SharedString| {
@@ -1822,7 +1833,12 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .max_w(px(PAGE_WIDTH))
         .flex()
         .flex_col()
-        .child(div().px_6().pt_6().child(settings_tabs(SettingsTab::Projects, cx)))
+        .child(
+            div()
+                .px_6()
+                .pt_6()
+                .child(settings_tabs(SettingsTab::Projects, cx)),
+        )
         .child(page.pt_4());
     let mut root = div().relative().size_full().child(scroll("settings", page));
     if shell.settings.guard.is_some() {

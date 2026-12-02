@@ -1113,13 +1113,19 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
                 IconBtnKind::Danger,
             )
             .on_click(cx.listener(|this, _, _, cx| ask_delete(this, cx))),
-        )
-        ;
+        );
     let save_bar = div()
         .flex()
         .items_center()
         .gap_2()
-        .children(save_status(dirty, doc.saved, match doc.view { ViewMode::Form => form_errors.len(), ViewMode::Yaml => doc.problems.iter().filter(|p| !p.warning).count() }))
+        .children(save_status(
+            dirty,
+            doc.saved,
+            match doc.view {
+                ViewMode::Form => form_errors.len(),
+                ViewMode::Yaml => doc.problems.iter().filter(|p| !p.warning).count(),
+            },
+        ))
         .child(if dirty && !doc.saving {
             icon_button(
                 "orch-discard",
@@ -1136,10 +1142,18 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
         .child(save_btn);
 
     let head = editor_head(
-        icon_badge(AppIcon::Workflow, theme::KIND_QUESTION_BG, theme::RUNNING_TEXT),
+        icon_badge(
+            AppIcon::Workflow,
+            theme::KIND_QUESTION_BG,
+            theme::RUNNING_TEXT,
+        ),
         doc.name.clone(),
         doc_meta(doc),
-        used_by_row("ui.catalog.used_by.label_feminine", &doc.used_by, &doc.tasks),
+        used_by_row(
+            "ui.catalog.used_by.label_feminine",
+            &doc.used_by,
+            &doc.tasks,
+        ),
         actions,
         save_bar,
         1180.,

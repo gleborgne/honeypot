@@ -1262,7 +1262,10 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             (LogKind::Write, format!("{step} · {name}"))
         }
         ExecutionEvent::Checkpoint { step, repo, .. } => {
-            let text = trf("ui.log.checkpoint", &[("step", step.to_string()), ("repo", repo.to_string())]);
+            let text = trf(
+                "ui.log.checkpoint",
+                &[("step", step.to_string()), ("repo", repo.to_string())],
+            );
             (LogKind::Event, text.to_string())
         }
         ExecutionEvent::PermissionRequested {

@@ -328,6 +328,31 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .border_r_1()
         .border_color(c(theme::BORDER))
         .overflow_y_scroll();
+    if let Some(project) = &st.project {
+        let project = project.as_str().to_owned();
+        list = list.child(with_tooltip(
+            div()
+                .id("chat-list-project")
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .px_1()
+                .pb_1()
+                .min_w_0()
+                .text_size(px(theme::TEXT_META))
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(icon_colored(
+                    AppIcon::Worktree,
+                    ICON_SMALL,
+                    theme::TEXT_SUBTLE,
+                ))
+                .child(div().flex_1().min_w_0().truncate().child(trf(
+                    "ui.chats.list_project",
+                    &[("project", project.clone())],
+                ))),
+            trf("ui.chats.list_project_help", &[("project", project)]),
+        ));
+    }
     list = list.child(
         button_with_icon(
             "new-chat",
@@ -360,14 +385,17 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 this.chats.reload_detail(&mut this.store);
                 cx.notify();
             }))
+            .min_w_0()
             .child(
                 div()
+                    .truncate()
                     .text_size(px(theme::TEXT_SECONDARY))
                     .font_weight(FontWeight::MEDIUM)
                     .child(title(chat)),
             )
             .child(
                 div()
+                    .truncate()
                     .text_size(px(theme::TEXT_META))
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(format!(
@@ -440,7 +468,17 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .flex_col()
         .items_center()
         .child(header)
-        .child(body)
+        // The same column as the composer: messages and the input line up.
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .max_w(px(860.))
+                .flex()
+                .flex_col()
+                .child(body),
+        )
         .child(composer);
     div()
         .size_full()
@@ -543,6 +581,16 @@ fn header(detail: &ChatDetail, started: bool, cx: &mut Context<Shell>) -> AnyEle
     header.into_any_element()
 }
 
+/// The short name of a permission profile (`writes in its folder`).
+fn profile_key(profile: PermissionProfile) -> &'static str {
+    match profile {
+        PermissionProfile::ReadOnly => "ui.settings.perm.read_only",
+        PermissionProfile::ReadPlusTools => "ui.settings.perm.read_plus_tools",
+        PermissionProfile::WriteWorktree => "ui.settings.perm.write_worktree",
+        PermissionProfile::WriteHome => "ui.settings.perm.write_home",
+    }
+}
+
 /// The right panel: home folder, files changed by the chat, permissions of its agent.
 fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> AnyElement {
     let block = || div().flex().flex_col().gap_1p5();
@@ -576,8 +624,9 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
                 .py_0p5()
                 .rounded(theme::radius_small())
                 .bg(c(theme::SURFACE_MUTED))
-                .child(
+                .child(with_tooltip(
                     div()
+                        .id("chat-home-path")
                         .flex_1()
                         .min_w_0()
                         .truncate()
@@ -587,7 +636,8 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
                             &detail.home,
                             viewmodel::user_home().as_deref(),
                         )),
-                )
+                    detail.home.clone().into(),
+                ))
                 .child(
                     icon_button(
                         "chat-home-reveal",
@@ -666,37 +716,43 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
         .map(|a| a.permissions)
         // The default `chat` agent works in the home folder (§9).
         .or((agent == viewmodel::CHAT_AGENT).then_some(PermissionProfile::WriteHome));
-    let mut permissions = block().child(heading(
-        AppIcon::Shield,
-        trf("ui.chats.perm_title", &[("agent", agent.clone())]),
-    ));
-    match profile {
-        Some(profile) => {
-            let mut list = div().flex().flex_col().gap_0p5();
-            for key in viewmodel::permission_lines(profile) {
-                list = list.child(
-                    div()
-                        .flex()
-                        .gap_1p5()
-                        .text_size(px(theme::TEXT_SECONDARY))
-                        .text_color(c(theme::TEXT_STRONG_MUTED))
-                        // A small round bullet drawn as a div (no glyph).
-                        .child(
-                            div()
-                                .flex_none()
-                                .pt(px(8.))
-                                .child(div().size(px(4.)).rounded_full().bg(c(theme::TEXT_SUBTLE))),
-                        )
-                        .child(div().flex_1().child(tr(key))),
-                );
-            }
-            permissions = permissions.child(list);
-        }
+    let perm_title = trf("ui.chats.perm_title", &[("agent", agent.clone())]);
+    let (summary, mut lines): (SharedString, Vec<SharedString>) = match profile {
+        Some(profile) => (
+            tr(profile_key(profile)),
+            viewmodel::permission_lines(profile)
+                .iter()
+                .map(|key| tr(key))
+                .collect(),
+        ),
         None => {
-            permissions =
-                permissions.child(muted(trf("ui.chats.perm_unknown", &[("agent", agent)])));
+            let unknown = trf("ui.chats.perm_unknown", &[("agent", agent)]);
+            (unknown.clone(), vec![unknown])
         }
-    }
+    };
+    lines.insert(0, perm_title.clone());
+    let shield = with_tooltip_lines(
+        div()
+            .id("chat-perm-shield")
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .text_size(px(theme::TEXT_SECONDARY))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(icon_colored(
+                AppIcon::Shield,
+                ICON_SMALL,
+                theme::TEXT_SUBTLE,
+            ))
+            .child(perm_title),
+        lines,
+    );
+    let mut permissions = block().child(shield).child(
+        div()
+            .text_size(px(theme::TEXT_SECONDARY))
+            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .child(summary),
+    );
     permissions = permissions.child(
         div()
             .id("chat-perm-settings")

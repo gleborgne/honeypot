@@ -849,7 +849,10 @@ pub fn used_by_row(label: &str, used_by: &[UsedBy], tasks: &[TaskUse]) -> Div {
         row = row.child(chip(
             trf(
                 "ui.catalog.used_by.task",
-                &[("title", t.title.clone()), ("project", t.project.to_string())],
+                &[
+                    ("title", t.title.clone()),
+                    ("project", t.project.to_string()),
+                ],
             )
             .to_string(),
             theme::SURFACE_MUTED,
@@ -858,14 +861,10 @@ pub fn used_by_row(label: &str, used_by: &[UsedBy], tasks: &[TaskUse]) -> Div {
         ));
     }
     if tasks.len() > SHOWN {
-        row = row.child(
-            div()
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(trf(
-                    "ui.catalog.used_by.more_tasks",
-                    &[("n", (tasks.len() - SHOWN).to_string())],
-                )),
-        );
+        row = row.child(div().text_color(c(theme::TEXT_SUBTLE)).child(trf(
+            "ui.catalog.used_by.more_tasks",
+            &[("n", (tasks.len() - SHOWN).to_string())],
+        )));
     }
     row
 }
