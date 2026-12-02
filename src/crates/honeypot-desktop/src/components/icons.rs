@@ -123,6 +123,9 @@ app_icons! {
     // Header navigation (one icon per section).
     NavTasks => ListChecks,
     NavKanban => Columns3,
+    // Diff layouts (review).
+    DiffUnified => Rows2,
+    DiffSplit => Columns2,
 }
 
 /// The app's asset source: the selected Lucide icons, then the default component icons.

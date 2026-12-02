@@ -303,7 +303,7 @@ fn card_view(card: &TaskCard, all: &[TaskCard], cx: &mut Context<Shell>) -> impl
         let (text, kind) = viewmodel::badge_view(badge);
         tags = tags.child(tag(text, kind));
     }
-    let mut meta = format!("{} · {}", card.project, card.orchestration);
+    let mut meta = format!("{} · {}", card.project_label(), card.orchestration);
     if let Some(ticket) = &card.ticket {
         meta = format!("{meta} · {ticket}");
     }

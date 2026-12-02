@@ -55,6 +55,30 @@ const ADDABLE: [&str; 2] = ["docs-site", "mobile-app"];
 /// The task whose execution has the full demo data (lanes, log, checkpoints).
 const LIVE_TASK: &str = "t-azure";
 
+/// Human name of a demo project (`name` of its `projet.yaml`).
+fn mock_project_name(id: &str) -> String {
+    match id {
+        "honeypot" => "HoneyPot".into(),
+        "inwink-front" => "Inwink Front".into(),
+        "api-events" => "API Événements".into(),
+        "docs-site" => "Site de documentation".into(),
+        "mobile-app" => "App mobile".into(),
+        other => other.into(),
+    }
+}
+
+/// The demo's "now": the first time it is asked. The demo times (step starts, last agent
+/// activity) are set against it, so they age like real ones while the app runs.
+fn mock_epoch() -> Timestamp {
+    static EPOCH: std::sync::OnceLock<Timestamp> = std::sync::OnceLock::new();
+    *EPOCH.get_or_init(Timestamp::now)
+}
+
+/// `seconds` before the demo's "now".
+fn mock_ago(seconds: i64) -> Timestamp {
+    mock_epoch() - jiff::SignedDuration::from_secs(seconds)
+}
+
 impl MockClient {
     /// The open demo tasks whose orchestration is `name`.
     pub(super) fn tasks_running(&self, name: &str) -> Vec<super::config::TaskUse> {
@@ -571,6 +595,7 @@ impl ServiceClient for MockClient {
         };
         let mk = |id: &str, repos: &[&str]| ProjectSummary {
             id: ProjectId::from(id),
+            name: mock_project_name(id),
             repos: repos.iter().map(|r| r.to_string()).collect(),
             active_tasks: active(id),
         };
@@ -677,6 +702,7 @@ impl ServiceClient for MockClient {
         );
         s.tasks.push(TaskCard {
             id: id.clone(),
+            project_name: mock_project_name(request.project.as_str()),
             project: request.project,
             title: request.title,
             orchestration: request.options.orchestration,
@@ -1367,6 +1393,7 @@ fn task(
     TaskCard {
         id: TaskId::from(id),
         project: ProjectId::from(project),
+        project_name: mock_project_name(project),
         title: title.into(),
         orchestration: orch.into(),
         status,
@@ -1791,20 +1818,42 @@ fn sample_orchestrations() -> Vec<OrchestrationSummary> {
 fn azure_steps() -> Vec<StepView> {
     use StepKind::*;
     use StepState::*;
-    let s = |id: &str, kind, state, detail: &str| StepView {
+    // Started and ended, in minutes before the demo's "now".
+    let s = |id: &str, kind, state, detail: &str, times: (Option<i64>, Option<i64>)| StepView {
         id: StepId::from(id),
         kind,
         state,
         detail: detail.into(),
+        started_at: times.0.map(|m| mock_ago(m * 60)),
+        ended_at: times.1.map(|m| mock_ago(m * 60)),
     };
+    let none = (None, None);
     vec![
-        s("spec", Agent, Succeeded, "Codex gpt-5 · 4 min"),
-        s("validation-plan", HumanGate, Succeeded, "2 min"),
-        s("implementation", Supervised, Running, "3 agents"),
-        s("review", Loop, Queued, "review-adverse · 0/3"),
-        s("relecture-humaine", HumanGate, Queued, "relecture"),
-        s("push", Action, Queued, "git.push"),
-        s("pr", Action, Queued, "pr.create"),
+        s(
+            "spec",
+            Agent,
+            Succeeded,
+            "Codex gpt-5",
+            (Some(24), Some(20)),
+        ),
+        s(
+            "validation-plan",
+            HumanGate,
+            Succeeded,
+            "",
+            (Some(20), Some(18)),
+        ),
+        s(
+            "implementation",
+            Supervised,
+            Running,
+            "3 agents",
+            (Some(18), None),
+        ),
+        s("review", Loop, Queued, "review-adverse · 0/3", none),
+        s("relecture-humaine", HumanGate, Queued, "relecture", none),
+        s("push", Action, Queued, "git.push", none),
+        s("pr", Action, Queued, "pr.create", none),
     ]
 }
 
@@ -1814,6 +1863,13 @@ fn azure_lanes() -> Vec<LaneView> {
         name: name.into(),
         harness: harness.into(),
         blocks: blocks.to_vec(),
+        // Seconds since its last event: dev-2 is silent for long (its tests run).
+        last_activity: Some(mock_ago(match name {
+            "superviseur" => 40,
+            "dev-1" => 12,
+            "dev-2" => 7 * 60 + 5,
+            _ => 6 * 60,
+        })),
         status,
     };
     vec![
@@ -1882,11 +1938,29 @@ fn derived_steps(
             } else {
                 StepState::Queued
             };
+            // Done steps end 7 min apart, the last one 3 min ago; the current one started then.
+            let finished = if status == ExecutionStatus::Succeeded {
+                orch.steps.len()
+            } else {
+                done
+            };
+            let minutes = |m: usize| Some(mock_ago(m as i64 * 60));
+            let (started_at, ended_at) = match state {
+                StepState::Succeeded => {
+                    let end = 3 + 7 * finished.saturating_sub(i + 1);
+                    (minutes(end + 3 + (i % 3) * 2), minutes(end))
+                }
+                StepState::Running | StepState::WaitingHuman => (minutes(3), None),
+                StepState::Failed => (minutes(3), minutes(1)),
+                _ => (None, None),
+            };
             StepView {
                 id: StepId::from(st.id.as_str()),
                 kind: st.kind,
                 state,
                 detail: st.detail.clone(),
+                started_at,
+                ended_at,
             }
         })
         .collect()

@@ -44,6 +44,8 @@ pub struct ExecutionSummary {
 pub struct TaskView {
     id: TaskId,
     project: ProjectId,
+    /// Human name of the project (`projet.yaml`); `null` when it left the root folder.
+    project_name: Option<String>,
     title: String,
     description: String,
     success_criteria: Vec<String>,
@@ -84,6 +86,7 @@ pub fn task_view(
     TaskView {
         id: id.clone(),
         project: project.clone(),
+        project_name: core.project_name(project),
         title: record.title.clone(),
         description: record.description.clone(),
         success_criteria: record.success_criteria.clone(),

@@ -4,6 +4,9 @@
 //! ended and restarted executions alike. Executions journaled before the lane events
 //! existed give no lanes.
 
+use std::collections::BTreeMap;
+
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::event::{EventEnvelope, ExecutionEvent};
@@ -64,6 +67,27 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
     out
 }
 
+/// When each agent (running id) last did something: a message, a tool call or its result,
+/// the end of a turn, an error, a session or status change. What a human sent does not count.
+pub fn last_activity(events: &[EventEnvelope<ExecutionEvent>]) -> BTreeMap<String, Timestamp> {
+    let mut out = BTreeMap::new();
+    for env in events {
+        let agent = match &env.event {
+            ExecutionEvent::AgentMessage { agent, .. }
+            | ExecutionEvent::ToolCall { agent, .. }
+            | ExecutionEvent::ToolResult { agent, .. }
+            | ExecutionEvent::AgentTurnCompleted { agent, .. }
+            | ExecutionEvent::AgentError { agent, .. }
+            | ExecutionEvent::AgentSessionStarted { agent, .. }
+            | ExecutionEvent::AgentRegistered { agent, .. }
+            | ExecutionEvent::AgentStatusChanged { agent, .. } => agent,
+            _ => continue,
+        };
+        out.insert(agent.clone(), env.ts);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +143,31 @@ mod tests {
     #[test]
     fn journals_without_lane_events_give_none() {
         assert!(lanes(&[]).is_empty());
+    }
+
+    #[test]
+    fn last_activity_is_the_agents_latest_event() {
+        let events = envelopes(vec![
+            registered("dev-1", AgentRole::StepAgent, None),
+            ExecutionEvent::ToolCall {
+                step: StepId::from("build"),
+                agent: "dev-1".into(),
+                tool: "Read".into(),
+                input: serde_json::Value::Null,
+                call_id: None,
+            },
+            registered("dev-2", AgentRole::StepAgent, None),
+            ExecutionEvent::HumanMessage {
+                step: StepId::from("build"),
+                agent: "dev-1".into(),
+                id: "m1".into(),
+                text: "hi".into(),
+                attachments: Vec::new(),
+                delivery: crate::event::MessageDelivery::Immediate,
+            },
+        ]);
+        let last = last_activity(&events);
+        assert_eq!(last["dev-1"], events[1].ts);
+        assert_eq!(last["dev-2"], events[2].ts);
     }
 }

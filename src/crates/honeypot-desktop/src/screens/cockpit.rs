@@ -370,8 +370,7 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
             if is_selected && reveal {
                 shell.cockpit.list_scroll.scroll_to_item(child_ix);
             }
-            let meta =
-                viewmodel::join_meta([card.project.to_string(), viewmodel::task_meta(&card)]);
+            let meta = viewmodel::join_meta([card.project_label(), viewmodel::task_meta(&card)]);
             let tip = vec![SharedString::from(card.title.clone()), meta.clone().into()];
             let mut row = focusable(div().id(format!("task-{}", card.id)))
                 .flex()
@@ -575,7 +574,7 @@ fn header(
         lifecycle::action_bar(shell, card, exec, cx)
     };
     let meta = viewmodel::join_meta([
-        card.project.to_string(),
+        card.project_label(),
         exec.orchestration.clone(),
         mode.to_string(),
         branch,
@@ -781,8 +780,15 @@ fn step_badge(look: StepLook, ix: usize) -> Option<AnyElement> {
 /// A step of the timeline, on one line. The current step sits in a colored band with its
 /// detail (kind, agents, queue) so it is seen at once; the others keep their detail in a
 /// tooltip, so the rail stays short.
-fn step_row(exec: &ExecutionView, ix: usize, step: &StepView) -> Stateful<Div> {
+fn step_row(
+    exec: &ExecutionView,
+    ix: usize,
+    step: &StepView,
+    now: jiff::Timestamp,
+) -> Stateful<Div> {
     let look = step_look(step);
+    // How long an ended step ran, muted at the end of its line.
+    let took = viewmodel::step_duration(step);
     let (name_color, weight) = match look {
         StepLook::Live | StepLook::Yours => (theme::TEXT, FontWeight::SEMIBOLD),
         StepLook::Failed => (theme::DANGER, FontWeight::MEDIUM),
@@ -806,15 +812,27 @@ fn step_row(exec: &ExecutionView, ix: usize, step: &StepView) -> Stateful<Div> {
                     .text_color(c(name_color))
                     .child(step.id.to_string()),
             )
+            .children(took.clone().map(|took| {
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TEXT_META))
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(took)
+            }))
             .children(step_badge(look, ix)),
     );
     if detailed {
+        // The step on now says since when: "started 5 min ago".
+        let meta = viewmodel::join_meta([
+            viewmodel::step_meta(step),
+            viewmodel::step_started_text(step, now).unwrap_or_default(),
+        ]);
         body = body
             .child(
                 div()
                     .text_size(px(theme::TEXT_META))
                     .text_color(c(theme::TEXT_SUBTLE))
-                    .child(viewmodel::step_meta(step)),
+                    .child(meta),
             )
             .children(step_extra(exec, step));
     }
@@ -839,12 +857,57 @@ fn step_row(exec: &ExecutionView, ix: usize, step: &StepView) -> Stateful<Div> {
         return row;
     }
     let mut tip = vec![viewmodel::step_meta(step)];
+    if let Some(took) = took {
+        tip.push(trf("ui.cockpit.step_took", &[("duration", took)]).to_string());
+    }
     if let Some(agents) = exec.step_agents.get(step.id.as_str()) {
         let (main, calls) = viewmodel::step_agents_text(agents);
         tip.extend(main);
         tip.extend(calls);
     }
     with_tooltip(row, tip.join("\n").into())
+}
+
+/// The right column of a lane: its status, then when it last did something (muted; stronger,
+/// with an alert icon, when a working agent stays silent for long). Never the accent color:
+/// it is kept for "your turn".
+fn lane_status(
+    lane: &LaneView,
+    ix: usize,
+    status: String,
+    status_color: u32,
+    now: jiff::Timestamp,
+) -> Stateful<Div> {
+    let mut column = div()
+        .id(("lane-status", ix))
+        .w(px(150.))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .text_size(px(theme::TEXT_META))
+        .child(div().truncate().text_color(c(status_color)).child(status));
+    let Some(activity) = viewmodel::lane_activity(lane, now) else {
+        return column;
+    };
+    let line = div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w_0()
+        .children(
+            activity
+                .idle
+                .then(|| icon_colored(AppIcon::CircleAlert, 12., theme::TEXT)),
+        )
+        .child(div().truncate().child(activity.text));
+    let line = if activity.idle {
+        line.text_color(c(theme::TEXT))
+            .font_weight(FontWeight::SEMIBOLD)
+    } else {
+        line.text_color(c(theme::TEXT_SUBTLE))
+    };
+    column = column.child(line);
+    with_tooltip(column, activity.tip.into())
 }
 
 fn lanes_and_steps(shell: &mut Shell, exec: &ExecutionView, max_height: f32) -> impl IntoElement {
@@ -859,8 +922,10 @@ fn lanes_and_steps(shell: &mut Shell, exec: &ExecutionView, max_height: f32) -> 
         .overflow_y_scroll()
         .track_scroll(&shell.cockpit.steps_scroll);
     steps = steps.child(div().pb_1().child(section_label(tr("ui.cockpit.steps"))));
+    // Times are relative to the render: the live reload repaints them every few seconds.
+    let now = jiff::Timestamp::now();
     for (ix, step) in exec.steps.iter().enumerate() {
-        steps = steps.child(step_row(exec, ix, step));
+        steps = steps.child(step_row(exec, ix, step, now));
     }
     if std::mem::take(&mut shell.cockpit.reveal_step) && !exec.steps.is_empty() {
         // Child 0 is the heading.
@@ -889,7 +954,7 @@ fn lanes_and_steps(shell: &mut Shell, exec: &ExecutionView, max_height: f32) -> 
                 .child(viewmodel::queue_text(queued)),
         );
     }
-    for lane in &exec.lanes {
+    for (lane_ix, lane) in exec.lanes.iter().enumerate() {
         let total: f32 = lane
             .blocks
             .iter()
@@ -939,14 +1004,7 @@ fn lanes_and_steps(shell: &mut Shell, exec: &ExecutionView, max_height: f32) -> 
                         ),
                 )
                 .child(track)
-                .child(
-                    div()
-                        .w(px(150.))
-                        .flex_none()
-                        .text_size(px(theme::TEXT_META))
-                        .text_color(c(status_color))
-                        .child(status),
-                ),
+                .child(lane_status(lane, lane_ix, status, status_color, now)),
         );
     }
     div()

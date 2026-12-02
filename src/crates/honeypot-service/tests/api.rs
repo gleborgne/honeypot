@@ -42,6 +42,21 @@ async fn task_runs_through_a_human_gate_to_success() {
     let kanban = service.get(&format!("/projects/{PROJECT}/kanban")).await;
     assert_eq!(column(&kanban, "to_review").len(), 1);
     assert!(column(&kanban, "todo").is_empty());
+    // The card carries the human name of the project (`projet.yaml`).
+    assert_eq!(column(&kanban, "to_review")[0]["project_name"], "Demo");
+
+    // Step times come from the journal: the agent step ran and ended, the gate waits.
+    let view = service.get(&format!("/executions/{execution}")).await;
+    let time = |v: &Value| v.as_str().unwrap().parse::<jiff::Timestamp>().unwrap();
+    let spec = &view["steps"]["spec"];
+    assert!(
+        time(&spec["started_at"]) <= time(&spec["ended_at"]),
+        "{spec}"
+    );
+    let gate = &view["steps"]["plan-review"];
+    assert!(gate["started_at"].is_string(), "{gate}");
+    assert!(gate["ended_at"].is_null(), "{gate}");
+    assert!(time(&spec["ended_at"]) <= time(&gate["started_at"]));
 
     let artifacts = service
         .get(&format!("/executions/{execution}/artifacts"))

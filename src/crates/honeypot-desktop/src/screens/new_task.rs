@@ -7,7 +7,7 @@ use honeypot_core::{ProjectId, TaskId};
 use crate::app::{Route, Shell};
 use crate::client::*;
 use crate::components::*;
-use crate::i18n::{tr, trn};
+use crate::i18n::{tr, trf, trn};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel;
@@ -466,10 +466,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let mut projects = div().flex().flex_wrap().gap_2();
     for project in &shell.store.projects {
         let id = project.id.clone();
-        projects = projects.child(
+        // The human name on the button; the id (folder under `projets/`) in its tooltip.
+        let tip = trf("ui.new_task.project_id", &[("id", id.to_string())]);
+        projects = projects.child(with_tooltip(
             choice(
                 format!("nt-project-{id}"),
-                id.to_string(),
+                project.label(),
                 st.project.as_ref() == Some(&id),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -479,7 +481,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 this.new_task.sync_repos(store);
                 cx.notify();
             })),
-        );
+            tip,
+        ));
     }
 
     let depends = depends_field(shell, cx);
