@@ -385,8 +385,17 @@ impl ServiceClient for CachedClient {
         })
     }
 
-    fn create_chat(&self, project: &ProjectId) -> ClientResult<ChatId> {
-        self.wrote(self.inner.create_chat(project))
+    fn create_chat(&self, project: &ProjectId, options: NewChat) -> ClientResult<ChatId> {
+        self.wrote(self.inner.create_chat(project, options))
+    }
+
+    fn stop_chat(&self, chat: &ChatId) -> ClientResult<()> {
+        self.wrote(self.inner.stop_chat(chat))
+    }
+
+    /// Images do not change and are kept by the screen (`images::ImageStore`): straight through.
+    fn attachment(&self, source: &AttachmentSource, file: &str) -> ClientResult<Vec<u8>> {
+        self.inner.attachment(source, file)
     }
 
     fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery> {
@@ -553,7 +562,13 @@ mod tests {
             fn chat(&self, _: &ChatId) -> ClientResult<ChatDetail> {
                 unimplemented!()
             }
-            fn create_chat(&self, _: &ProjectId) -> ClientResult<ChatId> {
+            fn create_chat(&self, _: &ProjectId, _: NewChat) -> ClientResult<ChatId> {
+                unimplemented!()
+            }
+            fn stop_chat(&self, _: &ChatId) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn attachment(&self, _: &AttachmentSource, _: &str) -> ClientResult<Vec<u8>> {
                 unimplemented!()
             }
             fn send_chat(&self, _: &ChatId, _: OutgoingMessage) -> ClientResult<MessageDelivery> {

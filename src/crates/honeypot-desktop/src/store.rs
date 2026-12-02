@@ -6,6 +6,7 @@ use std::sync::Arc;
 use honeypot_core::ProjectId;
 
 use crate::client::*;
+use crate::images::Thumbs;
 
 pub struct Store {
     pub client: Arc<dyn ServiceClient>,
@@ -17,11 +18,14 @@ pub struct Store {
     pub error: Option<String>,
     /// The live event stream is down (translated reason); cleared when it comes back.
     pub connection: Option<String>,
+    /// Images of the conversations (thumbnails).
+    pub thumbs: Thumbs,
 }
 
 impl Store {
     pub fn new(client: Arc<dyn ServiceClient>) -> Self {
         let mut store = Self {
+            thumbs: Thumbs::new(Arc::clone(&client)),
             client,
             projects: vec![],
             counters: Counters::default(),

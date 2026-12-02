@@ -489,7 +489,8 @@ Notes de mise en œuvre :
 - Sans titre, le chat prend la première ligne de son premier message.
 - La session démarre au premier message, reste ouverte entre les messages jusqu'à son arrêt ; le message suivant la relance (avec l'identifiant de session du harnais quand il le permet).
 - Les demandes de permission du chat se répondent dans le chat, pas dans la boîte de réception.
-- Pas encore fait : choix du harnais et du modèle dans l'application de bureau, bouton d'arrêt, vignettes des images, « Créer une tâche », fichiers modifiés par le chat ; le chat ne prend pas de place dans l'ordonnanceur et ses outils MCP (hors permissions) ne sont pas branchés.
+- Application de bureau : à la création, choix de l'agent (par défaut `chat`), du harnais et du modèle ; bouton d'arrêt et état du chat (au travail, en attente, arrêté) ; vignettes des images (clic pour agrandir) ; « Créer une tâche » ouvre l'écran de nouvelle tâche pré-rempli depuis la conversation (titre = première ligne du premier message, description = vos messages + dernière réponse de l'agent) ; l'humain relit et enregistre.
+- Pas encore fait : la rédaction de la tâche par l'agent lui-même (outils MCP), le lien de la tâche vers son chat d'origine (le journal des tâches n'a pas ce champ), les fichiers modifiés par le chat (le moteur ne les suit pas) ; le chat ne prend pas de place dans l'ordonnanceur et ses outils MCP (hors permissions) ne sont pas branchés.
 
 ## 10. Serveur MCP interne
 

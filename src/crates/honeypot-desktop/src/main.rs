@@ -10,6 +10,7 @@ mod client;
 mod components;
 mod fonts;
 mod i18n;
+mod images;
 mod notify;
 mod screens;
 mod store;

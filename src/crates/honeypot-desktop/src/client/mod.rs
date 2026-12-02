@@ -540,6 +540,22 @@ pub struct ChatSummary {
     pub minutes_ago: u32,
 }
 
+/// What the human chose when opening a chat (§9). Empty fields take the `chat` agent's values.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NewChat {
+    /// Agent definition; `None` = the project's `chat` agent.
+    pub agent: Option<String>,
+    pub harness: Option<String>,
+    pub model: Option<String>,
+}
+
+/// Where the images of a conversation are served from.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AttachmentSource {
+    Execution(ExecutionId),
+    Chat(ChatId),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileChange {
     Created,
@@ -681,8 +697,13 @@ pub trait ServiceClient: Send + Sync + 'static {
 
     fn chats(&self, project: &ProjectId) -> ClientResult<Vec<ChatSummary>>;
     fn chat(&self, chat: &ChatId) -> ClientResult<ChatDetail>;
-    /// A new chat with the project's `chat` agent (or the default harness).
-    fn create_chat(&self, project: &ProjectId) -> ClientResult<ChatId>;
+    /// A new chat. Without agent and harness: the project's `chat` agent, or Claude Code when
+    /// the project has none.
+    fn create_chat(&self, project: &ProjectId, options: NewChat) -> ClientResult<ChatId>;
+    /// Stops the chat session (the next message starts it again).
+    fn stop_chat(&self, chat: &ChatId) -> ClientResult<()>;
+    /// The bytes of an image sent with a message (`attachments/<file>` of the conversation).
+    fn attachment(&self, source: &AttachmentSource, file: &str) -> ClientResult<Vec<u8>>;
     /// Writes to a chat; starts or resumes its session.
     fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery>;
     /// Answers a permission the chat agent asked for (chats have no inbox item).

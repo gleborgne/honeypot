@@ -1288,6 +1288,21 @@ pub struct ApiChatDetail {
     pub entries: Vec<Value>,
 }
 
+/// Body of `POST /projects/{p}/chats`: only what the human chose (the rest comes from the
+/// `chat` agent).
+pub fn new_chat_body(options: &NewChat) -> Value {
+    let mut body = serde_json::Map::new();
+    let mut put = |key: &str, value: &Option<String>| {
+        if let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            body.insert(key.to_owned(), json!(value));
+        }
+    };
+    put("agent", &options.agent);
+    put("harness", &options.harness);
+    put("model", &options.model);
+    Value::Object(body)
+}
+
 /// `claude · sonnet`.
 pub fn harness_label(harness: &str, model: Option<&str>) -> String {
     match model {
@@ -1794,6 +1809,25 @@ mod tests {
             body,
             json!({ "text": "Look", "images": [{ "media_type": "image/png", "data": "YWJj" }] })
         );
+    }
+
+    #[test]
+    fn a_new_chat_sends_only_what_was_chosen() {
+        assert_eq!(new_chat_body(&NewChat::default()), json!({}));
+        let chosen = NewChat {
+            agent: Some("dev".into()),
+            harness: Some("codex".into()),
+            model: Some("  gpt-5 ".into()),
+        };
+        assert_eq!(
+            new_chat_body(&chosen),
+            json!({"agent": "dev", "harness": "codex", "model": "gpt-5"})
+        );
+        let blank = NewChat {
+            model: Some(" ".into()),
+            ..NewChat::default()
+        };
+        assert_eq!(new_chat_body(&blank), json!({}));
     }
 
     #[test]

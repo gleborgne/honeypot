@@ -3,6 +3,12 @@
 //! Every durable change (journal line, project event, catalog reload...) becomes a
 //! [`ServiceEvent::Changed`]: the cache refetches what the screens show. The ephemeral `delta`
 //! frames (text being typed) are not shown yet.
+//!
+//! Catch-up: the stream is opened without filters, so it carries the `chat_event` frames of every
+//! free chat. Nothing is replayed after a reconnection; instead each connection starts with a
+//! `Changed`, and a `Changed` invalidates the cache, so the open chat is read again whole
+//! (`GET /chats/{c}` returns the full transcript): no frame can be missed. Execution journals
+//! are read incrementally with `?from=` (see `HttpClient::read_journal`).
 
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -175,6 +181,9 @@ mod tests {
             frame_event(r#"{"type":"project_event","project":"demo","envelope":{}}"#),
             Some(ServiceEvent::Changed)
         );
+        // A line of a free chat's journal: the chat on screen is read again.
+        let chat = r#"{"type":"chat_event","project":"demo","chat":"c1","envelope":{"v":1,"seq":4,"ts":"2026-12-01T10:00:00Z","event":{"type":"agent_message","step":"chat","agent":"chat","text":"hi"}}}"#;
+        assert_eq!(frame_event(chat), Some(ServiceEvent::Changed));
         assert_eq!(
             frame_event(r#"{"type":"lagged","skipped":3}"#),
             Some(ServiceEvent::Changed)

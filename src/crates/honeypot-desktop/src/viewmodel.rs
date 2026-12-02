@@ -710,13 +710,20 @@ pub enum ToolUse {
     },
 }
 
+/// An image of a human message: its file in the conversation's `attachments/` folder.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ImageRef {
+    pub file: String,
+    pub media_type: String,
+}
+
 /// One bubble of a conversation with an agent, folded from its transcript.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ChatMessage {
     User {
         text: String,
-        /// Number of images sent with it.
-        images: usize,
+        /// Images sent with it, to fetch and show as thumbnails.
+        images: Vec<ImageRef>,
         /// Written during a turn of a harness that cannot read it then: waits for the turn end.
         waiting: bool,
     },
@@ -809,7 +816,13 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
                 open = false;
                 out.push(ChatMessage::User {
                     text: text.clone(),
-                    images: attachments.len(),
+                    images: attachments
+                        .iter()
+                        .map(|a| ImageRef {
+                            file: a.file.clone(),
+                            media_type: a.media_type.clone(),
+                        })
+                        .collect(),
                     waiting: !delivered,
                 });
             }
@@ -821,6 +834,110 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
         }
     }
     out
+}
+
+/// The agent of the root folder that runs free chats by default (§9).
+pub const CHAT_AGENT: &str = "chat";
+
+/// Harnesses offered when opening a chat when the service lists none (V1 harnesses).
+const DEFAULT_HARNESSES: [&str; 2] = ["claude", "codex"];
+
+/// The harnesses to choose from: those the scheduler knows (`GET /harnesses`; a quota is
+/// `codex/work`, the harness is the part before the slash), else the V1 ones.
+pub fn chat_harnesses(usage: &[HarnessUsage]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for u in usage {
+        let harness = u.name.split('/').next().unwrap_or_default();
+        if !harness.is_empty() && !out.iter().any(|h| h == harness) {
+            out.push(harness.to_owned());
+        }
+    }
+    if out.is_empty() {
+        out = DEFAULT_HARNESSES.map(str::to_owned).to_vec();
+    }
+    out
+}
+
+/// What to ask the service when opening a chat. The agent (default `chat`) brings its harness
+/// and model; the human can override both. Without a `chat` agent and without an agent chosen,
+/// the first harness is taken (the service would refuse with `harness_required`).
+pub fn new_chat(
+    agent: Option<&str>,
+    harness: Option<&str>,
+    model: &str,
+    has_chat_agent: bool,
+    harnesses: &[String],
+) -> NewChat {
+    let harness = harness.map(str::to_owned).or_else(|| {
+        (agent.is_none() && !has_chat_agent)
+            .then(|| harnesses.first().cloned())
+            .flatten()
+    });
+    let model = model.trim();
+    NewChat {
+        agent: agent.map(str::to_owned),
+        harness,
+        model: (!model.is_empty()).then(|| model.to_owned()),
+    }
+}
+
+/// State of a chat session: the i18n key of its label and the tag colour.
+pub fn chat_state(live: Option<&LiveSession>) -> (&'static str, TagKind) {
+    match live {
+        None => ("ui.chats.state_stopped", TagKind::Info),
+        Some(live) if live.busy => ("ui.chats.state_running", TagKind::Run),
+        Some(_) => ("ui.chats.state_idle", TagKind::Wait),
+    }
+}
+
+/// The task a chat suggests (§9 "Créer une tâche"): the human reads, corrects and saves it in
+/// the new-task screen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TaskDraft {
+    pub title: String,
+    pub description: String,
+}
+
+/// Longest title of a task drafted from a chat, in characters.
+const DRAFT_TITLE_CHARS: usize = 80;
+
+/// Drafts a task from a conversation: the first line of the first human message names it; the
+/// human messages make its description, followed by the agent's last answer quoted (that is
+/// where it usually sums the work up).
+pub fn task_draft(entries: &[TranscriptEntry]) -> TaskDraft {
+    let humans: Vec<&str> = entries
+        .iter()
+        .filter_map(|e| match &e.item {
+            TranscriptItem::HumanMessage { text, .. } if !text.trim().is_empty() => {
+                Some(text.trim())
+            }
+            _ => None,
+        })
+        .collect();
+    let title = humans
+        .first()
+        .and_then(|text| text.lines().map(str::trim).find(|l| !l.is_empty()))
+        .map(|line| {
+            let mut title: String = line.chars().take(DRAFT_TITLE_CHARS).collect();
+            if line.chars().count() > DRAFT_TITLE_CHARS {
+                title.push('…');
+            }
+            title
+        })
+        .unwrap_or_default();
+    let mut description = humans.join("\n\n");
+    let last_answer = entries.iter().rev().find_map(|e| match &e.item {
+        TranscriptItem::AgentMessage { text } if !text.trim().is_empty() => Some(text.trim()),
+        _ => None,
+    });
+    if let Some(answer) = last_answer {
+        if !description.is_empty() {
+            description.push_str("\n\n");
+        }
+        let quoted: Vec<String> = answer.lines().map(|l| format!("> {l}")).collect();
+        description.push_str(&quoted.join("\n"));
+    }
+    TaskDraft { title, description }
 }
 
 fn agent_bubble<'a>(
@@ -1340,7 +1457,16 @@ mod tests {
                 },
                 ChatMessage::User {
                     text: "And the tests?".into(),
-                    images: 2,
+                    images: vec![
+                        ImageRef {
+                            file: "a0.png".into(),
+                            media_type: "image/png".into(),
+                        },
+                        ImageRef {
+                            file: "a1.png".into(),
+                            media_type: "image/png".into(),
+                        },
+                    ],
                     waiting: true,
                 },
                 ChatMessage::Permission {
@@ -1385,6 +1511,93 @@ mod tests {
             media_type: media_type.into(),
             bytes: vec![0; size],
         }
+    }
+
+    #[test]
+    fn harness_choices_come_from_the_scheduler() {
+        let usage = |name: &str| HarnessUsage {
+            name: name.into(),
+            used: 0,
+            total: 1,
+        };
+        assert_eq!(chat_harnesses(&[]), ["claude", "codex"]);
+        assert_eq!(
+            chat_harnesses(&[usage("codex/work"), usage("codex/perso"), usage("claude")]),
+            ["codex", "claude"]
+        );
+    }
+
+    #[test]
+    fn a_new_chat_falls_back_on_the_first_harness_without_a_chat_agent() {
+        let harnesses = vec!["claude".to_owned(), "codex".to_owned()];
+        // The `chat` agent decides.
+        assert_eq!(
+            new_chat(None, None, " ", true, &harnesses),
+            NewChat::default()
+        );
+        // No `chat` agent: a harness is needed.
+        assert_eq!(
+            new_chat(None, None, "", false, &harnesses)
+                .harness
+                .as_deref(),
+            Some("claude")
+        );
+        // A chosen agent brings its harness; a chosen harness and model win.
+        assert_eq!(
+            new_chat(Some("dev"), None, "", false, &harnesses),
+            NewChat {
+                agent: Some("dev".into()),
+                ..NewChat::default()
+            }
+        );
+        assert_eq!(
+            new_chat(None, Some("codex"), " gpt-5 ", true, &harnesses),
+            NewChat {
+                agent: None,
+                harness: Some("codex".into()),
+                model: Some("gpt-5".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn a_chat_session_is_running_waiting_or_stopped() {
+        let live = |busy| LiveSession {
+            busy,
+            accepts_images: true,
+            queues_mid_turn: false,
+        };
+        assert_eq!(chat_state(None).0, "ui.chats.state_stopped");
+        assert_eq!(chat_state(Some(&live(true))).0, "ui.chats.state_running");
+        assert_eq!(chat_state(Some(&live(false))).0, "ui.chats.state_idle");
+    }
+
+    #[test]
+    fn a_task_is_drafted_from_the_conversation() {
+        let entries = [
+            at(
+                1,
+                human(
+                    "\n  Add a dark theme to the settings\nwith a switch",
+                    0,
+                    true,
+                ),
+            ),
+            at(2, say("Done: tokens and a switch.\nTests pass.")),
+            at(3, human("Also the kanban", 1, true)),
+            at(4, say("")),
+        ];
+        let draft = task_draft(&entries);
+        assert_eq!(draft.title, "Add a dark theme to the settings");
+        assert_eq!(
+            draft.description,
+            "Add a dark theme to the settings\nwith a switch\n\nAlso the kanban\n\n> Done: tokens and a switch.\n> Tests pass."
+        );
+        assert_eq!(task_draft(&[]), TaskDraft::default());
+        let long = "x".repeat(100);
+        let title = task_draft(&[at(1, human(&long, 0, true))]).title;
+        assert_eq!(title.chars().count(), DRAFT_TITLE_CHARS + 1);
+        assert!(title.ends_with('…'));
     }
 
     #[test]

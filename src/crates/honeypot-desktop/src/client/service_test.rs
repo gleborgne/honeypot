@@ -384,7 +384,7 @@ fn opens_agents_and_free_chats_of_the_real_service() {
     );
 
     // A free chat with the root folder's `chat` agent: text and an image.
-    let chat = client.create_chat(&project).unwrap();
+    let chat = client.create_chat(&project, NewChat::default()).unwrap();
     let delivery = client
         .send_chat(
             &chat,
@@ -425,6 +425,23 @@ fn opens_agents_and_free_chats_of_the_real_service() {
     let chats = client.chats(&project).unwrap();
     assert_eq!(chats.len(), 1, "{chats:?}");
     assert_eq!(chats[0].id, chat);
+
+    // The image comes back from the chat's attachments, and the session can be stopped.
+    let file = crate::viewmodel::chat_messages(&detail.entries)
+        .into_iter()
+        .find_map(|m| match m {
+            crate::viewmodel::ChatMessage::User { images, .. } => images.into_iter().next(),
+            _ => None,
+        })
+        .expect("the image of the message");
+    let bytes = client
+        .attachment(&AttachmentSource::Chat(chat.clone()), &file.file)
+        .unwrap();
+    assert_eq!(bytes, PNG);
+    client.stop_chat(&chat).unwrap();
+    poll("the chat to stop", || {
+        client.chat(&chat).ok().filter(|d| d.live.is_none())
+    });
 
     drop(client);
     drop(service);

@@ -10,6 +10,7 @@ use crate::components::*;
 use crate::i18n::tr;
 use crate::store::Store;
 use crate::theme::{self, c};
+use crate::viewmodel;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum When {
@@ -74,6 +75,28 @@ impl NewTaskState {
         self.orchestrations.clear();
         self.repos.clear();
         self.fill(store);
+    }
+
+    /// Fills the form with a task drafted from a chat (§9 "Créer une tâche"). The human reads,
+    /// corrects and saves it: nothing is created here. Called after the screen opened.
+    pub fn prefill(
+        &mut self,
+        project: ProjectId,
+        draft: &viewmodel::TaskDraft,
+        store: &Store,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        self.project = Some(project);
+        self.depends_on = None;
+        self.sync_repos(store);
+        self.title
+            .update(cx, |i, cx| i.set_value(draft.title.clone(), window, cx));
+        self.description.update(cx, |i, cx| {
+            i.set_value(draft.description.clone(), window, cx)
+        });
+        self.criteria
+            .update(cx, |i, cx| i.set_value("", window, cx));
     }
 
     /// Fills what is still missing once the service answered (the lists load in the background);

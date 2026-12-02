@@ -1014,12 +1014,25 @@ fn scratchpad_tab(shell: &Shell) -> impl IntoElement {
 }
 
 fn chat_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
-    let Some(transcript) = shell.cockpit.transcript.as_ref() else {
+    let (Some(transcript), Some(exec)) = (
+        shell.cockpit.transcript.as_ref(),
+        shell.cockpit.exec.as_ref(),
+    ) else {
         return empty_state(tr("ui.chats.empty")).into_any_element();
     };
     let messages = viewmodel::chat_messages(&transcript.entries);
     let busy = transcript.live.is_some_and(|l| l.busy);
-    conversation::bubbles(&messages, busy, "agent-chat", answer_permission, cx).into_any_element()
+    let source = AttachmentSource::Execution(exec.id.clone());
+    conversation::bubbles(
+        &messages,
+        busy,
+        "agent-chat",
+        &source,
+        &shell.store.thumbs,
+        answer_permission,
+        cx,
+    )
+    .into_any_element()
 }
 
 fn message_bar(

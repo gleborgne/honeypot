@@ -395,6 +395,26 @@ fn read_token(file: Option<&PathBuf>) -> String {
         .unwrap_or_default()
 }
 
+/// `GET` path of an image of a conversation.
+fn attachment_path(source: &AttachmentSource, file: &str) -> String {
+    match source {
+        AttachmentSource::Execution(id) => {
+            format!(
+                "/executions/{}/attachments/{}",
+                segment(id.as_str()),
+                segment(file)
+            )
+        }
+        AttachmentSource::Chat(id) => {
+            format!(
+                "/chats/{}/attachments/{}",
+                segment(id.as_str()),
+                segment(file)
+            )
+        }
+    }
+}
+
 /// Percent-encodes one path segment (ids are plain, names may hold anything).
 fn segment(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
@@ -747,16 +767,50 @@ impl ServiceClient for HttpClient {
         Ok(api::chat_detail(detail, Timestamp::now()))
     }
 
-    fn create_chat(&self, project: &ProjectId) -> ClientResult<ChatId> {
+    fn create_chat(&self, project: &ProjectId, options: NewChat) -> ClientResult<ChatId> {
         let path = format!("/projects/{}/chats", segment(project.as_str()));
-        // The project's `chat` agent chooses the harness; without one, Claude Code (§9).
-        let chat: api::ApiChat = match self.post(&path, &json!({})) {
+        let mut body = api::new_chat_body(&options);
+        // The agent (default: `chat`) chooses the harness; without one, Claude Code (§9).
+        let chat: api::ApiChat = match self.post(&path, &body) {
             Err(ClientError::Api { code, .. }) if code == "harness_required" => {
-                self.post(&path, &json!({ "harness": "claude" }))?
+                body["harness"] = json!("claude");
+                self.post(&path, &body)?
             }
             other => other?,
         };
         Ok(chat.id)
+    }
+
+    fn stop_chat(&self, chat: &ChatId) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            &format!("/chats/{}/stop", segment(chat.as_str())),
+            Some(&json!({})),
+        )?;
+        Ok(())
+    }
+
+    fn attachment(&self, source: &AttachmentSource, file: &str) -> ClientResult<Vec<u8>> {
+        let path = attachment_path(source, file);
+        let bytes = self.runtime.block_on(async {
+            let response = self
+                .http
+                .get(self.url(&path))
+                .bearer_auth(self.token())
+                .send()
+                .await
+                .map_err(|e| ClientError::BadResponse(e.to_string()))?;
+            let status = response.status();
+            if !status.is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(api::error_from(status.as_u16(), &text));
+            }
+            response
+                .bytes()
+                .await
+                .map_err(|e| ClientError::BadResponse(e.to_string()))
+        })?;
+        Ok(bytes.to_vec())
     }
 
     fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery> {
@@ -830,6 +884,20 @@ mod tests {
         );
         assert_eq!(flags.base_url, "http://localhost:1234");
         assert_eq!(flags.token.as_deref(), Some("secret"));
+    }
+
+    #[test]
+    fn attachments_are_read_from_their_conversation() {
+        let chat = AttachmentSource::Chat(ChatId::from("c1"));
+        assert_eq!(
+            attachment_path(&chat, "a b.png"),
+            "/chats/c1/attachments/a%20b.png"
+        );
+        let exec = AttachmentSource::Execution(ExecutionId::from("e1"));
+        assert_eq!(
+            attachment_path(&exec, "x.png"),
+            "/executions/e1/attachments/x.png"
+        );
     }
 
     #[test]

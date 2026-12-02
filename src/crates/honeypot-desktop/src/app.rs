@@ -64,6 +64,8 @@ pub struct Shell {
     pub orchestrations: orchestrations::OrchState,
     pub settings: settings::SettingsState,
     pub chats: chats::ChatsState,
+    /// An image of a conversation shown large, over the screen.
+    pub lightbox: Option<Arc<Image>>,
     events: Receiver<ServiceEvent>,
     tick: u32,
 }
@@ -92,6 +94,7 @@ impl Shell {
             orchestrations: orchestrations::OrchState::default(),
             settings: settings::SettingsState::default(),
             chats: chats::ChatsState::new(window, cx),
+            lightbox: None,
             events,
             tick: 0,
             store,
@@ -134,6 +137,8 @@ impl Shell {
                 }
             }
         }
+        // Images that arrived since the last pump: draw them.
+        dirty |= self.store.thumbs.take_arrived();
         self.tick += 1;
         // Also every 2 s: the snapshot refetches what is older than its TTL.
         if changed || self.tick.is_multiple_of(8) {
@@ -630,6 +635,40 @@ impl Render for Shell {
         }
         if self.launch.is_some() {
             root = root.child(launch::render(self, cx));
+        }
+        if let Some(image) = self.lightbox.clone() {
+            // Click anywhere closes it.
+            root = root.child(
+                div()
+                    .id("lightbox")
+                    .absolute()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .p_6()
+                    .bg(gpui_kit::black().opacity(0.78))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.lightbox = None;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(img(image).size_full().object_fit(ObjectFit::Contain)),
+                    )
+                    .child(
+                        div()
+                            .text_color(gpui_kit::white())
+                            .text_size(px(theme::TEXT_SECONDARY))
+                            .child(tr("ui.chats.image_close")),
+                    ),
+            );
         }
         root
     }

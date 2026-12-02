@@ -5,14 +5,16 @@
 //! Limits and wording come from `viewmodel` (unit-tested); this module only wires GPUI.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 
 use crate::app::Shell;
-use crate::client::{ImageAttachment, OutgoingMessage};
+use crate::client::{AttachmentSource, ImageAttachment, OutgoingMessage};
 use crate::components::*;
 use crate::i18n::{tr, trf};
+use crate::images::{self, Thumb, Thumbs};
 use crate::theme::{self, c};
 use crate::viewmodel::{self, ChatMessage, TagKind};
 use honeypot_core::RequestId;
@@ -25,6 +27,8 @@ pub type Send = fn(&mut Shell, &mut Window, &mut Context<Shell>);
 pub struct Composer {
     pub input: Entity<InputState>,
     pub images: Vec<ImageAttachment>,
+    /// One preview per picked image, in the same order (built once, not at each frame).
+    previews: Vec<Arc<Image>>,
     /// Images pasted so far (names them `image-1.png`, `image-2.png`...).
     pasted: usize,
 }
@@ -50,6 +54,7 @@ impl Composer {
         Self {
             input,
             images: Vec::new(),
+            previews: Vec::new(),
             pasted: 0,
         }
     }
@@ -65,6 +70,7 @@ impl Composer {
 
     pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
         self.images.clear();
+        self.previews.clear();
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
     }
@@ -80,9 +86,17 @@ fn add_images(shell: &mut Shell, pick: Pick, images: Vec<Result<ImageAttachment,
                     composer.pasted += 1;
                     image.name = viewmodel::pasted_image_name(composer.pasted, &image.media_type);
                 }
-                viewmodel::attach_image(&mut composer.images, image)
-                    .err()
-                    .map(|key| tr(key).to_string())
+                let preview = Arc::new(Image::from_bytes(
+                    images::format_of(&image.media_type),
+                    image.bytes.clone(),
+                ));
+                match viewmodel::attach_image(&mut composer.images, image) {
+                    Ok(()) => {
+                        composer.previews.push(preview);
+                        None
+                    }
+                    Err(key) => Some(tr(key).to_string()),
+                }
             }
             Err(why) => Some(why),
         };
@@ -190,6 +204,14 @@ pub fn render(
                     .rounded(theme::radius_small())
                     .bg(c(theme::SURFACE_MUTED))
                     .text_size(px(theme::TEXT_META))
+                    .children(composer.previews.get(n).cloned().map(|preview| {
+                        thumbnail(
+                            SharedString::from(format!("{id}-preview-{n}")),
+                            preview,
+                            28.,
+                            cx,
+                        )
+                    }))
                     .child(format!(
                         "{} · {} KB",
                         image.name,
@@ -202,9 +224,10 @@ pub fn render(
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child("×")
                             .on_click(cx.listener(move |shell, _, _, cx| {
-                                let images = &mut pick(shell).images;
-                                if n < images.len() {
-                                    images.remove(n);
+                                let composer = pick(shell);
+                                if n < composer.images.len() {
+                                    composer.images.remove(n);
+                                    composer.previews.remove(n);
                                 }
                                 cx.notify();
                             })),
@@ -253,14 +276,70 @@ pub fn render(
     )
 }
 
+/// A square thumbnail of an image; a click shows it large.
+fn thumbnail(
+    id: impl Into<ElementId>,
+    image: Arc<Image>,
+    size: f32,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let large = Arc::clone(&image);
+    div()
+        .id(id)
+        .flex_none()
+        .size(px(size))
+        .overflow_hidden()
+        .rounded(theme::radius_small())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .cursor_pointer()
+        .on_click(cx.listener(move |shell, _, _, cx| {
+            shell.lightbox = Some(Arc::clone(&large));
+            cx.notify();
+        }))
+        .child(img(image).size_full().object_fit(ObjectFit::Cover))
+}
+
+/// A sent image: its thumbnail once fetched, a placeholder while loading, its name if it
+/// cannot be read.
+fn sent_image(
+    id: SharedString,
+    source: &AttachmentSource,
+    image: &viewmodel::ImageRef,
+    thumbs: &Thumbs,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    const SIZE: f32 = 96.;
+    match thumbs.get(source, &image.file, &image.media_type) {
+        Thumb::Ready(ready) => thumbnail(id, ready, SIZE, cx).into_any_element(),
+        Thumb::Loading | Thumb::Failed => div()
+            .flex_none()
+            .size(px(SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_1()
+            .rounded(theme::radius_small())
+            .bg(c(theme::SURFACE_MUTED))
+            .text_size(px(theme::TEXT_META))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .overflow_hidden()
+            .child(image.file.clone())
+            .into_any_element(),
+    }
+}
+
 /// Answers a permission shown in a conversation: `(request, allow)`.
 pub type Answer = fn(&mut Shell, RequestId, bool, &mut Window, &mut Context<Shell>);
 
 /// The bubbles of a conversation, oldest first, and a "working" line while a turn runs.
+/// `source` says where the images of the messages are served from.
 pub fn bubbles(
     messages: &[ChatMessage],
     busy: bool,
     id: &'static str,
+    source: &AttachmentSource,
+    thumbs: &Thumbs,
     answer: Answer,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
@@ -292,9 +371,13 @@ pub fn bubbles(
                 if !text.is_empty() {
                     bubble = bubble.child(text.clone());
                 }
-                if *images > 0 {
-                    bubble =
-                        bubble.child(muted(trf("ui.chats.images", &[("n", images.to_string())])));
+                if !images.is_empty() {
+                    let mut row = div().flex().flex_wrap().gap_2();
+                    for (i, image) in images.iter().enumerate() {
+                        let id = SharedString::from(format!("{id}-image-{n}-{i}"));
+                        row = row.child(sent_image(id, source, image, thumbs, cx));
+                    }
+                    bubble = bubble.child(row);
                 }
                 if *waiting {
                     bubble = bubble.child(muted(tr("ui.chats.waiting")));
