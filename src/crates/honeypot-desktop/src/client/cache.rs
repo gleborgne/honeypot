@@ -34,6 +34,7 @@ enum Key {
     Scratchpad(ExecutionId),
     Review(TaskId),
     Orchestrations,
+    Agents(Option<ProjectId>),
     Settings(ProjectId),
     Chats(ProjectId),
     Chat(ChatId),
@@ -53,6 +54,7 @@ enum Value {
     Text(String),
     Review(Box<ReviewView>),
     Orchestrations(Vec<OrchestrationSummary>),
+    Agents(Vec<AgentDetail>),
     Settings(Box<ProjectSettings>),
     Chats(Vec<ChatSummary>),
     Chat(Box<ChatDetail>),
@@ -72,6 +74,7 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Scratchpad(execution) => Value::Text(client.scratchpad(execution)?),
         Key::Review(task) => Value::Review(Box::new(client.review(task)?)),
         Key::Orchestrations => Value::Orchestrations(client.orchestrations()?),
+        Key::Agents(project) => Value::Agents(client.agents(project.as_ref())?),
         Key::Settings(project) => Value::Settings(Box::new(client.project_settings(project)?)),
         Key::Chats(project) => Value::Chats(client.chats(project)?),
         Key::Chat(chat) => Value::Chat(Box::new(client.chat(chat)?)),
@@ -272,6 +275,14 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.create_task(request))
     }
 
+    fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
+        self.inner.task_fields(task)
+    }
+
+    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
+        self.wrote(self.inner.update_task(task, edit))
+    }
+
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
         self.wrote(self.inner.start_execution(task, options))
     }
@@ -366,6 +377,17 @@ impl ServiceClient for CachedClient {
             Value::Orchestrations(x) => Some(x.clone()),
             _ => None,
         })
+    }
+
+    fn agents(&self, project: Option<&ProjectId>) -> ClientResult<Vec<AgentDetail>> {
+        self.read(Key::Agents(project.cloned()), |v| match v {
+            Value::Agents(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn reload_catalog(&self) -> ClientResult<()> {
+        self.wrote(self.inner.reload_catalog())
     }
 
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
@@ -510,6 +532,12 @@ mod tests {
             fn create_task(&self, _: NewTaskRequest) -> ClientResult<TaskId> {
                 unimplemented!()
             }
+            fn task_fields(&self, _: &TaskId) -> ClientResult<TaskFields> {
+                unimplemented!()
+            }
+            fn update_task(&self, _: &TaskId, _: TaskEdit) -> ClientResult<()> {
+                unimplemented!()
+            }
             fn start_execution(&self, _: &TaskId, _: LaunchOptions) -> ClientResult<ExecutionId> {
                 unimplemented!()
             }
@@ -558,6 +586,12 @@ mod tests {
                 unimplemented!()
             }
             fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
+                unimplemented!()
+            }
+            fn agents(&self, _: Option<&ProjectId>) -> ClientResult<Vec<AgentDetail>> {
+                unimplemented!()
+            }
+            fn reload_catalog(&self) -> ClientResult<()> {
                 unimplemented!()
             }
             fn project_settings(&self, _: &ProjectId) -> ClientResult<ProjectSettings> {

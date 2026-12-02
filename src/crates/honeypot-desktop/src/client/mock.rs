@@ -22,6 +22,7 @@ struct State {
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     orchestrations: Vec<OrchestrationSummary>,
+    agents: Vec<AgentDetail>,
     log: Vec<LogEntry>,
     chats: Vec<ChatDetail>,
     /// Conversations with the agents of the live execution, by agent id.
@@ -32,6 +33,8 @@ struct State {
     added: Vec<ProjectId>,
     /// Projects of the demo root folder removed from the app (they can be added again).
     removed: Vec<ProjectId>,
+    /// Description and criteria of the tasks created or edited in the demo.
+    details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -49,6 +52,7 @@ impl MockClient {
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             orchestrations: sample_orchestrations(),
+            agents: sample_agents(),
             log: sample_log(),
             chats: sample_chats(),
             agent_chats: sample_agent_chats(),
@@ -56,6 +60,7 @@ impl MockClient {
             next_id: 1,
             added: Vec::new(),
             removed: Vec::new(),
+            details: Default::default(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -227,6 +232,10 @@ impl ServiceClient for MockClient {
             .find(|o| o.id == request.options.orchestration)
             .map_or(1, |o| o.steps.len());
         let start = matches!(request.launch, LaunchWhen::Now);
+        s.details.insert(
+            id.clone(),
+            (request.description.clone(), request.criteria.clone()),
+        );
         s.tasks.push(TaskCard {
             id: id.clone(),
             project: request.project,
@@ -268,6 +277,36 @@ impl ServiceClient for MockClient {
         card.badges.clear();
         s.changed();
         Ok(exec_id(task.as_str()))
+    }
+
+    fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
+        let mut s = self.lock();
+        let card = s.task_mut(task)?;
+        let (project, title, depends_on) = (
+            card.project.clone(),
+            card.title.clone(),
+            card.depends_on.first().cloned(),
+        );
+        let (description, criteria) = s.details.get(task).cloned().unwrap_or_default();
+        Ok(TaskFields {
+            project,
+            title,
+            description,
+            criteria,
+            depends_on,
+        })
+    }
+
+    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
+        let mut s = self.lock();
+        let card = s.task_mut(task)?;
+        card.title = edit.title;
+        card.depends_on = edit.depends_on.into_iter().collect();
+        card.depends_on_title = None;
+        s.details
+            .insert(task.clone(), (edit.description, edit.criteria));
+        s.changed();
+        Ok(())
     }
 
     fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
@@ -622,6 +661,21 @@ impl ServiceClient for MockClient {
 
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
         Ok(self.lock().orchestrations.clone())
+    }
+
+    fn agents(&self, project: Option<&ProjectId>) -> ClientResult<Vec<AgentDetail>> {
+        // Project agents are only visible from a project.
+        Ok(self
+            .lock()
+            .agents
+            .iter()
+            .filter(|a| project.is_some() || a.scope == Scope::Global)
+            .cloned()
+            .collect())
+    }
+
+    fn reload_catalog(&self) -> ClientResult<()> {
+        Ok(())
     }
 
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
@@ -1064,6 +1118,57 @@ fn os(id: &str, kind: StepKind, detail: &str) -> OrchStep {
         kind,
         detail: detail.into(),
     }
+}
+
+fn sample_agents() -> Vec<AgentDetail> {
+    let agent = |name: &str, scope, harness: &str, model: &str| AgentDetail {
+        name: name.into(),
+        scope,
+        file: match scope {
+            Scope::Global => format!("agents/{name}.yaml"),
+            Scope::Project => format!(".honeypot/agents/{name}.yaml"),
+        },
+        harness: harness.into(),
+        model: Some(model.into()),
+        effort: None,
+        permissions: vec![("edit_files".into(), "workspace".into())],
+        user_settings: true,
+        tools_allow: None,
+        tools_deny: Vec::new(),
+        skills: Vec::new(),
+        mcp_servers: Vec::new(),
+        fallback: None,
+        instructions: format!("Tu es l'agent {name}."),
+        diagnostics: Vec::new(),
+        unsupported: Vec::new(),
+    };
+    let mut analyste = agent("analyste", Scope::Global, "claude", "opus");
+    analyste.effort = Some("high".into());
+    analyste.permissions = vec![
+        ("edit_files".into(), "deny".into()),
+        ("run_commands".into(), "git status*, git diff*".into()),
+    ];
+    analyste.tools_allow = Some(vec!["Read".into(), "Grep".into(), "Glob".into()]);
+    analyste.skills = vec!["spec-writing".into()];
+    analyste.instructions =
+        "Tu lis le code et tu écris une spec courte.\nTu ne modifies jamais un fichier.".into();
+    let mut dev = agent("dev", Scope::Project, "codex", "gpt-5");
+    dev.tools_deny = vec!["WebSearch".into()];
+    dev.skills = vec!["rust".into()];
+    dev.user_settings = false;
+    dev.mcp_servers = vec![McpLine {
+        name: "docs".into(),
+        transport: "http".into(),
+        target: "https://docs.example.test/mcp".into(),
+    }];
+    dev.unsupported = vec!["skills".into(), "user_settings".into()];
+    dev.diagnostics = vec!["agents/dev.yaml: le champ `effort` est inconnu.".into()];
+    vec![
+        analyste,
+        agent("superviseur", Scope::Global, "claude", "opus"),
+        dev,
+        agent("relecteur", Scope::Global, "claude", "opus"),
+    ]
 }
 
 fn sample_orchestrations() -> Vec<OrchestrationSummary> {
@@ -1686,6 +1791,49 @@ mod tests {
         assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
         assert_eq!(&png[16..24], &[0, 0, 0, 96, 0, 0, 0, 64]);
         assert_eq!(&png[png.len() - 8..png.len() - 4], b"IEND");
+    }
+
+    #[test]
+    fn editing_a_task_changes_its_fields_and_its_dependency() {
+        let client = MockClient::new();
+        let task = TaskId::from("t-codex");
+        let before = client.task_fields(&task).unwrap();
+        assert_eq!(before.depends_on, Some(TaskId::from("t-quota")));
+        client
+            .update_task(
+                &task,
+                TaskEdit {
+                    title: "Nouveau titre".into(),
+                    description: "Détails".into(),
+                    criteria: vec!["a".into(), "b".into()],
+                    depends_on: None,
+                },
+            )
+            .unwrap();
+        let after = client.task_fields(&task).unwrap();
+        assert_eq!(after.title, "Nouveau titre");
+        assert_eq!(after.description, "Détails");
+        assert_eq!(after.criteria, ["a", "b"]);
+        assert_eq!(after.depends_on, None);
+        let card = client
+            .kanban()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == task)
+            .unwrap();
+        assert_eq!(card.title, "Nouveau titre");
+        assert!(matches!(
+            client.update_task(
+                &TaskId::from("nope"),
+                TaskEdit {
+                    title: "x".into(),
+                    description: String::new(),
+                    criteria: vec![],
+                    depends_on: None,
+                }
+            ),
+            Err(ClientError::NotFound(_))
+        ));
     }
 
     #[test]

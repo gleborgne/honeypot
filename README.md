@@ -4,41 +4,75 @@ Orchestrator of coding LLM agents. You supervise **tasks** on a kanban board;
 YAML **orchestrations** (spec → validation → dev → review → PR) drive the agents
 (Claude Code, Codex...) through their official CLIs and the user's own subscriptions.
 
-> Status: technical foundation. Nothing is usable day to day yet.
+> Status: V1 under active development. The service, the CLI and the desktop app work end to end
+> on real projects, but several screens are still incomplete.
 
-## Code layout
+## Quick start
 
-All Rust code lives in [`src/`](src) (a Cargo workspace):
+Prerequisites: stable Rust ([rustup](https://rustup.rs)), Git, and at least one agent CLI
+installed and logged in (for example `claude`).
 
-| Crate | Role |
-|---|---|
-| `honeypot-core` | Domain types: identifiers, statuses, events. UI-independent. |
-| `honeypot-i18n` | Shared translation catalogue (English + French) and locale handling. |
-| `honeypot-store` | Append-only JSONL journals (`fsync`), data folder layout. |
-| `honeypot-config` | YAML of agents / orchestrations / projects, `validate`, JSON schemas. |
-| `honeypot-harness` | Common harness contract (ACP-inspired) + fake test harness. |
-| `honeypot-engine` | Orchestration engine and scheduler (milestone 2, empty for now). |
-| `honeypot-service` | Central service: local HTTP API authenticated by token. |
-| `honeypot-cli` | The `honeypot` command (`validate`, `schema`, `paths`). |
-
-Other folders in `src/`:
-- `schemas/`: JSON schemas of the YAML files (generated, do not edit by hand);
-- `examples/root/`: a valid example root folder.
-
-## Getting started
-
-Prerequisite: stable Rust (installed through [rustup](https://rustup.rs)).
+HoneyPot has two programs: a **service** that runs the agents in the background, and a
+**desktop app** that talks to it. Start the service first, then the app.
 
 ```sh
+# 1. Build the CLI (from src/)
 cd src
-cargo test --workspace
-cargo run -p honeypot-cli -- validate --root examples/root
-cargo run -p honeypot-service            # API on http://127.0.0.1:7420
+cargo build -p honeypot-cli
+
+# 2. Start the service on a root folder (the YAML of your projects, agents, orchestrations)
+./target/debug/honeypot serve --root examples/root     # Ctrl+C stops it
+
+# 3. In another terminal: build and start the desktop app (its own Cargo workspace)
+cd src/crates/honeypot-desktop
+cargo run
 ```
 
-The API token is created on first launch in the data folder
-(`%LOCALAPPDATA%\HoneyPot\api-token` on Windows). Useful variables:
-`HONEYPOT_DATA_DIR`, `HONEYPOT_PORT`, `HONEYPOT_ROOT`, `HONEYPOT_LANG`, `RUST_LOG`.
+The app finds the service on its own (port and token from the data folder). The service listens
+on `http://127.0.0.1:7420`. Its API token is created on first launch in the data folder
+(`%LOCALAPPDATA%\HoneyPot\api-token` on Windows).
+
+### The root folder
+
+The root folder holds your configuration as YAML: `agents/`, `orchestrations/`, `skills/`,
+and one folder per project with a `projet.yaml`. Start from a copy of
+[`src/examples/root/`](src/examples/root). Live state (tasks, executions, journals, worktrees)
+never goes there: it lives in the data folder. Full spec: [`docs/SPEC.md`](docs/SPEC.md) (French).
+
+```sh
+./target/debug/honeypot validate --root <root>   # check the YAML before starting
+./target/debug/honeypot paths                    # show the data folder and the other paths
+```
+
+### Desktop app options
+
+| Option | Effect |
+|---|---|
+| `--mock` | Demo data, no service needed: every screen can be shown |
+| `--screen <name>` | Opens on a screen: `cockpit`, `inbox`, `kanban`, `new-task`, `orchestrations`, `chats`, `settings` |
+| `--lang en` / `--lang fr` | Interface language |
+| `--url <url>`, `--token <token>` | Service address and token, when they are not discovered |
+
+Example: `cargo run -- --mock --screen kanban`.
+
+### Command line
+
+The `honeypot` command drives the same service as the app:
+
+```sh
+honeypot status                 # is the service running?
+honeypot projects               # list, add or remove projects
+honeypot tasks                  # tasks by kanban column
+honeypot task --help            # create, show or change a task
+honeypot run <task>             # start an execution
+honeypot inbox                  # what waits for you
+honeypot answer <id> --approve  # answer a request (an id prefix is enough)
+honeypot watch <execution>      # follow an execution live
+honeypot cancel <execution>
+```
+
+Useful variables: `HONEYPOT_ROOT`, `HONEYPOT_DATA_DIR`, `HONEYPOT_PORT`, `HONEYPOT_LANG`,
+`RUST_LOG`.
 
 ## Languages
 
@@ -53,6 +87,45 @@ Add at the top of a YAML file (VS Code "YAML" extension by Red Hat):
 ```yaml
 # yaml-language-server: $schema=<path>/src/schemas/orchestration.schema.json
 ```
+
+## Code layout
+
+All Rust code lives in [`src/`](src) (a Cargo workspace):
+
+| Crate | Role |
+|---|---|
+| `honeypot-core` | Domain types: identifiers, statuses, events. UI-independent. |
+| `honeypot-i18n` | Shared translation catalogue (English + French) and locale handling. |
+| `honeypot-store` | Append-only JSONL journals (`fsync`), data folder layout. |
+| `honeypot-config` | YAML of agents / orchestrations / projects, `validate`, JSON schemas. |
+| `honeypot-git` | Git plumbing: checkpoints, worktrees, branches (through the git CLI). |
+| `honeypot-process` | Supervised child processes: no orphan process. |
+| `honeypot-harness` | Harness contract (ACP-inspired), Claude Code and Codex connectors, fake harness. |
+| `honeypot-mcp` | Internal MCP server given to every agent HoneyPot launches. |
+| `honeypot-engine` | Orchestration engine and scheduler. |
+| `honeypot-service` | Local service: HTTP and WebSocket API on 127.0.0.1, Bearer token. |
+| `honeypot-cli` | The `honeypot` command. |
+| `honeypot-desktop` | GPUI desktop app. Own workspace, excluded from `src/Cargo.toml`. |
+
+Other folders in `src/`:
+- `schemas/`: JSON schemas of the YAML files (generated, do not edit by hand);
+- `examples/root/`: a valid example root folder.
+
+## Development
+
+```sh
+cd src
+cargo fmt --all
+cargo clippy --workspace --all-targets   # zero warnings
+cargo test --workspace
+
+# the desktop app is checked from its own folder
+cd crates/honeypot-desktop
+cargo clippy --all-targets
+cargo test
+```
+
+Agent guide: [`CLAUDE.md`](CLAUDE.md). Design system: [`DESIGN.md`](DESIGN.md).
 
 ## License
 

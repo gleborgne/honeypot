@@ -202,6 +202,28 @@ engine:
     step: "Notification de l'étape « %{step} »"
 
 ui:
+  agents:
+    count: "%{n} agent(s)"
+    diagnostics: "Problèmes trouvés dans ce fichier"
+    effort: "Effort"
+    empty: "Aucun agent."
+    fallback: "Agent de repli"
+    harness: "Harnais"
+    harness_default: "défaut du harnais"
+    instructions: "Instructions"
+    mcp_servers: "Serveurs MCP"
+    model: "Modèle"
+    none: "aucun"
+    open_editor: "Ouvrir dans mon éditeur"
+    permissions: "Permissions"
+    read_only: "Lecture seule ici : modifie le fichier YAML dans ton éditeur, puis recharge."
+    reload: "Recharger"
+    skills: "Skills"
+    tools_allow: "Outils autorisés"
+    tools_deny: "Outils refusés"
+    unsupported: "Ce harnais ignore : %{fields}."
+    user_settings: "Tes réglages personnels"
+    yaml: "Fichier"
   app:
     connection_lost: "Connexion au service perdue, nouvelle tentative…"
     service_error: "Erreur du service :"
@@ -300,6 +322,7 @@ ui:
     checkpoints: "Points de reprise"
     go_back_here: "Revenir ici"
     lanes: "Agents"
+    edit: "Modifier"
     launch: "Lancer"
     message:
       no_agent: "aucun agent"
@@ -325,6 +348,7 @@ ui:
   common:
     cancel: "Annuler"
     off: "désactivé"
+    save: "Enregistrer"
     on: "activé"
   diff:
     empty: "Pas encore de changement."
@@ -449,6 +473,7 @@ ui:
     current_branch: "Branche actuelle"
     worktree: "Worktree séparé"
   nav:
+    agents: "Agents"
     chats: "Discussion"
     kanban: "Kanban"
     orchestrations: "Orchestrations"
@@ -465,6 +490,7 @@ ui:
     depends_on: "Dépend de"
     description: "Description"
     description_placeholder: "Que faut-il faire, et pourquoi ?"
+    edit_title: "Modifier la tâche"
     launch_options: "Lancement"
     name: "Titre"
     project: "Projet"

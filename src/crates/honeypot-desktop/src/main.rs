@@ -8,6 +8,7 @@
 mod app;
 mod client;
 mod components;
+mod editor;
 mod fonts;
 mod i18n;
 mod images;

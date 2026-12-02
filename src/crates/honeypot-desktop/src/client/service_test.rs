@@ -187,6 +187,28 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     client.add_project(&addable[0]).unwrap();
     let projects = client.projects().unwrap();
 
+    // The agents of the catalog, then a file edited by hand and reloaded.
+    let agents = client.agents(Some(&projects[0].id)).unwrap();
+    let analyst = agents.iter().find(|a| a.name == "fake-analyst").unwrap();
+    assert_eq!(analyst.scope, Scope::Global);
+    assert!(
+        analyst.file.ends_with("fake-analyst.yaml"),
+        "{}",
+        analyst.file
+    );
+    assert!(analyst.diagnostics.is_empty());
+    std::fs::write(
+        &analyst.file,
+        format!("{FAKE_AGENT}skills: [missing-skill]\n"),
+    )
+    .unwrap();
+    client.reload_catalog().unwrap();
+    let reloaded = client.agents(None).unwrap();
+    let analyst = reloaded.iter().find(|a| a.name == "fake-analyst").unwrap();
+    assert_eq!(analyst.skills, ["missing-skill"]);
+    std::fs::write(&analyst.file, FAKE_AGENT).unwrap();
+    client.reload_catalog().unwrap();
+
     // A task created through the client shows on the board and as a live event.
     let task = client
         .create_task(NewTaskRequest {
@@ -208,6 +230,25 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     wait_event(&events, |e| *e == ServiceEvent::Changed);
     let cards = client.kanban().unwrap();
     assert!(cards.iter().any(|c| c.id == task), "{cards:?}");
+
+    // Editing a task goes through `PATCH`; the form reads the new fields back.
+    let fields = client.task_fields(&task).unwrap();
+    assert_eq!(fields.description, "Print hello on start.");
+    client
+        .update_task(
+            &task,
+            TaskEdit {
+                title: "Say hello twice".into(),
+                description: "Print hello, twice.".into(),
+                criteria: vec!["two greetings".into(), "no crash".into()],
+                depends_on: None,
+            },
+        )
+        .unwrap();
+    let fields = client.task_fields(&task).unwrap();
+    assert_eq!(fields.title, "Say hello twice");
+    assert_eq!(fields.description, "Print hello, twice.");
+    assert_eq!(fields.criteria, ["two greetings", "no crash"]);
 
     // The fake flow stops at its review gate: the decision reaches the inbox.
     let deadline = Instant::now() + TIMEOUT;
