@@ -1094,16 +1094,6 @@ pub fn lane_status_text(status: &LaneStatus) -> (String, u32) {
     }
 }
 
-pub fn block_color(kind: BlockKind) -> u32 {
-    match kind {
-        BlockKind::Read => theme::READ,
-        BlockKind::Write => theme::RUNNING,
-        BlockKind::Command => theme::TEXT,
-        BlockKind::Mcp => theme::ACCENT,
-        BlockKind::Idle => theme::BG,
-    }
-}
-
 pub fn checkpoint_label(label: &CheckpointLabel) -> String {
     match label {
         CheckpointLabel::AfterStep(step) => {
@@ -1661,19 +1651,34 @@ pub struct LogRow {
     pub time: Range<usize>,
     pub kind: Range<usize>,
     pub kind_color: u32,
+    /// The agent column (empty range when the line names no agent).
+    pub agent: Range<usize>,
 }
+
+/// Width of the agent column, in characters.
+const AGENT_WIDTH: usize = 12;
 
 pub fn log_row(entry: &LogEntry) -> LogRow {
     let label = tr(log_kind_key(entry.kind)).to_string();
     let padded = format!("{label:<KIND_WIDTH$}");
     let time = 0..entry.time.len();
     let kind_start = entry.time.len() + 2;
-    let text = format!("{}  {}{}", entry.time, padded, entry.text);
+    let agent = entry.agent.as_deref().unwrap_or("");
+    let agent_start = kind_start + padded.len();
+    let text = format!(
+        "{}  {}{:<AGENT_WIDTH$} {}",
+        entry.time, padded, agent, entry.text
+    );
     LogRow {
         text,
         time,
         kind: kind_start..kind_start + label.len(),
-        kind_color: log_kind_color(entry.kind),
+        kind_color: if entry.is_error() {
+            theme::DANGER
+        } else {
+            log_kind_color(entry.kind)
+        },
+        agent: agent_start..agent_start + agent.len(),
     }
 }
 
@@ -2435,12 +2440,540 @@ pub fn change_text(stats: &DiffStats) -> String {
     .to_string()
 }
 
-/// The tasks whose execution the service left interrupted (the startup notice).
-pub fn interrupted_tasks(tasks: &[TaskCard]) -> Vec<&TaskCard> {
+/// The executions "Resume all" resumes: the stopped ones (interrupted, paused, paused on a
+/// quota) of these tasks.
+pub fn resumable(tasks: &[&TaskCard]) -> Vec<honeypot_core::ExecutionId> {
     tasks
         .iter()
-        .filter(|t| t.status == Some(ExecutionStatus::Interrupted))
+        .filter(|t| {
+            matches!(
+                t.status,
+                Some(
+                    ExecutionStatus::Interrupted
+                        | ExecutionStatus::Paused
+                        | ExecutionStatus::PausedQuota
+                )
+            )
+        })
+        .filter_map(|t| t.activity.execution.clone())
         .collect()
+}
+
+// ---------------------------------------------------------------- calm task screen
+
+/// The counts of a test run read from a command's output: `(passed, failed)`. Knows the cargo,
+/// pytest and jest summaries; `None` when the text holds no test summary.
+pub fn test_counts(text: &str) -> Option<(u32, u32)> {
+    /// The number just before `word` in `line` ("11 passed" → 11), skipping the places where
+    /// no number precedes it ("test result: failed. 2 failed").
+    fn before(line: &str, word: &str) -> Option<u32> {
+        line.match_indices(word).find_map(|(at, _)| {
+            line[..at]
+                .trim_end()
+                .rsplit(|c: char| !c.is_ascii_digit())
+                .next()
+                .and_then(|n| n.parse().ok())
+        })
+    }
+    let mut found: Option<(u32, u32)> = None;
+    for line in text.lines() {
+        let lower = line.to_ascii_lowercase();
+        // cargo: "test result: ok. 11 passed; 0 failed; ...", jest: "Tests: 1 failed, 11 passed",
+        // pytest: "=== 11 passed, 1 failed in 0.4s ===".
+        if !(lower.contains("passed") || lower.contains("failed")) {
+            continue;
+        }
+        if !(lower.contains("test") || lower.contains("===")) {
+            continue;
+        }
+        let passed = before(&lower, "passed");
+        let failed = before(&lower, "failed");
+        if passed.is_none() && failed.is_none() {
+            continue;
+        }
+        let (p, f) = found.unwrap_or((0, 0));
+        found = Some((p + passed.unwrap_or(0), f + failed.unwrap_or(0)));
+    }
+    found
+}
+
+/// One line of the activity summary: what happened in a step, in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActivityFact {
+    /// An agent modified `files` distinct files.
+    Wrote {
+        agent: String,
+        files: usize,
+    },
+    /// An agent ran `n` commands.
+    Ran {
+        agent: String,
+        n: usize,
+    },
+    /// The latest test run of the step.
+    Tests {
+        passed: u32,
+        failed: u32,
+    },
+    /// An agent asked `n` permissions.
+    Permission {
+        agent: String,
+        n: usize,
+    },
+    Question,
+    Review,
+    /// `n` errors (failed tool calls, agent errors).
+    Errors {
+        n: usize,
+    },
+    Artifact {
+        name: String,
+    },
+    Checkpoint,
+    /// The human answered `n` decisions.
+    Answered {
+        n: usize,
+    },
+    /// The human sent `n` instructions.
+    Instructions {
+        n: usize,
+    },
+    StepSucceeded,
+    StepFailed,
+}
+
+impl ActivityFact {
+    pub fn text(&self) -> String {
+        match self {
+            ActivityFact::Wrote { agent, files } => trf(
+                if *files == 1 {
+                    "ui.activity.wrote.one"
+                } else {
+                    "ui.activity.wrote.other"
+                },
+                &[("agent", agent.clone()), ("n", files.to_string())],
+            )
+            .to_string(),
+            ActivityFact::Ran { agent, n } => trf(
+                if *n == 1 {
+                    "ui.activity.ran.one"
+                } else {
+                    "ui.activity.ran.other"
+                },
+                &[("agent", agent.clone()), ("n", n.to_string())],
+            )
+            .to_string(),
+            ActivityFact::Tests { passed, failed: 0 } => {
+                trn("ui.activity.tests_ok", passed).to_string()
+            }
+            ActivityFact::Tests { passed, failed } => trf(
+                "ui.activity.tests_failed",
+                &[
+                    ("passed", passed.to_string()),
+                    ("failed", failed.to_string()),
+                ],
+            )
+            .to_string(),
+            ActivityFact::Permission { agent, n } => trf(
+                if *n == 1 {
+                    "ui.activity.permission.one"
+                } else {
+                    "ui.activity.permission.other"
+                },
+                &[("agent", agent.clone()), ("n", n.to_string())],
+            )
+            .to_string(),
+            ActivityFact::Question => tr("ui.activity.question").to_string(),
+            ActivityFact::Review => tr("ui.activity.review").to_string(),
+            ActivityFact::Errors { n } => trn(
+                if *n == 1 {
+                    "ui.activity.errors.one"
+                } else {
+                    "ui.activity.errors.other"
+                },
+                n,
+            )
+            .to_string(),
+            ActivityFact::Artifact { name } => {
+                trf("ui.activity.artifact", &[("name", name.clone())]).to_string()
+            }
+            ActivityFact::Checkpoint => tr("ui.activity.checkpoint").to_string(),
+            ActivityFact::Answered { n } => trn(
+                if *n == 1 {
+                    "ui.activity.answered.one"
+                } else {
+                    "ui.activity.answered.other"
+                },
+                n,
+            )
+            .to_string(),
+            ActivityFact::Instructions { n } => trn(
+                if *n == 1 {
+                    "ui.activity.instructions.one"
+                } else {
+                    "ui.activity.instructions.other"
+                },
+                n,
+            )
+            .to_string(),
+            ActivityFact::StepSucceeded => tr("ui.activity.step_succeeded").to_string(),
+            ActivityFact::StepFailed => tr("ui.activity.step_failed").to_string(),
+        }
+    }
+
+    pub fn icon(&self) -> AppIcon {
+        match self {
+            ActivityFact::Wrote { .. } => AppIcon::FileWrite,
+            ActivityFact::Ran { .. } => AppIcon::Terminal,
+            ActivityFact::Tests { failed: 0, .. } | ActivityFact::StepSucceeded => {
+                AppIcon::CircleCheck
+            }
+            ActivityFact::Tests { .. } | ActivityFact::Errors { .. } | ActivityFact::StepFailed => {
+                AppIcon::CircleAlert
+            }
+            ActivityFact::Permission { .. } => AppIcon::Permission,
+            ActivityFact::Question | ActivityFact::Review => AppIcon::HumanGate,
+            ActivityFact::Artifact { .. } => AppIcon::FileNew,
+            ActivityFact::Checkpoint => AppIcon::Rollback,
+            ActivityFact::Answered { .. } | ActivityFact::Instructions { .. } => AppIcon::Chat,
+        }
+    }
+
+    /// Red for errors and failed tests, else calm.
+    pub fn is_problem(&self) -> bool {
+        matches!(self, ActivityFact::Errors { .. } | ActivityFact::StepFailed)
+            || matches!(self, ActivityFact::Tests { failed, .. } if *failed > 0)
+    }
+}
+
+/// The facts of one step, for the activity tab.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityStep {
+    pub step: String,
+    pub state: Option<StepState>,
+    pub facts: Vec<ActivityFact>,
+}
+
+/// At most this many facts per step: the summary stays a summary.
+pub const ACTIVITY_MAX_FACTS: usize = 10;
+
+/// Adds `n` to the counter of `key` in a small ordered map (keeps the first-seen order).
+fn bump<K: PartialEq>(list: &mut Vec<(K, usize)>, key: K, n: usize) {
+    if let Some(entry) = list.iter_mut().find(|(k, _)| *k == key) {
+        entry.1 += n;
+    } else {
+        list.push((key, n));
+    }
+}
+
+/// The activity summary: a few facts per step, built from the log, newest step first. `steps`
+/// gives the order and the states; log lines without a step (status changes) are left out.
+pub fn activity_summary(entries: &[LogEntry], steps: &[StepView]) -> Vec<ActivityStep> {
+    // Steps in log order, then sorted by the orchestration order.
+    let mut seen: Vec<String> = Vec::new();
+    for entry in entries {
+        if let Some(step) = &entry.step
+            && !seen.contains(step)
+        {
+            seen.push(step.clone());
+        }
+    }
+    let position = |step: &str| {
+        steps
+            .iter()
+            .position(|s| s.id.as_str() == step)
+            .unwrap_or(usize::MAX)
+    };
+    seen.sort_by_key(|s| position(s));
+    seen.reverse();
+    seen.into_iter()
+        .map(|step| {
+            let facts = step_facts(entries.iter().filter(|e| e.step.as_deref() == Some(&step)));
+            let state = steps
+                .iter()
+                .find(|s| s.id.as_str() == step)
+                .map(|s| s.state);
+            ActivityStep { step, state, facts }
+        })
+        .filter(|s| !s.facts.is_empty())
+        .collect()
+}
+
+fn step_facts<'a>(entries: impl Iterator<Item = &'a LogEntry>) -> Vec<ActivityFact> {
+    let mut wrote: Vec<(String, Vec<String>)> = Vec::new();
+    let mut ran: Vec<(String, usize)> = Vec::new();
+    let mut permissions: Vec<(String, usize)> = Vec::new();
+    let mut tests: Option<(u32, u32)> = None;
+    let (mut errors, mut answered, mut instructions) = (0, 0, 0);
+    let (mut question, mut review, mut checkpoint) = (false, false, false);
+    let mut artifacts: Vec<String> = Vec::new();
+    let mut end: Option<ActivityFact> = None;
+    for entry in entries {
+        let agent = entry.agent.clone().unwrap_or_default();
+        match &entry.fact {
+            LogFact::Wrote(path) => {
+                let base = path.split("  ").next().unwrap_or(path).to_owned();
+                match wrote.iter_mut().find(|(a, _)| *a == agent) {
+                    Some((_, files)) => {
+                        if !files.contains(&base) {
+                            files.push(base);
+                        }
+                    }
+                    None => wrote.push((agent, vec![base])),
+                }
+            }
+            LogFact::Ran(_) => bump(&mut ran, agent, 1),
+            LogFact::Tests { passed, failed } => tests = Some((*passed, *failed)),
+            LogFact::Permission => bump(&mut permissions, agent, 1),
+            LogFact::Question => question = true,
+            LogFact::Review => review = true,
+            LogFact::Error => errors += 1,
+            LogFact::Artifact(name) => {
+                if !artifacts.contains(name) {
+                    artifacts.push(name.clone());
+                }
+            }
+            LogFact::Checkpoint => checkpoint = true,
+            LogFact::Answered => answered += 1,
+            LogFact::Instruction => instructions += 1,
+            LogFact::StepSucceeded => end = Some(ActivityFact::StepSucceeded),
+            LogFact::StepFailed => end = Some(ActivityFact::StepFailed),
+            LogFact::Message | LogFact::None => {}
+        }
+    }
+    let mut facts = Vec::new();
+    facts.extend(end);
+    facts.extend(tests.map(|(passed, failed)| ActivityFact::Tests { passed, failed }));
+    if errors > 0 {
+        facts.push(ActivityFact::Errors { n: errors });
+    }
+    if review {
+        facts.push(ActivityFact::Review);
+    }
+    if question {
+        facts.push(ActivityFact::Question);
+    }
+    facts.extend(
+        permissions
+            .into_iter()
+            .map(|(agent, n)| ActivityFact::Permission { agent, n }),
+    );
+    facts.extend(wrote.into_iter().map(|(agent, files)| ActivityFact::Wrote {
+        agent,
+        files: files.len(),
+    }));
+    facts.extend(
+        ran.into_iter()
+            .map(|(agent, n)| ActivityFact::Ran { agent, n }),
+    );
+    facts.extend(
+        artifacts
+            .into_iter()
+            .map(|name| ActivityFact::Artifact { name }),
+    );
+    if answered > 0 {
+        facts.push(ActivityFact::Answered { n: answered });
+    }
+    if instructions > 0 {
+        facts.push(ActivityFact::Instructions { n: instructions });
+    }
+    if checkpoint {
+        facts.push(ActivityFact::Checkpoint);
+    }
+    facts.truncate(ACTIVITY_MAX_FACTS);
+    facts
+}
+
+/// What the raw log shows: the kinds picked (none picked = all), reads hidden by default, and
+/// a search text.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LogFilter {
+    pub writes: bool,
+    pub commands: bool,
+    pub errors: bool,
+    pub show_reads: bool,
+    pub search: String,
+}
+
+impl LogFilter {
+    pub fn any_kind(&self) -> bool {
+        self.writes || self.commands || self.errors
+    }
+
+    pub fn keeps(&self, entry: &LogEntry) -> bool {
+        if entry.kind == LogKind::Read && !self.show_reads {
+            return false;
+        }
+        if self.any_kind() {
+            let kept = (self.writes && entry.kind == LogKind::Write)
+                || (self.commands && entry.kind == LogKind::Command)
+                || (self.errors && entry.is_error());
+            if !kept {
+                return false;
+            }
+        }
+        let needle = self.search.trim().to_lowercase();
+        needle.is_empty()
+            || entry.text.to_lowercase().contains(&needle)
+            || entry
+                .agent
+                .as_deref()
+                .is_some_and(|a| a.to_lowercase().contains(&needle))
+    }
+}
+
+/// The indexes of the log lines the filter keeps.
+pub fn filter_log(entries: &[LogEntry], filter: &LogFilter) -> Vec<usize> {
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| filter.keeps(e))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Why no agent works right now, in one line; `None` when the lanes should simply hide (the
+/// execution ended, or agents do work).
+pub fn idle_reason(exec: &ExecutionView, decisions: usize) -> Option<String> {
+    if !exec.lanes.is_empty() {
+        return None;
+    }
+    if let Some(queued) = exec.queue.first() {
+        return Some(trf("ui.calm.idle.slot", &[("quota", queued.quota.clone())]).to_string());
+    }
+    match exec.status {
+        ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview => {
+            Some(tr("ui.calm.idle.decision").to_string())
+        }
+        _ if decisions > 0 => Some(tr("ui.calm.idle.decision").to_string()),
+        ExecutionStatus::Paused | ExecutionStatus::PausedQuota => {
+            Some(tr("ui.calm.idle.paused").to_string())
+        }
+        ExecutionStatus::Interrupted => Some(tr("ui.calm.idle.interrupted").to_string()),
+        ExecutionStatus::Queued => Some(tr("ui.calm.idle.queued").to_string()),
+        _ => None,
+    }
+}
+
+/// One agent of the task screen: one row, no chart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentRow {
+    pub name: String,
+    pub harness: String,
+    /// What it does ("écrit", "attend dev-2") and its color token.
+    pub state: (String, u32),
+    /// The file it last touched, from the log.
+    pub file: Option<String>,
+    /// "12 s ago", or "quiet for 7 min".
+    pub activity: Option<LaneActivity>,
+    pub finished: bool,
+}
+
+pub fn agent_rows(
+    exec: &ExecutionView,
+    entries: &[LogEntry],
+    now: jiff::Timestamp,
+) -> Vec<AgentRow> {
+    exec.lanes
+        .iter()
+        .map(|lane| {
+            let file = entries
+                .iter()
+                .rev()
+                .filter(|e| e.agent.as_deref() == Some(lane.name.as_str()))
+                .find_map(|e| match &e.fact {
+                    LogFact::Wrote(path) => Some(path.clone()),
+                    _ if e.kind == LogKind::Read => Some(e.text.clone()),
+                    _ => None,
+                })
+                .map(|p| p.split("  ").next().unwrap_or(&p).to_owned());
+            AgentRow {
+                name: lane.name.clone(),
+                harness: lane.harness.clone(),
+                state: lane_status_text(&lane.status),
+                file,
+                activity: lane_activity(lane, now),
+                finished: lane.status == LaneStatus::Finished,
+            }
+        })
+        .collect()
+}
+
+/// What going back to a checkpoint undoes: `(steps, files)`, each `None` when it cannot be known.
+pub fn rewind_cost(
+    label: &CheckpointLabel,
+    steps: &[StepView],
+    entries: &[LogEntry],
+) -> (Option<usize>, Option<usize>) {
+    let first = match label {
+        CheckpointLabel::AfterStep(step) => steps.iter().position(|s| &s.id == step).map(|i| i + 1),
+        CheckpointLabel::BeforeStep(step) => steps.iter().position(|s| &s.id == step),
+        CheckpointLabel::AgentFinished(_) | CheckpointLabel::TestsGreen => None,
+    };
+    let Some(first) = first else {
+        return (None, None);
+    };
+    let undone: Vec<&str> = steps[first.min(steps.len())..]
+        .iter()
+        .filter(|s| s.state != StepState::Queued || s.started_at.is_some())
+        .map(|s| s.id.as_str())
+        .collect();
+    // The log tells files only when its lines carry their step.
+    let files = entries.iter().any(|e| e.step.is_some()).then(|| {
+        let mut files: Vec<&str> = Vec::new();
+        for entry in entries {
+            if let (Some(step), LogFact::Wrote(path)) = (&entry.step, &entry.fact)
+                && undone.contains(&step.as_str())
+            {
+                let path = path.split("  ").next().unwrap_or(path);
+                if !files.contains(&path) {
+                    files.push(path);
+                }
+            }
+        }
+        files.len()
+    });
+    (Some(undone.len()), files)
+}
+
+/// "Revenir ici · annule 3 étapes, 7 fichiers", leaving out what cannot be known.
+pub fn rewind_text(steps: Option<usize>, files: Option<usize>) -> String {
+    match rewind_undoes(steps, files) {
+        Some(what) => trf("ui.calm.rewind.undoes", &[("what", what)]).to_string(),
+        None => tr("ui.calm.rewind.here").to_string(),
+    }
+}
+
+/// "annule 3 étapes, 7 fichiers"; `None` when nothing is known.
+pub fn rewind_undoes(steps: Option<usize>, files: Option<usize>) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(n) = steps.filter(|n| *n > 0) {
+        parts.push(
+            trn(
+                if n == 1 {
+                    "ui.calm.rewind.steps.one"
+                } else {
+                    "ui.calm.rewind.steps.other"
+                },
+                n,
+            )
+            .to_string(),
+        );
+    }
+    if let Some(n) = files.filter(|n| *n > 0) {
+        parts.push(
+            trn(
+                if n == 1 {
+                    "ui.calm.rewind.files.one"
+                } else {
+                    "ui.calm.rewind.files.other"
+                },
+                n,
+            )
+            .to_string(),
+        );
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 #[cfg(test)]
@@ -3052,6 +3585,7 @@ mod tests {
             time: "14:03".into(),
             kind: LogKind::Write,
             text: "src/a.rs  +4 −1".into(),
+            ..Default::default()
         };
         let row = log_row(&entry);
         assert_eq!(&row.text[row.time.clone()], "14:03");
@@ -3069,6 +3603,7 @@ mod tests {
                 time: "10:00".into(),
                 kind: LogKind::Read,
                 text: format!("file-{i}.rs"),
+                ..Default::default()
             })
             .collect();
         let text = log_to_text(&entries);
@@ -3797,5 +4332,349 @@ mod tests {
         let text = clock_time(jiff::Timestamp::UNIX_EPOCH);
         assert_eq!(text.len(), 5);
         assert_eq!(&text[2..3], ":");
+    }
+
+    // ------------------------------------------------------------ calm task screen
+
+    fn fact_entry(step: &str, agent: &str, kind: LogKind, fact: LogFact) -> LogEntry {
+        LogEntry {
+            time: "14:00".into(),
+            kind,
+            text: String::new(),
+            step: Some(step.into()),
+            agent: (!agent.is_empty()).then(|| agent.to_owned()),
+            fact,
+        }
+    }
+
+    fn calm_step(id: &str, state: StepState) -> StepView {
+        StepView {
+            id: id.into(),
+            kind: StepKind::Agent,
+            state,
+            detail: String::new(),
+            started_at: None,
+            ended_at: None,
+        }
+    }
+
+    fn calm_exec(status: ExecutionStatus) -> ExecutionView {
+        ExecutionView {
+            id: "e".into(),
+            task: "t".into(),
+            orchestration: "o".into(),
+            status,
+            mode: WorkMode::Worktree,
+            branch: None,
+            repos: vec![],
+            minutes: 0,
+            steps: vec![],
+            current_step: 0,
+            lanes: vec![],
+            checkpoints: vec![],
+            artifacts: vec![],
+            next_decision: None,
+            diff_stats: DiffStats::default(),
+            reason: None,
+            workdirs: vec![],
+            status_minutes: None,
+            step_agents: Default::default(),
+            queue: vec![],
+        }
+    }
+
+    #[test]
+    fn test_counts_read_cargo_pytest_and_jest() {
+        assert_eq!(
+            test_counts("test result: ok. 11 passed; 0 failed; 0 ignored"),
+            Some((11, 0))
+        );
+        // Two cargo test binaries add up.
+        assert_eq!(
+            test_counts(
+                "test result: ok. 3 passed; 0 failed\ntest result: FAILED. 4 passed; 2 failed"
+            ),
+            Some((7, 2))
+        );
+        assert_eq!(
+            test_counts("===== 11 passed, 1 failed in 0.42s ====="),
+            Some((11, 1))
+        );
+        assert_eq!(
+            test_counts("Tests:       1 failed, 11 passed, 12 total"),
+            Some((11, 1))
+        );
+        assert_eq!(test_counts("Compiling honeypot v0.1.0"), None);
+        assert_eq!(test_counts("the build passed review"), None);
+    }
+
+    #[test]
+    fn activity_groups_facts_by_step_newest_step_first() {
+        let steps = [
+            calm_step("spec", StepState::Succeeded),
+            calm_step("build", StepState::Running),
+        ];
+        let entries = vec![
+            fact_entry("spec", "a", LogKind::Read, LogFact::None),
+            fact_entry("spec", "", LogKind::Event, LogFact::StepSucceeded),
+            fact_entry(
+                "build",
+                "dev",
+                LogKind::Write,
+                LogFact::Wrote("x.rs".into()),
+            ),
+            fact_entry(
+                "build",
+                "dev",
+                LogKind::Write,
+                LogFact::Wrote("x.rs".into()),
+            ),
+            fact_entry(
+                "build",
+                "dev",
+                LogKind::Write,
+                LogFact::Wrote("y.rs".into()),
+            ),
+            fact_entry(
+                "build",
+                "dev",
+                LogKind::Command,
+                LogFact::Ran("cargo test".into()),
+            ),
+            fact_entry(
+                "build",
+                "dev",
+                LogKind::Command,
+                LogFact::Tests {
+                    passed: 3,
+                    failed: 1,
+                },
+            ),
+            fact_entry("build", "dev", LogKind::Command, LogFact::Error),
+        ];
+        let summary = activity_summary(&entries, &steps);
+        let names: Vec<&str> = summary.iter().map(|s| s.step.as_str()).collect();
+        assert_eq!(names, ["build", "spec"]);
+        assert_eq!(summary[0].state, Some(StepState::Running));
+        assert_eq!(summary[1].facts, [ActivityFact::StepSucceeded]);
+        let build = &summary[0].facts;
+        // Problems first, then the work; files are counted once.
+        assert_eq!(
+            build[0],
+            ActivityFact::Tests {
+                passed: 3,
+                failed: 1
+            }
+        );
+        assert!(build[0].is_problem());
+        assert!(build.contains(&ActivityFact::Errors { n: 1 }));
+        assert!(build.contains(&ActivityFact::Wrote {
+            agent: "dev".into(),
+            files: 2
+        }));
+        assert!(build.contains(&ActivityFact::Ran {
+            agent: "dev".into(),
+            n: 1
+        }));
+    }
+
+    #[test]
+    fn activity_keeps_at_most_ten_facts_per_step() {
+        let steps = [calm_step("build", StepState::Running)];
+        let entries: Vec<LogEntry> = (0..30)
+            .map(|i| {
+                fact_entry(
+                    "build",
+                    &format!("agent-{i}"),
+                    LogKind::Write,
+                    LogFact::Wrote("x.rs".into()),
+                )
+            })
+            .collect();
+        let summary = activity_summary(&entries, &steps);
+        assert_eq!(summary[0].facts.len(), ACTIVITY_MAX_FACTS);
+        // A step with only reads says nothing: it is left out.
+        let reads = vec![fact_entry("build", "a", LogKind::Read, LogFact::None)];
+        assert!(activity_summary(&reads, &steps).is_empty());
+    }
+
+    #[test]
+    fn activity_facts_read_in_english() {
+        honeypot_i18n::set_locale("en");
+        let wrote = ActivityFact::Wrote {
+            agent: "dev-1".into(),
+            files: 3,
+        };
+        assert_eq!(wrote.text(), "dev-1 changed 3 files");
+        assert_eq!(
+            ActivityFact::Tests {
+                passed: 11,
+                failed: 0
+            }
+            .text(),
+            "Tests green: 11 passed"
+        );
+        assert_eq!(ActivityFact::Errors { n: 1 }.text(), "1 error");
+    }
+
+    #[test]
+    fn log_filter_hides_reads_and_picks_kinds_and_text() {
+        let line = |kind, agent: &str, text: &str, fact| LogEntry {
+            kind,
+            agent: Some(agent.into()),
+            text: text.into(),
+            fact,
+            ..Default::default()
+        };
+        let entries = vec![
+            line(LogKind::Read, "dev-1", "src/a.rs", LogFact::None),
+            line(
+                LogKind::Write,
+                "dev-1",
+                "src/a.rs  +1",
+                LogFact::Wrote("src/a.rs".into()),
+            ),
+            line(
+                LogKind::Command,
+                "dev-2",
+                "cargo test",
+                LogFact::Ran("cargo test".into()),
+            ),
+            line(LogKind::Command, "dev-2", "error: boom", LogFact::Error),
+            line(LogKind::Mcp, "superviseur", "list_artifacts", LogFact::None),
+        ];
+        let mut filter = LogFilter::default();
+        // Reads hidden by default, everything else shown.
+        assert_eq!(filter_log(&entries, &filter), [1, 2, 3, 4]);
+        filter.show_reads = true;
+        assert_eq!(filter_log(&entries, &filter), [0, 1, 2, 3, 4]);
+        filter.show_reads = false;
+        filter.errors = true;
+        assert_eq!(filter_log(&entries, &filter), [3]);
+        filter.writes = true;
+        assert_eq!(filter_log(&entries, &filter), [1, 3]);
+        let filter = LogFilter {
+            search: "  DEV-2 ".into(),
+            ..Default::default()
+        };
+        assert_eq!(filter_log(&entries, &filter), [2, 3]);
+        let filter = LogFilter {
+            search: "a.rs".into(),
+            ..Default::default()
+        };
+        assert_eq!(filter_log(&entries, &filter), [1]);
+    }
+
+    #[test]
+    fn log_rows_carry_the_agent_column() {
+        let entry = LogEntry {
+            time: "14:03".into(),
+            kind: LogKind::Command,
+            text: "cargo test".into(),
+            agent: Some("dev-2".into()),
+            fact: LogFact::Error,
+            ..Default::default()
+        };
+        let row = log_row(&entry);
+        assert_eq!(&row.text[row.agent.clone()], "dev-2");
+        assert_eq!(row.kind_color, theme::DANGER);
+        assert!(row.text.ends_with(" cargo test"));
+        let without = log_row(&LogEntry::default());
+        assert!(without.agent.is_empty());
+    }
+
+    #[test]
+    fn idle_reason_says_why_no_agent_works() {
+        honeypot_i18n::set_locale("en");
+        assert_eq!(idle_reason(&calm_exec(ExecutionStatus::Running), 0), None);
+        assert_eq!(idle_reason(&calm_exec(ExecutionStatus::Succeeded), 0), None);
+        assert_eq!(
+            idle_reason(&calm_exec(ExecutionStatus::Running), 2),
+            Some(tr("ui.calm.idle.decision").to_string())
+        );
+        assert_eq!(
+            idle_reason(&calm_exec(ExecutionStatus::Paused), 0),
+            Some(tr("ui.calm.idle.paused").to_string())
+        );
+        assert_eq!(
+            idle_reason(&calm_exec(ExecutionStatus::Interrupted), 0),
+            Some(tr("ui.calm.idle.interrupted").to_string())
+        );
+    }
+
+    #[test]
+    fn rewind_counts_the_steps_and_files_it_undoes() {
+        let mut started = calm_step("build", StepState::Succeeded);
+        started.started_at = Some(jiff::Timestamp::UNIX_EPOCH);
+        let steps = [
+            calm_step("spec", StepState::Succeeded),
+            started,
+            calm_step("review", StepState::Running),
+            calm_step("ship", StepState::Queued),
+        ];
+        let entries = vec![
+            fact_entry(
+                "spec",
+                "a",
+                LogKind::Write,
+                LogFact::Wrote("plan.md".into()),
+            ),
+            fact_entry("build", "a", LogKind::Write, LogFact::Wrote("x.rs".into())),
+            fact_entry("build", "b", LogKind::Write, LogFact::Wrote("x.rs".into())),
+            fact_entry("review", "a", LogKind::Write, LogFact::Wrote("y.rs".into())),
+        ];
+        let before_build = CheckpointLabel::BeforeStep("build".into());
+        assert_eq!(
+            rewind_cost(&before_build, &steps, &entries),
+            (Some(2), Some(2))
+        );
+        let after_spec = CheckpointLabel::AfterStep("spec".into());
+        assert_eq!(
+            rewind_cost(&after_spec, &steps, &entries),
+            (Some(2), Some(2))
+        );
+        // Without steps on the log lines, the files cannot be known.
+        let bare: Vec<LogEntry> = entries
+            .iter()
+            .cloned()
+            .map(|e| LogEntry { step: None, ..e })
+            .collect();
+        assert_eq!(rewind_cost(&before_build, &steps, &bare), (Some(2), None));
+        assert_eq!(
+            rewind_cost(&CheckpointLabel::TestsGreen, &steps, &entries),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn rewind_text_leaves_out_what_is_unknown() {
+        honeypot_i18n::set_locale("en");
+        assert_eq!(
+            rewind_text(Some(3), Some(7)),
+            "Go back here · undoes 3 steps, 7 files"
+        );
+        assert_eq!(rewind_text(Some(1), None), "Go back here · undoes 1 step");
+        assert_eq!(rewind_text(None, None), "Go back here");
+        assert_eq!(rewind_text(Some(0), Some(0)), "Go back here");
+        assert_eq!(rewind_undoes(None, Some(1)).as_deref(), Some("1 file"));
+    }
+
+    #[test]
+    fn resume_all_takes_the_stopped_executions() {
+        let mut paused = card("a", Some(ExecutionStatus::Paused));
+        paused.activity.execution = Some("e-a".into());
+        let mut running = card("b", Some(ExecutionStatus::Running));
+        running.activity.execution = Some("e-b".into());
+        let mut quota = card("c", Some(ExecutionStatus::PausedQuota));
+        quota.activity.execution = Some("e-c".into());
+        let failed = card("d", Some(ExecutionStatus::Failed));
+        let ids = resumable(&[&paused, &running, &quota, &failed]);
+        assert_eq!(
+            ids,
+            [
+                honeypot_core::ExecutionId::from("e-a"),
+                honeypot_core::ExecutionId::from("e-c")
+            ]
+        );
     }
 }

@@ -158,7 +158,7 @@ fn advance_past(shell: &mut Shell, answered: &RequestId) {
 }
 
 /// The decisions of the inbox, in display order (blocking agents first).
-fn ordered(shell: &Shell) -> Vec<Decision> {
+pub(crate) fn ordered(shell: &Shell) -> Vec<Decision> {
     let inbox: Vec<Decision> = shell
         .store
         .inbox_of(shell.project.as_ref())

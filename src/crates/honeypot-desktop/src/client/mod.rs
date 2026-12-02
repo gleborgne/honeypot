@@ -182,6 +182,8 @@ pub struct TaskCard {
 /// What the Home dashboard tells about a task's latest execution, besides its status.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TaskActivity {
+    /// The latest execution, when the task has run (resume it from a list).
+    pub execution: Option<ExecutionId>,
     /// 1-based position of the current step in the orchestration.
     pub step_number: Option<usize>,
     /// When the current step started.
@@ -384,7 +386,7 @@ pub struct ExecutionView {
     pub queue: Vec<QueuedStep>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LogKind {
     Read,
     Write,
@@ -394,15 +396,66 @@ pub enum LogKind {
     /// A complete message of an agent.
     Message,
     /// A step or status change reported by the engine.
+    #[default]
     Event,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct LogEntry {
     /// `HH:MM`.
     pub time: String,
     pub kind: LogKind,
     pub text: String,
+    /// The step the line belongs to, when the event names one.
+    pub step: Option<String>,
+    /// The agent that acted, when the event names one.
+    pub agent: Option<String>,
+    /// What the line means, for the activity summary.
+    pub fact: LogFact,
+}
+
+impl LogEntry {
+    /// A failed tool call or an agent error.
+    pub fn is_error(&self) -> bool {
+        matches!(self.fact, LogFact::Error | LogFact::StepFailed)
+            || matches!(self.fact, LogFact::Tests { failed, .. } if failed > 0)
+    }
+}
+
+/// What a log line means, beyond its text: the facts the activity summary counts.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum LogFact {
+    #[default]
+    None,
+    /// A file written or edited (its path).
+    Wrote(String),
+    /// A shell command (its text).
+    Ran(String),
+    /// A test run's counts, read from a command's output.
+    Tests {
+        passed: u32,
+        failed: u32,
+    },
+    /// The agent asked a permission.
+    Permission,
+    /// The step asked the human a question.
+    Question,
+    /// The step asked for a review (relecture).
+    Review,
+    /// A failed tool call or an agent error.
+    Error,
+    /// An artifact written (its name).
+    Artifact(String),
+    /// A checkpoint created.
+    Checkpoint,
+    /// The human answered a decision.
+    Answered,
+    /// The human sent a message to an agent.
+    Instruction,
+    /// A complete agent message.
+    Message,
+    StepSucceeded,
+    StepFailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -45,8 +45,6 @@ pub struct LifecycleState {
     pub error: Option<String>,
     pub info: Option<TaskInfo>,
     pub quotas: Vec<QuotaState>,
-    /// The startup notice of the interrupted executions was dismissed.
-    pub notice_dismissed: bool,
 }
 
 impl LifecycleState {
@@ -129,24 +127,6 @@ fn action_button(
     }
 }
 
-/// A secondary action as an icon button with its label as tooltip; greyed out while an
-/// action runs (its tooltip then says "Working…").
-fn action_icon(
-    shell: &Shell,
-    id: &'static str,
-    name: AppIcon,
-    label: SharedString,
-    kind: IconBtnKind,
-) -> Stateful<Div> {
-    match shell.cockpit.life.busy {
-        Some(busy) if busy == id => {
-            icon_button_disabled(id, name, tr("ui.lifecycle.action.working"))
-        }
-        Some(_) => icon_button_disabled(id, name, label),
-        None => icon_button(id, name, label, kind),
-    }
-}
-
 pub fn open_result(shell: &mut Shell, result: Result<(), String>) {
     if let Err(detail) = result {
         shell.cockpit.life.error =
@@ -173,6 +153,8 @@ pub fn action_bar(
         .filter(|d| d.execution == exec.id)
         .count();
     let task = card.id.clone();
+    // Steering, with labels: the likely next move first, then pause, skip the step, stop.
+    // The decisions of this run already sit in the band above: no "Answer" here.
     match viewmodel::primary_action(status, waiting) {
         Some(PrimaryAction::Resume) => {
             let id = exec.id.clone();
@@ -195,17 +177,6 @@ pub fn action_bar(
                         show_error,
                     );
                 })),
-            );
-        }
-        Some(PrimaryAction::Answer(n)) => {
-            bar = bar.child(
-                button_with_icon(
-                    "answer",
-                    AppIcon::Question,
-                    trf("ui.lifecycle.action.answer", &[("n", n.to_string())]),
-                    BtnKind::Primary,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.go(Route::Inbox, window, cx))),
             );
         }
         Some(PrimaryAction::OpenReview) => {
@@ -237,22 +208,20 @@ pub fn action_bar(
                 })),
             );
         }
-        None => {}
+        Some(PrimaryAction::Answer(_)) | None => {}
     }
-    // The other actions are icon buttons with tooltips, the destructive ones last but "Close".
-    let mut tools = div().flex().items_center().gap_0p5();
     if matches!(
         status,
         ExecutionStatus::Running | ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
     ) {
         let id = exec.id.clone();
-        tools = tools.child(
-            action_icon(
+        bar = bar.child(
+            action_button(
                 shell,
                 "pause",
                 AppIcon::Pause,
-                tr("ui.cockpit.pause"),
-                IconBtnKind::Ghost,
+                tr("ui.calm.steer.pause"),
+                BtnKind::Secondary,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 let id = id.clone();
@@ -267,6 +236,38 @@ pub fn action_bar(
             })),
         );
     }
+    if viewmodel::can_cancel_step(status) {
+        bar = bar.child(
+            action_button(
+                shell,
+                "cancel-step",
+                AppIcon::CancelStep,
+                tr("ui.calm.steer.skip_step"),
+                BtnKind::Secondary,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cockpit.life.confirm = Some(Confirm::CancelStep);
+                cx.notify();
+            })),
+        );
+    }
+    if viewmodel::can_cancel_execution(status) {
+        bar = bar.child(
+            action_button(
+                shell,
+                "cancel-execution",
+                AppIcon::Stop,
+                tr("ui.calm.steer.stop"),
+                BtnKind::Danger,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cockpit.life.confirm = Some(Confirm::CancelExecution);
+                cx.notify();
+            })),
+        );
+    }
+    // Opening, as icons: edit, IDE, terminal, folder; "Close" last.
+    let mut tools = div().flex().items_center().gap_0p5();
     if viewmodel::can_edit_task(Some(status)) {
         let task = task.clone();
         tools = tools.child(
@@ -283,6 +284,7 @@ pub fn action_bar(
     }
     if let Some(dir) = exec.workdirs.first().cloned() {
         let terminal = dir.clone();
+        let folder = dir.clone();
         tools = tools
             .child(
                 icon_button(
@@ -307,40 +309,23 @@ pub fn action_bar(
                     open_result(this, crate::opener::open_terminal(&terminal));
                     cx.notify();
                 })),
+            )
+            .child(
+                icon_button(
+                    "open-folder",
+                    AppIcon::FolderOpen,
+                    tr("ui.calm.open_folder"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    open_result(this, crate::editor::open_folder(&folder));
+                    cx.notify();
+                })),
             );
     }
-    if viewmodel::can_cancel_step(status) {
-        tools = tools.child(
-            action_icon(
-                shell,
-                "cancel-step",
-                AppIcon::CancelStep,
-                tr("ui.cockpit.cancel_step"),
-                IconBtnKind::Danger,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.cockpit.life.confirm = Some(Confirm::CancelStep);
-                cx.notify();
-            })),
-        );
-    }
-    if viewmodel::can_cancel_execution(status) {
-        tools = tools.child(
-            action_icon(
-                shell,
-                "cancel-execution",
-                AppIcon::Stop,
-                tr("ui.lifecycle.action.cancel_execution"),
-                IconBtnKind::Danger,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.cockpit.life.confirm = Some(Confirm::CancelExecution);
-                cx.notify();
-            })),
-        );
-    }
     tools = tools.children(super::close_task::close_button(card, status, cx));
-    bar.child(tools)
+    bar.child(div().w(px(1.)).h(px(20.)).mx_1().bg(c(theme::BORDER)))
+        .child(tools)
 }
 
 /// The refusal of the last action, under the header.
@@ -699,64 +684,40 @@ pub fn ask_rewind(shell: &mut Shell, step: String, label: String, cx: &mut Conte
     cx.notify();
 }
 
-// ---------------------------------------------------------------- task list notice
+// ---------------------------------------------------------------- resume all
 
-/// "Executions stopped when the service did", at the top of the work area.
-pub fn interrupted_notice(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
-    if shell.cockpit.life.notice_dismissed {
+/// "Resume all" on a group of tasks to resume: resumes every stopped execution in it.
+pub fn resume_all_button(
+    id: &'static str,
+    tasks: &[&TaskCard],
+    cx: &mut Context<Shell>,
+) -> Option<Stateful<Div>> {
+    let executions: Vec<ExecutionId> = viewmodel::resumable(tasks);
+    if executions.len() < 2 {
         return None;
     }
-    let tasks = viewmodel::interrupted_tasks(&shell.store.tasks);
-    if tasks.is_empty() {
-        return None;
-    }
-    let names = tasks
-        .iter()
-        .map(|t| t.title.clone())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let text = trf("ui.lifecycle.notice.interrupted", &[("tasks", names)]);
-    // A compact neutral strip over the work area: it informs, it is not the user's turn.
     Some(
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .pl_5()
-            .pr_2()
-            .py_1()
-            .bg(c(theme::SURFACE_SOFT))
-            .border_b_1()
-            .border_color(c(theme::BORDER))
-            .text_size(px(theme::TEXT_META))
-            .text_color(c(theme::TEXT_STRONG_MUTED))
-            .child(icon_colored(
-                AppIcon::CircleAlert,
-                ICON_SMALL,
-                theme::TEXT_SUBTLE,
-            ))
-            .child(with_tooltip(
-                div()
-                    .id("interrupted-text")
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(text.clone()),
-                text,
-            ))
-            .child(
-                icon_button(
-                    "dismiss-interrupted",
-                    AppIcon::Close,
-                    tr("ui.lifecycle.notice.dismiss"),
-                    IconBtnKind::Ghost,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.cockpit.life.notice_dismissed = true;
-                    cx.notify();
-                })),
-            ),
+        button_with_icon(id, AppIcon::Play, tr("ui.calm.resume_all"), BtnKind::Ghost).on_click(
+            cx.listener(move |this, _, window, cx| {
+                let executions = executions.clone();
+                this.call(
+                    window,
+                    cx,
+                    move |client| {
+                        Ok(executions
+                            .iter()
+                            .map(|id| client.control(id, ControlAction::Resume))
+                            .collect::<Vec<_>>())
+                    },
+                    |this, results, _, cx| {
+                        if let Some(Err(error)) = results.into_iter().find(Result::is_err) {
+                            this.cockpit.life.error = Some(error.to_string());
+                        }
+                        cx.notify();
+                    },
+                );
+            }),
+        ),
     )
 }
 
@@ -770,9 +731,9 @@ fn confirm_texts(confirm: &Confirm) -> (SharedString, SharedString, SharedString
             tr("ui.lifecycle.confirm.cancel_step_go"),
         ),
         Confirm::CancelExecution => (
-            tr("ui.lifecycle.confirm.cancel_execution_title"),
-            tr("ui.lifecycle.confirm.cancel_execution_body"),
-            tr("ui.lifecycle.confirm.cancel_execution_go"),
+            tr("ui.calm.confirm.stop_title"),
+            tr("ui.calm.confirm.stop_body"),
+            tr("ui.calm.confirm.stop_go"),
         ),
         Confirm::Rewind { label, .. } => (
             trf(

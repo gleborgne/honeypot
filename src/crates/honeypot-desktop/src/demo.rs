@@ -13,6 +13,7 @@ use crate::client::{HarnessHealth, ReleaseOutcome, ReleasedLine};
 use crate::components::tooltip_body;
 use crate::i18n::{tr, trf};
 use crate::screens::close_task::CloseTaskDialog;
+use crate::screens::cockpit::Tab;
 use crate::screens::inbox;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
@@ -115,6 +116,12 @@ const OWN: &[(&str, &str)] = &[
     ("review-changes", "review"),
     ("inbox-permission", "inbox"),
     ("inbox-failure", "inbox"),
+    // Calm task screen: a task not started, the activity summary, the raw log filtered, and
+    // the confirmation of "Stop".
+    ("task-not-started", "cockpit"),
+    ("task-activity", "cockpit"),
+    ("task-log-filtered", "cockpit"),
+    ("dialog-stop-steer", "cockpit"),
 ];
 
 /// `dialog-` names of the dialogs a screen demo already opens.
@@ -182,13 +189,14 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         "dialog-cancel-step"
         | "dialog-cancel-execution"
+        | "dialog-stop-steer"
         | "dialog-rewind"
         | "dialog-force-rewind" => {
             shell.open_task(&TaskId::from(RUNNING), window, cx);
             let (step, label) = ("validation-plan".to_owned(), "validation-plan".to_owned());
             shell.cockpit.life.confirm = Some(match name {
                 "dialog-cancel-step" => Confirm::CancelStep,
-                "dialog-cancel-execution" => Confirm::CancelExecution,
+                "dialog-cancel-execution" | "dialog-stop-steer" => Confirm::CancelExecution,
                 "dialog-rewind" => Confirm::Rewind { step, label },
                 _ => Confirm::ForceRewind { step, label },
             });
@@ -199,6 +207,18 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         // A task waiting for a permission, and a failed step: their card on the task screen.
         "task-waiting" => shell.open_task(&TaskId::from("t-dates"), window, cx),
         "task-failed-fix" => shell.open_task(&TaskId::from("t-cache"), window, cx),
+        "task-not-started" => shell.open_task(&TaskId::from(TO_DO), window, cx),
+        "task-activity" => {
+            shell.open_task(&TaskId::from(RUNNING), window, cx);
+            shell.cockpit.tab = Tab::Activity;
+        }
+        // The raw log with only the commands and the errors.
+        "task-log-filtered" => {
+            shell.open_task(&TaskId::from(RUNNING), window, cx);
+            shell.cockpit.tab = Tab::Log;
+            shell.cockpit.log_filter.commands = true;
+            shell.cockpit.log_filter.errors = true;
+        }
         // The agent reviewer of the mock asks for changes: open the message field.
         "review-changes" => crate::screens::review::ask_changes(shell, window, cx),
         "inbox-permission" => inbox::select(shell, RequestId::from("req-perm")),

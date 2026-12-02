@@ -38,7 +38,6 @@ pub const SUCCESS_TEXT: u32 = 0x1F5A37;
 pub const DANGER: u32 = 0x9A2C20;
 pub const DANGER_BG: u32 = 0xFBECEA;
 pub const DANGER_BORDER: u32 = 0xE0B4AE;
-pub const READ: u32 = 0xC9CDD5;
 pub const ACCENT_TEXT_ON_SOFT: u32 = 0x5A3A00;
 pub const DIFF_ADD_BG: u32 = 0xE9F4EC;
 pub const DIFF_ADD_FG: u32 = SUCCESS_TEXT;

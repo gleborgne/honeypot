@@ -904,6 +904,24 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         true => detail(shell, dirty, cx),
         false => page_scroller("agent-page", empty_page(shell, cx)),
     };
+    // A calm line above the page when an agent's harness is not installed.
+    let used: Vec<&str> = shell
+        .agents
+        .list
+        .iter()
+        .map(|a| a.harness.as_str())
+        .collect();
+    let body = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .children(
+            crate::screens::onboarding::harness_notice(&used)
+                .map(|n| div().flex_none().px_6().pt_4().child(n)),
+        )
+        .child(div().flex_1().min_h_0().flex().child(body));
     let mut root = div().relative().size_full().flex().child(list).child(body);
     if shell.agents.new.is_some() {
         root = root.child(new_dialog(shell, cx));
