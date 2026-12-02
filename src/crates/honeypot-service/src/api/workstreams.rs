@@ -78,6 +78,7 @@ pub(crate) fn task_spec(
     let Some(parent) = record.parent.clone() else {
         return spec;
     };
+    spec.parent = Some(parent.clone());
     let parent_title = core
         .project_state(&parent.project)
         .ok()

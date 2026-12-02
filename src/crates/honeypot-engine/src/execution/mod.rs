@@ -408,7 +408,6 @@ impl Engine {
         })
     }
 
-    /// The task spec of a running execution.
     /// Definition name of the agent that asked the pending request `request` of
     /// `execution` (`ask_human`, `ask_parent`), when it runs here.
     pub fn pending_agent(&self, execution: &ExecutionId, request: &RequestId) -> Option<String> {
@@ -417,6 +416,7 @@ impl Engine {
             .and_then(|ctx| ctx.pending_agent_name(request))
     }
 
+    /// The task spec of a running execution.
     pub fn task_of(&self, execution: &ExecutionId) -> Option<TaskSpec> {
         self.services
             .execution(execution)
