@@ -119,8 +119,7 @@ pub(super) fn sample_workstreams() -> Vec<(TaskId, Workstream)> {
     site.pending_decisions = 1;
     site.last_progress = Some(ProgressNote {
         agent: "dev".into(),
-        note: "Le formulaire envoie déjà le nom et l'e-mail. Reste le choix des sessions."
-            .into(),
+        note: "Le formulaire envoie déjà le nom et l'e-mail. Reste le choix des sessions.".into(),
         at: mock_ago(7 * 60),
     });
     site.questions = vec![OpenQuestion {
@@ -137,7 +136,8 @@ pub(super) fn sample_workstreams() -> Vec<(TaskId, Workstream)> {
         StateFamily::Done,
     );
     front.end = Some(WorkstreamEnd::Done);
-    front.pull_requests = vec!["https://dev.azure.com/inwink/front/_git/front/pullrequest/312".into()];
+    front.pull_requests =
+        vec!["https://dev.azure.com/inwink/front/_git/front/pullrequest/312".into()];
     front.summary_path = Some("summary.md".into());
     front.last_progress = Some(ProgressNote {
         agent: "dev".into(),
@@ -176,7 +176,10 @@ pub(super) fn sample_decisions() -> Vec<Decision> {
             minutes_ago: 5,
             body: DecisionBody::Question {
                 text: SITE_QUESTION.into(),
-                options: vec!["Toutes les sessions".into(), "Celles avec des places".into()],
+                options: vec![
+                    "Toutes les sessions".into(),
+                    "Celles avec des places".into(),
+                ],
             },
             link: Some(DecisionLink {
                 parent: parent_ref(),
@@ -287,11 +290,7 @@ impl State {
         } else {
             ws.available = false;
         }
-        ws.pending_decisions = self
-            .decisions
-            .iter()
-            .filter(|d| d.task == ws.task)
-            .count();
+        ws.pending_decisions = self.decisions.iter().filter(|d| d.task == ws.task).count();
         ws
     }
 
@@ -388,7 +387,12 @@ impl WorkstreamClient for MockClient {
         Ok(())
     }
 
-    fn workstream_message(&self, _project: &ProjectId, task: &TaskId, _text: &str) -> ClientResult<()> {
+    fn workstream_message(
+        &self,
+        _project: &ProjectId,
+        task: &TaskId,
+        _text: &str,
+    ) -> ClientResult<()> {
         let mut s = self.lock();
         s.task_mut(task)?;
         s.changed();

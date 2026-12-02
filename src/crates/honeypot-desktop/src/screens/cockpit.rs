@@ -17,6 +17,7 @@ use crate::screens::conversation::{self, Composer};
 use crate::screens::inbox;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::{self, LifecycleState};
+use crate::screens::workstreams;
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, LogRow};
@@ -523,8 +524,15 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .into_any_element();
     };
     let Some(exec) = shell.cockpit.exec.clone() else {
-        // Never started: its whole sheet, with "Launch".
-        return not_started_sheet(shell, &card, cx);
+        // Never started: its whole sheet, with "Launch" (a workstream says its parent).
+        return div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .children(workstreams::parent_link(&card, cx))
+            .child(not_started_sheet(shell, &card, cx))
+            .into_any_element();
     };
 
     let older = shell.cockpit.life.viewing.is_some();
@@ -535,6 +543,7 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
     // block whatever the number of steps.
     // What waits for the human on this run, on top: the decision card with its buttons, the
     // same as in the inbox.
+    // The decisions of its workstreams sit here too, under the parent.
     let waiting: Vec<Decision> = if older {
         vec![]
     } else {
@@ -542,13 +551,46 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .store
             .inbox
             .iter()
-            .filter(|d| d.execution == exec.id)
+            .filter(|d| {
+                d.execution == exec.id
+                    || d.link
+                        .as_ref()
+                        .is_some_and(|l| l.parent.found && l.parent.task == card.id)
+            })
             .cloned()
             .collect()
     };
     let decisions = decision_cards(shell, &waiting, breakpoint, window, cx);
     let rail_share = if waiting.is_empty() { 0.45 } else { 0.25 };
     let rail_max = ((layout::viewport_height(window) - 150.) * rail_share).max(120.);
+    let strip = workstreams::strip(shell, &card, cx);
+    // A workstream pill chosen: its detail in place of the parent's work area.
+    if let Some(child) = shell.workstreams.shown(&card.id).cloned() {
+        let has_chat = false;
+        let detail = workstreams::detail(
+            shell,
+            &card,
+            &child,
+            step_row,
+            move |row, ix, cx| agent_row(row, ix, has_chat, cx),
+            cx,
+        );
+        return div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .children(workstreams::parent_link(&card, cx))
+            .child(header(shell, &card, &exec, compact, cx))
+            .children(strip)
+            .children(lifecycle::error_line(shell, cx))
+            .children(decisions)
+            .child(detail)
+            .children(lifecycle::toast(shell, cx))
+            .into_any_element();
+    }
     let mut work = div().relative().flex_1().min_h_0().flex().child(
         div()
             .flex_1()
@@ -587,12 +629,15 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
         .w_full()
         .flex()
         .flex_col()
+        .children(workstreams::parent_link(&card, cx))
         .child(header(shell, &card, &exec, compact, cx))
+        .children(strip)
         .children(older.then(|| lifecycle::older_banner(cx)))
         .children(lifecycle::error_line(shell, cx))
         .children(lifecycle::reason_panel(shell, &exec, cx))
         .children(decisions)
         .child(work)
+        .children(lifecycle::toast(shell, cx))
         .into_any_element()
 }
 
@@ -763,6 +808,7 @@ fn header(
             fg,
             Some(dot),
         ))
+        .children(workstreams::add_button(card, cx))
         .child(actions)
         .children(toggle)
         .children(harness_notice(exec).map(|n| div().w_full().child(n)))
@@ -1400,7 +1446,11 @@ fn activity_tab(
         .px_5()
         .py_4()
         .overflow_y_scroll();
-    if summary.is_empty() {
+    // The workstreams first: questions settled by the supervisor, progress notes.
+    let card = shell.store.task(&exec.task).cloned();
+    if let Some(entries) = card.and_then(|card| workstreams::activity(shell, &card, cx)) {
+        column = column.child(entries);
+    } else if summary.is_empty() {
         return column.child(muted(tr("ui.calm.activity.empty")));
     }
     for (group_ix, group) in summary.iter().enumerate() {
@@ -2270,7 +2320,15 @@ fn not_started_sheet(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) ->
                     BtnKind::Primary,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.launch = Some(LaunchDialog::for_task(&launch_task, &this.store));
+                    // A workstream whose launch waits for approval: "Launch" approves it.
+                    let request = this.store.inbox.iter().find(|d| {
+                        d.task == launch_task
+                            && matches!(d.body, DecisionBody::LaunchApproval { .. })
+                    });
+                    this.launch = Some(match request {
+                        Some(decision) => LaunchDialog::for_approval(decision, &this.store),
+                        None => LaunchDialog::for_task(&launch_task, &this.store),
+                    });
                     cx.notify();
                 })),
             ),

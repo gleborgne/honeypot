@@ -13,7 +13,7 @@ use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::{
     agents, chats, close_task, cockpit, config, global_settings, home, inbox, kanban, launch,
-    lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings,
+    lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings, workstreams,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -211,6 +211,8 @@ pub struct Shell {
     /// Projects of the root folder that can be added (read when the project menu opens).
     pub addable_projects: Vec<ProjectId>,
     pub launch: Option<launch::LaunchDialog>,
+    /// The workstreams of the task screen: chosen pill, "add" and "correct" dialogs.
+    pub workstreams: workstreams::WorkstreamsState,
     /// Confirmation of "remove the project" (project settings).
     pub remove_project: Option<remove_project::RemoveProjectDialog>,
     /// "Close the task" dialog, with its report once closed.
@@ -263,6 +265,7 @@ impl Shell {
             project_menu: false,
             addable_projects: Vec::new(),
             launch: None,
+            workstreams: Default::default(),
             remove_project: None,
             close_task: None,
             closed_tasks: close_task::ClosedTasksState::default(),
@@ -615,6 +618,13 @@ impl Shell {
             || orchestrations::close_dialog(self)
             || settings::close_dialog(self)
         {
+            return true;
+        }
+        if self.workstreams.add.as_ref().is_some_and(|d| !d.busy) {
+            self.workstreams.add = None;
+            return true;
+        }
+        if self.workstreams.correct.take().is_some() {
             return true;
         }
         // Screen-owned dialogs: add a line above this one.
@@ -1147,6 +1157,12 @@ impl Render for Shell {
         }
         if self.launch.is_some() {
             root = root.child(launch::render(self, cx));
+        }
+        if let Some(dialog) = workstreams::add_dialog(self, cx) {
+            root = root.child(dialog);
+        }
+        if let Some(dialog) = workstreams::correct_dialog(self, cx) {
+            root = root.child(dialog);
         }
         if let Some(image) = self.lightbox.clone() {
             // Click anywhere closes it.

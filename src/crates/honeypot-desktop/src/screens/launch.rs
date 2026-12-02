@@ -201,9 +201,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                                 window,
                                 cx,
                                 move |client| client.start_execution(&task, options),
-                                move |this, _, window, cx| {
-                                    this.open_task(&dialog.task, window, cx)
-                                },
+                                move |this, _, window, cx| this.open_task(&dialog.task, window, cx),
                             ),
                         }
                         cx.notify();

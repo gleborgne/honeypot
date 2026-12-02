@@ -210,7 +210,12 @@ pub trait WorkstreamClient {
         Err(ClientError::NotFound("workstreams".into()))
     }
     /// A message to the running workstream `task` (e.g. to correct a supervisor's answer).
-    fn workstream_message(&self, project: &ProjectId, task: &TaskId, text: &str) -> ClientResult<()> {
+    fn workstream_message(
+        &self,
+        project: &ProjectId,
+        task: &TaskId,
+        text: &str,
+    ) -> ClientResult<()> {
         let _ = (project, task, text);
         Err(ClientError::NotFound("workstreams".into()))
     }
@@ -313,7 +318,8 @@ impl HttpClient {
         project: &ProjectId,
         task: &TaskId,
     ) -> ClientResult<Vec<Workstream>> {
-        let list: ApiWorkstreams = self.get(&format!("{}/workstreams", task_path(project, task)))?;
+        let list: ApiWorkstreams =
+            self.get(&format!("{}/workstreams", task_path(project, task)))?;
         Ok(list.workstreams)
     }
 }
@@ -350,7 +356,12 @@ impl WorkstreamClient for HttpClient {
         Ok(())
     }
 
-    fn workstream_message(&self, project: &ProjectId, task: &TaskId, text: &str) -> ClientResult<()> {
+    fn workstream_message(
+        &self,
+        project: &ProjectId,
+        task: &TaskId,
+        text: &str,
+    ) -> ClientResult<()> {
         self.send(
             Method::POST,
             &format!("{}/workstream-message", task_path(project, task)),
@@ -447,7 +458,12 @@ impl WorkstreamClient for CachedClient {
         self.wrote(self.inner().add_workstream(project, task, workstream))
     }
 
-    fn workstream_message(&self, project: &ProjectId, task: &TaskId, text: &str) -> ClientResult<()> {
+    fn workstream_message(
+        &self,
+        project: &ProjectId,
+        task: &TaskId,
+        text: &str,
+    ) -> ClientResult<()> {
         self.wrote(self.inner().workstream_message(project, task, text))
     }
 
@@ -534,7 +550,10 @@ mod tests {
             mode: WorkMode::CurrentBranch,
             repos: vec![],
         });
-        assert_eq!(body, json!({"orchestration": "bugfix", "mode": "current_branch"}));
+        assert_eq!(
+            body,
+            json!({"orchestration": "bugfix", "mode": "current_branch"})
+        );
         assert_eq!(
             warnings_of(r#"{"id":"e","warnings":["workstreams_not_cancelled"]}"#),
             vec!["workstreams_not_cancelled".to_string()]

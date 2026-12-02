@@ -1241,28 +1241,28 @@ fn links(decision: &Decision, cx: &mut Context<Shell>) -> Div {
         );
     }
     row.child(
-            icon_button(
-                format!("open-task-{key}"),
-                AppIcon::OpenTask,
-                tr("ui.inbox.link.task"),
-                IconBtnKind::Ghost,
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_task(&task, window, cx);
-            })),
+        icon_button(
+            format!("open-task-{key}"),
+            AppIcon::OpenTask,
+            tr("ui.inbox.link.task"),
+            IconBtnKind::Ghost,
         )
-        .child(
-            icon_button(
-                format!("open-execution-{key}"),
-                AppIcon::Log,
-                tr("ui.inbox.link.execution"),
-                IconBtnKind::Ghost,
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_task(&execution_task, window, cx);
-                this.cockpit.tab = Tab::Log;
-            })),
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_task(&task, window, cx);
+        })),
+    )
+    .child(
+        icon_button(
+            format!("open-execution-{key}"),
+            AppIcon::Log,
+            tr("ui.inbox.link.execution"),
+            IconBtnKind::Ghost,
         )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_task(&execution_task, window, cx);
+            this.cockpit.tab = Tab::Log;
+        })),
+    )
 }
 
 struct ProposalView<'a> {

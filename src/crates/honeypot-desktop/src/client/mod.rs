@@ -217,7 +217,9 @@ impl TaskCard {
 
     /// The workstreams of this task (empty when it has none).
     pub fn workstream_list(&self) -> &[Workstream] {
-        self.workstreams.as_ref().map_or(&[], |w| w.items.as_slice())
+        self.workstreams
+            .as_ref()
+            .map_or(&[], |w| w.items.as_slice())
     }
 }
 
@@ -851,13 +853,13 @@ pub struct ChatDetail {
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
 pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
-pub use workstreams::{
-    DecisionLink, Escalation, NewWorkstream, OpenQuestion, ParentRef, ProgressNote,
-    RoutedQuestion, TaskWorkstreams, Workstream, WorkstreamClient,
-};
 pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
     TaskInfo,
+};
+pub use workstreams::{
+    DecisionLink, Escalation, NewWorkstream, OpenQuestion, ParentRef, ProgressNote, RoutedQuestion,
+    TaskWorkstreams, Workstream, WorkstreamClient,
 };
 
 /// A running agent session (`live` in the API).

@@ -688,7 +688,10 @@ pub fn home_group(
         honeypot_core::StateFamily::Runs => Some(HomeGroup::Running),
         honeypot_core::StateFamily::Waiting | honeypot_core::StateFamily::Done => None,
     });
-    [own, parts].into_iter().flatten().min_by_key(|g| g.urgency())
+    [own, parts]
+        .into_iter()
+        .flatten()
+        .min_by_key(|g| g.urgency())
 }
 
 impl HomeGroup {
@@ -1028,7 +1031,10 @@ pub fn workstream_pill(ws: &Workstream) -> WorkstreamPill {
                 if ws.start == honeypot_core::WorkstreamStart::AfterParent
                     && ws.status.is_none() =>
             {
-                ("ui.workstream.state.after_parent", AppIcon::StateWaitingSlot)
+                (
+                    "ui.workstream.state.after_parent",
+                    AppIcon::StateWaitingSlot,
+                )
             }
             StateFamily::Waiting => ("ui.workstream.state.waiting", AppIcon::CircleTodo),
         }
@@ -1101,17 +1107,16 @@ pub fn workstream_strip_label(count: usize) -> String {
 pub fn escalation_text(decision: &Decision) -> Option<String> {
     let escalation = decision.link.as_ref()?.escalation.as_ref()?;
     Some(match escalation.why {
-        honeypot_core::QuestionEscalation::Supervisor => match escalation
-            .note
-            .as_deref()
-            .filter(|n| !n.trim().is_empty())
-        {
-            Some(note) => {
-                trf("ui.workstream.escalated.supervisor_note", &[("note", note.to_owned())])
-                    .to_string()
+        honeypot_core::QuestionEscalation::Supervisor => {
+            match escalation.note.as_deref().filter(|n| !n.trim().is_empty()) {
+                Some(note) => trf(
+                    "ui.workstream.escalated.supervisor_note",
+                    &[("note", note.to_owned())],
+                )
+                .to_string(),
+                None => tr("ui.workstream.escalated.supervisor").to_string(),
             }
-            None => tr("ui.workstream.escalated.supervisor").to_string(),
-        },
+        }
         honeypot_core::QuestionEscalation::Timeout => {
             tr("ui.workstream.escalated.timeout").to_string()
         }
@@ -3769,7 +3774,11 @@ mod tests {
         running.steps_done = 2;
         running.steps_total = 6;
         let pill = workstream_pill(&running);
-        assert!(pill.state.contains('3') && pill.state.contains('6'), "{}", pill.state);
+        assert!(
+            pill.state.contains('3') && pill.state.contains('6'),
+            "{}",
+            pill.state
+        );
         assert!(!pill.your_turn);
         assert_ne!(pill.state, pill.word);
 
@@ -3780,7 +3789,10 @@ mod tests {
         let mut pending = workstream("c3", F::YourTurn);
         pending.launch_pending = true;
         let pill = workstream_pill(&pending);
-        assert_eq!(pill.state, tr("ui.workstream.state.launch_pending").to_string());
+        assert_eq!(
+            pill.state,
+            tr("ui.workstream.state.launch_pending").to_string()
+        );
 
         let mut done = workstream("c4", F::Done);
         done.end = Some(honeypot_core::WorkstreamEnd::Done);
@@ -3804,7 +3816,10 @@ mod tests {
         let text = escalation_text(&asked).expect("escalated");
         assert!(text.contains("product call"), "{text}");
         let origin = decision_origin(&asked).expect("origin");
-        assert!(origin.contains("HoneyPot") && origin.contains("dev"), "{origin}");
+        assert!(
+            origin.contains("HoneyPot") && origin.contains("dev"),
+            "{origin}"
+        );
     }
 
     #[test]
