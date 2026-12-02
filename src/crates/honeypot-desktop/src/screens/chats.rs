@@ -329,13 +329,17 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .border_color(c(theme::BORDER))
         .overflow_y_scroll();
     list = list.child(
-        button("new-chat", tr("ui.chats.new"), BtnKind::Secondary).on_click(cx.listener(
-            |this, _, _, cx| {
-                let harnesses = viewmodel::chat_harnesses(&this.store.counters.harnesses);
-                this.chats.toggle_form(&harnesses);
-                cx.notify();
-            },
-        )),
+        button_with_icon(
+            "new-chat",
+            AppIcon::Plus,
+            tr("ui.chats.new"),
+            BtnKind::Secondary,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            let harnesses = viewmodel::chat_harnesses(&this.store.counters.harnesses);
+            this.chats.toggle_form(&harnesses);
+            cx.notify();
+        })),
     );
     if st.form_open {
         list = list.child(new_chat_form(st, &shell.store.counters.harnesses, cx));
@@ -386,7 +390,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             .size_full()
             .flex()
             .child(list)
-            .child(empty_state(tr("ui.chats.empty")))
+            .child(empty_state_icon(AppIcon::Chat, tr("ui.chats.empty")))
             .into_any_element();
     };
 
@@ -477,14 +481,24 @@ fn empty_conversation() -> impl IntoElement {
 /// Title, `harness · model`, state, and the actions of the chat.
 fn header(detail: &ChatDetail, started: bool, cx: &mut Context<Shell>) -> AnyElement {
     let (state_key, state_kind) = viewmodel::chat_state(detail.live.as_ref(), started);
-    let mut actions = div().flex().flex_none().items_center().gap_2().child(
-        button("chat-to-task", tr("ui.chats.to_task"), BtnKind::Secondary)
-            .on_click(cx.listener(|this, _, window, cx| task_from_chat(this, window, cx))),
+    let mut actions = div().flex().flex_none().items_center().gap_1().child(
+        icon_button(
+            "chat-to-task",
+            AppIcon::ToTask,
+            tr("ui.icons.to_task"),
+            IconBtnKind::Ghost,
+        )
+        .on_click(cx.listener(|this, _, window, cx| task_from_chat(this, window, cx))),
     );
     if detail.live.is_some() {
         actions = actions.child(
-            button("chat-stop", tr("ui.chats.stop"), BtnKind::Danger)
-                .on_click(cx.listener(|this, _, window, cx| stop_chat(this, window, cx))),
+            icon_button(
+                "chat-stop",
+                AppIcon::Stop,
+                tr("ui.icons.stop_chat"),
+                IconBtnKind::Danger,
+            )
+            .on_click(cx.listener(|this, _, window, cx| stop_chat(this, window, cx))),
         );
     }
     let mut row = div()
@@ -532,38 +546,91 @@ fn header(detail: &ChatDetail, started: bool, cx: &mut Context<Shell>) -> AnyEle
 /// The right panel: home folder, files changed by the chat, permissions of its agent.
 fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> AnyElement {
     let block = || div().flex().flex_col().gap_1p5();
-    let heading = |text: SharedString| {
+    let heading = |name: AppIcon, text: SharedString| {
         div()
+            .flex()
+            .items_center()
+            .gap_1p5()
             .text_size(px(theme::TEXT_SECONDARY))
             .font_weight(FontWeight::SEMIBOLD)
+            .child(icon_colored(name, ICON_SMALL, theme::TEXT_SUBTLE))
             .child(text)
     };
 
+    // The home folder path, then "open the folder", "open a terminal" and "copy the path".
+    let (reveal_path, term_path, copy_path) = (
+        detail.home.clone(),
+        detail.home.clone(),
+        detail.home.clone(),
+    );
     let home = block()
-        .child(heading(tr("ui.chats.home_title")))
+        .child(heading(AppIcon::Home, tr("ui.chats.home_title")))
         .child(muted(tr("ui.chats.home_help")))
         .child(
             div()
-                .px_2p5()
-                .py_2()
+                .flex()
+                .items_center()
+                .gap_0p5()
+                .pl_2p5()
+                .pr_0p5()
+                .py_0p5()
                 .rounded(theme::radius_small())
                 .bg(c(theme::SURFACE_MUTED))
-                .font_family(theme::MONO)
-                .text_size(px(theme::TEXT_META))
-                .child(viewmodel::display_path(
-                    &detail.home,
-                    viewmodel::user_home().as_deref(),
-                )),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(theme::MONO)
+                        .text_size(px(theme::TEXT_META))
+                        .child(viewmodel::display_path(
+                            &detail.home,
+                            viewmodel::user_home().as_deref(),
+                        )),
+                )
+                .child(
+                    icon_button(
+                        "chat-home-reveal",
+                        AppIcon::FolderOpen,
+                        tr("ui.icons.reveal_folder"),
+                        IconBtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        crate::screens::review::open_in(this, &reveal_path, false, cx)
+                    })),
+                )
+                .child(
+                    icon_button(
+                        "chat-home-terminal",
+                        AppIcon::Terminal,
+                        tr("ui.icons.open_terminal"),
+                        IconBtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        crate::screens::review::open_in(this, &term_path, true, cx)
+                    })),
+                )
+                .child(
+                    icon_button(
+                        "chat-home-copy",
+                        AppIcon::Copy,
+                        tr("ui.icons.copy_path"),
+                        IconBtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                    })),
+                ),
         );
 
-    let mut changed = block().child(heading(tr("ui.chats.changed_title")));
+    let mut changed = block().child(heading(AppIcon::Diff, tr("ui.chats.changed_title")));
     if detail.changed.is_empty() {
         changed = changed.child(muted(tr("ui.chats.changed_none")));
     }
     for (name, change) in &detail.changed {
-        let (key, kind) = match change {
-            FileChange::Created => ("ui.chats.created", TagKind::Ok),
-            FileChange::Modified => ("ui.chats.modified", TagKind::Run),
+        let (key, kind, mark) = match change {
+            FileChange::Created => ("ui.chats.created", TagKind::Ok, AppIcon::FileNew),
+            FileChange::Modified => ("ui.chats.modified", TagKind::Run, AppIcon::FileWrite),
         };
         changed = changed.child(
             div()
@@ -577,8 +644,10 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
                 .border_1()
                 .border_color(c(theme::BORDER))
                 .bg(c(theme::SURFACE))
+                .child(icon_colored(mark, ICON_SMALL, theme::TEXT_SUBTLE))
                 .child(
                     div()
+                        .flex_1()
                         .min_w_0()
                         .overflow_hidden()
                         .font_family(theme::MONO)
@@ -597,10 +666,10 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
         .map(|a| a.permissions)
         // The default `chat` agent works in the home folder (§9).
         .or((agent == viewmodel::CHAT_AGENT).then_some(PermissionProfile::WriteHome));
-    let mut permissions = block().child(heading(trf(
-        "ui.chats.perm_title",
-        &[("agent", agent.clone())],
-    )));
+    let mut permissions = block().child(heading(
+        AppIcon::Shield,
+        trf("ui.chats.perm_title", &[("agent", agent.clone())]),
+    ));
     match profile {
         Some(profile) => {
             let mut list = div().flex().flex_col().gap_0p5();
@@ -611,7 +680,13 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
                         .gap_1p5()
                         .text_size(px(theme::TEXT_SECONDARY))
                         .text_color(c(theme::TEXT_STRONG_MUTED))
-                        .child(div().flex_none().child("•"))
+                        // A small round bullet drawn as a div (no glyph).
+                        .child(
+                            div()
+                                .flex_none()
+                                .pt(px(8.))
+                                .child(div().size(px(4.)).rounded_full().bg(c(theme::TEXT_SUBTLE))),
+                        )
                         .child(div().flex_1().child(tr(key))),
                 );
             }

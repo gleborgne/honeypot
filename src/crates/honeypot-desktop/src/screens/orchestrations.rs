@@ -14,6 +14,23 @@ use crate::viewmodel::{self, TagKind};
 pub struct OrchState {
     list: Vec<OrchestrationSummary>,
     selected: usize,
+    /// The YAML of the selected orchestration was just copied (the copy icon shows a tick).
+    copied: bool,
+}
+
+/// Kind marker of an orchestration step: `(icon, background, foreground)` tokens.
+fn step_marker(kind: StepKind) -> (AppIcon, u32, u32) {
+    match kind {
+        StepKind::Agent => (AppIcon::Agent, theme::RUNNING_BG, theme::RUNNING_TEXT),
+        StepKind::Supervised => (AppIcon::Supervised, theme::RUNNING_BG, theme::RUNNING_TEXT),
+        StepKind::HumanGate => (AppIcon::HumanGate, theme::ACCENT, theme::TEXT),
+        StepKind::Action => (
+            AppIcon::Action,
+            theme::SURFACE_MUTED,
+            theme::TEXT_STRONG_MUTED,
+        ),
+        StepKind::Loop => (AppIcon::Loop, theme::SURFACE_MUTED, theme::LINK),
+    }
 }
 
 impl OrchState {
@@ -56,6 +73,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.orchestrations.selected = ix;
+                this.orchestrations.copied = false;
                 cx.notify();
             }))
             .child(
@@ -87,17 +105,39 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     }
 
     let detail = match st.list.get(st.selected) {
-        None => empty_state(tr("ui.orch.empty")).into_any_element(),
+        None => empty_state_icon(AppIcon::Workflow, tr("ui.orch.empty")).into_any_element(),
         Some(orch) => {
+            let yaml = orch.yaml.clone();
+            let copy_yaml = if st.copied {
+                icon_button(
+                    "orch-copy-yaml",
+                    AppIcon::Check,
+                    tr("ui.icons.copied"),
+                    IconBtnKind::Ghost,
+                )
+                .text_color(c(theme::SUCCESS))
+            } else {
+                icon_button(
+                    "orch-copy-yaml",
+                    AppIcon::Copy,
+                    tr("ui.icons.copy_yaml"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(yaml.clone()));
+                    this.orchestrations.copied = true;
+                    cx.notify();
+                }))
+            };
             let mut steps = div().flex().flex_col().gap_2();
             for step in &orch.steps {
-                let (letter, bg, fg) = viewmodel::orch_step_marker(step.kind);
+                let (marker, bg, fg) = step_marker(step.kind);
                 steps = steps.child(
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(letter_icon(letter, bg, fg))
+                        .child(icon_badge(marker, bg, fg))
                         .child(div().font_weight(FontWeight::MEDIUM).child(step.id.clone()))
                         .child(muted(format!(
                             "{} · {}",
@@ -120,7 +160,14 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .child(muted(tr("ui.orch.read_only")))
                 .child(section_label(tr("ui.orch.steps")))
                 .child(steps)
-                .child(section_label(tr("ui.orch.yaml")))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(section_label_icon(AppIcon::FileCode, tr("ui.orch.yaml")))
+                        .child(copy_yaml),
+                )
                 .child(mono_block(orch.yaml.clone()))
                 .into_any_element()
         }

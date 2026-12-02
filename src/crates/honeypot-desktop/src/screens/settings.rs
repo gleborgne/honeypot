@@ -22,7 +22,6 @@ use crate::client::config::{
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, disabled, icon, icon_button, icon_label_button};
 use crate::screens::project_form::{self, FormTarget, ProjectForm, field_error, labelled};
 use crate::screens::{project_learned, remove_project};
 use crate::theme::{self, c};
@@ -178,11 +177,15 @@ impl Detail {
     }
 
     /// Puts the file in the fields (after a read, a save or a reload).
-    fn take_config(&mut self, file: &ProjectConfigFile, window: &mut Window, cx: &mut Context<Shell>) {
+    fn take_config(
+        &mut self,
+        file: &ProjectConfigFile,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
         self.form.fill(&file.config, window, cx);
         let text = file.text.clone();
-        self.yaml
-            .update(cx, |s, cx| s.set_value(text, window, cx));
+        self.yaml.update(cx, |s, cx| s.set_value(text, window, cx));
         self.yaml_generated = false;
         self.yaml_error = None;
         self.diagnostics.clear();
@@ -190,7 +193,12 @@ impl Detail {
         self.conflict = None;
     }
 
-    fn take_prompt(&mut self, file: &ProjectConfigFile, window: &mut Window, cx: &mut Context<Shell>) {
+    fn take_prompt(
+        &mut self,
+        file: &ProjectConfigFile,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
         let text = file.prompt.text.clone();
         self.prompt
             .update(cx, |s, cx| s.set_value(text, window, cx));
@@ -441,8 +449,7 @@ pub fn has_unsaved(shell: &Shell, cx: &App) -> bool {
 
 /// Stops a navigation that would lose unsaved changes, and asks. `true`: stopped.
 pub fn hold(shell: &mut Shell, pending: Pending, cx: &mut Context<Shell>) -> bool {
-    if shell.route != Route::Settings || shell.settings.guard.is_some() || !has_unsaved(shell, cx)
-    {
+    if shell.route != Route::Settings || shell.settings.guard.is_some() || !has_unsaved(shell, cx) {
         return false;
     }
     shell.settings.guard = Some(pending);
@@ -485,9 +492,8 @@ fn guard_dialog(cx: &mut Context<Shell>) -> AnyElement {
                 .gap_2()
                 .pt_2()
                 .child(
-                    button("guard-leave", tr("ui.project.guard_leave"), BtnKind::Danger).on_click(
-                        cx.listener(|this, _, window, cx| leave(this, window, cx)),
-                    ),
+                    button("guard-leave", tr("ui.project.guard_leave"), BtnKind::Danger)
+                        .on_click(cx.listener(|this, _, window, cx| leave(this, window, cx))),
                 )
                 .child(
                     button("guard-stay", tr("ui.project.guard_stay"), BtnKind::Primary).on_click(
@@ -523,7 +529,12 @@ pub fn open_create(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     if shell.route != Route::Settings {
         return; // the guard of another screen stopped the navigation
     }
-    if shell.settings.detail.as_ref().is_some_and(|d| d.config_dirty(cx) || d.prompt_dirty(cx)) {
+    if shell
+        .settings
+        .detail
+        .as_ref()
+        .is_some_and(|d| d.config_dirty(cx) || d.prompt_dirty(cx))
+    {
         shell.settings.guard = Some(Pending::Route(Route::Settings));
         cx.notify();
         return;
@@ -742,7 +753,12 @@ fn switch_view(shell: &mut Shell, mode: ViewMode, window: &mut Window, cx: &mut 
     cx.notify();
 }
 
-fn save_prompt(shell: &mut Shell, over: Option<Option<String>>, window: &mut Window, cx: &mut Context<Shell>) {
+fn save_prompt(
+    shell: &mut Shell,
+    over: Option<Option<String>>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
     let Some(d) = shell.settings.detail.as_mut() else {
         return;
     };
@@ -860,7 +876,12 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
     }
 }
 
-fn diag(key: &str, message: SharedString, args: &[(&str, &str)], line: Option<u32>) -> ConfigDiagnostic {
+fn diag(
+    key: &str,
+    message: SharedString,
+    args: &[(&str, &str)],
+    line: Option<u32>,
+) -> ConfigDiagnostic {
     ConfigDiagnostic {
         severity: config::DiagnosticSeverity::Error,
         key: key.into(),
@@ -1036,7 +1057,7 @@ fn machine_card(cx: &mut Context<Shell>) -> Div {
         .flex_row()
         .items_center()
         .gap_3()
-        .child(icon(IconName::Settings).text_color(c(theme::TEXT_SUBTLE)))
+        .child(icon(AppIcon::Settings, ICON).text_color(c(theme::TEXT_SUBTLE)))
         .child(
             div()
                 .flex()
@@ -1055,9 +1076,9 @@ fn machine_card(cx: &mut Context<Shell>) -> Div {
                 tr("ui.settings.machine_open"),
                 BtnKind::Secondary,
             )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.go(Route::GlobalSettings, window, cx)
-            })),
+            .on_click(
+                cx.listener(|this, _, window, cx| this.go(Route::GlobalSettings, window, cx)),
+            ),
         )
 }
 
@@ -1069,9 +1090,9 @@ fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         .as_ref()
         .map(|v| v.active_root.join("projets"));
     let mut actions = div().flex().gap_2().child(
-        icon_label_button(
+        button_with_icon(
             "settings-create-first",
-            IconName::Plus,
+            AppIcon::Plus,
             tr("ui.project.create_first"),
             BtnKind::Primary,
         )
@@ -1079,9 +1100,9 @@ fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     );
     if let Some(dir) = projects_dir.clone() {
         actions = actions.child(
-            icon_label_button(
+            button_with_icon(
                 "settings-open-projects",
-                IconName::FolderOpen,
+                AppIcon::FolderOpen,
                 tr("ui.settings.no_project.open"),
                 BtnKind::Secondary,
             )
@@ -1091,12 +1112,17 @@ fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     actions = actions.child(
         icon_button(
             "settings-reload-projects",
-            IconName::RefreshCw,
+            AppIcon::Refresh,
             tr("ui.settings.no_project.reload"),
-            BtnKind::Ghost,
+            IconBtnKind::Ghost,
         )
         .on_click(cx.listener(|this, _, window, cx| {
-            this.call(window, cx, |client| client.reload_catalog(), |_, (), _, _| {});
+            this.call(
+                window,
+                cx,
+                |client| client.reload_catalog(),
+                |_, (), _, _| {},
+            );
         })),
     );
     let mut card = card()
@@ -1121,11 +1147,15 @@ fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
             .flex()
             .items_center()
             .gap_3()
-            .child(div().flex_1().child(page_title(tr("ui.project.list_title"))))
             .child(
-                icon_label_button(
+                div()
+                    .flex_1()
+                    .child(page_title(tr("ui.project.list_title"))),
+            )
+            .child(
+                button_with_icon(
                     "project-new",
-                    IconName::Plus,
+                    AppIcon::Plus,
                     tr("ui.project.new"),
                     BtnKind::Primary,
                 )
@@ -1174,10 +1204,7 @@ fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                                 .whitespace_nowrap()
                                 .child(name),
                         )
-                        .child(mono_meta(format!(
-                            "{id} · {}",
-                            project.repos.join(", ")
-                        ))),
+                        .child(mono_meta(format!("{id} · {}", project.repos.join(", ")))),
                 )
                 .child(muted(trn("ui.header.active_tasks", project.active_tasks)));
             if running > 0 {
@@ -1237,9 +1264,9 @@ fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
     if let Some(e) = &st.error {
         form = form.child(field_error(e.clone()));
     }
-    let create = icon_label_button(
+    let create = button_with_icon(
         "project-create",
-        IconName::Plus,
+        AppIcon::Plus,
         if st.saving {
             tr("ui.project.creating")
         } else {
@@ -1261,9 +1288,9 @@ fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .child(
                     icon_button(
                         "project-create-back",
-                        IconName::ArrowLeft,
+                        AppIcon::Back,
                         tr("ui.project.back"),
-                        BtnKind::Ghost,
+                        IconBtnKind::Ghost,
                     )
                     .on_click(cx.listener(|this, _, _, cx| close_create(this, cx))),
                 )
@@ -1277,8 +1304,12 @@ fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .justify_end()
                 .gap_2()
                 .child(
-                    button("project-create-cancel", tr("ui.project.cancel"), BtnKind::Secondary)
-                        .on_click(cx.listener(|this, _, _, cx| close_create(this, cx))),
+                    button(
+                        "project-create-cancel",
+                        tr("ui.project.cancel"),
+                        BtnKind::Secondary,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| close_create(this, cx))),
                 )
                 .child(create),
         )
@@ -1298,7 +1329,7 @@ fn save_bar(d: &Detail, cx: &mut Context<Shell>) -> Div {
                 .gap_1()
                 .text_size(px(theme::TEXT_SECONDARY))
                 .text_color(c(theme::SUCCESS_TEXT))
-                .child(icon(IconName::CircleCheck).size(px(14.)))
+                .child(icon(AppIcon::CircleCheck, 14.))
                 .child(tr("ui.project.saved")),
         );
     } else if dirty {
@@ -1306,10 +1337,17 @@ fn save_bar(d: &Detail, cx: &mut Context<Shell>) -> Div {
     }
     bar = bar.child(div().flex_1());
     let cancel = button("config-cancel", tr("ui.project.cancel"), BtnKind::Secondary);
-    let save = icon_label_button("config-save", IconName::Save, tr("ui.project.save"), BtnKind::Primary);
+    let save = button_with_icon(
+        "config-save",
+        AppIcon::Save,
+        tr("ui.project.save"),
+        BtnKind::Primary,
+    );
     if dirty && !d.saving {
-        bar.child(cancel.on_click(cx.listener(|this, _, window, cx| cancel_edits(this, window, cx))))
-            .child(save.on_click(cx.listener(|this, _, window, cx| self::save(this, None, window, cx))))
+        bar.child(
+            cancel.on_click(cx.listener(|this, _, window, cx| cancel_edits(this, window, cx))),
+        )
+        .child(save.on_click(cx.listener(|this, _, window, cx| self::save(this, None, window, cx))))
     } else {
         bar.child(disabled(cancel)).child(disabled(save))
     }
@@ -1337,9 +1375,9 @@ fn conflict_box(
                 .items_start()
                 .gap_2()
                 .child(
-                    div()
-                        .pt(px(2.))
-                        .child(icon(IconName::TriangleAlert).size(px(14.)).text_color(c(theme::ACCENT_TEXT_ON_SOFT))),
+                    div().pt(px(2.)).child(
+                        icon(AppIcon::Failure, 14.).text_color(c(theme::ACCENT_TEXT_ON_SOFT)),
+                    ),
                 )
                 .child(
                     div()
@@ -1354,18 +1392,18 @@ fn conflict_box(
                 .flex()
                 .gap_2()
                 .child(
-                    icon_label_button(
+                    button_with_icon(
                         SharedString::from(format!("{id}-reload")),
-                        IconName::RefreshCw,
+                        AppIcon::Refresh,
                         tr("ui.project.conflict_reload"),
                         BtnKind::Secondary,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| on_reload(this, window, cx))),
                 )
                 .child(
-                    icon_label_button(
+                    button_with_icon(
                         SharedString::from(format!("{id}-keep")),
-                        IconName::Save,
+                        AppIcon::Save,
                         tr("ui.project.conflict_keep"),
                         BtnKind::Secondary,
                     )
@@ -1397,7 +1435,7 @@ fn config_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                 "project-view",
                 d.mode,
                 cx,
-                |this, mode, window, cx| switch_view(this, mode, window, cx),
+                switch_view,
             )),
     );
     if let Some(conflict) = &d.conflict {
@@ -1406,7 +1444,7 @@ fn config_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
             "config-conflict",
             tr("ui.project.conflict"),
             cx,
-            |this, window, cx| reload(this, window, cx),
+            reload,
             move |this, window, cx| {
                 if let Some(d) = this.settings.detail.as_mut() {
                     d.conflict = None;
@@ -1458,7 +1496,7 @@ fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
             .flex()
             .items_center()
             .gap_2()
-            .child(icon(IconName::FileText).text_color(c(theme::TEXT_SUBTLE)))
+            .child(icon(AppIcon::FileRead, ICON).text_color(c(theme::TEXT_SUBTLE)))
             .child(
                 div()
                     .flex()
@@ -1480,7 +1518,7 @@ fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
             "prompt-conflict",
             tr("ui.project.conflict_prompt"),
             cx,
-            |this, window, cx| reload(this, window, cx),
+            reload,
             move |this, window, cx| {
                 if let Some(d) = this.settings.detail.as_mut() {
                     d.prompt_conflict = None;
@@ -1504,7 +1542,7 @@ fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                 .gap_1()
                 .text_size(px(theme::TEXT_SECONDARY))
                 .text_color(c(theme::SUCCESS_TEXT))
-                .child(icon(IconName::CircleCheck).size(px(14.)))
+                .child(icon(AppIcon::CircleCheck, 14.))
                 .child(tr("ui.project.saved")),
         );
     } else if dirty {
@@ -1512,10 +1550,19 @@ fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
     }
     bar = bar.child(div().flex_1());
     let cancel = button("prompt-cancel", tr("ui.project.cancel"), BtnKind::Secondary);
-    let save = icon_label_button("prompt-save", IconName::Save, tr("ui.project.prompt_save"), BtnKind::Secondary);
+    let save = button_with_icon(
+        "prompt-save",
+        AppIcon::Save,
+        tr("ui.project.prompt_save"),
+        BtnKind::Secondary,
+    );
     let bar = if dirty && !d.prompt_saving {
-        bar.child(cancel.on_click(cx.listener(|this, _, window, cx| cancel_prompt(this, window, cx))))
-            .child(save.on_click(cx.listener(|this, _, window, cx| save_prompt(this, None, window, cx))))
+        bar.child(
+            cancel.on_click(cx.listener(|this, _, window, cx| cancel_prompt(this, window, cx))),
+        )
+        .child(
+            save.on_click(cx.listener(|this, _, window, cx| save_prompt(this, None, window, cx))),
+        )
     } else {
         bar.child(disabled(cancel)).child(disabled(save))
     };
@@ -1528,12 +1575,12 @@ fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
             .flex()
             .items_center()
             .gap_2()
-            .child(icon(IconName::Bot).text_color(c(theme::TEXT_SUBTLE)))
+            .child(icon(AppIcon::Agent, ICON).text_color(c(theme::TEXT_SUBTLE)))
             .child(div().flex_1().child(section_label(tr("ui.project.agents"))))
             .child(
-                icon_label_button(
+                button_with_icon(
                     "project-agents-manage",
-                    IconName::ExternalLink,
+                    AppIcon::External,
                     tr("ui.project.agents_manage"),
                     BtnKind::Ghost,
                 )
@@ -1564,7 +1611,12 @@ fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                         .whitespace_nowrap()
                         .child(agent.name.clone()),
                 )
-                .child(div().flex_1().text_color(c(theme::TEXT_SUBTLE)).child(model))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(model),
+                )
                 .child(tag(
                     tr(crate::viewmodel::scope_key(agent.scope)),
                     crate::viewmodel::TagKind::Run,
@@ -1588,7 +1640,10 @@ fn stats(shell: &Shell, d: &Detail) -> Div {
         .file
         .as_ref()
         .and_then(|f| f.config.max_agents)
-        .map_or_else(|| tr("ui.project.max_agents_default"), |n| n.to_string().into());
+        .map_or_else(
+            || tr("ui.project.max_agents_default"),
+            |n| n.to_string().into(),
+        );
     let stat = |value: SharedString, label: SharedString| {
         div()
             .flex()
@@ -1638,9 +1693,9 @@ fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         actions = actions.child(
             icon_button(
                 "project-open-folder",
-                IconName::FolderOpen,
+                AppIcon::FolderOpen,
                 tr("ui.project.open_folder"),
-                BtnKind::Ghost,
+                IconBtnKind::Ghost,
             )
             .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&dir))),
         );
@@ -1649,9 +1704,9 @@ fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .child(
             icon_button(
                 "project-reload",
-                IconName::RefreshCw,
+                AppIcon::Refresh,
                 tr("ui.project.reload"),
-                BtnKind::Ghost,
+                IconBtnKind::Ghost,
             )
             .on_click(cx.listener(|this, _, window, cx| {
                 if has_unsaved(this, cx) {
@@ -1667,9 +1722,9 @@ fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .child(
             icon_button(
                 "project-remove",
-                IconName::Trash,
+                AppIcon::Trash,
                 tr("ui.project.remove"),
-                BtnKind::Danger,
+                IconBtnKind::Danger,
             )
             .on_click(cx.listener(|this, _, _, cx| open_remove(this, cx))),
         );
@@ -1720,10 +1775,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     } else {
         render_list(shell, cx)
     };
-    let mut root = div()
-        .relative()
-        .size_full()
-        .child(scroll("settings", page));
+    let mut root = div().relative().size_full().child(scroll("settings", page));
     if shell.settings.guard.is_some() {
         root = root.child(guard_dialog(cx));
     }

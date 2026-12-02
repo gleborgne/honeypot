@@ -14,7 +14,6 @@ use crate::app::Shell;
 use crate::client::config::{ConfigDiagnostic, ProjectConfigDraft, RepoDraft, RepoStatus};
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
-use crate::icons::{IconName, icon, icon_button, icon_label_button};
 use crate::theme::{self, c};
 
 /// One repository line of the form.
@@ -111,7 +110,12 @@ impl ProjectForm {
     }
 
     /// Puts a draft in the fields (a file read, or YAML parsed).
-    pub fn fill(&mut self, draft: &ProjectConfigDraft, window: &mut Window, cx: &mut Context<Shell>) {
+    pub fn fill(
+        &mut self,
+        draft: &ProjectConfigDraft,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
         set_text(&self.name, draft.name.clone(), window, cx);
         set_text(
             &self.max_agents,
@@ -256,7 +260,7 @@ pub fn field_error(message: impl Into<SharedString>) -> Div {
         .gap_1()
         .text_size(px(theme::TEXT_META))
         .text_color(c(theme::DANGER))
-        .child(icon(IconName::TriangleAlert).size(px(12.)))
+        .child(icon(AppIcon::Failure, 12.))
         .child(message.into())
 }
 
@@ -315,7 +319,7 @@ fn repo_status_line(status: &RepoStatus) -> Div {
                 .gap_1()
                 .text_size(px(theme::TEXT_META))
                 .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(icon(IconName::GitBranch).size(px(12.)))
+                .child(icon(AppIcon::Branch, 12.))
                 .child(div().font_family(theme::MONO).child(branch.clone())),
         );
     }
@@ -385,31 +389,23 @@ pub fn render_fields(
     if form.max_agents_invalid(cx) {
         max_errors.push(tr("ui.project.max_agents_number"));
     }
-    let mut col = div()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .child(
-            div()
-                .flex()
-                .gap_4()
-                .child(
-                    div().flex_1().child(labelled(
-                        tr("ui.project.name"),
-                        Some(tr("ui.project.name_help")),
-                        Input::new(&form.name),
-                        errs(Field::Name),
-                    )),
-                )
-                .child(
-                    div().w(px(200.)).flex_none().child(labelled(
-                        tr("ui.project.max_agents"),
-                        Some(tr("ui.project.max_agents_help")),
-                        Input::new(&form.max_agents),
-                        max_errors,
-                    )),
-                ),
-        );
+    let mut col = div().flex().flex_col().gap_4().child(
+        div()
+            .flex()
+            .gap_4()
+            .child(div().flex_1().child(labelled(
+                tr("ui.project.name"),
+                Some(tr("ui.project.name_help")),
+                Input::new(&form.name),
+                errs(Field::Name),
+            )))
+            .child(div().w(px(200.)).flex_none().child(labelled(
+                tr("ui.project.max_agents"),
+                Some(tr("ui.project.max_agents_help")),
+                Input::new(&form.max_agents),
+                max_errors,
+            ))),
+    );
 
     // Repositories.
     let first_empty_name = form
@@ -440,9 +436,9 @@ pub fn render_fields(
                     ),
             )
             .child(
-                icon_label_button(
+                button_with_icon(
                     SharedString::from(format!("repo-add-{target:?}")),
-                    IconName::Plus,
+                    AppIcon::Plus,
                     tr("ui.project.repo_add"),
                     BtnKind::Secondary,
                 )
@@ -489,14 +485,12 @@ pub fn render_fields(
                     .flex()
                     .items_start()
                     .gap_2()
-                    .child(
-                        div().w(px(180.)).flex_none().child(labelled(
-                            tr("ui.project.repo_name"),
-                            None,
-                            Input::new(&row.name),
-                            name_errors,
-                        )),
-                    )
+                    .child(div().w(px(180.)).flex_none().child(labelled(
+                        tr("ui.project.repo_name"),
+                        None,
+                        Input::new(&row.name),
+                        name_errors,
+                    )))
                     .child(
                         div().flex_1().min_w_0().child(labelled(
                             tr("ui.project.repo_path"),
@@ -508,10 +502,13 @@ pub fn render_fields(
                                 .child(
                                     icon_button(
                                         SharedString::from(format!("repo-pick-{target:?}-{key}")),
-                                        IconName::FolderOpen,
+                                        AppIcon::FolderOpen,
                                         tr("ui.project.repo_pick"),
-                                        BtnKind::Secondary,
+                                        IconBtnKind::Ghost,
                                     )
+                                    .size(px(32.))
+                                    .border_1()
+                                    .border_color(c(theme::BORDER_STRONG))
                                     .on_click(cx.listener(
                                         move |_, _, window, cx| {
                                             pick_folder(target, key, window, cx)
@@ -525,16 +522,18 @@ pub fn render_fields(
                         div().pt(px(22.)).child(
                             icon_button(
                                 SharedString::from(format!("repo-remove-{target:?}-{key}")),
-                                IconName::Trash,
+                                AppIcon::Trash,
                                 tr("ui.project.repo_remove"),
-                                BtnKind::Ghost,
+                                IconBtnKind::Danger,
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(form) = super::settings::form_mut(this, target) {
-                                    form.remove_repo(key);
-                                }
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if let Some(form) = super::settings::form_mut(this, target) {
+                                        form.remove_repo(key);
+                                    }
+                                    cx.notify();
+                                },
+                            )),
                         ),
                     ),
             )
@@ -561,11 +560,8 @@ pub fn render_fields(
                 .gap_2()
                 .text_size(px(theme::TEXT_META))
                 .text_color(c(theme::TEXT_SUBTLE))
-                .child(icon(IconName::Code).size(px(12.)))
-                .child(trf(
-                    "ui.project.other_keys",
-                    &[("keys", keys.join(", "))],
-                )),
+                .child(icon(AppIcon::YamlView, 12.))
+                .child(trf("ui.project.other_keys", &[("keys", keys.join(", "))])),
         );
     }
     col

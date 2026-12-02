@@ -218,19 +218,20 @@ pub fn render(
                         image.bytes.len().div_ceil(1024)
                     ))
                     .child(
-                        div()
-                            .id(SharedString::from(format!("{id}-remove-{n}")))
-                            .cursor_pointer()
-                            .text_color(c(theme::TEXT_SUBTLE))
-                            .child("×")
-                            .on_click(cx.listener(move |shell, _, _, cx| {
-                                let composer = pick(shell);
-                                if n < composer.images.len() {
-                                    composer.images.remove(n);
-                                    composer.previews.remove(n);
-                                }
-                                cx.notify();
-                            })),
+                        icon_button(
+                            SharedString::from(format!("{id}-remove-{n}")),
+                            AppIcon::Close,
+                            tr("ui.icons.remove_image"),
+                            IconBtnKind::Danger,
+                        )
+                        .on_click(cx.listener(move |shell, _, _, cx| {
+                            let composer = pick(shell);
+                            if n < composer.images.len() {
+                                composer.images.remove(n);
+                                composer.previews.remove(n);
+                            }
+                            cx.notify();
+                        })),
                     ),
             );
         }
@@ -257,17 +258,19 @@ pub fn render(
             .items_center()
             .gap_2()
             .child(
-                button(
+                icon_button(
                     SharedString::from(format!("{id}-attach")),
-                    tr("ui.message.attach"),
-                    BtnKind::Ghost,
+                    AppIcon::Attach,
+                    tr("ui.icons.attach_image"),
+                    IconBtnKind::Ghost,
                 )
                 .on_click(cx.listener(move |_, _, window, cx| pick_files(pick, window, cx))),
             )
             .child(div().flex_1().child(input))
             .child(
-                button(
+                button_with_icon(
                     SharedString::from(format!("{id}-send")),
+                    AppIcon::Send,
                     tr("ui.chats.send"),
                     BtnKind::Primary,
                 )
@@ -326,6 +329,17 @@ fn sent_image(
             .overflow_hidden()
             .child(image.file.clone())
             .into_any_element(),
+    }
+}
+
+/// The icon of a tool chip: what the agent did.
+fn tool_icon(tool: &viewmodel::ToolUse) -> AppIcon {
+    match tool {
+        viewmodel::ToolUse::Read(_) => AppIcon::FileRead,
+        viewmodel::ToolUse::Write(_) => AppIcon::FileWrite,
+        viewmodel::ToolUse::Command(_) => AppIcon::Terminal,
+        viewmodel::ToolUse::Web(_) => AppIcon::Web,
+        viewmodel::ToolUse::Other { .. } => AppIcon::Tool,
     }
 }
 
@@ -441,6 +455,9 @@ pub fn bubbles_with_status(
                     for tool in tools {
                         chips = chips.child(
                             div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
                                 .px_2()
                                 .py(px(2.))
                                 .rounded(px(6.))
@@ -448,6 +465,11 @@ pub fn bubbles_with_status(
                                 .text_size(px(theme::TEXT_META))
                                 .font_family(theme::MONO)
                                 .text_color(c(theme::TEXT_STRONG_MUTED))
+                                .child(icon_colored(
+                                    tool_icon(tool),
+                                    ICON_SMALL,
+                                    theme::TEXT_SUBTLE,
+                                ))
                                 .child(viewmodel::tool_chip_text(tool)),
                         );
                     }
@@ -486,6 +508,11 @@ pub fn bubbles_with_status(
                     .rounded(theme::radius())
                     .border_1()
                     .border_color(c(theme::BORDER))
+                    .child(icon_colored(
+                        AppIcon::Permission,
+                        ICON,
+                        theme::ACCENT_TEXT_ON_SOFT,
+                    ))
                     .child(div().flex_1().child(trf(
                         "ui.chats.permission",
                         &[("tool", viewmodel::tool_use_text(tool))],

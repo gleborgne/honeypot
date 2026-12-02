@@ -8,7 +8,6 @@ use crate::client::config::{LearnedPermissions, LearnedRules, RevokeRule, RuleVa
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, disabled, icon, icon_button};
 use crate::theme::{self, c};
 
 #[derive(Default)]
@@ -147,9 +146,9 @@ fn rule_row(
         let confirm = if st.revoking {
             disabled(confirm)
         } else {
-            confirm.on_click(cx.listener(move |this, _, window, cx| {
-                revoke(this, go.clone(), window, cx)
-            }))
+            confirm.on_click(
+                cx.listener(move |this, _, window, cx| revoke(this, go.clone(), window, cx)),
+            )
         };
         row = row
             .bg(c(theme::DANGER_BG))
@@ -175,9 +174,9 @@ fn rule_row(
         row = row.hover(|s| s.bg(c(theme::SURFACE_MUTED))).child(
             icon_button(
                 SharedString::from(format!("revoke-{ix}")),
-                IconName::Trash,
+                AppIcon::Trash,
                 tr("ui.project.revoke"),
-                BtnKind::Ghost,
+                IconBtnKind::Danger,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.settings.learned.confirm = Some(rule.clone());
@@ -219,7 +218,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             .flex()
             .items_center()
             .gap_2()
-            .child(icon(IconName::ShieldCheck).text_color(c(theme::TEXT_SUBTLE)))
+            .child(icon(AppIcon::Shield, ICON).text_color(c(theme::TEXT_SUBTLE)))
             .child(section_label(tr("ui.project.learned"))),
     );
     panel = panel.child(muted(tr("ui.project.learned_help")));
@@ -245,11 +244,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         panel = panel.child(rule_row(st, ix, rule, note, cx));
         ix += 1;
     }
-    let agents: Vec<_> = data
-        .agents
-        .iter()
-        .filter(|a| !a.rules.is_empty())
-        .collect();
+    let agents: Vec<_> = data.agents.iter().filter(|a| !a.rules.is_empty()).collect();
     panel = panel.child(group(
         tr("ui.project.learned_agents"),
         tr("ui.project.learned_agents_help"),
@@ -273,7 +268,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 .pt_1()
                 .text_size(px(theme::TEXT_SECONDARY))
                 .font_weight(FontWeight::MEDIUM)
-                .child(icon(IconName::Bot).size(px(14.)))
+                .child(icon(AppIcon::Agent, 14.))
                 .child(agent.name.clone()),
         );
         for (rule, note) in rows(&agent.rules, Some(&agent.name)) {

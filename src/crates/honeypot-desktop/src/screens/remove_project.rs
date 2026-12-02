@@ -12,7 +12,6 @@ use crate::app::Shell;
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, disabled, icon};
 use crate::theme::{self, c};
 use crate::viewmodel;
 
@@ -51,7 +50,12 @@ impl RemoveProjectDialog {
     }
 
     /// What the dialog says about the files: the name, the folder and the repositories.
-    pub fn with_details(mut self, name: String, folder: Option<PathBuf>, repos: Vec<String>) -> Self {
+    pub fn with_details(
+        mut self,
+        name: String,
+        folder: Option<PathBuf>,
+        repos: Vec<String>,
+    ) -> Self {
         if !name.is_empty() {
             self.name = name;
         }
@@ -102,7 +106,12 @@ fn confirm(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 }
 
 /// A tick box with its label and an explanation under it.
-fn tick(checked: bool, label: SharedString, help: SharedString, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn tick(
+    checked: bool,
+    label: SharedString,
+    help: SharedString,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let mut boxed = div()
         .flex_none()
         .mt(px(2.))
@@ -116,7 +125,7 @@ fn tick(checked: bool, label: SharedString, help: SharedString, cx: &mut Context
         boxed
             .bg(c(theme::DANGER))
             .border_color(c(theme::DANGER))
-            .child(icon(IconName::Check).size(px(12.)).text_color(c(theme::SURFACE)))
+            .child(icon(AppIcon::Check, 12.).text_color(c(theme::SURFACE)))
     } else {
         boxed
             .bg(c(theme::SURFACE))
@@ -241,7 +250,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                     .items_start()
                     .gap_2()
                     .text_color(c(theme::DANGER))
-                    .child(div().pt(px(2.)).child(icon(IconName::TriangleAlert).size(px(14.))))
+                    .child(div().pt(px(2.)).child(icon(AppIcon::Failure, 14.)))
                     .child(trf(
                         "ui.remove_project.busy",
                         &[("count", dialog.running.to_string())],

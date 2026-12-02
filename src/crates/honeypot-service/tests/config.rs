@@ -153,7 +153,10 @@ async fn project_create_read_update_and_delete() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.ends_with(&typed), "{text}");
     assert!(text.starts_with("# yaml-language-server"), "{text}");
-    assert_eq!(saved["hash"], service.get("/projects/shop-front/config").await["hash"]);
+    assert_eq!(
+        saved["hash"],
+        service.get("/projects/shop-front/config").await["hash"]
+    );
     assert_eq!(
         service.get("/projects/shop-front/config").await["config"]["name"],
         "Shop typed"

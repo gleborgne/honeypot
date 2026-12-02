@@ -470,11 +470,12 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     if let Some(notice) = st.notice.clone() {
         form = form.child(div().text_color(c(theme::DANGER)).child(notice));
     }
-    let create_label = match st.when {
-        _ if editing.is_some() => tr("ui.common.save"),
-        When::Now => tr("ui.new_task.create_and_launch"),
-        When::At => tr("ui.new_task.create_and_schedule"),
-        When::Todo => tr("ui.new_task.create"),
+    // The icon of the main button follows what it does: save, launch, schedule or add.
+    let (create_icon, create_label) = match st.when {
+        _ if editing.is_some() => (AppIcon::Check, tr("ui.common.save")),
+        When::Now => (AppIcon::Play, tr("ui.new_task.create_and_launch")),
+        When::At => (AppIcon::Schedule, tr("ui.new_task.create_and_schedule")),
+        When::Todo => (AppIcon::Plus, tr("ui.new_task.create")),
     };
     form = form.child(
         div()
@@ -490,7 +491,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 ),
             )
             .child(
-                button("nt-create", create_label, BtnKind::Primary)
+                button_with_icon("nt-create", create_icon, create_label, BtnKind::Primary)
                     .on_click(cx.listener(|this, _, window, cx| submit(this, window, cx))),
             ),
     );

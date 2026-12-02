@@ -11,7 +11,6 @@ use honeypot_core::{ProjectId, TaskId};
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trn};
-use crate::icons::{IconName, icon};
 use crate::screens::{
     agents, chats, close_task, cockpit, global_settings, inbox, kanban, launch, new_task,
     onboarding, orchestrations, remove_project, review, settings,
@@ -672,7 +671,7 @@ impl Shell {
                     None,
                     false,
                 )
-                .child(icon(IconName::Plus).size(px(14.)))
+                .child(icon(AppIcon::Plus, ICON_SMALL))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.add_project(project.clone(), window, cx)
                 })),
@@ -681,7 +680,7 @@ impl Shell {
         menu.child(div().my_1().h(px(1.)).bg(c(theme::BORDER)))
             .child(
                 row("pm-new".into(), tr("ui.project.menu_new"), None, false)
-                    .child(icon(IconName::Plus).size(px(14.)))
+                    .child(icon(AppIcon::Plus, ICON_SMALL))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.project_menu = false;
                         settings::open_create(this, window, cx)

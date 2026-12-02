@@ -1595,7 +1595,10 @@ mod tests {
             .update_project_text("app", &saved.hash, typed)
             .unwrap();
         let text = fs::read_to_string(&done.path).unwrap();
-        assert!(text.starts_with("# yaml-language-server: $schema="), "{text}");
+        assert!(
+            text.starts_with("# yaml-language-server: $schema="),
+            "{text}"
+        );
         assert!(text.ends_with(typed), "comments kept: {text}");
         assert_eq!(done.hash, content_hash(&text));
     }

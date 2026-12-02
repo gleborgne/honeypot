@@ -311,6 +311,23 @@ pub fn task_dot(card: &TaskCard) -> Option<u32> {
 }
 
 /// Second line of a task in a list.
+/// Joins the non-empty parts of a meta line with " · ", so an empty part never leaves a
+/// dangling separator ("honeypot ·").
+pub fn join_meta<I, S>(parts: I) -> String
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    parts
+        .into_iter()
+        .filter_map(|p| {
+            let p = p.as_ref().trim();
+            (!p.is_empty()).then(|| p.to_owned())
+        })
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
 pub fn task_meta(card: &TaskCard) -> String {
     if let Some(title) = &card.depends_on_title {
         return trf("ui.tasks.meta.depends_on", &[("title", title.clone())]).to_string();
@@ -541,16 +558,6 @@ impl DecisionKind {
             Self::Diff => "ui.inbox.kind.diff",
             Self::Failure => "ui.inbox.kind.failure",
             Self::Proposal => "ui.inbox.kind.proposal",
-        }
-    }
-    pub fn letter(self) -> &'static str {
-        match self {
-            Self::Permission => "P",
-            Self::Question => "?",
-            Self::Plan => "V",
-            Self::Diff => "R",
-            Self::Failure => "!",
-            Self::Proposal => "+",
         }
     }
 }
@@ -1222,17 +1229,6 @@ pub fn can_send(text: &str, images: &[ImageAttachment]) -> bool {
     !text.trim().is_empty() || !images.is_empty()
 }
 
-/// Kind marker of an orchestration step: `(letter, background, foreground)` tokens.
-pub fn orch_step_marker(kind: StepKind) -> (&'static str, u32, u32) {
-    match kind {
-        StepKind::Agent => ("A", theme::RUNNING, theme::SURFACE),
-        StepKind::Supervised => ("S", theme::RUNNING, theme::SURFACE),
-        StepKind::HumanGate => ("H", theme::ACCENT, theme::TEXT),
-        StepKind::Action => ("M", theme::TEXT, theme::SURFACE),
-        StepKind::Loop => ("↻", theme::LINK, theme::SURFACE),
-    }
-}
-
 // ---------------------------------------------------------------- execution lifecycle (cockpit)
 
 /// "12 min", "3 h", "2 d".
@@ -1395,6 +1391,13 @@ pub fn interrupted_tasks(tasks: &[TaskCard]) -> Vec<&TaskCard> {
 mod tests {
     use super::*;
     use honeypot_core::ProjectId;
+
+    #[test]
+    fn meta_lines_drop_empty_parts() {
+        assert_eq!(join_meta(["honeypot", ""]), "honeypot");
+        assert_eq!(join_meta(["a", " ", "b"]), "a \u{b7} b");
+        assert_eq!(join_meta(Vec::<String>::new()), "");
+    }
 
     fn card(id: &str, status: Option<ExecutionStatus>) -> TaskCard {
         TaskCard {

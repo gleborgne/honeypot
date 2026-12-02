@@ -14,8 +14,8 @@ use gpui_kit::component::input::EditorState;
 use gpui_kit::*;
 
 use crate::client::config::{ConfigDiagnostic, DiagnosticSeverity};
+use crate::components::{AppIcon, ICON_SMALL, icon};
 use crate::i18n::{tr, trf};
-use crate::icons::{IconName, icon};
 use crate::theme::{self, c};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -35,7 +35,7 @@ pub fn view_switch<V: 'static>(
     cx: &mut Context<V>,
     on_pick: impl Fn(&mut V, ViewMode, &mut Window, &mut Context<V>) + Clone + 'static,
 ) -> Div {
-    let segment = |mode: ViewMode, name: IconName, label: SharedString, cx: &mut Context<V>| {
+    let segment = |mode: ViewMode, name: AppIcon, label: SharedString, cx: &mut Context<V>| {
         let selected = mode == current;
         let on_pick = on_pick.clone();
         let mut seg = div()
@@ -48,7 +48,7 @@ pub fn view_switch<V: 'static>(
             .rounded(theme::radius_small())
             .text_size(px(theme::TEXT_SECONDARY))
             .font_weight(FontWeight::MEDIUM)
-            .child(icon(name).size(px(14.)))
+            .child(icon(name, ICON_SMALL))
             .child(label);
         if selected {
             seg = seg
@@ -60,9 +60,7 @@ pub fn view_switch<V: 'static>(
                 .text_color(c(theme::TEXT_SUBTLE))
                 .cursor_pointer()
                 .hover(|s| s.text_color(c(theme::TEXT)))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    on_pick(this, mode, window, cx)
-                }));
+                .on_click(cx.listener(move |this, _, window, cx| on_pick(this, mode, window, cx)));
         }
         seg
     };
@@ -76,13 +74,13 @@ pub fn view_switch<V: 'static>(
         .bg(c(theme::SURFACE_MUTED))
         .child(segment(
             ViewMode::Form,
-            IconName::Form,
+            AppIcon::FormView,
             tr("ui.view_switch.form"),
             cx,
         ))
         .child(segment(
             ViewMode::Yaml,
-            IconName::Code,
+            AppIcon::YamlView,
             tr("ui.view_switch.yaml"),
             cx,
         ))
@@ -148,7 +146,7 @@ pub fn diagnostics_list(diagnostics: &[ConfigDiagnostic]) -> Div {
                 div()
                     .flex_none()
                     .pt(px(2.))
-                    .child(icon(IconName::TriangleAlert).size(px(14.))),
+                    .child(icon(AppIcon::Failure, ICON_SMALL)),
             );
         if let Some(line) = d.line {
             row = row.child(
