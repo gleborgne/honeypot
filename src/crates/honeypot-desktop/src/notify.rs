@@ -465,7 +465,7 @@ mod tests {
         let done = [card("t1", Some(ExecutionStatus::Succeeded))];
         let toasts = tracker.observe_tasks("en", &done, &all_on());
         assert_eq!(toasts.len(), 1);
-        assert_eq!(toasts[0].title, "HoneyPot — Execution finished");
+        assert_eq!(toasts[0].title, "HoneyPot — Run finished");
         assert_eq!(toasts[0].body, "demo · Add login");
         assert!(tracker.observe_tasks("en", &done, &all_on()).is_empty());
     }
@@ -487,7 +487,7 @@ mod tests {
         ];
         let toasts = tracker.observe_tasks("en", &later, &all_on());
         assert_eq!(toasts.len(), 1);
-        assert_eq!(toasts[0].title, "HoneyPot — Execution failed");
+        assert_eq!(toasts[0].title, "HoneyPot — Run failed");
     }
 
     #[test]

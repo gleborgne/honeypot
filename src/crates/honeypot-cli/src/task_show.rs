@@ -169,7 +169,7 @@ mod tests {
             "01abc-task",
             "project: demo",
             "status: In progress",
-            "last execution: running",
+            "last run: running",
             "ticket: https://example.com/ticket/42",
             "  First line",
             "  Second line",
@@ -178,7 +178,7 @@ mod tests {
             "  - It is tested",
             "depends on:",
             "  - 01def-other",
-            "executions (2):",
+            "runs (2):",
             "exec-1  plan-and-build  failed  2026-12-01T08:00:00Z",
             "exec-2  review  running  2026-12-01T09:30:00Z",
         ] {
@@ -195,7 +195,7 @@ mod tests {
             "statut : En cours",
             "dernière exécution : en cours",
             "ticket : https://example.com/ticket/42",
-            "critères de succès :",
+            "critères de réussite :",
             "dépend de :",
             "exécutions (2) :",
             "exec-1  plan-and-build  en échec  2026-12-01T08:00:00Z",
@@ -215,10 +215,10 @@ mod tests {
         });
         let out = render_plain(&task);
         assert!(!out.contains("ticket"), "unexpected ticket line:\n{out}");
-        assert!(!out.contains("last execution"), "unexpected line:\n{out}");
+        assert!(!out.contains("last run"), "unexpected line:\n{out}");
         assert_eq!(out.matches("  none").count(), 3, "in:\n{out}");
-        assert!(out.contains("executions (0):"));
-        assert!(out.contains("  no execution yet"));
+        assert!(out.contains("runs (0):"));
+        assert!(out.contains("  no run yet"));
     }
 
     #[test]
@@ -255,7 +255,7 @@ mod tests {
             ]
         });
         let out = render_plain(&task);
-        assert!(!out.contains("last execution"), "in:\n{out}");
+        assert!(!out.contains("last run"), "in:\n{out}");
         assert!(out.contains("status: To do\n"), "in:\n{out}");
     }
 

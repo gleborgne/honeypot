@@ -58,7 +58,7 @@ cli:
     last_execution: "dernière exécution : %{status}"
     ticket: "ticket : %{url}"
     description: "description :"
-    criteria: "critères de succès :"
+    criteria: "critères de réussite :"
     dependencies: "dépend de :"
     none: "aucun"
     executions: "exécutions (%{count}) :"
