@@ -419,14 +419,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .size(px(22.))
-                            .rounded_full()
-                            .bg(c(theme::ACCENT))
-                            .border_2()
-                            .border_color(c(theme::TEXT)),
-                    )
+                    .child(img(crate::logo::header_logo()).size(px(24.)))
                     .child(
                         div()
                             .text_size(px(16.))
