@@ -12,8 +12,8 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trn};
 use crate::screens::{
-    chats, cockpit, inbox, kanban, launch, new_task, orchestrations, remove_project, review,
-    settings,
+    agents, chats, cockpit, inbox, kanban, launch, new_task, orchestrations, remove_project,
+    review, settings,
 };
 use crate::store::Store;
 use crate::theme::{self, c};
@@ -27,6 +27,7 @@ pub enum Route {
     NewTask,
     Review(TaskId),
     Orchestrations,
+    Agents,
     Chats,
     Settings,
 }
@@ -40,6 +41,7 @@ impl Route {
             "kanban" => Self::Kanban,
             "new-task" => Self::NewTask,
             "orchestrations" => Self::Orchestrations,
+            "agents" => Self::Agents,
             "chats" => Self::Chats,
             "settings" => Self::Settings,
             _ => return None,
@@ -65,6 +67,7 @@ pub struct Shell {
     pub new_task: new_task::NewTaskState,
     pub review: review::ReviewState,
     pub orchestrations: orchestrations::OrchState,
+    pub agents: agents::AgentsState,
     pub settings: settings::SettingsState,
     pub chats: chats::ChatsState,
     /// An image of a conversation shown large, over the screen.
@@ -96,6 +99,7 @@ impl Shell {
             new_task: new_task::NewTaskState::new(window, cx),
             review: review::ReviewState::new(window, cx),
             orchestrations: orchestrations::OrchState::default(),
+            agents: agents::AgentsState::default(),
             settings: settings::SettingsState::default(),
             chats: chats::ChatsState::new(window, cx),
             lightbox: None,
@@ -167,6 +171,7 @@ impl Shell {
             }
             Route::Review(task) => self.review.reload(&task, &mut self.store),
             Route::Orchestrations => self.orchestrations.load(&mut self.store),
+            Route::Agents => self.agents.load(self.project.as_ref(), &mut self.store),
             Route::Settings => {
                 let projects = self.store.projects.clone();
                 self.settings
@@ -228,6 +233,7 @@ impl Shell {
             }
             Route::Review(task) => self.review.load(&task, &mut self.store, window, cx),
             Route::Orchestrations => self.orchestrations.load(&mut self.store),
+            Route::Agents => self.agents.load(self.project.as_ref(), &mut self.store),
             Route::Settings => {
                 let projects = self.store.projects.clone();
                 self.settings
@@ -474,6 +480,13 @@ impl Shell {
                         None,
                         cx,
                     ))
+                    .child(self.nav_item(
+                        "nav-agents",
+                        tr("ui.nav.agents"),
+                        Route::Agents,
+                        None,
+                        cx,
+                    ))
                     .child(self.nav_item("nav-chats", tr("ui.nav.chats"), Route::Chats, None, cx))
                     .child(self.nav_item(
                         "nav-settings",
@@ -613,6 +626,7 @@ impl Render for Shell {
             Route::NewTask => new_task::render(self, window, cx),
             Route::Review(_) => review::render(self, window, cx),
             Route::Orchestrations => orchestrations::render(self, window, cx),
+            Route::Agents => agents::render(self, window, cx),
             Route::Chats => chats::render(self, window, cx),
             Route::Settings => settings::render(self, window, cx),
         };
