@@ -17,6 +17,29 @@ pub enum StepState {
     Skipped,
 }
 
+/// What an agent does in an execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentRole {
+    /// The agent of an `agent` step.
+    StepAgent,
+    /// The supervisor of a `supervised` step.
+    Supervisor,
+    /// An agent spawned by a supervisor.
+    SubAgent,
+}
+
+/// State of an agent of an execution (a cockpit lane).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentRunStatus {
+    /// Waiting for a scheduler slot.
+    Queued,
+    Running,
+    Succeeded,
+    Failed,
+}
+
 /// Overall state of an execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

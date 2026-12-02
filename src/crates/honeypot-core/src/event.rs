@@ -16,8 +16,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
-    ChatId, DeviceId, ExecutionId, ExecutionStatus, HarnessKind, ProjectId, RequestId, StepId,
-    StepState, TaskId,
+    AgentRole, AgentRunStatus, ChatId, DeviceId, ExecutionId, ExecutionStatus, HarnessKind,
+    ProjectId, RequestId, StepId, StepState, TaskId,
 };
 
 /// Envelope shared by all journal lines.
@@ -279,6 +279,27 @@ pub enum ExecutionEvent {
         step: StepId,
         agent: String,
         session_id: String,
+    },
+    /// An agent of the execution was created (step agent, supervisor or sub-agent). `agent`
+    /// is its running id (`dev-1`). With [`ExecutionEvent::AgentStatusChanged`] this is
+    /// what the cockpit lanes are rebuilt from once the execution is over.
+    AgentRegistered {
+        step: StepId,
+        agent: String,
+        /// Agent definition name (`dev`).
+        name: String,
+        role: AgentRole,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repo: Option<String>,
+        /// Running id of the supervisor of a sub-agent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+    },
+    /// An agent went queued, running, succeeded or failed.
+    AgentStatusChanged {
+        step: StepId,
+        agent: String,
+        status: AgentRunStatus,
     },
     /// A human wrote to a running agent (text, plus images stored in the data folder).
     HumanMessage {

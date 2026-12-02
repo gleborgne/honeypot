@@ -59,26 +59,7 @@ pub struct Caller {
     pub agent: AgentId,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Role {
-    /// The agent of an `agent` step.
-    StepAgent,
-    /// The supervisor of a `supervised` step.
-    Supervisor,
-    /// An agent spawned by a supervisor.
-    SubAgent,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentStatus {
-    /// Waiting for a scheduler slot.
-    Queued,
-    Running,
-    Succeeded,
-    Failed,
-}
+pub use honeypot_core::{AgentRole as Role, AgentRunStatus as AgentStatus};
 
 /// What `list_agents` shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -183,6 +183,38 @@ async fn scratchpad_agents_and_harnesses() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agent_lanes_of_an_ended_execution_survive_a_restart() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Lanes").await;
+    let execution = service.run(&task).await;
+    service.wait_for_inbox().await;
+    service
+        .post(&format!("/executions/{execution}/cancel"), json!({}))
+        .await;
+    service.wait_for_status(&execution, "cancelled").await;
+
+    let path = format!("/executions/{execution}/agents");
+    let agents = service.get(&path).await;
+    assert_eq!(agents["live"], false, "{agents}");
+    let list = agents["agents"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{agents}");
+    assert_eq!(list[0]["name"], "fake-analyst");
+    assert_eq!(list[0]["role"], "step_agent");
+    assert_eq!(list[0]["step"], "spec");
+    assert_eq!(list[0]["harness"], "fake");
+    assert_eq!(list[0]["status"], "succeeded");
+
+    // A new service process knows nothing but the journal.
+    service.shutdown();
+    let service = env.start();
+    let again = service.get(&path).await;
+    assert_eq!(again["live"], false);
+    assert_eq!(again["agents"], agents["agents"]);
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn todo_order_and_planned_launches() {
     let env = Env::new();
     let service = env.start();
