@@ -178,6 +178,25 @@ pub struct NewTaskRequest {
     pub options: LaunchOptions,
 }
 
+/// What the edit form shows of an existing task.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskFields {
+    pub project: ProjectId,
+    pub title: String,
+    pub description: String,
+    pub criteria: Vec<String>,
+    pub depends_on: Option<TaskId>,
+}
+
+/// What the edit form saves (`PATCH` of the task, then its dependency).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskEdit {
+    pub title: String,
+    pub description: String,
+    pub criteria: Vec<String>,
+    pub depends_on: Option<TaskId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LaunchOptions {
     pub orchestration: String,
@@ -666,6 +685,10 @@ pub trait ServiceClient: Send + Sync + 'static {
     /// All tasks of all projects, in priority order (the "To do" order matters).
     fn kanban(&self) -> ClientResult<Vec<TaskCard>>;
     fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId>;
+    /// Title, description, criteria and dependency of a task, to fill the edit form.
+    fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields>;
+    /// Saves the edit form of a task.
+    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()>;
     /// Opens the launch of an execution for an existing task.
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId>;
     /// Sorts the priorities of the "To do" column.

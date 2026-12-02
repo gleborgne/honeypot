@@ -276,6 +276,7 @@ ui:
     checkpoints: "Points de reprise"
     go_back_here: "Revenir ici"
     lanes: "Agents"
+    edit: "Modifier"
     launch: "Lancer"
     message:
       no_agent: "aucun agent"
@@ -301,6 +302,7 @@ ui:
   common:
     cancel: "Annuler"
     off: "désactivé"
+    save: "Enregistrer"
     on: "activé"
   diff:
     empty: "Pas encore de changement."
@@ -441,6 +443,7 @@ ui:
     depends_on: "Dépend de"
     description: "Description"
     description_placeholder: "Que faut-il faire, et pourquoi ?"
+    edit_title: "Modifier la tâche"
     launch_options: "Lancement"
     name: "Titre"
     project: "Projet"

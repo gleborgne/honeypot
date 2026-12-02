@@ -209,6 +209,25 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     let cards = client.kanban().unwrap();
     assert!(cards.iter().any(|c| c.id == task), "{cards:?}");
 
+    // Editing a task goes through `PATCH`; the form reads the new fields back.
+    let fields = client.task_fields(&task).unwrap();
+    assert_eq!(fields.description, "Print hello on start.");
+    client
+        .update_task(
+            &task,
+            TaskEdit {
+                title: "Say hello twice".into(),
+                description: "Print hello, twice.".into(),
+                criteria: vec!["two greetings".into(), "no crash".into()],
+                depends_on: None,
+            },
+        )
+        .unwrap();
+    let fields = client.task_fields(&task).unwrap();
+    assert_eq!(fields.title, "Say hello twice");
+    assert_eq!(fields.description, "Print hello, twice.");
+    assert_eq!(fields.criteria, ["two greetings", "no crash"]);
+
     // The fake flow stops at its review gate: the decision reaches the inbox.
     let deadline = Instant::now() + TIMEOUT;
     let decision = loop {

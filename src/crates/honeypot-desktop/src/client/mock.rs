@@ -32,6 +32,8 @@ struct State {
     added: Vec<ProjectId>,
     /// Projects of the demo root folder removed from the app (they can be added again).
     removed: Vec<ProjectId>,
+    /// Description and criteria of the tasks created or edited in the demo.
+    details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -56,6 +58,7 @@ impl MockClient {
             next_id: 1,
             added: Vec::new(),
             removed: Vec::new(),
+            details: Default::default(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -227,6 +230,10 @@ impl ServiceClient for MockClient {
             .find(|o| o.id == request.options.orchestration)
             .map_or(1, |o| o.steps.len());
         let start = matches!(request.launch, LaunchWhen::Now);
+        s.details.insert(
+            id.clone(),
+            (request.description.clone(), request.criteria.clone()),
+        );
         s.tasks.push(TaskCard {
             id: id.clone(),
             project: request.project,
@@ -268,6 +275,36 @@ impl ServiceClient for MockClient {
         card.badges.clear();
         s.changed();
         Ok(exec_id(task.as_str()))
+    }
+
+    fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
+        let mut s = self.lock();
+        let card = s.task_mut(task)?;
+        let (project, title, depends_on) = (
+            card.project.clone(),
+            card.title.clone(),
+            card.depends_on.first().cloned(),
+        );
+        let (description, criteria) = s.details.get(task).cloned().unwrap_or_default();
+        Ok(TaskFields {
+            project,
+            title,
+            description,
+            criteria,
+            depends_on,
+        })
+    }
+
+    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
+        let mut s = self.lock();
+        let card = s.task_mut(task)?;
+        card.title = edit.title;
+        card.depends_on = edit.depends_on.into_iter().collect();
+        card.depends_on_title = None;
+        s.details
+            .insert(task.clone(), (edit.description, edit.criteria));
+        s.changed();
+        Ok(())
     }
 
     fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
@@ -1684,6 +1721,49 @@ mod tests {
         assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
         assert_eq!(&png[16..24], &[0, 0, 0, 96, 0, 0, 0, 64]);
         assert_eq!(&png[png.len() - 8..png.len() - 4], b"IEND");
+    }
+
+    #[test]
+    fn editing_a_task_changes_its_fields_and_its_dependency() {
+        let client = MockClient::new();
+        let task = TaskId::from("t-codex");
+        let before = client.task_fields(&task).unwrap();
+        assert_eq!(before.depends_on, Some(TaskId::from("t-quota")));
+        client
+            .update_task(
+                &task,
+                TaskEdit {
+                    title: "Nouveau titre".into(),
+                    description: "Détails".into(),
+                    criteria: vec!["a".into(), "b".into()],
+                    depends_on: None,
+                },
+            )
+            .unwrap();
+        let after = client.task_fields(&task).unwrap();
+        assert_eq!(after.title, "Nouveau titre");
+        assert_eq!(after.description, "Détails");
+        assert_eq!(after.criteria, ["a", "b"]);
+        assert_eq!(after.depends_on, None);
+        let card = client
+            .kanban()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.id == task)
+            .unwrap();
+        assert_eq!(card.title, "Nouveau titre");
+        assert!(matches!(
+            client.update_task(
+                &TaskId::from("nope"),
+                TaskEdit {
+                    title: "x".into(),
+                    description: String::new(),
+                    criteria: vec![],
+                    depends_on: None,
+                }
+            ),
+            Err(ClientError::NotFound(_))
+        ));
     }
 
     #[test]

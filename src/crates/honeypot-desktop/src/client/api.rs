@@ -49,6 +49,8 @@ pub struct ApiTask {
     pub project: ProjectId,
     pub title: String,
     #[serde(default)]
+    pub description: String,
+    #[serde(default)]
     pub success_criteria: Vec<String>,
     #[serde(default)]
     pub ticket_url: Option<String>,
