@@ -258,6 +258,24 @@
       "description": "Project rules for one agent, by agent name (harness, model, effort, permissions).",
       "type": "object"
     },
+    "default_orchestration": {
+      "description": "Orchestration used for a workstream created in this project when the supervisor\nproposes none (§8).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "delegate_auto_launch": {
+      "description": "Workstreams that a supervisor creates in THIS project start without the human's\napproval (§8). Off by default: the launch is an inbox decision.",
+      "type": "boolean"
+    },
+    "delegate_to": {
+      "description": "Projects a supervisor of this project may create workstreams in (`delegate_task`, §8),\nby folder name.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "learned_permissions": {
       "$ref": "#/$defs/PermissionPolicy",
       "description": "Rules learned as \"always in this project\" (§5). Added to the policies, never replacing them."
@@ -272,8 +290,26 @@
         "null"
       ]
     },
+    "max_workstreams": {
+      "description": "Maximum number of workstreams per task of this project (§8). Default 3.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "name": {
       "type": "string"
+    },
+    "parent_answer_timeout_minutes": {
+      "description": "Minutes a workstream question (`ask_parent`) waits for a supervisor of this\nproject before it goes to the human (§8). Default 10.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "permissions": {
       "$ref": "#/$defs/PermissionPolicy",

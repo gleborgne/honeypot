@@ -284,6 +284,7 @@ pub async fn accept_proposal(
                 .unwrap_or(stored.proposal.success_criteria),
             ticket_url: None,
             external_content: false,
+            parent: None,
         },
     )?;
     core.append_project(

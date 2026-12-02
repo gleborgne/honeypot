@@ -227,7 +227,7 @@ pub struct AgentOverride {
 // ---------------------------------------------------------------------------
 
 /// Content of `projets/<project>/projet.yaml`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
     pub name: String,
@@ -245,6 +245,46 @@ pub struct ProjectConfig {
     /// Rules learned as "always in this project" (§5). Added to the policies, never replacing them.
     #[serde(default, skip_serializing_if = "PermissionPolicy::is_empty")]
     pub learned_permissions: PermissionPolicy,
+    /// Projects a supervisor of this project may create workstreams in (`delegate_task`, §8),
+    /// by folder name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delegate_to: Vec<String>,
+    /// Workstreams that a supervisor creates in THIS project start without the human's
+    /// approval (§8). Off by default: the launch is an inbox decision.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub delegate_auto_launch: bool,
+    /// Orchestration used for a workstream created in this project when the supervisor
+    /// proposes none (§8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_orchestration: Option<String>,
+    /// Maximum number of workstreams per task of this project (§8). Default 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_workstreams: Option<u32>,
+    /// Minutes a workstream question (`ask_parent`) waits for a supervisor of this
+    /// project before it goes to the human (§8). Default 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_answer_timeout_minutes: Option<u32>,
+}
+
+impl ProjectConfig {
+    /// Default of [`ProjectConfig::max_workstreams`].
+    pub const DEFAULT_MAX_WORKSTREAMS: u32 = 3;
+    /// Default of [`ProjectConfig::parent_answer_timeout_minutes`].
+    pub const DEFAULT_PARENT_ANSWER_TIMEOUT_MINUTES: u32 = 10;
+
+    pub fn max_workstreams(&self) -> u32 {
+        self.max_workstreams
+            .unwrap_or(Self::DEFAULT_MAX_WORKSTREAMS)
+    }
+
+    pub fn parent_answer_timeout_minutes(&self) -> u32 {
+        self.parent_answer_timeout_minutes
+            .unwrap_or(Self::DEFAULT_PARENT_ANSWER_TIMEOUT_MINUTES)
+    }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

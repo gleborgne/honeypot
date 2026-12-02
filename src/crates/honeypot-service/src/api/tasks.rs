@@ -209,6 +209,7 @@ pub async fn create(
             success_criteria: body.success_criteria,
             ticket_url: body.ticket_url.filter(|u| !u.trim().is_empty()),
             external_content: false,
+            parent: None,
         },
     )?;
     let pstate = core.project_state(&project)?;
