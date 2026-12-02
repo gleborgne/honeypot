@@ -797,7 +797,7 @@ fn save_prompt(
                     })
                 }
                 Ok(WriteOutcome::Invalid(diags)) => {
-                    d.prompt_error = diags.first().map(|d| d.message.clone())
+                    d.prompt_error = diags.first().map(|d| d.text())
                 }
                 Err(e) => d.prompt_error = Some(e.to_string()),
             }

@@ -70,13 +70,25 @@ impl Diagnostic {
 
     /// The message rendered in the current locale.
     pub fn message(&self) -> String {
-        honeypot_i18n::translate(self.key, &self.args)
+        self.message_in(&honeypot_i18n::current_locale())
     }
 
     /// The message rendered in an explicit locale (`"en"`, `"fr"`).
     pub fn message_in(&self, locale: &str) -> String {
-        honeypot_i18n::translate_in(locale, self.key, &self.args)
+        let args: Vec<(&str, String)> = self.args.iter().map(|(k, v)| (*k, v.clone())).collect();
+        diagnostic_text(locale, self.key, &args)
     }
+}
+
+/// Renders a diagnostic `key` and its `args` in `locale`. The English text of the YAML reader
+/// (`config.diag.read_error`) is translated too ([`crate::serde_text`]).
+pub fn diagnostic_text(locale: &str, key: &str, args: &[(&str, String)]) -> String {
+    if key == "config.diag.read_error"
+        && let Some((_, detail)) = args.iter().find(|(name, _)| *name == "detail")
+    {
+        return crate::serde_text::read_error_text(locale, detail);
+    }
+    honeypot_i18n::translate_in(locale, key, args)
 }
 
 impl fmt::Display for Diagnostic {

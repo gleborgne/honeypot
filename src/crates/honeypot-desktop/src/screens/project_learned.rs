@@ -91,7 +91,7 @@ fn revoke(shell: &mut Shell, rule: RevokeRule, window: &mut Window, cx: &mut Con
                     }
                 }
                 Ok(config::WriteOutcome::Invalid(d)) => {
-                    st.error = d.first().map(|d| d.message.clone());
+                    st.error = d.first().map(|d| d.text());
                 }
                 Err(e) => st.error = Some(e.to_string()),
             }

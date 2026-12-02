@@ -66,7 +66,7 @@ impl Problem {
 
     pub fn from_service(d: &ConfigDiagnostic) -> Self {
         Self {
-            message: d.message.clone(),
+            message: d.text(),
             line: d.line,
             column: d.column,
             warning: d.severity == DiagnosticSeverity::Warning,

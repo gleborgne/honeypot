@@ -118,7 +118,7 @@ pub fn show_diagnostics<V: 'static>(
                 };
                 set.push(
                     Diagnostic::new(Position::new(line, start)..Position::new(line, end), {
-                        d.message.clone()
+                        d.text()
                     })
                     .with_severity(severity),
                 );
@@ -158,7 +158,7 @@ pub fn diagnostics_list(diagnostics: &[ConfigDiagnostic]) -> Div {
                     .child(trf("ui.view_switch.line", &[("line", line.to_string())])),
             );
         }
-        list = list.child(row.child(div().flex_1().min_w_0().child(d.message.clone())));
+        list = list.child(row.child(div().flex_1().min_w_0().child(d.text())));
     }
     list
 }

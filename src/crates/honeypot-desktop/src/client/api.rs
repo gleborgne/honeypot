@@ -1208,6 +1208,13 @@ fn first_line(text: &str) -> String {
     out
 }
 
+/// The translation of `{prefix}.{value}`; the value itself when the catalogue does not know it.
+fn label(prefix: &str, value: &str) -> String {
+    let key = format!("{prefix}.{value}");
+    let text = trf(&key, &[]).to_string();
+    if text == key { value.to_owned() } else { text }
+}
+
 fn snake<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_value(value)
         .ok()
@@ -1238,14 +1245,14 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             state,
             reason,
         } => {
-            let mut text = format!("{step} → {}", snake(state));
+            let mut text = format!("{step} → {}", label("ui.log.step_state", &snake(state)));
             if let Some(reason) = reason.as_deref().filter(|r| !r.is_empty()) {
                 text.push_str(&format!(" ({reason})"));
             }
             (LogKind::Event, text)
         }
         ExecutionEvent::StatusChanged { status, reason } => {
-            let mut text = format!("→ {}", snake(status));
+            let mut text = format!("→ {}", label("cli.exec_status", &snake(status)));
             if let Some(reason) = reason.as_deref().filter(|r| !r.is_empty()) {
                 text.push_str(&format!(" ({reason})"));
             }
@@ -1255,7 +1262,8 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             (LogKind::Write, format!("{step} · {name}"))
         }
         ExecutionEvent::Checkpoint { step, repo, .. } => {
-            (LogKind::Event, format!("{step} · checkpoint {repo}"))
+            let text = trf("ui.log.checkpoint", &[("step", step.to_string()), ("repo", repo.to_string())]);
+            (LogKind::Event, text.to_string())
         }
         ExecutionEvent::PermissionRequested {
             agent, tool, input, ..
@@ -1266,8 +1274,12 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         ExecutionEvent::HumanRequested { step, prompt, .. } => {
             (LogKind::Event, format!("{step} ? {}", first_line(prompt)))
         }
-        ExecutionEvent::HumanAnswered { answer, .. } => (LogKind::You, snake_kind(answer)),
-        ExecutionEvent::PermissionAnswered { decision, .. } => (LogKind::You, snake(decision)),
+        ExecutionEvent::HumanAnswered { answer, .. } => {
+            (LogKind::You, label("ui.log.answer", &snake_kind(answer)))
+        }
+        ExecutionEvent::PermissionAnswered { decision, .. } => {
+            (LogKind::You, label("ui.log.decision", &snake(decision)))
+        }
         ExecutionEvent::Rewound { to, .. } => (
             LogKind::You,
             trf("ui.log.rewound", &[("step", to.to_string())]).to_string(),

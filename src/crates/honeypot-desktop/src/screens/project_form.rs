@@ -245,11 +245,11 @@ pub fn unplaced(diagnostics: &[ConfigDiagnostic]) -> Vec<ConfigDiagnostic> {
         .collect()
 }
 
-fn errors_for<'a>(diagnostics: &'a [ConfigDiagnostic], field: &Field) -> Vec<&'a str> {
+fn errors_for(diagnostics: &[ConfigDiagnostic], field: &Field) -> Vec<String> {
     diagnostics
         .iter()
         .filter(|d| field_of(d).as_ref() == Some(field))
-        .map(|d| d.message.as_str())
+        .map(ConfigDiagnostic::text)
         .collect()
 }
 
@@ -382,7 +382,7 @@ pub fn render_fields(
     let errs = |field: Field| -> Vec<SharedString> {
         errors_for(diagnostics, &field)
             .into_iter()
-            .map(|m| SharedString::from(m.to_owned()))
+            .map(SharedString::from)
             .collect()
     };
     let mut max_errors = errs(Field::MaxAgents);

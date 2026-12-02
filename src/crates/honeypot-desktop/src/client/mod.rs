@@ -61,18 +61,17 @@ impl fmt::Display for ClientError {
         let text = match self {
             Self::Unavailable(why) => tr("ui.error.unavailable", &[("detail", why.clone())]),
             Self::Unauthorized => tr("ui.error.unauthorized", &[]),
-            Self::Api { code, message } => {
+            Self::Api { code, .. } => {
                 // The service's codes are translated in the `api.error.*` catalogue.
                 let key = format!("api.error.{code}");
                 let known = tr(&key, &[]);
-                let detail = if known != key {
-                    known
-                } else if message.is_empty() {
-                    code.clone()
+                if known == key {
+                    // A code this app does not know (a newer service): a translated sentence
+                    // with the code; the English message is for the logs.
+                    tr("ui.error.api_unknown", &[("code", code.clone())])
                 } else {
-                    message.clone()
-                };
-                tr("ui.error.api", &[("detail", detail)])
+                    tr("ui.error.api", &[("detail", known)])
+                }
             }
             Self::BadResponse(why) => tr("ui.error.bad_response", &[("detail", why.clone())]),
             Self::NotFound(what) => tr("ui.error.not_found", &[("what", what.clone())]),

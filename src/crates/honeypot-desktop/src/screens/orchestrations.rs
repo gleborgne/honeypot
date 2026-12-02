@@ -795,7 +795,7 @@ fn create(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                     dialog.error = Some(tr("ui.catalog.new.exists").to_string());
                 }
                 Some(WriteOutcome::Invalid(diagnostics)) => {
-                    dialog.error = diagnostics.first().map(|d| d.message.clone());
+                    dialog.error = diagnostics.first().map(|d| d.text());
                 }
             }
             cx.notify();

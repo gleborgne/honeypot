@@ -171,6 +171,25 @@ pub struct ConfigDiagnostic {
     pub column: Option<u32>,
 }
 
+impl ConfigDiagnostic {
+    /// The problem in the app's language, rendered from `key` and `args` (the service's
+    /// `message` only when the key is unknown to this app's catalogue).
+    pub fn text(&self) -> String {
+        let args: Vec<(&str, String)> = self
+            .args
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.clone()))
+            .collect();
+        let locale = honeypot_i18n::current_locale();
+        let text = honeypot_config::loader::diagnostic_text(&locale, &self.key, &args);
+        if text == self.key || text.contains("%{") {
+            self.message.clone()
+        } else {
+            text
+        }
+    }
+}
+
 /// A file written.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Saved {
@@ -907,10 +926,15 @@ fn yaml_name(text: &str) -> Option<String> {
 }
 
 fn mock_diagnostic(key: &str, message: &str, line: Option<u32>) -> ConfigDiagnostic {
+    let mut args = BTreeMap::new();
+    if key == "config.diag.read_error" {
+        // Like the service: the reader's own text is the argument.
+        args.insert("detail".to_owned(), message.to_owned());
+    }
     ConfigDiagnostic {
         severity: DiagnosticSeverity::Error,
         key: key.into(),
-        args: BTreeMap::new(),
+        args,
         message: message.into(),
         path: PathBuf::from("orchestrations/new.yaml"),
         line,
@@ -1289,8 +1313,13 @@ impl MockConfig {
             )];
         }
         let mut out = Vec::new();
+        let mut step = String::new();
         for (n, line) in text.lines().enumerate() {
-            if let Some(agent) = line.trim().strip_prefix("agent:") {
+            let trimmed = line.trim().trim_start_matches("- ");
+            if let Some(id) = trimmed.strip_prefix("id:") {
+                step = id.trim().trim_matches(['"', '\'']).to_owned();
+            }
+            if let Some(agent) = trimmed.strip_prefix("agent:") {
                 let agent = agent.trim();
                 if self.agent_index(agent, project).is_none() {
                     let mut d = mock_diagnostic(
@@ -1299,6 +1328,7 @@ impl MockConfig {
                         u32::try_from(n + 1).ok(),
                     );
                     d.args.insert("name".into(), agent.into());
+                    d.args.insert("id".into(), step.clone());
                     out.push(d);
                 }
             }
@@ -1310,7 +1340,12 @@ impl MockConfig {
         {
             out.push(mock_diagnostic(
                 "config.diag.read_error",
-                &located.diagnostic.message(),
+                &located
+                    .diagnostic
+                    .args
+                    .iter()
+                    .find(|(k, _)| *k == "detail")
+                    .map_or_else(|| located.diagnostic.message(), |(_, v)| v.clone()),
                 located.line.and_then(|l| u32::try_from(l).ok()),
             ));
         }
