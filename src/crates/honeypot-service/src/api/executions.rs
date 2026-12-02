@@ -19,7 +19,7 @@ use honeypot_core::{
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use honeypot_engine::scheduler::QueueReason;
-use honeypot_engine::{EngineError, StartRequest, TaskSpec, WorkspaceMode};
+use honeypot_engine::{EngineError, StartRequest, WorkspaceMode};
 use honeypot_git::Repo;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,10 @@ pub struct ExecutionView {
     step_agents: BTreeMap<String, Vec<StepAgentView>>,
     /// Agents of this execution waiting for a slot, and why (live executions only).
     queue: Vec<QueuedView>,
+    /// Codes of what the client should tell the human about this answer
+    /// (`workstreams_not_cancelled` after going back on a task with live workstreams).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) warnings: Vec<&'static str>,
     started_at: Option<Timestamp>,
     updated_at: Option<Timestamp>,
 }
@@ -156,6 +160,7 @@ pub(crate) fn view(
         running_steps: core.engine.running_steps(id),
         step_agents: step_agents(&state.resolved_config),
         queue: queue_of(core, id),
+        warnings: Vec::new(),
         id: id.clone(),
         project: exec.project.clone(),
         task: exec.task.clone(),
@@ -273,12 +278,7 @@ pub(crate) async fn launch(
         })?;
 
     let request = StartRequest {
-        task: TaskSpec {
-            id: task.clone(),
-            title: record.title.clone(),
-            description: record.description.clone(),
-            success_criteria: record.success_criteria.clone(),
-        },
+        task: super::workstreams::task_spec(&core, &project, &task, record),
         resolved,
         mode: body.mode.unwrap_or(WorkspaceMode::Worktree),
         repos: body.repos,
@@ -358,13 +358,32 @@ pub async fn get(
     Ok(Json(view(core, &id, &exec, st)))
 }
 
+#[derive(Deserialize, Default)]
+pub struct CancelBody {
+    /// Also cancel the running executions of the task's workstreams (§8). Default
+    /// `false`: the workstreams go on.
+    #[serde(default)]
+    cancel_workstreams: bool,
+}
+
+/// `POST /executions/{e}/cancel` (body optional: `{"cancel_workstreams": true}`).
 pub async fn cancel(
     State(state): State<AppState>,
     Path(execution): Path<String>,
+    body: axum::body::Bytes,
 ) -> ApiResult<Json<ExecutionView>> {
     let core = &state.core;
     let id = execution_id(execution);
     let (exec, _) = lookup(core, &id)?;
+    let body: CancelBody = if body.iter().all(u8::is_ascii_whitespace) {
+        CancelBody::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| ApiError::invalid("invalid_body", e.to_string()))?
+    };
+    if body.cancel_workstreams {
+        super::workstreams::cancel_workstreams(core, &exec.project, &exec.task).await;
+    }
     core.engine.cancel(&id).await.map_err(|e| match e {
         EngineError::UnknownExecution(_) => {
             ApiError::conflict("not_running", format!("execution {id} is not running"))

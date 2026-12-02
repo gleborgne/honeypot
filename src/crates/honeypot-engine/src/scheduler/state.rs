@@ -168,6 +168,9 @@ pub enum WaitReason {
     Human,
     /// Agent waiting for a permission decision.
     Permission,
+    /// Supervisor in `wait_task` (workstreams of other projects, §8). Not a human wait:
+    /// the agent process is not parked.
+    Workstreams,
 }
 
 impl WaitReason {

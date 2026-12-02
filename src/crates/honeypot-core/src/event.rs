@@ -112,6 +112,10 @@ pub enum ProjectEvent {
         /// Task created from external content (prompt injection risk, §5).
         #[serde(default)]
         external_content: bool,
+        /// The task is a workstream (§8, "Chantiers"): a child of a task of this or
+        /// another project. Written once, here, in the child project's journal only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<TaskParent>,
     },
     TaskUpdated {
         task: TaskId,
@@ -200,6 +204,143 @@ pub enum ProjectEvent {
     TaskReopened {
         task: TaskId,
     },
+    /// A supervisor created the workstream `task` (`delegate_task`, §8) and its launch
+    /// waits for the human (an inbox decision). Resolved by
+    /// [`ProjectEvent::WorkstreamLaunchResolved`].
+    WorkstreamLaunchRequested {
+        task: TaskId,
+        /// Orchestration proposed by the agent, or the project's default one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        orchestration: Option<String>,
+        /// New instructions of the parent supervisor for a relaunch (`relaunch: true`);
+        /// given to the new execution as the `parent_feedback.md` input.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feedback: Option<String>,
+    },
+    /// The human decided on a pending workstream launch: `execution` is the execution it
+    /// started; `None` means refused (with an optional `reason`, given to the agent).
+    WorkstreamLaunchResolved {
+        task: TaskId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        execution: Option<ExecutionId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// An agent of a workstream execution sent a short progress note to the parent task
+    /// (`report_progress`, §8). Journaled in the workstream's (child) project only.
+    WorkstreamProgressReported {
+        task: TaskId,
+        execution: ExecutionId,
+        /// Agent definition name (`dev`).
+        agent: String,
+        note: String,
+    },
+    /// The parent supervisor sent a message to the agents of the workstream's running
+    /// `execution` (`message_task` or a repeated `delegate_task`, §8). Journaled in the
+    /// workstream's (child) project.
+    WorkstreamMessageSent {
+        task: TaskId,
+        execution: ExecutionId,
+        /// Agent definition name of the parent supervisor.
+        from: String,
+        text: String,
+    },
+    /// An agent of the workstream asked the parent supervisor a question (`ask_parent`,
+    /// §8 "Questions d'un chantier"). The question is the human request `request` of
+    /// `execution` (kind `ask_parent`); its answer is journaled there too.
+    WorkstreamQuestionAsked {
+        task: TaskId,
+        execution: ExecutionId,
+        request: RequestId,
+        /// Agent definition name of the asking agent.
+        agent: String,
+        question: String,
+    },
+    /// The question now waits for the human (inbox, under the parent task).
+    WorkstreamQuestionEscalated {
+        task: TaskId,
+        request: RequestId,
+        reason: QuestionEscalation,
+        /// Note of the supervisor that handed it over.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// The question got its (first) answer.
+    WorkstreamQuestionAnswered {
+        task: TaskId,
+        request: RequestId,
+        /// Agent definition name of the parent supervisor; `None` = the human.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+        answer: String,
+    },
+}
+
+/// Why a workstream question went to the human.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionEscalation {
+    /// The parent supervisor handed it over (`escalate_question`).
+    Supervisor,
+    /// No parent supervisor answered in time.
+    Timeout,
+    /// No parent supervisor was running.
+    NoSupervisor,
+}
+
+/// When a workstream starts (§8, `delegate_task` parameter `start`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkstreamStart {
+    /// Launched (or offered for launch) at once.
+    #[default]
+    Now,
+    /// A follow-up: launched (or offered for launch) once the parent task's own run
+    /// succeeded.
+    AfterParent,
+}
+
+impl WorkstreamStart {
+    pub fn is_now(&self) -> bool {
+        *self == Self::Now
+    }
+}
+
+/// The parent of a workstream (§8): the task it is part of and, when a supervisor
+/// created it with `delegate_task`, the execution and agent that did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskParent {
+    pub project: ProjectId,
+    pub task: TaskId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<ExecutionId>,
+    /// Agent definition name (`dev`) of the supervisor that delegated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The supervisor's idempotence key (a short slug, unique per parent task).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "WorkstreamStart::is_now")]
+    pub start: WorkstreamStart,
+    /// Artifacts of the parent execution copied into the workstream's executions as
+    /// attachments (a snapshot taken at launch).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<String>,
+}
+
+impl TaskParent {
+    /// A parent link made by hand (no supervisor, no key).
+    pub fn manual(project: ProjectId, task: TaskId) -> Self {
+        Self {
+            project,
+            task,
+            execution: None,
+            agent: None,
+            key: None,
+            start: WorkstreamStart::Now,
+            inputs: Vec::new(),
+        }
+    }
 }
 
 impl EventPayload for ProjectEvent {
@@ -510,6 +651,9 @@ pub enum HumanRequestKind {
     Question,
     /// The agent called the `ask_human` tool.
     AskHuman,
+    /// An agent of a workstream called `ask_parent`: the parent supervisor answers
+    /// first, the human when it cannot (§8 "Questions d'un chantier").
+    AskParent,
     /// A loop reached its maximum number of iterations.
     LoopMax,
     /// A step failed: retry, skip or abort?
@@ -521,9 +665,11 @@ impl HumanRequestKind {
     pub fn waiting_status(self) -> ExecutionStatus {
         match self {
             Self::Review => ExecutionStatus::WaitingReview,
-            Self::Question | Self::AskHuman | Self::LoopMax | Self::StepFailure => {
-                ExecutionStatus::WaitingAnswer
-            }
+            Self::Question
+            | Self::AskHuman
+            | Self::AskParent
+            | Self::LoopMax
+            | Self::StepFailure => ExecutionStatus::WaitingAnswer,
         }
     }
 }
@@ -566,12 +712,50 @@ mod tests {
                 success_criteria: vec!["Tests pass".into()],
                 ticket_url: None,
                 external_content: false,
+                parent: None,
             },
         };
         let line = serde_json::to_string(&env).unwrap();
         assert!(line.contains(r#""type":"task_created""#));
+        assert!(!line.contains("parent"), "{line}");
         let back: EventEnvelope<ProjectEvent> = serde_json::from_str(&line).unwrap();
         assert_eq!(back, env);
+    }
+
+    #[test]
+    fn a_workstream_names_its_parent() {
+        let event = ProjectEvent::TaskCreated {
+            task: TaskId::from("child"),
+            title: "Show the new field".into(),
+            description: String::new(),
+            success_criteria: vec![],
+            ticket_url: None,
+            external_content: false,
+            parent: Some(TaskParent {
+                project: ProjectId::from("api"),
+                task: TaskId::from("mother"),
+                execution: Some(ExecutionId::from("e1")),
+                agent: Some("lead".into()),
+                key: Some("website".into()),
+                start: WorkstreamStart::AfterParent,
+                inputs: vec!["api_contract".into()],
+            }),
+        };
+        let json = serde_json::to_value(&event).unwrap();
+        assert_eq!(json["parent"]["project"], "api");
+        assert_eq!(json["parent"]["agent"], "lead");
+        assert_eq!(json["parent"]["start"], "after_parent");
+        let back: ProjectEvent = serde_json::from_value(json).unwrap();
+        assert_eq!(back, event);
+        // A line written before workstreams existed still reads.
+        let old: ProjectEvent = serde_json::from_value(serde_json::json!({
+            "type": "task_created", "task": "t1", "title": "Old"
+        }))
+        .unwrap();
+        assert!(matches!(
+            old,
+            ProjectEvent::TaskCreated { parent: None, .. }
+        ));
     }
 
     #[test]

@@ -300,6 +300,14 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
         {
             additional_dirs.push(artifacts);
         }
+        // A workstream reads the parent's work directories (read-only by the policy).
+        additional_dirs.extend(
+            ctx.task
+                .read_only_dirs
+                .iter()
+                .filter(|d| d.is_dir())
+                .cloned(),
+        );
         let (resume_id, prompt) = match resume.take() {
             Some((session, prompt)) => (Some(session), prompt),
             None => (None, run.prompt.clone()),

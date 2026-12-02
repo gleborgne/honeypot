@@ -14,7 +14,8 @@ use std::sync::Arc;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
-    PermissionDecision, ProjectId, RequestId, StepId, StepState, TaskId, WorkMode, WorkspaceRepo,
+    PermissionDecision, ProjectId, RequestId, StepId, StepState, TaskId, TaskParent, WorkMode,
+    WorkspaceRepo,
 };
 use honeypot_mcp::{McpServer, SessionRegistry};
 use honeypot_store::DataLayout;
@@ -67,6 +68,22 @@ pub struct TaskSpec {
     pub description: String,
     #[serde(default)]
     pub success_criteria: Vec<String>,
+    /// Set when the task is a workstream of another task (§8): one level only, so its
+    /// supervisors cannot delegate, and its agents may `report_progress` / `ask_parent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<TaskParent>,
+    /// Generated context of a workstream (parent task, parent branches and work
+    /// directories, read-only), appended to `task.md`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// Files copied into the execution's artifacts at start (a snapshot of the parent's
+    /// artifacts for a workstream, `parent_feedback.md` for a relaunch).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<crate::workstreams::ParentInput>,
+    /// Directories the agents may read but never write (a workstream's view of its
+    /// parent's work directories).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only_dirs: Vec<std::path::PathBuf>,
 }
 
 impl TaskSpec {
@@ -76,6 +93,10 @@ impl TaskSpec {
             title: title.into(),
             description: String::new(),
             success_criteria: Vec::new(),
+            parent: None,
+            context: None,
+            inputs: Vec::new(),
+            read_only_dirs: Vec::new(),
         }
     }
 
@@ -106,6 +127,11 @@ impl TaskSpec {
             for c in &self.success_criteria {
                 out.push_str(&format!("- {c}\n"));
             }
+        }
+        if let Some(context) = self.context.as_deref().filter(|c| !c.trim().is_empty()) {
+            out.push_str("\n## Context\n\n");
+            out.push_str(context.trim_end());
+            out.push('\n');
         }
         out
     }
@@ -296,6 +322,7 @@ impl Engine {
             executions: std::sync::Mutex::new(Default::default()),
             mcp,
             chats: Default::default(),
+            workstreams: std::sync::RwLock::new(None),
         });
         if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {
             let handle = McpServer::start_on(
@@ -333,6 +360,67 @@ impl Engine {
     /// notifications, task proposals.
     pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
         self.services.events.subscribe()
+    }
+
+    /// Injects the host of workstreams (§8). Without one, the workstream tools are refused.
+    pub fn set_workstream_host(&self, host: Arc<dyn crate::workstreams::WorkstreamHost>) {
+        *self
+            .services
+            .workstreams
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host);
+    }
+
+    /// Delivers `text` from `from` to the live agents of `execution` named `to` (every
+    /// live agent when `None`); `supervisors_only` keeps supervisors. Returns how many
+    /// agents got it (0 when the execution does not run here).
+    pub fn deliver_note(
+        &self,
+        execution: &ExecutionId,
+        to: Option<&str>,
+        supervisors_only: bool,
+        from: &str,
+        text: &str,
+    ) -> usize {
+        self.services.execution(execution).map_or(0, |ctx| {
+            ctx.deliver_external(
+                to,
+                |role| !supervisors_only || role == crate::tools::Role::Supervisor,
+                from,
+                text,
+            )
+            .len()
+        })
+    }
+
+    /// Whether a supervisor named `agent` runs in `execution` (a workstream question can
+    /// go to it).
+    pub fn supervisor_running(&self, execution: &ExecutionId, agent: &str) -> bool {
+        self.services.execution(execution).is_some_and(|ctx| {
+            ctx.agents().iter().any(|a| {
+                a.name == agent
+                    && a.role == crate::tools::Role::Supervisor
+                    && matches!(
+                        a.status,
+                        crate::tools::AgentStatus::Queued | crate::tools::AgentStatus::Running
+                    )
+            })
+        })
+    }
+
+    /// Definition name of the agent that asked the pending request `request` of
+    /// `execution` (`ask_human`, `ask_parent`), when it runs here.
+    pub fn pending_agent(&self, execution: &ExecutionId, request: &RequestId) -> Option<String> {
+        self.services
+            .execution(execution)
+            .and_then(|ctx| ctx.pending_agent_name(request))
+    }
+
+    /// The task spec of a running execution.
+    pub fn task_of(&self, execution: &ExecutionId) -> Option<TaskSpec> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.task.clone())
     }
 
     /// The tools API, for the MCP server.
@@ -387,8 +475,18 @@ impl Engine {
             id.as_str(),
         )
         .and_then(|workspace| {
-            match ArtifactScope::root(&artifacts_dir).write(TASK_MD, task.to_markdown().as_bytes())
-            {
+            let root = ArtifactScope::root(&artifacts_dir);
+            let written = root
+                .write(TASK_MD, task.to_markdown().as_bytes())
+                .and_then(|_| {
+                    for input in &task.inputs {
+                        let bytes = std::fs::read(&input.path)
+                            .map_err(|e| EngineError::io(&input.path, e))?;
+                        root.write(&input.name, &bytes)?;
+                    }
+                    Ok(())
+                });
+            match written {
                 Ok(_) => Ok(workspace),
                 Err(e) => {
                     workspace.discard();

@@ -9,14 +9,16 @@ pub mod harness;
 pub mod ids;
 pub mod projection;
 pub mod status;
+pub mod workstream;
 
 pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
 pub use event::{
     Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer,
-    HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent, WorkMode,
-    WorkspaceRepo,
+    HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent,
+    QuestionEscalation, TaskParent, WorkMode, WorkspaceRepo, WorkstreamStart,
 };
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection};
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};
+pub use workstream::{StateFamily, WorkstreamEnd};

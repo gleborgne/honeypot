@@ -52,6 +52,17 @@ pub(crate) struct Services {
     pub mcp: Option<McpLink>,
     /// The live free chats (§9).
     pub chats: crate::chat::Chats,
+    /// The host of workstreams (§8), injected by the service once it exists.
+    pub workstreams: std::sync::RwLock<Option<Arc<dyn crate::workstreams::WorkstreamHost>>>,
+}
+
+impl Services {
+    pub fn workstream_host(&self) -> Option<Arc<dyn crate::workstreams::WorkstreamHost>> {
+        self.workstreams
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
 }
 
 impl Services {
@@ -393,7 +404,9 @@ impl ExecutionCtx {
         workspace.push(workdir);
         // The whole artifacts folder: shared artifacts (`task.md`…) sit at its root,
         // a sub-orchestration's own ones in a sub-folder.
-        let artifacts = [artifacts];
+        // A workstream also reads its parent's work directories, never writes there.
+        let mut artifacts = vec![artifacts];
+        artifacts.extend(self.task.read_only_dirs.iter().cloned());
         let dirs = permissions::Dirs {
             workspace: &workspace,
             artifacts: &artifacts,
@@ -821,6 +834,12 @@ impl ExecutionCtx {
         lock(&self.agents).get_mut(id).map(f)
     }
 
+    /// Definition name (`dev`) of the agent that asked the pending request `request`.
+    pub fn pending_agent_name(&self, request: &RequestId) -> Option<String> {
+        let agent = lock(&self.pending).get(request)?.agent.clone()?;
+        lock(&self.agents).get(&agent).map(|e| e.info.name.clone())
+    }
+
     pub fn agents(&self) -> Vec<AgentInfo> {
         lock(&self.agents)
             .values()
@@ -885,6 +904,36 @@ impl ExecutionCtx {
                 entry.mailbox.push(AgentMail {
                     from: from.id.clone(),
                     from_name: from.name.clone(),
+                    text: text.to_owned(),
+                });
+                recipients.push(entry.info.id.clone());
+            }
+        }
+        recipients
+    }
+
+    /// Delivers a message from outside the execution (a workstream's parent or child,
+    /// the host) to every live agent named `to` (every live agent when `None`) whose
+    /// role `role` accepts. Returns the recipients.
+    pub fn deliver_external(
+        &self,
+        to: Option<&str>,
+        role: impl Fn(Role) -> bool,
+        from: &str,
+        text: &str,
+    ) -> Vec<AgentId> {
+        let mut agents = lock(&self.agents);
+        let mut recipients = Vec::new();
+        for entry in agents.values_mut() {
+            let matches = to.is_none_or(|to| entry.info.name == to) && role(entry.info.role);
+            let live = matches!(
+                entry.info.status,
+                AgentStatus::Queued | AgentStatus::Running
+            );
+            if matches && live {
+                entry.mailbox.push(AgentMail {
+                    from: AgentId::from(from),
+                    from_name: from.to_owned(),
                     text: text.to_owned(),
                 });
                 recipients.push(entry.info.id.clone());

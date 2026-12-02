@@ -64,6 +64,12 @@ cli:
     executions: "exécutions (%{count}) :"
     no_executions: "aucune exécution pour l'instant"
     execution_line: "%{id}  %{orchestration}  %{status}  %{started}"
+    parent: "chantier de : %{title} (%{project} · %{task})"
+    parent_key: "clé du chantier : %{key}"
+    workstreams: "chantiers (%{count}) :"
+    workstream_line: "%{key}  %{title}  %{project}  %{state}  %{progress}"
+    workstream_launch: "lancement en attente d'accord"
+    workstream_note: "dernière note : %{note}"
   release:
     nothing: "rien à libérer"
     freed: "libéré : %{kind} %{target}"
@@ -128,6 +134,12 @@ cli:
     succeeded: "réussie"
     failed: "en échec"
     cancelled: "annulée"
+  family:
+    your_turn: "à vous"
+    problem: "problème"
+    runs: "en cours"
+    waiting: "en attente"
+    done: "terminé"
 
 api:
   error:
@@ -152,6 +164,15 @@ api:
     wrong_answer_kind: "cette demande n'accepte pas ce type de réponse"
     task_blocked: "une dépendance de la tâche n'est pas terminée"
     execution_active: "la tâche a déjà une exécution en cours"
+    empty_text: "le texte est vide"
+    nested_workstream: "un chantier ne peut pas avoir ses propres chantiers"
+    no_launch_request: "ce chantier n'a pas de lancement en attente d'accord"
+    not_a_workstream: "cette tâche n'est pas un chantier"
+    orchestration_required: "choisissez une orchestration : le projet n'en a pas par défaut"
+    too_many_workstreams: "la tâche a déjà le nombre maximal de chantiers"
+    workstream_active: "un chantier de cette tâche est encore en cours"
+    workstream_key_used: "un chantier de cette tâche utilise déjà cette clé"
+    workstream_not_running: "rien ne tourne sur ce chantier"
     project_busy: "le projet a des exécutions en cours"
     dependency_cycle: "cette dépendance créerait un cycle"
     step_not_running: "cette étape ne tourne pas"
@@ -182,6 +203,8 @@ api:
     not_interrupted: "cette exécution n'a pas été interrompue : il n'y a rien à reprendre"
     resume_failed: "l'exécution n'a pas pu reprendre"
     unknown_harness: "harnais inconnu"
+  warning:
+    workstreams_not_cancelled: "les chantiers ne sont pas annulés"
 
 config:
   severity:

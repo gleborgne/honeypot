@@ -113,6 +113,7 @@ impl Service {
                 .await
                 .context("startup task")??
         };
+        api::install_workstream_host(&core);
         core.spawn_engine_listener();
         api::apply_machine_settings(&core);
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));

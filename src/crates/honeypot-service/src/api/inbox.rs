@@ -17,6 +17,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::workstreams::ParentLink;
 use super::{ApiJson, execution_id};
 use crate::AppState;
 use crate::core::{Core, StoredProposal};
@@ -86,13 +87,17 @@ struct InboxItem {
     task: TaskId,
     task_title: Option<String>,
     project_name: Option<String>,
+    /// The parent task when the execution is a workstream's (§8): the item shows under
+    /// it, labelled with its origin (`project_name` · `agent`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent: Option<ParentLink>,
 }
 
 /// Blocked agents come first (a permission or a question holds a live agent), then the
 /// gates; each group by age.
 fn priority(kind: &str) -> u8 {
     match kind {
-        "permission" | "question" | "ask_human" => 0,
+        "permission" | "question" | "ask_human" | "ask_parent" => 0,
         _ => 1,
     }
 }
@@ -143,8 +148,24 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
             .project_state(&exec.project)
             .ok()
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
-        for pending in pending_views(&st) {
+        let parent = core
+            .parent_of(&exec.project, &exec.task)
+            .map(|p| super::workstreams::parent_link(core, &p));
+        for mut pending in pending_views(&st) {
+            // A question to the parent supervisor reaches the human only once escalated.
+            if pending.kind == "ask_parent" {
+                if super::workstreams::hidden_from_inbox(core, &exec.project, &pending.request) {
+                    continue;
+                }
+                if pending.agent.is_none() {
+                    pending.agent = core
+                        .project_state(&exec.project)
+                        .ok()
+                        .and_then(|s| s.question(&pending.request).map(|(_, q)| q.agent.clone()));
+                }
+            }
             items.push(InboxItem {
+                parent: parent.clone(),
                 pending,
                 execution: id.clone(),
                 project: exec.project.clone(),
@@ -159,7 +180,11 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
         }
     }
     items.sort_by_key(|i| (priority(&i.pending.kind), i.pending.requested_at));
-    Json(json!({ "items": items, "proposals": proposal_items(core) }))
+    Json(json!({
+        "items": items,
+        "proposals": proposal_items(core),
+        "launches": super::workstreams::launch_items(core),
+    }))
 }
 
 /// Answer to a human request (`{"kind": "approve" | "reject" | ...}`) or to a
@@ -284,6 +309,7 @@ pub async fn accept_proposal(
                 .unwrap_or(stored.proposal.success_criteria),
             ticket_url: None,
             external_content: false,
+            parent: None,
         },
     )?;
     core.append_project(

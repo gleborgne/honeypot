@@ -300,6 +300,114 @@ pub struct ProposeTaskResponse {
     pub task_id: String,
 }
 
+// ---- workstreams (tasks delegated to other projects) ---------------------------------------
+
+/// When a workstream starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkstreamStartArg {
+    /// Now (after the human approves the launch, unless the project launches on its own).
+    #[default]
+    Now,
+    /// A follow-up: once THIS task's own run succeeds. Do not `wait_task` on it.
+    AfterParent,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DelegateTaskRequest {
+    /// Target project (folder name). It must be listed in `delegate_to` of your project.
+    pub project: String,
+    /// Short slug naming this workstream inside your task (e.g. `website`). Calling again
+    /// with the same key never creates a duplicate: while the workstream runs, the new
+    /// description is sent to its agents; once it is finished, pass `relaunch: true` to ask
+    /// for a new run.
+    pub key: String,
+    /// Title of the child task.
+    pub title: String,
+    /// Complete, self-contained description: the child's agents only see this, the
+    /// generated context (your task, branches and work directories, read-only) and `inputs`.
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub success_criteria: Vec<String>,
+    /// Orchestration of the target project to run; default: the project's default one.
+    #[serde(default)]
+    pub orchestration: Option<String>,
+    #[serde(default)]
+    pub start: WorkstreamStartArg,
+    /// Names of artifacts of YOUR execution to copy into the child execution (a snapshot).
+    #[serde(default)]
+    pub inputs: Vec<String>,
+    /// Ask for a new run of a finished workstream with the same key.
+    #[serde(default)]
+    pub relaunch: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct WaitTaskRequest {
+    /// Keys (or task ids) to wait for; empty = every workstream that started `now`.
+    #[serde(default)]
+    pub tasks: Vec<String>,
+    /// Return after this many seconds with the current state (`final: false`).
+    #[serde(default)]
+    pub timeout_seconds: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct TaskStatusRequest {
+    /// A key (or task id); omit for every workstream of your task.
+    #[serde(default)]
+    pub task: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MessageTaskRequest {
+    /// Key (or task id) of the workstream.
+    pub task: String,
+    /// Message for the agents of its running execution.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReportProgressRequest {
+    /// One or two sentences: what is done, what comes next.
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AskParentRequest {
+    /// A technical question about the parent task's work (API shape, contract, branch).
+    pub question: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AnswerQuestionRequest {
+    /// Question id, as listed by `task_status` / `wait_task`.
+    pub id: String,
+    pub answer: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct EscalateQuestionRequest {
+    /// Question id, as listed by `task_status` / `wait_task`.
+    pub id: String,
+    /// What you know that may help the human answer.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Names of the workstream tools, answered by [`ToolBackend::workstream_tool`].
+pub const WORKSTREAM_TOOLS: &[&str] = &[
+    "delegate_task",
+    "wait_task",
+    "task_status",
+    "message_task",
+    "report_progress",
+    "ask_parent",
+    "answer_question",
+    "escalate_question",
+];
+
 /// Generic acknowledgement for tools with no payload to return.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Ack {
@@ -399,4 +507,16 @@ pub trait ToolBackend: Send + Sync + 'static {
         caller: &CallerIdentity,
         req: ProposeTaskRequest,
     ) -> ToolResult<ProposeTaskResponse>;
+
+    /// A workstream tool ([`WORKSTREAM_TOOLS`]), with its arguments already checked
+    /// against the request type. Returns its JSON result.
+    async fn workstream_tool(
+        &self,
+        caller: &CallerIdentity,
+        name: &str,
+        args: Value,
+    ) -> ToolResult<Value> {
+        let _ = (caller, args);
+        Err(ToolError::NotFound(format!("{name} is not available")))
+    }
 }

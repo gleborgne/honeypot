@@ -1539,6 +1539,7 @@ mod tests {
             permissions: Default::default(),
             agents: Default::default(),
             learned_permissions: Default::default(),
+            ..Default::default()
         };
         let saved = writer.create_project("my-app", &config).unwrap();
         let text = fs::read_to_string(&saved.path).unwrap();
@@ -1577,6 +1578,7 @@ mod tests {
             permissions: Default::default(),
             agents: Default::default(),
             learned_permissions: Default::default(),
+            ..Default::default()
         };
         let saved = writer.create_project("app", &config).unwrap();
         let typed = "# Our app.\nname: App renamed\nmax_agents: 2\n";
@@ -1621,6 +1623,7 @@ mod tests {
             permissions: Default::default(),
             agents: Default::default(),
             learned_permissions: Default::default(),
+            ..Default::default()
         };
         let Err(WriteError::Invalid { diagnostics, .. }) = writer.create_project("p", &config)
         else {

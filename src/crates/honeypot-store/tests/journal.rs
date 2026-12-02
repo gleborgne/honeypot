@@ -265,6 +265,7 @@ fn project_kanban_from_journals() {
             success_criteria: vec![],
             ticket_url: None,
             external_content: false,
+            parent: None,
         })
         .unwrap();
     }

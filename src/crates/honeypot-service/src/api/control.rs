@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use honeypot_core::{ExecutionStatus, HarnessKind};
-use honeypot_engine::TaskSpec;
+
 use honeypot_engine::scheduler::QuotaKey;
 
 use super::executions::{ExecutionView, lookup, view};
@@ -74,12 +74,7 @@ pub async fn resume(
 async fn resume_interrupted(core: &Arc<Core>, id: &ExecutionId, exec: &ExecRef) -> ApiResult<()> {
     let pstate = core.project_state(&exec.project)?;
     let record = find_task(&pstate, &exec.task)?;
-    let task = TaskSpec {
-        id: exec.task.clone(),
-        title: record.title.clone(),
-        description: record.description.clone(),
-        success_criteria: record.success_criteria.clone(),
-    };
+    let task = super::workstreams::task_spec(core, &exec.project, &exec.task, record);
     let engine = core.engine.clone();
     let (project, execution) = (exec.project.clone(), id.clone());
     // Restoring a checkpoint runs git: off the async threads.
@@ -163,11 +158,16 @@ pub async fn rewind(
 ) -> ApiResult<Json<ExecutionView>> {
     let core = &state.core;
     let id = execution_id(execution);
-    lookup(core, &id)?;
+    let (exec, _) = lookup(core, &id)?;
     core.engine
         .rewind(&id, &body.step, body.force)
         .map_err(|e| control_error(&id, e))?;
-    current(core, &id)
+    let Json(mut view) = current(core, &id)?;
+    // Going back never touches the workstreams (§8): say so when some still run.
+    if super::workstreams::has_active_workstream(core, &exec.project, &exec.task) {
+        view.warnings.push("workstreams_not_cancelled");
+    }
+    Ok(Json(view))
 }
 
 /// Scratchpad of the execution (`scratchpad_write` with `scope: execution`), as text.

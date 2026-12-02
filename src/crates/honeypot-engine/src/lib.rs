@@ -31,6 +31,7 @@ mod slot;
 mod sync;
 pub mod tools;
 pub mod workspace;
+pub mod workstreams;
 
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
 pub use error::EngineError;
