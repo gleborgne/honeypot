@@ -523,11 +523,12 @@ impl Projection for ProjectState {
                 reason,
                 note,
             } => {
-                if let Some(q) = self.question_mut(task, request) {
-                    if q.is_pending() && q.escalated.is_none() {
-                        q.escalated = Some(*reason);
-                        q.escalation_note = note.clone();
-                    }
+                if let Some(q) = self.question_mut(task, request)
+                    && q.is_pending()
+                    && q.escalated.is_none()
+                {
+                    q.escalated = Some(*reason);
+                    q.escalation_note = note.clone();
                 }
             }
             ProjectEvent::WorkstreamQuestionAnswered {

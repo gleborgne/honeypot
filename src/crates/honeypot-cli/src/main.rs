@@ -720,6 +720,14 @@ async fn task(client: &Client, action: TaskAction, style: Style) -> anyhow::Resu
             for line in task_show::render(&view, style) {
                 println!("{line}");
             }
+            if view.get("workstreams").is_some_and(|w| !w.is_null()) {
+                let list = client
+                    .get(&format!("/projects/{project}/tasks/{id}/workstreams"))
+                    .await?;
+                for line in task_show::render_workstreams(&list, style) {
+                    println!("{line}");
+                }
+            }
         }
         TaskAction::Close { task, project } => {
             let (project, id) = resolve_task(client, &task, project.as_deref()).await?;

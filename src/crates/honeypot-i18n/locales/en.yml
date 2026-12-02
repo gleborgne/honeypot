@@ -64,6 +64,12 @@ cli:
     executions: "runs (%{count}):"
     no_executions: "no run yet"
     execution_line: "%{id}  %{orchestration}  %{status}  %{started}"
+    parent: "workstream of: %{title} (%{project} · %{task})"
+    parent_key: "workstream key: %{key}"
+    workstreams: "workstreams (%{count}):"
+    workstream_line: "%{key}  %{title}  %{project}  %{state}  %{progress}"
+    workstream_launch: "launch waiting for approval"
+    workstream_note: "last note: %{note}"
   release:
     nothing: "nothing was left to free"
     freed: "freed: %{kind} %{target}"
@@ -128,6 +134,12 @@ cli:
     succeeded: "succeeded"
     failed: "failed"
     cancelled: "cancelled"
+  family:
+    your_turn: "your turn"
+    problem: "problem"
+    runs: "running"
+    waiting: "waiting"
+    done: "done"
 
 api:
   error:
@@ -152,6 +164,15 @@ api:
     wrong_answer_kind: "this request does not take this kind of answer"
     task_blocked: "a dependency of the task is not done"
     execution_active: "the task already has a run in progress"
+    empty_text: "the text is empty"
+    nested_workstream: "a workstream cannot have workstreams of its own"
+    no_launch_request: "this workstream has no launch waiting for approval"
+    not_a_workstream: "this task is not a workstream"
+    orchestration_required: "choose an orchestration: the project has no default one"
+    too_many_workstreams: "the task already has the maximum number of workstreams"
+    workstream_active: "a workstream of this task is still running"
+    workstream_key_used: "a workstream of this task already uses this key"
+    workstream_not_running: "nothing runs on this workstream"
     project_busy: "the project has runs in progress"
     dependency_cycle: "this dependency would create a cycle"
     step_not_running: "this step is not running"
@@ -182,6 +203,8 @@ api:
     not_interrupted: "this run was not interrupted: there is nothing to resume"
     resume_failed: "the run could not resume"
     unknown_harness: "unknown harness"
+  warning:
+    workstreams_not_cancelled: "workstreams are not cancelled"
 
 config:
   severity:

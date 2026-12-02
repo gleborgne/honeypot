@@ -150,6 +150,60 @@ pub fn catalogue() -> Vec<ToolSpec> {
              It is added to the backlog for a human to accept; do not work on it yourself.",
             false,
         ),
+        spec::<DelegateTaskRequest>(
+            "delegate_task",
+            "Supervisor only. Create a workstream: a child task in another project (listed in \
+             `delegate_to` of your project), followed from your task. Its launch usually waits \
+             for the human's approval. Not available when your task is itself a workstream. \
+             Returns at once; follow it with task_status or wait_task.",
+            true,
+        ),
+        spec::<WaitTaskRequest>(
+            "wait_task",
+            "Supervisor only. Wait until workstreams of your task end (done, failed, cancelled, \
+             refused or closed) and get their summaries: summary.md path, pull requests, output \
+             artifacts. Returns early with `final: false` when one of their agents asked you a \
+             question (answer_question / escalate_question) or on timeout. Blocks.",
+            true,
+        ),
+        spec::<TaskStatusRequest>(
+            "task_status",
+            "Supervisor only. Where the workstreams of your task stand (state, step k/n, last \
+             progress note, pending questions and decisions). Non-blocking.",
+            true,
+        ),
+        spec::<MessageTaskRequest>(
+            "message_task",
+            "Supervisor only. Send a message to the agents of a running workstream (they read it \
+             with read_messages). Refused when it does not run: use delegate_task with \
+             `relaunch: true`.",
+            true,
+        ),
+        spec::<ReportProgressRequest>(
+            "report_progress",
+            "Workstreams only. Send a short progress note to the parent task (its supervisor and \
+             the human see it). Refused when your task is not a workstream.",
+            false,
+        ),
+        spec::<AskParentRequest>(
+            "ask_parent",
+            "Workstreams only. Ask the parent task's supervisor a TECHNICAL question about its \
+             work (API shape, contract, branch, files). It goes to the human when the supervisor \
+             cannot answer. For product decisions use ask_human. Blocks until answered.",
+            false,
+        ),
+        spec::<AnswerQuestionRequest>(
+            "answer_question",
+            "Supervisor only. Answer a question an agent of one of your workstreams asked you \
+             (ask_parent). The first answer wins: refused if the human already answered.",
+            true,
+        ),
+        spec::<EscalateQuestionRequest>(
+            "escalate_question",
+            "Supervisor only. Hand a workstream question to the human when it is a product \
+             decision or you do not know.",
+            true,
+        ),
     ]
 }
 
@@ -178,6 +232,12 @@ where
     serde_json::to_value(resp).map_err(|e| DispatchError::Tool(ToolError::Failed(e.to_string())))
 }
 
+fn check<Req: DeserializeOwned>(args: &Value) -> Result<(), DispatchError> {
+    serde_json::from_value::<Req>(args.clone())
+        .map(|_| ())
+        .map_err(|e| DispatchError::InvalidArguments(e.to_string()))
+}
+
 /// Calls `name` on the backend after checking role visibility.
 pub async fn dispatch(
     backend: &dyn ToolBackend,
@@ -185,9 +245,38 @@ pub async fn dispatch(
     name: &str,
     args: Value,
 ) -> Result<Value, DispatchError> {
-    let supervisor_only = matches!(name, "spawn_agent" | "wait_agent" | "complete_step");
+    let supervisor_only = matches!(
+        name,
+        "spawn_agent"
+            | "wait_agent"
+            | "complete_step"
+            | "delegate_task"
+            | "wait_task"
+            | "task_status"
+            | "message_task"
+            | "answer_question"
+            | "escalate_question"
+    );
     if supervisor_only && caller.role != Role::Supervisor {
         return Err(DispatchError::UnknownTool);
+    }
+    if WORKSTREAM_TOOLS.contains(&name) {
+        let args = if args.is_null() { json!({}) } else { args };
+        let checked = match name {
+            "delegate_task" => check::<DelegateTaskRequest>(&args),
+            "wait_task" => check::<WaitTaskRequest>(&args),
+            "task_status" => check::<TaskStatusRequest>(&args),
+            "message_task" => check::<MessageTaskRequest>(&args),
+            "report_progress" => check::<ReportProgressRequest>(&args),
+            "ask_parent" => check::<AskParentRequest>(&args),
+            "answer_question" => check::<AnswerQuestionRequest>(&args),
+            _ => check::<EscalateQuestionRequest>(&args),
+        };
+        checked?;
+        return backend
+            .workstream_tool(caller, name, args)
+            .await
+            .map_err(DispatchError::Tool);
     }
     match name {
         "ask_human" => run(args, |r| backend.ask_human(caller, r)).await,

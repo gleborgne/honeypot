@@ -247,9 +247,21 @@ async fn initialize_and_role_filtering() {
 
     let agent_tools = tool_names(&h.rpc(agent.expose(), "tools/list", json!({})).await);
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
-    assert_eq!(sup_tools.len(), 16);
-    assert_eq!(agent_tools.len(), 13);
-    for t in ["spawn_agent", "wait_agent", "complete_step"] {
+    // Workstreams: six tools for supervisors only, `report_progress` and `ask_parent`
+    // for everyone (refused at call time outside a workstream).
+    assert_eq!(sup_tools.len(), 24);
+    assert_eq!(agent_tools.len(), 15);
+    for t in [
+        "spawn_agent",
+        "wait_agent",
+        "complete_step",
+        "delegate_task",
+        "wait_task",
+        "task_status",
+        "message_task",
+        "answer_question",
+        "escalate_question",
+    ] {
         assert!(sup_tools.iter().any(|n| n == t));
         assert!(!agent_tools.iter().any(|n| n == t));
     }

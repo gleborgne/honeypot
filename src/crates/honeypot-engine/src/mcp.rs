@@ -518,6 +518,28 @@ impl ToolBackend for McpBackend {
             task_id: "proposed".to_owned(),
         })
     }
+
+    async fn workstream_tool(
+        &self,
+        caller: &CallerIdentity,
+        name: &str,
+        args: serde_json::Value,
+    ) -> ToolResult<serde_json::Value> {
+        let request = ToolRequest::from_call(name, args).map_err(to_mcp_error)?;
+        match self.call(caller, request).await? {
+            ToolResponse::HumanAnswer { answer } => {
+                Ok(serde_json::json!({ "answer": answer_text(&answer) }))
+            }
+            ToolResponse::Ok => Ok(serde_json::json!({ "ok": true })),
+            ToolResponse::Delegated(outcome) => {
+                serde_json::to_value(outcome).map_err(|e| McpToolError::Failed(e.to_string()))
+            }
+            response @ ToolResponse::Workstreams { .. } => {
+                serde_json::to_value(response).map_err(|e| McpToolError::Failed(e.to_string()))
+            }
+            other => Err(unexpected(&other)),
+        }
+    }
 }
 
 /// Convenience: the backend the engine's own server uses.

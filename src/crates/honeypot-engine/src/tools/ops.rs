@@ -23,9 +23,9 @@ use super::{
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
 /// What the engine knows about the caller.
-struct CallerView {
-    info: AgentInfo,
-    slot: Arc<AgentSlot>,
+pub(super) struct CallerView {
+    pub info: AgentInfo,
+    pub slot: Arc<AgentSlot>,
     scope: Scope,
     workdir: PathBuf,
     supervisor: Option<Arc<SupervisorState>>,
@@ -196,10 +196,20 @@ async fn run(
             });
             Ok(ToolResponse::Ok)
         }
+        request @ (ToolRequest::DelegateTask { .. }
+        | ToolRequest::WaitTask { .. }
+        | ToolRequest::TaskStatus { .. }
+        | ToolRequest::MessageTask { .. }
+        | ToolRequest::ReportProgress { .. }
+        | ToolRequest::AskParent { .. }
+        | ToolRequest::AnswerQuestion { .. }
+        | ToolRequest::EscalateQuestion { .. }) => {
+            super::workstream_ops::run(ctx, caller, request).await
+        }
     }
 }
 
-fn supervisor_of(caller: &CallerView) -> Result<&Arc<SupervisorState>, ToolError> {
+pub(super) fn supervisor_of(caller: &CallerView) -> Result<&Arc<SupervisorState>, ToolError> {
     match (&caller.supervisor, caller.info.role) {
         (Some(supervisor), Role::Supervisor) => Ok(supervisor),
         _ => Err(ToolError::forbidden(

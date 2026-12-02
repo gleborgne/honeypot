@@ -11,10 +11,12 @@ mod projects;
 mod sessions;
 mod settings;
 mod tasks;
+mod workstreams;
 mod ws;
 
 pub(crate) use planning::run_due_launches;
 pub(crate) use settings::apply_machine_settings;
+pub(crate) use workstreams::{install as install_workstream_host, on_execution_event};
 
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};
 use axum::routing::{delete, get, post, put};
@@ -131,6 +133,31 @@ pub fn routes() -> Router<AppState> {
         .route("/events", get(ws::events))
         .merge(control_and_planning_routes())
         .merge(settings_routes())
+        .merge(workstream_routes())
+}
+
+fn workstream_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/projects/{project}/tasks/{task}/workstreams",
+            get(workstreams::list).post(workstreams::create),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}/workstream-questions",
+            get(workstreams::questions),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}/workstream-message",
+            post(workstreams::message),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}/launch/approve",
+            post(workstreams::approve),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}/launch/refuse",
+            post(workstreams::refuse),
+        )
 }
 
 /// Machine settings and a clean stop (first launch, global settings).

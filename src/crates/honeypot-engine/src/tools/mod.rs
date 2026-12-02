@@ -12,11 +12,16 @@
 //! `tool_call` events of their stream (see [`engine_tool_name`]).
 
 mod ops;
+mod workstream_ops;
 
 use std::fmt;
 
-use honeypot_core::{ExecutionId, HumanAnswer, PermissionDecision, StepId};
+use honeypot_core::{
+    ExecutionId, HumanAnswer, PermissionDecision, RequestId, StepId, WorkstreamStart,
+};
 use serde::{Deserialize, Serialize};
+
+use crate::workstreams::{DelegateOutcome, WorkstreamSummary};
 
 pub(crate) use ops::dispatch;
 
@@ -245,6 +250,70 @@ pub enum ToolRequest {
         #[serde(default)]
         success_criteria: Vec<String>,
     },
+    /// Creates a workstream in another project (§8). Supervisors only.
+    DelegateTask {
+        /// Target project (folder name), listed in `delegate_to` of the caller's project.
+        project: String,
+        /// Short slug, unique per parent task: a second call with the same key creates
+        /// nothing new.
+        key: String,
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        success_criteria: Vec<String>,
+        #[serde(default)]
+        orchestration: Option<String>,
+        #[serde(default)]
+        start: WorkstreamStart,
+        /// Artifacts of the caller's execution copied into the workstream.
+        #[serde(default)]
+        inputs: Vec<String>,
+        /// New run of a finished workstream with the same key.
+        #[serde(default)]
+        relaunch: bool,
+    },
+    /// Waits for workstreams of the caller's task to end (or for a question, or the
+    /// timeout). Supervisors only.
+    WaitTask {
+        /// Keys or task ids; empty = every `now` workstream of the task.
+        #[serde(default)]
+        tasks: Vec<String>,
+        #[serde(default)]
+        timeout_seconds: Option<u64>,
+    },
+    /// Where the workstreams of the caller's task stand (non-blocking). Supervisors only.
+    TaskStatus {
+        /// A key or a task id; absent = every workstream.
+        #[serde(default)]
+        task: Option<String>,
+    },
+    /// Sends a message to the agents of a running workstream. Supervisors only.
+    MessageTask {
+        /// A key or a task id.
+        task: String,
+        text: String,
+    },
+    /// A short progress note to the parent task. Agents of a workstream only.
+    ReportProgress {
+        note: String,
+    },
+    /// A technical question to the parent supervisor (the human when it cannot
+    /// answer). Agents of a workstream only.
+    AskParent {
+        question: String,
+    },
+    /// Answers a workstream question. Supervisors only.
+    AnswerQuestion {
+        id: RequestId,
+        answer: String,
+    },
+    /// Hands a workstream question to the human. Supervisors only.
+    EscalateQuestion {
+        id: RequestId,
+        #[serde(default)]
+        note: Option<String>,
+    },
 }
 
 /// Names of the tools, as the MCP server exposes them.
@@ -265,6 +334,14 @@ pub const TOOL_NAMES: &[&str] = &[
     "write_artifact",
     "submit_verdict",
     "propose_task",
+    "delegate_task",
+    "wait_task",
+    "task_status",
+    "message_task",
+    "report_progress",
+    "ask_parent",
+    "answer_question",
+    "escalate_question",
 ];
 
 /// The HoneyPot tool called by `name`, if any: accepts the bare name and the
@@ -334,6 +411,14 @@ pub enum ToolResponse {
     ArtifactWritten {
         name: String,
         path: String,
+    },
+    Delegated(DelegateOutcome),
+    /// `task_status`, `wait_task`. `final` = every listed workstream ended; `false` when
+    /// `wait_task` returned early (a question waits, or the timeout).
+    Workstreams {
+        #[serde(rename = "final")]
+        all_final: bool,
+        workstreams: Vec<WorkstreamSummary>,
     },
 }
 

@@ -1,14 +1,14 @@
 //! The state of the running service: journals (single writer), projected states,
 //! the catalog, the engine and the live event hub.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use honeypot_config::{Catalog, load_root, validate::validate};
 use honeypot_core::{
     ChatId, EventEnvelope, ExecutionId, ExecutionState, ExecutionStatus, GlobalEvent, GlobalState,
-    ProjectEvent, ProjectId, ProjectState, Projection, TaskId,
+    ProjectEvent, ProjectId, ProjectState, Projection, TaskId, TaskParent,
 };
 use honeypot_engine::tools::TaskProposal;
 use honeypot_engine::{Engine, EngineConfig, EngineEvent, HarnessRegistry};
@@ -108,6 +108,45 @@ impl ProjectRuntime {
 }
 
 // ---------------------------------------------------------------------------
+// Workstream index
+// ---------------------------------------------------------------------------
+
+/// Parent task → workstreams, and back, across projects.
+#[derive(Default)]
+struct WorkstreamIndex {
+    children: HashMap<(ProjectId, TaskId), BTreeSet<(ProjectId, TaskId)>>,
+    parents: HashMap<(ProjectId, TaskId), TaskParent>,
+}
+
+impl WorkstreamIndex {
+    fn insert(&mut self, project: &ProjectId, task: &TaskId, parent: &TaskParent) {
+        self.children
+            .entry((parent.project.clone(), parent.task.clone()))
+            .or_default()
+            .insert((project.clone(), task.clone()));
+        self.parents
+            .insert((project.clone(), task.clone()), parent.clone());
+    }
+
+    fn remove(&mut self, project: &ProjectId, task: &TaskId, parent: &TaskParent) {
+        let key = (parent.project.clone(), parent.task.clone());
+        if let Some(children) = self.children.get_mut(&key) {
+            children.remove(&(project.clone(), task.clone()));
+            if children.is_empty() {
+                self.children.remove(&key);
+            }
+        }
+        self.parents.remove(&(project.clone(), task.clone()));
+    }
+}
+
+/// The task a project event is about, if any.
+fn event_task(event: &ProjectEvent) -> Option<TaskId> {
+    let value = serde_json::to_value(event).ok()?;
+    value.get("task")?.as_str().map(TaskId::from)
+}
+
+// ---------------------------------------------------------------------------
 // Live frames (everything that is not an engine event)
 // ---------------------------------------------------------------------------
 
@@ -146,6 +185,19 @@ pub enum Frame {
         path: PathBuf,
         /// `false` when the file was deleted.
         exists: bool,
+    },
+    /// Something changed in a workstream (§8): its task, its launch, its questions or its
+    /// execution. Tagged with the parent task so a client showing the parent can refresh.
+    WorkstreamChanged {
+        parent_project: ProjectId,
+        parent_task: TaskId,
+        project: ProjectId,
+        task: TaskId,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        execution: Option<ExecutionId>,
+        /// The `type` of the journal event that caused it (`status_changed`,
+        /// `workstream_progress_reported`…).
+        cause: String,
     },
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
@@ -195,6 +247,11 @@ pub struct Core {
     frames: broadcast::Sender<Arc<Frame>>,
     shutdown: watch::Sender<bool>,
     pub startup: StartupReport,
+    /// Workstreams by parent task, across projects (§8). Rebuilt from the journals at
+    /// startup, kept up to date on every append.
+    workstreams: Mutex<WorkstreamIndex>,
+    /// Bumped at every workstream change (`wait_task` sleeps on it).
+    workstream_changes: watch::Sender<u64>,
     pub(crate) watcher: Mutex<Option<notify::RecommendedWatcher>>,
 }
 
@@ -252,6 +309,8 @@ impl Core {
                 ..StartupReport::default()
             },
             watcher: Mutex::new(None),
+            workstreams: Mutex::new(WorkstreamIndex::default()),
+            workstream_changes: watch::channel(0).0,
         };
 
         let added: Vec<ProjectId> = lock(&core.global)
@@ -286,6 +345,23 @@ impl Core {
             })
             .unwrap_or_default();
         names.sort();
+        // Workstreams whose project is no longer added still count for their parent.
+        for name in &names {
+            let id = ProjectId::from(name.as_str());
+            if lock(&core.projects).contains_key(&id) {
+                continue;
+            }
+            let path = core.layout.project_events(&id);
+            if !path.is_file() {
+                continue;
+            }
+            match honeypot_store::read_from::<ProjectEvent>(path, 1) {
+                Ok(events) => core.index_project(&id, &ProjectState::replay(&events)),
+                Err(e) => {
+                    tracing::warn!(project = %name, error = %e, "cannot read a removed project")
+                }
+            }
+        }
         for name in names {
             match core
                 .engine
@@ -325,6 +401,7 @@ impl Core {
                 }
             }
         }
+        self.index_project(id, journal.state());
         lock(&self.projects).insert(
             id.clone(),
             Arc::new(ProjectRuntime {
@@ -473,12 +550,117 @@ impl Core {
         event: ProjectEvent,
     ) -> ApiResult<EventEnvelope<ProjectEvent>> {
         let runtime = self.project(id)?;
-        let envelope = lock(&runtime.journal).append(event)?;
+        let (envelope, parent) = {
+            let mut journal = lock(&runtime.journal);
+            // A deleted task leaves the index: read its parent before it goes.
+            let deleted = match &event {
+                ProjectEvent::TaskDeleted { task } => journal
+                    .state()
+                    .tasks
+                    .get(task)
+                    .and_then(|r| r.parent.clone())
+                    .map(|p| (task.clone(), p)),
+                _ => None,
+            };
+            let envelope = journal.append(event)?;
+            let task = event_task(&envelope.event);
+            let parent = task.as_ref().and_then(|t| {
+                journal
+                    .state()
+                    .tasks
+                    .get(t)
+                    .and_then(|r| r.parent.clone())
+                    .map(|p| (t.clone(), p))
+            });
+            if let Some((task, p)) = &deleted {
+                lock(&self.workstreams).remove(id, task, p);
+            }
+            if let Some((task, p)) = &parent {
+                lock(&self.workstreams).insert(id, task, p);
+            }
+            (envelope, parent.or(deleted))
+        };
+        let value = serde_json::to_value(&envelope).map_err(ApiError::internal)?;
+        if let Some((task, p)) = parent {
+            let field = |name: &str| {
+                value
+                    .get("event")
+                    .and_then(|e| e.get(name))
+                    .and_then(|t| t.as_str())
+                    .map(str::to_owned)
+            };
+            let cause = field("type").unwrap_or_default();
+            let execution = field("execution").map(ExecutionId::from);
+            self.workstream_changed(&p, id, &task, execution, cause);
+        }
         self.publish(Frame::ProjectEvent {
             project: id.clone(),
-            envelope: serde_json::to_value(&envelope).map_err(ApiError::internal)?,
+            envelope: value,
         });
         Ok(envelope)
+    }
+
+    // -- workstreams --------------------------------------------------------
+
+    fn index_project(&self, id: &ProjectId, state: &ProjectState) {
+        let mut index = lock(&self.workstreams);
+        for (task, record) in &state.tasks {
+            if let Some(parent) = &record.parent {
+                index.insert(id, task, parent);
+            }
+        }
+    }
+
+    /// Workstreams of the task `task` of `project` (project, task), in a stable order.
+    pub fn workstreams_of(&self, project: &ProjectId, task: &TaskId) -> Vec<(ProjectId, TaskId)> {
+        lock(&self.workstreams)
+            .children
+            .get(&(project.clone(), task.clone()))
+            .map(|c| c.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// The parent of a workstream task, from the index (no journal read).
+    pub fn parent_of(&self, project: &ProjectId, task: &TaskId) -> Option<TaskParent> {
+        lock(&self.workstreams)
+            .parents
+            .get(&(project.clone(), task.clone()))
+            .cloned()
+    }
+
+    /// Wakes `wait_task` and tells the clients (WebSocket) the parent changed.
+    pub fn workstream_changed(
+        &self,
+        parent: &TaskParent,
+        project: &ProjectId,
+        task: &TaskId,
+        execution: Option<ExecutionId>,
+        cause: String,
+    ) {
+        self.workstream_changes
+            .send_modify(|n| *n = n.wrapping_add(1));
+        self.publish(Frame::WorkstreamChanged {
+            parent_project: parent.project.clone(),
+            parent_task: parent.task.clone(),
+            project: project.clone(),
+            task: task.clone(),
+            execution,
+            cause,
+        });
+    }
+
+    pub fn subscribe_workstream_changes(&self) -> watch::Receiver<u64> {
+        self.workstream_changes.subscribe()
+    }
+
+    /// How long a question of a workstream waits for the parent supervisor before it
+    /// goes to the human: `parent_answer_timeout_minutes` of the parent project.
+    pub fn question_timeout(&self, parent_project: &ProjectId) -> std::time::Duration {
+        let minutes = self.catalog().projects.get(parent_project.as_str()).map_or(
+            honeypot_config::model::ProjectConfig::DEFAULT_PARENT_ANSWER_TIMEOUT_MINUTES,
+            |e| e.config.value.parent_answer_timeout_minutes(),
+        );
+        std::time::Duration::from_secs(u64::from(minutes) * 60)
     }
 
     // -- executions ---------------------------------------------------------
@@ -601,6 +783,9 @@ impl Core {
                 tokio::select! {
                     _ = stop.changed() => break,
                     event = rx.recv() => match event {
+                        Ok(EngineEvent::Journal { execution, envelope }) => {
+                            crate::api::on_execution_event(&core, &execution, &envelope.event);
+                        }
                         Ok(EngineEvent::TaskProposed { execution, proposal }) => {
                             core.add_proposal(&execution, proposal);
                         }
