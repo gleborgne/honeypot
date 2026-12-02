@@ -67,6 +67,9 @@ pub struct ApiTask {
     /// A launch planned at a given time.
     #[serde(default)]
     pub scheduled: Option<ApiScheduled>,
+    /// When the task was closed; `None` while it is open.
+    #[serde(default)]
+    pub closed_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -84,6 +87,25 @@ pub struct ApiColumn {
 pub struct ApiKanban {
     #[serde(default)]
     pub columns: Vec<ApiColumn>,
+    /// Closed tasks, only asked with `?include_closed=true`.
+    #[serde(default)]
+    pub closed: Vec<ApiTask>,
+}
+
+/// Answer of `POST /projects/{p}/tasks/{t}/close`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiCloseReport {
+    #[serde(default)]
+    pub resources: Vec<ReleasedLine>,
+}
+
+pub fn closed_task(task: &ApiTask) -> ClosedTask {
+    ClosedTask {
+        id: task.id.clone(),
+        project: task.project.clone(),
+        title: task.title.clone(),
+        closed_at: task.closed_at,
+    }
 }
 
 impl ApiKanban {

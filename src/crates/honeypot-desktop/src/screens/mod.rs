@@ -2,6 +2,7 @@
 
 pub mod agents;
 pub mod chats;
+pub mod close_task;
 pub mod cockpit;
 pub mod conversation;
 pub mod inbox;

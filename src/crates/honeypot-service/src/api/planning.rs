@@ -91,6 +91,12 @@ pub async fn schedule(
     let (project, task) = (project_id(project), task_id(task));
     let pstate = core.project_state(&project)?;
     let record = find_task(&pstate, &task)?;
+    if record.is_closed() {
+        return Err(ApiError::conflict(
+            "task_closed",
+            "the task is closed: reopen it first",
+        ));
+    }
     let active = record
         .latest_execution()
         .and_then(|e| core.exec_status(&project, e))

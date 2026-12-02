@@ -169,6 +169,16 @@ pub enum ProjectEvent {
         #[serde(default)]
         reason: Option<String>,
     },
+    /// The human closed `task` (§8, "Fermer une tâche"): it leaves the kanban and the
+    /// default lists; its executions, artifacts and journals stay. Every execution of
+    /// the task was finished. The time is the envelope's.
+    TaskClosed {
+        task: TaskId,
+    },
+    /// The human reopened a closed task: it is back in the kanban.
+    TaskReopened {
+        task: TaskId,
+    },
 }
 
 impl EventPayload for ProjectEvent {

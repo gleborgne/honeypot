@@ -244,6 +244,23 @@ fn worktree_create_list_remove() {
 }
 
 #[test]
+fn ancestry_and_uncommitted_changes() {
+    let dir = committed_repo();
+    let repo = Repo::open(dir.path()).expect("open");
+    assert!(!repo.has_uncommitted_changes().expect("status"));
+    write(dir.path(), "ignored.log", "x\n");
+    assert!(!repo.has_uncommitted_changes().expect("status"));
+    write(dir.path(), "new.txt", "n\n");
+    assert!(repo.has_uncommitted_changes().expect("status"));
+    git(dir.path(), &["checkout", "-q", "-b", "side"]);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-q", "-m", "side"]);
+    assert!(repo.is_ancestor("HEAD~1", "side").expect("ancestor"));
+    assert!(!repo.is_ancestor("side", "HEAD~1").expect("ancestor"));
+    assert!(repo.is_ancestor("nope", "side").is_err());
+}
+
+#[test]
 fn diff_includes_untracked_and_leaves_repo_untouched() {
     let dir = committed_repo();
     let p = dir.path();
