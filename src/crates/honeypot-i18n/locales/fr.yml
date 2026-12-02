@@ -1239,3 +1239,13 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.new_task.depends_clear": "Retirer la dépendance"
 "ui.new_task.depends_empty": "Aucune tâche à attendre dans ce projet."
 "ui.new_task.depends_more": "%{n} autre(s) : affine la recherche."
+
+# --- polish batch 1 ---
+"ui.header.shortcut": "Ctrl+%{key}"
+"ui.header.decisions_waiting": "Décisions qui t'attendent : %{n}"
+"ui.header.counters_title": "Toute la machine"
+"ui.header.counters_all": "Tous les projets"
+"ui.header.service_ok": "Service OK"
+"ui.header.service_root": "Dossier racine : %{path}"
+"ui.header.app_version": "HoneyPot %{version}"
+"ui.header.service_open": "Clique pour les réglages de la machine"

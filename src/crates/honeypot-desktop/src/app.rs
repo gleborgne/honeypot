@@ -10,7 +10,7 @@ use honeypot_core::{ProjectId, TaskId};
 
 use crate::client::*;
 use crate::components::*;
-use crate::i18n::{tr, trn};
+use crate::i18n::{tr, trf, trn};
 use crate::screens::{
     agents, chats, close_task, cockpit, global_settings, inbox, kanban, launch, new_task,
     onboarding, orchestrations, remove_project, review, settings,
@@ -19,6 +19,163 @@ use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel;
+
+// App-wide keyboard shortcuts (DESIGN.md "Keyboard"). Bound in `bind_keys`, handled on the
+// shell root, so they work from every screen.
+actions!(
+    honeypot,
+    [
+        /// Ctrl+N: the "New task" screen.
+        NewTask,
+        /// Ctrl+1 … Ctrl+7: the sections of the header, in order.
+        GoTasks,
+        GoYourTurn,
+        GoKanban,
+        GoOrchestrations,
+        GoAgents,
+        GoChats,
+        GoSettings,
+        /// Esc: closes the menu or dialog on top.
+        CloseDialog,
+    ]
+);
+
+/// Key context of the shell root. A screen adds its own context on its root element (see
+/// DESIGN.md "Keyboard").
+pub const KEY_CONTEXT: &str = "HoneyPot";
+
+/// `primary!("n")`: the key with the platform's command modifier, Cmd on macOS and Ctrl
+/// elsewhere, as the `&'static str` that `KeyBinding::new` wants. (It does not know the OS, so
+/// it cannot parse `secondary-`.)
+#[cfg(target_os = "macos")]
+macro_rules! primary {
+    ($key:literal) => {
+        concat!("cmd-", $key)
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! primary {
+    ($key:literal) => {
+        concat!("ctrl-", $key)
+    };
+}
+#[allow(unused_imports)] // for the screens' own bindings
+pub(crate) use primary;
+
+/// Registers the app's key bindings. A screen with its own shortcuts adds its bindings here
+/// (`cx.bind_keys(inbox::key_bindings())`).
+pub fn bind_keys(cx: &mut App) {
+    let ctx = Some(KEY_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new(primary!("n"), NewTask, ctx),
+        KeyBinding::new(primary!("1"), GoTasks, ctx),
+        KeyBinding::new(primary!("2"), GoYourTurn, ctx),
+        KeyBinding::new(primary!("3"), GoKanban, ctx),
+        KeyBinding::new(primary!("4"), GoOrchestrations, ctx),
+        KeyBinding::new(primary!("5"), GoAgents, ctx),
+        KeyBinding::new(primary!("6"), GoChats, ctx),
+        KeyBinding::new(primary!("7"), GoSettings, ctx),
+        KeyBinding::new("escape", CloseDialog, ctx),
+    ]);
+}
+
+/// Logical window width under which the header is compact: icon-only sections (labels in
+/// tooltips) and the live counters folded into one chip.
+const HEADER_COMPACT_BELOW: f32 = 1560.;
+/// Logical window width from which the live counters are spelled out in the header.
+const HEADER_WIDE_FROM: f32 = 1900.;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeaderSize {
+    Compact,
+    Regular,
+    Wide,
+}
+
+impl HeaderSize {
+    fn of(width: f32) -> Self {
+        if width < HEADER_COMPACT_BELOW {
+            Self::Compact
+        } else if width < HEADER_WIDE_FROM {
+            Self::Regular
+        } else {
+            Self::Wide
+        }
+    }
+}
+
+/// The header sections, in order: `(element id, label key, icon, route)`. Ctrl+1 … Ctrl+7 follow
+/// this order.
+const NAV: [(&str, &str, AppIcon, NavTarget); 7] = [
+    (
+        "nav-tasks",
+        "ui.nav.tasks",
+        AppIcon::NavTasks,
+        NavTarget::Cockpit,
+    ),
+    (
+        "nav-inbox",
+        "ui.nav.your_turn",
+        AppIcon::Inbox,
+        NavTarget::Inbox,
+    ),
+    (
+        "nav-kanban",
+        "ui.nav.kanban",
+        AppIcon::NavKanban,
+        NavTarget::Kanban,
+    ),
+    (
+        "nav-orch",
+        "ui.nav.orchestrations",
+        AppIcon::Workflow,
+        NavTarget::Orchestrations,
+    ),
+    (
+        "nav-agents",
+        "ui.nav.agents",
+        AppIcon::Agent,
+        NavTarget::Agents,
+    ),
+    ("nav-chats", "ui.nav.chats", AppIcon::Chat, NavTarget::Chats),
+    (
+        "nav-settings",
+        "ui.nav.settings",
+        AppIcon::Settings,
+        NavTarget::Settings,
+    ),
+];
+
+/// A header section (a `Route` without data, usable in a `const`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NavTarget {
+    Cockpit,
+    Inbox,
+    Kanban,
+    Orchestrations,
+    Agents,
+    Chats,
+    Settings,
+}
+
+impl NavTarget {
+    fn route(self) -> Route {
+        match self {
+            Self::Cockpit => Route::Cockpit,
+            Self::Inbox => Route::Inbox,
+            Self::Kanban => Route::Kanban,
+            Self::Orchestrations => Route::Orchestrations,
+            Self::Agents => Route::Agents,
+            Self::Chats => Route::Chats,
+            Self::Settings => Route::Settings,
+        }
+    }
+}
+
+/// "Ctrl+<key>" for a tooltip.
+fn shortcut_text(key: &str) -> SharedString {
+    trf("ui.header.shortcut", &[("key", key.to_string())])
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -309,6 +466,14 @@ impl Shell {
             .map(|t| t.id)
     }
 
+    /// Opens the header section `index` (Ctrl+1 to Ctrl+7). Not while the service is down: the
+    /// start-up screens have no sections.
+    fn go_nav(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.service.state(), ServiceState::Running { .. }) {
+            self.go(NAV[index].3.route(), window, cx);
+        }
+    }
+
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
         self.cockpit.select(task, &mut self.store, window, cx);
         self.go(Route::Cockpit, window, cx);
@@ -392,62 +557,320 @@ impl Shell {
         cx.notify();
     }
 
+    /// Closes what sits on top: the image, the project menu, then a dialog. A dialog that is
+    /// working (`busy`) stays. Returns `false` when nothing was open.
+    ///
+    /// A screen with its own dialog adds one line here, so Esc closes it too.
+    pub fn close_top_dialog(&mut self) -> bool {
+        if self.lightbox.take().is_some() {
+            return true;
+        }
+        if self.project_menu {
+            self.project_menu = false;
+            return true;
+        }
+        if self.close_task.as_ref().is_some_and(|d| !d.busy) {
+            self.close_task = None;
+            return true;
+        }
+        if self.remove_project.as_ref().is_some_and(|d| !d.busy) {
+            self.remove_project = None;
+            return true;
+        }
+        // Screen-owned dialogs: add a line above this one.
+        self.launch.take().is_some()
+    }
+
+    /// For a screen with its own shortcuts: call it from the screen's render with the focus
+    /// handle its root element tracks. When focus sits on the shell itself (nothing more
+    /// specific is focused), it moves to the screen root, so the screen's key context is active
+    /// without a click. The shell shortcuts keep working: the screen root is inside the shell.
+    // Unused until a screen has its own shortcuts.
+    #[allow(dead_code)]
+    pub fn claim_focus(&self, handle: &FocusHandle, window: &mut Window, cx: &mut App) {
+        if self.focus.is_focused(window) {
+            handle.focus(window, cx);
+        }
+    }
+
     fn nav_item(
         &self,
-        id: &'static str,
-        label: SharedString,
-        route: Route,
+        index: usize,
         badge: Option<usize>,
+        size: HeaderSize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let (id, key, name, target) = NAV[index];
+        let route = target.route();
         let selected = match (&self.route, &route) {
             (Route::Review(_), Route::Inbox) => true,
             (current, wanted) => current == wanted,
         };
-        let target = route.clone();
+        let label = tr(key);
         let mut item = div()
             .id(id)
             .flex()
+            .flex_none()
             .items_center()
             .gap_1p5()
-            .px(px(10.))
-            .py(px(6.))
+            .h(px(32.))
+            .px(px(if size == HeaderSize::Compact { 8. } else { 10. }))
             .rounded(theme::radius_small())
             .text_size(px(theme::TEXT_SECONDARY))
             .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| this.go(target.clone(), window, cx)))
-            .child(label);
+            .role(Role::Tab)
+            .aria_label(label.clone())
+            .on_click(cx.listener(move |this, _, window, cx| this.go(route.clone(), window, cx)))
+            .child(icon(name, ICON));
+        if size != HeaderSize::Compact {
+            item = item.child(label.clone());
+        }
         item = if selected {
             item.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))
         } else {
             item.text_color(c(theme::TEXT_SUBTLE))
-                .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
         };
-        if let Some(n) = badge.filter(|n| *n > 0) {
+        let count = badge.filter(|n| *n > 0);
+        if let Some(n) = count {
+            // The one accent of the header: what waits for the user.
             item = item.child(
                 div()
-                    .px(px(6.))
+                    .min_w(px(18.))
+                    .px(px(5.))
                     .rounded_full()
                     .bg(c(theme::ACCENT))
                     .text_color(c(theme::TEXT))
                     .text_size(px(theme::TEXT_META))
                     .font_weight(FontWeight::SEMIBOLD)
+                    .text_center()
                     .child(n.to_string()),
             );
         }
-        item
+        let mut tooltip = vec![label, shortcut_text(&(index + 1).to_string())];
+        if let Some(n) = count {
+            // The badge counts decisions (one task can wait on several): said here, since the
+            // task list counts tasks.
+            tooltip.insert(1, trn("ui.header.decisions_waiting", n));
+        }
+        with_tooltip_lines(focusable(item), tooltip)
     }
 
-    fn header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Live counters of the service: executions running, queued, harness slots. They count the
+    /// whole machine (every project), which the header says when a project is filtered.
+    fn counters(&self, size: HeaderSize) -> AnyElement {
+        let counters = &self.store.counters;
+        let running = viewmodel::header_running_text(counters);
+        let queued = trn("ui.header.queued", counters.queued);
+        let harnesses = viewmodel::harness_usage_text(counters);
+        let dot = status_dot(if counters.running > 0 {
+            Some(theme::SUCCESS)
+        } else {
+            None
+        });
+        let filtered = self.project.is_some();
+        if size == HeaderSize::Wide {
+            let mut row = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_3()
+                .whitespace_nowrap()
+                .text_size(px(theme::TEXT_META))
+                .text_color(c(theme::TEXT_SUBTLE));
+            if filtered {
+                row = row.child(
+                    div()
+                        .text_color(c(theme::PLACEHOLDER))
+                        .child(tr("ui.header.counters_all")),
+                );
+            }
+            row = row
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(dot)
+                        .child(running),
+                )
+                .child(queued);
+            if !harnesses.is_empty() {
+                row = row.child(div().font_family(theme::MONO).child(harnesses));
+            }
+            return row.into_any_element();
+        }
+        // Folded: one chip, the details in its tooltip.
+        let mut lines = vec![
+            if filtered {
+                tr("ui.header.counters_all")
+            } else {
+                tr("ui.header.counters_title")
+            },
+            running.clone().into(),
+            queued,
+        ];
+        lines.extend(
+            counters
+                .harnesses
+                .iter()
+                .map(|h| SharedString::from(format!("{} {}/{}", h.name, h.used, h.total))),
+        );
+        let mut chip = div()
+            .id("header-counters")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .h(px(28.))
+            .px_2()
+            .rounded(theme::radius_small())
+            .whitespace_nowrap()
+            .text_size(px(theme::TEXT_META))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+            .child(dot)
+            .child(running);
+        if size == HeaderSize::Regular {
+            chip = chip.child("·").child(lines[2].clone());
+        } else if counters.queued > 0 {
+            chip = chip.child(
+                div()
+                    .text_color(c(theme::PLACEHOLDER))
+                    .child(format!("+{}", counters.queued)),
+            );
+        }
+        with_tooltip_lines(focusable(chip), lines).into_any_element()
+    }
+
+    /// The service chip: its state in words ("Service OK"), the details in the tooltip.
+    fn service_chip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (color, label, long): (u32, SharedString, SharedString) = match self.service.state() {
+            ServiceState::Running { .. } => (
+                theme::SUCCESS,
+                tr("ui.header.service_ok"),
+                tr("ui.service.running"),
+            ),
+            ServiceState::Connecting => (
+                theme::RUNNING,
+                tr("ui.service.connecting"),
+                tr("ui.service.connecting"),
+            ),
+            ServiceState::NeedsRoot => (
+                theme::ACCENT,
+                tr("ui.service.needs_root"),
+                tr("ui.service.needs_root"),
+            ),
+            ServiceState::Failed(_) => (
+                theme::DANGER,
+                tr("ui.service.stopped"),
+                tr("ui.service.stopped"),
+            ),
+        };
+        let mut lines = vec![long];
+        if let Some(view) = &self.global.view {
+            lines.push(trf(
+                "ui.header.service_root",
+                &[("path", view.active_root.display().to_string())],
+            ));
+        }
+        lines.push(trf(
+            "ui.header.app_version",
+            &[("version", env!("CARGO_PKG_VERSION").to_string())],
+        ));
+        lines.push(tr("ui.header.service_open"));
+        let chip = div()
+            .id("service-chip")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .h(px(28.))
+            .px_2()
+            .rounded(theme::radius_small())
+            .whitespace_nowrap()
+            .text_size(px(theme::TEXT_META))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
+            .on_click(cx.listener(|this, _, window, cx| this.go(Route::GlobalSettings, window, cx)))
+            .child(status_dot(Some(color)))
+            .child(label);
+        with_tooltip_lines(focusable(chip), lines)
+    }
+
+    fn header(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let size = HeaderSize::of(f32::from(window.viewport_size().width));
         let project_label: SharedString = match &self.project {
             Some(p) => settings::project_name(self, p).into(),
             None => tr("ui.header.all_projects"),
         };
+        // Same set as the inbox list: the decisions of the filtered project.
         let waiting = self.store.inbox_of(self.project.as_ref()).count();
-        let running = viewmodel::header_running_text(&self.store.counters);
-        let queued = trn("ui.header.queued", self.store.counters.queued);
-        let harnesses = viewmodel::harness_usage_text(&self.store.counters);
+        let switcher = div()
+            .id("project-switcher")
+            .flex()
+            .flex_shrink(1.)
+            .min_w_0()
+            .max_w(px(if size == HeaderSize::Compact {
+                180.
+            } else {
+                240.
+            }))
+            .items_center()
+            .gap_1p5()
+            .px(px(10.))
+            .h(px(32.))
+            .rounded(theme::radius_small())
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .text_size(px(theme::TEXT_SECONDARY))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(project_label.clone())
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.project_menu = !this.project_menu;
+                if this.project_menu {
+                    this.load_addable_projects(window, cx);
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(project_label.clone()),
+            )
+            .child(icon_colored(
+                AppIcon::ChevronDown,
+                ICON_SMALL,
+                theme::TEXT_SUBTLE,
+            ));
+        let switcher = with_tooltip(focusable(switcher), project_label);
+        let mut nav = div().flex().flex_none().items_center().gap_0p5();
+        for (index, entry) in NAV.iter().enumerate() {
+            let badge = (entry.3 == NavTarget::Inbox).then_some(waiting);
+            nav = nav.child(self.nav_item(index, badge, size, cx));
+        }
+        let new_task = with_tooltip(
+            button_with_icon(
+                "new-task",
+                AppIcon::Plus,
+                tr("ui.header.new_task"),
+                BtnKind::Primary,
+            ),
+            shortcut_text("N"),
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx)));
         div()
             .flex()
             .flex_none()
@@ -461,6 +884,7 @@ impl Shell {
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap_2()
                     .child(img(crate::logo::header_logo()).size(px(24.)))
@@ -475,118 +899,12 @@ impl Shell {
                             .child(div().text_color(c(theme::ACCENT)).child("Pot")),
                     ),
             )
-            .child(
-                div()
-                    .id("project-switcher")
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .px(px(10.))
-                    .h(px(32.))
-                    .rounded(theme::radius_small())
-                    .border_1()
-                    .border_color(c(theme::BORDER_STRONG))
-                    .text_size(px(theme::TEXT_SECONDARY))
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.project_menu = !this.project_menu;
-                        if this.project_menu {
-                            this.load_addable_projects(window, cx);
-                        }
-                        cx.notify();
-                    }))
-                    .child(project_label)
-                    .child(div().text_color(c(theme::TEXT_SUBTLE)).child("▾")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_0p5()
-                    .child(self.nav_item("nav-tasks", tr("ui.nav.tasks"), Route::Cockpit, None, cx))
-                    .child(self.nav_item(
-                        "nav-inbox",
-                        tr("ui.nav.your_turn"),
-                        Route::Inbox,
-                        Some(waiting),
-                        cx,
-                    ))
-                    .child(self.nav_item(
-                        "nav-kanban",
-                        tr("ui.nav.kanban"),
-                        Route::Kanban,
-                        None,
-                        cx,
-                    ))
-                    .child(self.nav_item(
-                        "nav-orch",
-                        tr("ui.nav.orchestrations"),
-                        Route::Orchestrations,
-                        None,
-                        cx,
-                    ))
-                    .child(self.nav_item(
-                        "nav-agents",
-                        tr("ui.nav.agents"),
-                        Route::Agents,
-                        None,
-                        cx,
-                    ))
-                    .child(self.nav_item("nav-chats", tr("ui.nav.chats"), Route::Chats, None, cx))
-                    .child(self.nav_item(
-                        "nav-settings",
-                        tr("ui.nav.settings"),
-                        Route::Settings,
-                        None,
-                        cx,
-                    )),
-            )
+            .child(switcher)
+            .child(nav)
             .child(div().flex_1())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .min_w_0()
-                    .flex_shrink(1.)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_size(px(theme::TEXT_META))
-                    .text_color(c(theme::TEXT_SUBTLE))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(status_dot(Some(theme::SUCCESS)))
-                            .child(running),
-                    )
-                    .child(queued)
-                    .child(harnesses),
-            )
-            .child(
-                onboarding::service_chip_content(self)
-                    .id("service-chip")
-                    .flex_none()
-                    .whitespace_nowrap()
-                    .px_2()
-                    .h(px(28.))
-                    .rounded(theme::radius_small())
-                    .cursor_pointer()
-                    .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.go(Route::GlobalSettings, window, cx)
-                    })),
-            )
-            .child(
-                button("new-task", tr("ui.header.new_task"), BtnKind::Primary)
-                    .flex_none()
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx)),
-                    ),
-            )
+            .child(self.counters(size))
+            .child(self.service_chip(cx))
+            .child(new_task)
     }
 
     fn project_menu_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -605,7 +923,7 @@ impl Shell {
             .shadow_lg();
         let row =
             |id: SharedString, label: SharedString, sub: Option<SharedString>, selected: bool| {
-                let mut row = div()
+                let row = div()
                     .id(id)
                     .flex()
                     .items_center()
@@ -615,8 +933,10 @@ impl Shell {
                     .rounded(theme::radius_small())
                     .text_size(px(theme::TEXT_SECONDARY))
                     .cursor_pointer()
+                    .role(Role::MenuItem)
                     .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-                    .child(div().flex_1().child(label));
+                    .child(div().flex_1().min_w_0().child(label));
+                let mut row = focusable(row);
                 if let Some(sub) = sub {
                     row = row.child(
                         div()
@@ -695,9 +1015,34 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Keyboard shortcuts need focus inside the shell. At start, and when the focused element
+        // went away (a closed dialog, a removed row), focus comes back to the shell root.
+        if window.focused(cx).is_none() {
+            self.focus.focus(window, cx);
+        }
         let mut root = div()
             .id("shell")
             .track_focus(&self.focus)
+            .key_context(KEY_CONTEXT)
+            .on_action(
+                cx.listener(|this, _: &NewTask, window, cx| this.go(Route::NewTask, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &GoTasks, window, cx| this.go_nav(0, window, cx)))
+            .on_action(cx.listener(|this, _: &GoYourTurn, window, cx| this.go_nav(1, window, cx)))
+            .on_action(cx.listener(|this, _: &GoKanban, window, cx| this.go_nav(2, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &GoOrchestrations, window, cx| this.go_nav(3, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &GoAgents, window, cx| this.go_nav(4, window, cx)))
+            .on_action(cx.listener(|this, _: &GoChats, window, cx| this.go_nav(5, window, cx)))
+            .on_action(cx.listener(|this, _: &GoSettings, window, cx| this.go_nav(6, window, cx)))
+            .on_action(cx.listener(|this, _: &CloseDialog, _, cx| {
+                if this.close_top_dialog() {
+                    cx.notify();
+                } else {
+                    cx.propagate();
+                }
+            }))
             .relative()
             .size_full()
             .flex()
@@ -729,7 +1074,7 @@ impl Render for Shell {
                 Route::GlobalSettings => global_settings::render(self, window, cx),
             }
         };
-        root = root.child(self.header(cx));
+        root = root.child(self.header(window, cx));
         // A lost connection explains the other errors: it is shown alone.
         let banner = match (&self.store.connection, &self.store.error) {
             (Some(reason), _) => Some(format!("{} {reason}", tr("ui.app.connection_lost"))),

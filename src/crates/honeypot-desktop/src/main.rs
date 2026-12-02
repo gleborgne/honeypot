@@ -243,6 +243,8 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             fonts::register(cx);
+            // Ctrl+N, Ctrl+1 … Ctrl+7, Esc, and the shortcuts of each screen.
+            app::bind_keys(cx);
             cx.set_global(Config {
                 client,
                 route,
