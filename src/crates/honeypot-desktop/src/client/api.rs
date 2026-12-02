@@ -49,6 +49,8 @@ pub struct ApiTask {
     pub project: ProjectId,
     pub title: String,
     #[serde(default)]
+    pub description: String,
+    #[serde(default)]
     pub success_criteria: Vec<String>,
     #[serde(default)]
     pub ticket_url: Option<String>,
@@ -275,6 +277,8 @@ pub struct ApiDiagnostic {
     pub severity: String,
     #[serde(default)]
     pub path: Option<String>,
+    #[serde(default)]
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -806,7 +810,7 @@ pub fn input_summary(input: Option<&Value>) -> String {
     let Some(input) = input else {
         return String::new();
     };
-    for key in ["command", "file_path", "path", "url", "pattern"] {
+    for key in ["command", "file_path", "path", "url", "pattern", "query"] {
         if let Some(text) = input.get(key).and_then(Value::as_str) {
             return text.to_owned();
         }
@@ -1168,6 +1172,129 @@ pub fn agent_setting(entry: &ApiCatalogEntry) -> AgentSetting {
     }
 }
 
+/// `true` when two paths name the same file (the service may write `\\` or `/`).
+pub fn same_path(a: &str, b: &str) -> bool {
+    a.replace('\\', "/") == b.replace('\\', "/")
+}
+
+fn strings(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A permission rule as text: a mode (`ask`) or its allowed patterns joined by commas.
+fn rule_text(rule: &Value) -> String {
+    match rule {
+        Value::String(mode) => mode.clone(),
+        Value::Array(_) => strings(Some(rule)).join(", "),
+        other => other.to_string(),
+    }
+}
+
+/// Every field of an agent file in readable form. `diagnostics` are all the diagnostics of the
+/// catalog; only those of this file are kept.
+pub fn agent_detail(entry: &ApiCatalogEntry, diagnostics: &[ApiDiagnostic]) -> AgentDetail {
+    use honeypot_core::{AgentOption, HarnessKind};
+    let def = &entry.definition;
+    let text = |key: &str| str_field(def, key).map(str::to_owned);
+    let harness = text("harness").unwrap_or_default();
+    let tools = def.get("tools");
+    let tools_allow = tools
+        .and_then(|t| t.get("allow"))
+        .filter(|v| v.is_array())
+        .map(|v| strings(Some(v)));
+    let tools_deny = strings(tools.and_then(|t| t.get("deny")));
+    let skills = strings(def.get("skills"));
+    let mcp_servers: Vec<McpLine> = def
+        .get("mcp_servers")
+        .and_then(Value::as_array)
+        .map(|servers| {
+            servers
+                .iter()
+                .map(|s| {
+                    let transport = str_field(s, "type").unwrap_or("stdio").to_owned();
+                    let target = match str_field(s, "url") {
+                        Some(url) => url.to_owned(),
+                        None => {
+                            std::iter::once(str_field(s, "command").unwrap_or_default().to_owned())
+                                .chain(strings(s.get("args")))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        }
+                    };
+                    McpLine {
+                        name: str_field(s, "name").unwrap_or_default().to_owned(),
+                        transport,
+                        target,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let user_settings = def
+        .get("user_settings")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let permissions = [
+        "edit_files",
+        "run_commands",
+        "network",
+        "delete_files",
+        "git_push",
+    ]
+    .iter()
+    .filter_map(|key| {
+        def.get("permissions")
+            .and_then(|p| p.get(*key))
+            .map(|rule| ((*key).to_owned(), rule_text(rule)))
+    })
+    .collect();
+    let unsupported = serde_json::from_value::<HarnessKind>(Value::String(harness.clone()))
+        .map(|kind| {
+            [
+                (AgentOption::McpServers, !mcp_servers.is_empty()),
+                (AgentOption::Skills, !skills.is_empty()),
+                (AgentOption::ToolsAllow, tools_allow.is_some()),
+                (AgentOption::ToolsDeny, !tools_deny.is_empty()),
+                (AgentOption::NoUserSettings, !user_settings),
+            ]
+            .into_iter()
+            .filter(|(option, used)| *used && !kind.supports(*option))
+            .map(|(option, _)| option.field().to_owned())
+            .collect()
+        })
+        .unwrap_or_default();
+    AgentDetail {
+        name: entry.name.clone(),
+        scope: scope(&entry.scope),
+        file: entry.path.clone(),
+        harness,
+        model: text("model"),
+        effort: text("effort"),
+        permissions,
+        user_settings,
+        tools_allow,
+        tools_deny,
+        skills,
+        mcp_servers,
+        fallback: text("fallback"),
+        instructions: text("instructions").unwrap_or_default(),
+        diagnostics: diagnostics
+            .iter()
+            .filter(|d| d.path.as_deref().is_some_and(|p| same_path(p, &entry.path)))
+            .map(|d| d.message.clone())
+            .collect(),
+        unsupported,
+    }
+}
+
 pub fn project_settings(project: &ApiProject, agents: &[ApiCatalogEntry]) -> ProjectSettings {
     ProjectSettings {
         id: project.id.clone(),
@@ -1297,6 +1424,9 @@ pub struct ApiChat {
     pub model: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
+    /// Agent definition (`chat` by default).
+    #[serde(default)]
+    pub agent: Option<String>,
     pub last_activity: Timestamp,
     #[serde(default)]
     pub live: Option<ApiLive>,
@@ -1341,19 +1471,21 @@ pub fn chat_summary(chat: &ApiChat, now: Timestamp) -> ChatSummary {
         id: chat.id.clone(),
         title: chat.title.clone().unwrap_or_default(),
         agent: harness_label(&chat.harness, chat.model.as_deref()),
+        agent_def: chat.agent.clone().unwrap_or_else(|| "chat".to_owned()),
         minutes_ago: minutes_between(chat.last_activity, now),
     }
 }
 
 pub fn chat_detail(detail: ApiChatDetail, now: Timestamp) -> ChatDetail {
+    let entries = transcript_entries(&detail.entries);
     ChatDetail {
         summary: chat_summary(&detail.chat, now),
-        entries: transcript_entries(&detail.entries),
         live: detail.chat.live.map(Into::into),
-        // The service does not report the files a chat wrote yet.
-        writing: None,
+        // The engine does not track files: they come from the tool calls of the conversation.
+        writing: crate::viewmodel::chat_writing(&entries, detail.chat.live.is_some_and(|l| l.busy)),
+        changed: crate::viewmodel::chat_changed(&entries, &detail.home),
         home: detail.home,
-        changed: Vec::new(),
+        entries,
     }
 }
 
@@ -1774,6 +1906,64 @@ mod tests {
     }
 
     #[test]
+    fn agent_detail_reads_every_field_and_flags_unsupported_ones() {
+        let entry: ApiCatalogEntry = serde_json::from_value(json!({
+            "name": "dev", "scope": "project", "path": "agents\\dev.yaml",
+            "definition": {
+                "name": "dev", "harness": "codex", "model": "gpt-5", "effort": "high",
+                "instructions": "Write Rust.", "skills": ["rust"],
+                "user_settings": false,
+                "tools": {"allow": ["Read"], "deny": ["WebSearch"]},
+                "permissions": {"run_commands": ["cargo *"], "edit_files": "workspace"},
+                "mcp_servers": [
+                    {"name": "git", "command": "uvx", "args": ["mcp-git"]},
+                    {"name": "docs", "type": "http", "url": "https://x.test/mcp"}
+                ]
+            }
+        }))
+        .unwrap();
+        let diagnostics = vec![
+            ApiDiagnostic {
+                severity: "warning".into(),
+                path: Some("agents/dev.yaml".into()),
+                message: "careful".into(),
+            },
+            ApiDiagnostic {
+                severity: "error".into(),
+                path: Some("agents/other.yaml".into()),
+                message: "elsewhere".into(),
+            },
+        ];
+        let agent = agent_detail(&entry, &diagnostics);
+        assert_eq!(agent.scope, Scope::Project);
+        assert_eq!(agent.effort.as_deref(), Some("high"));
+        assert_eq!(
+            agent.permissions,
+            vec![
+                ("edit_files".to_owned(), "workspace".to_owned()),
+                ("run_commands".to_owned(), "cargo *".to_owned())
+            ]
+        );
+        assert_eq!(agent.mcp_servers[0].target, "uvx mcp-git");
+        assert_eq!(agent.mcp_servers[1].transport, "http");
+        assert_eq!(agent.tools_allow, Some(vec!["Read".to_owned()]));
+        assert_eq!(agent.diagnostics, vec!["careful".to_owned()]);
+        // Codex honours MCP servers and `tools.deny` only.
+        assert_eq!(
+            agent.unsupported,
+            vec!["skills", "tools.allow", "user_settings"]
+        );
+        let claude = ApiCatalogEntry {
+            definition: json!({"harness": "claude", "skills": ["x"]}),
+            ..entry
+        };
+        let agent = agent_detail(&claude, &[]);
+        assert!(agent.unsupported.is_empty());
+        assert!(agent.user_settings);
+        assert_eq!(agent.tools_allow, None);
+    }
+
+    #[test]
     fn orchestration_summary_reads_the_definition() {
         let entry = ApiCatalogEntry {
             name: "fake-flow".into(),
@@ -1883,6 +2073,7 @@ mod tests {
         let detail = chat_detail(detail, now);
         assert_eq!(detail.summary.title, "");
         assert_eq!(detail.summary.agent, "claude · opus");
+        assert_eq!(detail.summary.agent_def, "chat");
         assert_eq!(detail.summary.minutes_ago, 10);
         assert_eq!(detail.home, "C:/home/demo");
         assert_eq!(detail.entries.len(), 1);

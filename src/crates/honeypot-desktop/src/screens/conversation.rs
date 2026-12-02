@@ -343,17 +343,59 @@ pub fn bubbles(
     answer: Answer,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let mut list = div()
+    bubbles_with_status(
+        messages,
+        busy.then(|| tr("ui.chats.working")),
+        id,
+        source,
+        thumbs,
+        answer,
+        cx,
+    )
+}
+
+/// The "the agent is working" line: a green dot and what the agent is doing.
+fn working_line(text: SharedString) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_size(px(theme::TEXT_SECONDARY))
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(status_dot(Some(theme::SUCCESS)))
+        .child(text)
+}
+
+/// Same as [`bubbles`] with the text of the working line (`None`: no turn is running).
+pub fn bubbles_with_status(
+    messages: &[ChatMessage],
+    status: Option<SharedString>,
+    id: &'static str,
+    source: &AttachmentSource,
+    thumbs: &Thumbs,
+    answer: Answer,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    // The scroller takes the whole width; the conversation is a centered column inside it.
+    let list = div()
         .id(id)
         .flex_1()
         .min_h_0()
         .flex()
         .flex_col()
-        .gap_3()
-        .p_5()
+        .items_center()
+        .px_5()
         .overflow_y_scroll();
+    let mut column = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_4()
+        .w_full()
+        .max_w(px(820.))
+        .py_5();
     for (n, message) in messages.iter().enumerate() {
-        list = list.child(match message {
+        column = column.child(match message {
             ChatMessage::User {
                 text,
                 images,
@@ -364,10 +406,12 @@ pub fn bubbles(
                     .flex_col()
                     .gap_1()
                     .max_w(px(560.))
-                    .px_3()
-                    .py_2()
-                    .rounded(theme::radius())
-                    .bg(theme::accent_soft());
+                    .px_3p5()
+                    .py_2p5()
+                    .rounded(theme::radius_section())
+                    .rounded_br(px(4.))
+                    .bg(c(theme::TEXT))
+                    .text_color(c(theme::SURFACE));
                 if !text.is_empty() {
                     bubble = bubble.child(text.clone());
                 }
@@ -380,35 +424,53 @@ pub fn bubbles(
                     bubble = bubble.child(row);
                 }
                 if *waiting {
-                    bubble = bubble.child(muted(tr("ui.chats.waiting")));
+                    bubble = bubble.child(
+                        div()
+                            .text_size(px(theme::TEXT_SECONDARY))
+                            .text_color(c(theme::BORDER_STRONG))
+                            .child(tr("ui.chats.waiting")),
+                    );
                 }
                 div().flex().justify_end().child(bubble)
             }
             ChatMessage::Agent { text, tools } => {
-                let mut bubble = div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .max_w(px(640.))
-                    .px_3()
-                    .py_2()
-                    .rounded(theme::radius())
-                    .bg(c(theme::SURFACE))
-                    .border_1()
-                    .border_color(c(theme::BORDER));
-                for paragraph in text {
-                    bubble = bubble.child(div().child(paragraph.clone()));
+                // The tool chips sit above the words of the agent, as in the mockup.
+                let mut group = div().flex().flex_col().gap_2().max_w(px(720.));
+                if !tools.is_empty() {
+                    let mut chips = div().flex().flex_wrap().gap_1p5();
+                    for tool in tools {
+                        chips = chips.child(
+                            div()
+                                .px_2()
+                                .py(px(2.))
+                                .rounded(px(6.))
+                                .bg(c(theme::SURFACE_MUTED))
+                                .text_size(px(theme::TEXT_META))
+                                .font_family(theme::MONO)
+                                .text_color(c(theme::TEXT_STRONG_MUTED))
+                                .child(viewmodel::tool_chip_text(tool)),
+                        );
+                    }
+                    group = group.child(chips);
                 }
-                for tool in tools {
-                    bubble = bubble.child(
-                        div()
-                            .text_size(px(theme::TEXT_META))
-                            .font_family(theme::MONO)
-                            .text_color(c(theme::TEXT_SUBTLE))
-                            .child(viewmodel::tool_use_text(tool)),
-                    );
+                if !text.is_empty() {
+                    let mut bubble = div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .px_3p5()
+                        .py_2p5()
+                        .rounded(theme::radius_section())
+                        .rounded_bl(px(4.))
+                        .bg(c(theme::SURFACE_SOFT))
+                        .border_1()
+                        .border_color(c(theme::BORDER));
+                    for paragraph in text {
+                        bubble = bubble.child(div().child(paragraph.clone()));
+                    }
+                    group = group.child(bubble);
                 }
-                div().flex().child(bubble)
+                div().flex().child(group)
             }
             ChatMessage::Permission {
                 request,
@@ -470,8 +532,8 @@ pub fn bubbles(
                 .child(text.clone()),
         });
     }
-    if busy {
-        list = list.child(muted(tr("ui.chats.working")));
+    if let Some(status) = status {
+        column = column.child(working_line(status));
     }
-    list
+    list.child(column)
 }

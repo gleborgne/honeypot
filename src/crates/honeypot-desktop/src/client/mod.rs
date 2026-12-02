@@ -178,6 +178,25 @@ pub struct NewTaskRequest {
     pub options: LaunchOptions,
 }
 
+/// What the edit form shows of an existing task.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskFields {
+    pub project: ProjectId,
+    pub title: String,
+    pub description: String,
+    pub criteria: Vec<String>,
+    pub depends_on: Option<TaskId>,
+}
+
+/// What the edit form saves (`PATCH` of the task, then its dependency).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskEdit {
+    pub title: String,
+    pub description: String,
+    pub criteria: Vec<String>,
+    pub depends_on: Option<TaskId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LaunchOptions {
     pub orchestration: String,
@@ -486,6 +505,42 @@ pub struct OrchestrationSummary {
     pub valid: bool,
 }
 
+/// One MCP server of an agent, as a line to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpLine {
+    pub name: String,
+    /// `stdio`, `http` or `sse`.
+    pub transport: String,
+    /// The command line (`stdio`) or the URL.
+    pub target: String,
+}
+
+/// An agent definition of the catalog, every field readable (the Agents screen).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentDetail {
+    pub name: String,
+    pub scope: Scope,
+    /// The YAML file, as the service reports it.
+    pub file: String,
+    pub harness: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// `(action, rule)` in the order of the spec: `edit_files`, `run_commands`...
+    pub permissions: Vec<(String, String)>,
+    pub user_settings: bool,
+    /// `None`: the harness default set.
+    pub tools_allow: Option<Vec<String>>,
+    pub tools_deny: Vec<String>,
+    pub skills: Vec<String>,
+    pub mcp_servers: Vec<McpLine>,
+    pub fallback: Option<String>,
+    pub instructions: String,
+    /// Validation diagnostics of the catalog about this file (translated by the service).
+    pub diagnostics: Vec<String>,
+    /// YAML fields the agent sets and its harness ignores (`HarnessKind::supports`).
+    pub unsupported: Vec<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PermissionProfile {
     ReadOnly,
@@ -537,6 +592,8 @@ pub struct ChatSummary {
     pub title: String,
     /// `claude · sonnet`.
     pub agent: String,
+    /// Name of the agent definition the chat runs (`chat` by default).
+    pub agent_def: String,
     pub minutes_ago: u32,
 }
 
@@ -701,6 +758,10 @@ pub trait ServiceClient: Send + Sync + 'static {
     /// All tasks of all projects, in priority order (the "To do" order matters).
     fn kanban(&self) -> ClientResult<Vec<TaskCard>>;
     fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId>;
+    /// Title, description, criteria and dependency of a task, to fill the edit form.
+    fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields>;
+    /// Saves the edit form of a task.
+    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()>;
     /// Opens the launch of an execution for an existing task.
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId>;
     /// Sorts the priorities of the "To do" column.
@@ -738,6 +799,10 @@ pub trait ServiceClient: Send + Sync + 'static {
     fn review(&self, task: &TaskId) -> ClientResult<ReviewView>;
 
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>>;
+    /// The agents visible from a project (all root agents without one).
+    fn agents(&self, project: Option<&ProjectId>) -> ClientResult<Vec<AgentDetail>>;
+    /// Reads the root folder again (`POST /catalog/reload`), after a YAML file was edited.
+    fn reload_catalog(&self) -> ClientResult<()>;
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings>;
 
     fn chats(&self, project: &ProjectId) -> ClientResult<Vec<ChatSummary>>;

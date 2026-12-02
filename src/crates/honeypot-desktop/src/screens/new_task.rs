@@ -32,6 +32,8 @@ pub struct NewTaskState {
     repos: Vec<(String, bool)>,
     orchestrations: Vec<String>,
     notice: Option<String>,
+    /// The task being edited: the form saves it instead of creating a new one.
+    editing: Option<TaskId>,
 }
 
 impl NewTaskState {
@@ -63,12 +65,37 @@ impl NewTaskState {
             repos: vec![],
             orchestrations: vec![],
             notice: None,
+            editing: None,
         }
+    }
+
+    /// Opens the form on an existing task. Called after the screen opened; the fields come
+    /// from the service (`fields`).
+    pub fn edit(
+        &mut self,
+        task: TaskId,
+        fields: &TaskFields,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        self.editing = Some(task);
+        self.notice = None;
+        self.project = Some(fields.project.clone());
+        self.depends_on = fields.depends_on.clone();
+        self.title
+            .update(cx, |i, cx| i.set_value(fields.title.clone(), window, cx));
+        self.description.update(cx, |i, cx| {
+            i.set_value(fields.description.clone(), window, cx)
+        });
+        self.criteria.update(cx, |i, cx| {
+            i.set_value(fields.criteria.join("\n"), window, cx)
+        });
     }
 
     /// Called when the screen opens: default project and the lists the form needs.
     pub fn prepare(&mut self, project: Option<ProjectId>, store: &Store) {
         self.notice = None;
+        self.editing = None;
         if self.project.is_none() || project.is_some() {
             self.project = project.or_else(|| store.projects.first().map(|p| p.id.clone()));
         }
@@ -87,6 +114,7 @@ impl NewTaskState {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) {
+        self.editing = None;
         self.project = Some(project);
         self.depends_on = None;
         self.sync_repos(store);
@@ -138,7 +166,63 @@ fn lines(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Opens the edit form on a task (the "Modifier" button of the task detail).
+pub fn open_edit(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.go(Route::NewTask, window, cx);
+    let id = task.clone();
+    let wanted = task.clone();
+    shell.call(
+        window,
+        cx,
+        move |client| client.task_fields(&wanted),
+        move |shell, fields, window, cx| {
+            shell.new_task.edit(id, &fields, window, cx);
+            cx.notify();
+        },
+    );
+}
+
+fn clear(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let st = &shell.new_task;
+    for input in [&st.title, &st.ticket, &st.when_at] {
+        input.update(cx, |i, cx| i.set_value("", window, cx));
+    }
+    for area in [&st.description, &st.criteria] {
+        area.update(cx, |i, cx| i.set_value("", window, cx));
+    }
+}
+
+fn save_edit(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+    let st = &shell.new_task;
+    let title = st.title.read(cx).value().trim().to_string();
+    if title.is_empty() {
+        shell.new_task.notice = Some(tr("ui.new_task.title_required").to_string());
+        cx.notify();
+        return;
+    }
+    let edit = TaskEdit {
+        title,
+        description: st.description.read(cx).value().to_string(),
+        criteria: lines(&st.criteria.read(cx).value()),
+        depends_on: st.depends_on.clone(),
+    };
+    let id = task.clone();
+    shell.call(
+        window,
+        cx,
+        move |client| client.update_task(&task, edit),
+        move |shell, (), window, cx| {
+            clear(shell, window, cx);
+            shell.new_task.editing = None;
+            shell.open_task(&id, window, cx);
+        },
+    );
+}
+
 fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    if let Some(task) = shell.new_task.editing.clone() {
+        return save_edit(shell, task, window, cx);
+    }
     let st = &shell.new_task;
     let title = st.title.read(cx).value().trim().to_string();
     let Some(project) = st.project.clone() else {
@@ -180,13 +264,7 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         cx,
         move |client| client.create_task(request),
         move |shell, id, window, cx| {
-            let st = &shell.new_task;
-            for input in [&st.title, &st.ticket, &st.when_at] {
-                input.update(cx, |i, cx| i.set_value("", window, cx));
-            }
-            for area in [&st.description, &st.criteria] {
-                area.update(cx, |i, cx| i.set_value("", window, cx));
-            }
+            clear(shell, window, cx);
             match launch {
                 LaunchWhen::Todo => shell.go(Route::Kanban, window, cx),
                 _ => shell.open_task(&id, window, cx),
@@ -197,6 +275,7 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 
 pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let st = &shell.new_task;
+    let editing = st.editing.clone();
     let field = |label: SharedString, content: AnyElement| {
         div()
             .flex()
@@ -239,6 +318,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     );
     for task in shell.store.tasks.iter().filter(|t| {
         Some(&t.project) == st.project.as_ref()
+            && Some(&t.id) != editing.as_ref()
             && t.status != Some(honeypot_core::ExecutionStatus::Succeeded)
     }) {
         let id = task.id.clone();
@@ -337,19 +417,29 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .w_full()
         .max_w(px(760.))
         .p_6()
-        .child(page_title(tr("ui.new_task.title")))
-        .child(field(
+        .child(page_title(if editing.is_some() {
+            tr("ui.new_task.edit_title")
+        } else {
+            tr("ui.new_task.title")
+        }));
+    // The project and the ticket are fixed once the task exists.
+    if editing.is_none() {
+        form = form.child(field(
             tr("ui.new_task.project"),
             projects.into_any_element(),
-        ))
-        .child(field(
-            tr("ui.new_task.name"),
-            Input::new(&st.title).into_any_element(),
-        ))
-        .child(field(
+        ));
+    }
+    form = form.child(field(
+        tr("ui.new_task.name"),
+        Input::new(&st.title).into_any_element(),
+    ));
+    if editing.is_none() {
+        form = form.child(field(
             tr("ui.new_task.ticket"),
             Input::new(&st.ticket).into_any_element(),
-        ))
+        ));
+    }
+    form = form
         .child(field(
             tr("ui.new_task.description"),
             Textarea::new(&st.description).into_any_element(),
@@ -361,8 +451,9 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .child(field(
             tr("ui.new_task.depends_on"),
             depends.into_any_element(),
-        ))
-        .child(
+        ));
+    if editing.is_none() {
+        form = form.child(
             card()
                 .p_4()
                 .gap_3()
@@ -375,10 +466,12 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .child(field(tr("ui.launch.mode"), modes.into_any_element()))
                 .child(field(tr("ui.launch.repos"), repos.into_any_element())),
         );
+    }
     if let Some(notice) = st.notice.clone() {
         form = form.child(div().text_color(c(theme::DANGER)).child(notice));
     }
     let create_label = match st.when {
+        _ if editing.is_some() => tr("ui.common.save"),
         When::Now => tr("ui.new_task.create_and_launch"),
         When::At => tr("ui.new_task.create_and_schedule"),
         When::Todo => tr("ui.new_task.create"),
@@ -390,7 +483,10 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             .gap_2()
             .child(
                 button("nt-cancel", tr("ui.common.cancel"), BtnKind::Secondary).on_click(
-                    cx.listener(|this, _, window, cx| this.go(Route::Kanban, window, cx)),
+                    cx.listener(|this, _, window, cx| match this.new_task.editing.take() {
+                        Some(task) => this.open_task(&task, window, cx),
+                        None => this.go(Route::Kanban, window, cx),
+                    }),
                 ),
             )
             .child(

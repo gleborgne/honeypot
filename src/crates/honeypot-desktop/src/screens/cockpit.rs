@@ -344,6 +344,7 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
     let Some(exec) = shell.cockpit.exec.clone() else {
         // Never started: offer the launch.
         let launch_task = card.id.clone();
+        let edit_task = card.id.clone();
         return div()
             .flex_1()
             .flex()
@@ -359,12 +360,25 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             )
             .child(muted(tr("ui.cockpit.not_started")))
             .child(
-                button("launch-todo", tr("ui.cockpit.launch"), BtnKind::Primary).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.launch = Some(LaunchDialog::for_task(&launch_task, &this.store));
-                        cx.notify();
-                    }),
-                ),
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        button("edit-todo", tr("ui.cockpit.edit"), BtnKind::Secondary).on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                crate::screens::new_task::open_edit(this, &edit_task, window, cx)
+                            }),
+                        ),
+                    )
+                    .child(
+                        button("launch-todo", tr("ui.cockpit.launch"), BtnKind::Primary).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.launch =
+                                    Some(LaunchDialog::for_task(&launch_task, &this.store));
+                                cx.notify();
+                            }),
+                        ),
+                    ),
             )
             .into_any_element();
     };

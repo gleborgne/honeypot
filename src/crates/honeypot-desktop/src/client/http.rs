@@ -534,6 +534,60 @@ impl ServiceClient for HttpClient {
         Ok(task.id)
     }
 
+    fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
+        let detail = self.task_detail(task)?;
+        Ok(TaskFields {
+            project: detail.project,
+            title: detail.title,
+            description: detail.description,
+            criteria: detail.success_criteria,
+            // The form picks one dependency.
+            depends_on: detail.depends_on.first().cloned(),
+        })
+    }
+
+    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
+        let detail = self.task_detail(task)?;
+        let base = format!(
+            "/projects/{}/tasks/{}",
+            segment(detail.project.as_str()),
+            segment(task.as_str())
+        );
+        self.send(
+            Method::PATCH,
+            &base,
+            Some(&json!({
+                "title": edit.title,
+                "description": edit.description,
+                "success_criteria": edit.criteria,
+            })),
+        )?;
+        // Align the dependencies on the choice of the form.
+        for old in detail
+            .depends_on
+            .iter()
+            .filter(|d| Some(*d) != edit.depends_on.as_ref())
+        {
+            self.send(
+                Method::DELETE,
+                &format!("{base}/dependencies/{}", segment(old.as_str())),
+                None,
+            )?;
+        }
+        if let Some(new) = edit
+            .depends_on
+            .as_ref()
+            .filter(|d| !detail.depends_on.contains(d))
+        {
+            self.send(
+                Method::PUT,
+                &format!("{base}/dependencies/{}", segment(new.as_str())),
+                None,
+            )?;
+        }
+        Ok(())
+    }
+
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
         let project = self.project_of(task)?;
         self.start_in(&project, task, &options)
@@ -770,18 +824,38 @@ impl ServiceClient for HttpClient {
                 .unwrap_or(api::ApiDiagnostics {
                     diagnostics: Vec::new(),
                 });
-        let same = |a: &str, b: &str| a.replace('\\', "/") == b.replace('\\', "/");
         Ok(entries
             .iter()
             .map(|entry| {
                 let valid = !diagnostics.diagnostics.iter().any(|d| {
-                    d.severity == "error" && d.path.as_deref().is_some_and(|p| same(p, &entry.path))
+                    d.severity == "error"
+                        && d.path
+                            .as_deref()
+                            .is_some_and(|p| api::same_path(p, &entry.path))
                 });
                 // The service runs on this machine: show the file as written when readable.
                 let yaml = std::fs::read_to_string(&entry.path).ok();
                 api::orchestration_summary(entry, yaml, valid)
             })
             .collect())
+    }
+
+    fn agents(&self, project: Option<&ProjectId>) -> ClientResult<Vec<AgentDetail>> {
+        let entries = self.catalog("agents", project)?;
+        let lang = honeypot_i18n::current_locale();
+        let diagnostics: api::ApiDiagnostics = self
+            .get(&format!("/catalog/diagnostics?lang={lang}"))
+            .unwrap_or(api::ApiDiagnostics {
+                diagnostics: Vec::new(),
+            });
+        Ok(entries
+            .iter()
+            .map(|entry| api::agent_detail(entry, &diagnostics.diagnostics))
+            .collect())
+    }
+
+    fn reload_catalog(&self) -> ClientResult<()> {
+        self.post::<Value>("/catalog/reload", &json!({})).map(drop)
     }
 
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {

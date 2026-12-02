@@ -795,6 +795,18 @@ pub fn tool_use_text(tool: &ToolUse) -> String {
     }
 }
 
+/// The chip of a tool call under an agent message: `lu · notes/plan.md`, `commande · ls`.
+pub fn tool_chip_text(tool: &ToolUse) -> String {
+    let line = |key: &str, what: &String| trf(key, &[("what", what.clone())]).to_string();
+    match tool {
+        ToolUse::Read(what) => line("ui.chats.chip.read", what),
+        ToolUse::Write(what) => line("ui.chats.chip.write", what),
+        ToolUse::Command(what) => line("ui.chats.chip.command", what),
+        ToolUse::Web(what) => line("ui.chats.chip.web", what),
+        other => tool_use_text(other),
+    }
+}
+
 /// Folds a transcript into bubbles: the messages and tool calls of the agent between two human
 /// messages (or turn ends) share one bubble; permissions and errors stand alone.
 pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
@@ -858,6 +870,159 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
     out
 }
 
+/// Tool names that write a file.
+fn is_write_tool(lower: &str) -> bool {
+    matches!(
+        lower,
+        "write" | "edit" | "multiedit" | "notebookedit" | "write_file"
+    )
+}
+
+/// The path a tool call acts on (`file_path` or `path`).
+fn tool_path(input: &serde_json::Value) -> Option<&str> {
+    ["file_path", "path", "notebook_path"]
+        .iter()
+        .find_map(|key| input.get(*key).and_then(serde_json::Value::as_str))
+        .filter(|p| !p.is_empty())
+}
+
+/// `/` separators, no Windows verbatim prefix, no doubled separators, no trailing one.
+fn slashed(path: &str) -> String {
+    let path = path.trim().replace('\\', "/");
+    let path = path.strip_prefix("//?/").unwrap_or(&path);
+    let mut out = String::with_capacity(path.len());
+    for ch in path.chars() {
+        if ch == '/' && out.ends_with('/') {
+            continue;
+        }
+        out.push(ch);
+    }
+    while out.len() > 1 && out.ends_with('/') {
+        out.pop();
+    }
+    out
+}
+
+/// A path for display: one separator style, and the user's own home shown as `~`.
+pub fn display_path(path: &str, user_home: Option<&str>) -> String {
+    let path = slashed(path);
+    if let Some(home) = user_home.map(slashed).filter(|h| !h.is_empty()) {
+        // Drive letters compare without case.
+        let (p, h) = (path.to_ascii_lowercase(), home.to_ascii_lowercase());
+        if p == h {
+            return "~".to_owned();
+        }
+        if p.starts_with(&format!("{h}/")) {
+            return format!("~{}", &path[home.len()..]);
+        }
+    }
+    path
+}
+
+/// The current user's home folder, to shorten paths with `~`.
+pub fn user_home() -> Option<String> {
+    std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .ok()
+}
+
+/// A file path relative to the chat's home folder when it lies inside it.
+fn relative_to_home(path: &str, home: &str) -> String {
+    let (path, home) = (slashed(path), slashed(home));
+    if !home.is_empty() {
+        let (p, h) = (path.to_ascii_lowercase(), home.to_ascii_lowercase());
+        if p.starts_with(&format!("{h}/")) {
+            return path[home.len() + 1..].to_owned();
+        }
+    }
+    path
+}
+
+/// The files the agent of a chat wrote, in first-touch order. A file is "created" when it was
+/// written without having been read or edited before in the conversation, else "modified".
+/// The engine does not track files: this reads the tool calls.
+pub fn chat_changed(entries: &[TranscriptEntry], home: &str) -> Vec<(String, FileChange)> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out: Vec<(String, FileChange)> = Vec::new();
+    for entry in entries {
+        let TranscriptItem::ToolCall {
+            tool,
+            input,
+            is_error,
+            ..
+        } = &entry.item
+        else {
+            continue;
+        };
+        let Some(path) = tool_path(input) else {
+            continue;
+        };
+        let lower = tool.to_ascii_lowercase();
+        let path = relative_to_home(path, home);
+        let known = seen.contains(&path);
+        if !is_write_tool(&lower) {
+            if matches!(tool_use(tool, input), ToolUse::Read(_)) && !known {
+                seen.push(path);
+            }
+            continue;
+        }
+        if *is_error {
+            continue;
+        }
+        let change = if lower == "write" && !known {
+            FileChange::Created
+        } else {
+            FileChange::Modified
+        };
+        if !known {
+            seen.push(path.clone());
+        }
+        if !out.iter().any(|(name, _)| *name == path) {
+            out.push((path, change));
+        }
+    }
+    out
+}
+
+/// The file the agent is writing right now: the last tool call, still without result, of a
+/// running turn.
+pub fn chat_writing(entries: &[TranscriptEntry], busy: bool) -> Option<String> {
+    if !busy {
+        return None;
+    }
+    match &entries.last()?.item {
+        TranscriptItem::ToolCall {
+            tool,
+            input,
+            output: None,
+            ..
+        } if is_write_tool(&tool.to_ascii_lowercase()) => tool_path(input).map(slashed),
+        _ => None,
+    }
+}
+
+/// Lines (i18n keys) summarising what an agent with this permission profile may do.
+pub fn permission_lines(profile: PermissionProfile) -> &'static [&'static str] {
+    match profile {
+        PermissionProfile::ReadOnly => &["ui.chats.perm.read_home", "ui.chats.perm.no_write"],
+        PermissionProfile::ReadPlusTools => &[
+            "ui.chats.perm.read_home",
+            "ui.chats.perm.read_repos",
+            "ui.chats.perm.ask_write",
+        ],
+        PermissionProfile::WriteWorktree => &[
+            "ui.chats.perm.write_repos",
+            "ui.chats.perm.read_home",
+            "ui.chats.perm.ask_other",
+        ],
+        PermissionProfile::WriteHome => &[
+            "ui.chats.perm.write_home",
+            "ui.chats.perm.read_repos",
+            "ui.chats.perm.ask_other",
+        ],
+    }
+}
+
 /// The agent of the root folder that runs free chats by default (§9).
 pub const CHAT_AGENT: &str = "chat";
 
@@ -903,9 +1068,11 @@ pub fn new_chat(
     }
 }
 
-/// State of a chat session: the i18n key of its label and the tag colour.
-pub fn chat_state(live: Option<&LiveSession>) -> (&'static str, TagKind) {
+/// State of a chat session: the i18n key of its label and the tag colour. A chat that never
+/// ran is "ready", not "stopped".
+pub fn chat_state(live: Option<&LiveSession>, started: bool) -> (&'static str, TagKind) {
     match live {
+        None if !started => ("ui.chats.state_ready", TagKind::Info),
         None => ("ui.chats.state_stopped", TagKind::Info),
         Some(live) if live.busy => ("ui.chats.state_running", TagKind::Run),
         Some(_) => ("ui.chats.state_idle", TagKind::Wait),
@@ -1608,9 +1775,97 @@ mod tests {
             accepts_images: true,
             queues_mid_turn: false,
         };
-        assert_eq!(chat_state(None).0, "ui.chats.state_stopped");
-        assert_eq!(chat_state(Some(&live(true))).0, "ui.chats.state_running");
-        assert_eq!(chat_state(Some(&live(false))).0, "ui.chats.state_idle");
+        assert_eq!(chat_state(None, true).0, "ui.chats.state_stopped");
+        assert_eq!(
+            chat_state(Some(&live(true)), true).0,
+            "ui.chats.state_running"
+        );
+        assert_eq!(
+            chat_state(Some(&live(false)), true).0,
+            "ui.chats.state_idle"
+        );
+    }
+
+    #[test]
+    fn a_chat_that_never_ran_is_ready_not_stopped() {
+        assert_eq!(chat_state(None, false).0, "ui.chats.state_ready");
+    }
+
+    fn file_call(seq: u64, tool: &str, path: &str, done: bool) -> TranscriptEntry {
+        at(
+            seq,
+            TranscriptItem::ToolCall {
+                call_id: None,
+                tool: tool.into(),
+                input: serde_json::json!({ "file_path": path }),
+                output: done.then(|| serde_json::json!("ok")),
+                is_error: false,
+            },
+        )
+    }
+
+    #[test]
+    fn paths_are_shown_with_one_separator_style_and_the_user_home_as_tilde() {
+        assert_eq!(
+            display_path(r"C:\Users\me\HoneyPot/projets\demo", Some(r"c:\Users\me")),
+            "~/HoneyPot/projets/demo"
+        );
+        assert_eq!(display_path(r"\\?\C:\data\demo\", None), "C:/data/demo");
+        assert_eq!(display_path("/srv/demo", Some("/home/me")), "/srv/demo");
+        assert_eq!(display_path("/home/me", Some("/home/me")), "~");
+    }
+
+    #[test]
+    fn files_changed_by_a_chat_come_from_its_write_tool_calls() {
+        let entries = [
+            file_call(1, "Read", "C:/home/demo/plan-v1.md", true),
+            file_call(2, "Write", r"C:\home\demo\notes/quotas.md", true),
+            file_call(3, "Edit", "C:/home/demo/plan-v1.md", true),
+            file_call(4, "Edit", "C:/home/demo/plan-v1.md", true),
+            file_call(5, "Grep", "src", true),
+        ];
+        assert_eq!(
+            chat_changed(&entries, "C:/home/demo"),
+            vec![
+                ("notes/quotas.md".to_owned(), FileChange::Created),
+                ("plan-v1.md".to_owned(), FileChange::Modified),
+            ]
+        );
+        assert!(chat_changed(&[], "C:/home/demo").is_empty());
+    }
+
+    #[test]
+    fn a_file_being_written_shows_only_during_a_turn() {
+        let entries = [file_call(1, "Write", r"C:\home\plan.md", false)];
+        assert_eq!(
+            chat_writing(&entries, true).as_deref(),
+            Some("C:/home/plan.md")
+        );
+        assert_eq!(chat_writing(&entries, false), None);
+        let done = [file_call(1, "Write", "plan.md", true)];
+        assert_eq!(chat_writing(&done, true), None);
+    }
+
+    #[test]
+    fn tool_chips_name_the_action_then_its_target() {
+        let chip = |tool: &str, key: &str, v: &str| {
+            tool_chip_text(&tool_use(tool, &serde_json::json!({ key: v })))
+        };
+        assert!(chip("Read", "file_path", "notes/a.md").ends_with(" · notes/a.md"));
+        assert!(chip("Bash", "command", "ls").ends_with(" · ls"));
+        assert!(chip("WebSearch", "query", "x").ends_with(" · x"));
+    }
+
+    #[test]
+    fn every_permission_profile_has_lines() {
+        for profile in [
+            PermissionProfile::ReadOnly,
+            PermissionProfile::ReadPlusTools,
+            PermissionProfile::WriteWorktree,
+            PermissionProfile::WriteHome,
+        ] {
+            assert!(!permission_lines(profile).is_empty());
+        }
     }
 
     #[test]
