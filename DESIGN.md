@@ -75,8 +75,14 @@ copy the new version.
 
 ## Components
 
-- **Buttons.** Primary: `text` background, white 600 text. Secondary: white, `border-strong`.
-  Destructive: white, `danger` text, `#E0B4AE` border. Small: 4px 10px, 12px, radius 8px.
+- **Buttons.** Primary (`BtnKind::Primary`): `text` background, white 600 text, hover
+  `#3A3833`. Secondary: white, `border-strong`. Destructive: white, `danger` text, `#E0B4AE`
+  border. Accent (`BtnKind::Accent`): `accent` background, `text` 600 label; only for the answer
+  that unblocks an agent (Approve on a gate, Allow on a permission). Small: 4px 10px, 12px,
+  radius 8px. The accent is never the generic "primary" color.
+- **Selection.** Selected tabs, choices, toggles and nav items are neutral: `text` color and
+  weight, `surface-muted` background or `text` border/underline. Never `accent`: the accent
+  means "waiting for you".
 - **Chips.** Pill, 2px 10px, 13px. State chip = colored dot + label + duration.
 - **Status dot.** 7–8px circle. Filled = state color; ring (1.5px `text-subtle`) = to do.
 - **Step timeline.** Vertical list, one row per step with a 22px round marker. Done: check icon
@@ -91,8 +97,40 @@ copy the new version.
   reads `read`, writes `running`, commands `text`, HoneyPot tool `accent`, idle `bg`.
 - **Log.** Mono 12.5px rows: time (`placeholder`), kind (colored), text.
   Kinds: read `text-subtle`, write `write`, command `text`, mcp `link`, you `success`.
-- **Tabs.** 13px, 2px bottom border on the selected tab, selected text 600.
+- **Tabs.** 13px, 2px `text` bottom border on the selected tab, selected text 600.
+- **Header.** Logo, project switcher (chevron-down icon, ellipsis, full name in the tooltip),
+  nav (Lucide icon + label), counters, service chip, "New task". Three tiers on the window
+  width (`HeaderSize` in `app.rs`): below 1560px the nav is icon-only with a tooltip
+  (label, shortcut) and the counters fold into one chip (`2 running +2`); from 1560px the labels
+  come back and the chip reads `2 running · 2 queued`; from 1900px the counters are inline with
+  the harness quotas. The counters chip tooltip lists the details and says whether they cover
+  "All projects" (they are machine-wide). The "Your turn" badge (`accent`) counts the decisions
+  the inbox lists for the current project filter. The service chip reads "Service OK" and its
+  tooltip gives the state, the root folder and the app version.
 - **Message bar.** "To <agent>" label + input + primary "Send": talk to an agent without stopping it.
+
+## Focus and keyboard
+
+- **Focus ring.** Every interactive element shows a ring when focused from the keyboard
+  (`focus_visible`): 2px white gap then 2px `text` (`theme::focus_ring`). Mouse focus shows
+  nothing. `Btn`, icon buttons, tabs, choices, nav items and menu rows already have it, with a
+  tab stop. A custom clickable div goes through `components::focusable(div().id(..))`. A
+  disabled element sets `.tab_stop(false)`. Tab / Shift+Tab move between them (gpui-kit root);
+  Enter and Space fire `on_click`.
+- **App shortcuts** (`app::bind_keys`, context `HoneyPot`): Ctrl+N new task, Ctrl+1 … Ctrl+7
+  the nav sections in order, Esc closes the open dialog (`Shell::close_top_dialog`). On macOS
+  the `primary!` macro turns Ctrl into Cmd.
+- **Screen shortcuts.** A screen that wants its own keys (A/R to approve or reject, J/K to move):
+  1. declare `actions!(inbox, [Approve, Reject, Next, Previous])` in the screen module and a
+     `pub fn key_bindings() -> Vec<KeyBinding>` with a context such as `"Inbox && !Input"`
+     (`!Input` keeps letters for text fields);
+  2. add `cx.bind_keys(screens::inbox::key_bindings())` in `app::bind_keys`;
+  3. give the screen root `.key_context("Inbox").track_focus(&focus)` and
+     `.on_action(cx.listener(..))` handlers;
+  4. in render, call `shell.claim_focus(&focus, window, cx)` so the screen gets the keys when
+     nothing else is focused;
+  5. a dialog owned by the screen adds one line in `Shell::close_top_dialog` so Esc closes it.
+  Show each shortcut in the tooltip of its button (`ui.header.shortcut` style).
 
 ## Icons
 

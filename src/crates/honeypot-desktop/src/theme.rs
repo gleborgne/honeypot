@@ -1,7 +1,7 @@
 //! Design tokens. One place for every color, radius, font and size, named like the tokens of
 //! `DESIGN.md` (kebab-case there, SCREAMING_SNAKE here). Do not write a hex value anywhere else.
 
-use gpui_kit::{Hsla, Pixels, hsla, px, rgb};
+use gpui_kit::{BoxShadow, Hsla, Pixels, StyleRefinement, Styled, hsla, point, px, rgb};
 
 /// `0xRRGGBB` to a GPUI color.
 pub fn c(hex: u32) -> Hsla {
@@ -22,6 +22,10 @@ pub const PLACEHOLDER: u32 = 0x76726A;
 pub const BORDER: u32 = 0xE4E1D9;
 pub const BORDER_STRONG: u32 = 0xD6D2C8;
 pub const ACCENT: u32 = 0xE9A422;
+/// Primary button background on hover: `text`, one step lighter.
+pub const PRIMARY_HOVER: u32 = 0x3A3833;
+/// Keyboard focus ring (DESIGN.md "Focus"): drawn outside a white gap, so it shows on any fill.
+pub const FOCUS_RING: u32 = 0x1C1B19;
 pub const LINK: u32 = 0x7A4B00;
 pub const LINK_HOVER: u32 = 0x4F3000;
 pub const RUNNING: u32 = 0x3E7BFA;
@@ -50,6 +54,19 @@ pub fn accent_soft() -> Hsla {
     let mut color = c(ACCENT);
     color.a = 0x33 as f32 / 255.0;
     color
+}
+
+/// The keyboard focus ring: a 2 px white gap, then a 2 px `focus-ring` line. Use it as
+/// `.focus_visible(theme::focus_ring)`: it only shows when focus came from the keyboard.
+pub fn focus_ring(style: StyleRefinement) -> StyleRefinement {
+    let ring = |color: Hsla, spread: f32| BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    style.shadow(vec![ring(c(FOCUS_RING), 4.), ring(c(SURFACE), 2.)])
 }
 
 /// Backdrop behind a modal dialog.
