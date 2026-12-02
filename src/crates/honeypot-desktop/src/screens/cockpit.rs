@@ -560,12 +560,14 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .cloned()
             .collect()
     };
-    let decisions = decision_cards(shell, &waiting, breakpoint, window, cx);
     let rail_share = if waiting.is_empty() { 0.45 } else { 0.25 };
     let rail_max = ((layout::viewport_height(window) - 150.) * rail_share).max(120.);
     let strip = workstreams::strip(shell, &card, cx);
-    // A workstream pill chosen: its detail in place of the parent's work area.
+    // A workstream pill chosen: its detail in place of the parent's work area, under the
+    // decisions of that workstream only.
     if let Some(child) = shell.workstreams.shown(&card.id).cloned() {
+        let mine: Vec<Decision> = waiting.into_iter().filter(|d| d.task == child).collect();
+        let decisions = decision_cards(shell, &mine, breakpoint, window, cx);
         let has_chat = false;
         let detail = workstreams::detail(
             shell,
@@ -591,6 +593,7 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .children(lifecycle::toast(shell, cx))
             .into_any_element();
     }
+    let decisions = decision_cards(shell, &waiting, breakpoint, window, cx);
     let mut work = div().relative().flex_1().min_h_0().flex().child(
         div()
             .flex_1()

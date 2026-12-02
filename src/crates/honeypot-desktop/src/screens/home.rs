@@ -272,12 +272,14 @@ fn workstream_strip(row: &HomeRow) -> Option<Div> {
     if row.workstreams.is_empty() {
         return None;
     }
+    // It wraps on a narrow window rather than cutting a state off.
     let mut strip = div()
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap_1p5()
+        .gap_x_1p5()
+        .gap_y_0p5()
         .min_w_0()
-        .overflow_hidden()
         .text_size(px(theme::TEXT_META))
         .text_color(c(theme::TEXT_SUBTLE))
         .child(
