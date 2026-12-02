@@ -15,6 +15,7 @@ use crate::editor;
 use crate::i18n::{tr, trf};
 use crate::layout;
 use crate::screens::cockpit::diff_row_element;
+use crate::screens::diff_split::{self, SplitRow, split_row_element};
 use crate::screens::inbox;
 use crate::store::Store;
 use crate::theme::{self, c};
@@ -24,6 +25,15 @@ pub struct ReviewState {
     review: Option<ReviewView>,
     diff_lines: Vec<DiffLine>,
     diff_scroll: UniformListScrollHandle,
+    /// The same diff, side by side (wide windows).
+    split_rows: Vec<SplitRow>,
+    split_scroll: UniformListScrollHandle,
+    /// First line of each file in `diff_lines`, then in `split_rows` (file list jumps).
+    unified_starts: Vec<usize>,
+    split_starts: Vec<usize>,
+    /// The user chose the unified view on a wide window (side by side is the default there).
+    /// Kept while the app runs, not across restarts.
+    pub prefer_unified: bool,
     comment: Entity<TextareaState>,
     /// "Reject and roll back" waits for a second click.
     pub confirm_rollback: bool,
@@ -39,6 +49,11 @@ impl ReviewState {
             review: None,
             diff_lines: vec![],
             diff_scroll: UniformListScrollHandle::new(),
+            split_rows: vec![],
+            split_scroll: UniformListScrollHandle::new(),
+            unified_starts: vec![],
+            split_starts: vec![],
+            prefer_unified: false,
             comment: cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .auto_grow(2, 6)
@@ -69,10 +84,11 @@ impl ReviewState {
         let result = store.client.review(task);
         let review = store.keep(result);
         if review != self.review {
-            self.diff_lines = review
-                .as_ref()
-                .map(|r| viewmodel::flatten_diff(&r.diff))
-                .unwrap_or_default();
+            let diff = review.as_ref().map(|r| &r.diff);
+            self.diff_lines = diff.map(viewmodel::flatten_diff).unwrap_or_default();
+            self.unified_starts = diff.map(diff_split::unified_starts).unwrap_or_default();
+            (self.split_rows, self.split_starts) =
+                diff.map(diff_split::split_rows).unwrap_or_default();
             self.review = review;
         }
     }
@@ -359,7 +375,12 @@ fn action_bar(
 }
 
 /// The changed files with their counts; a click jumps to the file in the diff.
-fn file_list(review: &ReviewView, cx: &mut Context<Shell>) -> impl IntoElement {
+fn file_list(
+    review: &ReviewView,
+    starts: &[usize],
+    split: bool,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
     let mut list = div()
         .id("review-files")
         .flex()
@@ -371,11 +392,8 @@ fn file_list(review: &ReviewView, cx: &mut Context<Shell>) -> impl IntoElement {
         .border_r_1()
         .border_color(c(theme::BORDER))
         .overflow_y_scroll();
-    // Each file starts with its path line in the flat diff.
-    let mut start = 0;
     for (ix, file) in review.diff.files.iter().enumerate() {
-        let line = start;
-        start += 1 + file.lines.len();
+        let line = starts.get(ix).copied().unwrap_or_default();
         let name = file
             .path
             .rsplit(['/', '\\'])
@@ -414,15 +432,65 @@ fn file_list(review: &ReviewView, cx: &mut Context<Shell>) -> impl IntoElement {
                         .child(format!("−{}", file.removed)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.review
-                        .diff_scroll
-                        .scroll_to_item(line, ScrollStrategy::Top);
+                    let scroll = if split {
+                        &this.review.split_scroll
+                    } else {
+                        &this.review.diff_scroll
+                    };
+                    scroll.scroll_to_item(line, ScrollStrategy::Top);
                     cx.notify();
                 })),
             file.path.clone().into(),
         ));
     }
     list
+}
+
+/// "Unified" and "Side by side": two icon buttons, the chosen one on a neutral fill.
+fn layout_toggle(split: bool, cx: &mut Context<Shell>) -> Div {
+    let option = |id: &'static str, name: AppIcon, label: SharedString, chosen: bool| {
+        let button = icon_button(id, name, label, IconBtnKind::Ghost);
+        if chosen {
+            button
+                .bg(c(theme::SURFACE_MUTED))
+                .text_color(c(theme::TEXT))
+        } else {
+            button
+        }
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_0p5()
+        .p_0p5()
+        .rounded(theme::radius_small())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .child(
+            option(
+                "review-diff-unified",
+                AppIcon::DiffUnified,
+                tr("ui.review.diff_unified"),
+                !split,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.review.prefer_unified = true;
+                cx.notify();
+            })),
+        )
+        .child(
+            option(
+                "review-diff-split",
+                AppIcon::DiffSplit,
+                tr("ui.review.diff_split"),
+                split,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.review.prefer_unified = false;
+                cx.notify();
+            })),
+        )
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -611,21 +679,41 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(content)
         .child(action_bar(shell, &review, can_answer, cx));
 
-    let count = shell.review.diff_lines.len();
+    // Side by side only where both halves keep a readable width.
+    let wide = layout::Breakpoint::of(window) == layout::Breakpoint::Wide;
+    let split = wide && !shell.review.prefer_unified;
     let view = cx.entity();
-    let diff = uniform_list("review-diff", count, move |range, _, cx| {
-        let lines = &view.read(cx).review.diff_lines;
-        range
-            .filter_map(|ix| lines.get(ix).map(diff_row_element))
-            .collect::<Vec<_>>()
+    let diff = (if split {
+        let count = shell.review.split_rows.len();
+        uniform_list("review-diff-split", count, move |range, _, cx| {
+            let rows = &view.read(cx).review.split_rows;
+            range
+                .filter_map(|ix| rows.get(ix).map(split_row_element))
+                .collect::<Vec<_>>()
+        })
+        .track_scroll(&shell.review.split_scroll)
+    } else {
+        let count = shell.review.diff_lines.len();
+        uniform_list("review-diff", count, move |range, _, cx| {
+            let lines = &view.read(cx).review.diff_lines;
+            range
+                .filter_map(|ix| lines.get(ix).map(diff_row_element))
+                .collect::<Vec<_>>()
+        })
+        .track_scroll(&shell.review.diff_scroll)
     })
-    .track_scroll(&shell.review.diff_scroll)
     .flex_1()
     .min_w_0()
     .font_family(theme::MONO)
     .text_size(px(theme::TEXT_LOG));
     let totals = viewmodel::diff_totals(&review.diff);
-    let files = (review.diff.files.len() > 1).then(|| file_list(&review, cx));
+    let toggle = wide.then(|| layout_toggle(split, cx));
+    let starts = if split {
+        shell.review.split_starts.clone()
+    } else {
+        shell.review.unified_starts.clone()
+    };
+    let files = (review.diff.files.len() > 1).then(|| file_list(&review, &starts, split, cx));
     let right = div()
         .flex_1()
         .min_w_0()
@@ -634,18 +722,23 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .bg(c(theme::SURFACE))
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap_3()
                 .px_4()
-                .py_3()
+                .py_2()
+                .min_h(px(44.))
                 .border_b_1()
                 .border_color(c(theme::BORDER))
-                .child(muted(trf(
+                .child(div().flex_1().min_w_0().child(muted(trf(
                     "ui.diff.stats",
                     &[
                         ("files", totals.files.to_string()),
                         ("added", totals.added.to_string()),
                         ("removed", totals.removed.to_string()),
                     ],
-                ))),
+                ))))
+                .children(toggle),
         )
         .child(div().flex_1().min_h_0().flex().children(files).child(diff));
 
