@@ -265,7 +265,8 @@ fn card_view(card: &TaskCard, all: &[TaskCard], cx: &mut Context<Shell>) -> impl
         .child(segment_bar(&viewmodel::segments(card)))
         .child(tags)
         .children(
-            crate::screens::lifecycle::kanban_relaunch(card, cx).map(|b| div().flex().child(b)),
+            crate::screens::lifecycle::kanban_relaunch(card, cx)
+                .map(|b| div().flex().justify_end().child(b)),
         );
     if blocked {
         view = view.opacity(0.7);

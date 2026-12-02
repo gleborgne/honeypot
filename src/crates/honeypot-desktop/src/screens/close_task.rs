@@ -46,11 +46,11 @@ pub fn close_button(
     }
     let (project, task, title) = (card.project.clone(), card.id.clone(), card.title.clone());
     Some(
-        button_with_icon(
+        icon_button(
             "close-task",
             AppIcon::Archive,
             tr("ui.close_task.button"),
-            BtnKind::Secondary,
+            IconBtnKind::Ghost,
         )
         .on_click(cx.listener(move |this, _, _, cx| {
             this.close_task = Some(CloseTaskDialog {

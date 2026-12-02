@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui_kit::base::SelectableText;
 use gpui_kit::*;
-use honeypot_core::{ExecutionId, RequestId, TaskId};
+use honeypot_core::{ExecutionId, RequestId, StepState, TaskId};
 
 use crate::app::Shell;
 use crate::client::*;
@@ -318,11 +318,10 @@ fn task_list(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                             div()
                                 .text_size(px(theme::TEXT_META))
                                 .text_color(c(theme::TEXT_SUBTLE))
-                                .child(format!(
-                                    "{} · {}",
-                                    card.project,
-                                    viewmodel::task_meta(&card)
-                                )),
+                                .child(viewmodel::join_meta([
+                                    card.project.to_string(),
+                                    viewmodel::task_meta(&card),
+                                ])),
                         ),
                 );
             if is_selected {
@@ -351,14 +350,20 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
         return div()
             .flex_1()
             .flex()
-            .child(empty_state(tr("ui.cockpit.no_task")))
+            .child(empty_state_icon(
+                AppIcon::Workflow,
+                tr("ui.cockpit.no_task"),
+            ))
             .into_any_element();
     };
     let Some(card) = shell.store.task(&task_id).cloned() else {
         return div()
             .flex_1()
             .flex()
-            .child(empty_state(tr("ui.cockpit.no_task")))
+            .child(empty_state_icon(
+                AppIcon::Workflow,
+                tr("ui.cockpit.no_task"),
+            ))
             .into_any_element();
     };
     let Some(exec) = shell.cockpit.exec.clone() else {
@@ -382,22 +387,32 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap_2()
                     .child(
-                        button("edit-todo", tr("ui.cockpit.edit"), BtnKind::Secondary).on_click(
-                            cx.listener(move |this, _, window, cx| {
+                        icon_button(
+                            "edit-todo",
+                            AppIcon::Edit,
+                            tr("ui.cockpit.edit"),
+                            IconBtnKind::Ghost,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
                                 crate::screens::new_task::open_edit(this, &edit_task, window, cx)
-                            }),
-                        ),
+                            },
+                        )),
                     )
                     .child(
-                        button("launch-todo", tr("ui.cockpit.launch"), BtnKind::Primary).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.launch =
-                                    Some(LaunchDialog::for_task(&launch_task, &this.store));
-                                cx.notify();
-                            }),
-                        ),
+                        button_with_icon(
+                            "launch-todo",
+                            AppIcon::Play,
+                            tr("ui.cockpit.launch"),
+                            BtnKind::Primary,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.launch = Some(LaunchDialog::for_task(&launch_task, &this.store));
+                            cx.notify();
+                        })),
                     ),
             )
             .into_any_element();
@@ -446,11 +461,7 @@ fn header(
         WorkMode::Worktree => tr("ui.mode.worktree"),
         WorkMode::CurrentBranch => tr("ui.mode.current_branch"),
     };
-    let branch = exec
-        .branch
-        .clone()
-        .map(|b| format!(" · {b}"))
-        .unwrap_or_default();
+    let branch = exec.branch.clone().unwrap_or_default();
     // An older execution is only read: the actions apply to the latest one.
     let actions = if shell.cockpit.life.viewing.is_some() {
         div()
@@ -483,15 +494,14 @@ fn header(
                     div()
                         .text_size(px(theme::TEXT_META))
                         .text_color(c(theme::TEXT_SUBTLE))
-                        .child(format!(
-                            "{} · {} · {}{} · {} · {}",
-                            card.project,
-                            exec.orchestration,
-                            mode,
+                        .child(viewmodel::join_meta([
+                            card.project.to_string(),
+                            exec.orchestration.clone(),
+                            mode.to_string(),
                             branch,
                             viewmodel::format_age(exec.minutes),
-                            lifecycle::header_meta(exec)
-                        )),
+                            lifecycle::header_meta(exec),
+                        ])),
                 ),
         )
         .child(chip(
@@ -527,43 +537,182 @@ fn step_extra(exec: &ExecutionView, step: &StepView) -> Vec<Div> {
     lines
 }
 
-fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
-    // Step timeline.
-    let mut steps = div().flex().flex_col().gap_2().w(px(250.)).flex_none();
-    steps = steps.child(section_label(tr("ui.cockpit.steps")));
-    for (ix, step) in exec.steps.iter().enumerate() {
-        let visual = viewmodel::step_visual(step);
-        let current = ix == exec.current_step;
-        steps = steps.child(
+/// How a step of the timeline looks: its marker, its band, how loud its text is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StepLook {
+    Done,
+    Failed,
+    /// The step that runs now: blue band and a live dot.
+    Live,
+    /// A human gate waiting for the user: accent band.
+    Yours,
+    /// Not reached yet: muted.
+    Upcoming,
+}
+
+fn step_look(step: &StepView) -> StepLook {
+    match viewmodel::step_visual(step) {
+        viewmodel::StepVisual::Done => StepLook::Done,
+        viewmodel::StepVisual::Failed => StepLook::Failed,
+        viewmodel::StepVisual::Running => StepLook::Live,
+        viewmodel::StepVisual::Human if step.state == StepState::WaitingHuman => StepLook::Yours,
+        viewmodel::StepVisual::Human | viewmodel::StepVisual::Todo => StepLook::Upcoming,
+    }
+}
+
+/// The 22px round marker of a step: a check when done, a cross when failed, a hand for a
+/// human gate, else its number.
+fn step_marker(look: StepLook, step: &StepView, number: usize) -> Div {
+    let base = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(22.))
+        .rounded_full()
+        .text_size(px(theme::TEXT_META))
+        .font_weight(FontWeight::SEMIBOLD);
+    let human = step.kind == StepKind::HumanGate;
+    match look {
+        StepLook::Done => base.bg(c(theme::SUCCESS_BG)).child(icon_colored(
+            AppIcon::Check,
+            ICON_SMALL,
+            theme::SUCCESS,
+        )),
+        StepLook::Failed => base.bg(c(theme::DANGER_BG)).child(icon_colored(
+            AppIcon::Close,
+            ICON_SMALL,
+            theme::DANGER,
+        )),
+        StepLook::Live => base
+            .bg(c(theme::RUNNING))
+            .text_color(c(theme::SURFACE))
+            .child(number.to_string()),
+        StepLook::Yours => base.bg(c(theme::ACCENT)).child(icon_colored(
+            AppIcon::HumanGate,
+            ICON_SMALL,
+            theme::TEXT,
+        )),
+        StepLook::Upcoming if human => base
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .child(icon_colored(AppIcon::HumanGate, 12., theme::TEXT_SUBTLE)),
+        StepLook::Upcoming => base
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(number.to_string()),
+    }
+}
+
+/// "Running" with a pulsing dot, or "Your turn": the badge of the current step.
+fn step_badge(look: StepLook, ix: usize) -> Option<AnyElement> {
+    let pill = |bg: u32, fg: u32| {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .px_1p5()
+            .py(px(1.))
+            .rounded_full()
+            .bg(c(bg))
+            .text_size(px(11.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(c(fg))
+    };
+    match look {
+        StepLook::Live => Some(
+            pill(theme::SURFACE, theme::RUNNING_TEXT)
+                .child(
+                    div()
+                        .size(px(7.))
+                        .rounded_full()
+                        .bg(c(theme::RUNNING))
+                        .with_animation(
+                            ("step-live", ix),
+                            Animation::new(Duration::from_millis(1400))
+                                .repeat()
+                                .with_max_fps(24.)
+                                .with_easing(pulsating_between(0.25, 1.0)),
+                            |dot, delta| dot.opacity(delta),
+                        ),
+                )
+                .child(tr("ui.icons.step_live"))
+                .into_any_element(),
+        ),
+        StepLook::Yours => Some(
+            pill(theme::SURFACE, theme::ACCENT_TEXT_ON_SOFT)
+                .child(tr("ui.icons.step_yours"))
+                .into_any_element(),
+        ),
+        _ => None,
+    }
+}
+
+/// A step of the timeline. The current step sits in a colored band so it is seen at once;
+/// done steps are quiet, upcoming ones muted.
+fn step_row(exec: &ExecutionView, ix: usize, step: &StepView) -> Div {
+    let look = step_look(step);
+    let (name_color, weight) = match look {
+        StepLook::Live | StepLook::Yours => (theme::TEXT, FontWeight::SEMIBOLD),
+        StepLook::Failed => (theme::DANGER, FontWeight::MEDIUM),
+        StepLook::Done => (theme::TEXT_STRONG_MUTED, FontWeight::NORMAL),
+        StepLook::Upcoming => (theme::TEXT_SUBTLE, FontWeight::NORMAL),
+    };
+    let row = div()
+        .flex()
+        .items_start()
+        .gap_2()
+        .px_2()
+        .py_1p5()
+        .rounded(theme::radius_small())
+        .border_1()
+        .child(step_marker(look, step, ix + 1))
+        .child(
             div()
                 .flex()
-                .items_center()
-                .gap_2()
-                .child(step_box(visual, (ix + 1).to_string()))
+                .flex_col()
+                .flex_1()
+                .min_w_0()
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .min_w_0()
+                        .items_center()
+                        .gap_2()
                         .child(
                             div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
                                 .text_size(px(theme::TEXT_SECONDARY))
-                                .font_weight(if current {
-                                    FontWeight::SEMIBOLD
-                                } else {
-                                    FontWeight::NORMAL
-                                })
+                                .font_weight(weight)
+                                .text_color(c(name_color))
                                 .child(step.id.to_string()),
                         )
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_META))
-                                .text_color(c(theme::TEXT_SUBTLE))
-                                .child(viewmodel::step_meta(step)),
-                        )
-                        .children(step_extra(exec, step)),
-                ),
+                        .children(step_badge(look, ix)),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(viewmodel::step_meta(step)),
+                )
+                .children(step_extra(exec, step)),
         );
+    match look {
+        StepLook::Live => row.bg(c(theme::RUNNING_BG)).border_color(c(theme::RUNNING)),
+        StepLook::Yours => row.bg(theme::accent_soft()).border_color(c(theme::ACCENT)),
+        _ => row.border_color(gpui_kit::transparent_black()),
+    }
+}
+
+fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
+    // Step timeline.
+    let mut steps = div().flex().flex_col().gap_1().w(px(270.)).flex_none();
+    steps = steps.child(div().pb_1().child(section_label(tr("ui.cockpit.steps"))));
+    for (ix, step) in exec.steps.iter().enumerate() {
+        steps = steps.child(step_row(exec, ix, step));
     }
     // Agent lanes.
     let mut lanes = div().flex().flex_col().flex_1().min_w_0().gap_2();
@@ -776,8 +925,9 @@ fn log_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .child(muted(trn("ui.log.lines", count)))
                 .child(div().flex_1())
                 .child(
-                    button(
+                    button_with_icon(
                         "follow",
+                        AppIcon::FollowLive,
                         if follow {
                             tr("ui.log.following")
                         } else {
@@ -791,15 +941,22 @@ fn log_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     })),
                 )
                 .child(
-                    button(
-                        "copy-all",
-                        if copied {
-                            tr("ui.log.copied")
-                        } else {
-                            tr("ui.log.copy_all")
-                        },
-                        BtnKind::Secondary,
-                    )
+                    if copied {
+                        icon_button(
+                            "copy-all",
+                            AppIcon::Check,
+                            tr("ui.log.copied"),
+                            IconBtnKind::Ghost,
+                        )
+                        .text_color(c(theme::SUCCESS))
+                    } else {
+                        icon_button(
+                            "copy-all",
+                            AppIcon::Copy,
+                            tr("ui.log.copy_all"),
+                            IconBtnKind::Ghost,
+                        )
+                    }
                     .on_click(cx.listener(|this, _, _, cx| {
                         // The whole journal, not only the rows currently rendered.
                         let text = viewmodel::log_to_text(&this.cockpit.entries);
@@ -1123,36 +1280,44 @@ fn sessions_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         section = section.child(
             div()
                 .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
+                .items_center()
+                .gap_2()
+                .pl_2()
+                .pr_1()
+                .py_1p5()
                 .rounded(theme::radius_small())
                 .border_1()
                 .border_color(c(theme::BORDER))
+                .child(div().flex_none().size(px(7.)).rounded_full().bg(c(dot)))
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(div().size(px(7.)).rounded_full().bg(c(dot)))
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
                         .child(
                             div()
                                 .text_size(px(theme::TEXT_SECONDARY))
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(session.agent.clone()),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(theme::TEXT_META))
+                                .text_color(c(theme::TEXT_SUBTLE))
+                                .child(detail),
                         ),
                 )
                 .child(
-                    div()
-                        .text_size(px(theme::TEXT_META))
-                        .text_color(c(theme::TEXT_SUBTLE))
-                        .child(detail),
-                )
-                .child(
-                    button(
+                    icon_button(
                         SharedString::from(format!("open-chat-{n}")),
-                        tr("ui.cockpit.open_chat"),
-                        BtnKind::Secondary,
+                        AppIcon::Chat,
+                        trf(
+                            "ui.icons.open_chat_with",
+                            &[("agent", session.agent.clone())],
+                        ),
+                        IconBtnKind::Ghost,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.cockpit.open_chat(&agent, &mut this.store);
@@ -1224,43 +1389,44 @@ fn side_panel(
         panel = panel.child(
             div()
                 .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
+                .items_center()
+                .gap_2()
+                .pl_2()
+                .pr_1()
+                .py_1p5()
                 .rounded(theme::radius_small())
                 .border_1()
                 .border_color(c(theme::BORDER))
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_SECONDARY))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(viewmodel::checkpoint_label(&checkpoint.label)),
-                )
-                .child(
-                    div()
                         .flex()
-                        .items_center()
-                        .justify_between()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(theme::TEXT_SECONDARY))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(viewmodel::checkpoint_label(&checkpoint.label)),
+                        )
                         .child(
                             div()
                                 .text_size(px(theme::TEXT_META))
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(viewmodel::format_age(checkpoint.minutes_ago)),
-                        )
-                        .children((!older).then(|| {
-                            div()
-                                .id(format!("goback-{}", checkpoint.id))
-                                .text_size(px(theme::TEXT_META))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(c(theme::LINK))
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(c(theme::LINK_HOVER)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    lifecycle::ask_rewind(this, id.clone(), label.clone(), cx)
-                                }))
-                                .child(tr("ui.cockpit.go_back_here"))
-                        })),
-                ),
+                        ),
+                )
+                .children((!older).then(|| {
+                    icon_button(
+                        SharedString::from(format!("goback-{}", checkpoint.id)),
+                        AppIcon::Rollback,
+                        tr("ui.cockpit.go_back_here"),
+                        IconBtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        lifecycle::ask_rewind(this, id.clone(), label.clone(), cx)
+                    }))
+                })),
         );
     }
     panel

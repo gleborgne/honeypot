@@ -311,6 +311,23 @@ pub fn task_dot(card: &TaskCard) -> Option<u32> {
 }
 
 /// Second line of a task in a list.
+/// Joins the non-empty parts of a meta line with " · ", so an empty part never leaves a
+/// dangling separator ("honeypot ·").
+pub fn join_meta<I, S>(parts: I) -> String
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    parts
+        .into_iter()
+        .filter_map(|p| {
+            let p = p.as_ref().trim();
+            (!p.is_empty()).then(|| p.to_owned())
+        })
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
 pub fn task_meta(card: &TaskCard) -> String {
     if let Some(title) = &card.depends_on_title {
         return trf("ui.tasks.meta.depends_on", &[("title", title.clone())]).to_string();
@@ -1383,6 +1400,13 @@ pub fn interrupted_tasks(tasks: &[TaskCard]) -> Vec<&TaskCard> {
 mod tests {
     use super::*;
     use honeypot_core::ProjectId;
+
+    #[test]
+    fn meta_lines_drop_empty_parts() {
+        assert_eq!(join_meta(["honeypot", ""]), "honeypot");
+        assert_eq!(join_meta(["a", " ", "b"]), "a \u{b7} b");
+        assert_eq!(join_meta(Vec::<String>::new()), "");
+    }
 
     fn card(id: &str, status: Option<ExecutionStatus>) -> TaskCard {
         TaskCard {

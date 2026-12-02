@@ -8,7 +8,7 @@ pub use icons::*;
 use gpui_kit::*;
 
 use crate::theme::{self, c};
-use crate::viewmodel::{StepVisual, TagKind};
+use crate::viewmodel::TagKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BtnKind {
@@ -139,29 +139,12 @@ pub fn status_dot(color: Option<u32>) -> Div {
     }
 }
 
-/// Square marker of a timeline step.
-pub fn step_box(visual: StepVisual, label: impl Into<SharedString>) -> Div {
-    let base = div()
-        .flex()
+/// A small round list bullet, drawn as a div (never a glyph). Sits in a `flex()` row.
+pub fn bullet() -> Div {
+    div()
         .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(22.))
-        .rounded(px(6.))
-        .text_size(px(theme::TEXT_META))
-        .font_weight(FontWeight::SEMIBOLD);
-    let base = match visual {
-        StepVisual::Done => base.bg(c(theme::SUCCESS)).text_color(c(theme::SURFACE)),
-        StepVisual::Running => base.bg(c(theme::RUNNING)).text_color(c(theme::SURFACE)),
-        StepVisual::Human => base.bg(c(theme::ACCENT)).text_color(c(theme::TEXT)),
-        StepVisual::Todo => base
-            .bg(c(theme::SURFACE_MUTED))
-            .text_color(c(theme::TEXT_SUBTLE))
-            .border_1()
-            .border_color(c(theme::BORDER)),
-        StepVisual::Failed => base.bg(c(theme::DANGER)).text_color(c(theme::SURFACE)),
-    };
-    base.child(label.into())
+        .pt(px(8.))
+        .child(div().size(px(4.)).rounded_full().bg(c(theme::TEXT_SUBTLE)))
 }
 
 /// A tab of a tab bar. The caller adds `.on_click(..)`.
