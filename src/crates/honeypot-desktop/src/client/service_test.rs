@@ -294,9 +294,7 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     assert_eq!(status(&client), ExecutionStatus::WaitingReview);
 
     // Going back before the agent step: it runs again and the gate asks again.
-    client
-        .control(&view.id, ControlAction::GoBackTo("spec".into()))
-        .unwrap();
+    client.rewind(&view.id, "spec", false).unwrap();
     let deadline = Instant::now() + TIMEOUT;
     loop {
         if client.inbox().unwrap().iter().any(|d| d.id != decision.id) {
@@ -589,6 +587,131 @@ fn edits_the_root_folder_through_the_real_service() {
         client.delete_agent("builder", None, false).unwrap(),
         DeleteOutcome::Deleted
     );
+
+    drop(client);
+    drop(service);
+}
+
+#[test]
+fn cancels_relaunches_and_reads_the_history_of_a_task_of_the_real_service() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, layout) = prepare(tmp.path());
+    let service = Running::start(&root, layout.clone());
+    let client = HttpClient::new(ServiceAddress {
+        base_url: format!("http://{}", service.addr),
+        token: None,
+        token_file: Some(layout.api_token_file()),
+    });
+    let project = ProjectId::from(PROJECT);
+    client.add_project(&project).unwrap();
+    let options = LaunchOptions {
+        orchestration: "fake-flow".into(),
+        mode: WorkMode::Worktree,
+        repos: Vec::new(),
+    };
+    let task = client
+        .create_task(NewTaskRequest {
+            project: project.clone(),
+            title: "Say hello".into(),
+            ticket: Some("https://example.com/T-1".into()),
+            description: "Print hello on start.".into(),
+            criteria: vec!["the greeting is printed".into()],
+            attachments: Vec::new(),
+            depends_on: None,
+            launch: LaunchWhen::Now,
+            options: options.clone(),
+        })
+        .unwrap();
+    poll("the review gate", || {
+        client.inbox().unwrap().into_iter().next()
+    });
+    let first = client.execution(&task).unwrap().expect("an execution");
+
+    // Who worked on the step, and where: the cockpit opens the worktree from there.
+    let agents = first.step_agents.get("spec").expect("the agents of `spec`");
+    assert_eq!(agents[0].name, "fake-analyst");
+    assert_eq!(agents[0].harness, "fake");
+    assert!(
+        first.workdirs.iter().any(|d| Path::new(d).is_dir()),
+        "{:?}",
+        first.workdirs
+    );
+    assert!(client.quotas().is_ok());
+
+    // The task's description, criteria, ticket and history.
+    let info = client.task_info(&task).unwrap();
+    assert_eq!(info.description, "Print hello on start.");
+    assert_eq!(info.criteria, ["the greeting is printed"]);
+    assert_eq!(info.ticket.as_deref(), Some("https://example.com/T-1"));
+    assert_eq!(info.executions.len(), 1, "{:?}", info.executions);
+
+    // Cancel the whole execution: it ends cancelled; a second cancel is refused.
+    client.cancel_execution(&first.id).unwrap();
+    poll("the cancellation", || {
+        let status = client.execution(&task).unwrap()?.status;
+        (status == ExecutionStatus::Cancelled).then_some(())
+    });
+    assert!(client.cancel_execution(&first.id).is_err());
+
+    // Relaunch the ended task: a second execution; the first stays readable.
+    let second = client.start_execution(&task, options).unwrap();
+    assert_ne!(second, first.id);
+    let info = poll("the second execution", || {
+        let info = client.task_info(&task).unwrap();
+        (info.executions.len() == 2).then_some(info)
+    });
+    assert_eq!(info.executions[0].id, second, "newest first");
+    let older = client.execution_by_id(&task, &first.id).unwrap();
+    assert_eq!(older.id, first.id);
+    assert_eq!(older.status, ExecutionStatus::Cancelled);
+
+    drop(client);
+    drop(service);
+}
+
+/// The machine settings screen and the notifier against the real service: read, save, refuse,
+/// and the harness health without any LLM call.
+#[test]
+fn machine_settings_round_trip_through_the_real_service() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, layout) = prepare(tmp.path());
+    let service = Running::start(&root, layout.clone());
+    let client = HttpClient::new(ServiceAddress {
+        base_url: format!("http://{}", service.addr),
+        token: None,
+        token_file: Some(layout.api_token_file()),
+    });
+
+    let view = client.global_settings().unwrap();
+    assert_eq!(view.active_root, root);
+    assert_eq!(view.root_source, RootSource::Override);
+    assert!(view.settings.notifications.approval);
+
+    let mut settings = view.settings.clone();
+    settings.notifications.question = false;
+    settings.harness_limits.total = Some(2);
+    settings.language = Some("fr".into());
+    let saved = client.save_global_settings(settings.clone()).unwrap();
+    assert_eq!(saved.settings, settings);
+    assert_eq!(MachineSettings::load(&layout).unwrap(), settings);
+    assert!(
+        !client
+            .global_settings()
+            .unwrap()
+            .settings
+            .notifications
+            .question
+    );
+
+    settings.language = Some("de".into());
+    let Err(ClientError::Api { code, .. }) = client.save_global_settings(settings) else {
+        panic!("an unknown language is refused");
+    };
+    assert_eq!(code, "invalid_language");
+
+    let health = client.harness_health().unwrap();
+    let names: Vec<&str> = health.iter().map(|h| h.harness.as_str()).collect();
+    assert_eq!(names, ["claude", "codex"]);
 
     drop(client);
     drop(service);

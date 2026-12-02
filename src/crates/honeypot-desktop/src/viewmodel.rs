@@ -245,8 +245,10 @@ pub fn reorder(order: &[TaskId], moved: &TaskId, before: Option<&TaskId>) -> Vec
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskGroup {
-    InProgress,
     WaitingForYou,
+    /// Failed, interrupted or paused on a quota: the human picks it up (resume, retry, relaunch).
+    Attention,
+    InProgress,
     Todo,
     Other,
 }
@@ -256,6 +258,7 @@ impl TaskGroup {
         match self {
             Self::InProgress => "ui.tasks.group.in_progress",
             Self::WaitingForYou => "ui.tasks.group.waiting",
+            Self::Attention => "ui.tasks.group.attention",
             Self::Todo => "ui.tasks.group.todo",
             Self::Other => "ui.tasks.group.other",
         }
@@ -266,15 +269,20 @@ pub fn task_group(card: &TaskCard) -> TaskGroup {
     match column_of(card) {
         KanbanColumn::InProgress => TaskGroup::InProgress,
         KanbanColumn::WaitingAnswer | KanbanColumn::ToReview => TaskGroup::WaitingForYou,
+        KanbanColumn::Failed | KanbanColumn::Interrupted | KanbanColumn::PausedQuota => {
+            TaskGroup::Attention
+        }
         KanbanColumn::Todo => TaskGroup::Todo,
         _ => TaskGroup::Other,
     }
 }
 
+/// The groups of the cockpit list, "Waiting for you" first (the default selection comes from it).
 pub fn group_tasks(tasks: &[TaskCard], project: Option<&str>) -> Vec<(TaskGroup, Vec<TaskCard>)> {
     [
-        TaskGroup::InProgress,
         TaskGroup::WaitingForYou,
+        TaskGroup::Attention,
+        TaskGroup::InProgress,
         TaskGroup::Todo,
         TaskGroup::Other,
     ]
@@ -1234,6 +1242,164 @@ pub fn orch_step_marker(kind: StepKind) -> (&'static str, u32, u32) {
     }
 }
 
+// ---------------------------------------------------------------- execution lifecycle (cockpit)
+
+/// "12 min", "3 h", "2 d".
+pub fn format_duration(minutes: u32) -> String {
+    match minutes {
+        0..=59 => trn("ui.lifecycle.duration.minutes", minutes).to_string(),
+        60..=1439 => trn("ui.lifecycle.duration.hours", minutes / 60).to_string(),
+        _ => trn("ui.lifecycle.duration.days", minutes / 1440).to_string(),
+    }
+}
+
+/// The main action of the cockpit action bar: what the human most likely wants next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrimaryAction {
+    /// Paused, interrupted or paused on a quota: run it again.
+    Resume,
+    /// Requests of this execution wait in the inbox.
+    Answer(usize),
+    OpenReview,
+    /// Ended: launch a new execution of the task.
+    Relaunch,
+}
+
+pub fn primary_action(status: ExecutionStatus, waiting: usize) -> Option<PrimaryAction> {
+    match status {
+        ExecutionStatus::Paused | ExecutionStatus::Interrupted | ExecutionStatus::PausedQuota => {
+            Some(PrimaryAction::Resume)
+        }
+        ExecutionStatus::WaitingReview => Some(PrimaryAction::OpenReview),
+        _ if waiting > 0 => Some(PrimaryAction::Answer(waiting)),
+        ExecutionStatus::Succeeded | ExecutionStatus::Failed | ExecutionStatus::Cancelled => {
+            Some(PrimaryAction::Relaunch)
+        }
+        _ => None,
+    }
+}
+
+/// The engine holds the execution in memory (pause, cancel the step): it runs or waits.
+pub fn is_live(status: ExecutionStatus) -> bool {
+    matches!(
+        status,
+        ExecutionStatus::Queued
+            | ExecutionStatus::Running
+            | ExecutionStatus::WaitingAnswer
+            | ExecutionStatus::WaitingReview
+            | ExecutionStatus::Paused
+            | ExecutionStatus::PausedQuota
+    )
+}
+
+/// A step runs now and can be cancelled.
+pub fn can_cancel_step(status: ExecutionStatus) -> bool {
+    matches!(
+        status,
+        ExecutionStatus::Running | ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
+    )
+}
+
+/// The whole execution can be cancelled (an interrupted one too: it then ends for good).
+pub fn can_cancel_execution(status: ExecutionStatus) -> bool {
+    is_live(status) || status == ExecutionStatus::Interrupted
+}
+
+/// The edit form makes sense: before the start, or when a new run would read the task again.
+pub fn can_edit_task(status: Option<ExecutionStatus>) -> bool {
+    status.is_none_or(|s| !is_live(s))
+}
+
+/// The explanation panel under the header: `(title key, help key)`.
+pub fn reason_keys(status: ExecutionStatus) -> Option<(&'static str, Option<&'static str>)> {
+    Some(match status {
+        ExecutionStatus::Failed => (
+            "ui.lifecycle.reason.failed_title",
+            Some("ui.lifecycle.reason.failed_help"),
+        ),
+        ExecutionStatus::Interrupted => (
+            "ui.lifecycle.reason.interrupted_title",
+            Some("ui.lifecycle.reason.interrupted_help"),
+        ),
+        ExecutionStatus::PausedQuota => (
+            "ui.lifecycle.reason.paused_title",
+            Some("ui.lifecycle.reason.paused_help"),
+        ),
+        ExecutionStatus::Cancelled => ("ui.lifecycle.reason.cancelled_title", None),
+        _ => return None,
+    })
+}
+
+/// Why an agent of a step waits for a slot.
+pub fn queue_text(queued: &QueuedStep) -> String {
+    let quota = || ("quota", queued.quota.clone());
+    match queued.reason {
+        QueueReason::QuotaPaused => trf("ui.lifecycle.queue.quota_paused", &[quota()]),
+        QueueReason::HarnessLimit(limit) => trf(
+            "ui.lifecycle.queue.harness_limit",
+            &[quota(), ("limit", limit.to_string())],
+        ),
+        QueueReason::ProjectLimit(limit) => trf(
+            "ui.lifecycle.queue.project_limit",
+            &[("limit", limit.to_string())],
+        ),
+        QueueReason::TotalLimit(limit) => trf(
+            "ui.lifecycle.queue.total_limit",
+            &[("limit", limit.to_string())],
+        ),
+        QueueReason::Ready => tr("ui.lifecycle.queue.ready"),
+    }
+    .to_string()
+}
+
+/// "who works on this step, with what": `analyste · codex · gpt-5`, then the agents a
+/// supervisor may call (`can call dev, dev-codex`).
+pub fn step_agents_text(agents: &[StepAgent]) -> (Option<String>, Option<String>) {
+    let line = |a: &StepAgent| match &a.model {
+        Some(model) => format!("{} · {} · {}", a.name, a.harness, model),
+        None => format!("{} · {}", a.name, a.harness),
+    };
+    let main = agents
+        .iter()
+        .filter(|a| a.role != AgentRole::SubAgent)
+        .map(line)
+        .collect::<Vec<_>>();
+    let calls = agents
+        .iter()
+        .filter(|a| a.role == AgentRole::SubAgent)
+        .map(|a| a.name.clone())
+        .collect::<Vec<_>>();
+    (
+        (!main.is_empty()).then(|| main.join(", ")),
+        (!calls.is_empty())
+            .then(|| trf("ui.lifecycle.step.calls", &[("names", calls.join(", "))]).to_string()),
+    )
+}
+
+/// What changed: `9 files · +214 −37`.
+pub fn change_text(stats: &DiffStats) -> String {
+    if stats.files == 0 {
+        return tr("ui.lifecycle.meta.no_change").to_string();
+    }
+    trf(
+        "ui.lifecycle.meta.changed",
+        &[
+            ("files", stats.files.to_string()),
+            ("added", stats.added.to_string()),
+            ("removed", stats.removed.to_string()),
+        ],
+    )
+    .to_string()
+}
+
+/// The tasks whose execution the service left interrupted (the startup notice).
+pub fn interrupted_tasks(tasks: &[TaskCard]) -> Vec<&TaskCard> {
+    tasks
+        .iter()
+        .filter(|t| t.status == Some(ExecutionStatus::Interrupted))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1454,12 +1620,80 @@ mod tests {
         assert_eq!(
             groups,
             [
-                TaskGroup::InProgress,
                 TaskGroup::WaitingForYou,
+                TaskGroup::Attention,
+                TaskGroup::InProgress,
                 TaskGroup::Todo,
-                TaskGroup::Other
             ]
         );
+        let tasks = vec![
+            card("a", Some(ExecutionStatus::Running)),
+            card("b", Some(ExecutionStatus::Succeeded)),
+            card("c", Some(ExecutionStatus::Interrupted)),
+            card("d", Some(ExecutionStatus::PausedQuota)),
+        ];
+        let groups: Vec<(TaskGroup, usize)> = group_tasks(&tasks, None)
+            .into_iter()
+            .map(|(g, cards)| (g, cards.len()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (TaskGroup::Attention, 2),
+                (TaskGroup::InProgress, 1),
+                (TaskGroup::Other, 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_action_bar_puts_the_likely_next_action_first() {
+        use ExecutionStatus::*;
+        assert_eq!(primary_action(Interrupted, 0), Some(PrimaryAction::Resume));
+        assert_eq!(primary_action(PausedQuota, 0), Some(PrimaryAction::Resume));
+        assert_eq!(primary_action(Paused, 2), Some(PrimaryAction::Resume));
+        assert_eq!(
+            primary_action(WaitingReview, 1),
+            Some(PrimaryAction::OpenReview)
+        );
+        assert_eq!(
+            primary_action(WaitingAnswer, 2),
+            Some(PrimaryAction::Answer(2))
+        );
+        assert_eq!(primary_action(Running, 0), None);
+        assert_eq!(primary_action(Failed, 0), Some(PrimaryAction::Relaunch));
+        assert_eq!(primary_action(Succeeded, 0), Some(PrimaryAction::Relaunch));
+        assert!(can_cancel_execution(Interrupted));
+        assert!(!can_cancel_execution(Failed));
+        assert!(can_cancel_step(Running));
+        assert!(!can_cancel_step(Paused));
+        assert!(can_edit_task(None));
+        assert!(can_edit_task(Some(Failed)));
+        assert!(!can_edit_task(Some(Running)));
+    }
+
+    #[test]
+    fn steps_say_who_works_on_them_and_why_they_wait() {
+        let agent = |name: &str, model: Option<&str>, role| StepAgent {
+            name: name.into(),
+            harness: "claude".into(),
+            model: model.map(Into::into),
+            role,
+        };
+        let (main, calls) = step_agents_text(&[
+            agent("sup", Some("opus"), AgentRole::Supervisor),
+            agent("dev", None, AgentRole::SubAgent),
+        ]);
+        assert_eq!(main.as_deref(), Some("sup · claude · opus"));
+        assert!(calls.unwrap().contains("dev"));
+        assert_eq!(step_agents_text(&[]), (None, None));
+        let text = queue_text(&QueuedStep {
+            step: None,
+            quota: "codex".into(),
+            reason: QueueReason::HarnessLimit(3),
+        });
+        assert!(text.contains("codex") && text.contains('3'), "{text}");
+        assert!(format_duration(130).contains('2'));
     }
 
     #[test]

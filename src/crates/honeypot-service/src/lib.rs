@@ -22,7 +22,9 @@ use axum::{Json, Router, middleware, routing::get};
 use serde_json::json;
 use tokio::task::JoinHandle;
 
-pub use crate::config::{DEFAULT_PORT, FakeSetup, HarnessSetup, ServiceConfig, SnapshotPolicy};
+pub use crate::config::{
+    DEFAULT_PORT, FakeSetup, HarnessSetup, RootSource, ServiceConfig, SnapshotPolicy, resolve_root,
+};
 pub use crate::core::Core;
 
 /// State shared by all requests.
@@ -30,6 +32,8 @@ pub use crate::core::Core;
 pub struct AppState {
     pub core: Arc<Core>,
     pub api_token: Arc<str>,
+    /// Where the loaded root folder comes from (`GET /settings`).
+    pub root_source: RootSource,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -57,6 +61,16 @@ pub struct RunningService {
 }
 
 impl RunningService {
+    /// Waits for Ctrl+C or a shutdown asked through the API (`POST /shutdown`, used by the
+    /// desktop app to restart the service on another root folder).
+    pub async fn wait_for_stop(&self) {
+        let mut stop = self.core.subscribe_shutdown();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = stop.wait_for(|stopped| *stopped) => {}
+        }
+    }
+
     /// Stops accepting clients, closes the WebSockets and writes the final snapshots.
     /// Running executions are left unfinished: they are marked interrupted at the
     /// next start (spec §14).
@@ -83,6 +97,7 @@ impl Service {
             harnesses,
             snapshots,
             watch_root,
+            root_source,
         } = config;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
@@ -99,6 +114,7 @@ impl Service {
                 .context("startup task")??
         };
         core.spawn_engine_listener();
+        api::apply_machine_settings(&core);
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         let warnings = tokio::task::spawn_blocking(platform::warnings)
             .await
@@ -116,6 +132,7 @@ impl Service {
         let state = AppState {
             core: Arc::clone(&core),
             api_token: Arc::from(token.as_str()),
+            root_source,
         };
         let mut stop = core.subscribe_shutdown();
         let server = tokio::spawn(async move {
@@ -134,10 +151,10 @@ impl Service {
         })
     }
 
-    /// Runs until Ctrl+C, then shuts down cleanly.
+    /// Runs until Ctrl+C or `POST /api/v1/shutdown`, then shuts down cleanly.
     pub async fn run(config: ServiceConfig) -> anyhow::Result<()> {
         let service = Self::start(config).await?;
-        let _ = tokio::signal::ctrl_c().await;
+        service.wait_for_stop().await;
         tracing::info!("shutdown requested");
         service.shutdown().await
     }

@@ -3653,6 +3653,7 @@ dependencies = [
  "honeypot-engine",
  "honeypot-harness",
  "honeypot-i18n",
+ "honeypot-process",
  "honeypot-service",
  "honeypot-store",
  "image",

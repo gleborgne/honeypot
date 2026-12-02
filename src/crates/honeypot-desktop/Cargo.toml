@@ -21,10 +21,13 @@ honeypot-core = { path = "../honeypot-core" }
 honeypot-i18n = { path = "../honeypot-i18n" }
 # Data folder layout: where the service writes its API token (same discovery as the CLI).
 honeypot-store = { path = "../honeypot-store" }
-# The agent and orchestration editors: the YAML model, its parser and the comment-keeping
-# renderer of the root folder writer (the form and the YAML view edit one draft).
+# First launch: a new root folder is the scaffold of `honeypot init`. The agent and
+# orchestration editors: the YAML model, its parser and the comment-keeping renderer of the
+# root folder writer (the form and the YAML view edit one draft).
 honeypot-config = { path = "../honeypot-config" }
 serde_yaml_ng = "=0.10.0"
+# The service started by the app: a supervised child that dies with the app (spec §14).
+honeypot-process = { path = "../honeypot-process" }
 # HTTP + WebSocket client of the local service. Same crates as `honeypot-cli`, pinned to the
 # versions of `src/Cargo.lock` (this workspace has its own lock file). Plain HTTP on 127.0.0.1:
 # no TLS feature.

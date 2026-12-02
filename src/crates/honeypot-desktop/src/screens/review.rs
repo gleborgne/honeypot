@@ -121,7 +121,7 @@ fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     shell.call(
         window,
         cx,
-        move |client| client.control(&execution, ControlAction::GoBackTo(save)),
+        move |client| client.rewind(&execution, &save, false),
         |this, _, window, cx| this.go(Route::Inbox, window, cx),
     );
 }
