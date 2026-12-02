@@ -55,7 +55,8 @@ fn wants(prefs: &NotifyPrefs, body: &DecisionBody) -> bool {
         DecisionBody::Question { .. } | DecisionBody::StepFailure { .. } => prefs.question,
         DecisionBody::PlanReview { .. }
         | DecisionBody::DiffReview { .. }
-        | DecisionBody::TaskProposal { .. } => prefs.review,
+        | DecisionBody::TaskProposal { .. }
+        | DecisionBody::LaunchApproval { .. } => prefs.review,
     }
 }
 
@@ -175,6 +176,7 @@ fn decision_toast(lang: &str, d: &Decision) -> Toast {
         DecisionBody::DiffReview { summary, .. } => ("ui.notify.review", summary.as_str()),
         DecisionBody::StepFailure { error, .. } => ("ui.notify.step_failure", error.as_str()),
         DecisionBody::TaskProposal { title, .. } => ("ui.notify.proposal", title.as_str()),
+        DecisionBody::LaunchApproval { title, .. } => ("ui.notify.launch", title.as_str()),
     };
     Toast {
         title: title(lang, key),
@@ -295,6 +297,7 @@ mod tests {
             step: "s1".into(),
             minutes_ago: 0,
             body,
+            link: None,
         }
     }
 
@@ -330,6 +333,8 @@ mod tests {
             depends_on: Vec::new(),
             depends_on_title: None,
             activity: Default::default(),
+            parent: None,
+            workstreams: None,
         }
     }
 

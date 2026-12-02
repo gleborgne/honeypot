@@ -1038,6 +1038,14 @@ impl Default for MockConfig {
                         "",
                     ),
                 ),
+                (
+                    ProjectId::from("api"),
+                    project("API", vec![repo("api", "dotnet restore")], ""),
+                ),
+                (
+                    ProjectId::from("site-web"),
+                    project("Site web", vec![repo("site", "npm ci")], ""),
+                ),
             ]
             .into(),
             agents: vec![

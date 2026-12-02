@@ -82,6 +82,12 @@ pub struct ApiTask {
     /// When the task was closed; `None` while it is open.
     #[serde(default)]
     pub closed_at: Option<Timestamp>,
+    /// The parent task, on a workstream.
+    #[serde(default)]
+    pub parent: Option<ParentRef>,
+    /// What the workstreams add up to, on a parent.
+    #[serde(default)]
+    pub workstreams: Option<super::workstreams::ApiBrief>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -317,6 +323,26 @@ pub struct ApiInboxItem {
     pub task_title: Option<String>,
     #[serde(default)]
     pub project_name: Option<String>,
+    /// The parent task, on the items of a workstream.
+    #[serde(default)]
+    pub parent: Option<ParentRef>,
+}
+
+/// A workstream launch waiting for the human (`launches` of `GET /inbox`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiLaunchItem {
+    pub project: ProjectId,
+    #[serde(default)]
+    pub project_name: Option<String>,
+    pub task: TaskId,
+    pub title: String,
+    #[serde(default)]
+    pub orchestration: Option<String>,
+    #[serde(default)]
+    pub feedback: Option<String>,
+    pub requested_at: Timestamp,
+    #[serde(default)]
+    pub parent: Option<ParentRef>,
 }
 
 /// A task proposed by an agent (`proposals` of `GET /inbox`).
@@ -353,6 +379,8 @@ pub struct ApiInbox {
     pub items: Vec<ApiInboxItem>,
     #[serde(default)]
     pub proposals: Vec<ApiProposalItem>,
+    #[serde(default)]
+    pub launches: Vec<ApiLaunchItem>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -939,6 +967,12 @@ pub fn task_card(
             .and_then(|d| all.iter().find(|t| &t.id == d))
             .map(|t| t.title.clone()),
         activity,
+        parent: task.parent.clone(),
+        // The list itself is read on its own (`GET .../workstreams`).
+        workstreams: task.workstreams.as_ref().map(|brief| TaskWorkstreams {
+            family: brief.family,
+            items: Vec::new(),
+        }),
     }
 }
 
@@ -1100,6 +1134,53 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
         step: p.step.clone(),
         minutes_ago: minutes_between(p.requested_at, now),
         body,
+        link: item.parent.clone().map(|parent| DecisionLink {
+            parent,
+            agent: p.agent.clone(),
+            escalation: None,
+        }),
+    }
+}
+
+/// A workstream launch as an inbox decision: its id and task are the workstream task.
+pub fn launch_decision(item: &ApiLaunchItem, now: Timestamp) -> Decision {
+    Decision {
+        id: RequestId::from(format!("launch-{}", item.task.as_str()).as_str()),
+        execution: ExecutionId::from(""),
+        task: item.task.clone(),
+        task_title: item.title.clone(),
+        project: item.project.clone(),
+        project_name: item.project_name.clone().unwrap_or_default(),
+        step: StepId::from(""),
+        minutes_ago: minutes_between(item.requested_at, now),
+        body: DecisionBody::LaunchApproval {
+            title: item.title.clone(),
+            orchestration: item.orchestration.clone(),
+            feedback: item.feedback.clone(),
+        },
+        link: item.parent.clone().map(|parent| DecisionLink {
+            parent,
+            agent: None,
+            escalation: None,
+        }),
+    }
+}
+
+/// Fills the agent and the escalation of the `ask_parent` decisions from the routed questions
+/// of their parent.
+pub fn enrich_routed(decisions: &mut [Decision], questions: &[RoutedQuestion]) {
+    for decision in decisions {
+        let Some(link) = decision.link.as_mut() else {
+            continue;
+        };
+        let Some(question) = questions.iter().find(|q| q.request == decision.id) else {
+            continue;
+        };
+        link.agent = Some(question.agent.clone());
+        link.escalation = question.escalated.map(|why| Escalation {
+            why,
+            note: question.escalation_note.clone(),
+        });
     }
 }
 
@@ -1120,6 +1201,7 @@ pub fn proposal_decision(item: &ApiProposalItem, now: Timestamp) -> Decision {
             criteria: item.proposal.success_criteria.clone(),
             proposed_by: item.proposal.proposed_by.clone(),
         },
+        link: None,
     }
 }
 

@@ -532,8 +532,9 @@ pub fn task_state(card: &TaskCard) -> TaskState {
 // ---------------------------------------------------------------- counts (one number, one definition)
 
 /// True when the task waits for the human: an open decision, or a status that waits for them.
+/// A decision of one of its workstreams counts for the parent task.
 pub fn waits_for_you(card: &TaskCard, inbox: &[Decision]) -> bool {
-    task_state(card).family() == StateFamily::YourTurn || inbox.iter().any(|d| d.task == card.id)
+    task_state(card).family() == StateFamily::YourTurn || inbox.iter().any(|d| d.concerns(&card.id))
 }
 
 /// What waits for the human: the header badge, the Home and the task list show this count.
@@ -554,16 +555,20 @@ pub fn your_turn_count(
     let in_project = |p: &ProjectId| project.is_none_or(|want| p.as_str() == want);
     let inbox: Vec<Decision> = inbox
         .iter()
-        .filter(|d| in_project(&d.project))
+        .filter(|d| in_project(d.owner_project()))
         .cloned()
         .collect();
+    // A workstream counts as its parent: one task, one line.
     let mut ids: Vec<&TaskId> = tasks
         .iter()
-        .filter(|t| in_project(&t.project) && waits_for_you(t, &inbox))
-        .map(|t| &t.id)
+        .filter(|t| {
+            let project = t.live_parent().map_or(&t.project, |p| &p.project);
+            in_project(project) && waits_for_you(t, &inbox)
+        })
+        .map(|t| t.live_parent().map_or(&t.id, |p| &p.task))
         .collect();
     // A decision of a task the list does not hold (closed meanwhile) still waits.
-    ids.extend(inbox.iter().map(|d| &d.task));
+    ids.extend(inbox.iter().map(|d| d.owner_task()));
     ids.sort();
     ids.dedup();
     YourTurnCount {
@@ -671,6 +676,43 @@ pub fn home_group(
     inbox: &[Decision],
     day_start: jiff::Timestamp,
 ) -> Option<HomeGroup> {
+    // A workstream folds into its parent.
+    if card.live_parent().is_some() {
+        return None;
+    }
+    let own = own_home_group(card, inbox, day_start);
+    // A parent takes the state of its most urgent part (DESIGN.md "Dashboard").
+    let parts = card.workstreams.as_ref().and_then(|w| match w.family {
+        honeypot_core::StateFamily::YourTurn => Some(HomeGroup::YourTurn),
+        honeypot_core::StateFamily::Problem => Some(HomeGroup::ToResume),
+        honeypot_core::StateFamily::Runs => Some(HomeGroup::Running),
+        honeypot_core::StateFamily::Waiting | honeypot_core::StateFamily::Done => None,
+    });
+    [own, parts]
+        .into_iter()
+        .flatten()
+        .min_by_key(|g| g.urgency())
+}
+
+impl HomeGroup {
+    /// Your turn → problem → runs → waiting → done.
+    fn urgency(self) -> u8 {
+        match self {
+            Self::YourTurn => 0,
+            Self::ToResume => 1,
+            Self::Running => 2,
+            Self::WaitingSlot => 3,
+            Self::DoneToday => 4,
+        }
+    }
+}
+
+/// The group of a task's own run, its workstreams aside.
+fn own_home_group(
+    card: &TaskCard,
+    inbox: &[Decision],
+    day_start: jiff::Timestamp,
+) -> Option<HomeGroup> {
     if waits_for_you(card, inbox) {
         return Some(HomeGroup::YourTurn);
     }
@@ -709,6 +751,28 @@ pub struct HomeRow {
     pub decisions: usize,
     /// The task waits for its human review (its row opens the review screen).
     pub review: bool,
+    /// Its workstreams, as the compact strip of the line.
+    pub workstreams: Vec<WorkstreamPill>,
+    /// The state its icon shows: the group's family wins over the task's own run (a running
+    /// parent whose workstream waits for you shows the amber hand).
+    pub badge: TaskState,
+}
+
+/// The state a Home line shows for `state` in `group`: the same family as its group.
+pub fn home_badge(state: TaskState, group: HomeGroup) -> TaskState {
+    let family = state.family();
+    match group {
+        HomeGroup::YourTurn if family != StateFamily::YourTurn => TaskState::Answer,
+        HomeGroup::ToResume if family != StateFamily::Problem => TaskState::Interrupted,
+        HomeGroup::Running if family != StateFamily::Runs => TaskState::Running,
+        _ => state,
+    }
+}
+
+/// "fait partie de Nouvelle API des inscriptions": the marker of a workstream's task in lists.
+pub fn part_of_text(card: &TaskCard) -> Option<String> {
+    let parent = card.live_parent()?;
+    Some(trf("ui.workstream.part_of_task", &[("task", parent.label())]).to_string())
 }
 
 /// "3/7 · implementation", "3/7", or the step id alone.
@@ -752,7 +816,7 @@ fn home_row(
     now: jiff::Timestamp,
 ) -> HomeRow {
     let state = task_state(card);
-    let decisions: Vec<&Decision> = inbox.iter().filter(|d| d.task == card.id).collect();
+    let decisions: Vec<&Decision> = inbox.iter().filter(|d| d.concerns(&card.id)).collect();
     let age = |at: Option<jiff::Timestamp>| at.map(|at| seconds_since(at, now));
     let since_text =
         |seconds: u64| trf("ui.home.since", &[("duration", format_span(seconds))]).to_string();
@@ -812,6 +876,8 @@ fn home_row(
         quiet,
         decisions: decisions.len(),
         review: state == TaskState::Review,
+        workstreams: card.workstream_list().iter().map(workstream_pill).collect(),
+        badge: home_badge(state, group),
     }
 }
 
@@ -825,7 +891,7 @@ fn home_order(row: &HomeRow, group: HomeGroup, inbox: &[Decision]) -> (bool, i64
     match group {
         HomeGroup::YourTurn => {
             let decisions: Vec<&Decision> =
-                inbox.iter().filter(|d| d.task == row.card.id).collect();
+                inbox.iter().filter(|d| d.concerns(&row.card.id)).collect();
             match first_decision(&decisions) {
                 Some(first) => (
                     decision_group(first) != DecisionGroup::BlocksAgent,
@@ -881,7 +947,7 @@ pub fn home_view(
         .collect();
     let inbox: Vec<Decision> = inbox
         .iter()
-        .filter(|d| project.is_none_or(|p| d.project.as_str() == p))
+        .filter(|d| project.is_none_or(|p| d.owner_project().as_str() == p))
         .cloned()
         .collect();
     let groups: Vec<(HomeGroup, Vec<HomeRow>)> = HomeGroup::ORDER
@@ -917,6 +983,189 @@ pub fn home_view(
         since,
         groups,
     }
+}
+
+// ---------------------------------------------------------------- workstreams (§8)
+
+/// The family of the service's state family.
+pub fn family_of(family: honeypot_core::StateFamily) -> StateFamily {
+    match family {
+        honeypot_core::StateFamily::YourTurn => StateFamily::YourTurn,
+        honeypot_core::StateFamily::Problem => StateFamily::Problem,
+        honeypot_core::StateFamily::Runs => StateFamily::Runs,
+        honeypot_core::StateFamily::Waiting => StateFamily::Waiting,
+        honeypot_core::StateFamily::Done => StateFamily::Done,
+    }
+}
+
+/// One part of a parent task, as a pill (task screen) or a strip item (Home).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkstreamPill {
+    /// The project, by name.
+    pub project: String,
+    pub task: TaskId,
+    pub title: String,
+    pub family: StateFamily,
+    pub icon: AppIcon,
+    /// Short state of the pill: "à toi", "étape 3/6", "terminé", "en attente de lancement".
+    pub state: String,
+    /// One word for the Home strip: "à toi", "avance", "terminé".
+    pub word: String,
+    /// It needs the human: the only amber pill.
+    pub your_turn: bool,
+}
+
+/// The pill of a workstream.
+pub fn workstream_pill(ws: &Workstream) -> WorkstreamPill {
+    use honeypot_core::WorkstreamEnd;
+    let family = family_of(ws.family);
+    let step = (ws.steps_total > 0).then(|| {
+        trf(
+            "ui.workstream.state.step",
+            &[
+                ("n", (ws.steps_done + 1).min(ws.steps_total).to_string()),
+                ("total", ws.steps_total.to_string()),
+            ],
+        )
+        .to_string()
+    });
+    let (key, icon) = if !ws.available {
+        ("ui.workstream.state.gone", AppIcon::Kept)
+    } else if ws.launch_pending {
+        ("ui.workstream.state.launch_pending", AppIcon::Play)
+    } else if let Some(end) = ws.end {
+        match end {
+            WorkstreamEnd::Done => ("ui.workstream.state.done", AppIcon::CircleCheck),
+            WorkstreamEnd::Failed => ("ui.workstream.state.failed", AppIcon::CircleX),
+            WorkstreamEnd::Cancelled => ("ui.workstream.state.cancelled", AppIcon::StateCancelled),
+            WorkstreamEnd::Refused => ("ui.workstream.state.refused", AppIcon::StateCancelled),
+        }
+    } else if ws.closed {
+        ("ui.workstream.state.closed", AppIcon::Archive)
+    } else {
+        match family {
+            StateFamily::YourTurn => ("ui.workstream.state.your_turn", AppIcon::HumanGate),
+            StateFamily::Runs => ("ui.workstream.state.runs", AppIcon::StateRunning),
+            StateFamily::Problem => ("ui.workstream.state.problem", AppIcon::CircleAlert),
+            StateFamily::Done => ("ui.workstream.state.done", AppIcon::CircleCheck),
+            StateFamily::Waiting
+                if ws.start == honeypot_core::WorkstreamStart::AfterParent
+                    && ws.status.is_none() =>
+            {
+                (
+                    "ui.workstream.state.after_parent",
+                    AppIcon::StateWaitingSlot,
+                )
+            }
+            StateFamily::Waiting => ("ui.workstream.state.waiting", AppIcon::CircleTodo),
+        }
+    };
+    let word = tr(key).to_string();
+    let state = match (key, step) {
+        ("ui.workstream.state.runs", Some(step)) => step,
+        _ => word.clone(),
+    };
+    WorkstreamPill {
+        project: ws.project_label(),
+        task: ws.task.clone(),
+        title: ws.title.clone(),
+        family,
+        icon,
+        state,
+        word,
+        your_turn: family == StateFamily::YourTurn,
+    }
+}
+
+/// The first pill of a parent: its own run.
+pub fn own_pill(card: &TaskCard, inbox: &[Decision]) -> WorkstreamPill {
+    let state = task_state(card);
+    let own_decision = inbox.iter().any(|d| d.task == card.id);
+    let your_turn = state.family() == StateFamily::YourTurn || own_decision;
+    let family = if own_decision {
+        StateFamily::YourTurn
+    } else {
+        state.family()
+    };
+    let word = if your_turn {
+        tr("ui.workstream.state.your_turn").to_string()
+    } else {
+        lower_first(&tr(state.label_key()))
+    };
+    let text = match (state, card.activity.step_number) {
+        (TaskState::Running, Some(n)) if card.steps_total > 0 && !your_turn => trf(
+            "ui.workstream.state.step",
+            &[
+                ("n", n.min(card.steps_total).to_string()),
+                ("total", card.steps_total.to_string()),
+            ],
+        )
+        .to_string(),
+        _ => word.clone(),
+    };
+    WorkstreamPill {
+        project: card.project_label(),
+        task: card.id.clone(),
+        title: card.title.clone(),
+        family,
+        icon: if own_decision && state.family() != StateFamily::YourTurn {
+            AppIcon::HumanGate
+        } else {
+            state.icon()
+        },
+        state: text,
+        word,
+        your_turn,
+    }
+}
+
+/// "2 chantiers :" before the Home strip.
+pub fn workstream_strip_label(count: usize) -> String {
+    trn("ui.workstream.strip", count).to_string()
+}
+
+/// Why an `ask_parent` question reached the human (`None` for the other decisions).
+pub fn escalation_text(decision: &Decision) -> Option<String> {
+    let escalation = decision.link.as_ref()?.escalation.as_ref()?;
+    Some(match escalation.why {
+        honeypot_core::QuestionEscalation::Supervisor => {
+            match escalation.note.as_deref().filter(|n| !n.trim().is_empty()) {
+                Some(note) => trf(
+                    "ui.workstream.escalated.supervisor_note",
+                    &[("note", note.to_owned())],
+                )
+                .to_string(),
+                None => tr("ui.workstream.escalated.supervisor").to_string(),
+            }
+        }
+        honeypot_core::QuestionEscalation::Timeout => {
+            tr("ui.workstream.escalated.timeout").to_string()
+        }
+        honeypot_core::QuestionEscalation::NoSupervisor => {
+            tr("ui.workstream.escalated.no_supervisor").to_string()
+        }
+    })
+}
+
+/// "Site web · agent dev": where a workstream decision comes from.
+pub fn decision_origin(decision: &Decision) -> Option<String> {
+    let link = decision.link.as_ref()?;
+    let project = project_label(&decision.project, &decision.project_name);
+    Some(match link.agent.as_deref().filter(|a| !a.is_empty()) {
+        Some(agent) => join_meta([
+            project,
+            trf("ui.workstream.agent", &[("agent", agent.to_owned())]).to_string(),
+        ]),
+        None => project,
+    })
+}
+
+/// The questions the parent supervisor settled (answered by an agent), for the activity tab.
+pub fn settled_questions(questions: &[RoutedQuestion]) -> Vec<&RoutedQuestion> {
+    questions
+        .iter()
+        .filter(|q| q.answer.is_some() && q.answered_by.as_deref().is_some_and(|a| !a.is_empty()))
+        .collect()
 }
 
 /// "9 h 10" (FR) or "9:10" (EN): a time of day.
@@ -1225,9 +1474,9 @@ pub fn decision_group(decision: &Decision) -> DecisionGroup {
         DecisionBody::Permission { .. }
         | DecisionBody::Question { .. }
         | DecisionBody::StepFailure { .. } => DecisionGroup::BlocksAgent,
-        DecisionBody::PlanReview { .. } | DecisionBody::DiffReview { .. } => {
-            DecisionGroup::Validation
-        }
+        DecisionBody::PlanReview { .. }
+        | DecisionBody::DiffReview { .. }
+        | DecisionBody::LaunchApproval { .. } => DecisionGroup::Validation,
         DecisionBody::TaskProposal { .. } => DecisionGroup::Proposals,
     }
 }
@@ -1263,6 +1512,7 @@ pub enum DecisionKind {
     Diff,
     Failure,
     Proposal,
+    Launch,
 }
 
 pub fn decision_kind(decision: &Decision) -> DecisionKind {
@@ -1273,6 +1523,7 @@ pub fn decision_kind(decision: &Decision) -> DecisionKind {
         DecisionBody::DiffReview { .. } => DecisionKind::Diff,
         DecisionBody::StepFailure { .. } => DecisionKind::Failure,
         DecisionBody::TaskProposal { .. } => DecisionKind::Proposal,
+        DecisionBody::LaunchApproval { .. } => DecisionKind::Launch,
     }
 }
 
@@ -1285,6 +1536,7 @@ impl DecisionKind {
             Self::Diff => "ui.inbox.kind.diff",
             Self::Failure => "ui.inbox.kind.failure",
             Self::Proposal => "ui.inbox.kind.proposal",
+            Self::Launch => "ui.inbox.kind.launch",
         }
     }
 }
@@ -1313,6 +1565,10 @@ pub enum Choice {
     AcceptProposal,
     EditProposal,
     DismissProposal,
+    /// Launch a workstream (opens the launch dialog, prefilled from the request).
+    Launch,
+    /// Refuse that launch (the optional reason goes to the parent supervisor).
+    RefuseLaunch,
 }
 
 /// The answers of a decision, in display order.
@@ -1338,6 +1594,7 @@ pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
             Choice::EditProposal,
             Choice::DismissProposal,
         ],
+        DecisionBody::LaunchApproval { .. } => vec![Choice::Launch, Choice::RefuseLaunch],
     }
 }
 
@@ -1350,7 +1607,8 @@ pub fn choice_style(choice: Choice) -> crate::components::BtnKind {
         | Choice::ApprovePlan
         | Choice::OpenReview
         | Choice::FixIt
-        | Choice::AcceptProposal => BtnKind::Primary,
+        | Choice::AcceptProposal
+        | Choice::Launch => BtnKind::Primary,
         Choice::Deny | Choice::Abort => BtnKind::Danger,
         Choice::PauseTask | Choice::DismissProposal => BtnKind::Ghost,
         _ => BtnKind::Secondary,
@@ -3116,6 +3374,8 @@ mod tests {
             depends_on: vec![],
             depends_on_title: None,
             activity: Default::default(),
+            parent: None,
+            workstreams: None,
         }
     }
 
@@ -3405,6 +3665,7 @@ mod tests {
             step: "s".into(),
             minutes_ago: 1,
             body,
+            link: None,
         };
         let inbox = vec![
             decision(DecisionBody::DiffReview {
@@ -3448,7 +3709,221 @@ mod tests {
                 text: String::new(),
                 options: vec![],
             },
+            link: None,
         }
+    }
+
+    // ------------------------------------------------------------ workstreams
+
+    fn parent_ref(task: &str) -> ParentRef {
+        ParentRef {
+            project: ProjectId::from("api"),
+            task: TaskId::from(task),
+            found: true,
+            title: Some("Parent".into()),
+            project_name: Some("API".into()),
+        }
+    }
+
+    fn workstream(task: &str, family: honeypot_core::StateFamily) -> Workstream {
+        serde_json::from_value(serde_json::json!({
+            "project": "site-web",
+            "task": task,
+            "title": "Child",
+            "family": family,
+        }))
+        .expect("workstream")
+    }
+
+    #[test]
+    fn a_child_task_folds_into_its_parent_on_the_home() {
+        let mut child = card("child", Some(ExecutionStatus::WaitingAnswer));
+        child.parent = Some(parent_ref("parent"));
+        let day = jiff::Timestamp::now();
+        assert_eq!(home_group(&child, &[], day), None);
+        // A parent whose parent is gone shows on its own.
+        child.parent.as_mut().expect("parent").found = false;
+        assert!(home_group(&child, &[], day).is_some());
+    }
+
+    #[test]
+    fn a_parent_takes_the_group_of_its_most_urgent_part() {
+        use honeypot_core::StateFamily as F;
+        let day = jiff::Timestamp::now();
+        let mut parent = card("parent", Some(ExecutionStatus::Running));
+        assert_eq!(home_group(&parent, &[], day), Some(HomeGroup::Running));
+        parent.workstreams = Some(TaskWorkstreams {
+            family: F::YourTurn,
+            items: vec![workstream("c1", F::YourTurn)],
+        });
+        assert_eq!(home_group(&parent, &[], day), Some(HomeGroup::YourTurn));
+        parent.workstreams = Some(TaskWorkstreams {
+            family: F::Done,
+            items: vec![workstream("c1", F::Done)],
+        });
+        assert_eq!(home_group(&parent, &[], day), Some(HomeGroup::Running));
+        // A waiting parent with a running workstream sits with the running ones.
+        let mut waiting = card("parent", None);
+        waiting.workstreams = Some(TaskWorkstreams {
+            family: F::Runs,
+            items: vec![workstream("c1", F::Runs)],
+        });
+        assert_eq!(home_group(&waiting, &[], day), Some(HomeGroup::Running));
+    }
+
+    #[test]
+    fn a_parent_line_shows_the_state_of_its_group() {
+        use honeypot_core::StateFamily as F;
+        let now = jiff::Timestamp::now();
+        let mut parent = card("parent", Some(ExecutionStatus::Running));
+        parent.workstreams = Some(TaskWorkstreams {
+            family: F::YourTurn,
+            items: vec![workstream("c1", F::YourTurn)],
+        });
+        let group = home_group(&parent, &[], now).unwrap();
+        assert_eq!(group, HomeGroup::YourTurn);
+        let row = home_row(&parent, group, &[], now);
+        assert_eq!(row.badge, TaskState::Answer);
+        assert_eq!(row.badge.family(), StateFamily::YourTurn);
+        assert_eq!(row.badge.icon(), AppIcon::HumanGate);
+        // A task in its own group keeps its own state.
+        let plain = card("plain", Some(ExecutionStatus::Running));
+        let row = home_row(&plain, HomeGroup::Running, &[], now);
+        assert_eq!(row.badge, TaskState::Running);
+        assert_eq!(
+            home_badge(TaskState::Todo, HomeGroup::ToResume),
+            TaskState::Interrupted
+        );
+    }
+
+    #[test]
+    fn a_child_task_says_which_task_it_belongs_to() {
+        let mut child = card("child", Some(ExecutionStatus::Running));
+        assert_eq!(part_of_text(&child), None);
+        child.parent = Some(parent_ref("parent"));
+        let text = part_of_text(&child).unwrap();
+        assert!(
+            text.contains(&child.parent.as_ref().unwrap().label()),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_workstream_decision_counts_for_its_parent_once() {
+        let parent = card("parent", Some(ExecutionStatus::Running));
+        let mut child = card("child", Some(ExecutionStatus::WaitingAnswer));
+        child.parent = Some(parent_ref("parent"));
+        let mut asked = question("child", 2);
+        asked.link = Some(DecisionLink {
+            parent: parent_ref("parent"),
+            agent: Some("dev".into()),
+            escalation: None,
+        });
+        asked.project = ProjectId::from("site-web");
+        let inbox = vec![asked];
+        assert!(waits_for_you(&parent, &inbox));
+        assert_eq!(your_turn_count(&[parent, child], &inbox, None).tasks, 1);
+    }
+
+    #[test]
+    fn workstream_pills_say_their_state_and_only_your_turn_is_amber() {
+        use honeypot_core::StateFamily as F;
+        let mut running = workstream("c1", F::Runs);
+        running.steps_done = 2;
+        running.steps_total = 6;
+        let pill = workstream_pill(&running);
+        assert!(
+            pill.state.contains('3') && pill.state.contains('6'),
+            "{}",
+            pill.state
+        );
+        assert!(!pill.your_turn);
+        assert_ne!(pill.state, pill.word);
+
+        let asks = workstream_pill(&workstream("c2", F::YourTurn));
+        assert!(asks.your_turn);
+        assert_eq!(asks.icon, AppIcon::HumanGate);
+
+        let mut pending = workstream("c3", F::YourTurn);
+        pending.launch_pending = true;
+        let pill = workstream_pill(&pending);
+        assert_eq!(
+            pill.state,
+            tr("ui.workstream.state.launch_pending").to_string()
+        );
+
+        let mut done = workstream("c4", F::Done);
+        done.end = Some(honeypot_core::WorkstreamEnd::Done);
+        let pill = workstream_pill(&done);
+        assert_eq!(pill.icon, AppIcon::CircleCheck);
+        assert!(!pill.your_turn);
+    }
+
+    #[test]
+    fn an_escalated_question_says_why_it_reached_the_human() {
+        let mut asked = question("child", 2);
+        assert_eq!(escalation_text(&asked), None);
+        asked.link = Some(DecisionLink {
+            parent: parent_ref("parent"),
+            agent: Some("dev".into()),
+            escalation: Some(Escalation {
+                why: honeypot_core::QuestionEscalation::Supervisor,
+                note: Some("product call".into()),
+            }),
+        });
+        let text = escalation_text(&asked).expect("escalated");
+        assert!(text.contains("product call"), "{text}");
+        let origin = decision_origin(&asked).expect("origin");
+        assert!(
+            origin.contains("HoneyPot") && origin.contains("dev"),
+            "{origin}"
+        );
+    }
+
+    #[test]
+    fn only_the_questions_an_agent_answered_are_settled() {
+        let q = |answer: Option<&str>, by: Option<&str>| RoutedQuestion {
+            project: ProjectId::from("site-web"),
+            task: TaskId::from("c1"),
+            task_title: String::new(),
+            execution: "e".into(),
+            request: "r".into(),
+            agent: "dev".into(),
+            question: "?".into(),
+            asked_at: jiff::Timestamp::now(),
+            escalated: None,
+            escalation_note: None,
+            answer: answer.map(Into::into),
+            answered_by: by.map(Into::into),
+            answered_at: None,
+        };
+        let all = vec![
+            q(Some("yes"), Some("superviseur")),
+            q(Some("no"), None),
+            q(None, None),
+        ];
+        assert_eq!(settled_questions(&all).len(), 1);
+    }
+
+    #[test]
+    fn a_launch_approval_is_a_validation_with_launch_first() {
+        let launch = Decision {
+            body: DecisionBody::LaunchApproval {
+                title: "Child".into(),
+                orchestration: None,
+                feedback: None,
+            },
+            ..question("child", 1)
+        };
+        assert_eq!(decision_group(&launch), DecisionGroup::Validation);
+        assert_eq!(
+            decision_choices(&launch.body),
+            vec![Choice::Launch, Choice::RefuseLaunch]
+        );
+        assert_eq!(
+            choice_style(Choice::Launch),
+            crate::components::BtnKind::Primary
+        );
     }
 
     #[test]

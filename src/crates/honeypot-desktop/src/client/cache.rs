@@ -45,6 +45,7 @@ pub(super) enum Key {
     TaskInfo(TaskId),
     ExecutionById(TaskId, ExecutionId),
     Quotas,
+    WorkstreamQuestions(ProjectId, TaskId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +69,7 @@ pub(super) enum Value {
     Transcript(Box<AgentTranscript>),
     TaskInfo(Box<TaskInfo>),
     Quotas(Vec<QuotaState>),
+    Questions(Vec<RoutedQuestion>),
 }
 
 fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
@@ -99,6 +101,9 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
             Value::Execution(Some(Box::new(client.execution_by_id(task, execution)?)))
         }
         Key::Quotas => Value::Quotas(client.quotas()?),
+        Key::WorkstreamQuestions(project, task) => {
+            Value::Questions(client.workstream_questions(project, task)?)
+        }
     })
 }
 
@@ -720,6 +725,7 @@ mod tests {
                 unimplemented!()
             }
         }
+        impl WorkstreamClient for MockDown {}
         impl ServiceClient for MockDown {
             fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
                 Err(ClientError::Unavailable("down".into()))

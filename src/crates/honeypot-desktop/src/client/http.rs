@@ -570,7 +570,21 @@ impl ServiceClient for HttpClient {
                 .entry(task.project.clone())
                 .or_insert_with(|| self.definitions(&task.project));
             let def = exec.as_ref().and_then(|e| defs.get(&e.orchestration));
-            cards.push(api::task_card(task, exec.as_ref(), def, &tasks, now));
+            let mut card = api::task_card(task, exec.as_ref(), def, &tasks, now);
+            if let Some(workstreams) = card.workstreams.as_mut() {
+                // A missing list leaves the brief alone rather than failing the board.
+                workstreams.items = self
+                    .workstreams_of(&task.project, &task.id)
+                    .unwrap_or_default();
+                for item in &mut workstreams.items {
+                    item.project_name = tasks
+                        .iter()
+                        .find(|t| t.project == item.project)
+                        .and_then(|t| t.project_name.clone())
+                        .unwrap_or_default();
+                }
+            }
+            cards.push(card);
         }
         Ok(cards)
     }
@@ -813,11 +827,32 @@ impl ServiceClient for HttpClient {
             .iter()
             .map(|item| api::decision(item, now))
             .collect();
+        // The `ask_parent` questions tell who asked and why they reached the human.
+        let mut parents: Vec<(ProjectId, TaskId)> = inbox
+            .items
+            .iter()
+            .filter(|item| item.pending.kind == "ask_parent")
+            .filter_map(|item| item.parent.as_ref())
+            .map(|p| (p.project.clone(), p.task.clone()))
+            .collect();
+        parents.sort();
+        parents.dedup();
+        for (project, task) in parents {
+            if let Ok(questions) = self.workstream_questions(&project, &task) {
+                api::enrich_routed(&mut decisions, &questions);
+            }
+        }
         decisions.extend(
             inbox
                 .proposals
                 .iter()
                 .map(|item| api::proposal_decision(item, now)),
+        );
+        decisions.extend(
+            inbox
+                .launches
+                .iter()
+                .map(|item| api::launch_decision(item, now)),
         );
         Ok(decisions)
     }

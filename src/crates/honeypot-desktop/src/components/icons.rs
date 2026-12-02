@@ -137,6 +137,15 @@ app_icons! {
     // Diff layouts (review).
     DiffUnified => Rows2,
     DiffSplit => Columns2,
+    // Workstreams.
+    AddWorkstream => GitBranchPlus,
+    Link => Link,
+    PullRequest => GitPullRequest,
+    Correct => MessageSquareReply,
+    Unchecked => Square,
+    Checked => SquareCheck,
+    Workstreams => GitFork,
+    Summary => FileText,
 }
 
 /// The app's asset source: the selected Lucide icons, then the default component icons.

@@ -267,6 +267,52 @@ fn group_section(
 }
 
 /// One task: state, name and project, step, why, since when.
+/// "2 chantiers : API avance · Site web à toi": the workstreams of a parent, one line.
+fn workstream_strip(row: &HomeRow) -> Option<Div> {
+    if row.workstreams.is_empty() {
+        return None;
+    }
+    // It wraps on a narrow window rather than cutting a state off.
+    let mut strip = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_1p5()
+        .gap_y_0p5()
+        .min_w_0()
+        .text_size(px(theme::TEXT_META))
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(
+            div()
+                .flex_none()
+                .child(viewmodel::workstream_strip_label(row.workstreams.len())),
+        );
+    for (ix, pill) in row.workstreams.iter().enumerate() {
+        if ix > 0 {
+            strip = strip.child(div().flex_none().child("·"));
+        }
+        let word = div()
+            .flex_none()
+            .whitespace_nowrap()
+            .child(format!("{} {}", pill.project, pill.word));
+        strip = strip.child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .child(icon_colored(pill.icon, ICON_SMALL, pill.family.color()))
+                .child(if pill.your_turn {
+                    word.text_color(c(theme::TEXT))
+                        .font_weight(FontWeight::MEDIUM)
+                } else {
+                    word
+                }),
+        );
+    }
+    Some(strip)
+}
+
 fn row_view(
     row: &HomeRow,
     group: HomeGroup,
@@ -274,7 +320,7 @@ fn row_view(
     why_width: f32,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let family = row.state.family();
+    let family = row.badge.family();
     let id = row.card.id.clone();
     let review = row.review;
     let mut why = div()
@@ -331,9 +377,10 @@ fn row_view(
                 if review {
                     this.go(Route::Review(id.clone()), window, cx);
                 } else {
+                    // A workstream decision counts for its parent: it opens too.
                     let first = crate::screens::inbox::ordered(this)
                         .into_iter()
-                        .find(|d| d.task == id);
+                        .find(|d| d.concerns(&id));
                     if let Some(decision) = first {
                         crate::screens::inbox::select(this, decision.id);
                     }
@@ -347,31 +394,39 @@ fn row_view(
             div()
                 .id(format!("home-state-{}", row.card.id))
                 .flex_none()
-                .child(icon_colored(row.state.icon(), ICON, family.color())),
-            tr(row.state.label_key()),
+                .child(icon_colored(row.badge.icon(), ICON, family.color())),
+            tr(row.badge.label_key()),
         ))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
-                .items_baseline()
-                .gap_2()
+                .flex_col()
+                .gap_0p5()
                 .child(
                     div()
                         .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(c(theme::TEXT))
-                        .child(row.card.title.clone()),
+                        .flex()
+                        .items_baseline()
+                        .gap_2()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c(theme::TEXT))
+                                .child(row.card.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(theme::TEXT_META))
+                                .text_color(c(theme::TEXT_SUBTLE))
+                                .child(row.card.project_label()),
+                        ),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(theme::TEXT_META))
-                        .text_color(c(theme::TEXT_SUBTLE))
-                        .child(row.card.project_label()),
-                ),
+                .children(workstream_strip(row)),
         )
         .child(
             div()
