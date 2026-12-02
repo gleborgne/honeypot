@@ -22,6 +22,7 @@ struct State {
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     orchestrations: Vec<OrchestrationSummary>,
+    agents: Vec<AgentDetail>,
     log: Vec<LogEntry>,
     chats: Vec<ChatDetail>,
     /// Conversations with the agents of the live execution, by agent id.
@@ -49,6 +50,7 @@ impl MockClient {
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             orchestrations: sample_orchestrations(),
+            agents: sample_agents(),
             log: sample_log(),
             chats: sample_chats(),
             agent_chats: sample_agent_chats(),
@@ -624,6 +626,21 @@ impl ServiceClient for MockClient {
         Ok(self.lock().orchestrations.clone())
     }
 
+    fn agents(&self, project: Option<&ProjectId>) -> ClientResult<Vec<AgentDetail>> {
+        // Project agents are only visible from a project.
+        Ok(self
+            .lock()
+            .agents
+            .iter()
+            .filter(|a| project.is_some() || a.scope == Scope::Global)
+            .cloned()
+            .collect())
+    }
+
+    fn reload_catalog(&self) -> ClientResult<()> {
+        Ok(())
+    }
+
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
         let agent = |name: &str, harness: &str, model: &str, permissions, scope| AgentSetting {
             name: name.into(),
@@ -1063,6 +1080,57 @@ fn os(id: &str, kind: StepKind, detail: &str) -> OrchStep {
         kind,
         detail: detail.into(),
     }
+}
+
+fn sample_agents() -> Vec<AgentDetail> {
+    let agent = |name: &str, scope, harness: &str, model: &str| AgentDetail {
+        name: name.into(),
+        scope,
+        file: match scope {
+            Scope::Global => format!("agents/{name}.yaml"),
+            Scope::Project => format!(".honeypot/agents/{name}.yaml"),
+        },
+        harness: harness.into(),
+        model: Some(model.into()),
+        effort: None,
+        permissions: vec![("edit_files".into(), "workspace".into())],
+        user_settings: true,
+        tools_allow: None,
+        tools_deny: Vec::new(),
+        skills: Vec::new(),
+        mcp_servers: Vec::new(),
+        fallback: None,
+        instructions: format!("Tu es l'agent {name}."),
+        diagnostics: Vec::new(),
+        unsupported: Vec::new(),
+    };
+    let mut analyste = agent("analyste", Scope::Global, "claude", "opus");
+    analyste.effort = Some("high".into());
+    analyste.permissions = vec![
+        ("edit_files".into(), "deny".into()),
+        ("run_commands".into(), "git status*, git diff*".into()),
+    ];
+    analyste.tools_allow = Some(vec!["Read".into(), "Grep".into(), "Glob".into()]);
+    analyste.skills = vec!["spec-writing".into()];
+    analyste.instructions =
+        "Tu lis le code et tu écris une spec courte.\nTu ne modifies jamais un fichier.".into();
+    let mut dev = agent("dev", Scope::Project, "codex", "gpt-5");
+    dev.tools_deny = vec!["WebSearch".into()];
+    dev.skills = vec!["rust".into()];
+    dev.user_settings = false;
+    dev.mcp_servers = vec![McpLine {
+        name: "docs".into(),
+        transport: "http".into(),
+        target: "https://docs.example.test/mcp".into(),
+    }];
+    dev.unsupported = vec!["skills".into(), "user_settings".into()];
+    dev.diagnostics = vec!["agents/dev.yaml: le champ `effort` est inconnu.".into()];
+    vec![
+        analyste,
+        agent("superviseur", Scope::Global, "claude", "opus"),
+        dev,
+        agent("relecteur", Scope::Global, "claude", "opus"),
+    ]
 }
 
 fn sample_orchestrations() -> Vec<OrchestrationSummary> {

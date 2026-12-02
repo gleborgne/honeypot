@@ -1,5 +1,6 @@
 //! One module per screen. Each owns its state struct (held by the `Shell`) and a `render`.
 
+pub mod agents;
 pub mod chats;
 pub mod cockpit;
 pub mod conversation;

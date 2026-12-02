@@ -187,6 +187,28 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     client.add_project(&addable[0]).unwrap();
     let projects = client.projects().unwrap();
 
+    // The agents of the catalog, then a file edited by hand and reloaded.
+    let agents = client.agents(Some(&projects[0].id)).unwrap();
+    let analyst = agents.iter().find(|a| a.name == "fake-analyst").unwrap();
+    assert_eq!(analyst.scope, Scope::Global);
+    assert!(
+        analyst.file.ends_with("fake-analyst.yaml"),
+        "{}",
+        analyst.file
+    );
+    assert!(analyst.diagnostics.is_empty());
+    std::fs::write(
+        &analyst.file,
+        format!("{FAKE_AGENT}skills: [missing-skill]\n"),
+    )
+    .unwrap();
+    client.reload_catalog().unwrap();
+    let reloaded = client.agents(None).unwrap();
+    let analyst = reloaded.iter().find(|a| a.name == "fake-analyst").unwrap();
+    assert_eq!(analyst.skills, ["missing-skill"]);
+    std::fs::write(&analyst.file, FAKE_AGENT).unwrap();
+    client.reload_catalog().unwrap();
+
     // A task created through the client shows on the board and as a live event.
     let task = client
         .create_task(NewTaskRequest {

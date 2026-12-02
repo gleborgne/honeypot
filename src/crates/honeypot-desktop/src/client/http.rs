@@ -740,18 +740,38 @@ impl ServiceClient for HttpClient {
                 .unwrap_or(api::ApiDiagnostics {
                     diagnostics: Vec::new(),
                 });
-        let same = |a: &str, b: &str| a.replace('\\', "/") == b.replace('\\', "/");
         Ok(entries
             .iter()
             .map(|entry| {
                 let valid = !diagnostics.diagnostics.iter().any(|d| {
-                    d.severity == "error" && d.path.as_deref().is_some_and(|p| same(p, &entry.path))
+                    d.severity == "error"
+                        && d.path
+                            .as_deref()
+                            .is_some_and(|p| api::same_path(p, &entry.path))
                 });
                 // The service runs on this machine: show the file as written when readable.
                 let yaml = std::fs::read_to_string(&entry.path).ok();
                 api::orchestration_summary(entry, yaml, valid)
             })
             .collect())
+    }
+
+    fn agents(&self, project: Option<&ProjectId>) -> ClientResult<Vec<AgentDetail>> {
+        let entries = self.catalog("agents", project)?;
+        let lang = honeypot_i18n::current_locale();
+        let diagnostics: api::ApiDiagnostics = self
+            .get(&format!("/catalog/diagnostics?lang={lang}"))
+            .unwrap_or(api::ApiDiagnostics {
+                diagnostics: Vec::new(),
+            });
+        Ok(entries
+            .iter()
+            .map(|entry| api::agent_detail(entry, &diagnostics.diagnostics))
+            .collect())
+    }
+
+    fn reload_catalog(&self) -> ClientResult<()> {
+        self.post::<Value>("/catalog/reload", &json!({})).map(drop)
     }
 
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {

@@ -202,6 +202,28 @@ engine:
     step: "Notification from step \"%{step}\""
 
 ui:
+  agents:
+    count: "%{n} agent(s)"
+    diagnostics: "Problems found in this file"
+    effort: "Effort"
+    empty: "No agent."
+    fallback: "Fallback agent"
+    harness: "Harness"
+    harness_default: "harness default"
+    instructions: "Instructions"
+    mcp_servers: "MCP servers"
+    model: "Model"
+    none: "none"
+    open_editor: "Open in my editor"
+    permissions: "Permissions"
+    read_only: "Read-only here: edit the YAML file in your editor, then reload."
+    reload: "Reload"
+    skills: "Skills"
+    tools_allow: "Tools allowed"
+    tools_deny: "Tools denied"
+    unsupported: "This harness ignores: %{fields}."
+    user_settings: "Your personal settings"
+    yaml: "File"
   app:
     connection_lost: "Connection to the service lost, retrying…"
     service_error: "Service error:"
@@ -425,6 +447,7 @@ ui:
     current_branch: "Current branch"
     worktree: "Separate worktree"
   nav:
+    agents: "Agents"
     chats: "Chat"
     kanban: "Kanban"
     orchestrations: "Orchestrations"
