@@ -169,6 +169,37 @@ pub enum ProjectEvent {
         #[serde(default)]
         reason: Option<String>,
     },
+    /// An agent proposed a task (`propose_task`); it waits in the inbox until the human
+    /// accepts or dismisses it ([`ProjectEvent::TaskProposalResolved`]).
+    TaskProposed {
+        proposal: String,
+        execution: ExecutionId,
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        success_criteria: Vec<String>,
+        /// Agent that made the proposal.
+        proposed_by: String,
+        step: StepId,
+    },
+    /// The human dealt with a proposal: `accepted_as` is the task it became, `None` when
+    /// the proposal was dismissed.
+    TaskProposalResolved {
+        proposal: String,
+        #[serde(default)]
+        accepted_as: Option<TaskId>,
+    },
+    /// The human closed `task` (§8, "Fermer une tâche"): it leaves the kanban and the
+    /// default lists; its executions, artifacts and journals stay. Every execution of
+    /// the task was finished. The time is the envelope's.
+    TaskClosed {
+        task: TaskId,
+    },
+    /// The human reopened a closed task: it is back in the kanban.
+    TaskReopened {
+        task: TaskId,
+    },
 }
 
 impl EventPayload for ProjectEvent {

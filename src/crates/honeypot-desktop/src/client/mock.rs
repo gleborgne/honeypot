@@ -8,6 +8,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use jiff::Timestamp;
+
 use honeypot_core::{
     ChatId, ExecutionId, ExecutionStatus, ProjectId, RequestId, StepId, StepState, TaskId,
 };
@@ -21,6 +23,8 @@ pub struct MockClient {
 }
 
 struct State {
+    /// The review screen shows a verdict (false: no reviewer submitted one).
+    with_verdict: bool,
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     orchestrations: Vec<OrchestrationSummary>,
@@ -35,6 +39,8 @@ struct State {
     added: Vec<ProjectId>,
     /// Projects of the demo root folder removed from the app (they can be added again).
     removed: Vec<ProjectId>,
+    /// Closed tasks, most recently closed first, with their closing time.
+    closed: Vec<(TaskCard, Timestamp)>,
     /// Description and criteria of the tasks created or edited in the demo.
     details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
 }
@@ -49,8 +55,35 @@ const ADDABLE: [&str; 2] = ["docs-site", "mobile-app"];
 const LIVE_TASK: &str = "t-azure";
 
 impl MockClient {
+    /// A demo where nothing waits for the human (the empty inbox).
+    pub fn without_decisions(self) -> Self {
+        {
+            let mut s = self.lock();
+            s.decisions.clear();
+            for card in &mut s.tasks {
+                card.badges.retain(|b| {
+                    !matches!(
+                        b,
+                        Badge::PermissionAsked
+                            | Badge::PlanToValidate
+                            | Badge::Question
+                            | Badge::StepFailed
+                    )
+                });
+            }
+        }
+        self
+    }
+
+    /// A demo whose reviews carry no verdict of an agent.
+    pub fn without_verdict(self) -> Self {
+        self.lock().with_verdict = false;
+        self
+    }
+
     pub fn new() -> Self {
         let state = Arc::new(Mutex::new(State {
+            with_verdict: true,
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             orchestrations: sample_orchestrations(),
@@ -62,6 +95,7 @@ impl MockClient {
             next_id: 1,
             added: Vec::new(),
             removed: Vec::new(),
+            closed: Vec::new(),
             details: Default::default(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
@@ -297,6 +331,76 @@ impl ServiceClient for MockClient {
         card.badges.clear();
         s.changed();
         Ok(exec_id(task.as_str()))
+    }
+
+    fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {
+        Ok(self
+            .lock()
+            .closed
+            .iter()
+            .map(|(card, at)| ClosedTask {
+                id: card.id.clone(),
+                project: card.project.clone(),
+                title: card.title.clone(),
+                closed_at: Some(*at),
+            })
+            .collect())
+    }
+
+    fn close_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+        let mut s = self.lock();
+        let card = s.task_mut(task)?.clone();
+        if !card.status.is_some_and(api::is_final) {
+            return Err(ClientError::Api {
+                code: "execution_active".into(),
+                message: "the task has an execution in progress".into(),
+            });
+        }
+        s.tasks.retain(|t| &t.id != task);
+        s.closed.insert(0, (card, Timestamp::now()));
+        s.changed();
+        let exec = exec_id(task.as_str());
+        let line = |kind: &str, target: String, outcome, reason: Option<&str>| ReleasedLine {
+            kind: kind.into(),
+            repo: Some("app".into()),
+            target,
+            outcome,
+            reason: reason.map(Into::into),
+            error: None,
+        };
+        Ok(vec![
+            line(
+                "worktree",
+                format!("…/executions/{exec}/worktrees/app"),
+                ReleaseOutcome::Freed,
+                None,
+            ),
+            line(
+                "checkpoint_refs",
+                format!("refs/honeypot/{exec}/"),
+                ReleaseOutcome::Freed,
+                None,
+            ),
+            line(
+                "branch",
+                format!("hp/{exec}"),
+                ReleaseOutcome::Kept,
+                Some("unmerged"),
+            ),
+        ])
+    }
+
+    fn reopen_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<()> {
+        let mut s = self.lock();
+        let at = s
+            .closed
+            .iter()
+            .position(|(card, _)| &card.id == task)
+            .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
+        let (card, _) = s.closed.remove(at);
+        s.tasks.push(card);
+        s.changed();
+        Ok(())
     }
 
     fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
@@ -612,6 +716,27 @@ impl ServiceClient for MockClient {
             .position(|d| &d.id == request)
             .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
         let decision = s.decisions.remove(pos);
+        if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
+            if let Answer::AcceptProposal(edits) = answer.answer {
+                let id = TaskId::from(format!("t-new-{}", s.next_id));
+                s.next_id += 1;
+                let mut card = task(
+                    id.as_str(),
+                    decision.project.as_str(),
+                    &edits.title,
+                    "feature-standard",
+                    None,
+                    0,
+                    None,
+                    vec![],
+                );
+                card.orchestration = "feature-standard".into();
+                s.details.insert(id, (edits.description, edits.criteria));
+                s.tasks.push(card);
+            }
+            s.changed();
+            return Ok(());
+        }
         let card = s.task_mut(&decision.task)?;
         card.badges.retain(|b| {
             !matches!(
@@ -638,7 +763,7 @@ impl ServiceClient for MockClient {
                 card.steps_done += 1;
                 card.status = Some(ExecutionStatus::Running);
             }
-            Answer::RequestChanges | Answer::Reject => {
+            Answer::RequestChanges => {
                 card.steps_done = card.steps_done.saturating_sub(2).max(2);
                 card.status = Some(ExecutionStatus::Running);
             }
@@ -658,6 +783,7 @@ impl ServiceClient for MockClient {
         if card.status != Some(ExecutionStatus::WaitingReview) {
             return Err(ClientError::NotFound(format!("review of {task}")));
         }
+        let with_verdict = s.with_verdict;
         Ok(ReviewView {
             task: task.clone(),
             execution: exec_id(task.as_str()),
@@ -668,13 +794,35 @@ impl ServiceClient for MockClient {
             steps_total: 7,
             summary_author: "rapporteur".into(),
             summary_md: "Le thème sombre couvre les 14 écrans du back-office. Les couleurs passent par des variables : un seul fichier change le thème.\n\n- Les contrastes passent le seuil d'accessibilité (4,5 pour 1).\n- Point ouvert : les graphiques gardent un fond blanc. L'agent propose une tâche à part.\n".into(),
-            blocking_points: 0,
-            tests_passed: 212,
-            criteria: vec![
-                CriterionView { text: "Tous les écrans du back-office suivent le thème.".into(), proof: Proof::VerifiedBy("review-adverse".into()), checked: true },
-                CriterionView { text: "Les contrastes passent 4,5 pour 1.".into(), proof: Proof::AutoTest("theme.spec.ts".into()), checked: true },
-                CriterionView { text: "Le choix du thème est gardé après rechargement.".into(), proof: Proof::ToVerify, checked: false },
-            ],
+            verdict: with_verdict.then(|| VerdictView {
+                kind: VerdictKind::ChangesRequested,
+                agent: "review-adverse".into(),
+                points: vec![
+                    "Le choix du thème n'est pas gardé après rechargement de la page.".into(),
+                ],
+                criteria: sample_verdict_criteria(),
+            }),
+            criteria: if with_verdict {
+                sample_verdict_criteria()
+            } else {
+                vec![
+                    "Tous les écrans du back-office suivent le thème.".to_owned(),
+                    "Les contrastes passent 4,5 pour 1.".to_owned(),
+                ]
+                .into_iter()
+                .map(|text| CriterionView { text, proof: Proof::ToVerify, checked: false, comment: None })
+                .collect()
+            },
+            worktrees: vec![Worktree {
+                repo: "back-office".into(),
+                branch: Some("honeypot/theme-sombre".into()),
+                path: "C:/Users/demo/HoneyPot/worktrees/theme-sombre".into(),
+            }],
+            rollback: Some(Checkpoint {
+                id: "implementation".into(),
+                label: CheckpointLabel::BeforeStep(StepId::from("implementation")),
+                minutes_ago: 52,
+            }),
             diff: theme_diff(),
         })
     }
@@ -1051,6 +1199,12 @@ fn sample_decisions() -> Vec<Decision> {
         task: TaskId::from(task),
         task_title: title.into(),
         project: ProjectId::from(project),
+        project_name: match project {
+            "api-events" => "API Événements".into(),
+            "inwink-front" => "Inwink Front".into(),
+            "honeypot" => "HoneyPot".into(),
+            other => other.into(),
+        },
         step: StepId::from(step),
         minutes_ago,
         body,
@@ -1129,6 +1283,61 @@ fn sample_decisions() -> Vec<Decision> {
                 files: 14,
             },
         ),
+        d(
+            "prop-charts",
+            "t-theme",
+            "Thème sombre du back-office",
+            "inwink-front",
+            "implementation",
+            40,
+            DecisionBody::TaskProposal {
+                title: "Adapter les graphiques au thème sombre".into(),
+                description: "Les graphiques gardent un fond blanc en thème sombre. Ils sont dessinés par une bibliothèque à part : il faut lui passer les couleurs du thème.".into(),
+                criteria: vec![
+                    "Les graphiques suivent le thème choisi.".into(),
+                    "Aucun fond blanc ne reste en thème sombre.".into(),
+                ],
+                proposed_by: "dev-1".into(),
+            },
+        ),
+        d(
+            "prop-dead-code",
+            "t-dates",
+            "Migrer l'API dates",
+            "api-events",
+            "implementation",
+            95,
+            DecisionBody::TaskProposal {
+                title: "Supprimer l'ancien format de date".into(),
+                description: String::new(),
+                criteria: vec![],
+                proposed_by: "reviewer".into(),
+            },
+        ),
+    ]
+}
+
+fn sample_verdict_criteria() -> Vec<CriterionView> {
+    let who = || "review-adverse".to_owned();
+    vec![
+        CriterionView {
+            text: "Tous les écrans du back-office suivent le thème.".into(),
+            proof: Proof::VerifiedBy(who()),
+            checked: true,
+            comment: Some("Les 14 écrans ont été parcourus.".into()),
+        },
+        CriterionView {
+            text: "Les contrastes passent 4,5 pour 1.".into(),
+            proof: Proof::AutoTest("theme.spec.ts".into()),
+            checked: true,
+            comment: None,
+        },
+        CriterionView {
+            text: "Le choix du thème est gardé après rechargement.".into(),
+            proof: Proof::NotMet(who()),
+            checked: false,
+            comment: Some("Le thème revient au clair après F5.".into()),
+        },
     ]
 }
 
@@ -1886,6 +2095,35 @@ mod tests {
         ));
         client.add_project(&free).unwrap();
         assert!(client.projects().unwrap().iter().any(|p| p.id == free));
+    }
+
+    #[test]
+    fn closing_a_finished_task_moves_it_out_of_the_kanban_until_reopened() {
+        let client = MockClient::new();
+        let tasks = client.kanban().unwrap();
+        // A live task refuses the close, like the service.
+        if let Some(live) = tasks
+            .iter()
+            .find(|t| t.status.is_some_and(|s| !api::is_final(s)))
+        {
+            assert!(matches!(
+                client.close_task(&live.project, &live.id),
+                Err(ClientError::Api { ref code, .. }) if code == "execution_active"
+            ));
+        }
+        let done = tasks
+            .iter()
+            .find(|t| t.status.is_some_and(api::is_final))
+            .expect("a finished demo task")
+            .clone();
+        let report = client.close_task(&done.project, &done.id).unwrap();
+        assert!(!report.is_empty());
+        assert!(client.kanban().unwrap().iter().all(|t| t.id != done.id));
+        assert_eq!(client.closed_tasks().unwrap()[0].id, done.id);
+
+        client.reopen_task(&done.project, &done.id).unwrap();
+        assert!(client.kanban().unwrap().iter().any(|t| t.id == done.id));
+        assert!(client.closed_tasks().unwrap().is_empty());
     }
 
     #[test]

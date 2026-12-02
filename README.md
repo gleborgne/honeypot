@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/honeypot-logo.svg" alt="HoneyPot logo" width="128"></p>
+
 # HoneyPot
 
 Orchestrator of coding LLM agents. You supervise **tasks** on a kanban board;

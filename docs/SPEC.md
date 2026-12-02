@@ -475,6 +475,12 @@ Avant chaque étape qui peut écrire, HoneyPot photographie l'état du code de c
 - Kanban **global** (tous projets) ou **par projet**.
 - Chaque tâche garde l'historique de ses exécutions.
 
+### Fermer une tâche **[MVP]**
+- Bouton **« Fermer la tâche »** (et `honeypot task close <id>`), possible seulement quand aucune exécution n'est en cours (toutes terminées, échouées, annulées ou interrompues). La fermeture est journalisée (`TaskClosed`) ; **« Rouvrir »** (`TaskReopened`, `honeypot task reopen <id>`) l'annule.
+- Une tâche fermée **quitte le kanban et les listes** par défaut ; un filtre **« Fermées »** la montre encore. Son historique, ses artefacts et ses journaux sont conservés.
+- La fermeture **libère les ressources** de chaque exécution, au mieux (un échec est signalé sans bloquer le reste) : worktrees (puis `git worktree prune`), références cachées `refs/honeypot/<exécution>/…`, dossiers de session, et branche `hp/<exécution>` **seulement si elle est fusionnée** dans la branche de base. Une branche non fusionnée, ou un worktree avec des modifications non commitées, est **gardé** : on ne détruit jamais de travail.
+- HoneyPot affiche un **rapport** : ce qui a été libéré, ce qui a été gardé et pourquoi. Fermer à nouveau retente la libération. Rouvrir ne recrée pas les worktrees.
+
 ### Relecture du résultat
 - **[MVP]** Dans HoneyPot : rapport **`summary.md`** au-dessus d'une **vue diff en lecture seule** (`execution.diff`), champ de **commentaire global**, bouton **"Ouvrir dans l'IDE / le terminal"** (sur le bon worktree ou la branche), et bouton **"renvoyer aux agents"** qui relance l'étape cible (via `on_reject` + `human_feedback.md`). La PR n'est créée qu'à la fin, quand l'humain est satisfait.
 - **[Plus tard]** Commentaires inline sur les lignes dans la vue diff, et détection automatique de modifications faites à la main dans l'IDE avant reprise.

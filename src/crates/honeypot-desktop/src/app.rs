@@ -12,8 +12,8 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trn};
 use crate::screens::{
-    agents, chats, cockpit, inbox, kanban, launch, new_task, orchestrations, remove_project,
-    review, settings,
+    agents, chats, close_task, cockpit, inbox, kanban, launch, new_task, orchestrations,
+    remove_project, review, settings,
 };
 use crate::store::Store;
 use crate::theme::{self, c};
@@ -37,7 +37,9 @@ impl Route {
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "cockpit" => Self::Cockpit,
-            "inbox" => Self::Inbox,
+            "inbox" | "inbox-empty" => Self::Inbox,
+            // The mock demo has one review waiting (`t-theme`).
+            "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
             "kanban" => Self::Kanban,
             "new-task" => Self::NewTask,
             "orchestrations" => Self::Orchestrations,
@@ -61,6 +63,10 @@ pub struct Shell {
     pub launch: Option<launch::LaunchDialog>,
     /// Confirmation of "remove the project" (project settings).
     pub remove_project: Option<remove_project::RemoveProjectDialog>,
+    /// "Close the task" dialog, with its report once closed.
+    pub close_task: Option<close_task::CloseTaskDialog>,
+    /// The "Closed" section of the task list.
+    pub closed_tasks: close_task::ClosedTasksState,
     pub cockpit: cockpit::CockpitState,
     pub inbox: inbox::InboxState,
     pub kanban: kanban::KanbanState,
@@ -93,6 +99,8 @@ impl Shell {
             addable_projects: Vec::new(),
             launch: None,
             remove_project: None,
+            close_task: None,
+            closed_tasks: close_task::ClosedTasksState::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
             inbox: inbox::InboxState::default(),
             kanban: kanban::KanbanState::new(window, cx),
@@ -413,19 +421,16 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .child(img(crate::logo::header_logo()).size(px(24.)))
                     .child(
+                        // Wordmark: "Pot" in the brand gold. A logo, so the accent rule
+                        // ("accent = your turn") does not apply here.
                         div()
-                            .size(px(22.))
-                            .rounded_full()
-                            .bg(c(theme::ACCENT))
-                            .border_2()
-                            .border_color(c(theme::TEXT)),
-                    )
-                    .child(
-                        div()
+                            .flex()
                             .text_size(px(16.))
                             .font_weight(FontWeight::BOLD)
-                            .child("HoneyPot"),
+                            .child("Honey")
+                            .child(div().text_color(c(theme::ACCENT)).child("Pot")),
                     ),
             )
             .child(
@@ -713,6 +718,9 @@ impl Render for Shell {
         }
         if self.remove_project.is_some() {
             root = root.child(remove_project::render(self, cx));
+        }
+        if self.close_task.is_some() {
+            root = root.child(close_task::render(self, cx));
         }
         root
     }

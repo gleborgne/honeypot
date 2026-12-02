@@ -407,15 +407,25 @@ pub enum DecisionBody {
         agent: Option<String>,
         error: String,
     },
+    /// A task an agent proposed (`propose_task`); `Decision::id` is the proposal id.
+    TaskProposal {
+        title: String,
+        description: String,
+        criteria: Vec<String>,
+        proposed_by: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decision {
     pub id: RequestId,
     pub execution: ExecutionId,
+    /// Task the request belongs to (empty when the service could not tell).
     pub task: TaskId,
     pub task_title: String,
     pub project: ProjectId,
+    /// Name of the project, empty when the service does not know it.
+    pub project_name: String,
     pub step: StepId,
     pub minutes_ago: u32,
     pub body: DecisionBody,
@@ -425,6 +435,8 @@ pub struct Decision {
 pub enum PermissionScope {
     Once,
     Project,
+    /// Reserved for the per-agent rule, once the service stores it.
+    #[allow(dead_code)]
     Agent,
 }
 
@@ -436,11 +448,20 @@ pub enum Answer {
     PauseTask,
     Approve,
     RequestChanges,
-    /// Reject and go back to the checkpoint.
-    Reject,
     Retry,
     Skip,
     Abort,
+    /// Accept a task proposal (with the edits of the human) and create the task.
+    AcceptProposal(ProposalEdits),
+    DismissProposal,
+}
+
+/// What the human wrote in the proposal before accepting it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProposalEdits {
+    pub title: String,
+    pub description: String,
+    pub criteria: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -455,6 +476,8 @@ pub struct AnswerRequest {
 pub enum Proof {
     VerifiedBy(String),
     AutoTest(String),
+    /// The reviewer found the criterion not met.
+    NotMet(String),
     ToVerify,
 }
 
@@ -463,6 +486,32 @@ pub struct CriterionView {
     pub text: String,
     pub proof: Proof,
     pub checked: bool,
+    /// What the reviewer said about it.
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerdictKind {
+    Approved,
+    ChangesRequested,
+}
+
+/// The reviewer's `verdict` artifact (`submit_verdict`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VerdictView {
+    pub kind: VerdictKind,
+    pub agent: String,
+    /// What blocks, one sentence each.
+    pub points: Vec<String>,
+    pub criteria: Vec<CriterionView>,
+}
+
+/// A directory the agents worked in, for "Open in IDE / terminal".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Worktree {
+    pub repo: String,
+    pub branch: Option<String>,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -477,9 +526,13 @@ pub struct ReviewView {
     pub summary_author: String,
     /// Raw `summary.md`.
     pub summary_md: String,
-    pub blocking_points: u32,
-    pub tests_passed: u32,
+    /// The reviewer's verdict; `None` when no agent submitted one (nothing is invented then).
+    pub verdict: Option<VerdictView>,
+    /// Criteria of the task; when a verdict exists they carry its answers.
     pub criteria: Vec<CriterionView>,
+    pub worktrees: Vec<Worktree>,
+    /// The save "Reject and roll back" goes back to (the latest checkpoint), if any.
+    pub rollback: Option<Checkpoint>,
     pub diff: DiffData,
 }
 
@@ -709,6 +762,41 @@ pub enum ServiceEvent {
     Disconnected(String),
 }
 
+// ---------------------------------------------------------------- closed tasks
+
+/// A closed task (§8): out of the kanban and the task lists, it can be reopened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClosedTask {
+    pub id: TaskId,
+    pub project: ProjectId,
+    pub title: String,
+    pub closed_at: Option<jiff::Timestamp>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseOutcome {
+    Freed,
+    Kept,
+    Failed,
+}
+
+/// One line of the report of a closed task: a worktree, the checkpoints, a branch or a session
+/// folder of one execution, freed, kept (with the reason) or not freed (with the error).
+/// `kind` and `reason` are the service's codes, translated by the screen.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct ReleasedLine {
+    pub kind: String,
+    #[serde(default)]
+    pub repo: Option<String>,
+    pub target: String,
+    pub outcome: ReleaseOutcome,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 // ---------------------------------------------------------------- the trait
 
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
@@ -735,6 +823,13 @@ pub trait ServiceClient: config::ConfigClient + Send + Sync + 'static {
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId>;
     /// Sorts the priorities of the "To do" column.
     fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()>;
+    /// Closed tasks of all projects, most recently closed first.
+    fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>>;
+    /// Closes a finished task and frees its worktrees, checkpoints and merged branches; returns
+    /// what was freed and what was kept. The service refuses while an execution is live.
+    fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>>;
+    /// Puts a closed task back in the kanban.
+    fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()>;
 
     /// Latest execution of a task, `None` if it never started.
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>>;

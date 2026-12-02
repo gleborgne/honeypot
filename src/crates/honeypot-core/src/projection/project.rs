@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Projection;
 use crate::event::{EventEnvelope, ProjectEvent, WorkMode};
-use crate::{ChatId, ExecutionId, ExecutionStatus, HarnessKind, KanbanColumn, TaskId};
+use crate::{ChatId, ExecutionId, ExecutionStatus, HarnessKind, KanbanColumn, StepId, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectState {
@@ -24,6 +24,21 @@ pub struct ProjectState {
     /// Scheduled launches, by task (§8).
     #[serde(default)]
     pub scheduled: BTreeMap<TaskId, ScheduledLaunch>,
+    /// Task proposals from agents that wait for the human, by proposal id.
+    #[serde(default)]
+    pub proposals: BTreeMap<String, ProposalRecord>,
+}
+
+/// A task proposed by an agent, not yet accepted or dismissed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProposalRecord {
+    pub execution: ExecutionId,
+    pub step: StepId,
+    pub proposed_by: String,
+    pub title: String,
+    pub description: String,
+    pub success_criteria: Vec<String>,
+    pub proposed_at: Timestamp,
 }
 
 /// A launch planned for later (§8, "lancement programmé").
@@ -49,6 +64,9 @@ pub struct TaskRecord {
     pub executions: Vec<ExecutionRef>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// When the human closed the task (§8); `None` while it is open.
+    #[serde(default)]
+    pub closed_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,6 +91,11 @@ impl TaskRecord {
     /// The most recent execution, which drives the kanban column.
     pub fn latest_execution(&self) -> Option<&ExecutionId> {
         self.executions.last().map(|e| &e.execution)
+    }
+
+    /// A closed task (§8) is out of the kanban and of the default lists.
+    pub fn is_closed(&self) -> bool {
+        self.closed_at.is_some()
     }
 }
 
@@ -118,7 +141,7 @@ impl ProjectState {
 
 impl Projection for ProjectState {
     type Event = ProjectEvent;
-    const STATE_VERSION: u32 = 2;
+    const STATE_VERSION: u32 = 3;
 
     fn apply(&mut self, envelope: &EventEnvelope<ProjectEvent>) {
         let ts = envelope.ts;
@@ -143,6 +166,7 @@ impl Projection for ProjectState {
                         executions: Vec::new(),
                         created_at: ts,
                         updated_at: ts,
+                        closed_at: None,
                     },
                 );
             }
@@ -251,6 +275,45 @@ impl Projection for ProjectState {
             ProjectEvent::LaunchUnscheduled { task, .. } => {
                 self.scheduled.remove(task);
             }
+            ProjectEvent::TaskProposed {
+                proposal,
+                execution,
+                title,
+                description,
+                success_criteria,
+                proposed_by,
+                step,
+            } => {
+                self.proposals.insert(
+                    proposal.clone(),
+                    ProposalRecord {
+                        execution: execution.clone(),
+                        step: step.clone(),
+                        proposed_by: proposed_by.clone(),
+                        title: title.clone(),
+                        description: description.clone(),
+                        success_criteria: success_criteria.clone(),
+                        proposed_at: ts,
+                    },
+                );
+            }
+            ProjectEvent::TaskProposalResolved { proposal, .. } => {
+                self.proposals.remove(proposal);
+            }
+            ProjectEvent::TaskClosed { task } => {
+                if let Some(record) = self.tasks.get_mut(task) {
+                    record.closed_at = Some(ts);
+                    record.updated_at = ts;
+                }
+                self.todo_order.retain(|t| t != task);
+                self.scheduled.remove(task);
+            }
+            ProjectEvent::TaskReopened { task } => {
+                if let Some(record) = self.tasks.get_mut(task) {
+                    record.closed_at = None;
+                    record.updated_at = ts;
+                }
+            }
         }
     }
 }
@@ -269,6 +332,30 @@ mod tests {
             ticket_url: None,
             external_content: false,
         }
+    }
+
+    #[test]
+    fn proposals_wait_until_resolved() {
+        let proposed = |id: &str| ProjectEvent::TaskProposed {
+            proposal: id.into(),
+            execution: "e1".into(),
+            title: format!("Proposal {id}"),
+            description: String::new(),
+            success_criteria: vec![],
+            proposed_by: "reviewer".into(),
+            step: "review".into(),
+        };
+        let events = envelopes(vec![
+            proposed("p1"),
+            proposed("p2"),
+            ProjectEvent::TaskProposalResolved {
+                proposal: "p1".into(),
+                accepted_as: Some("t1".into()),
+            },
+        ]);
+        let state = ProjectState::replay(&events);
+        assert_eq!(state.proposals.keys().collect::<Vec<_>>(), vec!["p2"]);
+        assert_eq!(state.proposals["p2"].proposed_by, "reviewer");
     }
 
     #[test]
@@ -355,6 +442,32 @@ mod tests {
         assert_eq!(state.todo_order, vec![TaskId::from("c")]);
         assert_eq!(state.todo_rank(&"c".into()), Some(0));
         assert_eq!(state.todo_rank(&"b".into()), None);
+    }
+
+    #[test]
+    fn closing_and_reopening_a_task() {
+        let state = ProjectState::replay(&envelopes(vec![
+            created("a"),
+            ProjectEvent::TodoReordered {
+                order: vec!["a".into()],
+            },
+            ProjectEvent::TaskClosed { task: "a".into() },
+            ProjectEvent::TaskClosed {
+                task: "ghost".into(),
+            },
+        ]));
+        let a = TaskId::from("a");
+        assert!(state.tasks[&a].is_closed());
+        assert!(state.todo_order.is_empty());
+        let mut events = envelopes(vec![
+            created("a"),
+            ProjectEvent::TaskClosed { task: "a".into() },
+            ProjectEvent::TaskReopened { task: "a".into() },
+        ]);
+        let reopened = ProjectState::replay(&events);
+        assert!(!reopened.tasks[&a].is_closed());
+        events.truncate(2);
+        assert!(ProjectState::replay(&events).tasks[&a].is_closed());
     }
 
     #[test]

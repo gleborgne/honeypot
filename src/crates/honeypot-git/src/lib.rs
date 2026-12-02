@@ -491,6 +491,36 @@ impl Repo {
         Ok(())
     }
 
+    /// True when `ancestor` is reachable from `descendant` (`git merge-base
+    /// --is-ancestor`): every commit of `ancestor` is already in `descendant`.
+    pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool> {
+        if ancestor.starts_with('-') || descendant.starts_with('-') {
+            return Err(GitError::InvalidName(format!("{ancestor} / {descendant}")));
+        }
+        let out = self
+            .git()
+            .args(["merge-base", "--is-ancestor"])
+            .arg(ancestor)
+            .arg(descendant)
+            .output()?;
+        match out.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            code => Err(GitError::CommandFailed {
+                args: format!("merge-base --is-ancestor {ancestor} {descendant}"),
+                code,
+                stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            }),
+        }
+    }
+
+    /// True when the working tree has uncommitted changes: modified, staged or
+    /// untracked files (ignored files do not count).
+    pub fn has_uncommitted_changes(&self) -> Result<bool> {
+        let text = self.git().args(["status", "--porcelain"]).text()?;
+        Ok(!text.trim().is_empty())
+    }
+
     /// Unified diff of the working tree against `base` (any revision),
     /// including untracked, non-ignored files. Nothing in the repository is
     /// modified. Binary files appear as "Binary files differ".

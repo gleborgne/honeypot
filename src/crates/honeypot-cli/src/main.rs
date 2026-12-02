@@ -7,6 +7,7 @@
 
 mod client;
 mod prefix;
+mod task_close;
 mod task_show;
 mod watch;
 
@@ -85,6 +86,9 @@ enum Command {
         /// Only this project.
         #[arg(long)]
         project: Option<String>,
+        /// Also list the closed tasks.
+        #[arg(long)]
+        closed: bool,
     },
     /// Creates or changes tasks.
     Task {
@@ -140,6 +144,22 @@ enum TaskAction {
     },
     /// Shows a task and its executions.
     Show {
+        /// Task identifier (a unique prefix is enough).
+        task: String,
+        /// Project of the task (default: found from the task identifier).
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// Closes a finished task and frees its worktrees, checkpoints and merged branches.
+    Close {
+        /// Task identifier (a unique prefix is enough).
+        task: String,
+        /// Project of the task (default: found from the task identifier).
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// Reopens a closed task.
+    Reopen {
         /// Task identifier (a unique prefix is enough).
         task: String,
         /// Project of the task (default: found from the task identifier).
@@ -375,7 +395,7 @@ async fn run_client_command(client: &Client, command: Command) -> anyhow::Result
     match command {
         Command::Status => status(client).await,
         Command::Projects { action } => projects(client, action).await,
-        Command::Tasks { project } => tasks(client, project, style).await,
+        Command::Tasks { project, closed } => tasks(client, project, closed, style).await,
         Command::Task { action } => task(client, action, style).await,
         Command::Run(args) => run(client, args, style).await,
         Command::Inbox => inbox(client, style).await,
@@ -544,16 +564,33 @@ fn kanban_path(project: Option<&str>) -> String {
     }
 }
 
-async fn tasks(client: &Client, project: Option<String>, style: Style) -> anyhow::Result<()> {
-    let kanban = client.get(&kanban_path(project.as_deref())).await?;
+async fn tasks(
+    client: &Client,
+    project: Option<String>,
+    closed: bool,
+    style: Style,
+) -> anyhow::Result<()> {
+    let mut path = kanban_path(project.as_deref());
+    if closed {
+        path.push_str("?include_closed=true");
+    }
+    let kanban = client.get(&path).await?;
     let mut any = false;
-    for column in items(&kanban, "columns") {
-        let tasks = items(column, "tasks");
+    let mut groups: Vec<(String, &[Value])> = items(&kanban, "columns")
+        .iter()
+        .map(|column| {
+            (
+                translate_or("cli.column", text(column, "column")),
+                items(column, "tasks"),
+            )
+        })
+        .collect();
+    groups.push((t!("cli.tasks.closed"), items(&kanban, "closed")));
+    for (name, tasks) in groups {
         if tasks.is_empty() {
             continue;
         }
         any = true;
-        let name = translate_or("cli.column", text(column, "column"));
         println!("{}", style.bold(&format!("{name} ({})", tasks.len())));
         for task in tasks {
             let blocked = if task
@@ -623,6 +660,22 @@ async fn task(client: &Client, action: TaskAction, style: Style) -> anyhow::Resu
                 println!("{line}");
             }
         }
+        TaskAction::Close { task, project } => {
+            let (project, id) = resolve_task(client, &task, project.as_deref()).await?;
+            let report = client
+                .post(&format!("/projects/{project}/tasks/{id}/close"), json!({}))
+                .await?;
+            for line in task_close::render(&report, style) {
+                println!("{line}");
+            }
+        }
+        TaskAction::Reopen { task, project } => {
+            let (project, id) = resolve_task(client, &task, project.as_deref()).await?;
+            client
+                .post(&format!("/projects/{project}/tasks/{id}/reopen"), json!({}))
+                .await?;
+            println!("{}", t!("cli.task.reopened", id = id));
+        }
     }
     Ok(())
 }
@@ -654,30 +707,34 @@ async fn run(client: &Client, args: RunArgs, style: Style) -> anyhow::Result<()>
     Ok(())
 }
 
-/// Finds a task by identifier or unique identifier prefix in the global kanban.
+/// Finds a task by identifier or unique identifier prefix in the global kanban, closed
+/// tasks included.
 async fn resolve_task(
     client: &Client,
     wanted: &str,
     project: Option<&str>,
 ) -> anyhow::Result<(String, String)> {
-    let kanban = client.get(&kanban_path(project)).await?;
-    let wanted_lower = wanted.to_lowercase();
-    let mut matches: Vec<(String, String)> = Vec::new();
-    for column in items(&kanban, "columns") {
-        for task in items(column, "tasks") {
-            let id = text(task, "id");
-            if id == wanted {
-                return Ok((text(task, "project").to_owned(), id.to_owned()));
-            }
-            if id.to_lowercase().starts_with(&wanted_lower) {
-                matches.push((text(task, "project").to_owned(), id.to_owned()));
-            }
+    let kanban = client
+        .get(&format!("{}?include_closed=true", kanban_path(project)))
+        .await?;
+    let tasks: Vec<&Value> = items(&kanban, "columns")
+        .iter()
+        .flat_map(|column| items(column, "tasks"))
+        .chain(items(&kanban, "closed"))
+        .collect();
+    match prefix::resolve(wanted, tasks.iter().map(|task| text(task, "id"))) {
+        prefix::Resolved::One(id) => {
+            let project = tasks
+                .iter()
+                .find(|task| text(task, "id") == id)
+                .map(|task| text(task, "project").to_owned())
+                .unwrap_or_default();
+            Ok((project, id))
         }
-    }
-    match matches.len() {
-        1 => Ok(matches.remove(0)),
-        0 => Err(anyhow!(t!("cli.error.unknown_task", task = wanted))),
-        _ => Err(anyhow!(t!("cli.error.ambiguous_task", task = wanted))),
+        prefix::Resolved::None => Err(anyhow!(t!("cli.error.unknown_task", task = wanted))),
+        prefix::Resolved::Ambiguous(_) => {
+            Err(anyhow!(t!("cli.error.ambiguous_task", task = wanted)))
+        }
     }
 }
 
