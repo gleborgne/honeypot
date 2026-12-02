@@ -135,6 +135,18 @@ pub enum Frame {
         errors: usize,
         warnings: usize,
     },
+    /// The app wrote a file of the root folder (`api::config`). Sent after the reload.
+    ConfigChanged {
+        /// `project`, `prompt`, `agent` or `orchestration`.
+        kind: &'static str,
+        /// Agent or orchestration name, or project key.
+        name: String,
+        /// Project the file lives in (`None` = root level).
+        project: Option<String>,
+        path: PathBuf,
+        /// `false` when the file was deleted.
+        exists: bool,
+    },
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
         skipped: u64,
@@ -180,7 +192,6 @@ pub struct Core {
     projects: Mutex<HashMap<ProjectId, Arc<ProjectRuntime>>>,
     execs: Mutex<HashMap<ExecutionId, ExecRef>>,
     exec_cache: Mutex<HashMap<ExecutionId, ExecutionState>>,
-    proposals: Mutex<Vec<StoredProposal>>,
     frames: broadcast::Sender<Arc<Frame>>,
     shutdown: watch::Sender<bool>,
     pub startup: StartupReport,
@@ -234,7 +245,6 @@ impl Core {
             projects: Mutex::new(HashMap::new()),
             execs: Mutex::new(HashMap::new()),
             exec_cache: Mutex::new(HashMap::new()),
-            proposals: Mutex::new(Vec::new()),
             frames,
             shutdown,
             startup: StartupReport {
@@ -513,27 +523,55 @@ impl Core {
 
     // -- proposals ----------------------------------------------------------
 
+    /// Journals a proposal of an agent in its project; it stays in the inbox until the
+    /// human accepts or dismisses it.
     pub fn add_proposal(&self, execution: &ExecutionId, proposal: TaskProposal) {
         let Some(exec) = self.exec_ref(execution) else {
             return;
         };
-        lock(&self.proposals).push(StoredProposal {
-            id: uuid::Uuid::new_v4().to_string(),
-            project: exec.project,
+        let event = ProjectEvent::TaskProposed {
+            proposal: uuid::Uuid::new_v4().to_string(),
             execution: execution.clone(),
-            proposal,
-            proposed_at: jiff::Timestamp::now(),
-        });
+            title: proposal.title,
+            description: proposal.description,
+            success_criteria: proposal.success_criteria,
+            proposed_by: proposal.proposed_by,
+            step: proposal.step,
+        };
+        if let Err(e) = self.append_project(&exec.project, event) {
+            tracing::warn!(error = %e.message, "cannot journal a task proposal");
+        }
     }
 
+    /// The proposals waiting for the human, oldest first, across the projects.
     pub fn proposals(&self) -> Vec<StoredProposal> {
-        lock(&self.proposals).clone()
+        let mut all = Vec::new();
+        for project in self.project_ids() {
+            let Ok(state) = self.project_state(&project) else {
+                continue;
+            };
+            for (id, p) in state.proposals {
+                all.push(StoredProposal {
+                    id,
+                    project: project.clone(),
+                    execution: p.execution,
+                    proposal: TaskProposal {
+                        title: p.title,
+                        description: p.description,
+                        success_criteria: p.success_criteria,
+                        proposed_by: p.proposed_by,
+                        step: p.step,
+                    },
+                    proposed_at: p.proposed_at,
+                });
+            }
+        }
+        all.sort_by_key(|p| p.proposed_at);
+        all
     }
 
-    pub fn take_proposal(&self, id: &str) -> Option<StoredProposal> {
-        let mut proposals = lock(&self.proposals);
-        let index = proposals.iter().position(|p| p.id == id)?;
-        Some(proposals.remove(index))
+    pub fn find_proposal(&self, id: &str) -> Option<StoredProposal> {
+        self.proposals().into_iter().find(|p| p.id == id)
     }
 
     // -- background + shutdown ----------------------------------------------
@@ -551,6 +589,13 @@ impl Core {
                     event = rx.recv() => match event {
                         Ok(EngineEvent::TaskProposed { execution, proposal }) => {
                             core.add_proposal(&execution, proposal);
+                        }
+                        Ok(EngineEvent::PermissionLearned { execution, agent, tool, rule, scope, .. }) => {
+                            // "Always allow" is written to the root folder (spec §5).
+                            let core = Arc::clone(&core);
+                            tokio::task::spawn_blocking(move || {
+                                core.persist_learned(&execution, &agent, &tool, &rule, scope);
+                            });
                         }
                         Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                         Err(broadcast::error::RecvError::Closed) => break,

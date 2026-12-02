@@ -197,6 +197,54 @@ impl HttpClient {
         })
     }
 
+    /// One request whatever its status: `(status, body)`. Transport errors and a refused token
+    /// are still errors (the token is reloaded once, as in `send`).
+    pub(super) fn send_raw(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<(u16, String)> {
+        let result = self.send_raw_once(method.clone(), path, body);
+        if result == Err(ClientError::Unauthorized) && self.reload_token() {
+            return self.send_raw_once(method, path, body);
+        }
+        result
+    }
+
+    fn send_raw_once(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<(u16, String)> {
+        let mut request = self
+            .http
+            .request(method, self.url(path))
+            .bearer_auth(self.token());
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        self.runtime.block_on(async {
+            let response = request.send().await.map_err(|e| {
+                if e.is_connect() || e.is_timeout() {
+                    ClientError::Unavailable(self.base_url.clone())
+                } else {
+                    ClientError::BadResponse(e.to_string())
+                }
+            })?;
+            let status = response.status().as_u16();
+            let text = response
+                .text()
+                .await
+                .map_err(|e| ClientError::BadResponse(e.to_string()))?;
+            if status == 401 {
+                return Err(ClientError::Unauthorized);
+            }
+            Ok((status, text))
+        })
+    }
+
     pub(super) fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
         let text = self.send(Method::GET, path, None)?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
@@ -421,7 +469,7 @@ fn attachment_path(source: &AttachmentSource, file: &str) -> String {
 }
 
 /// Percent-encodes one path segment (ids are plain, names may hold anything).
-fn segment(raw: &str) -> String {
+pub(super) fn segment(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for byte in raw.bytes() {
         match byte {
@@ -749,14 +797,25 @@ impl ServiceClient for HttpClient {
     fn inbox(&self) -> ClientResult<Vec<Decision>> {
         let inbox: api::ApiInbox = self.get("/inbox")?;
         let now = Timestamp::now();
-        Ok(inbox
+        let mut decisions: Vec<Decision> = inbox
             .items
             .iter()
             .map(|item| api::decision(item, now))
-            .collect())
+            .collect();
+        decisions.extend(
+            inbox
+                .proposals
+                .iter()
+                .map(|item| api::proposal_decision(item, now)),
+        );
+        Ok(decisions)
     }
 
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {
+        if let Some((path, body)) = api::proposal_call(request, &answer.answer) {
+            self.send(Method::POST, &path, Some(&body))?;
+            return Ok(());
+        }
         let Some(body) = api::answer_body(&answer) else {
             // "Pause the task": the request stays waiting, the execution pauses.
             return self.pause_for(request);
@@ -797,6 +856,34 @@ impl ServiceClient for HttpClient {
             .find(|a| a.name == "summary.md")
             .map(|a| a.step.to_string())
             .unwrap_or_default();
+        // The reviewer's verdict, when an agent submitted one.
+        let verdict = api::verdict_artifact(&exec.artifacts)
+            .and_then(|name| self.artifact(&id, &name).ok())
+            .and_then(|json| api::parse_verdict(&json));
+        let criteria = match &verdict {
+            Some(v) if !v.criteria.is_empty() => v.criteria.clone(),
+            _ => detail
+                .success_criteria
+                .iter()
+                .map(|text| CriterionView {
+                    text: text.clone(),
+                    proof: Proof::ToVerify,
+                    checked: false,
+                    comment: None,
+                })
+                .collect(),
+        };
+        let worktrees = exec
+            .workspace
+            .iter()
+            .flat_map(|w| &w.repos)
+            .filter(|r| !r.workdir.is_empty())
+            .map(|r| Worktree {
+                repo: r.name.clone(),
+                branch: r.branch.clone(),
+                path: r.workdir.clone(),
+            })
+            .collect();
         Ok(ReviewView {
             task: task.clone(),
             execution: id.clone(),
@@ -807,17 +894,10 @@ impl ServiceClient for HttpClient {
             steps_total: view.steps.len(),
             summary_author,
             summary_md,
-            blocking_points: 0,
-            tests_passed: 0,
-            criteria: detail
-                .success_criteria
-                .iter()
-                .map(|text| CriterionView {
-                    text: text.clone(),
-                    proof: Proof::ToVerify,
-                    checked: false,
-                })
-                .collect(),
+            verdict,
+            criteria,
+            worktrees,
+            rollback: view.checkpoints.last().cloned(),
             diff: self.diff(&id).unwrap_or_default(),
         })
     }

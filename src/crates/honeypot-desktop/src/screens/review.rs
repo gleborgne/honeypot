@@ -1,5 +1,8 @@
-//! Human review (Relecture.dc.html): the agents' summary.md above the diff, criteria with their
-//! proof, then approve or reject with a comment.
+//! Human review (Relecture.dc.html): the agents' summary above the diff, the reviewer's verdict
+//! and criteria, then approve, request changes, or reject and roll back.
+//!
+//! Nothing is invented: without a verdict from a reviewer agent the screen says so instead of
+//! showing counters.
 
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::*;
@@ -8,7 +11,8 @@ use honeypot_core::{RequestId, TaskId};
 use crate::app::{Route, Shell};
 use crate::client::*;
 use crate::components::*;
-use crate::i18n::{tr, trf, trn};
+use crate::editor;
+use crate::i18n::{tr, trf};
 use crate::screens::cockpit::diff_row_element;
 use crate::screens::inbox;
 use crate::store::Store;
@@ -20,6 +24,10 @@ pub struct ReviewState {
     diff_lines: Vec<DiffLine>,
     diff_scroll: UniformListScrollHandle,
     comment: Entity<TextareaState>,
+    /// "Reject and roll back" waits for a second click.
+    confirm_rollback: bool,
+    /// Why "Request changes" did not go through.
+    message_error: Option<String>,
 }
 
 impl ReviewState {
@@ -33,6 +41,8 @@ impl ReviewState {
                     .auto_grow(2, 6)
                     .placeholder(tr("ui.review.comment_placeholder"))
             }),
+            confirm_rollback: false,
+            message_error: None,
         }
     }
 
@@ -43,6 +53,8 @@ impl ReviewState {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) {
+        self.confirm_rollback = false;
+        self.message_error = None;
         self.reload(task, store);
         self.comment
             .update(cx, |input, cx| input.set_value("", window, cx));
@@ -80,6 +92,11 @@ fn decide(shell: &mut Shell, answer: Answer, window: &mut Window, cx: &mut Conte
         return;
     };
     let comment = shell.review.comment.read(cx).value().trim().to_string();
+    if matches!(answer, Answer::RequestChanges) && comment.is_empty() {
+        shell.review.message_error = Some(tr("ui.review.changes_need_message").to_string());
+        cx.notify();
+        return;
+    }
     inbox::answer(
         shell,
         &request,
@@ -89,6 +106,78 @@ fn decide(shell: &mut Shell, answer: Answer, window: &mut Window, cx: &mut Conte
         cx,
     );
     shell.go(Route::Inbox, window, cx);
+}
+
+/// Goes back to the latest save, then returns to the inbox.
+fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some((execution, save)) = shell.review.review.as_ref().and_then(|r| {
+        r.rollback
+            .as_ref()
+            .map(|s| (r.execution.clone(), s.id.clone()))
+    }) else {
+        return;
+    };
+    shell.review.confirm_rollback = false;
+    shell.call(
+        window,
+        cx,
+        move |client| client.control(&execution, ControlAction::GoBackTo(save)),
+        |this, _, window, cx| this.go(Route::Inbox, window, cx),
+    );
+}
+
+fn open_in(shell: &mut Shell, path: &str, terminal: bool, cx: &mut Context<Shell>) {
+    let result = if terminal {
+        editor::open_terminal(path)
+    } else {
+        editor::open_folder(path)
+    };
+    if let Err(reason) = result {
+        shell.store.error = Some(
+            trf(
+                "ui.review.open_failed",
+                &[("path", path.to_owned()), ("reason", reason)],
+            )
+            .to_string(),
+        );
+        cx.notify();
+    }
+}
+
+fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
+    let Some(verdict) = verdict else {
+        return card().p_4().child(muted(tr("ui.review.verdict.none")));
+    };
+    let (key, fg) = match verdict.kind {
+        VerdictKind::Approved => ("ui.review.verdict.approved", theme::SUCCESS),
+        VerdictKind::ChangesRequested => ("ui.review.verdict.changes_requested", theme::DANGER),
+    };
+    let mut points = div().flex().flex_col().gap_1();
+    if verdict.points.is_empty() {
+        points = points.child(muted(tr("ui.review.verdict.no_points")));
+    } else {
+        for point in &verdict.points {
+            points = points.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .child(div().text_color(c(theme::DANGER)).child("•"))
+                    .child(div().flex_1().min_w_0().child(point.clone())),
+            );
+        }
+    }
+    card()
+        .p_4()
+        .gap_2()
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c(fg))
+                .child(trf(key, &[("agent", verdict.agent.clone())])),
+        )
+        .child(section_label(tr("ui.review.verdict.points")))
+        .child(points)
 }
 
 pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -116,6 +205,29 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
 
     let mut criteria = div().flex().flex_col().gap_2();
     for item in &review.criteria {
+        let mut text = div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .child(item.text.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_META))
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(viewmodel::proof_text(&item.proof)),
+            );
+        if let Some(comment) = item.comment.as_ref().filter(|s| !s.is_empty()) {
+            text = text.child(
+                div()
+                    .text_size(px(theme::TEXT_META))
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(comment.clone()),
+            );
+        }
+        let not_met = matches!(item.proof, Proof::NotMet(_));
         criteria = criteria.child(
             div()
                 .flex()
@@ -124,31 +236,129 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                     div()
                         .text_color(c(if item.checked {
                             theme::SUCCESS
+                        } else if not_met {
+                            theme::DANGER
                         } else {
                             theme::TEXT_SUBTLE
                         }))
-                        .child(if item.checked { "✓" } else { "○" }),
+                        .child(if item.checked {
+                            "✓"
+                        } else if not_met {
+                            "✗"
+                        } else {
+                            "○"
+                        }),
+                )
+                .child(text),
+        );
+    }
+
+    // Where the agents worked: open it in the IDE or a terminal.
+    let mut worktrees = div().flex().flex_col().gap_2();
+    for (ix, tree) in review.worktrees.iter().enumerate() {
+        let (ide_path, term_path) = (tree.path.clone(), tree.path.clone());
+        let name = match &tree.branch {
+            Some(branch) => format!("{} · {}", tree.repo, branch),
+            None => tree.repo.clone(),
+        };
+        worktrees = worktrees.child(
+            card()
+                .p_3()
+                .gap_2()
+                .child(div().font_weight(FontWeight::MEDIUM).child(name))
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .font_family(theme::MONO)
+                        .child(tree.path.clone()),
                 )
                 .child(
                     div()
                         .flex()
-                        .flex_col()
+                        .flex_wrap()
+                        .gap_2()
                         .child(
-                            div()
-                                .text_size(px(theme::TEXT_SECONDARY))
-                                .child(item.text.clone()),
+                            button(
+                                format!("review-ide-{ix}"),
+                                tr("ui.review.open_ide"),
+                                BtnKind::Secondary,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| open_in(this, &ide_path, false, cx),
+                            )),
                         )
                         .child(
-                            div()
-                                .text_size(px(theme::TEXT_META))
-                                .text_color(c(theme::TEXT_SUBTLE))
-                                .child(viewmodel::proof_text(&item.proof)),
+                            button(
+                                format!("review-terminal-{ix}"),
+                                tr("ui.review.open_terminal"),
+                                BtnKind::Secondary,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| open_in(this, &term_path, true, cx),
+                            )),
                         ),
                 ),
         );
     }
 
-    let left = div()
+    // The three decisions. Rolling back asks for a second click and says what is lost.
+    let rollback_zone = match (&review.rollback, shell.review.confirm_rollback) {
+        (None, _) => div().child(muted(tr("ui.review.rollback_none"))),
+        (Some(save), false) => {
+            let _ = save;
+            div().flex().child(
+                button("review-reject", tr("ui.review.rollback"), BtnKind::Danger).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.review.confirm_rollback = true;
+                        cx.notify();
+                    }),
+                ),
+            )
+        }
+        (Some(save), true) => card()
+            .p_3()
+            .gap_2()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("ui.review.rollback_title")),
+            )
+            .child(muted(trf(
+                "ui.review.rollback_body",
+                &[
+                    ("label", viewmodel::checkpoint_label(&save.label)),
+                    ("age", viewmodel::format_age(save.minutes_ago)),
+                ],
+            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        button(
+                            "review-rollback-confirm",
+                            tr("ui.review.rollback_confirm"),
+                            BtnKind::Danger,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| roll_back(this, window, cx))),
+                    )
+                    .child(
+                        button(
+                            "review-rollback-keep",
+                            tr("ui.review.rollback_keep"),
+                            BtnKind::Ghost,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.review.confirm_rollback = false;
+                            cx.notify();
+                        })),
+                    ),
+            ),
+    };
+
+    let mut left = div()
         .id("review-left")
         .flex()
         .flex_col()
@@ -174,51 +384,70 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                     ],
                 ))),
         )
-        .child(
-            div()
-                .flex()
-                .gap_2()
-                .child(tag(
-                    trn("ui.review.tests_passed", review.tests_passed),
-                    viewmodel::TagKind::Ok,
-                ))
-                .child(tag(
-                    trn("ui.review.blocking", review.blocking_points),
-                    if review.blocking_points == 0 {
-                        viewmodel::TagKind::Ok
-                    } else {
-                        viewmodel::TagKind::Bad
-                    },
-                )),
-        )
+        .child(verdict_banner(review.verdict.as_ref()))
         .child(section_label(trf(
             "ui.review.summary_by",
             &[("author", review.summary_author.clone())],
         )))
-        .child(card().p_4().child(summary))
-        .child(section_label(tr("ui.review.criteria")))
-        .child(criteria)
-        .child(section_label(tr("ui.review.comment")))
-        .child(Textarea::new(&shell.review.comment))
+        .child(card().p_4().child(summary));
+    if !review.criteria.is_empty() {
+        left = left
+            .child(section_label(tr("ui.review.criteria")))
+            .child(criteria);
+    }
+    if !review.worktrees.is_empty() {
+        left = left
+            .child(section_label(tr("ui.review.worktree")))
+            .child(worktrees);
+    }
+    left = left
+        .child(section_label(tr("ui.review.message")))
+        .child(Textarea::new(&shell.review.comment));
+    if let Some(error) = &shell.review.message_error {
+        left = left.child(
+            div()
+                .text_size(px(theme::TEXT_SECONDARY))
+                .text_color(c(theme::DANGER))
+                .child(error.clone()),
+        );
+    }
+    let left = left
         .child(
             div()
                 .flex()
-                .gap_2()
-                .child(
+                .flex_col()
+                .gap_1()
+                .child(div().flex().child(
                     button("review-approve", tr("ui.review.approve"), BtnKind::Primary).on_click(
                         cx.listener(move |this, _, window, cx| {
                             decide(this, Answer::Approve, window, cx)
                         }),
                     ),
-                )
-                .child(
-                    button("review-reject", tr("ui.review.reject"), BtnKind::Danger).on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            decide(this, Answer::Reject, window, cx)
-                        }),
-                    ),
-                ),
+                ))
+                .child(muted(tr("ui.review.approve_hint"))),
         )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div().flex().child(
+                        button(
+                            "review-changes",
+                            tr("ui.review.request_changes"),
+                            BtnKind::Secondary,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                decide(this, Answer::RequestChanges, window, cx)
+                            },
+                        )),
+                    ),
+                )
+                .child(muted(tr("ui.review.request_hint"))),
+        )
+        .child(rollback_zone)
         .child(if can_answer {
             div()
         } else {

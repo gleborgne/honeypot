@@ -4,7 +4,7 @@
 //! Streaming deltas only ever travel through this channel: they never reach a journal.
 
 use honeypot_config::model::PermissionPolicy;
-use honeypot_core::{EventEnvelope, ExecutionEvent, ExecutionId, StepId};
+use honeypot_core::{EventEnvelope, ExecutionEvent, ExecutionId, LearnScope, StepId};
 use serde::{Deserialize, Serialize};
 
 use crate::tools::TaskProposal;
@@ -40,7 +40,7 @@ pub enum EngineEvent {
         proposal: TaskProposal,
     },
     /// A human answered "allow always" to a permission request: the rule applies to
-    /// this agent for the rest of the execution. Not journaled (the decision itself
+    /// this agent (or every agent, project scope) for the rest of the execution. Not journaled (the decision itself
     /// is, as `PermissionAnswered`); the service may persist `rule` into the agent's
     /// or the project's `learned_permissions` (spec §5).
     PermissionLearned {
@@ -53,6 +53,8 @@ pub enum EngineEvent {
         /// Learned rules, as a policy: only the categories touched are set. Empty
         /// when the tool fits no category (then `tool` itself is allowed).
         rule: PermissionPolicy,
+        /// Where the human asked to remember it: the project or the agent.
+        scope: LearnScope,
     },
 }
 

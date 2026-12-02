@@ -547,7 +547,9 @@ async fn play_turn(
                     .ask_permission(&run.step, &agent, &tool, input, Some(&run.slot))
                     .await?;
                 let decision = match decision {
-                    PermissionDecision::AllowOnce | PermissionDecision::AllowAlways => {
+                    PermissionDecision::AllowOnce
+                    | PermissionDecision::AllowAlwaysProject
+                    | PermissionDecision::AllowAlwaysAgent => {
                         honeypot_harness::PermissionDecision::Allow
                     }
                     PermissionDecision::Deny => honeypot_harness::PermissionDecision::Deny,

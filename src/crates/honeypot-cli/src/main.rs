@@ -196,6 +196,15 @@ struct RunArgs {
     project: Option<String>,
 }
 
+/// Where an "always allow" answer is remembered (written into the root folder).
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum AlwaysScope {
+    /// The project's `projet.yaml`, for every agent.
+    Project,
+    /// The agent's file, in every project that uses it.
+    Agent,
+}
+
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("answer").multiple(false).args([
     "approve", "reject", "reply", "retry", "skip", "abort", "allow", "always", "deny",
@@ -227,9 +236,9 @@ struct AnswerArgs {
     /// Permission: allow this once.
     #[arg(long)]
     allow: bool,
-    /// Permission: allow always.
-    #[arg(long)]
-    always: bool,
+    /// Permission: always allow, remembered for the project (default) or the agent.
+    #[arg(long, value_name = "SCOPE", num_args = 0..=1, default_missing_value = "project")]
+    always: Option<AlwaysScope>,
     /// Permission: deny.
     #[arg(long)]
     deny: bool,
@@ -251,8 +260,11 @@ impl AnswerArgs {
             Some(json!({ "kind": "abort" }))
         } else if self.allow {
             Some(json!({ "decision": "allow_once" }))
-        } else if self.always {
-            Some(json!({ "decision": "allow_always" }))
+        } else if let Some(scope) = self.always {
+            Some(json!({ "decision": match scope {
+                AlwaysScope::Project => "allow_always_project",
+                AlwaysScope::Agent => "allow_always_agent",
+            } }))
         } else if self.deny {
             Some(json!({ "decision": "deny" }))
         } else {

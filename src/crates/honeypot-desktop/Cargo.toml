@@ -37,6 +37,12 @@ serde_json = "=1.0.154"
 jiff = "=1.0.3"
 # Images of human messages travel in base64 (same version as `src/Cargo.lock`).
 base64 = "=0.22.1"
+# Decodes the embedded logo PNG for the tray icon (already in the lock through GPUI).
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+
+[build-dependencies]
+# Windows icon resource (window, taskbar, .exe). See build.rs.
+embed-resource = "=3.0.12"
 
 [dev-dependencies]
 # Integration test: the real service in-process, with the fake harness only.

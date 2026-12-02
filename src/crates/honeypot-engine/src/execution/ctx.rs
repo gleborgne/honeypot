@@ -14,7 +14,7 @@ use honeypot_config::model::PermissionPolicy;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer, HumanRequestKind,
-    PermissionDecision, ProjectId, RequestId, StepId, StepState,
+    LearnScope, PermissionDecision, ProjectId, RequestId, StepId, StepState,
 };
 use honeypot_store::DataLayout;
 use tokio::sync::{Notify, broadcast, oneshot, watch};
@@ -146,6 +146,10 @@ pub(crate) struct ParkedRequest {
     pub prompt: String,
     pub answer: oneshot::Receiver<HumanAnswer>,
 }
+
+/// Key of `ExecutionCtx::learned` for the rules learned for the whole project (every agent).
+/// Agent names are file-name-like and never empty, so it cannot collide.
+const PROJECT_LEARNED: &str = "";
 
 /// Permissions learned during the execution ("allow always"), per agent name.
 #[derive(Default, Clone)]
@@ -398,7 +402,15 @@ impl ExecutionCtx {
         if verdict != PolicyVerdict::Ask {
             return verdict;
         }
-        let learned = lock(&self.learned).get(&name).cloned().unwrap_or_default();
+        let learned = {
+            let all = lock(&self.learned);
+            let mut learned = all.get(&name).cloned().unwrap_or_default();
+            if let Some(project) = all.get(PROJECT_LEARNED) {
+                learned.policy = learned.policy.with_learned(&project.policy);
+                learned.tools.extend(project.tools.iter().cloned());
+            }
+            learned
+        };
         let by_name =
             learned.tools.contains(tool) && permissions::categorize(tool, input).is_empty();
         if by_name || permissions::allowed_by(&learned.policy, tool, input, &dirs) {
@@ -509,10 +521,10 @@ impl ExecutionCtx {
             return Ok(());
         };
         drop(pending);
-        if decision == PermissionDecision::AllowAlways
+        if let Some(scope) = decision.learn_scope()
             && let (Some(agent), Some((tool, input))) = (&entry.agent, &entry.permission)
         {
-            self.learn(&entry.step, agent, tool, input);
+            self.learn(&entry.step, agent, tool, input, scope);
         }
         if let PendingTx::Permission(tx) = entry.tx {
             let _ = tx.send(decision);
@@ -520,9 +532,17 @@ impl ExecutionCtx {
         Ok(())
     }
 
-    /// "Allow always": the agent (by name) keeps the rule for the rest of the
-    /// execution, and [`EngineEvent::PermissionLearned`] lets the service persist it.
-    fn learn(&self, step: &StepId, agent: &AgentId, tool: &str, input: &serde_json::Value) {
+    /// "Allow always": the agent (by name), or every agent of the execution for the
+    /// project scope, keeps the rule for the rest of the execution, and
+    /// [`EngineEvent::PermissionLearned`] lets the service persist it.
+    fn learn(
+        &self,
+        step: &StepId,
+        agent: &AgentId,
+        tool: &str,
+        input: &serde_json::Value,
+        scope: LearnScope,
+    ) {
         let Some(name) = self.with_agent(agent, |e| e.info.name.clone()) else {
             return;
         };
@@ -533,7 +553,11 @@ impl ExecutionCtx {
             });
         {
             let mut learned = lock(&self.learned);
-            let entry = learned.entry(name.clone()).or_default();
+            let key = match scope {
+                LearnScope::Agent => name.clone(),
+                LearnScope::Project => PROJECT_LEARNED.to_owned(),
+            };
+            let entry = learned.entry(key).or_default();
             entry.policy = entry.policy.with_learned(&rule);
             if rule.is_empty() {
                 entry.tools.insert(tool.to_owned());
@@ -545,6 +569,7 @@ impl ExecutionCtx {
             agent: name,
             tool: tool.to_owned(),
             rule,
+            scope,
         });
     }
 

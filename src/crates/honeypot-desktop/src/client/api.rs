@@ -190,6 +190,9 @@ pub struct ApiWorkspaceRepo {
     pub name: String,
     #[serde(default)]
     pub branch: Option<String>,
+    /// Directory the agents work in (the repository or its worktree).
+    #[serde(default)]
+    pub workdir: String,
 }
 
 /// An agent of `GET /executions/{e}/agents` (one cockpit lane).
@@ -251,12 +254,44 @@ pub struct ApiInboxItem {
     pub task: TaskId,
     #[serde(default)]
     pub task_title: Option<String>,
+    #[serde(default)]
+    pub project_name: Option<String>,
+}
+
+/// A task proposed by an agent (`proposals` of `GET /inbox`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiProposalItem {
+    pub id: String,
+    pub project: ProjectId,
+    pub execution: ExecutionId,
+    #[serde(default)]
+    pub task: Option<TaskId>,
+    #[serde(default)]
+    pub task_title: Option<String>,
+    #[serde(default)]
+    pub project_name: Option<String>,
+    pub proposal: ApiProposal,
+    pub proposed_at: Timestamp,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiProposal {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub success_criteria: Vec<String>,
+    #[serde(default)]
+    pub proposed_by: String,
+    pub step: StepId,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiInbox {
     #[serde(default)]
     pub items: Vec<ApiInboxItem>,
+    #[serde(default)]
+    pub proposals: Vec<ApiProposalItem>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -837,7 +872,14 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
                     format!("{tool}: {input}")
                 }
             },
-            reason: String::new(),
+            // Claude Code's tools carry a one-line `description` of what the call is for.
+            reason: p
+                .input
+                .as_ref()
+                .and_then(|i| i.get("description"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
         },
         "review" => DecisionBody::DiffReview {
             summary: prompt,
@@ -858,10 +900,114 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
         task: item.task.clone(),
         task_title: item.task_title.clone().unwrap_or_default(),
         project: item.project.clone(),
+        project_name: item.project_name.clone().unwrap_or_default(),
         step: p.step.clone(),
         minutes_ago: minutes_between(p.requested_at, now),
         body,
     }
+}
+
+/// A task proposal as an inbox decision (its id is the proposal id).
+pub fn proposal_decision(item: &ApiProposalItem, now: Timestamp) -> Decision {
+    Decision {
+        id: RequestId::from(item.id.as_str()),
+        execution: item.execution.clone(),
+        task: item.task.clone().unwrap_or_else(|| TaskId::from("")),
+        task_title: item.task_title.clone().unwrap_or_default(),
+        project: item.project.clone(),
+        project_name: item.project_name.clone().unwrap_or_default(),
+        step: item.proposal.step.clone(),
+        minutes_ago: minutes_between(item.proposed_at, now),
+        body: DecisionBody::TaskProposal {
+            title: item.proposal.title.clone(),
+            description: item.proposal.description.clone(),
+            criteria: item.proposal.success_criteria.clone(),
+            proposed_by: item.proposal.proposed_by.clone(),
+        },
+    }
+}
+
+/// The call that answers a proposal: its path and body. `None` for the other answers.
+pub fn proposal_call(id: &RequestId, answer: &Answer) -> Option<(String, Value)> {
+    let base = format!("/proposals/{}", id.as_str());
+    match answer {
+        Answer::AcceptProposal(edits) => Some((
+            format!("{base}/accept"),
+            json!({
+                "title": edits.title,
+                "description": edits.description,
+                "success_criteria": edits.criteria,
+            }),
+        )),
+        Answer::DismissProposal => Some((format!("{base}/dismiss"), json!({}))),
+        _ => None,
+    }
+}
+
+/// Reads the `verdict` artifact (JSON written by `submit_verdict`). `None` when it cannot be
+/// understood: the screen then shows no verdict rather than a made-up one.
+pub fn parse_verdict(json: &str) -> Option<VerdictView> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let kind = match v.get("verdict")?.as_str()? {
+        "approved" => VerdictKind::Approved,
+        "changes_requested" => VerdictKind::ChangesRequested,
+        _ => return None,
+    };
+    let agent = v
+        .get("agent")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let points = v
+        .get("points")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let criteria = v
+        .get("criteria")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| {
+                    let met = c.get("met").and_then(Value::as_bool)?;
+                    Some(CriterionView {
+                        text: c.get("criterion")?.as_str()?.to_owned(),
+                        proof: if met {
+                            Proof::VerifiedBy(agent.clone())
+                        } else {
+                            Proof::NotMet(agent.clone())
+                        },
+                        checked: met,
+                        comment: c
+                            .get("comment")
+                            .and_then(Value::as_str)
+                            .filter(|t| !t.trim().is_empty())
+                            .map(str::to_owned),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(VerdictView {
+        kind,
+        agent,
+        points,
+        criteria,
+    })
+}
+
+/// Name of the most recent `verdict` artifact (`verdict`, or `<scope>/verdict` in a
+/// sub-orchestration).
+pub fn verdict_artifact(artifacts: &[ApiArtifact]) -> Option<String> {
+    artifacts
+        .iter()
+        .rev()
+        .find(|a| a.name == "verdict" || a.name.ends_with("/verdict"))
+        .map(|a| a.name.clone())
 }
 
 /// JSON body of `POST /inbox/{request}/answer`. `None` for [`Answer::PauseTask`]: nothing is
@@ -870,19 +1016,19 @@ pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
     let comment = answer.comment.clone().filter(|c| !c.trim().is_empty());
     Some(match &answer.answer {
         Answer::Allow(PermissionScope::Once) => json!({ "decision": "allow_once" }),
-        Answer::Allow(PermissionScope::Project | PermissionScope::Agent) => {
-            json!({ "decision": "allow_always" })
-        }
+        Answer::Allow(PermissionScope::Project) => json!({ "decision": "allow_always_project" }),
+        Answer::Allow(PermissionScope::Agent) => json!({ "decision": "allow_always_agent" }),
         Answer::Deny => json!({ "decision": "deny" }),
         Answer::Reply(text) => json!({ "kind": "reply", "text": text }),
         Answer::Approve => json!({ "kind": "approve", "comment": comment }),
-        Answer::RequestChanges | Answer::Reject => {
+        Answer::RequestChanges => {
             json!({ "kind": "reject", "feedback": comment.unwrap_or_default() })
         }
         Answer::Retry => json!({ "kind": "retry" }),
         Answer::Skip => json!({ "kind": "skip" }),
         Answer::Abort => json!({ "kind": "abort" }),
-        Answer::PauseTask => return None,
+        // Pausing and answering a proposal do not go through this route.
+        Answer::PauseTask | Answer::AcceptProposal(_) | Answer::DismissProposal => return None,
     })
 }
 
@@ -1642,10 +1788,14 @@ mod tests {
         };
         assert_eq!(
             body(Answer::Allow(PermissionScope::Project), None).unwrap(),
-            json!({"decision": "allow_always"})
+            json!({"decision": "allow_always_project"})
         );
         assert_eq!(
-            body(Answer::Reject, Some("redo")).unwrap(),
+            body(Answer::Allow(PermissionScope::Agent), None).unwrap(),
+            json!({"decision": "allow_always_agent"})
+        );
+        assert_eq!(
+            body(Answer::RequestChanges, Some("redo")).unwrap(),
             json!({"kind": "reject", "feedback": "redo"})
         );
         assert_eq!(
@@ -2073,5 +2223,75 @@ mod tests {
         assert_eq!(detail.entries.len(), 1);
         assert_eq!(detail.live, None);
         assert_eq!(harness_label("codex", None), "codex");
+    }
+
+    #[test]
+    fn a_verdict_artifact_becomes_a_verdict_with_its_criteria() {
+        let v = parse_verdict(
+            r#"{"verdict":"changes_requested","agent":"rev","points":["no test"],
+                "criteria":[{"criterion":"A","met":true,"comment":""},
+                            {"criterion":"B","met":false,"comment":"broken"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(v.kind, VerdictKind::ChangesRequested);
+        assert_eq!(v.agent, "rev");
+        assert_eq!(v.points, vec!["no test"]);
+        assert_eq!(v.criteria[0].proof, Proof::VerifiedBy("rev".into()));
+        assert_eq!(v.criteria[0].comment, None);
+        assert_eq!(v.criteria[1].proof, Proof::NotMet("rev".into()));
+        assert_eq!(v.criteria[1].comment.as_deref(), Some("broken"));
+        // Anything else is no verdict: nothing is invented.
+        assert!(parse_verdict("not json").is_none());
+        assert!(parse_verdict(r#"{"verdict":"maybe"}"#).is_none());
+    }
+
+    #[test]
+    fn the_latest_verdict_artifact_is_found_in_a_scope_too() {
+        let art = |name: &str| ApiArtifact {
+            step: StepId::from("s"),
+            name: name.into(),
+        };
+        assert_eq!(verdict_artifact(&[art("summary.md")]), None);
+        assert_eq!(
+            verdict_artifact(&[art("verdict"), art("sub/verdict")]).as_deref(),
+            Some("sub/verdict")
+        );
+    }
+
+    #[test]
+    fn proposals_are_answered_on_their_own_routes() {
+        let id = RequestId::from("p1");
+        let edits = ProposalEdits {
+            title: "T".into(),
+            description: "D".into(),
+            criteria: vec!["c".into()],
+        };
+        let (path, body) = proposal_call(&id, &Answer::AcceptProposal(edits)).unwrap();
+        assert_eq!(path, "/proposals/p1/accept");
+        assert_eq!(
+            body,
+            json!({"title": "T", "description": "D", "success_criteria": ["c"]})
+        );
+        let (path, _) = proposal_call(&id, &Answer::DismissProposal).unwrap();
+        assert_eq!(path, "/proposals/p1/dismiss");
+        assert!(proposal_call(&id, &Answer::Approve).is_none());
+    }
+
+    #[test]
+    fn the_inbox_lists_proposals_with_task_and_project_names() {
+        let inbox: ApiInbox = serde_json::from_str(
+            r#"{"items": [], "proposals": [{
+                "id": "p1", "project": "demo", "execution": "e1",
+                "proposal": {"title": "Add charts", "description": "", "success_criteria": ["x"],
+                             "proposed_by": "dev", "step": "impl"},
+                "proposed_at": "2026-01-01T10:00:00Z",
+                "task": "t1", "task_title": "Parent", "project_name": "Demo app"}]}"#,
+        )
+        .unwrap();
+        let d = proposal_decision(&inbox.proposals[0], ts("2026-01-01T10:05:00Z"));
+        assert_eq!(d.project_name, "Demo app");
+        assert_eq!(d.task_title, "Parent");
+        assert_eq!(d.minutes_ago, 5);
+        assert!(matches!(d.body, DecisionBody::TaskProposal { .. }));
     }
 }

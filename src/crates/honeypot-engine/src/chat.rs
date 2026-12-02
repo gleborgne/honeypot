@@ -537,7 +537,9 @@ async fn chat_loop(
                     }
                     HarnessEvent::PermissionRequested { request_id, tool, input } => {
                         let decision = match ctx.ask_permission(&tool, input).await? {
-                            PermissionDecision::AllowOnce | PermissionDecision::AllowAlways => {
+                            PermissionDecision::AllowOnce
+                            | PermissionDecision::AllowAlwaysProject
+                            | PermissionDecision::AllowAlwaysAgent => {
                                 honeypot_harness::PermissionDecision::Allow
                             }
                             PermissionDecision::Deny => honeypot_harness::PermissionDecision::Deny,
