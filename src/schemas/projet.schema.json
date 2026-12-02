@@ -291,7 +291,7 @@
       ]
     },
     "max_workstreams": {
-      "description": "Maximum number of workstreams per task of this project (§8). Default 3.",
+      "description": "Deprecated and ignored: workstreams are no longer limited per task. Still accepted\nso that existing `projet.yaml` files keep loading.",
       "format": "uint32",
       "minimum": 0,
       "type": [

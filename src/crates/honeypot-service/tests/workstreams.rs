@@ -711,7 +711,7 @@ async fn questions_reach_the_human_without_a_supervisor_or_after_the_timeout() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn manual_workstreams_survive_a_restart_and_respect_the_limits() {
     let env = Env::new();
-    setup(&env, "max_workstreams: 1\n");
+    setup(&env, "");
     let puppets = Puppets::default();
     let s = start(&env, puppets.clone(), false).await;
     let service = &s.service;
@@ -728,13 +728,7 @@ async fn manual_workstreams_survive_a_restart_and_respect_the_limits() {
     // Created by the human: launched like any task, no approval asked.
     assert_eq!(created["launch_pending"], false);
     assert_eq!(created["key"], "docs");
-    for (body, code) in [
-        (
-            json!({ "project": CHILD, "title": "More" }),
-            "too_many_workstreams",
-        ),
-        (json!({ "project": CHILD, "title": " " }), "empty_title"),
-    ] {
+    for (body, code) in [(json!({ "project": CHILD, "title": " " }), "empty_title")] {
         let (status, error) = service.call(Method::POST, &path, Some(body)).await;
         assert!(status.is_client_error(), "{error}");
         assert_eq!(error["error"]["code"], code, "{error}");
@@ -792,5 +786,108 @@ async fn manual_workstreams_survive_a_restart_and_respect_the_limits() {
         .await;
     assert!(status.is_success(), "{error}");
     tokio::time::sleep(Duration::from_millis(10)).await;
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_parent_summary_lists_its_workstreams_with_the_merge_order() {
+    let env = Env::new();
+    setup(&env, "");
+    let s = start(&env, Puppets::default(), true).await;
+    let service = &s.service;
+    let parent = s.parent.clone();
+    let lead = s.puppets.wait("lead", 0).await;
+    let (_child, _dev) = launched_child(&s, &lead, "auth").await;
+
+    lead.ok("complete_step", json!({ "summary": "delegated" }))
+        .await;
+    lead.end_turn();
+    let parent_exec = service
+        .get(&format!("/projects/{PROJECT}/tasks/{parent}"))
+        .await["latest_execution"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    service.wait_for_status(&parent_exec, "succeeded").await;
+
+    let summary = service
+        .get(&format!("/executions/{parent_exec}/artifacts/summary.md"))
+        .await;
+    let summary = summary.as_str().unwrap();
+    assert!(summary.contains("Workstreams"), "{summary}");
+    assert!(summary.contains("API part auth"), "{summary}");
+    assert!(summary.contains(&format!("project {CHILD}")), "{summary}");
+    assert!(summary.contains("in progress"), "{summary}");
+    assert!(
+        summary.contains("Merge after the pull request of \"Ship the login\""),
+        "{summary}"
+    );
+    let list = workstreams(service, &parent).await;
+    assert_eq!(list["workstreams"][0]["consumes_parent_branch"], true);
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_resumed_supervisor_gets_the_state_of_its_workstreams() {
+    let env = Env::new();
+    setup(&env, "");
+    let puppets = Puppets::default();
+    let s = start(&env, puppets.clone(), true).await;
+    let parent = s.parent.clone();
+    let lead = s.puppets.wait("lead", 0).await;
+    let (_child, _dev) = launched_child(&s, &lead, "auth").await;
+    let parent_exec = s
+        .service
+        .get(&format!("/projects/{PROJECT}/tasks/{parent}"))
+        .await["latest_execution"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    s.service.crash();
+
+    let service = Running::start(config(&env, &puppets));
+    service.wait_for_status(&parent_exec, "interrupted").await;
+    service
+        .post(&format!("/executions/{parent_exec}/resume"), json!({}))
+        .await;
+    let lead = puppets.wait("lead", 1).await;
+    let prompt = wait_for("the supervisor prompt", || async {
+        lead.prompts().first().cloned()
+    })
+    .await;
+    assert!(prompt.contains("Workstreams after the restart"), "{prompt}");
+    assert!(prompt.contains("API part auth"), "{prompt}");
+    assert!(prompt.contains("\"key\": \"auth\""), "{prompt}");
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn question_timeouts_are_rearmed_after_a_restart() {
+    let env = Env::new();
+    setup(&env, "");
+    let puppets = Puppets::default();
+    let s = start(&env, puppets.clone(), true).await;
+    let parent = s.parent.clone();
+    let lead = s.puppets.wait("lead", 0).await;
+    let (_child, dev) = launched_child(&s, &lead, "auth").await;
+    let _pending = ask(&dev, "Which database?");
+    let q = question(&s.service, &parent, 0).await;
+    assert!(q["escalated"].is_null(), "{q}");
+    s.service.crash();
+
+    // Time left (10 minutes by default): the question still waits for a supervisor.
+    let service = Running::start(config(&env, &puppets));
+    let q = question(&service, &parent, 0).await;
+    assert!(q["escalated"].is_null(), "{q}");
+    service.crash();
+
+    // The delay ran out while the service was down: the human gets it at start-up.
+    let demo = env.root.join("projets").join(PROJECT).join("projet.yaml");
+    let mut text = std::fs::read_to_string(&demo).unwrap();
+    text.push_str("parent_answer_timeout_minutes: 0\n");
+    std::fs::write(demo, text).unwrap();
+    let service = Running::start(config(&env, &puppets));
+    let q = question(&service, &parent, 0).await;
+    assert_eq!(q["escalated"], "timeout", "{q}");
     service.shutdown();
 }

@@ -257,7 +257,8 @@ pub struct ProjectConfig {
     /// proposes none (§8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_orchestration: Option<String>,
-    /// Maximum number of workstreams per task of this project (§8). Default 3.
+    /// Deprecated and ignored: workstreams are no longer limited per task. Still accepted
+    /// so that existing `projet.yaml` files keep loading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_workstreams: Option<u32>,
     /// Minutes a workstream question (`ask_parent`) waits for a supervisor of this
@@ -267,15 +268,8 @@ pub struct ProjectConfig {
 }
 
 impl ProjectConfig {
-    /// Default of [`ProjectConfig::max_workstreams`].
-    pub const DEFAULT_MAX_WORKSTREAMS: u32 = 3;
     /// Default of [`ProjectConfig::parent_answer_timeout_minutes`].
     pub const DEFAULT_PARENT_ANSWER_TIMEOUT_MINUTES: u32 = 10;
-
-    pub fn max_workstreams(&self) -> u32 {
-        self.max_workstreams
-            .unwrap_or(Self::DEFAULT_MAX_WORKSTREAMS)
-    }
 
     pub fn parent_answer_timeout_minutes(&self) -> u32 {
         self.parent_answer_timeout_minutes

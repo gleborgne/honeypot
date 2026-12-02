@@ -12,7 +12,9 @@ use honeypot_core::{ExecutionStatus, HumanAnswer, HumanRequestKind, StepId, Step
 use honeypot_i18n::translate;
 
 use crate::actions::{PrRequest, PushRequest, run_shell};
-use crate::artifacts::{EXECUTION_DIFF, HUMAN_FEEDBACK_MD, SUMMARY_MD, TASK_MD, json_field};
+use crate::artifacts::{
+    EXECUTION_DIFF, HUMAN_FEEDBACK_MD, SUMMARY_MD, TASK_MD, WORKSTREAMS_MD, json_field,
+};
 use crate::error::EngineError;
 
 use super::ExecutionOutcome;
@@ -113,6 +115,10 @@ pub(crate) async fn drive_from(ctx: Arc<ExecutionCtx>, start: usize) -> Executio
         Err(halt) => (ExecutionStatus::Failed, Some(halt.reason())),
     };
     ctx.shutdown_agents().await;
+    // The parent's report lists its workstreams, whatever the final status (§8, rule 11).
+    if let Err(e) = ctx.refresh_summary(true).await {
+        tracing::warn!(execution = %ctx.id, error = %e, "cannot add the workstreams to summary.md");
+    }
     if let Err(e) = ctx.set_status(status, reason.clone()) {
         tracing::error!(execution = %ctx.id, error = %e, "cannot journal the final status");
     }
@@ -408,7 +414,7 @@ async fn gate_step(
     id: &StepId,
 ) -> StepResult {
     let names: Vec<&str> = gate.show.iter().collect();
-    ctx.materialize(scope, names.iter().copied())?;
+    ctx.materialize(scope, names.iter().copied()).await?;
     let listing = if names.is_empty() {
         "-".to_owned()
     } else {
@@ -638,6 +644,9 @@ async fn action_step(
             Ok(StepOutcome::Done)
         }
         ActionKind::CreatePr => {
+            if scope.artifacts == ctx.root_scope.artifacts {
+                ctx.refresh_summary(false).await?;
+            }
             let body = if scope.artifacts.exists(SUMMARY_MD) {
                 scope.artifacts.read_to_string(SUMMARY_MD)?
             } else {
@@ -693,14 +702,17 @@ async fn sub_orchestration_step(
     let child = scope.child(&step.id, step.scope.max_agents);
     // Input contract: copy the mapped parent artifacts into the child's namespace.
     for (child_name, parent_name) in &step.scope.input_mapping {
-        ctx.materialize(scope, [parent_name.as_str()])?;
+        ctx.materialize(scope, [parent_name.as_str()]).await?;
         if !scope.artifacts.exists(parent_name) {
             return Err(StepFail::Failed(format!(
                 "input {parent_name:?} of sub-orchestration {:?} does not exist",
                 step.scope.name
             )));
         }
-        if matches!(child_name.as_str(), TASK_MD | EXECUTION_DIFF) {
+        if matches!(
+            child_name.as_str(),
+            TASK_MD | EXECUTION_DIFF | WORKSTREAMS_MD
+        ) {
             continue;
         }
         child
@@ -736,7 +748,7 @@ async fn sub_orchestration_step(
         )));
     }
     for output in &step.scope.outputs {
-        if matches!(output.as_str(), TASK_MD | EXECUTION_DIFF) {
+        if matches!(output.as_str(), TASK_MD | EXECUTION_DIFF | WORKSTREAMS_MD) {
             continue;
         }
         scope
