@@ -727,8 +727,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .flex_col()
         .gap_4()
         .w_full()
-        .max_w(px(860.))
+        .max_w(px(crate::screens::settings::PAGE_WIDTH))
         .p_6()
+        .child(crate::screens::settings::settings_tabs(
+            crate::screens::settings::SettingsTab::Machine,
+            cx,
+        ))
         .child(title)
         .child(muted(tr("ui.global.subtitle")));
 

@@ -1019,14 +1019,43 @@ fn apply_demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Conte
 
 // ---------------------------------------------------------------- render
 
+/// Reading width of the settings pages.
+pub const PAGE_WIDTH: f32 = 960.;
+
 fn page() -> Div {
     div()
         .flex()
         .flex_col()
         .gap_4()
         .w_full()
-        .max_w(px(920.))
+        .max_w(px(PAGE_WIDTH))
         .p_6()
+}
+
+/// The two halves of the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTab {
+    /// The projects and their own settings.
+    Projects,
+    /// The settings of this machine (root folder, language, notifications, harnesses).
+    Machine,
+}
+
+/// "Projects | This machine" at the top of both settings pages.
+pub fn settings_tabs(current: SettingsTab, cx: &mut Context<Shell>) -> Div {
+    view_switch::segmented(
+        "settings-tabs",
+        current,
+        &[
+            (SettingsTab::Projects, AppIcon::FolderOpen, tr("ui.settings.tab.projects")),
+            (SettingsTab::Machine, AppIcon::Settings, tr("ui.settings.tab.machine")),
+        ],
+        cx,
+        |this: &mut Shell, tab, window, cx| match tab {
+            SettingsTab::Projects => this.go(Route::Settings, window, cx),
+            SettingsTab::Machine => this.go(Route::GlobalSettings, window, cx),
+        },
+    )
 }
 
 fn scroll(id: &'static str, page: Div) -> Stateful<Div> {
@@ -1627,29 +1656,28 @@ fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
     panel
 }
 
-/// The numbers of the project: what runs, what waits, its limit.
+/// The numbers of the project: what runs, what waits for the human, its repositories and how
+/// far they are from their upstream. A count at zero is left out (the limit of agents lives in
+/// the form below).
 fn stats(shell: &Shell, d: &Detail) -> Div {
-    let count = |status: ExecutionStatus| {
+    let count = |wanted: &[ExecutionStatus]| {
         shell
             .store
             .tasks
             .iter()
-            .filter(|t| t.project == d.id && t.status == Some(status))
+            .filter(|t| t.project == d.id && t.status.is_some_and(|s| wanted.contains(&s)))
             .count()
     };
-    let max = d
-        .file
-        .as_ref()
-        .and_then(|f| f.config.max_agents)
-        .map_or_else(
-            || tr("ui.project.max_agents_default"),
-            |n| n.to_string().into(),
-        );
+    let running = count(&[ExecutionStatus::Running]);
+    let waiting = count(&[ExecutionStatus::WaitingAnswer, ExecutionStatus::WaitingReview]);
+    let ahead: u32 = d.repos.iter().filter_map(|r| r.ahead).sum();
+    let behind: u32 = d.repos.iter().filter_map(|r| r.behind).sum();
     let stat = |value: SharedString, label: SharedString| {
         div()
             .flex()
             .flex_col()
             .flex_1()
+            .min_w(px(120.))
             .p_3()
             .child(
                 div()
@@ -1659,21 +1687,33 @@ fn stats(shell: &Shell, d: &Detail) -> Div {
             )
             .child(muted(label))
     };
-    card()
-        .flex_row()
-        .child(stat(
-            count(ExecutionStatus::Running).to_string().into(),
+    let mut strip = card().flex_row().flex_wrap();
+    if running > 0 {
+        strip = strip.child(stat(
+            running.to_string().into(),
             tr("ui.project.stat_running"),
-        ))
-        .child(stat(
-            count(ExecutionStatus::Queued).to_string().into(),
-            tr("ui.project.stat_queued"),
-        ))
-        .child(stat(
-            d.repos.len().to_string().into(),
-            tr("ui.project.stat_repos"),
-        ))
-        .child(stat(max, tr("ui.project.stat_max")))
+        ));
+    }
+    if waiting > 0 {
+        strip = strip.child(stat(
+            waiting.to_string().into(),
+            trn("ui.project.stat_waiting_you", waiting),
+        ));
+    }
+    strip = strip.child(stat(
+        d.repos.len().to_string().into(),
+        trn("ui.project.stat_repos", d.repos.len()),
+    ));
+    let sync: SharedString = match (ahead, behind) {
+        (0, 0) => tr("ui.project.stat_sync_none"),
+        (a, 0) => trn("ui.project.stat_ahead", a),
+        (0, b) => trn("ui.project.stat_behind", b),
+        (a, b) => trf(
+            "ui.project.stat_ahead_behind",
+            &[("ahead", a.to_string()), ("behind", b.to_string())],
+        ),
+    };
+    strip.child(stat(sync, tr("ui.project.stat_sync")))
 }
 
 fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
@@ -1776,6 +1816,14 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     } else {
         render_list(shell, cx)
     };
+    // "Projects | This machine": both kinds of settings live under the same nav entry.
+    let page = div()
+        .w_full()
+        .max_w(px(PAGE_WIDTH))
+        .flex()
+        .flex_col()
+        .child(div().px_6().pt_6().child(settings_tabs(SettingsTab::Projects, cx)))
+        .child(page.pt_4());
     let mut root = div().relative().size_full().child(scroll("settings", page));
     if shell.settings.guard.is_some() {
         root = root.child(guard_dialog(cx));

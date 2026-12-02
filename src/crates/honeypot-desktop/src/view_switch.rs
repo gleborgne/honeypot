@@ -27,19 +27,46 @@ pub enum ViewMode {
     Yaml,
 }
 
-/// The "Editor / YAML" switch. `on_pick` runs when the user picks the other view; the screen
-/// decides whether it may switch (a YAML text that does not parse keeps the YAML view).
+/// The "Editor / YAML" switch.
 pub fn view_switch<V: 'static>(
     id: &str,
     current: ViewMode,
     cx: &mut Context<V>,
     on_pick: impl Fn(&mut V, ViewMode, &mut Window, &mut Context<V>) + Clone + 'static,
 ) -> Div {
-    let segment = |mode: ViewMode, name: AppIcon, label: SharedString, cx: &mut Context<V>| {
-        let selected = mode == current;
+    segmented(
+        id,
+        current,
+        &[
+            (ViewMode::Form, AppIcon::FormView, tr("ui.view_switch.form")),
+            (ViewMode::Yaml, AppIcon::YamlView, tr("ui.view_switch.yaml")),
+        ],
+        cx,
+        on_pick,
+    )
+}
+
+/// A segmented control: one segment per choice (icon and label), the current one raised.
+pub fn segmented<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
+    id: &str,
+    current: T,
+    choices: &[(T, AppIcon, SharedString)],
+    cx: &mut Context<V>,
+    on_pick: impl Fn(&mut V, T, &mut Window, &mut Context<V>) + Clone + 'static,
+) -> Div {
+    let mut control = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_0p5()
+        .p(px(3.))
+        .rounded(theme::radius_small())
+        .bg(c(theme::SURFACE_MUTED));
+    for (value, name, label) in choices {
+        let value = *value;
         let on_pick = on_pick.clone();
         let mut seg = div()
-            .id(SharedString::from(format!("{id}-{mode:?}")))
+            .id(SharedString::from(format!("{id}-{value:?}")))
             .flex()
             .items_center()
             .gap_1p5()
@@ -48,9 +75,9 @@ pub fn view_switch<V: 'static>(
             .rounded(theme::radius_small())
             .text_size(px(theme::TEXT_SECONDARY))
             .font_weight(FontWeight::MEDIUM)
-            .child(icon(name, ICON_SMALL))
-            .child(label);
-        if selected {
+            .child(icon(*name, ICON_SMALL))
+            .child(label.clone());
+        if value == current {
             seg = seg
                 .bg(c(theme::SURFACE))
                 .text_color(c(theme::TEXT))
@@ -60,30 +87,11 @@ pub fn view_switch<V: 'static>(
                 .text_color(c(theme::TEXT_SUBTLE))
                 .cursor_pointer()
                 .hover(|s| s.text_color(c(theme::TEXT)))
-                .on_click(cx.listener(move |this, _, window, cx| on_pick(this, mode, window, cx)));
+                .on_click(cx.listener(move |this, _, window, cx| on_pick(this, value, window, cx)));
         }
-        seg
-    };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_0p5()
-        .p(px(3.))
-        .rounded(theme::radius_small())
-        .bg(c(theme::SURFACE_MUTED))
-        .child(segment(
-            ViewMode::Form,
-            AppIcon::FormView,
-            tr("ui.view_switch.form"),
-            cx,
-        ))
-        .child(segment(
-            ViewMode::Yaml,
-            AppIcon::YamlView,
-            tr("ui.view_switch.yaml"),
-            cx,
-        ))
+        control = control.child(seg);
+    }
+    control
 }
 
 /// A YAML code editor with line numbers.

@@ -843,7 +843,9 @@ pub fn used_by_row(label: &str, used_by: &[UsedBy], tasks: &[TaskUse]) -> Div {
             None,
         ));
     }
-    for t in tasks {
+    // A few tasks by name, the rest as a count: the head stays short.
+    const SHOWN: usize = 3;
+    for t in tasks.iter().take(SHOWN) {
         row = row.child(chip(
             trf(
                 "ui.catalog.used_by.task",
@@ -854,6 +856,16 @@ pub fn used_by_row(label: &str, used_by: &[UsedBy], tasks: &[TaskUse]) -> Div {
             theme::TEXT_STRONG_MUTED,
             None,
         ));
+    }
+    if tasks.len() > SHOWN {
+        row = row.child(
+            div()
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(trf(
+                    "ui.catalog.used_by.more_tasks",
+                    &[("n", (tasks.len() - SHOWN).to_string())],
+                )),
+        );
     }
     row
 }
