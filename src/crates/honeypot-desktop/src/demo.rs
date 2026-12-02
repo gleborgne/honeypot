@@ -6,13 +6,14 @@
 //! screens themselves (`project-delete`, `orch-new`…), under a `dialog-` name.
 
 use gpui_kit::*;
-use honeypot_core::{ProjectId, TaskId};
+use honeypot_core::{ProjectId, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::client::{HarnessHealth, ReleaseOutcome, ReleasedLine};
 use crate::components::tooltip_body;
 use crate::i18n::{tr, trf};
 use crate::screens::close_task::CloseTaskDialog;
+use crate::screens::inbox;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
 use crate::screens::onboarding::Step;
@@ -107,6 +108,13 @@ const OWN: &[(&str, &str)] = &[
     ("dialog-review-rollback", "review"),
     ("menu-project", "cockpit"),
     ("tooltips", "cockpit"),
+    // Decide fast and safely: the decision card on the task screen, the review asking for
+    // changes, a permission and a failure chosen in the inbox.
+    ("task-waiting", "cockpit"),
+    ("task-failed-fix", "cockpit"),
+    ("review-changes", "review"),
+    ("inbox-permission", "inbox"),
+    ("inbox-failure", "inbox"),
 ];
 
 /// `dialog-` names of the dialogs a screen demo already opens.
@@ -188,6 +196,13 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         // `Route::Review` loads the review, which resets the question: ask it after.
         "dialog-review-rollback" => shell.review.confirm_rollback = true,
         "menu-project" => shell.open_project_menu(window, cx),
+        // A task waiting for a permission, and a failed step: their card on the task screen.
+        "task-waiting" => shell.open_task(&TaskId::from("t-dates"), window, cx),
+        "task-failed-fix" => shell.open_task(&TaskId::from("t-cache"), window, cx),
+        // The agent reviewer of the mock asks for changes: open the message field.
+        "review-changes" => crate::screens::review::ask_changes(shell, window, cx),
+        "inbox-permission" => inbox::select(shell, RequestId::from("req-perm")),
+        "inbox-failure" => inbox::select(shell, RequestId::from("req-failure")),
         "tooltips" => shell.tooltip_gallery = true,
         _ => return,
     }

@@ -39,6 +39,8 @@ pub struct ReviewState {
     pub confirm_rollback: bool,
     /// Why "Request changes" did not go through.
     message_error: Option<String>,
+    /// "Ask for changes" opened the message field in the action bar.
+    pub asking_changes: bool,
     /// Keyboard focus of the screen (A / R answer the review).
     pub focus: FocusHandle,
 }
@@ -61,6 +63,7 @@ impl ReviewState {
             }),
             confirm_rollback: false,
             message_error: None,
+            asking_changes: false,
             focus: cx.focus_handle(),
         }
     }
@@ -74,6 +77,7 @@ impl ReviewState {
     ) {
         self.confirm_rollback = false;
         self.message_error = None;
+        self.asking_changes = false;
         self.reload(task, store);
         self.comment
             .update(cx, |input, cx| input.set_value("", window, cx));
@@ -126,6 +130,33 @@ fn decide(shell: &mut Shell, answer: Answer, window: &mut Window, cx: &mut Conte
         cx,
     );
     shell.go(Route::Inbox, window, cx);
+}
+
+/// "Ask for changes": the first press opens the message field right in the action bar, filled
+/// with the blocking points of the agent reviewer; the next one sends it.
+pub fn ask_changes(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    if shell.review.asking_changes {
+        decide(shell, Answer::RequestChanges, window, cx);
+        return;
+    }
+    shell.review.asking_changes = true;
+    shell.review.message_error = None;
+    let points = shell
+        .review
+        .review
+        .as_ref()
+        .and_then(|r| r.verdict.as_ref())
+        .filter(|v| v.kind == VerdictKind::ChangesRequested)
+        .map(|v| viewmodel::changes_message(&v.points))
+        .unwrap_or_default();
+    let comment = shell.review.comment.clone();
+    comment.update(cx, |input, cx| {
+        if input.value().trim().is_empty() && !points.is_empty() {
+            input.set_value(points, window, cx);
+        }
+        input.focus(window, cx);
+    });
+    cx.notify();
 }
 
 /// Goes back to the latest save, then returns to the inbox.
@@ -233,12 +264,8 @@ fn on_key(shell: &mut Shell, answer: Answer, window: &mut Window, cx: &mut Conte
     if pending_request(shell, &task).is_none() {
         return;
     }
-    let empty = shell.review.comment.read(cx).value().trim().is_empty();
-    if matches!(answer, Answer::RequestChanges) && empty {
-        shell.review.message_error = Some(tr("ui.review.changes_need_message").to_string());
-        let comment = shell.review.comment.clone();
-        comment.update(cx, |input, cx| input.focus(window, cx));
-        cx.notify();
+    if matches!(answer, Answer::RequestChanges) {
+        ask_changes(shell, window, cx);
         return;
     }
     decide(shell, answer, window, cx);
@@ -321,27 +348,74 @@ fn action_bar(
                     ),
             );
     }
-    let approve = with_tooltip_lines(
-        button_with_icon(
-            "review-approve",
-            AppIcon::Check,
-            tr("ui.review.approve"),
-            BtnKind::Accent,
-        ),
-        button_tip(&tr("ui.review.approve_hint"), "A"),
-    )
-    .on_click(cx.listener(move |this, _, window, cx| decide(this, Answer::Approve, window, cx)));
-    let changes = with_tooltip_lines(
-        button(
-            "review-changes",
-            tr("ui.review.request_changes"),
-            BtnKind::Secondary,
-        ),
-        button_tip(&tr("ui.review.request_hint"), "R"),
-    )
-    .on_click(
-        cx.listener(move |this, _, window, cx| decide(this, Answer::RequestChanges, window, cx)),
-    );
+    if shell.review.asking_changes {
+        return bar
+            .child(section_label(tr("ui.review.message")))
+            .child(Textarea::new(&shell.review.comment))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        with_tooltip(
+                            button_with_icon(
+                                "review-send-changes",
+                                AppIcon::Send,
+                                tr("ui.review.send_changes"),
+                                BtnKind::Primary,
+                            ),
+                            tr("ui.review.request_hint"),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            decide(this, Answer::RequestChanges, window, cx)
+                        })),
+                    )
+                    .child(
+                        button(
+                            "review-changes-cancel",
+                            tr("ui.review.cancel_changes"),
+                            BtnKind::Ghost,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.review.asking_changes = false;
+                            this.review.message_error = None;
+                            cx.notify();
+                        })),
+                    ),
+            );
+    }
+    // The main answer follows the agent reviewer: when it asks for changes, "Ask for changes"
+    // leads and approving is still possible, as "Approve anyway".
+    let changes_requested = review
+        .verdict
+        .as_ref()
+        .is_some_and(|v| v.kind == VerdictKind::ChangesRequested);
+    let mut row = div().flex().flex_wrap().gap_2();
+    for (which, kind) in viewmodel::review_buttons(changes_requested) {
+        row =
+            row.child(match which {
+                viewmodel::ReviewButton::Approve | viewmodel::ReviewButton::ApproveAnyway => {
+                    let label = if which == viewmodel::ReviewButton::Approve {
+                        tr("ui.review.approve")
+                    } else {
+                        tr("ui.review.approve_anyway")
+                    };
+                    with_tooltip_lines(
+                        button_with_icon("review-approve", AppIcon::Check, label, kind),
+                        button_tip(&tr("ui.review.approve_hint"), "A"),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        decide(this, Answer::Approve, window, cx)
+                    }))
+                }
+                viewmodel::ReviewButton::RequestChanges => with_tooltip_lines(
+                    button("review-changes", tr("ui.review.request_changes"), kind),
+                    button_tip(&tr("ui.review.request_hint"), "R"),
+                )
+                .on_click(cx.listener(|this, _, window, cx| ask_changes(this, window, cx))),
+            });
+    }
     let reject = match &review.rollback {
         Some(_) => button_with_icon(
             "review-reject",
@@ -363,17 +437,8 @@ fn action_bar(
             tr("ui.review.rollback_none"),
         ),
     };
-    bar.child(
-        div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .child(approve)
-            .child(changes)
-            .child(reject),
-    )
+    bar.child(row.child(reject))
 }
-
 /// The changed files with their counts; a click jumps to the file in the diff.
 fn file_list(
     review: &ReviewView,
@@ -657,7 +722,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .child(section_label(tr("ui.review.worktree")))
             .child(worktrees);
     }
-    if can_answer {
+    // While asking for changes the message field sits in the action bar instead.
+    if can_answer && !shell.review.asking_changes {
         content = content
             .child(section_label(tr("ui.review.message")))
             .child(Textarea::new(&shell.review.comment));

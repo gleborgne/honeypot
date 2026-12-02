@@ -1045,6 +1045,8 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
+            tool: p.tool.clone().unwrap_or_default(),
+            input: p.input.clone().unwrap_or(Value::Null),
         },
         "review" => DecisionBody::DiffReview {
             summary: prompt,
@@ -1957,7 +1959,9 @@ mod tests {
             DecisionBody::Permission {
                 agent: "dev".into(),
                 command: "Bash: npm test".into(),
-                reason: String::new()
+                reason: String::new(),
+                tool: "Bash".into(),
+                input: json!({"command": "npm test"}),
             }
         );
         let second = decision(&inbox.items[1], now);

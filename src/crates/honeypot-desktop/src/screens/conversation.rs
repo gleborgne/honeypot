@@ -497,8 +497,18 @@ pub fn bubbles_with_status(
             ChatMessage::Permission {
                 request,
                 tool,
+                facts,
                 decision,
+                answered_at,
             } => {
+                // What is asked: the category and the "irreversible" hint, from the tool call.
+                let mut hints = div().flex().flex_wrap().items_center().gap_1p5();
+                for category in &facts.categories {
+                    hints = hints.child(tag(tr(category.label_key()), TagKind::Info));
+                }
+                if facts.irreversible {
+                    hints = hints.child(tag(tr("ui.permission.irreversible"), TagKind::Bad));
+                }
                 let mut row = div()
                     .flex()
                     .items_center()
@@ -513,13 +523,37 @@ pub fn bubbles_with_status(
                         ICON,
                         theme::ACCENT_TEXT_ON_SOFT,
                     ))
-                    .child(div().flex_1().child(trf(
-                        "ui.chats.permission",
-                        &[("tool", viewmodel::tool_use_text(tool))],
-                    )));
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .flex_1()
+                            .min_w_0()
+                            .child(trf(
+                                "ui.chats.permission",
+                                &[("tool", viewmodel::tool_use_text(tool))],
+                            ))
+                            .children(
+                                (decision.is_none() && !facts.categories.is_empty())
+                                    .then_some(hints),
+                            ),
+                    );
+                // Once answered, the buttons give way to what was answered and when.
+                let answered = |allowed: bool| -> Div {
+                    let (key, kind) = if allowed {
+                        ("ui.chats.allowed_at", TagKind::Ok)
+                    } else {
+                        ("ui.chats.denied_at", TagKind::Bad)
+                    };
+                    match answered_at {
+                        Some(at) => tag(trf(key, &[("time", viewmodel::clock_time(*at))]), kind),
+                        None if allowed => tag(tr("ui.chats.allowed"), kind),
+                        None => tag(tr("ui.chats.denied"), kind),
+                    }
+                };
                 row = match decision {
-                    Some(true) => row.child(tag(tr("ui.chats.allowed"), TagKind::Ok)),
-                    Some(false) => row.child(tag(tr("ui.chats.denied"), TagKind::Bad)),
+                    Some(allowed) => row.child(answered(*allowed)),
                     None => {
                         let (allow, deny) = (request.clone(), request.clone());
                         row.child(

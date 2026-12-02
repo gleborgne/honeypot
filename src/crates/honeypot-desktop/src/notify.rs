@@ -306,6 +306,8 @@ mod tests {
                 agent: "dev".into(),
                 command: "Bash: cargo test".into(),
                 reason: String::new(),
+                tool: "Bash".into(),
+                input: serde_json::json!({"command": "cargo test"}),
             },
         )
     }

@@ -650,6 +650,385 @@ impl DecisionKind {
     }
 }
 
+// ------------------------------------------------------- answer choices
+
+/// One answer the human can give to a decision, in the order the card shows them. The digit
+/// keys 1, 2, 3… pick them in that order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    AllowOnce,
+    AllowProject,
+    AllowAgent,
+    Deny,
+    /// One of the options of a question, by index.
+    Option(usize),
+    PauseTask,
+    ApprovePlan,
+    PlanChanges,
+    OpenReview,
+    /// "Have the agents fix it": the failure (and the human's message) goes back to the run.
+    FixIt,
+    Retry,
+    Skip,
+    Abort,
+    AcceptProposal,
+    EditProposal,
+    DismissProposal,
+}
+
+/// The answers of a decision, in display order.
+pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
+    match body {
+        DecisionBody::Permission { .. } => vec![
+            Choice::AllowOnce,
+            Choice::AllowProject,
+            Choice::AllowAgent,
+            Choice::Deny,
+        ],
+        DecisionBody::Question { options, .. } => (0..options.len())
+            .map(Choice::Option)
+            .chain([Choice::PauseTask])
+            .collect(),
+        DecisionBody::PlanReview { .. } => vec![Choice::ApprovePlan, Choice::PlanChanges],
+        DecisionBody::DiffReview { .. } => vec![Choice::OpenReview],
+        DecisionBody::StepFailure { .. } => {
+            vec![Choice::FixIt, Choice::Retry, Choice::Skip, Choice::Abort]
+        }
+        DecisionBody::TaskProposal { .. } => vec![
+            Choice::AcceptProposal,
+            Choice::EditProposal,
+            Choice::DismissProposal,
+        ],
+    }
+}
+
+/// How the button of a choice looks. The answer that moves the work on is Primary (dark), never
+/// the amber accent: amber only marks what waits for the human.
+pub fn choice_style(choice: Choice) -> crate::components::BtnKind {
+    use crate::components::BtnKind;
+    match choice {
+        Choice::AllowOnce
+        | Choice::ApprovePlan
+        | Choice::OpenReview
+        | Choice::FixIt
+        | Choice::AcceptProposal => BtnKind::Primary,
+        Choice::Deny | Choice::Abort => BtnKind::Danger,
+        Choice::PauseTask | Choice::DismissProposal => BtnKind::Ghost,
+        _ => BtnKind::Secondary,
+    }
+}
+
+/// The digit key of the choice at `index` (1 to 9), `None` past the ninth.
+pub fn choice_digit(index: usize) -> Option<usize> {
+    (index < 9).then_some(index + 1)
+}
+
+/// The choice picked by the digit `digit` (1-based) on a decision.
+pub fn choice_for_digit(body: &DecisionBody, digit: usize) -> Option<Choice> {
+    digit
+        .checked_sub(1)
+        .and_then(|ix| decision_choices(body).get(ix).copied())
+        .filter(|_| digit <= 9)
+}
+
+/// Where the selection goes once `answered` leaves the list: the decision after it, or the one
+/// before it when it was the last. `None` when nothing else waits.
+pub fn next_selection(
+    ids: &[honeypot_core::RequestId],
+    answered: &honeypot_core::RequestId,
+) -> Option<honeypot_core::RequestId> {
+    let ix = ids.iter().position(|id| id == answered)?;
+    ids.get(ix + 1)
+        .or_else(|| ix.checked_sub(1).and_then(|p| ids.get(p)))
+        .cloned()
+}
+
+// ----------------------------------------------------- permission facts
+
+/// A permission category of the policy (spec §5), as the engine sorts tool calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionCategory {
+    EditFiles,
+    RunCommands,
+    Network,
+    DeleteFiles,
+    GitPush,
+}
+
+impl PermissionCategory {
+    /// Field of the YAML policy.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::EditFiles => "edit_files",
+            Self::RunCommands => "run_commands",
+            Self::Network => "network",
+            Self::DeleteFiles => "delete_files",
+            Self::GitPush => "git_push",
+        }
+    }
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::EditFiles => "ui.permission.category.edit_files",
+            Self::RunCommands => "ui.permission.category.run_commands",
+            Self::Network => "ui.permission.category.network",
+            Self::DeleteFiles => "ui.permission.category.delete_files",
+            Self::GitPush => "ui.permission.category.git_push",
+        }
+    }
+
+    /// Deleting files and pushing cannot be undone by a checkpoint.
+    pub fn irreversible(self) -> bool {
+        matches!(self, Self::DeleteFiles | Self::GitPush)
+    }
+}
+
+/// What a permission request is about, derived only from the tool call the service sent.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PermissionFacts {
+    pub categories: Vec<PermissionCategory>,
+    /// The exact command, file or URL.
+    pub target: Option<String>,
+    /// The folder the agent works in, when known.
+    pub workdir: Option<String>,
+    /// The file lies outside the working folder.
+    pub outside: bool,
+    /// A delete or a push: a checkpoint cannot undo it.
+    pub irreversible: bool,
+    /// The rules "Always" writes to the policy, one per category (`run_commands: ["npm test"]`).
+    pub rules: Vec<String>,
+}
+
+const EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
+const NETWORK_TOOLS: &[&str] = &["WebFetch", "WebSearch"];
+const DELETE_COMMANDS: &[&str] = &[
+    "rm",
+    "rmdir",
+    "del",
+    "erase",
+    "rd",
+    "remove-item",
+    "ri",
+    "unlink",
+];
+const SHELLS: &[&str] = &[
+    "bash",
+    "sh",
+    "zsh",
+    "pwsh",
+    "powershell",
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd",
+    "cmd.exe",
+];
+const SHELL_FLAGS: &[&str] = &["-c", "-lc", "-Command", "-command", "/C", "/c"];
+
+/// The command line of a shell tool call, read like the engine does: a `command` string, or an
+/// argv array (`[shell, -c, line]`, or plain words).
+fn command_line(input: &serde_json::Value) -> Option<String> {
+    use serde_json::Value;
+    match input.get("command")? {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(items) => {
+            let argv: Vec<&str> = items.iter().map(Value::as_str).collect::<Option<_>>()?;
+            match argv.as_slice() {
+                [shell, flag, line]
+                    if SHELLS.contains(
+                        &shell
+                            .rsplit(['/', '\\'])
+                            .next()
+                            .unwrap_or(shell)
+                            .to_ascii_lowercase()
+                            .as_str(),
+                    ) && SHELL_FLAGS.contains(flag) =>
+                {
+                    Some((*line).to_owned())
+                }
+                [] => None,
+                words
+                    if words.iter().all(|w| {
+                        !w.is_empty()
+                            && w.chars()
+                                .all(|c| c.is_ascii_alphanumeric() || "-_./:=,@+%".contains(c))
+                    }) =>
+                {
+                    Some(words.join(" "))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `(git push, delete)` in a command line, one simple command at a time.
+fn command_effects(command: &str) -> (bool, bool) {
+    let parts = command.split(['&', '|', ';', '\n']);
+    let mut push = false;
+    let mut delete = false;
+    for part in parts {
+        let words: Vec<&str> = part.split_whitespace().collect();
+        let Some(first) = words.first() else { continue };
+        if DELETE_COMMANDS.contains(&first.to_ascii_lowercase().as_str()) {
+            delete = true;
+        }
+        if *first == "git" {
+            // The sub-command, global options skipped.
+            let mut i = 1;
+            while let Some(word) = words.get(i) {
+                match *word {
+                    "-C" | "-c" => i += 2,
+                    w if w.starts_with('-') => i += 1,
+                    "push" => {
+                        push = true;
+                        break;
+                    }
+                    "rm" => {
+                        delete = true;
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+        }
+    }
+    (push, delete)
+}
+
+/// True when `path` leaves `workdir`: it climbs with `..`, or it is absolute and not under it.
+fn outside_of(path: &str, workdir: Option<&str>) -> bool {
+    let p = slashed(path);
+    if p.split('/').any(|part| part == "..") {
+        return true;
+    }
+    let absolute = p.starts_with('/') || p.as_bytes().get(1) == Some(&b':');
+    match workdir.map(slashed).filter(|w| !w.is_empty()) {
+        Some(root) if absolute => {
+            let (p, root) = (p.to_ascii_lowercase(), root.to_ascii_lowercase());
+            p != root && !p.starts_with(&format!("{root}/"))
+        }
+        _ => false,
+    }
+}
+
+/// The facts of a permission request: its categories, exact target, working folder, the
+/// "outside the worktree" and "irreversible" hints and the rule "Always" would save. Same
+/// sorting as the engine (`honeypot_engine::permissions::categorize`).
+pub fn permission_facts(
+    tool: &str,
+    input: &serde_json::Value,
+    workdir: Option<&str>,
+) -> PermissionFacts {
+    let mut facts = PermissionFacts {
+        workdir: workdir.filter(|w| !w.is_empty()).map(str::to_owned),
+        ..PermissionFacts::default()
+    };
+    if EDIT_TOOLS.contains(&tool) {
+        facts.categories.push(PermissionCategory::EditFiles);
+        facts.target = tool_path(input).map(str::to_owned);
+        facts.outside = facts
+            .target
+            .as_deref()
+            .is_some_and(|p| outside_of(p, workdir));
+    } else if NETWORK_TOOLS.contains(&tool) {
+        facts.categories.push(PermissionCategory::Network);
+        facts.target = ["url", "query"]
+            .iter()
+            .find_map(|f| input.get(*f).and_then(serde_json::Value::as_str))
+            .map(str::to_owned);
+    } else if let Some(command) = command_line(input) {
+        facts.categories.push(PermissionCategory::RunCommands);
+        let (push, delete) = command_effects(&command);
+        if push {
+            facts.categories.push(PermissionCategory::GitPush);
+        }
+        if delete {
+            facts.categories.push(PermissionCategory::DeleteFiles);
+        }
+        facts.target = Some(command.trim().to_owned());
+    }
+    facts.irreversible = facts.categories.iter().any(|c| c.irreversible());
+    facts.rules = facts
+        .categories
+        .iter()
+        .map(|category| match &facts.target {
+            Some(subject) => format!("{}: [{}]", category.name(), yaml_quoted(subject)),
+            None => format!("{}: allow", category.name()),
+        })
+        .collect();
+    if facts.rules.is_empty() && !tool.is_empty() {
+        // An unknown tool: the engine remembers the tool itself.
+        facts.rules.push(format!("tools: [{tool}]"));
+    }
+    facts
+}
+
+/// The changed file a permission is about, matched on its path: the diff lists paths relative
+/// to the worktree, the agent may ask with an absolute one.
+pub fn diff_file_for<'a>(diff: &'a DiffData, path: &str) -> Option<&'a DiffFile> {
+    let path = slashed(path).to_ascii_lowercase();
+    if path.is_empty() {
+        return None;
+    }
+    diff.files.iter().find(|file| {
+        let file_path = slashed(&file.path).to_ascii_lowercase();
+        !file_path.is_empty() && (file_path == path || path.ends_with(&format!("/{file_path}")))
+    })
+}
+
+/// A YAML double-quoted scalar.
+fn yaml_quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+// ------------------------------------------------------------- review
+
+/// A button of the review's action bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewButton {
+    Approve,
+    /// "Approve anyway": the agent reviewer asked for changes.
+    ApproveAnyway,
+    RequestChanges,
+}
+
+/// The review's two answers, main one first: "Approve" unless the agent reviewer asked for
+/// changes, then "Ask for changes" leads and approving becomes secondary.
+pub fn review_buttons(changes_requested: bool) -> [(ReviewButton, crate::components::BtnKind); 2] {
+    use crate::components::BtnKind;
+    if changes_requested {
+        [
+            (ReviewButton::RequestChanges, BtnKind::Primary),
+            (ReviewButton::ApproveAnyway, BtnKind::Secondary),
+        ]
+    } else {
+        [
+            (ReviewButton::Approve, BtnKind::Primary),
+            (ReviewButton::RequestChanges, BtnKind::Secondary),
+        ]
+    }
+}
+
+/// The message "Ask for changes" starts with: the blocking points of the agent reviewer, one
+/// per line.
+pub fn changes_message(points: &[String]) -> String {
+    points
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("- {p}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Local wall-clock time `HH:MM` of an instant.
+pub fn clock_time(at: jiff::Timestamp) -> String {
+    at.to_zoned_datetime(jiff::tz::TimeZone::system())
+        .strftime("%H:%M")
+        .to_string()
+}
+
 /// Message that tells the user what the header counter says.
 pub fn header_running_text(counters: &Counters) -> String {
     trn("ui.header.running", counters.running).to_string()
@@ -864,7 +1243,11 @@ pub enum ChatMessage {
     Permission {
         request: honeypot_core::RequestId,
         tool: ToolUse,
+        /// What the request is about (category, exact target, hints).
+        facts: PermissionFacts,
         decision: Option<bool>,
+        /// When it was answered.
+        answered_at: Option<jiff::Timestamp>,
     },
     Error(String),
 }
@@ -939,12 +1322,15 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
                 tool,
                 input,
                 decision,
+                answered_at,
             } => {
                 open = false;
                 out.push(ChatMessage::Permission {
                     request: request.clone(),
                     tool: tool_use(tool, input),
+                    facts: permission_facts(tool, input, None),
                     decision: decision.map(|d| d != honeypot_core::PermissionDecision::Deny),
+                    answered_at: *answered_at,
                 });
             }
             TranscriptItem::HumanMessage {
@@ -2034,6 +2420,7 @@ mod tests {
                     tool: "Bash".into(),
                     input: serde_json::json!({ "command": "cargo test" }),
                     decision: Some(honeypot_core::PermissionDecision::AllowOnce),
+                    answered_at: Some(jiff::Timestamp::UNIX_EPOCH),
                 },
             ),
             at(9, say("Tests pass.")),
@@ -2069,7 +2456,13 @@ mod tests {
                 ChatMessage::Permission {
                     request: honeypot_core::RequestId::from("p1"),
                     tool: ToolUse::Command("cargo test".into()),
+                    facts: permission_facts(
+                        "Bash",
+                        &serde_json::json!({ "command": "cargo test" }),
+                        None
+                    ),
                     decision: Some(true),
+                    answered_at: Some(jiff::Timestamp::UNIX_EPOCH),
                 },
                 ChatMessage::Agent {
                     text: vec!["Tests pass.".into()],
@@ -2342,5 +2735,228 @@ mod tests {
             message_hint(Some(&live(true, true, false)), true, true),
             None
         );
+    }
+
+    fn permission_body() -> DecisionBody {
+        DecisionBody::Permission {
+            agent: "dev".into(),
+            command: "Bash: ls".into(),
+            reason: String::new(),
+            tool: "Bash".into(),
+            input: serde_json::json!({ "command": "ls" }),
+        }
+    }
+
+    #[test]
+    fn choices_follow_the_card_order_and_answers_are_primary() {
+        use crate::components::BtnKind;
+        assert_eq!(
+            decision_choices(&permission_body()),
+            [
+                Choice::AllowOnce,
+                Choice::AllowProject,
+                Choice::AllowAgent,
+                Choice::Deny
+            ]
+        );
+        let failure = DecisionBody::StepFailure {
+            agent: None,
+            error: "boom".into(),
+        };
+        assert_eq!(decision_choices(&failure)[0], Choice::FixIt);
+        let question = DecisionBody::Question {
+            text: "?".into(),
+            options: vec!["a".into(), "b".into()],
+        };
+        assert_eq!(
+            decision_choices(&question),
+            [Choice::Option(0), Choice::Option(1), Choice::PauseTask]
+        );
+        assert_eq!(choice_for_digit(&question, 2), Some(Choice::Option(1)));
+        assert_eq!(choice_for_digit(&question, 4), None);
+        assert_eq!(choice_for_digit(&question, 0), None);
+        // No answer is amber: the accent only marks "your turn".
+        for choice in [
+            Choice::AllowOnce,
+            Choice::ApprovePlan,
+            Choice::FixIt,
+            Choice::OpenReview,
+            Choice::AcceptProposal,
+        ] {
+            assert_eq!(choice_style(choice), BtnKind::Primary);
+        }
+        assert_eq!(choice_style(Choice::Retry), BtnKind::Secondary);
+        assert_eq!(choice_style(Choice::Deny), BtnKind::Danger);
+        assert_eq!(choice_digit(0), Some(1));
+        assert_eq!(choice_digit(9), None);
+    }
+
+    #[test]
+    fn the_selection_moves_to_the_next_decision() {
+        let ids: Vec<honeypot_core::RequestId> = ["a", "b", "c"].map(Into::into).to_vec();
+        assert_eq!(next_selection(&ids, &"a".into()), Some("b".into()));
+        assert_eq!(next_selection(&ids, &"c".into()), Some("b".into()));
+        assert_eq!(next_selection(&ids[..1], &"a".into()), None);
+        assert_eq!(next_selection(&ids, &"z".into()), None);
+    }
+
+    #[test]
+    fn permission_facts_say_what_and_where() {
+        let facts = permission_facts(
+            "Bash",
+            &serde_json::json!({ "command": " npm test " }),
+            Some("C:/work/tree"),
+        );
+        assert_eq!(facts.categories, [PermissionCategory::RunCommands]);
+        assert_eq!(facts.target.as_deref(), Some("npm test"));
+        assert_eq!(facts.workdir.as_deref(), Some("C:/work/tree"));
+        assert!(!facts.irreversible && !facts.outside);
+        assert_eq!(facts.rules, ["run_commands: [\"npm test\"]"]);
+
+        let push = permission_facts(
+            "Bash",
+            &serde_json::json!({ "command": "git -C x push origin && rm -rf dist" }),
+            None,
+        );
+        assert_eq!(
+            push.categories,
+            [
+                PermissionCategory::RunCommands,
+                PermissionCategory::GitPush,
+                PermissionCategory::DeleteFiles
+            ]
+        );
+        assert!(push.irreversible);
+
+        let argv = permission_facts(
+            "shell",
+            &serde_json::json!({ "command": ["bash", "-lc", "git push"] }),
+            None,
+        );
+        assert_eq!(argv.target.as_deref(), Some("git push"));
+        assert!(argv.categories.contains(&PermissionCategory::GitPush));
+
+        let inside = permission_facts(
+            "Edit",
+            &serde_json::json!({ "file_path": "C:\\work\\tree\\src\\a.rs" }),
+            Some("C:/work/tree"),
+        );
+        assert!(!inside.outside);
+        let outside = permission_facts(
+            "Write",
+            &serde_json::json!({ "file_path": "C:/Users/me/.ssh/config" }),
+            Some("C:/work/tree"),
+        );
+        assert!(outside.outside);
+        assert!(
+            permission_facts("Edit", &serde_json::json!({ "file_path": "../x" }), None).outside
+        );
+
+        let web = permission_facts(
+            "WebFetch",
+            &serde_json::json!({ "url": "https://example.org" }),
+            None,
+        );
+        assert_eq!(web.categories, [PermissionCategory::Network]);
+        assert_eq!(web.rules, ["network: [\"https://example.org\"]"]);
+
+        let unknown = permission_facts("mystery", &serde_json::json!({}), None);
+        assert!(unknown.categories.is_empty());
+        assert_eq!(unknown.rules, ["tools: [mystery]"]);
+    }
+
+    /// The desktop sorts a request the same way as the engine, so the rule it shows is the one
+    /// "Always" saves.
+    #[test]
+    fn permission_facts_match_the_engine() {
+        use honeypot_engine::permissions::{categorize, learned_rules};
+        let cases = [
+            ("Bash", serde_json::json!({ "command": "npm test" })),
+            (
+                "Bash",
+                serde_json::json!({ "command": "git push origin main" }),
+            ),
+            ("Bash", serde_json::json!({ "command": "rm -rf target" })),
+            ("Bash", serde_json::json!({ "command": "git rm a.txt" })),
+            (
+                "shell",
+                serde_json::json!({ "command": ["bash", "-c", "ls -la"] }),
+            ),
+            (
+                "shell",
+                serde_json::json!({ "command": ["cargo", "build"] }),
+            ),
+            ("Edit", serde_json::json!({ "file_path": "src/a.rs" })),
+            ("WebSearch", serde_json::json!({ "query": "gpui" })),
+            ("WebFetch", serde_json::json!({})),
+            ("mystery", serde_json::json!({})),
+        ];
+        for (tool, input) in cases {
+            let ours = permission_facts(tool, &input, None);
+            let engine = categorize(tool, &input);
+            let names: Vec<&str> = engine.iter().map(|t| t.category.name()).collect();
+            let mine: Vec<&str> = ours.categories.iter().map(|c| c.name()).collect();
+            assert_eq!(mine, names, "{tool} {input}");
+            assert_eq!(
+                ours.target,
+                engine.first().and_then(|t| t.subject.clone()),
+                "{tool} {input}"
+            );
+            assert_eq!(
+                learned_rules(tool, &input).len(),
+                ours.categories.len(),
+                "{tool} {input}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_review_leads_with_what_the_reviewer_asks() {
+        use crate::components::BtnKind;
+        assert_eq!(
+            review_buttons(true),
+            [
+                (ReviewButton::RequestChanges, BtnKind::Primary),
+                (ReviewButton::ApproveAnyway, BtnKind::Secondary)
+            ]
+        );
+        assert_eq!(
+            review_buttons(false)[0],
+            (ReviewButton::Approve, BtnKind::Primary)
+        );
+        assert_eq!(
+            changes_message(&["Use UTC".into(), "  ".into(), " Add a test ".into()]),
+            "- Use UTC\n- Add a test"
+        );
+    }
+
+    #[test]
+    fn a_permission_finds_its_file_in_the_diff() {
+        let file = |path: &str| DiffFile {
+            path: path.into(),
+            added: 1,
+            removed: 0,
+            lines: vec![],
+        };
+        let diff = DiffData {
+            files: vec![file("src/a.rs"), file("src/dates.ts")],
+        };
+        assert_eq!(
+            diff_file_for(&diff, "C:\\work\\tree\\src\\dates.ts").map(|f| f.path.as_str()),
+            Some("src/dates.ts")
+        );
+        assert_eq!(
+            diff_file_for(&diff, "src/a.rs").map(|f| f.path.as_str()),
+            Some("src/a.rs")
+        );
+        assert!(diff_file_for(&diff, "other/b.rs").is_none());
+        assert!(diff_file_for(&diff, "").is_none());
+    }
+
+    #[test]
+    fn clock_time_is_hours_and_minutes() {
+        let text = clock_time(jiff::Timestamp::UNIX_EPOCH);
+        assert_eq!(text.len(), 5);
+        assert_eq!(&text[2..3], ":");
     }
 }

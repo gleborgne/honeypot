@@ -1,6 +1,7 @@
-//! The task behind a decision, beside it on wide windows (inbox, 2000 px and more): its steps
-//! with the current one marked, the files changed so far, the latest log lines, and the ways to
-//! open the task, its log and its changes.
+//! The evidence and the task behind a decision: beside it when the window has room, under it
+//! otherwise. What backs the decision (the changed file, the diff, the failed output), then the
+//! task's steps with the current one marked, the files changed so far, the latest log lines,
+//! and the ways to open the task, its log and its changes.
 //!
 //! Read-only: everything comes from the client cache, which never blocks the UI thread.
 
@@ -20,21 +21,22 @@ const LOG_LINES: usize = 8;
 /// How many changed files the panel lists before "N more files".
 const FILES_SHOWN: usize = 8;
 
-/// The context column of a decision's task.
-pub fn panel(shell: &mut Shell, decision: &Decision, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// How many diff lines the evidence of a decision shows.
+const EVIDENCE_DIFF_LINES: usize = 60;
+/// How many log lines the evidence of a failed step shows (the test output, the error).
+const EVIDENCE_LOG_LINES: usize = 24;
+
+/// The evidence of a decision's task: beside the decision (`beside`, a scrolled column with a
+/// border on its left) when the window has room, else a plain block under it.
+pub fn panel(
+    shell: &mut Shell,
+    decision: &Decision,
+    beside: bool,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
     let task = decision.task.clone();
     let result = shell.store.client.execution(&task);
     let execution = shell.store.keep(result);
-    let column = div()
-        .id("inbox-context")
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .overflow_y_scroll()
-        .border_l_1()
-        .border_color(c(theme::BORDER))
-        .px_6()
-        .py_6();
     let mut content = div()
         .flex()
         .flex_col()
@@ -55,12 +57,85 @@ pub fn panel(shell: &mut Shell, decision: &Decision, cx: &mut Context<Shell>) ->
             let diff = shell.store.keep(diff);
             let review = has_pending_review(shell, &task);
             content = content
+                .children(evidence(decision, diff.as_ref(), log.as_deref()))
                 .child(steps(&exec))
                 .child(files(&task, diff.as_ref(), review, cx))
                 .child(log_tail(&task, log.as_deref(), cx));
         }
     }
-    column.child(content)
+    if beside {
+        div()
+            .id("inbox-context")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .border_l_1()
+            .border_color(c(theme::BORDER))
+            .px_6()
+            .py_6()
+            .child(content)
+            .into_any_element()
+    } else {
+        div()
+            .pt_5()
+            .border_t_1()
+            .border_color(c(theme::BORDER))
+            .child(content)
+            .into_any_element()
+    }
+}
+
+/// What backs the decision, from data the service sent: the change of the file a permission
+/// is about, the diff under review, the output of a failed step.
+fn evidence(decision: &Decision, diff: Option<&DiffData>, log: Option<&[LogEntry]>) -> Option<Div> {
+    match &decision.body {
+        DecisionBody::Permission { tool, input, .. } => {
+            let facts = viewmodel::permission_facts(tool, input, None);
+            let path = facts
+                .target
+                .filter(|_| facts.categories == [viewmodel::PermissionCategory::EditFiles])?;
+            let file = viewmodel::diff_file_for(diff?, &path)?;
+            Some(
+                block(
+                    tr("ui.inbox.evidence.file_so_far"),
+                    Some(file.path.clone().into()),
+                    None,
+                )
+                .child(diff_lines(file.lines.iter())),
+            )
+        }
+        DecisionBody::DiffReview { .. } => {
+            let diff = diff.filter(|d| !d.files.is_empty())?;
+            let lines = viewmodel::flatten_diff(diff);
+            Some(block(tr("ui.inbox.evidence.diff"), None, None).child(diff_lines(lines.iter())))
+        }
+        DecisionBody::StepFailure { .. } => {
+            let log = log.filter(|l| !l.is_empty())?;
+            Some(
+                block(tr("ui.inbox.evidence.output"), None, None).child(log_lines(
+                    &log[log.len().saturating_sub(EVIDENCE_LOG_LINES)..],
+                )),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// The first diff lines, in the cockpit's diff style.
+fn diff_lines<'a>(lines: impl Iterator<Item = &'a DiffLine>) -> Div {
+    let mut list = div()
+        .flex()
+        .flex_col()
+        .rounded(theme::radius())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE))
+        .overflow_hidden();
+    for line in lines.take(EVIDENCE_DIFF_LINES) {
+        list = list.child(crate::screens::cockpit::diff_row_element(line));
+    }
+    list
 }
 
 /// A diff review of this task waits in the inbox: "See the changes" opens the review screen.
@@ -433,6 +508,11 @@ fn log_tail(task: &TaskId, log: Option<&[LogEntry]>, cx: &mut Context<Shell>) ->
     if log.is_empty() {
         return head.child(muted(tr("ui.inbox.context.no_log")));
     }
+    head.child(log_lines(&log[log.len().saturating_sub(LOG_LINES)..]))
+}
+
+/// Log lines in a bordered mono block: time, kind, text.
+fn log_lines(entries: &[LogEntry]) -> Div {
     let mut lines = div()
         .flex()
         .flex_col()
@@ -445,7 +525,7 @@ fn log_tail(task: &TaskId, log: Option<&[LogEntry]>, cx: &mut Context<Shell>) ->
         .bg(c(theme::SURFACE))
         .font_family(theme::MONO)
         .text_size(px(theme::TEXT_LOG));
-    for entry in &log[log.len().saturating_sub(LOG_LINES)..] {
+    for entry in entries {
         lines = lines.child(
             div()
                 .flex()
@@ -474,5 +554,5 @@ fn log_tail(task: &TaskId, log: Option<&[LogEntry]>, cx: &mut Context<Shell>) ->
                 ),
         );
     }
-    head.child(lines)
+    lines
 }

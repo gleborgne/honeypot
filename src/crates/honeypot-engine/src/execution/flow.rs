@@ -304,9 +304,27 @@ async fn run_step(
         };
         frame.set_cancellable(true);
         match answer {
-            HumanAnswer::Retry | HumanAnswer::Reply { .. } => {
+            HumanAnswer::Retry => {
                 restore_for_retry(ctx, &id)?;
             }
+            // "Have the agents fix it": an agent gets the failure (and the human's words) and
+            // works on top of what the failed attempt left, so nothing is rolled back.
+            HumanAnswer::Reply { text } => match fixer(step, siblings) {
+                Some(local) => {
+                    ctx.put_artifact(
+                        scope,
+                        &id,
+                        HUMAN_FEEDBACK_MD,
+                        fix_markdown(&id, &reason, &text).as_bytes(),
+                    )?;
+                    let target = scope.step_id(local);
+                    ctx.set_feedback_target(target.clone());
+                    if target != id {
+                        return Ok(Flow::Goto(local.to_owned()));
+                    }
+                }
+                None => restore_for_retry(ctx, &id)?,
+            },
             HumanAnswer::Skip | HumanAnswer::Approve { .. } => {
                 ctx.set_step(&id, StepState::Skipped, Some(reason))?;
                 return Ok(Flow::Next);
@@ -319,6 +337,35 @@ async fn run_step(
             }
         }
     }
+}
+
+/// The agent step that fixes a failed `step`: the step itself when an agent runs it, else the
+/// nearest agent step before it in `siblings`. `None` when no agent can take the fix.
+fn fixer<'a>(step: &'a ResolvedStep, siblings: &'a [ResolvedStep]) -> Option<&'a str> {
+    if matches!(step, ResolvedStep::Agent(_)) {
+        return Some(step.id());
+    }
+    let at = siblings.iter().position(|s| s.id() == step.id())?;
+    siblings[..at]
+        .iter()
+        .rev()
+        .find(|s| matches!(s, ResolvedStep::Agent(_)))
+        .map(ResolvedStep::id)
+}
+
+/// The `human_feedback.md` of "have the agents fix it": what failed, then the human's words.
+fn fix_markdown(step: &StepId, reason: &str, text: &str) -> String {
+    let mut out = format!(
+        "# Human feedback\n\nThe step `{step}` failed. Fix the cause, then finish your work.\n\n## Failure\n\n```\n{}\n```\n",
+        reason.trim_end()
+    );
+    if !text.trim().is_empty() {
+        out.push_str(&format!(
+            "\n## Message from the human\n\n{}\n",
+            text.trim_end()
+        ));
+    }
+    out
 }
 
 /// A retry starts again from the checkpoint taken before the step.

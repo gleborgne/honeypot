@@ -432,6 +432,10 @@ pub enum DecisionBody {
         agent: String,
         command: String,
         reason: String,
+        /// The tool the agent asked for (`Bash`, `Edit`…), as the service sent it.
+        tool: String,
+        /// The tool input, as the service sent it (`Null` when absent).
+        input: serde_json::Value,
     },
     Question {
         text: String,
