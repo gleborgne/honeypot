@@ -345,6 +345,15 @@ impl Core {
         )
     }
 
+    /// The human name of a project (`name` of its `projet.yaml`); `None` when the project
+    /// is not in the root folder.
+    pub fn project_name(&self, project: &ProjectId) -> Option<String> {
+        self.catalog()
+            .projects
+            .get(project.as_str())
+            .map(|e| e.config.value.name.clone())
+    }
+
     /// Re-reads the root folder. Running executions keep their frozen configuration.
     pub fn reload_catalog(&self) -> Arc<Catalog> {
         let catalog = Arc::new(load_catalog(&self.root));

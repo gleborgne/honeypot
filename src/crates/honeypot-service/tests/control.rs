@@ -170,6 +170,13 @@ async fn scratchpad_agents_and_harnesses() {
     assert_eq!(list[0]["step"], "spec");
     assert_eq!(list[0]["harness"], "fake");
     assert_eq!(list[0]["status"], "succeeded");
+    // Its last journal event (the status change at the end of its turn).
+    let last: jiff::Timestamp = list[0]["last_activity_at"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no last activity: {agents}"))
+        .parse()
+        .unwrap();
+    assert!(last <= jiff::Timestamp::now());
 
     let harnesses = service.get("/harnesses").await;
     assert_eq!(harnesses["running"], 0);

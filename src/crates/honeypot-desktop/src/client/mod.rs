@@ -33,6 +33,7 @@ pub use settings::{
 use honeypot_core::{
     ChatId, ExecutionId, ExecutionStatus, ProjectId, RequestId, StepId, StepState, TaskId,
 };
+use jiff::Timestamp;
 
 /// Why a client call failed. [`fmt::Display`] gives the translated text of the error banner.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,8 +92,26 @@ pub type ClientResult<T> = Result<T, ClientError>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectSummary {
     pub id: ProjectId,
+    /// Human name (`name` of `projet.yaml`); empty when unknown (the id stands for it).
+    pub name: String,
     pub repos: Vec<String>,
     pub active_tasks: usize,
+}
+
+impl ProjectSummary {
+    /// What the screens show: the human name, else the id.
+    pub fn label(&self) -> String {
+        project_label(&self.id, &self.name)
+    }
+}
+
+/// The human name of a project, or its id while the name is unknown.
+pub fn project_label(id: &ProjectId, name: &str) -> String {
+    if name.trim().is_empty() {
+        id.to_string()
+    } else {
+        name.to_owned()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,6 +157,8 @@ pub enum Badge {
 pub struct TaskCard {
     pub id: TaskId,
     pub project: ProjectId,
+    /// Human name of the project; empty when unknown (the id stands for it).
+    pub project_name: String,
     pub title: String,
     pub orchestration: String,
     /// Status of the latest execution; `None` = never started (column `Todo`).
@@ -154,6 +175,13 @@ pub struct TaskCard {
     pub depends_on: Vec<TaskId>,
     /// Name of the task it waits for (display only).
     pub depends_on_title: Option<String>,
+}
+
+impl TaskCard {
+    /// The project as the screens show it: its human name, else its id.
+    pub fn project_label(&self) -> String {
+        project_label(&self.project, &self.project_name)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -229,6 +257,10 @@ pub struct StepView {
     pub state: StepState,
     /// Technical detail, shown under the step name (agent names, durations...).
     pub detail: String,
+    /// When its current run started; `None` while it never ran.
+    pub started_at: Option<Timestamp>,
+    /// When it ended; `None` while it runs, waits or never ran.
+    pub ended_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,6 +289,8 @@ pub struct LaneView {
     /// Colored blocks with a relative width.
     pub blocks: Vec<(BlockKind, u8)>,
     pub status: LaneStatus,
+    /// When the agent last did something (message, tool call, output); `None` when unknown.
+    pub last_activity: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

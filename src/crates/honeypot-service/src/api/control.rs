@@ -202,6 +202,9 @@ pub struct AgentView {
     info: AgentInfo,
     /// Harness of the agent in the frozen configuration (`claude`, `codex`…), when found.
     harness: Option<String>,
+    /// When the agent last did something (message, tool call or result, turn end, error,
+    /// status change), from the journal; `null` before its first event.
+    last_activity_at: Option<jiff::Timestamp>,
 }
 
 #[derive(Serialize)]
@@ -222,19 +225,22 @@ pub async fn agents(
 ) -> ApiResult<Json<AgentsView>> {
     let core = &state.core;
     let id = execution_id(execution);
-    let (_, st) = lookup(core, &id)?;
+    let (exec, st) = lookup(core, &id)?;
     let live = core.engine.live_executions().contains(&id);
+    let path = core.layout.execution_events(&exec.project, &id);
+    let events = honeypot_store::read_from::<honeypot_core::ExecutionEvent>(path, 1)?;
+    let last_activity = honeypot_core::projection::last_activity(&events);
     let mut agents: Vec<AgentInfo> = if live {
         let mut agents = core.engine.agents(&id);
         // A resumed execution keeps the lanes of its runs before the interruption.
-        for old in journal_agents(core, &id)? {
+        for old in journal_agents(&events) {
             if !agents.iter().any(|a| a.id == old.id) {
                 agents.push(old);
             }
         }
         agents
     } else {
-        journal_agents(core, &id)?
+        journal_agents(&events)
     };
     // Supervisors before their sub-agents, then by step and name.
     agents.sort_by(|a, b| {
@@ -252,6 +258,7 @@ pub async fn agents(
             .into_iter()
             .map(|info| AgentView {
                 harness: harness_of(&st.resolved_config, &info.name),
+                last_activity_at: last_activity.get(info.id.as_str()).copied(),
                 info,
             })
             .collect(),
@@ -259,13 +266,10 @@ pub async fn agents(
 }
 
 /// The lanes of an execution that does not run in this process, from its journal.
-fn journal_agents(core: &Core, id: &ExecutionId) -> ApiResult<Vec<AgentInfo>> {
-    let exec = core
-        .exec_ref(id)
-        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
-    let path = core.layout.execution_events(&exec.project, id);
-    let events = honeypot_store::read_from::<honeypot_core::ExecutionEvent>(path, 1)?;
-    Ok(honeypot_core::projection::lanes(&events)
+fn journal_agents(
+    events: &[honeypot_core::EventEnvelope<honeypot_core::ExecutionEvent>],
+) -> Vec<AgentInfo> {
+    honeypot_core::projection::lanes(events)
         .into_iter()
         .map(|lane| AgentInfo {
             id: lane.id.into(),
@@ -279,7 +283,7 @@ fn journal_agents(core: &Core, id: &ExecutionId) -> ApiResult<Vec<AgentInfo>> {
             repo: lane.repo,
             parent: lane.parent.map(Into::into),
         })
-        .collect())
+        .collect()
 }
 
 /// Harness of the agent `name` in a frozen configuration: the first object with that

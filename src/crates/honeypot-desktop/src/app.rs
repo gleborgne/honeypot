@@ -364,7 +364,6 @@ impl Shell {
     /// being typed is kept.
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.store.refresh();
-        settings::ensure_names(self, window, cx);
         self.cockpit.reload(&mut self.store);
         match self.route.clone() {
             Route::Cockpit => {

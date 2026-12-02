@@ -53,6 +53,13 @@ pub struct StepRecord {
     pub state: StepState,
     pub reason: Option<String>,
     pub updated_at: Timestamp,
+    /// When the step last went running (or straight to waiting for a human); `None` while
+    /// it never started (queued, or skipped without running).
+    #[serde(default)]
+    pub started_at: Option<Timestamp>,
+    /// When it ended (succeeded, failed, skipped); `None` while it runs or waits.
+    #[serde(default)]
+    pub ended_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -168,12 +175,34 @@ impl ExecutionState {
     }
 
     fn set_step(&mut self, step: &StepId, state: StepState, reason: Option<String>, ts: Timestamp) {
+        let active = |s: StepState| matches!(s, StepState::Running | StepState::WaitingHuman);
+        let previous = self.steps.get(step);
+        // The start of the current run: kept while the step stays active (running <->
+        // waiting for a human), new when it starts again (a loop turn, a rewind).
+        let running_since = previous
+            .filter(|p| active(p.state))
+            .and_then(|p| p.started_at);
+        let (started_at, ended_at) = match state {
+            StepState::Queued => (None, None),
+            StepState::Running | StepState::WaitingHuman => (running_since.or(Some(ts)), None),
+            StepState::Succeeded | StepState::Failed | StepState::Skipped => {
+                // Ended twice in a row (a late result): the first run's start stays.
+                let started = running_since.or_else(|| {
+                    previous
+                        .filter(|p| p.ended_at.is_some())
+                        .and_then(|p| p.started_at)
+                });
+                (started, Some(ts))
+            }
+        };
         self.steps.insert(
             step.clone(),
             StepRecord {
                 state,
                 reason,
                 updated_at: ts,
+                started_at,
+                ended_at,
             },
         );
     }
@@ -181,7 +210,7 @@ impl ExecutionState {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    const STATE_VERSION: u32 = 2;
+    const STATE_VERSION: u32 = 3;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -530,5 +559,36 @@ mod tests {
         assert_eq!(state.artifacts[0].seq, 5);
         assert_eq!(state.checkpoints.len(), 1);
         assert_eq!(state.restores.len(), 1);
+    }
+
+    #[test]
+    fn step_times_follow_its_runs() {
+        let step = |state| ExecutionEvent::StepStateChanged {
+            step: "build".into(),
+            state,
+            reason: None,
+        };
+        let events = envelopes(vec![
+            started(),                     // 1
+            step(StepState::Queued),       // 2
+            step(StepState::Running),      // 3
+            step(StepState::WaitingHuman), // 4
+            step(StepState::Running),      // 5
+            step(StepState::Succeeded),    // 6
+            step(StepState::Running),      // 7: a second loop turn
+        ]);
+        let at = |seq: usize| events[seq - 1].ts;
+        let record =
+            |n: usize| ExecutionState::replay(&events[..n]).steps[&StepId::from("build")].clone();
+
+        assert_eq!(record(2).started_at, None);
+        assert_eq!(record(4).started_at, Some(at(3)));
+        assert_eq!(record(4).ended_at, None);
+        let done = record(6);
+        assert_eq!(done.started_at, Some(at(3)));
+        assert_eq!(done.ended_at, Some(at(6)));
+        let again = record(7);
+        assert_eq!(again.started_at, Some(at(7)));
+        assert_eq!(again.ended_at, None);
     }
 }

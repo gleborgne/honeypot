@@ -81,7 +81,7 @@ file the same way.
 ### Tasks and kanban
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/projects/{p}/tasks` | list of task views |
+| GET | `/projects/{p}/tasks` | list of task views (`id, project, project_name, title, ...`; `project_name` is the `name` of `projet.yaml`, `null` when the project left the root folder) |
 | POST | `/projects/{p}/tasks` | `{title, description?, success_criteria?, ticket_url?}` -> 201 task view |
 | GET | `/projects/{p}/tasks/{t}` | task view with `executions` |
 | PATCH | `/projects/{p}/tasks/{t}` | `{title?, description?, success_criteria?}` |
@@ -123,7 +123,10 @@ task by hand also drops its plan.
 
 The execution view also has `workspace: {mode, repos: [{name, branch, workdir}]}` (`null` for
 journals written before it was recorded), `rewinds: [{to, forced, seq, rewound_at}]` and
-`running_steps` (live executions: the steps running now, innermost last).
+`running_steps` (live executions: the steps running now, innermost last). Each step of `steps` is
+`{state, reason, updated_at, started_at, ended_at}`: `started_at` is when its current run began
+(`null` while queued, or skipped without running), `ended_at` when it ended (`null` while it runs
+or waits), both from the journal timestamps.
 
 ### Execution control (§8)
 | Method | Path | Notes |
@@ -133,7 +136,7 @@ journals written before it was recorded), `rewinds: [{to, forced, seq, rewound_a
 | POST | `/executions/{e}/steps/cancel` | optional body `{step?}` (default: innermost running step); stops its agents, withdraws its pending requests (`requests_withdrawn`), and the step fails "cancelled by the human" then follows its `on_error` (§7); `{step, execution}`; 409 `step_not_running` |
 | POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`) |
 | GET | `/executions/{e}/scratchpad` | the execution's scratchpad, as text (empty if none) |
-| GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, harness}]}` (the cockpit lanes; from memory while live, else rebuilt from the journal: `agent_registered` + `agent_status_changed` events; agents left queued/running there are reported `failed`) |
+| GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, harness, last_activity_at}]}` (the cockpit lanes; `last_activity_at` is the time of the agent's latest journal event: message, tool call or result, turn end, error, status change; from memory while live, else rebuilt from the journal: `agent_registered` + `agent_status_changed` events; agents left queued/running there are reported `failed`) |
 | GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler. `?check=true` adds `health: [{harness, program, installed, path, version, logged_in}]` (PATH lookup, `--version`, credentials file; no LLM call; cached 30 s; `logged_in: null` = cannot tell) |
 
 Control actions on an execution that ended answer 409 `not_running`. Cancel and rewind are applied

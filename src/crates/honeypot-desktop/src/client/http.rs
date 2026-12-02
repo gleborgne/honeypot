@@ -513,6 +513,7 @@ impl ServiceClient for HttpClient {
             // Only added projects have tasks; the others are in the root folder only.
             .filter(|p| p.added)
             .map(|p| ProjectSummary {
+                name: p.name.unwrap_or_default(),
                 active_tasks: api::active_tasks(&tasks, &p.id),
                 repos: p.repos.into_iter().map(|r| r.name).collect(),
                 id: p.id,

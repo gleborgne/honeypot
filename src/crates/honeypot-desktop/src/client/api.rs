@@ -29,6 +29,9 @@ pub struct ApiRepo {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiProject {
     pub id: ProjectId,
+    /// Human name (`projet.yaml`); `None` when the project left the root folder.
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub home_dir: Option<String>,
     #[serde(default)]
@@ -53,6 +56,9 @@ pub struct ApiExecutionSummary {
 pub struct ApiTask {
     pub id: TaskId,
     pub project: ProjectId,
+    /// Human name of the project; `None` for an older service or a project gone from the root.
+    #[serde(default)]
+    pub project_name: Option<String>,
     pub title: String,
     #[serde(default)]
     pub description: String,
@@ -126,6 +132,12 @@ pub struct ApiStep {
     pub state: StepState,
     #[serde(default)]
     pub reason: Option<String>,
+    /// When its current run started (journal time).
+    #[serde(default)]
+    pub started_at: Option<Timestamp>,
+    /// When it ended.
+    #[serde(default)]
+    pub ended_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -246,6 +258,9 @@ pub struct ApiAgent {
     pub status: String,
     #[serde(default)]
     pub harness: Option<String>,
+    /// Time of its latest journal event (message, tool call, output…).
+    #[serde(default)]
+    pub last_activity_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -514,6 +529,8 @@ pub fn step_views(exec: &ApiExecution, definition: Option<&Value>) -> Vec<StepVi
             kind: step.kind,
             state: record.map_or(StepState::Queued, |r| r.state),
             detail: detail_with_reason(&step.detail, record),
+            started_at: record.and_then(|r| r.started_at),
+            ended_at: record.and_then(|r| r.ended_at),
         });
     }
     for (id, record) in &exec.steps {
@@ -525,6 +542,8 @@ pub fn step_views(exec: &ApiExecution, definition: Option<&Value>) -> Vec<StepVi
             kind: StepKind::Agent,
             state: record.state,
             detail: detail_with_reason("", Some(record)),
+            started_at: record.started_at,
+            ended_at: record.ended_at,
         });
     }
     views
@@ -826,6 +845,7 @@ pub fn lanes(agents: &[ApiAgent], activity: &AgentActivity, waiting: &[String]) 
                 harness,
                 blocks: blocks(calls),
                 status,
+                last_activity: agent.last_activity_at,
             }
         })
         .collect()
@@ -880,6 +900,7 @@ pub fn task_card(
     TaskCard {
         id: task.id.clone(),
         project: task.project.clone(),
+        project_name: task.project_name.clone().unwrap_or_default(),
         title: task.title.clone(),
         orchestration: exec
             .map(|e| e.orchestration.clone())
@@ -1808,8 +1829,10 @@ mod tests {
             "id": "e1", "project": "demo", "task": "t1", "orchestration": "fake-flow",
             "status": "waiting_review", "reason": null, "live": true,
             "steps": {
-                "spec": {"state": "succeeded", "reason": null, "updated_at": "2026-12-01T10:05:00Z"},
-                "plan-review": {"state": "waiting_human", "reason": null, "updated_at": "2026-12-01T10:06:00Z"},
+                "spec": {"state": "succeeded", "reason": null, "updated_at": "2026-12-01T10:05:00Z",
+                    "started_at": "2026-12-01T10:01:00Z", "ended_at": "2026-12-01T10:05:00Z"},
+                "plan-review": {"state": "waiting_human", "reason": null, "updated_at": "2026-12-01T10:06:00Z",
+                    "started_at": "2026-12-01T10:05:00Z"},
                 "plan-review.inner": {"state": "running", "reason": null, "updated_at": "2026-12-01T10:06:00Z"}
             },
             "pending": [{
@@ -1826,7 +1849,7 @@ mod tests {
 
     fn task_json(id: &str, depends_on: &[&str], blocked: bool) -> Value {
         json!({
-            "id": id, "project": "demo", "title": format!("Task {id}"), "description": "",
+            "id": id, "project": "demo", "project_name": "Demo app", "title": format!("Task {id}"), "description": "",
             "success_criteria": ["It works"], "ticket_url": null, "external_content": false,
             "depends_on": depends_on, "blocked": blocked, "column": "to_review",
             "latest_execution": "e1", "status": "waiting_review",
@@ -1844,6 +1867,11 @@ mod tests {
         assert_eq!(view.steps[0].state, StepState::Succeeded);
         assert_eq!(view.steps[1].kind, StepKind::HumanGate);
         assert_eq!(view.steps[2].state, StepState::Queued);
+        assert_eq!(view.steps[0].started_at, Some(ts("2026-12-01T10:01:00Z")));
+        assert_eq!(view.steps[0].ended_at, Some(ts("2026-12-01T10:05:00Z")));
+        assert_eq!(view.steps[1].started_at, Some(ts("2026-12-01T10:05:00Z")));
+        assert_eq!(view.steps[1].ended_at, None);
+        assert_eq!(view.steps[2].started_at, None);
         assert_eq!(view.steps[2].detail, "boss → dev");
         assert_eq!(view.current_step, 1);
         assert_eq!(view.minutes, 10);
@@ -1879,6 +1907,7 @@ mod tests {
             ts("2026-12-01T10:10:00Z"),
         );
         assert_eq!(card.orchestration, "fake-flow");
+        assert_eq!(card.project_label(), "Demo app");
         assert_eq!(card.status, Some(ExecutionStatus::WaitingReview));
         assert_eq!((card.steps_done, card.steps_total), (1, 3));
         assert_eq!(card.human_step, Some(1));
@@ -2023,7 +2052,7 @@ mod tests {
         }
         let agents: ApiAgents = serde_json::from_value(json!({"execution": "e1", "live": true,
             "agents": [
-                {"id": "a1", "name": "boss", "step": "dev", "role": "supervisor", "status": "running", "harness": "claude"},
+                {"id": "a1", "name": "boss", "step": "dev", "role": "supervisor", "status": "running", "harness": "claude", "last_activity_at": "2026-12-02T10:00:00Z"},
                 {"id": "a2", "name": "dev", "step": "dev", "role": "sub_agent", "status": "running", "harness": "codex"},
                 {"id": "a3", "name": "qa", "step": "dev", "role": "sub_agent", "status": "queued", "harness": "claude"},
                 {"id": "a4", "name": "old", "step": "spec", "role": "step", "status": "succeeded"}
@@ -2046,6 +2075,11 @@ mod tests {
         assert_eq!(lanes[2].status, LaneStatus::WaitingFor("claude".into()));
         assert!(lanes[2].blocks.is_empty());
         assert_eq!(lanes[3].status, LaneStatus::Finished);
+        assert_eq!(
+            lanes[0].last_activity,
+            Some("2026-12-02T10:00:00Z".parse().unwrap())
+        );
+        assert_eq!(lanes[3].last_activity, None);
     }
 
     #[test]

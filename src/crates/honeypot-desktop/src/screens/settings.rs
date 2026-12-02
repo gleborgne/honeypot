@@ -8,7 +8,6 @@
 //!   learned. Leaving with unsaved changes asks first; a file changed elsewhere meanwhile is
 //!   said, with the choice to reload it or to keep this version.
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{Editor, EditorState, Textarea, TextareaState};
@@ -89,8 +88,6 @@ pub struct Create {
 pub struct SettingsState {
     detail: Option<Detail>,
     create: Option<Create>,
-    /// Names of the projects (the list shows names, not ids).
-    names: HashMap<ProjectId, String>,
     pub learned: project_learned::LearnedState,
     guard: Option<Pending>,
     in_flight: bool,
@@ -239,7 +236,6 @@ pub fn enter(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         None => {
             shell.settings.detail = None;
             shell.settings.learned = Default::default();
-            read_names(shell, window, cx);
         }
         Some(project) => {
             if shell.settings.detail.as_ref().map(|d| &d.id) != Some(&project) {
@@ -258,67 +254,19 @@ pub fn refresh(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) 
         return;
     }
     let loaded = st.detail.as_ref().is_some_and(|d| d.file.is_some());
-    match shell.project {
-        None => read_names(shell, window, cx),
-        Some(_) if loaded => read_project(shell, false, window, cx),
-        Some(_) => {}
+    if shell.project.is_some() && loaded {
+        read_project(shell, false, window, cx);
     }
 }
 
-fn read_names(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let ids: Vec<ProjectId> = shell.store.projects.iter().map(|p| p.id.clone()).collect();
-    shell.settings.in_flight = true;
-    shell.settings.last_read = Some(Instant::now());
-    shell.call(
-        window,
-        cx,
-        move |client| {
-            Ok(ids
-                .into_iter()
-                .map(|id| {
-                    // Unreadable: the id stands for the name (an empty name is never shown).
-                    let name = client
-                        .project_config(&id)
-                        .map(|f| f.config.name)
-                        .unwrap_or_default();
-                    (id, name)
-                })
-                .collect::<HashMap<_, _>>())
-        },
-        |shell, names, _, cx| {
-            shell.settings.in_flight = false;
-            shell.settings.names = names;
-            cx.notify();
-        },
-    );
-}
-
-/// The name of a project (its id until the names are read).
+/// The name of a project (`projet.yaml`), as the service lists it; its id while unknown.
 pub fn project_name(shell: &Shell, project: &ProjectId) -> String {
     shell
-        .settings
-        .names
-        .get(project)
-        .filter(|n| !n.is_empty())
-        .cloned()
-        .unwrap_or_else(|| project.to_string())
-}
-
-/// Reads the names of the projects once (the header and the switcher show them).
-pub fn ensure_names(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let missing = shell
         .store
         .projects
         .iter()
-        .any(|p| !shell.settings.names.contains_key(&p.id));
-    let idle = !shell.settings.in_flight
-        && shell
-            .settings
-            .last_read
-            .is_none_or(|t| t.elapsed() > Duration::from_secs(1));
-    if missing && idle {
-        read_names(shell, window, cx);
-    }
+        .find(|p| &p.id == project)
+        .map_or_else(|| project.to_string(), ProjectSummary::label)
 }
 
 type ProjectRead = (
@@ -383,10 +331,6 @@ fn apply_read(
         }
     };
     d.error = None;
-    shell
-        .settings
-        .names
-        .insert(d.id.clone(), file.config.name.clone());
     match d.file.clone() {
         Some(old) if !fresh => {
             // Changed outside the app: taken when nothing is being edited, said otherwise.
@@ -1174,12 +1118,7 @@ fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         let mut list = card().p_1();
         for (ix, project) in shell.store.projects.clone().into_iter().enumerate() {
             let id = project.id.clone();
-            let name = shell
-                .settings
-                .names
-                .get(&id)
-                .cloned()
-                .unwrap_or_else(|| id.to_string());
+            let name = project.label();
             let running = shell
                 .store
                 .tasks

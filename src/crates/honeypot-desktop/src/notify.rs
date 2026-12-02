@@ -314,6 +314,7 @@ mod tests {
         TaskCard {
             id: task.into(),
             project: "demo".into(),
+            project_name: String::new(),
             title: "Add login".into(),
             orchestration: "flow".into(),
             status,
