@@ -218,6 +218,14 @@ impl config::ConfigClient for CachedClient {
     ) -> ClientResult<config::WriteOutcome<config::Saved>> {
         self.wrote(self.inner.save_project_config(project, hash, draft))
     }
+    fn save_project_text(
+        &self,
+        project: &ProjectId,
+        hash: &str,
+        text: &str,
+    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
+        self.wrote(self.inner.save_project_text(project, hash, text))
+    }
     fn save_project_prompt(
         &self,
         project: &ProjectId,

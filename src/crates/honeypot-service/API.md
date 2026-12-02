@@ -60,7 +60,7 @@ the YAML files stay the source of truth. Reads return a `hash`; writes send it b
 
 | Method | Path | Notes |
 |---|---|---|
-| GET / PUT | `/projects/{p}/config` | `{id, path, hash, text, config, prompt}` / `{hash, config}` |
+| GET / PUT | `/projects/{p}/config` | `{id, path, hash, text, config, prompt}` / `{hash, config}` or `{hash, text}` (YAML as typed, comments kept) |
 | PUT | `/projects/{p}/prompt` | `{hash\|null, text}`: writes `AGENTS.md` |
 | GET | `/projects/{p}/repos/status` | `[{name, path, exists, git, branch, dirty, ahead, behind}]` |
 | GET | `/projects/{p}/learned-permissions` | `{project: {path, rules}, agents: [{name, project, path, rules}]}` |

@@ -30,6 +30,8 @@ tokio-tungstenite = "=0.28.0"
 futures-util = { version = "=0.3.34", default-features = false, features = ["std", "sink"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
+# The YAML view of `projet.yaml`: the draft is serialized and parsed (same version as `src/Cargo.lock`).
+serde_yaml_ng = "=0.10.0"
 jiff = "=1.0.3"
 # Images of human messages travel in base64 (same version as `src/Cargo.lock`).
 base64 = "=0.22.1"
