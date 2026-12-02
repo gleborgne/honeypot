@@ -1,13 +1,13 @@
 //! New task (NouvelleTache.dc.html): what to do, and how to launch it.
 
-use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::client::*;
 use crate::components::*;
-use crate::i18n::tr;
+use crate::i18n::{tr, trn};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel;
@@ -30,7 +30,10 @@ pub struct NewTaskState {
     when: When,
     options: LaunchOptions,
     repos: Vec<(String, bool)>,
-    orchestrations: Vec<String>,
+    /// The orchestrations to choose from, with their steps (preview).
+    orchestrations: Vec<OrchestrationSummary>,
+    /// Filters the "depends on" list.
+    dep_search: Entity<InputState>,
     notice: Option<String>,
     /// The task being edited: the form saves it instead of creating a new one.
     editing: Option<TaskId>,
@@ -38,7 +41,20 @@ pub struct NewTaskState {
 
 impl NewTaskState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        let dep_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.new_task.depends_search")));
+        cx.subscribe_in(
+            &dep_search,
+            window,
+            |_: &mut Shell, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         Self {
+            dep_search,
             title: cx.new(|cx| {
                 InputState::new(window, cx).placeholder(tr("ui.new_task.title_placeholder"))
             }),
@@ -134,14 +150,14 @@ impl NewTaskState {
             self.project = store.projects.first().map(|p| p.id.clone());
         }
         if self.orchestrations.is_empty() {
-            self.orchestrations = store
-                .client
-                .orchestrations()
-                .map(|l| l.into_iter().map(|o| o.id).collect())
-                .unwrap_or_default();
+            self.orchestrations = store.client.orchestrations().unwrap_or_default();
         }
         if self.options.orchestration.is_empty() {
-            self.options.orchestration = self.orchestrations.first().cloned().unwrap_or_default();
+            self.options.orchestration = self
+                .orchestrations
+                .first()
+                .map(|o| o.id.clone())
+                .unwrap_or_default();
         }
         if self.repos.is_empty() {
             self.sync_repos(store);
@@ -273,9 +289,171 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     );
 }
 
-pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+/// At most this many tasks in the "depends on" list: the search narrows it.
+const DEPENDS_SHOWN: usize = 6;
+
+fn kind_icon(kind: StepKind) -> AppIcon {
+    match kind {
+        StepKind::Agent => AppIcon::Agent,
+        StepKind::Supervised => AppIcon::Supervised,
+        StepKind::HumanGate => AppIcon::HumanGate,
+        StepKind::Action => AppIcon::Action,
+        StepKind::Loop => AppIcon::Loop,
+    }
+}
+
+/// The steps of the chosen orchestration, read before launching (wide windows).
+fn steps_preview(summary: Option<&OrchestrationSummary>) -> Div {
+    let mut panel = card()
+        .p_4()
+        .gap_3()
+        .child(section_label(tr("ui.new_task.preview")));
+    let Some(summary) = summary else {
+        return panel.child(muted(tr("ui.new_task.preview_none")));
+    };
+    panel = panel.child(
+        div()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(summary.id.clone()),
+    );
+    if !summary.description.is_empty() {
+        panel = panel.child(muted(summary.description.clone()));
+    }
+    let mut steps = div().flex().flex_col().gap_2();
+    for (ix, step) in summary.steps.iter().enumerate() {
+        let mut text = div().flex().flex_col().flex_1().min_w_0().child(
+            div()
+                .text_size(px(theme::TEXT_SECONDARY))
+                .font_weight(FontWeight::MEDIUM)
+                .child(format!("{}. {}", ix + 1, step.id)),
+        );
+        let kind = tr(viewmodel::step_kind_key(step.kind)).to_string();
+        let detail = if step.detail.is_empty() {
+            kind
+        } else {
+            format!("{kind} · {}", step.detail)
+        };
+        text = text.child(
+            div()
+                .text_size(px(theme::TEXT_META))
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(detail),
+        );
+        steps = steps.child(
+            div()
+                .flex()
+                .items_start()
+                .gap_2()
+                .child(div().pt(px(2.)).child(icon_colored(
+                    kind_icon(step.kind),
+                    ICON,
+                    theme::TEXT_SUBTLE,
+                )))
+                .child(text),
+        );
+    }
+    if summary.steps.is_empty() {
+        steps = steps.child(muted(tr("ui.new_task.preview_no_steps")));
+    }
+    panel.child(steps)
+}
+
+/// "Depends on": the chosen task, a search field and the first matching tasks of the project
+/// that are not done yet.
+fn depends_field(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let st = &shell.new_task;
     let editing = st.editing.clone();
+    let mut field = div().flex().flex_col().gap_2();
+    if let Some(dep) = &st.depends_on {
+        let title = shell
+            .store
+            .task(dep)
+            .map(|t| t.title.clone())
+            .unwrap_or_else(|| dep.to_string());
+        field = field.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(choice("nt-dep-chosen", title, true))
+                .child(
+                    icon_button(
+                        "nt-dep-clear",
+                        AppIcon::Close,
+                        tr("ui.new_task.depends_clear"),
+                        IconBtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.new_task.depends_on = None;
+                        cx.notify();
+                    })),
+                ),
+        );
+    }
+    let query = st.dep_search.read(cx).value().trim().to_lowercase();
+    let candidates: Vec<&TaskCard> = shell
+        .store
+        .tasks
+        .iter()
+        .filter(|t| {
+            Some(&t.project) == st.project.as_ref()
+                && Some(&t.id) != editing.as_ref()
+                && Some(&t.id) != st.depends_on.as_ref()
+                && t.status != Some(honeypot_core::ExecutionStatus::Succeeded)
+                && (query.is_empty() || t.title.to_lowercase().contains(&query))
+        })
+        .collect();
+    field = field.child(Input::new(&st.dep_search).prefix(icon_colored(
+        AppIcon::Search,
+        ICON,
+        theme::TEXT_SUBTLE,
+    )));
+    let mut list = div().flex().flex_col();
+    for task in candidates.iter().take(DEPENDS_SHOWN) {
+        let id = task.id.clone();
+        list = list.child(
+            div()
+                .id(format!("nt-dep-{id}"))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .rounded(theme::radius_small())
+                .cursor_pointer()
+                .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                .child(status_dot(viewmodel::task_dot(task)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(theme::TEXT_SECONDARY))
+                        .child(task.title.clone()),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.new_task.depends_on = Some(id.clone());
+                    let search = this.new_task.dep_search.clone();
+                    search.update(cx, |i, cx| i.set_value("", window, cx));
+                    cx.notify();
+                })),
+        );
+    }
+    if candidates.is_empty() {
+        list = list.child(muted(tr("ui.new_task.depends_empty")));
+    } else if candidates.len() > DEPENDS_SHOWN {
+        list = list.child(muted(trn(
+            "ui.new_task.depends_more",
+            candidates.len() - DEPENDS_SHOWN,
+        )));
+    }
+    field.child(list)
+}
+
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    let st = &shell.new_task;
+    let editing = st.editing.clone();
+    let wide = crate::layout::viewport_width(window) >= 1600.;
     let field = |label: SharedString, content: AnyElement| {
         div()
             .flex()
@@ -304,36 +482,8 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         );
     }
 
-    // "Depends on": tasks of the project that are not done yet.
-    let mut depends = div().flex().flex_wrap().gap_2().child(
-        choice(
-            "nt-dep-none",
-            tr("ui.new_task.depends_none"),
-            st.depends_on.is_none(),
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.new_task.depends_on = None;
-            cx.notify();
-        })),
-    );
-    for task in shell.store.tasks.iter().filter(|t| {
-        Some(&t.project) == st.project.as_ref()
-            && Some(&t.id) != editing.as_ref()
-            && t.status != Some(honeypot_core::ExecutionStatus::Succeeded)
-    }) {
-        let id = task.id.clone();
-        depends = depends.child(
-            choice(
-                format!("nt-dep-{id}"),
-                task.title.clone(),
-                st.depends_on.as_ref() == Some(&id),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.new_task.depends_on = Some(id.clone());
-                cx.notify();
-            })),
-        );
-    }
+    let depends = depends_field(shell, cx);
+    let st = &shell.new_task;
 
     let when_choice =
         |id: &'static str, key: &'static str, value: When, cx: &mut Context<Shell>| {
@@ -344,6 +494,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         };
     let mut when = div()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap_2()
         .child(when_choice("nt-now", "ui.new_task.when_now", When::Now, cx))
@@ -359,13 +510,13 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     }
 
     let mut orchestrations = div().flex().flex_wrap().gap_2();
-    for name in &st.orchestrations {
-        let pick = name.clone();
+    for summary in &st.orchestrations {
+        let pick = summary.id.clone();
         orchestrations = orchestrations.child(
             choice(
-                format!("nt-orch-{name}"),
-                name.clone(),
-                st.options.orchestration == *name,
+                format!("nt-orch-{}", summary.id),
+                summary.id.clone(),
+                st.options.orchestration == summary.id,
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.new_task.options.orchestration = pick.clone();
@@ -373,6 +524,10 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             })),
         );
     }
+    let chosen = st
+        .orchestrations
+        .iter()
+        .find(|o| o.id == st.options.orchestration);
     let mode_choice =
         |id: &'static str, key: &'static str, value: WorkMode, cx: &mut Context<Shell>| {
             choice(id, tr(key), st.options.mode == value).on_click(cx.listener(
@@ -384,6 +539,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         };
     let modes = div()
         .flex()
+        .flex_wrap()
         .gap_2()
         .child(mode_choice(
             "nt-worktree",
@@ -414,9 +570,9 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .flex()
         .flex_col()
         .gap_4()
-        .w_full()
+        .flex_1()
+        .min_w_0()
         .max_w(px(760.))
-        .p_6()
         .child(page_title(if editing.is_some() {
             tr("ui.new_task.edit_title")
         } else {
@@ -453,6 +609,12 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             depends.into_any_element(),
         ));
     if editing.is_none() {
+        let mut orch_field = div().flex().flex_col().gap_1p5().child(orchestrations);
+        // Narrow windows have no preview column: the steps fit on one line.
+        if !wide && let Some(summary) = chosen.filter(|s| !s.steps.is_empty()) {
+            let names: Vec<&str> = summary.steps.iter().map(|s| s.id.as_str()).collect();
+            orch_field = orch_field.child(muted(names.join(" → ")));
+        }
         form = form.child(
             card()
                 .p_4()
@@ -461,15 +623,30 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .child(field(tr("ui.new_task.when"), when.into_any_element()))
                 .child(field(
                     tr("ui.launch.orchestration"),
-                    orchestrations.into_any_element(),
+                    orch_field.into_any_element(),
                 ))
                 .child(field(tr("ui.launch.mode"), modes.into_any_element()))
                 .child(field(tr("ui.launch.repos"), repos.into_any_element())),
         );
     }
-    if let Some(notice) = st.notice.clone() {
-        form = form.child(div().text_color(c(theme::DANGER)).child(notice));
+    let mut content = div()
+        .flex()
+        .items_start()
+        .justify_center()
+        .gap_6()
+        .w_full()
+        .p_6()
+        .child(form);
+    if wide && editing.is_none() {
+        content = content.child(
+            div()
+                .flex_none()
+                .w(px(380.))
+                .pt(px(52.))
+                .child(steps_preview(chosen)),
+        );
     }
+
     // The icon of the main button follows what it does: save, launch, schedule or add.
     let (create_icon, create_label) = match st.when {
         _ if editing.is_some() => (AppIcon::Check, tr("ui.common.save")),
@@ -477,31 +654,49 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         When::At => (AppIcon::Schedule, tr("ui.new_task.create_and_schedule")),
         When::Todo => (AppIcon::Plus, tr("ui.new_task.create")),
     };
-    form = form.child(
-        div()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .child(
-                button("nt-cancel", tr("ui.common.cancel"), BtnKind::Secondary).on_click(
-                    cx.listener(|this, _, window, cx| match this.new_task.editing.take() {
-                        Some(task) => this.open_task(&task, window, cx),
-                        None => this.go(Route::Kanban, window, cx),
-                    }),
-                ),
-            )
-            .child(
-                button_with_icon("nt-create", create_icon, create_label, BtnKind::Primary)
-                    .on_click(cx.listener(|this, _, window, cx| submit(this, window, cx))),
-            ),
-    );
+    // Pinned under the form, so the main action never scrolls away.
+    let footer = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .px_6()
+        .py_3()
+        .border_t_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(theme::TEXT_SECONDARY))
+                .text_color(c(theme::DANGER))
+                .children(st.notice.clone()),
+        )
+        .child(
+            button("nt-cancel", tr("ui.common.cancel"), BtnKind::Secondary).on_click(cx.listener(
+                |this, _, window, cx| match this.new_task.editing.take() {
+                    Some(task) => this.open_task(&task, window, cx),
+                    None => this.go(Route::Kanban, window, cx),
+                },
+            )),
+        )
+        .child(
+            button_with_icon("nt-create", create_icon, create_label, BtnKind::Primary)
+                .on_click(cx.listener(|this, _, window, cx| submit(this, window, cx))),
+        );
     div()
-        .id("new-task")
         .size_full()
-        .overflow_y_scroll()
         .flex()
         .flex_col()
-        .items_center()
-        .child(form.flex_none())
+        .child(
+            div()
+                .id("new-task")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(content),
+        )
+        .child(footer)
         .into_any_element()
 }

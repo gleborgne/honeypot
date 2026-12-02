@@ -13,6 +13,7 @@ use crate::client::*;
 use crate::components::*;
 use crate::editor;
 use crate::i18n::{tr, trf};
+use crate::layout;
 use crate::screens::cockpit::diff_row_element;
 use crate::screens::inbox;
 use crate::store::Store;
@@ -28,6 +29,8 @@ pub struct ReviewState {
     confirm_rollback: bool,
     /// Why "Request changes" did not go through.
     message_error: Option<String>,
+    /// Keyboard focus of the screen (A / R answer the review).
+    pub focus: FocusHandle,
 }
 
 impl ReviewState {
@@ -43,6 +46,7 @@ impl ReviewState {
             }),
             confirm_rollback: false,
             message_error: None,
+            focus: cx.focus_handle(),
         }
     }
 
@@ -171,7 +175,7 @@ fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
                     .flex()
                     .gap_2()
                     .text_size(px(theme::TEXT_SECONDARY))
-                    .child(div().text_color(c(theme::DANGER)).child("•"))
+                    .child(bullet())
                     .child(div().flex_1().min_w_0().child(point.clone())),
             );
         }
@@ -193,7 +197,241 @@ fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
         .child(points)
 }
 
-pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+/// A: approve. R: request changes (asks for the message first when it is empty).
+fn on_key(shell: &mut Shell, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Shell>) {
+    let answer = match layout::plain_key(event, &shell.review.focus, window) {
+        Some("a") => Answer::Approve,
+        Some("r") => Answer::RequestChanges,
+        _ => return,
+    };
+    let Some(task) = shell.review.review.as_ref().map(|r| r.task.clone()) else {
+        return;
+    };
+    if pending_request(shell, &task).is_none() {
+        return;
+    }
+    cx.stop_propagation();
+    let empty = shell.review.comment.read(cx).value().trim().is_empty();
+    if matches!(answer, Answer::RequestChanges) && empty {
+        shell.review.message_error = Some(tr("ui.review.changes_need_message").to_string());
+        let comment = shell.review.comment.clone();
+        comment.update(cx, |input, cx| input.focus(window, cx));
+        cx.notify();
+        return;
+    }
+    decide(shell, answer, window, cx);
+}
+
+/// The tooltip of a decision button: what it does, then its key.
+fn button_tip(hint: &str, key: &str) -> SharedString {
+    format!(
+        "{hint}\n{}",
+        trf("ui.shortcut.key", &[("key", key.to_owned())])
+    )
+    .into()
+}
+
+/// The decisions, pinned under the left column so they never scroll away.
+fn action_bar(
+    shell: &Shell,
+    review: &ReviewView,
+    can_answer: bool,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let mut bar = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_2()
+        .px_5()
+        .py_3()
+        .border_t_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE));
+    if let Some(error) = &shell.review.message_error {
+        bar = bar.child(
+            div()
+                .text_size(px(theme::TEXT_SECONDARY))
+                .text_color(c(theme::DANGER))
+                .child(error.clone()),
+        );
+    }
+    if !can_answer {
+        return bar.child(muted(tr("ui.review.already_answered")));
+    }
+    // Rolling back asks for a second click and says what is lost.
+    if let (Some(save), true) = (&review.rollback, shell.review.confirm_rollback) {
+        return bar
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("ui.review.rollback_title")),
+            )
+            .child(muted(trf(
+                "ui.review.rollback_body",
+                &[
+                    ("label", viewmodel::checkpoint_label(&save.label)),
+                    ("age", viewmodel::format_age(save.minutes_ago)),
+                ],
+            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        button(
+                            "review-rollback-confirm",
+                            tr("ui.review.rollback_confirm"),
+                            BtnKind::Danger,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| roll_back(this, window, cx))),
+                    )
+                    .child(
+                        button(
+                            "review-rollback-keep",
+                            tr("ui.review.rollback_keep"),
+                            BtnKind::Ghost,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.review.confirm_rollback = false;
+                            cx.notify();
+                        })),
+                    ),
+            );
+    }
+    let approve = with_tooltip(
+        button_with_icon(
+            "review-approve",
+            AppIcon::Check,
+            tr("ui.review.approve"),
+            BtnKind::Primary,
+        ),
+        button_tip(&tr("ui.review.approve_hint"), "A"),
+    )
+    .on_click(cx.listener(move |this, _, window, cx| decide(this, Answer::Approve, window, cx)));
+    let changes = with_tooltip(
+        button(
+            "review-changes",
+            tr("ui.review.request_changes"),
+            BtnKind::Secondary,
+        ),
+        button_tip(&tr("ui.review.request_hint"), "R"),
+    )
+    .on_click(
+        cx.listener(move |this, _, window, cx| decide(this, Answer::RequestChanges, window, cx)),
+    );
+    let reject = match &review.rollback {
+        Some(_) => button_with_icon(
+            "review-reject",
+            AppIcon::Rollback,
+            tr("ui.review.rollback"),
+            BtnKind::Danger,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.review.confirm_rollback = true;
+            cx.notify();
+        })),
+        None => with_tooltip(
+            disabled(button_with_icon(
+                "review-reject",
+                AppIcon::Rollback,
+                tr("ui.review.rollback"),
+                BtnKind::Danger,
+            )),
+            tr("ui.review.rollback_none"),
+        ),
+    };
+    bar.child(
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(approve)
+            .child(changes)
+            .child(reject),
+    )
+}
+
+/// The changed files with their counts; a click jumps to the file in the diff.
+fn file_list(review: &ReviewView, cx: &mut Context<Shell>) -> impl IntoElement {
+    let mut list = div()
+        .id("review-files")
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(px(240.))
+        .h_full()
+        .py_2()
+        .border_r_1()
+        .border_color(c(theme::BORDER))
+        .overflow_y_scroll();
+    // Each file starts with its path line in the flat diff.
+    let mut start = 0;
+    for (ix, file) in review.diff.files.iter().enumerate() {
+        let line = start;
+        start += 1 + file.lines.len();
+        let name = file
+            .path
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&file.path)
+            .to_owned();
+        list = list.child(with_tooltip(
+            div()
+                .id(("review-file", ix))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .cursor_pointer()
+                .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                .text_size(px(theme::TEXT_META))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(c(theme::TEXT))
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(c(theme::SUCCESS))
+                        .child(format!("+{}", file.added)),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(c(theme::DANGER))
+                        .child(format!("−{}", file.removed)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.review
+                        .diff_scroll
+                        .scroll_to_item(line, ScrollStrategy::Top);
+                    cx.notify();
+                })),
+            file.path.clone().into(),
+        ));
+    }
+    list
+}
+
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    let others: Vec<&FocusHandle> = [Some(&shell.cockpit.list_focus), shell.inbox.focus.as_ref()]
+        .into_iter()
+        .flatten()
+        .collect();
+    layout::claim_focus(
+        &shell.review.focus,
+        &others,
+        layout::overlay_open(shell),
+        window,
+        cx,
+    );
     let Some(review) = shell.review.review.clone() else {
         return div()
             .size_full()
@@ -205,14 +443,11 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
 
     let mut summary = div().flex().flex_col().gap_2();
     for line in viewmodel::markdown_lines(&review.summary_md) {
+        let text = div().flex_1().min_w_0().child(line.text);
         summary = summary.child(if line.bullet {
-            div()
-                .flex()
-                .gap_2()
-                .child(div().text_color(c(theme::TEXT_SUBTLE)).child("•"))
-                .child(line.text)
+            div().flex().gap_2().child(bullet()).child(text)
         } else {
-            div().child(line.text)
+            div().flex().child(text)
         });
     }
 
@@ -221,6 +456,8 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         let mut text = div()
             .flex()
             .flex_col()
+            .flex_1()
+            .min_w_0()
             .child(
                 div()
                     .text_size(px(theme::TEXT_SECONDARY))
@@ -280,14 +517,16 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                             .flex_1()
                             .min_w_0()
                             .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                            .child(
+                            .child(with_tooltip(
                                 div()
+                                    .id(("review-worktree-path", ix))
                                     .text_size(px(theme::TEXT_META))
                                     .text_color(c(theme::TEXT_SUBTLE))
                                     .font_family(theme::MONO)
                                     .truncate()
                                     .child(tree.path.clone()),
-                            ),
+                                tree.path.clone().into(),
+                            )),
                     )
                     .child(
                         icon_button(
@@ -315,77 +554,15 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         );
     }
 
-    // The three decisions. Rolling back asks for a second click and says what is lost.
-    let rollback_zone = match (&review.rollback, shell.review.confirm_rollback) {
-        (None, _) => div().child(muted(tr("ui.review.rollback_none"))),
-        (Some(save), false) => {
-            let _ = save;
-            div().flex().child(
-                button_with_icon(
-                    "review-reject",
-                    AppIcon::Rollback,
-                    tr("ui.review.rollback"),
-                    BtnKind::Danger,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.review.confirm_rollback = true;
-                    cx.notify();
-                })),
-            )
-        }
-        (Some(save), true) => card()
-            .p_3()
-            .gap_2()
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("ui.review.rollback_title")),
-            )
-            .child(muted(trf(
-                "ui.review.rollback_body",
-                &[
-                    ("label", viewmodel::checkpoint_label(&save.label)),
-                    ("age", viewmodel::format_age(save.minutes_ago)),
-                ],
-            )))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        button(
-                            "review-rollback-confirm",
-                            tr("ui.review.rollback_confirm"),
-                            BtnKind::Danger,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| roll_back(this, window, cx))),
-                    )
-                    .child(
-                        button(
-                            "review-rollback-keep",
-                            tr("ui.review.rollback_keep"),
-                            BtnKind::Ghost,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.review.confirm_rollback = false;
-                            cx.notify();
-                        })),
-                    ),
-            ),
-    };
-
-    let mut left = div()
+    let mut content = div()
         .id("review-left")
         .flex()
         .flex_col()
         .gap_4()
-        .flex_none()
-        .w(px(430.))
+        .flex_1()
+        .min_h_0()
         .p_5()
         .overflow_y_scroll()
-        .border_r_1()
-        .border_color(c(theme::BORDER))
         .child(
             div()
                 .flex()
@@ -408,74 +585,36 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         )))
         .child(card().p_4().child(summary));
     if !review.criteria.is_empty() {
-        left = left
+        content = content
             .child(section_label(tr("ui.review.criteria")))
             .child(criteria);
     }
     if !review.worktrees.is_empty() {
-        left = left
+        content = content
             .child(section_label(tr("ui.review.worktree")))
             .child(worktrees);
     }
-    left = left
-        .child(section_label(tr("ui.review.message")))
-        .child(Textarea::new(&shell.review.comment));
-    if let Some(error) = &shell.review.message_error {
-        left = left.child(
-            div()
-                .text_size(px(theme::TEXT_SECONDARY))
-                .text_color(c(theme::DANGER))
-                .child(error.clone()),
-        );
+    if can_answer {
+        content = content
+            .child(section_label(tr("ui.review.message")))
+            .child(Textarea::new(&shell.review.comment));
     }
-    let left = left
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div().flex().child(
-                        button_with_icon(
-                            "review-approve",
-                            AppIcon::Check,
-                            tr("ui.review.approve"),
-                            BtnKind::Primary,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| decide(this, Answer::Approve, window, cx),
-                        )),
-                    ),
-                )
-                .child(muted(tr("ui.review.approve_hint"))),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div().flex().child(
-                        button(
-                            "review-changes",
-                            tr("ui.review.request_changes"),
-                            BtnKind::Secondary,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                decide(this, Answer::RequestChanges, window, cx)
-                            },
-                        )),
-                    ),
-                )
-                .child(muted(tr("ui.review.request_hint"))),
-        )
-        .child(rollback_zone)
-        .child(if can_answer {
-            div()
-        } else {
-            div().child(muted(tr("ui.review.already_answered")))
-        });
+    let width = px(layout::clamp_width(
+        layout::viewport_width(window),
+        380.,
+        30.,
+        520.,
+    ));
+    let left = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(width)
+        .h_full()
+        .border_r_1()
+        .border_color(c(theme::BORDER))
+        .child(content)
+        .child(action_bar(shell, &review, can_answer, cx));
 
     let count = shell.review.diff_lines.len();
     let view = cx.entity();
@@ -487,9 +626,11 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     })
     .track_scroll(&shell.review.diff_scroll)
     .flex_1()
+    .min_w_0()
     .font_family(theme::MONO)
     .text_size(px(theme::TEXT_LOG));
     let totals = viewmodel::diff_totals(&review.diff);
+    let files = (review.diff.files.len() > 1).then(|| file_list(&review, cx));
     let right = div()
         .flex_1()
         .min_w_0()
@@ -511,11 +652,16 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                     ],
                 ))),
         )
-        .child(diff);
+        .child(div().flex_1().min_h_0().flex().children(files).child(diff));
 
     div()
+        .id("review")
         .size_full()
         .flex()
+        .track_focus(&shell.review.focus)
+        .on_key_down(
+            cx.listener(|this, event: &KeyDownEvent, window, cx| on_key(this, event, window, cx)),
+        )
         .child(left)
         .child(right)
         .into_any_element()

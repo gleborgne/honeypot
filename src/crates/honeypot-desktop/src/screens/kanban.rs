@@ -4,7 +4,7 @@
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
-use honeypot_core::{KanbanColumn, TaskId};
+use honeypot_core::{ExecutionStatus, KanbanColumn, TaskId};
 
 use crate::app::Shell;
 use crate::client::*;
@@ -46,6 +46,7 @@ pub struct KanbanState {
     search: Entity<InputState>,
     /// Short message under the title (refused drop).
     notice: Option<String>,
+    board_scroll: ScrollHandle,
 }
 
 impl KanbanState {
@@ -64,6 +65,7 @@ impl KanbanState {
         Self {
             search,
             notice: None,
+            board_scroll: ScrollHandle::new(),
         }
     }
 }
@@ -113,14 +115,35 @@ fn drop_on_column(
     }
 }
 
-pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+/// Width of a column: it grows with the window between these bounds.
+const COLUMN_MIN: f32 = 240.;
+const COLUMN_MAX: f32 = 360.;
+const COLUMN_GAP: f32 = 14.;
+
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let query = shell.kanban.search.read(cx).value().to_string();
     let project = shell.project.as_ref().map(|p| p.as_str().to_owned());
     let columns = viewmodel::kanban_columns(&shell.store.tasks, project.as_deref(), &query);
     let total: usize = columns.iter().map(|col| col.cards.len()).sum();
     let all_tasks = shell.store.tasks.clone();
 
-    let mut board = div().h_full().flex().gap(px(14.)).items_start();
+    // Board padding is 24 px on each side: more columns than fit means a horizontal scroll.
+    let room = crate::layout::viewport_width(window) - 48.;
+    let needed = columns.len() as f32 * (COLUMN_MIN + COLUMN_GAP) - COLUMN_GAP;
+    // Once laid out, the scroll handle knows: the cue goes when the last column is reached.
+    let scroll = &shell.kanban.board_scroll;
+    let max = f32::from(scroll.max_offset().x);
+    let overflows = if max > 0. {
+        -f32::from(scroll.offset().x) < max - 1.
+    } else {
+        needed > room
+    };
+    let mut board = div()
+        .h_full()
+        .w_full()
+        .flex()
+        .gap(px(COLUMN_GAP))
+        .items_start();
     for column in columns {
         let target = column.column;
         let mut cards = div()
@@ -137,8 +160,9 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         board = board.child(
             div()
                 .id(format!("column-{target:?}"))
-                .flex_none()
-                .w(px(262.))
+                .flex_1()
+                .min_w(px(COLUMN_MIN))
+                .max_w(px(COLUMN_MAX))
                 .h_full()
                 .flex()
                 .flex_col()
@@ -214,15 +238,65 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         )
         .child(
             div()
-                .id("board")
+                .relative()
                 .flex_1()
                 .min_h_0()
-                .overflow_x_scroll()
-                .px_6()
-                .pb_6()
-                .child(board),
+                .child(
+                    div()
+                        .id("board")
+                        .size_full()
+                        .overflow_x_scroll()
+                        .track_scroll(&shell.kanban.board_scroll)
+                        .px_6()
+                        .pb_6()
+                        .child(board),
+                )
+                .children(overflows.then(scroll_cue)),
         )
         .into_any_element()
+}
+
+/// A fade on the right edge with a chevron: more columns to the right.
+fn scroll_cue() -> Div {
+    let bg = c(theme::BG);
+    div()
+        .absolute()
+        .top_0()
+        .right_0()
+        .bottom_0()
+        .w(px(56.))
+        .flex()
+        .items_center()
+        .justify_end()
+        .pr_1()
+        .bg(linear_gradient(
+            90.,
+            linear_color_stop(bg.opacity(0.), 0.),
+            linear_color_stop(bg, 0.85),
+        ))
+        .child(icon_colored(
+            AppIcon::ChevronRight,
+            ICON,
+            theme::TEXT_SUBTLE,
+        ))
+}
+
+/// The steps of a card. The human gate keeps the accent only when it is the user's turn now;
+/// a gate further on looks like any step to do.
+fn bar_segments(card: &TaskCard) -> Vec<viewmodel::Segment> {
+    use viewmodel::Segment;
+    let yours = matches!(
+        card.status,
+        Some(ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview)
+    );
+    viewmodel::segments(card)
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| match s {
+            Segment::Human if !(yours && i == card.steps_done) => Segment::Todo,
+            s => s,
+        })
+        .collect()
 }
 
 fn card_view(card: &TaskCard, all: &[TaskCard], cx: &mut Context<Shell>) -> impl IntoElement {
@@ -262,7 +336,7 @@ fn card_view(card: &TaskCard, all: &[TaskCard], cx: &mut Context<Shell>) -> impl
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(card.title.clone()),
         )
-        .child(segment_bar(&viewmodel::segments(card)))
+        .child(segment_bar(&bar_segments(card)))
         .child(tags)
         .children(
             crate::screens::lifecycle::kanban_relaunch(card, cx)

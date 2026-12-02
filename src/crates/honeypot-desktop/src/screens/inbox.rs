@@ -14,6 +14,7 @@ use crate::app::{Route, Shell};
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
+use crate::layout;
 use crate::screens::cockpit::Tab;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, DecisionKind};
@@ -24,6 +25,13 @@ pub struct InboxState {
     replies: HashMap<String, Entity<InputState>>,
     /// Proposals being edited before they are accepted, by proposal id.
     editors: HashMap<String, ProposalEditor>,
+    /// Keyboard focus of the screen (J / K / A / R), created at the first render.
+    pub focus: Option<FocusHandle>,
+    /// The decision J / K moved to (and the one the wide split view shows).
+    selected: Option<RequestId>,
+    scroll: ScrollHandle,
+    /// Scroll the selected decision into view at the next render.
+    reveal: bool,
 }
 
 /// The form of a proposal opened with "Edit, then accept".
@@ -108,57 +116,323 @@ pub fn answer(
     );
 }
 
-pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+/// The decisions of the inbox, in display order (blocking agents first).
+fn ordered(shell: &Shell) -> Vec<Decision> {
     let inbox: Vec<Decision> = shell
         .store
         .inbox_of(shell.project.as_ref())
         .cloned()
         .collect();
-    let groups = viewmodel::group_decisions(&inbox);
-    let mut column = div()
+    viewmodel::group_decisions(&inbox)
+        .into_iter()
+        .flat_map(|(_, decisions)| decisions)
+        .collect()
+}
+
+/// J / K move the selection; A / R answer the selected permission or plan.
+fn on_key(shell: &mut Shell, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(focus) = shell.inbox.focus.clone() else {
+        return;
+    };
+    let Some(key) = layout::plain_key(event, &focus, window) else {
+        return;
+    };
+    let decisions = ordered(shell);
+    if decisions.is_empty() {
+        return;
+    }
+    let current = shell
+        .inbox
+        .selected
+        .as_ref()
+        .and_then(|s| decisions.iter().position(|d| &d.id == s));
+    let step = match key {
+        "j" => 1,
+        "k" => -1,
+        "a" | "r" => {
+            let Some(decision) = current.map(|ix| &decisions[ix]) else {
+                return;
+            };
+            let approve = key == "a";
+            let reply = match decision.body {
+                DecisionBody::Permission { .. } if approve => Answer::Allow(PermissionScope::Once),
+                DecisionBody::Permission { .. } => Answer::Deny,
+                DecisionBody::PlanReview { .. } if approve => Answer::Approve,
+                DecisionBody::PlanReview { .. } => Answer::RequestChanges,
+                _ => return,
+            };
+            cx.stop_propagation();
+            let id = decision.id.clone();
+            answer(shell, &id, reply, None, window, cx);
+            return;
+        }
+        _ => return,
+    };
+    cx.stop_propagation();
+    let next = match current {
+        Some(ix) => (ix as isize + step).clamp(0, decisions.len() as isize - 1) as usize,
+        None => 0,
+    };
+    shell.inbox.selected = Some(decisions[next].id.clone());
+    shell.inbox.reveal = true;
+    cx.notify();
+}
+
+/// Title, count and how the page works.
+fn title_block(count: Div) -> Div {
+    div()
         .flex()
         .flex_col()
-        .gap_3()
-        .w_full()
-        .max_w(px(860.))
-        .p_6();
-    column = column.child(
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap_3()
-                    .child(page_title(tr("ui.inbox.title")))
-                    .child(muted(trn("ui.inbox.count", inbox.len()))),
-            )
-            .child(muted(tr("ui.inbox.hint"))),
-    );
-    if inbox.is_empty() {
-        column = column.child(nothing_waits(cx));
+        .gap_1()
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap_3()
+                .child(page_title(tr("ui.inbox.title")))
+                .child(count),
+        )
+        .child(muted(tr("ui.inbox.hint")))
+}
+
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    let focus = shell
+        .inbox
+        .focus
+        .get_or_insert_with(|| cx.focus_handle())
+        .clone();
+    let others = [&shell.cockpit.list_focus, &shell.review.focus];
+    layout::claim_focus(&focus, &others, layout::overlay_open(shell), window, cx);
+
+    let decisions = ordered(shell);
+    let count = muted(trn("ui.inbox.count", decisions.len()));
+    // The selection survives only while its decision waits.
+    if let Some(selected) = &shell.inbox.selected
+        && !decisions.iter().any(|d| &d.id == selected)
+    {
+        shell.inbox.selected = None;
     }
-    for (group, decisions) in groups {
-        column = column.child(div().mt_2().child(section_label(format!(
-            "{} · {}",
-            tr(group.title_key()),
-            decisions.len()
-        ))));
-        for decision in decisions {
-            column = column.child(decision_card(shell, &decision, window, cx));
-        }
-    }
+    let split = layout::viewport_width(window) >= 1800. && !decisions.is_empty();
+    let body = if split {
+        split_view(shell, &decisions, count, window, cx)
+    } else {
+        single_column(shell, &decisions, count, window, cx)
+    };
     div()
         .id("inbox")
         .size_full()
+        .flex()
+        .track_focus(&focus)
+        .on_key_down(
+            cx.listener(|this, event: &KeyDownEvent, window, cx| on_key(this, event, window, cx)),
+        )
+        .child(body)
+        .into_any_element()
+}
+
+/// Up to 1800 px: one centered column of full cards.
+fn single_column(
+    shell: &mut Shell,
+    decisions: &[Decision],
+    count: Div,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let reveal = std::mem::take(&mut shell.inbox.reveal);
+    let selected = shell.inbox.selected.clone();
+    let width = |d: Div| d.w_full().max_w(px(960.)).flex_none();
+    let mut column = div()
+        .id("inbox-list")
+        .size_full()
         .overflow_y_scroll()
+        .track_scroll(&shell.inbox.scroll)
         .flex()
         .flex_col()
         .items_center()
-        .child(column.flex_none())
+        .gap_3()
+        .p_6()
+        .child(width(title_block(count)));
+    if decisions.is_empty() {
+        return column.child(width(nothing_waits(cx))).into_any_element();
+    }
+    let mut child_ix = 1;
+    let mut group = None;
+    for decision in decisions {
+        let this_group = viewmodel::decision_group(decision);
+        if group != Some(this_group) {
+            group = Some(this_group);
+            let size = decisions
+                .iter()
+                .filter(|d| viewmodel::decision_group(d) == this_group)
+                .count();
+            column = column.child(width(div().mt_2().child(section_label(format!(
+                "{} · {}",
+                tr(this_group.title_key()),
+                size
+            )))));
+            child_ix += 1;
+        }
+        let is_selected = selected.as_ref() == Some(&decision.id);
+        if is_selected && reveal {
+            shell.inbox.scroll.scroll_to_item(child_ix);
+        }
+        column = column.child(width(decision_card(
+            shell,
+            decision,
+            is_selected,
+            window,
+            cx,
+        )));
+        child_ix += 1;
+    }
+    column.into_any_element()
+}
+
+/// From 1800 px: the list on the left, the selected decision on the right.
+fn split_view(
+    shell: &mut Shell,
+    decisions: &[Decision],
+    count: Div,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let selected = shell
+        .inbox
+        .selected
+        .clone()
+        .or_else(|| decisions.first().map(|d| d.id.clone()));
+    // The split view always shows one decision: the keys act on it.
+    shell.inbox.selected = selected.clone();
+    let reveal = std::mem::take(&mut shell.inbox.reveal);
+    let width = px(layout::clamp_width(
+        layout::viewport_width(window),
+        360.,
+        22.,
+        440.,
+    ));
+    let mut list = div()
+        .id("inbox-list")
+        .flex()
+        .flex_col()
+        .gap_1()
+        .flex_none()
+        .w(width)
+        .h_full()
+        .p_4()
+        .border_r_1()
+        .border_color(c(theme::BORDER))
+        .overflow_y_scroll()
+        .track_scroll(&shell.inbox.scroll)
+        .child(div().pb_2().child(title_block(count)));
+    let mut child_ix = 1;
+    let mut group = None;
+    for decision in decisions {
+        let this_group = viewmodel::decision_group(decision);
+        if group != Some(this_group) {
+            group = Some(this_group);
+            let size = decisions
+                .iter()
+                .filter(|d| viewmodel::decision_group(d) == this_group)
+                .count();
+            list = list.child(div().mt_2().child(section_label(format!(
+                "{} · {}",
+                tr(this_group.title_key()),
+                size
+            ))));
+            child_ix += 1;
+        }
+        let is_selected = selected.as_ref() == Some(&decision.id);
+        if is_selected && reveal {
+            shell.inbox.scroll.scroll_to_item(child_ix);
+        }
+        list = list.child(list_row(decision, is_selected, cx));
+        child_ix += 1;
+    }
+    let detail = selected
+        .and_then(|id| decisions.iter().find(|d| d.id == id))
+        .map(|d| decision_card(shell, d, false, window, cx));
+    div()
+        .size_full()
+        .flex()
+        .child(list)
+        .child(
+            div()
+                .id("inbox-detail")
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scroll()
+                .p_6()
+                .children(detail.map(|d| d.max_w(px(960.)))),
+        )
         .into_any_element()
+}
+
+/// A decision of the split list: its kind, task, where and since when.
+fn list_row(decision: &Decision, selected: bool, cx: &mut Context<Shell>) -> impl IntoElement {
+    let kind = viewmodel::decision_kind(decision);
+    let (bg, fg) = kind_colors(kind);
+    let title = if decision.task_title.is_empty() {
+        tr(kind.label_key()).to_string()
+    } else {
+        decision.task_title.clone()
+    };
+    let meta = viewmodel::join_meta([
+        tr(kind.label_key()).to_string(),
+        project_label(decision),
+        decision.step.to_string(),
+    ]);
+    let id = decision.id.clone();
+    let row = div()
+        .id(format!("inbox-row-{}", decision.id))
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_2()
+        .py_2()
+        .rounded(theme::radius_small())
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .cursor_pointer()
+        .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.inbox.selected = Some(id.clone());
+            cx.notify();
+        }))
+        .child(icon_badge(kind_icon(kind), bg, fg))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(theme::TEXT_SECONDARY))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(meta),
+                ),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(theme::TEXT_META))
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(viewmodel::format_age(decision.minutes_ago)),
+        );
+    if selected {
+        row.bg(c(theme::SURFACE)).border_color(c(theme::BORDER))
+    } else {
+        row
+    }
 }
 
 /// The empty inbox: says that nothing waits, what will appear here, and offers the next step.
@@ -260,6 +534,7 @@ fn effect_text(decision: &Decision) -> String {
 fn decision_card(
     shell: &mut Shell,
     decision: &Decision,
+    selected: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
@@ -298,15 +573,15 @@ fn decision_card(
                         .child(meta.join(" · ")),
                 ),
         )
-        .child(
-            div().flex_none().child(muted(
-                trf(
-                    "ui.inbox.since",
-                    &[("age", viewmodel::format_age(decision.minutes_ago))],
-                )
-                .to_string(),
-            )),
-        );
+        .child(div().flex_none().child(muted(trf(
+            // A failed step did not ask anything: it failed.
+            if matches!(decision.body, DecisionBody::StepFailure { .. }) {
+                "ui.inbox.failed_ago"
+            } else {
+                "ui.inbox.since"
+            },
+            &[("age", viewmodel::format_age(decision.minutes_ago))],
+        ))));
     let head = if decision.task.as_str().is_empty() {
         head
     } else {
@@ -314,17 +589,22 @@ fn decision_card(
     };
 
     let id = decision.id.clone();
-    let actions = |cx: &mut Context<Shell>,
-                   buttons: Vec<(String, SharedString, BtnKind, Answer)>| {
-        let mut row = div().flex().flex_wrap().gap_2();
-        for (btn_id, label, style, ans) in buttons {
-            let id = id.clone();
-            row = row.child(button(btn_id, label, style).on_click(cx.listener(
-                move |this, _, window, cx| answer(this, &id, ans.clone(), None, window, cx),
-            )));
-        }
-        row
-    };
+    let actions =
+        |cx: &mut Context<Shell>,
+         buttons: Vec<(String, SharedString, BtnKind, Answer, Option<SharedString>)>| {
+            let mut row = div().flex().flex_wrap().gap_2();
+            for (btn_id, label, style, ans, tip) in buttons {
+                let id = id.clone();
+                let mut btn = button(btn_id, label, style);
+                if let Some(tip) = tip {
+                    btn = with_tooltip(btn, tip);
+                }
+                row = row.child(btn.on_click(cx.listener(move |this, _, window, cx| {
+                    answer(this, &id, ans.clone(), None, window, cx)
+                })));
+            }
+            row
+        };
     let effect = || {
         div()
             .text_size(px(theme::TEXT_META))
@@ -360,6 +640,7 @@ fn decision_card(
                         tr("ui.inbox.permission.once"),
                         BtnKind::Primary,
                         Answer::Allow(PermissionScope::Once),
+                        Some(shortcut_tip("A")),
                     ),
                     // "Always" is remembered: in `projet.yaml` for every agent of the project,
                     // or in the agent's file for that agent everywhere (spec §5). Both can be
@@ -369,6 +650,10 @@ fn decision_card(
                         tr("ui.inbox.permission.always_project"),
                         BtnKind::Secondary,
                         Answer::Allow(PermissionScope::Project),
+                        Some(trf(
+                            "ui.inbox.permission.always_project_note",
+                            &[("project", project_label(decision))],
+                        )),
                     ),
                     (
                         format!("allow-always-agent-{key}"),
@@ -378,31 +663,20 @@ fn decision_card(
                         ),
                         BtnKind::Secondary,
                         Answer::Allow(PermissionScope::Agent),
+                        Some(trf(
+                            "ui.inbox.permission.always_agent_note",
+                            &[("agent", agent.clone())],
+                        )),
                     ),
                     (
                         format!("deny-{key}"),
                         tr("ui.inbox.permission.no"),
                         BtnKind::Danger,
                         Answer::Deny,
+                        Some(shortcut_tip("R")),
                     ),
                 ],
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .text_size(px(theme::TEXT_META))
-                    .text_color(c(theme::TEXT_SUBTLE))
-                    .child(trf(
-                        "ui.inbox.permission.always_project_note",
-                        &[("project", decision.project_name.clone())],
-                    ))
-                    .child(trf(
-                        "ui.inbox.permission.always_agent_note",
-                        &[("agent", agent.clone())],
-                    )),
-            ),
+            )),
         DecisionBody::Question { text, options } => {
             let input = shell.inbox.reply_input(&decision.id, window, cx);
             let reply_id = decision.id.clone();
@@ -450,16 +724,27 @@ fn decision_card(
                             )),
                         ),
                 )
-                .child(effect())
-                .child(actions(
-                    cx,
-                    vec![(
-                        format!("pause-{key}"),
-                        tr("ui.inbox.reply.pause"),
-                        BtnKind::Ghost,
-                        Answer::PauseTask,
-                    )],
-                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(div().flex_1().min_w_0().child(effect()))
+                        .child({
+                            let id = decision.id.clone();
+                            button_with_icon(
+                                format!("pause-{key}"),
+                                AppIcon::Pause,
+                                tr("ui.inbox.reply.pause"),
+                                BtnKind::Ghost,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    answer(this, &id, Answer::PauseTask, None, window, cx)
+                                },
+                            ))
+                        }),
+                )
         }
         DecisionBody::PlanReview {
             plan_file,
@@ -515,12 +800,14 @@ fn decision_card(
                             tr("ui.inbox.plan.approve"),
                             BtnKind::Primary,
                             Answer::Approve,
+                            Some(shortcut_tip("A")),
                         ),
                         (
                             format!("changes-{key}"),
                             tr("ui.inbox.plan.changes"),
                             BtnKind::Secondary,
                             Answer::RequestChanges,
+                            Some(shortcut_tip("R")),
                         ),
                     ],
                 ))
@@ -550,15 +837,16 @@ fn decision_card(
                 )
         }
         DecisionBody::StepFailure { agent, error } => {
+            // No empty line above the error when the agent is unknown.
             let who = agent
                 .clone()
-                .map(|a| trf("ui.inbox.failure.agent", &[("agent", a)]).to_string())
-                .unwrap_or_default();
+                .filter(|a| !a.is_empty())
+                .map(|a| muted(trf("ui.inbox.failure.agent", &[("agent", a)])));
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(muted(who))
+                .children(who)
                 .child(mono_block(error.clone()))
                 .child(effect())
                 .child(actions(
@@ -569,18 +857,21 @@ fn decision_card(
                             tr("ui.inbox.failure.retry"),
                             BtnKind::Primary,
                             Answer::Retry,
+                            None,
                         ),
                         (
                             format!("skip-{key}"),
                             tr("ui.inbox.failure.skip"),
                             BtnKind::Secondary,
                             Answer::Skip,
+                            None,
                         ),
                         (
                             format!("abort-{key}"),
                             tr("ui.inbox.failure.abort"),
                             BtnKind::Danger,
                             Answer::Abort,
+                            None,
                         ),
                     ],
                 ))
@@ -605,7 +896,17 @@ fn decision_card(
         ),
     };
 
-    card().gap_3().p_4().child(head).child(body)
+    let card = card().gap_3().p_4().child(head).child(body);
+    if selected {
+        card.border_color(c(theme::TEXT_SUBTLE))
+    } else {
+        card
+    }
+}
+
+/// "Key A": the keyboard shortcut of a button, in its tooltip.
+fn shortcut_tip(key: &str) -> SharedString {
+    trf("ui.inbox.shortcut", &[("key", key.to_owned())])
 }
 
 /// "Open the task" and "See the execution": where the decision comes from, as icon buttons.
