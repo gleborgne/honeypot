@@ -16,8 +16,6 @@ pub enum BtnKind {
     Primary,
     /// Amber with a dark label. Only for the user's answer to what waits for them: Approve on a
     /// human gate, Allow on a permission request (DESIGN.md: accent = "your turn").
-    // The screens opt in one by one; until one does, nothing builds it.
-    #[allow(dead_code)]
     Accent,
     /// White with a border.
     Secondary,

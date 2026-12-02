@@ -21,6 +21,7 @@ mod editor;
 mod fonts;
 mod i18n;
 mod images;
+mod layout;
 mod logo;
 mod notify;
 mod opener;

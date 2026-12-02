@@ -147,7 +147,7 @@ fn action_icon(
     }
 }
 
-fn open_result(shell: &mut Shell, result: Result<(), String>) {
+pub fn open_result(shell: &mut Shell, result: Result<(), String>) {
     if let Err(detail) = result {
         shell.cockpit.life.error =
             Some(trf("ui.lifecycle.open_failed", &[("detail", detail)]).to_string());
@@ -373,12 +373,19 @@ pub fn error_line(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     )
 }
 
-/// "for 12 min" and "9 files · +214 −37", after the header meta.
+/// One clear time ("started 5 min ago" while it runs, else "for 12 min" in its status),
+/// then "9 files · +214 −37", after the header meta.
 pub fn header_meta(exec: &ExecutionView) -> String {
     let mut parts = Vec::new();
-    if exec.status != ExecutionStatus::Running
-        && let Some(minutes) = exec.status_minutes
-    {
+    if exec.status == ExecutionStatus::Running {
+        parts.push(
+            trf(
+                "ui.cockpit.started_ago",
+                &[("age", viewmodel::format_age(exec.minutes))],
+            )
+            .to_string(),
+        );
+    } else if let Some(minutes) = exec.status_minutes {
         parts.push(
             trf(
                 "ui.lifecycle.meta.since",
@@ -694,7 +701,7 @@ pub fn ask_rewind(shell: &mut Shell, step: String, label: String, cx: &mut Conte
 
 // ---------------------------------------------------------------- task list notice
 
-/// "Executions stopped when the service did", at the top of the task list.
+/// "Executions stopped when the service did", at the top of the work area.
 pub fn interrupted_notice(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     if shell.cockpit.life.notice_dismissed {
         return None;
@@ -708,30 +715,36 @@ pub fn interrupted_notice(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div>
         .map(|t| t.title.clone())
         .collect::<Vec<_>>()
         .join(", ");
+    let text = trf("ui.lifecycle.notice.interrupted", &[("tasks", names)]);
+    // A compact neutral strip over the work area: it informs, it is not the user's turn.
     Some(
         div()
             .flex()
-            .items_start()
+            .flex_none()
+            .items_center()
             .gap_2()
-            .p_3()
-            .rounded(theme::radius())
-            .bg(theme::accent_soft())
-            .border_1()
-            .border_color(c(theme::ACCENT))
+            .pl_5()
+            .pr_2()
+            .py_1()
+            .bg(c(theme::SURFACE_SOFT))
+            .border_b_1()
+            .border_color(c(theme::BORDER))
             .text_size(px(theme::TEXT_META))
-            .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
-            .child(
+            .text_color(c(theme::TEXT_STRONG_MUTED))
+            .child(icon_colored(
+                AppIcon::CircleAlert,
+                ICON_SMALL,
+                theme::TEXT_SUBTLE,
+            ))
+            .child(with_tooltip(
                 div()
-                    .flex_none()
-                    .pt(px(1.))
-                    .child(icon(AppIcon::CircleAlert, ICON)),
-            )
-            .child(
-                div()
+                    .id("interrupted-text")
                     .flex_1()
                     .min_w_0()
-                    .child(trf("ui.lifecycle.notice.interrupted", &[("tasks", names)])),
-            )
+                    .truncate()
+                    .child(text.clone()),
+                text,
+            ))
             .child(
                 icon_button(
                     "dismiss-interrupted",

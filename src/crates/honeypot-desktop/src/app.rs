@@ -77,6 +77,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("7"), GoSettings, ctx),
         KeyBinding::new("escape", CloseDialog, ctx),
     ]);
+    cx.bind_keys(crate::screens::cockpit::key_bindings());
+    cx.bind_keys(crate::screens::inbox::key_bindings());
+    cx.bind_keys(crate::screens::review::key_bindings());
 }
 
 /// Logical window width under which the header is compact: icon-only sections (labels in
@@ -577,6 +580,13 @@ impl Shell {
             self.remove_project = None;
             return true;
         }
+        if self.cockpit.life.confirm.is_some() && self.cockpit.life.busy.is_none() {
+            self.cockpit.life.confirm = None;
+            return true;
+        }
+        if std::mem::take(&mut self.review.confirm_rollback) {
+            return true;
+        }
         if agents::close_dialog(self)
             || orchestrations::close_dialog(self)
             || settings::close_dialog(self)
@@ -591,8 +601,6 @@ impl Shell {
     /// handle its root element tracks. When focus sits on the shell itself (nothing more
     /// specific is focused), it moves to the screen root, so the screen's key context is active
     /// without a click. The shell shortcuts keep working: the screen root is inside the shell.
-    // Unused until a screen has its own shortcuts.
-    #[allow(dead_code)]
     pub fn claim_focus(&self, handle: &FocusHandle, window: &mut Window, cx: &mut App) {
         if self.focus.is_focused(window) {
             handle.focus(window, cx);

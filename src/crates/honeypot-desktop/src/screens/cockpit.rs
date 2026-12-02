@@ -11,6 +11,7 @@ use crate::app::Shell;
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
+use crate::layout::{self, Breakpoint};
 use crate::screens::conversation::{self, Composer};
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::{self, LifecycleState};
@@ -53,6 +54,16 @@ pub struct CockpitState {
     copied: bool,
     /// History, confirmations and the "why" of the execution (`screens/lifecycle.rs`).
     pub life: LifecycleState,
+    /// Keyboard focus of the task list (J / K move the selection).
+    pub list_focus: FocusHandle,
+    list_scroll: ScrollHandle,
+    /// Scroll the selected task into view at the next render (after J / K).
+    reveal_task: bool,
+    steps_scroll: ScrollHandle,
+    /// Scroll the current step into view at the next render (a task was opened).
+    reveal_step: bool,
+    /// Compact windows: the side panel shows over the work area.
+    side_open: bool,
 }
 
 impl CockpitState {
@@ -83,6 +94,12 @@ impl CockpitState {
             transcript: None,
             copied: false,
             life: LifecycleState::default(),
+            list_focus: cx.focus_handle(),
+            list_scroll: ScrollHandle::new(),
+            reveal_task: false,
+            steps_scroll: ScrollHandle::new(),
+            reveal_step: true,
+            side_open: false,
         }
     }
 
@@ -91,6 +108,7 @@ impl CockpitState {
         let mut fresh = Self::new(window, cx);
         fresh.tab = self.tab;
         fresh.life.notice_dismissed = self.life.notice_dismissed;
+        fresh.side_open = self.side_open;
         if let Some(task) = self.selected.clone() {
             fresh.select(&task, store, window, cx);
         }
@@ -117,6 +135,7 @@ impl CockpitState {
             }
         }
         self.selected = Some(task.clone());
+        self.reveal_step = true;
         self.artifact = None;
         self.follow = true;
         self.reload(store);
@@ -256,20 +275,73 @@ fn answer_permission(
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    layout::claim_focus(shell, &shell.cockpit.list_focus, window, cx);
+
+    let rail = layout::list_rail(window);
     div()
         .size_full()
         .flex()
-        .child(task_list(shell, cx))
-        .child(main_area(shell, window, cx))
+        .child(task_list(shell, rail, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .flex_col()
+                .children(lifecycle::interrupted_notice(shell, cx))
+                .child(main_area(shell, window, cx)),
+        )
         .into_any_element()
 }
 
 // ---------------------------------------------------------------- left column
 
-fn task_list(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+/// The tasks of the list, in display order.
+fn listed_tasks(shell: &Shell) -> Vec<TaskId> {
+    let project = shell.project.as_ref().map(|p| p.as_str().to_owned());
+    viewmodel::group_tasks(&shell.store.tasks, project.as_deref())
+        .into_iter()
+        .flat_map(|(_, cards)| cards.into_iter().map(|card| card.id.clone()))
+        .collect()
+}
+
+actions!(cockpit, [NextTask, PreviousTask]);
+
+/// J / K in the task list: the next or the previous task. Not while typing.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    let ctx = Some("TaskList && !Input");
+    vec![
+        KeyBinding::new("j", NextTask, ctx),
+        KeyBinding::new("k", PreviousTask, ctx),
+    ]
+}
+
+/// J / K: opens the next or the previous task of the list.
+fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut Context<Shell>) {
+    let tasks = listed_tasks(shell);
+    if tasks.is_empty() {
+        return;
+    }
+    let next = match shell
+        .cockpit
+        .selected
+        .as_ref()
+        .and_then(|s| tasks.iter().position(|t| t == s))
+    {
+        Some(ix) => (ix as isize + step).clamp(0, tasks.len() as isize - 1) as usize,
+        None => 0,
+    };
+    let id = tasks[next].clone();
+    shell.cockpit.reveal_task = true;
+    shell.open_task(&id, window, cx);
+}
+
+fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl IntoElement {
     let project = shell.project.as_ref().map(|p| p.as_str().to_owned());
     let groups = viewmodel::group_tasks(&shell.store.tasks, project.as_deref());
     let selected = shell.cockpit.selected.clone();
+    let reveal = std::mem::take(&mut shell.cockpit.reveal_task);
     let mut list = div()
         .id("task-list")
         .flex()
@@ -277,24 +349,38 @@ fn task_list(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .gap_1()
         .p_3()
         .overflow_y_scroll()
-        .size_full()
-        .children(lifecycle::interrupted_notice(shell, cx));
+        .track_scroll(&shell.cockpit.list_scroll)
+        .size_full();
+    let mut child_ix = 0;
     for (group, cards) in groups {
+        // "Waiting for you" counts tasks, while the header badge counts decisions: say which.
+        let count = if group == viewmodel::TaskGroup::WaitingForYou {
+            trn("ui.cockpit.task_count", cards.len()).to_string()
+        } else {
+            cards.len().to_string()
+        };
         list = list.child(div().mt_2().child(section_label(format!(
-            "{} · {}",
+            "{} · {count}",
             tr(group.title_key()),
-            cards.len()
         ))));
+        child_ix += 1;
         for card in cards {
             let id = card.id.clone();
             let is_selected = selected.as_ref() == Some(&card.id);
-            let mut row = div()
-                .id(format!("task-{}", card.id))
+            if is_selected && reveal {
+                shell.cockpit.list_scroll.scroll_to_item(child_ix);
+            }
+            let meta =
+                viewmodel::join_meta([card.project.to_string(), viewmodel::task_meta(&card)]);
+            let tip = vec![SharedString::from(card.title.clone()), meta.clone().into()];
+            let mut row = focusable(div().id(format!("task-{}", card.id)))
                 .flex()
                 .gap_2()
                 .px_2()
                 .py(px(7.))
                 .rounded(theme::radius_small())
+                .border_1()
+                .border_color(gpui_kit::transparent_black())
                 .cursor_pointer()
                 .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
                 .on_click(cx.listener(move |this, _, window, cx| this.open_task(&id, window, cx)))
@@ -307,6 +393,7 @@ fn task_list(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     div()
                         .flex()
                         .flex_col()
+                        .flex_1()
                         .min_w_0()
                         .child(
                             div()
@@ -316,30 +403,35 @@ fn task_list(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_size(px(theme::TEXT_META))
                                 .text_color(c(theme::TEXT_SUBTLE))
-                                .child(viewmodel::join_meta([
-                                    card.project.to_string(),
-                                    viewmodel::task_meta(&card),
-                                ])),
+                                .child(meta),
                         ),
                 );
             if is_selected {
-                row = row
-                    .bg(c(theme::SURFACE))
-                    .border_1()
-                    .border_color(c(theme::BORDER));
+                row = row.bg(c(theme::SURFACE)).border_color(c(theme::BORDER));
             }
-            list = list.child(row);
+            list = list.child(with_tooltip_lines(row, tip));
+            child_ix += 1;
         }
     }
     list = list.child(super::close_task::closed_section(shell, cx));
     div()
+        .id("task-rail")
         .flex_none()
-        .w(px(290.))
+        .w(width)
         .h_full()
         .border_r_1()
         .border_color(c(theme::BORDER))
+        .key_context("TaskList")
+        .track_focus(&shell.cockpit.list_focus)
+        .on_action(
+            cx.listener(|this, _: &NextTask, window, cx| move_selection(this, 1, window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &PreviousTask, window, cx| move_selection(this, -1, window, cx)),
+        )
         .child(list)
 }
 
@@ -419,33 +511,47 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
     };
 
     let older = shell.cockpit.life.viewing.is_some();
+    let compact = Breakpoint::of(window) == Breakpoint::Compact;
+    let panel_width = layout::side_panel(window);
+    // The step rail never takes more than ~45% of the work area: the log stays the largest
+    // block whatever the number of steps.
+    let rail_max = ((layout::viewport_height(window) - 150.) * 0.45).max(140.);
+    let mut work = div().relative().flex_1().min_h_0().flex().child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(lanes_and_steps(shell, &exec, rail_max))
+            .child(tabs_panel(shell, &exec, window, cx)),
+    );
+    if !compact {
+        work = work.child(side_panel(shell, &exec, panel_width, cx));
+    } else if shell.cockpit.side_open {
+        work = work.child(
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .bottom_0()
+                .flex()
+                .bg(c(theme::BG))
+                .shadow_lg()
+                .child(side_panel(shell, &exec, panel_width, cx)),
+        );
+    }
     div()
         .relative()
         .flex_1()
-        .min_w_0()
-        .h_full()
+        .min_h_0()
+        .w_full()
         .flex()
         .flex_col()
-        .child(header(shell, &card, &exec, cx))
+        .child(header(shell, &card, &exec, compact, cx))
         .children(older.then(|| lifecycle::older_banner(cx)))
         .children(lifecycle::error_line(shell, cx))
         .children(lifecycle::reason_panel(shell, &exec, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(lanes_and_steps(&exec))
-                        .child(tabs_panel(shell, &exec, window, cx)),
-                )
-                .child(side_panel(shell, &exec, cx)),
-        )
+        .child(work)
         .children(lifecycle::confirm_overlay(shell, cx))
         .into_any_element()
 }
@@ -454,6 +560,7 @@ fn header(
     shell: &Shell,
     card: &TaskCard,
     exec: &ExecutionView,
+    compact: bool,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let (bg, fg, dot) = viewmodel::status_colors(exec.status);
@@ -468,6 +575,31 @@ fn header(
     } else {
         lifecycle::action_bar(shell, card, exec, cx)
     };
+    let meta = viewmodel::join_meta([
+        card.project.to_string(),
+        exec.orchestration.clone(),
+        mode.to_string(),
+        branch,
+        lifecycle::header_meta(exec),
+    ]);
+    let open = shell.cockpit.side_open;
+    let toggle = compact.then(|| {
+        let label = if open {
+            tr("ui.cockpit.details.hide")
+        } else {
+            tr("ui.cockpit.details.show")
+        };
+        let button = icon_button("toggle-details", AppIcon::Info, label, IconBtnKind::Ghost);
+        let button = if open {
+            button.bg(c(theme::SURFACE_MUTED))
+        } else {
+            button
+        };
+        button.on_click(cx.listener(|this, _, _, cx| {
+            this.cockpit.side_open = !this.cockpit.side_open;
+            cx.notify();
+        }))
+    });
     div()
         .flex()
         .flex_wrap()
@@ -483,26 +615,22 @@ fn header(
                 .flex()
                 .flex_col()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(240.))
                 .child(
                     div()
                         .text_size(px(20.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(card.title.clone()),
                 )
-                .child(
+                .child(with_tooltip(
                     div()
+                        .id("exec-meta")
+                        .truncate()
                         .text_size(px(theme::TEXT_META))
                         .text_color(c(theme::TEXT_SUBTLE))
-                        .child(viewmodel::join_meta([
-                            card.project.to_string(),
-                            exec.orchestration.clone(),
-                            mode.to_string(),
-                            branch,
-                            viewmodel::format_age(exec.minutes),
-                            lifecycle::header_meta(exec),
-                        ])),
-                ),
+                        .child(meta.clone()),
+                    meta.into(),
+                )),
         )
         .child(chip(
             tr(viewmodel::status_label_key(exec.status)),
@@ -511,6 +639,7 @@ fn header(
             Some(dot),
         ))
         .child(actions)
+        .children(toggle)
 }
 
 /// The agents of a step (harness, model, who it may call) and why it waits for a slot.
@@ -650,9 +779,10 @@ fn step_badge(look: StepLook, ix: usize) -> Option<AnyElement> {
     }
 }
 
-/// A step of the timeline. The current step sits in a colored band so it is seen at once;
-/// done steps are quiet, upcoming ones muted.
-fn step_row(exec: &ExecutionView, ix: usize, step: &StepView) -> Div {
+/// A step of the timeline, on one line. The current step sits in a colored band with its
+/// detail (kind, agents, queue) so it is seen at once; the others keep their detail in a
+/// tooltip, so the rail stays short.
+fn step_row(exec: &ExecutionView, ix: usize, step: &StepView) -> Stateful<Div> {
     let look = step_look(step);
     let (name_color, weight) = match look {
         StepLook::Live | StepLook::Yours => (theme::TEXT, FontWeight::SEMIBOLD),
@@ -660,62 +790,93 @@ fn step_row(exec: &ExecutionView, ix: usize, step: &StepView) -> Div {
         StepLook::Done => (theme::TEXT_STRONG_MUTED, FontWeight::NORMAL),
         StepLook::Upcoming => (theme::TEXT_SUBTLE, FontWeight::NORMAL),
     };
+    let detailed = matches!(look, StepLook::Live | StepLook::Yours | StepLook::Failed);
+    let mut body = div().flex().flex_col().flex_1().min_w_0().child(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_h(px(22.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .font_weight(weight)
+                    .text_color(c(name_color))
+                    .child(step.id.to_string()),
+            )
+            .children(step_badge(look, ix)),
+    );
+    if detailed {
+        body = body
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_META))
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(viewmodel::step_meta(step)),
+            )
+            .children(step_extra(exec, step));
+    }
     let row = div()
+        .id(("step", ix))
         .flex()
+        .flex_none()
         .items_start()
         .gap_2()
         .px_2()
-        .py_1p5()
+        .py(px(3.))
         .rounded(theme::radius_small())
         .border_1()
         .child(step_marker(look, step, ix + 1))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(theme::TEXT_SECONDARY))
-                                .font_weight(weight)
-                                .text_color(c(name_color))
-                                .child(step.id.to_string()),
-                        )
-                        .children(step_badge(look, ix)),
-                )
-                .child(
-                    div()
-                        .text_size(px(theme::TEXT_META))
-                        .text_color(c(theme::TEXT_SUBTLE))
-                        .child(viewmodel::step_meta(step)),
-                )
-                .children(step_extra(exec, step)),
-        );
-    match look {
+        .child(body);
+    let row = match look {
         StepLook::Live => row.bg(c(theme::RUNNING_BG)).border_color(c(theme::RUNNING)),
         StepLook::Yours => row.bg(theme::accent_soft()).border_color(c(theme::ACCENT)),
         _ => row.border_color(gpui_kit::transparent_black()),
+    };
+    if detailed {
+        return row;
     }
+    let mut tip = vec![viewmodel::step_meta(step)];
+    if let Some(agents) = exec.step_agents.get(step.id.as_str()) {
+        let (main, calls) = viewmodel::step_agents_text(agents);
+        tip.extend(main);
+        tip.extend(calls);
+    }
+    with_tooltip(row, tip.join("\n").into())
 }
 
-fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
-    // Step timeline.
-    let mut steps = div().flex().flex_col().gap_1().w(px(270.)).flex_none();
+fn lanes_and_steps(shell: &mut Shell, exec: &ExecutionView, max_height: f32) -> impl IntoElement {
+    // Step timeline, with its own scroll: the current step is brought into view.
+    let mut steps = div()
+        .id("steps")
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .w(px(250.))
+        .flex_none()
+        .overflow_y_scroll()
+        .track_scroll(&shell.cockpit.steps_scroll);
     steps = steps.child(div().pb_1().child(section_label(tr("ui.cockpit.steps"))));
     for (ix, step) in exec.steps.iter().enumerate() {
         steps = steps.child(step_row(exec, ix, step));
     }
+    if std::mem::take(&mut shell.cockpit.reveal_step) && !exec.steps.is_empty() {
+        // Child 0 is the heading.
+        let current = exec.current_step.min(exec.steps.len() - 1);
+        shell.cockpit.steps_scroll.scroll_to_item(current + 1);
+    }
     // Agent lanes.
-    let mut lanes = div().flex().flex_col().flex_1().min_w_0().gap_2();
+    let mut lanes = div()
+        .id("lanes")
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .overflow_y_scroll();
     lanes = lanes.child(section_label(tr("ui.cockpit.lanes")));
     if exec.lanes.is_empty() {
         lanes = lanes.child(muted(tr("ui.cockpit.no_lanes")));
@@ -740,6 +901,7 @@ fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
         let track = div()
             .flex()
             .flex_1()
+            .min_w(px(60.))
             .h(px(12.))
             .rounded(px(4.))
             .bg(c(theme::COLUMN))
@@ -753,6 +915,7 @@ fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
         lanes = lanes.child(
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap_3()
                 .child(
@@ -763,12 +926,14 @@ fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
                         .flex_col()
                         .child(
                             div()
+                                .truncate()
                                 .text_size(px(theme::TEXT_SECONDARY))
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(lane.name.clone()),
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_size(px(theme::TEXT_META))
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(lane.harness.clone()),
@@ -788,9 +953,10 @@ fn lanes_and_steps(exec: &ExecutionView) -> impl IntoElement {
     div()
         .flex()
         .flex_none()
+        .max_h(px(max_height))
         .gap_6()
         .px_5()
-        .py_4()
+        .py_3()
         .border_b_1()
         .border_color(c(theme::BORDER))
         .child(steps)
@@ -854,7 +1020,7 @@ fn tabs_panel(
     };
     div()
         .flex_1()
-        .min_h_0()
+        .min_h(px(240.))
         .flex()
         .flex_col()
         .bg(c(theme::SURFACE))
@@ -1334,6 +1500,7 @@ fn sessions_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 fn side_panel(
     shell: &mut Shell,
     exec: &ExecutionView,
+    width: Pixels,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let mut panel = div()
@@ -1342,7 +1509,8 @@ fn side_panel(
         .flex_col()
         .gap_3()
         .flex_none()
-        .w(px(270.))
+        .w(width)
+        .h_full()
         .p_4()
         .border_l_1()
         .border_color(c(theme::BORDER))
@@ -1359,16 +1527,14 @@ fn side_panel(
                 .gap_1()
                 .p_3()
                 .rounded(theme::radius())
-                .bg(theme::accent_soft())
+                .bg(c(theme::SURFACE_SOFT))
                 .border_1()
-                .border_color(c(theme::ACCENT))
-                .child(
-                    div()
-                        .text_size(px(theme::TEXT_META))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
-                        .child(tr("ui.cockpit.next_decision")),
-                )
+                .border_color(c(theme::BORDER))
+                // Neutral until it is the user's turn: the accent is kept for "your turn".
+                .child(section_label_icon(
+                    AppIcon::HumanGate,
+                    tr("ui.cockpit.next_decision"),
+                ))
                 .child(div().text_size(px(theme::TEXT_SECONDARY)).child(trf(
                     "ui.cockpit.next_decision_body",
                     &[
@@ -1378,6 +1544,7 @@ fn side_panel(
                 ))),
         );
     }
+    panel = panel.children(workdirs_section(exec, cx));
     panel = panel.child(sessions_section(shell, cx));
     panel = panel.child(section_label(tr("ui.cockpit.checkpoints")));
     if exec.checkpoints.is_empty() {
@@ -1430,4 +1597,49 @@ fn side_panel(
         );
     }
     panel
+}
+
+/// Where the agents work (worktree or repository), with a button to open the folder.
+fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div> {
+    if exec.workdirs.is_empty() {
+        return None;
+    }
+    let mut section = div().flex().flex_col().gap_1().child(section_label_icon(
+        AppIcon::Worktree,
+        tr("ui.cockpit.workdir_title"),
+    ));
+    for (ix, dir) in exec.workdirs.iter().enumerate() {
+        let open = dir.clone();
+        section = section.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(with_tooltip(
+                    div()
+                        .id(("workdir", ix))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(theme::MONO)
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_STRONG_MUTED))
+                        .child(dir.clone()),
+                    dir.clone().into(),
+                ))
+                .child(
+                    icon_button(
+                        ("open-workdir", ix),
+                        AppIcon::FolderOpen,
+                        tr("ui.cockpit.workdir_open"),
+                        IconBtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        lifecycle::open_result(this, crate::editor::open_folder(&open));
+                        cx.notify();
+                    })),
+                ),
+        );
+    }
+    Some(section)
 }
