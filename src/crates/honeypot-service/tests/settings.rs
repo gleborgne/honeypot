@@ -29,9 +29,7 @@ async fn settings_round_trip_and_apply_limits() {
     settings["language"] = json!("fr");
     settings["notifications"]["finished"] = json!(false);
     settings["harness_limits"] = json!({ "total": 3, "per_harness": { "fake": 2 } });
-    let (status, saved) = service
-        .call(Method::PUT, "/settings", Some(settings))
-        .await;
+    let (status, saved) = service.call(Method::PUT, "/settings", Some(settings)).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
     assert_eq!(saved["settings"]["language"], "fr");
 

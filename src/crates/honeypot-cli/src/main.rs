@@ -17,7 +17,9 @@ use std::process::ExitCode;
 
 use anyhow::{Context, anyhow};
 use clap::{ArgGroup, Args, Parser, Subcommand};
-use honeypot_config::{ScaffoldError, Severity, load_root, scaffold_root, schema, validate::validate};
+use honeypot_config::{
+    ScaffoldError, Severity, load_root, scaffold_root, schema, validate::validate,
+};
 use honeypot_i18n::t;
 use honeypot_service::{
     DEFAULT_PORT, FakeSetup, HarnessSetup, Service, ServiceConfig, resolve_root,

@@ -23,7 +23,7 @@ pub mod validate;
 
 pub use loader::{Catalog, ConfigFile, Diagnostic, Severity, Skill, load_root};
 pub use model::{AgentDef, Orchestration, ProjectConfig, Step};
-pub use scaffold::{ScaffoldError, scaffold_root};
 pub use resolve::{
     ResolveError, ResolveOptions, ResolvedOrchestration, resolve, resolve_agent, resolve_with,
 };
+pub use scaffold::{ScaffoldError, scaffold_root};

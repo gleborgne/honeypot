@@ -269,7 +269,10 @@ mod tests {
         };
         settings.notifications.review = false;
         settings.harness_limits.total = Some(6);
-        settings.harness_limits.per_harness.insert("claude".into(), 4);
+        settings
+            .harness_limits
+            .per_harness
+            .insert("claude".into(), 4);
         settings
             .harness_limits
             .per_harness
@@ -283,8 +286,11 @@ mod tests {
     fn partial_and_unknown_fields_are_accepted() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        std::fs::write(&path, r#"{"language":"en","later":1,"notifications":{"review":false}}"#)
-            .unwrap();
+        std::fs::write(
+            &path,
+            r#"{"language":"en","later":1,"notifications":{"review":false}}"#,
+        )
+        .unwrap();
         let settings = MachineSettings::load_file(&path).unwrap();
         assert_eq!(settings.language.as_deref(), Some("en"));
         assert!(!settings.notifications.review);
@@ -336,10 +342,7 @@ mod tests {
 
     #[test]
     fn quota_keys() {
-        assert_eq!(
-            parse_quota_key("claude"),
-            Some((HarnessKind::Claude, None))
-        );
+        assert_eq!(parse_quota_key("claude"), Some((HarnessKind::Claude, None)));
         assert_eq!(
             parse_quota_key("codex/work"),
             Some((HarnessKind::Codex, Some("work".into())))

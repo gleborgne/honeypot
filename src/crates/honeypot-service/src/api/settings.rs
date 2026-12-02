@@ -108,9 +108,7 @@ pub async fn put(
     }
     {
         let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
-        settings
-            .save(&state.core.layout)
-            .map_err(settings_error)?;
+        settings.save(&state.core.layout).map_err(settings_error)?;
     }
     apply_limits(&state.core, &settings);
     Ok(Json(view(&state, settings)))
