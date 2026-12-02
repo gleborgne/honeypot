@@ -44,7 +44,11 @@ pub fn read_error_text(locale: &str, detail: &str) -> String {
 
 /// French puts a space before the colon, English does not.
 fn sep(locale: &str) -> &'static str {
-    if locale.starts_with("fr") { " : " } else { ": " }
+    if locale.starts_with("fr") {
+        " : "
+    } else {
+        ": "
+    }
 }
 
 /// Drops the trailing " at line 3 column 5": the line is shown apart.

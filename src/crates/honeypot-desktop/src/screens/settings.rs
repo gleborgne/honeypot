@@ -1088,37 +1088,6 @@ fn mono_meta(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-fn machine_card(cx: &mut Context<Shell>) -> Div {
-    card()
-        .p_4()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .child(icon(AppIcon::Settings, ICON).text_color(c(theme::TEXT_SUBTLE)))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(tr("ui.settings.machine")),
-                )
-                .child(muted(tr("ui.settings.machine_help"))),
-        )
-        .child(
-            button(
-                "settings-machine",
-                tr("ui.settings.machine_open"),
-                BtnKind::Secondary,
-            )
-            .on_click(
-                cx.listener(|this, _, window, cx| this.go(Route::GlobalSettings, window, cx)),
-            ),
-        )
-}
-
 /// No project yet: what a project is, and the button to create one.
 fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let projects_dir = shell
@@ -1260,7 +1229,7 @@ fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         }
         page = page.child(list);
     }
-    page.child(machine_card(cx))
+    page
 }
 
 fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
@@ -1816,7 +1785,6 @@ fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .child(agents_card(d, cx))
         .child(prompt_card(d, cx))
         .child(project_learned::render(shell, cx))
-        .child(machine_card(cx))
 }
 
 pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {

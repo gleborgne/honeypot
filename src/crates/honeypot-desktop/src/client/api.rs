@@ -1208,9 +1208,10 @@ fn first_line(text: &str) -> String {
     out
 }
 
-/// The translation of `{prefix}.{value}`; the value itself when the catalogue does not know it.
+/// The translation of `{prefix}{value}` (the prefix ends with a dot); the value itself when the
+/// catalogue does not know it.
 fn label(prefix: &str, value: &str) -> String {
-    let key = format!("{prefix}.{value}");
+    let key = format!("{prefix}{value}");
     let text = trf(&key, &[]).to_string();
     if text == key { value.to_owned() } else { text }
 }
@@ -1245,14 +1246,14 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             state,
             reason,
         } => {
-            let mut text = format!("{step} → {}", label("ui.log.step_state", &snake(state)));
+            let mut text = format!("{step} → {}", label("ui.log.step_state.", &snake(state)));
             if let Some(reason) = reason.as_deref().filter(|r| !r.is_empty()) {
                 text.push_str(&format!(" ({reason})"));
             }
             (LogKind::Event, text)
         }
         ExecutionEvent::StatusChanged { status, reason } => {
-            let mut text = format!("→ {}", label("cli.exec_status", &snake(status)));
+            let mut text = format!("→ {}", label("cli.exec_status.", &snake(status)));
             if let Some(reason) = reason.as_deref().filter(|r| !r.is_empty()) {
                 text.push_str(&format!(" ({reason})"));
             }
@@ -1278,10 +1279,10 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             (LogKind::Event, format!("{step} ? {}", first_line(prompt)))
         }
         ExecutionEvent::HumanAnswered { answer, .. } => {
-            (LogKind::You, label("ui.log.answer", &snake_kind(answer)))
+            (LogKind::You, label("ui.log.answer.", &snake_kind(answer)))
         }
         ExecutionEvent::PermissionAnswered { decision, .. } => {
-            (LogKind::You, label("ui.log.decision", &snake(decision)))
+            (LogKind::You, label("ui.log.decision.", &snake(decision)))
         }
         ExecutionEvent::Rewound { to, .. } => (
             LogKind::You,

@@ -47,7 +47,9 @@ fn codes_in(text: &str) -> Vec<String> {
 fn settings_codes() -> Vec<String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../honeypot-store/src/settings.rs");
     let text = std::fs::read_to_string(path).expect("read the store settings");
-    let start = text.find("pub fn code(&self)").expect("SettingsError::code");
+    let start = text
+        .find("pub fn code(&self)")
+        .expect("SettingsError::code");
     let body = &text[start..];
     let body = &body[..body.find("\n    }\n").unwrap_or(body.len())];
     body.split("=> \"")
@@ -60,7 +62,10 @@ fn settings_codes() -> Vec<String> {
 #[test]
 fn every_error_code_is_translated() {
     let mut files = Vec::new();
-    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
     let mut codes: Vec<String> = files
         .iter()
         .flat_map(|f| codes_in(&std::fs::read_to_string(f).expect("read a source")))

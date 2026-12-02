@@ -144,11 +144,11 @@ fn lookup(locale: &str, key: &str, args: &[(&str, String)]) -> Option<String> {
     if let Some(text) = _rust_i18n_try_translate(locale, key) {
         return Some(text.into_owned());
     }
-    let other = _rust_i18n_try_translate(locale, &format!("{key}.other"))?;
+    let other = _rust_i18n_try_translate(locale, format!("{key}.other"))?;
     let count = plural_count(&other, args).unwrap_or(0);
     let category = plural_category(locale, count);
-    _rust_i18n_try_translate(locale, &format!("{key}.{category}"))
-        .or_else(|| _rust_i18n_try_translate(locale, &format!("{key}.other")))
+    _rust_i18n_try_translate(locale, format!("{key}.{category}"))
+        .or_else(|| _rust_i18n_try_translate(locale, format!("{key}.other")))
         .map(|t| t.into_owned())
 }
 
@@ -321,7 +321,9 @@ mod tests {
     /// French speaks to the user with "tu", never "vous".
     #[test]
     fn french_uses_tu() {
-        let words = [" vous ", " vous.", "vous,", "Vous ", " votre ", "Votre ", " vos ", "Vos "];
+        let words = [
+            " vous ", " vous.", "vous,", "Vous ", " votre ", "Votre ", " vos ", "Vos ",
+        ];
         for (ix, line) in catalogue_text("fr").lines().enumerate() {
             if line.trim_start().starts_with('#') {
                 continue;

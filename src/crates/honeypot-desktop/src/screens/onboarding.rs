@@ -328,11 +328,12 @@ fn failed(failure: &Failure, url: Option<String>, cx: &mut Context<Shell>) -> An
         )
         .child(div().child(failure_text(failure)));
     if port_taken {
-        let url = url.unwrap_or_default();
-        panel = panel.child(muted(trf(
-            "ui.service.failure.port_in_use_help",
-            &[("url", url)],
-        )));
+        // The mock (and an app without a service address) has no URL to name.
+        let help = match url {
+            Some(url) => trf("ui.service.failure.port_in_use_help", &[("url", url)]),
+            None => tr("ui.service.failure.port_in_use_help_local"),
+        };
+        panel = panel.child(muted(help));
     }
     if let Failure::Exited(output) = failure
         && !output.is_empty()
