@@ -783,12 +783,17 @@ pub fn form_section(title: SharedString, body: impl IntoElement) -> Div {
 pub fn field_error(text: impl Into<SharedString>) -> Div {
     div()
         .flex()
-        .items_center()
+        .items_start()
         .gap_1()
         .text_size(px(theme::TEXT_META))
         .text_color(c(theme::DANGER))
-        .child(icon(AppIcon::CircleAlert, 12.))
-        .child(text.into())
+        .child(
+            div()
+                .flex_none()
+                .pt(px(2.))
+                .child(icon(AppIcon::CircleAlert, 12.)),
+        )
+        .child(div().flex_1().min_w_0().child(text.into()))
 }
 
 /// A one-line text input with a value, redrawing the screen on every change.
