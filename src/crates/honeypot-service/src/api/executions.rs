@@ -8,8 +8,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use honeypot_config::ResolveError;
 use honeypot_config::model::RepoConfig;
+use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
+use honeypot_config::{ResolveError, ResolvedOrchestration};
 use honeypot_core::projection::{
     ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, StepRecord, WorkspaceRecord,
 };
@@ -17,6 +18,7 @@ use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionStatus, ProjectEvent, ProjectId, StepId, TaskId,
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
+use honeypot_engine::scheduler::QueueReason;
 use honeypot_engine::{EngineError, StartRequest, TaskSpec, WorkspaceMode};
 use honeypot_git::Repo;
 use jiff::Timestamp;
@@ -52,8 +54,94 @@ pub struct ExecutionView {
     /// Steps running now, innermost last (live executions only): what "cancel the
     /// step" and "go back" act on.
     running_steps: Vec<StepId>,
+    /// Agents of each step in the frozen configuration (journal step id), with the
+    /// harness and model they run on: "who works on this step, with what".
+    step_agents: BTreeMap<String, Vec<StepAgentView>>,
+    /// Agents of this execution waiting for a slot, and why (live executions only).
+    queue: Vec<QueuedView>,
     started_at: Option<Timestamp>,
     updated_at: Option<Timestamp>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct StepAgentView {
+    name: String,
+    harness: String,
+    model: Option<String>,
+    /// `step`, `supervisor` or `sub_agent` (one the supervisor may call).
+    role: &'static str,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct QueuedView {
+    step: Option<StepId>,
+    /// `claude`, or `claude/work` for a named account.
+    quota: String,
+    /// `quota_paused`, `project_limit`, `harness_limit`, `total_limit` or `ready`.
+    reason: &'static str,
+    /// The limit that holds it, for the `*_limit` reasons.
+    limit: Option<usize>,
+}
+
+fn agent_view(agent: &ResolvedAgent, role: &'static str) -> StepAgentView {
+    StepAgentView {
+        name: agent.name.clone(),
+        harness: agent.harness.to_string(),
+        model: agent.model.clone(),
+        role,
+    }
+}
+
+/// The agents of every step of a frozen configuration, by journal step id.
+pub(crate) fn step_agents(config: &serde_json::Value) -> BTreeMap<String, Vec<StepAgentView>> {
+    fn walk(prefix: &str, steps: &[ResolvedStep], out: &mut BTreeMap<String, Vec<StepAgentView>>) {
+        for step in steps {
+            let id = format!("{prefix}{}", step.id());
+            match step {
+                ResolvedStep::Agent(s) => {
+                    out.insert(id, vec![agent_view(&s.agent, "step")]);
+                }
+                ResolvedStep::Supervised(s) => {
+                    let mut agents = vec![agent_view(&s.supervisor, "supervisor")];
+                    agents.extend(s.allowed_agents.iter().map(|a| agent_view(a, "sub_agent")));
+                    out.insert(id, agents);
+                }
+                ResolvedStep::Loop(s) => walk(prefix, &s.steps, out),
+                ResolvedStep::Orchestration(s) => walk(&format!("{id}."), &s.scope.steps, out),
+                ResolvedStep::HumanGate(_) | ResolvedStep::Action(_) => {}
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    if let Ok(resolved) = serde_json::from_value::<ResolvedOrchestration>(config.clone()) {
+        walk("", &resolved.root.steps, &mut out);
+    }
+    out
+}
+
+/// The queued agents of execution `id`, with why they wait.
+fn queue_of(core: &Core, id: &ExecutionId) -> Vec<QueuedView> {
+    core.engine
+        .scheduler()
+        .queued()
+        .into_iter()
+        .filter(|q| q.request.execution.as_ref() == Some(id))
+        .map(|q| {
+            let (reason, limit) = match q.reason {
+                QueueReason::QuotaPaused => ("quota_paused", None),
+                QueueReason::ProjectLimit { limit } => ("project_limit", Some(limit)),
+                QueueReason::HarnessLimit { limit } => ("harness_limit", Some(limit)),
+                QueueReason::TotalLimit { limit } => ("total_limit", Some(limit)),
+                QueueReason::Ready => ("ready", None),
+            };
+            QueuedView {
+                step: q.request.step,
+                quota: q.request.quota.to_string(),
+                reason,
+                limit,
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn view(
@@ -66,6 +154,8 @@ pub(crate) fn view(
         workspace: state.workspace.clone(),
         rewinds: state.rewinds.clone(),
         running_steps: core.engine.running_steps(id),
+        step_agents: step_agents(&state.resolved_config),
+        queue: queue_of(core, id),
         id: id.clone(),
         project: exec.project.clone(),
         task: exec.task.clone(),

@@ -11,10 +11,17 @@ use honeypot_engine::EngineError;
 use honeypot_engine::tools::{AgentInfo, AgentStatus, Role};
 use serde::{Deserialize, Serialize};
 
+use std::sync::Arc;
+
+use honeypot_core::{ExecutionStatus, HarnessKind};
+use honeypot_engine::TaskSpec;
+use honeypot_engine::scheduler::QuotaKey;
+
 use super::executions::{ExecutionView, lookup, view};
-use super::{ApiJson, execution_id};
+use super::tasks::find_task;
+use super::{ApiJson, ApiQuery, execution_id};
 use crate::AppState;
-use crate::core::Core;
+use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
 
 /// Engine errors of a control action on an execution that exists.
@@ -45,15 +52,52 @@ pub async fn pause(
     current(core, &id)
 }
 
+/// Resume: a paused execution goes on; an `Interrupted` one (the service stopped while
+/// it ran) starts again from its first step that did not succeed (§8).
 pub async fn resume(
     State(state): State<AppState>,
     Path(execution): Path<String>,
 ) -> ApiResult<Json<ExecutionView>> {
     let core = &state.core;
     let id = execution_id(execution);
-    lookup(core, &id)?;
-    core.engine.resume(&id).map_err(|e| control_error(&id, e))?;
+    let (exec, st) = lookup(core, &id)?;
+    let live = core.engine.live_executions().contains(&id);
+    if !live && st.lifecycle == ExecutionStatus::Interrupted {
+        resume_interrupted(core, &id, &exec).await?;
+    } else {
+        core.engine.resume(&id).map_err(|e| control_error(&id, e))?;
+    }
     current(core, &id)
+}
+
+/// Runs an interrupted execution again, with the task as the project knows it now.
+async fn resume_interrupted(core: &Arc<Core>, id: &ExecutionId, exec: &ExecRef) -> ApiResult<()> {
+    let pstate = core.project_state(&exec.project)?;
+    let record = find_task(&pstate, &exec.task)?;
+    let task = TaskSpec {
+        id: exec.task.clone(),
+        title: record.title.clone(),
+        description: record.description.clone(),
+        success_criteria: record.success_criteria.clone(),
+    };
+    let engine = core.engine.clone();
+    let (project, execution) = (exec.project.clone(), id.clone());
+    // Restoring a checkpoint runs git: off the async threads.
+    let handle =
+        tokio::task::spawn_blocking(move || engine.resume_interrupted(&project, &execution, task))
+            .await
+            .map_err(ApiError::internal)?
+            .map_err(|e| match e {
+                EngineError::NotInterrupted(_) | EngineError::UnknownRepo(_) => ApiError::from(e),
+                other => ApiError::invalid("resume_failed", other.to_string()),
+            })?;
+    core.forget_settled(id);
+    let waiter = id.clone();
+    tokio::spawn(async move {
+        let outcome = handle.wait().await;
+        tracing::info!(execution = %waiter, status = ?outcome.status, "resumed execution ended");
+    });
+    Ok(())
 }
 
 #[derive(Deserialize, Default)]
@@ -181,7 +225,14 @@ pub async fn agents(
     let (_, st) = lookup(core, &id)?;
     let live = core.engine.live_executions().contains(&id);
     let mut agents: Vec<AgentInfo> = if live {
-        core.engine.agents(&id)
+        let mut agents = core.engine.agents(&id);
+        // A resumed execution keeps the lanes of its runs before the interruption.
+        for old in journal_agents(core, &id)? {
+            if !agents.iter().any(|a| a.id == old.id) {
+                agents.push(old);
+            }
+        }
+        agents
     } else {
         journal_agents(core, &id)?
     };
@@ -272,10 +323,54 @@ pub struct HarnessesView {
     total_limit: Option<usize>,
     running: usize,
     harnesses: Vec<HarnessUsageView>,
+    /// With `?check=true`: is each harness installed, which version, logged in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    health: Option<Vec<honeypot_harness::doctor::HarnessHealth>>,
 }
 
-/// Use of each harness by the global scheduler (§4): the header counters.
-pub async fn harnesses(State(state): State<AppState>) -> Json<HarnessesView> {
+/// "Retry now" on a quota the harness reported exhausted (§4): the quota `claude` or
+/// `claude/work` comes back at once, and the agents waiting on it start again. When it is
+/// still exhausted, the next agent turn pauses it again. Returns the harnesses view.
+pub async fn retry_quota(
+    State(state): State<AppState>,
+    Path(quota): Path<String>,
+) -> ApiResult<Json<HarnessesView>> {
+    let (harness, account) = match quota.split_once('/') {
+        Some((h, a)) => (h, Some(a)),
+        None => (quota.as_str(), None),
+    };
+    let kind: HarnessKind = serde_json::from_value(serde_json::Value::String(harness.to_owned()))
+        .map_err(|_| {
+        ApiError::not_found("unknown_harness", format!("no harness {harness:?}"))
+    })?;
+    match account.filter(|a| !a.is_empty()) {
+        None => state.core.engine.restore_quota(kind),
+        Some(account) => state
+            .core
+            .engine
+            .scheduler()
+            .restore_quota(&QuotaKey::account(kind, account)),
+    }
+    Ok(harnesses(State(state), ApiQuery(HarnessesQuery::default())).await)
+}
+
+#[derive(Deserialize, Default)]
+pub struct HarnessesQuery {
+    #[serde(default)]
+    check: bool,
+}
+
+/// Use of each harness by the global scheduler (§4): the header counters. With
+/// `?check=true`, also their health (no LLM call).
+pub async fn harnesses(
+    State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<HarnessesQuery>,
+) -> Json<HarnessesView> {
+    let health = if query.check {
+        Some(super::settings::harness_health().await)
+    } else {
+        None
+    };
     let scheduler = state.core.engine.scheduler();
     let (total_limit, running, usage) =
         scheduler.inspect(|s| (s.limits().total, s.running_total(), s.quota_usage()));
@@ -295,5 +390,6 @@ pub async fn harnesses(State(state): State<AppState>) -> Json<HarnessesView> {
                 paused: u.paused,
             })
             .collect(),
+        health,
     })
 }

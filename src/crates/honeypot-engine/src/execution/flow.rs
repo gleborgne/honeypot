@@ -95,8 +95,14 @@ pub(crate) struct LoopExit {
 
 /// Runs the whole execution, then journals its final status.
 pub(crate) async fn drive(ctx: Arc<ExecutionCtx>) -> ExecutionOutcome {
+    drive_from(ctx, 0).await
+}
+
+/// Runs the execution from its top-level step `start` (a resumed execution skips the
+/// steps that already succeeded), then journals its final status.
+pub(crate) async fn drive_from(ctx: Arc<ExecutionCtx>, start: usize) -> ExecutionOutcome {
     let root = ctx.root_scope.clone();
-    let result = run_steps(&ctx, &root, &ctx.resolved.root.steps, None).await;
+    let result = run_steps_from(&ctx, &root, &ctx.resolved.root.steps, None, start).await;
     let (status, reason) = match result {
         Ok(Flow::Next | Flow::LoopExit) => (ExecutionStatus::Succeeded, None),
         Ok(Flow::Goto(target)) => (
@@ -122,8 +128,19 @@ pub(crate) fn run_steps<'a>(
     steps: &'a [ResolvedStep],
     exit: Option<&'a LoopExit>,
 ) -> BoxFut<'a, Result<Flow, Halt>> {
+    run_steps_from(ctx, scope, steps, exit, 0)
+}
+
+/// [`run_steps`] starting at the step of index `start`.
+fn run_steps_from<'a>(
+    ctx: &'a Arc<ExecutionCtx>,
+    scope: &'a Scope,
+    steps: &'a [ResolvedStep],
+    exit: Option<&'a LoopExit>,
+    start: usize,
+) -> BoxFut<'a, Result<Flow, Halt>> {
     Box::pin(async move {
-        let mut i = 0;
+        let mut i = start;
         while let Some(step) = steps.get(i) {
             match run_step(ctx, scope, step, steps).await? {
                 Flow::Next | Flow::LoopExit => i += 1,

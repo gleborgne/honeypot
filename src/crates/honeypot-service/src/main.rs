@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use clap::Parser;
-use honeypot_service::{FakeSetup, HarnessSetup, Service, ServiceConfig};
+use honeypot_service::{FakeSetup, HarnessSetup, Service, ServiceConfig, resolve_root};
 use honeypot_store::DataLayout;
 use tracing_subscriber::EnvFilter;
 
@@ -20,9 +20,10 @@ struct Args {
     #[arg(long, env = "HONEYPOT_DATA_DIR")]
     data_dir: Option<PathBuf>,
 
-    /// HoneyPot root folder (agents, orchestrations, projects).
+    /// HoneyPot root folder (agents, orchestrations, projects). Default: the one saved in
+    /// the machine settings (`settings.json` in the data folder).
     #[arg(long, env = "HONEYPOT_ROOT")]
-    root: PathBuf,
+    root: Option<PathBuf>,
 
     /// Dev option: also register the fake harness (`fake` agents), with an optional
     /// YAML scenario. Never a real LLM.
@@ -43,7 +44,12 @@ async fn main() -> anyhow::Result<()> {
         Some(dir) => DataLayout::new(dir),
         None => DataLayout::default_location().context("cannot find the user data folder")?,
     };
-    let mut config = ServiceConfig::new(layout, args.root);
+    honeypot_i18n::init_from_env();
+    let Some((root, source)) = resolve_root(&layout, args.root)? else {
+        anyhow::bail!(honeypot_i18n::t!("cli.serve.no_root"));
+    };
+    let mut config = ServiceConfig::new(layout, root);
+    config.root_source = source;
     config.addr = SocketAddr::from((Ipv4Addr::LOCALHOST, args.port));
     if let Some(fake) = args.fake {
         let script =

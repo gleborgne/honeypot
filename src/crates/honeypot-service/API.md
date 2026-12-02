@@ -134,10 +134,17 @@ journals written before it was recorded), `rewinds: [{to, forced, seq, rewound_a
 | POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`) |
 | GET | `/executions/{e}/scratchpad` | the execution's scratchpad, as text (empty if none) |
 | GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, harness}]}` (the cockpit lanes; from memory while live, else rebuilt from the journal: `agent_registered` + `agent_status_changed` events; agents left queued/running there are reported `failed`) |
-| GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler |
+| GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler. `?check=true` adds `health: [{harness, program, installed, path, version, logged_in}]` (PATH lookup, `--version`, credentials file; no LLM call; cached 30 s; `logged_in: null` = cannot tell) |
 
 Control actions on an execution that ended answer 409 `not_running`. Cancel and rewind are applied
 by the execution's own task: the answer can come before their events.
+
+### Machine settings and service control
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes}`. `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
+| PUT | `/settings` | the whole `settings` object; limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
+| POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
 
 ### Agent sessions as a chat (§6 "Mode chat")
 | Method | Path | Notes |

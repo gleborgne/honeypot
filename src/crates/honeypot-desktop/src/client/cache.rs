@@ -23,7 +23,7 @@ pub const TTL: Duration = Duration::from_secs(5);
 const WORKERS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Key {
+pub(super) enum Key {
     Projects,
     Counters,
     Kanban,
@@ -41,10 +41,13 @@ enum Key {
     Chat(ChatId),
     Sessions(ExecutionId),
     Transcript(ExecutionId, String),
+    TaskInfo(TaskId),
+    ExecutionById(TaskId, ExecutionId),
+    Quotas,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Value {
+pub(super) enum Value {
     Projects(Vec<ProjectSummary>),
     Counters(Counters),
     Kanban(Vec<TaskCard>),
@@ -62,6 +65,8 @@ enum Value {
     Chat(Box<ChatDetail>),
     Sessions(Vec<AgentSession>),
     Transcript(Box<AgentTranscript>),
+    TaskInfo(Box<TaskInfo>),
+    Quotas(Vec<QuotaState>),
 }
 
 fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
@@ -85,6 +90,11 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Transcript(execution, agent) => {
             Value::Transcript(Box::new(client.transcript(execution, agent)?))
         }
+        Key::TaskInfo(task) => Value::TaskInfo(Box::new(client.task_info(task)?)),
+        Key::ExecutionById(task, execution) => {
+            Value::Execution(Some(Box::new(client.execution_by_id(task, execution)?)))
+        }
+        Key::Quotas => Value::Quotas(client.quotas()?),
     })
 }
 
@@ -166,7 +176,16 @@ impl CachedClient {
         Self { inner, shared }
     }
 
-    fn read<T>(&self, key: Key, pick: impl FnOnce(&Value) -> Option<T>) -> ClientResult<T> {
+    /// The client the cache reads from (for the calls that go straight through).
+    pub(super) fn inner(&self) -> &dyn ServiceClient {
+        self.inner.as_ref()
+    }
+
+    pub(super) fn read<T>(
+        &self,
+        key: Key,
+        pick: impl FnOnce(&Value) -> Option<T>,
+    ) -> ClientResult<T> {
         let mut state = self.shared.state();
         let generation = state.generation;
         let (answer, fresh) = match state.entries.get(&key) {
@@ -188,7 +207,7 @@ impl CachedClient {
     }
 
     /// A write went through: everything may have changed.
-    fn wrote<T>(&self, result: ClientResult<T>) -> ClientResult<T> {
+    pub(super) fn wrote<T>(&self, result: ClientResult<T>) -> ClientResult<T> {
         if result.is_ok() {
             self.shared.invalidate();
             self.shared.broadcast(ServiceEvent::Changed);
@@ -533,6 +552,19 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.reload_catalog())
     }
 
+    // Machine settings: read off the UI thread (settings screen, notifier), never cached.
+    fn global_settings(&self) -> ClientResult<GlobalSettings> {
+        self.inner.global_settings()
+    }
+
+    fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
+        self.inner.save_global_settings(settings)
+    }
+
+    fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
+        self.inner.harness_health()
+    }
+
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
         self.read(Key::Settings(project.clone()), |v| match v {
             Value::Settings(x) => Some(x.as_ref().clone()),
@@ -654,6 +686,26 @@ mod tests {
 
         struct MockDown(Down);
         crate::client::config::unavailable_config_client!(MockDown);
+        impl LifecycleClient for MockDown {
+            fn task_info(&self, _: &TaskId) -> ClientResult<TaskInfo> {
+                unimplemented!()
+            }
+            fn execution_by_id(&self, _: &TaskId, _: &ExecutionId) -> ClientResult<ExecutionView> {
+                unimplemented!()
+            }
+            fn quotas(&self) -> ClientResult<Vec<QuotaState>> {
+                unimplemented!()
+            }
+            fn cancel_execution(&self, _: &ExecutionId) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn rewind(&self, _: &ExecutionId, _: &str, _: bool) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn retry_quota(&self, _: &str) -> ClientResult<()> {
+                unimplemented!()
+            }
+        }
         impl ServiceClient for MockDown {
             fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
                 Err(ClientError::Unavailable("down".into()))

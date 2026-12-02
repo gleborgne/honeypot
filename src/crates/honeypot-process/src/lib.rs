@@ -185,3 +185,57 @@ fn unix_kill_group(pid: u32) {
         tracing::debug!(pid, "killpg failed (group probably already gone)");
     }
 }
+
+/// Finds a program on the `PATH`, like a shell would: on Windows, the extensions of
+/// `PATHEXT` are tried (`claude` → `claude.cmd`). A path with a separator is only checked,
+/// not searched.
+pub fn find_program(program: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    find_program_in(program, std::env::split_paths(&path))
+}
+
+/// [`find_program`] in the given folders.
+pub fn find_program_in(program: &str, dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    let direct = std::path::Path::new(program);
+    if direct.components().count() > 1 {
+        return candidates(direct).into_iter().find(|p| p.is_file());
+    }
+    dirs.into_iter()
+        .flat_map(|dir| candidates(&dir.join(program)))
+        .find(|p| p.is_file())
+}
+
+/// The files a command name can be.
+fn candidates(base: &std::path::Path) -> Vec<PathBuf> {
+    if !cfg!(windows) || base.extension().is_some() {
+        return vec![base.to_path_buf()];
+    }
+    // A file without an extension is not runnable on Windows.
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    exts.split(';')
+        .filter(|e| !e.is_empty())
+        .map(|ext| {
+            let mut name = base.as_os_str().to_owned();
+            name.push(ext.to_ascii_lowercase());
+            PathBuf::from(name)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+
+    #[test]
+    fn finds_a_program_in_the_given_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = if cfg!(windows) { "tool.cmd" } else { "tool" };
+        std::fs::write(dir.path().join(name), "").unwrap();
+        let folders = [PathBuf::from("/nope"), dir.path().to_path_buf()];
+        assert_eq!(
+            find_program_in("tool", folders),
+            Some(dir.path().join(name))
+        );
+        assert_eq!(find_program_in("other", [dir.path().to_path_buf()]), None);
+    }
+}
