@@ -247,6 +247,14 @@ fn group_section(
             ],
         ));
     }
+    if group == HomeGroup::ToResume {
+        let cards: Vec<&crate::client::TaskCard> = rows.iter().map(|r| &r.card).collect();
+        if let Some(resume) =
+            crate::screens::lifecycle::resume_all_button("home-resume-all", &cards, cx)
+        {
+            header = header.child(div().flex_1()).child(resume);
+        }
+    }
     let mut section = div().flex().flex_col().gap_2().child(header);
     if !folded {
         let mut list = card().overflow_hidden();
@@ -283,13 +291,16 @@ fn row_view(
         } else {
             theme::TEXT_STRONG_MUTED
         };
-        why = why.child(
+        // A long reason is cut: its tooltip holds the full text.
+        why = why.child(with_tooltip(
             div()
+                .id(format!("home-reason-{}", row.card.id))
                 .min_w_0()
                 .truncate()
                 .text_color(c(color))
                 .child(reason.clone()),
-        );
+            SharedString::from(reason.clone()),
+        ));
     }
     if let Some(quiet) = &row.quiet {
         why = why.child(
@@ -316,13 +327,18 @@ fn row_view(
         .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
         .on_click(cx.listener(move |this, _, window, cx| {
             if group == HomeGroup::YourTurn {
-                // A decision row opens the decision; a review opens the review.
-                let route = if review {
-                    Route::Review(id.clone())
+                // A decision row opens its decision in the inbox; a review opens the review.
+                if review {
+                    this.go(Route::Review(id.clone()), window, cx);
                 } else {
-                    Route::Inbox
-                };
-                this.go(route, window, cx);
+                    let first = crate::screens::inbox::ordered(this)
+                        .into_iter()
+                        .find(|d| d.task == id);
+                    if let Some(decision) = first {
+                        crate::screens::inbox::select(this, decision.id);
+                    }
+                    this.go(Route::Inbox, window, cx);
+                }
             } else {
                 this.open_task(&id, window, cx);
             }

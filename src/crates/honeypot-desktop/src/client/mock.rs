@@ -968,6 +968,8 @@ impl ServiceClient for MockClient {
             time: clock(s.log.len()),
             kind: LogKind::You,
             text: format!("« {} » ({agent})", message.text),
+            fact: LogFact::Instruction,
+            ..Default::default()
         };
         s.log.push(entry.clone());
         let event = ServiceEvent::Log {
@@ -1457,8 +1459,7 @@ fn activity(step: usize, step_min: i64, quiet_s: i64, total_min: i64) -> TaskAct
         step_started_at: Some(mock_ago(step_min * 60)),
         last_event_at: Some(mock_ago(quiet_s)),
         started_at: Some(mock_ago(total_min * 60)),
-        reason: None,
-        waiting_slot: None,
+        ..Default::default()
     }
 }
 
@@ -1696,6 +1697,9 @@ fn sample_tasks() -> Vec<TaskCard> {
             _ => TaskActivity::default(),
         };
         card.activity.waiting_slot = slot;
+        if card.status.is_some() {
+            card.activity.execution = Some(exec_id(card.id.as_str()));
+        }
         if let Some(status) = card.status {
             card.activity.reason = demo_reason(&exec_id(card.id.as_str()), status);
         }
@@ -2084,26 +2088,151 @@ fn clock(n: usize) -> String {
 }
 
 fn sample_log() -> Vec<LogEntry> {
-    let e = |time: &str, kind, text: &str| LogEntry {
+    // One line: time, kind, text, step, agent, fact.
+    let e = |time: &str, kind, text: &str, step: &str, agent: &str, fact: LogFact| LogEntry {
         time: time.into(),
         kind,
         text: text.into(),
+        step: (!step.is_empty()).then(|| step.to_owned()),
+        agent: (!agent.is_empty()).then(|| agent.to_owned()),
+        fact,
     };
+    let wrote = |path: &str| LogFact::Wrote(path.to_owned());
+    let ran = |cmd: &str| LogFact::Ran(cmd.to_owned());
+    use LogKind::*;
     let mut log = vec![
-        e("14:02", LogKind::Read, "src/tickets/azure.rs"),
-        e("14:03", LogKind::Write, "src/tickets/azure.rs  +42 −3"),
+        e("13:40", Read, "docs/SPEC.md", "spec", "spec", LogFact::None),
+        e(
+            "13:41",
+            Read,
+            "src/tickets/mod.rs",
+            "spec",
+            "spec",
+            LogFact::None,
+        ),
+        e(
+            "13:43",
+            Write,
+            "write_artifact plan.md",
+            "spec",
+            "spec",
+            LogFact::Artifact("plan.md".into()),
+        ),
+        e(
+            "13:44",
+            Event,
+            "spec → terminée",
+            "spec",
+            "",
+            LogFact::StepSucceeded,
+        ),
+        e(
+            "13:45",
+            Event,
+            "validation-plan ? Valide le plan d'import",
+            "validation-plan",
+            "",
+            LogFact::Review,
+        ),
+        e(
+            "13:47",
+            You,
+            "Approuvé",
+            "validation-plan",
+            "",
+            LogFact::Answered,
+        ),
+        e(
+            "13:47",
+            Event,
+            "validation-plan → terminée",
+            "validation-plan",
+            "",
+            LogFact::StepSucceeded,
+        ),
+        e(
+            "13:48",
+            Event,
+            "point de reprise avant implementation",
+            "implementation",
+            "",
+            LogFact::Checkpoint,
+        ),
+        e(
+            "14:02",
+            Read,
+            "src/tickets/azure.rs",
+            "implementation",
+            "dev-1",
+            LogFact::None,
+        ),
         e(
             "14:03",
-            LogKind::Command,
-            "cargo test tickets::  →  11 réussis",
+            Write,
+            "src/tickets/azure.rs  +42 −3",
+            "implementation",
+            "dev-1",
+            wrote("src/tickets/azure.rs"),
         ),
-        e("14:04", LogKind::Mcp, "write_artifact ado_mapping.json"),
+        e(
+            "14:03",
+            Command,
+            "cargo test tickets::",
+            "implementation",
+            "dev-2",
+            ran("cargo test tickets::"),
+        ),
+        e(
+            "14:03",
+            Command,
+            "→ test result: ok. 11 passed; 0 failed",
+            "implementation",
+            "dev-2",
+            LogFact::Tests {
+                passed: 11,
+                failed: 0,
+            },
+        ),
+        e(
+            "14:04",
+            Mcp,
+            "write_artifact ado_mapping.json",
+            "implementation",
+            "superviseur",
+            LogFact::Artifact("ado_mapping.json".into()),
+        ),
         e(
             "14:05",
-            LogKind::You,
+            You,
             "« Garde le titre du ticket tel quel. »",
+            "implementation",
+            "",
+            LogFact::Instruction,
         ),
-        e("14:05", LogKind::Write, "src/tickets/mapping.rs  +18 −6"),
+        e(
+            "14:05",
+            Write,
+            "src/tickets/mapping.rs  +18 −6",
+            "implementation",
+            "dev-1",
+            wrote("src/tickets/mapping.rs"),
+        ),
+        e(
+            "14:05",
+            Event,
+            "? Bash  psql $DATABASE_URL -f migrations/0042.sql",
+            "implementation",
+            "dev-2",
+            LogFact::Permission,
+        ),
+        e(
+            "14:06",
+            Command,
+            "→ error: could not compile `honeypot-store`",
+            "implementation",
+            "dev-3",
+            LogFact::Error,
+        ),
     ];
     // A long history, to exercise the virtualized list and "Copy all".
     log.extend((0..1500).map(synth_log_entry));
@@ -2129,23 +2258,41 @@ fn synth_log_entry(n: usize) -> LogEntry {
         "send_message superviseur",
         "list_artifacts",
     ];
+    const AGENTS: &[&str] = &["dev-1", "dev-2", "dev-1", "superviseur", "dev-3"];
     let file = FILES[n % FILES.len()];
-    let (kind, text) = match n % 7 {
-        0 | 1 | 4 => (LogKind::Read, file.to_owned()),
+    let (kind, text, fact) = match n % 7 {
+        0 | 1 | 4 => (LogKind::Read, file.to_owned(), LogFact::None),
         2 | 5 => (
             LogKind::Write,
             format!("{file}  +{} −{}", 3 + n % 17, n % 5),
+            LogFact::Wrote(file.to_owned()),
         ),
-        3 => (
-            LogKind::Command,
-            COMMANDS[(n / 7) % COMMANDS.len()].to_owned(),
+        3 => {
+            let command = COMMANDS[(n / 7) % COMMANDS.len()];
+            (
+                LogKind::Command,
+                command.to_owned(),
+                LogFact::Ran(command.to_owned()),
+            )
+        }
+        _ => (
+            LogKind::Mcp,
+            TOOLS[(n / 7) % TOOLS.len()].to_owned(),
+            LogFact::None,
         ),
-        _ => (LogKind::Mcp, TOOLS[(n / 7) % TOOLS.len()].to_owned()),
+    };
+    let agent = if kind == LogKind::Mcp {
+        "superviseur"
+    } else {
+        AGENTS[n % AGENTS.len()]
     };
     LogEntry {
         time: clock(n + 6),
         kind,
         text,
+        step: Some("implementation".into()),
+        agent: Some(agent.into()),
+        fact,
     }
 }
 

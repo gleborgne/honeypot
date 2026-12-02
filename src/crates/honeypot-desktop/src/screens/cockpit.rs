@@ -4,10 +4,11 @@
 use std::time::Duration;
 
 use gpui_kit::base::SelectableText;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_core::{ExecutionId, RequestId, StepState, TaskId};
 
-use crate::app::Shell;
+use crate::app::{Route, Shell};
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
@@ -22,6 +23,9 @@ use crate::viewmodel::{self, LogRow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
+    /// The activity summary: a few facts per step (the default tab).
+    Activity,
+    /// The raw log, filtered.
     Log,
     Diff,
     Artifacts,
@@ -36,6 +40,10 @@ pub struct CockpitState {
     pub tab: Tab,
     entries: Vec<LogEntry>,
     rows: Vec<LogRow>,
+    /// What the raw log shows, and the indexes of the lines it keeps.
+    pub(crate) log_filter: viewmodel::LogFilter,
+    log_search: Entity<InputState>,
+    visible: Vec<usize>,
     follow: bool,
     log_scroll: UniformListScrollHandle,
     log_focus: FocusHandle,
@@ -49,6 +57,8 @@ pub struct CockpitState {
     sessions: Vec<AgentSession>,
     /// Index of the session that receives the message.
     target: usize,
+    /// The recipient menu of the message bar is open.
+    target_menu: bool,
     /// The agent whose conversation the Chat tab shows, and that conversation.
     chat_agent: Option<String>,
     transcript: Option<AgentTranscript>,
@@ -75,12 +85,27 @@ impl CockpitState {
             window,
             cx,
         );
+        let log_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.calm.log.search")));
+        cx.subscribe_in(
+            &log_search,
+            window,
+            |_: &mut Shell, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
         Self {
             selected: None,
             exec: None,
-            tab: Tab::Log,
+            tab: Tab::Activity,
             entries: vec![],
             rows: vec![],
+            log_filter: viewmodel::LogFilter::default(),
+            log_search,
+            visible: vec![],
             follow: true,
             log_scroll: UniformListScrollHandle::new(),
             log_focus: cx.focus_handle(),
@@ -91,6 +116,7 @@ impl CockpitState {
             message,
             sessions: vec![],
             target: 0,
+            target_menu: false,
             chat_agent: None,
             transcript: None,
             copied: false,
@@ -108,7 +134,10 @@ impl CockpitState {
     pub fn rebuilt(&self, store: &mut Store, window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let mut fresh = Self::new(window, cx);
         fresh.tab = self.tab;
-        fresh.life.notice_dismissed = self.life.notice_dismissed;
+        fresh.log_filter = viewmodel::LogFilter {
+            search: String::new(),
+            ..self.log_filter.clone()
+        };
         fresh.side_open = self.side_open;
         if let Some(task) = self.selected.clone() {
             fresh.select(&task, store, window, cx);
@@ -130,9 +159,10 @@ impl CockpitState {
         if self.selected.as_ref() != Some(task) {
             self.life.reset();
             self.target = 0;
+            self.target_menu = false;
             self.chat_agent = None;
             if self.tab == Tab::Chat {
-                self.tab = Tab::Log;
+                self.tab = Tab::Activity;
             }
         }
         self.selected = Some(task.clone());
@@ -290,7 +320,6 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .h_full()
                 .flex()
                 .flex_col()
-                .children(lifecycle::interrupted_notice(shell, cx))
                 .child(main_area(shell, window, cx)),
         )
         .into_any_element()
@@ -341,7 +370,6 @@ fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut 
 fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl IntoElement {
     let project = shell.project.as_ref().map(|p| p.as_str().to_owned());
     let groups = viewmodel::group_tasks(&shell.store.tasks, &shell.store.inbox, project.as_deref());
-    let your_turn = shell.your_turn();
     let selected = shell.cockpit.selected.clone();
     let reveal = std::mem::take(&mut shell.cockpit.reveal_task);
     let mut list = div()
@@ -360,7 +388,7 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
         // "Waiting for you": the count of the header badge and the Home, in the same words.
         // "In progress": the header counters, "2 actifs · 2 en attente".
         let count = match group {
-            viewmodel::TaskGroup::WaitingForYou => viewmodel::your_turn_text(your_turn),
+            viewmodel::TaskGroup::WaitingForYou => cards.len().to_string(),
             viewmodel::TaskGroup::InProgress => {
                 let live = viewmodel::live_counts(&cards, None);
                 if live.waiting_slot == 0 {
@@ -372,10 +400,20 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
             }
             _ => cards.len().to_string(),
         };
-        list = list.child(div().mt_2().child(section_label(format!(
-            "{} · {count}",
-            tr(group.title_key()),
-        ))));
+        let title = match group {
+            viewmodel::TaskGroup::WaitingForYou => tr("ui.home.group.your_turn"),
+            _ => tr(group.title_key()),
+        };
+        let mut heading = div().mt_2().flex().items_center().gap_2().child(
+            div()
+                .flex_1()
+                .child(section_label(format!("{title} · {count}"))),
+        );
+        if group == viewmodel::TaskGroup::Attention {
+            let refs: Vec<&TaskCard> = cards.iter().collect();
+            heading = heading.children(lifecycle::resume_all_button("tasks-resume-all", &refs, cx));
+        }
+        list = list.child(heading);
         child_ix += 1;
         for card in cards {
             let id = card.id.clone();
@@ -485,59 +523,13 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .into_any_element();
     };
     let Some(exec) = shell.cockpit.exec.clone() else {
-        // Never started: offer the launch.
-        let launch_task = card.id.clone();
-        let edit_task = card.id.clone();
-        return div()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .child(
-                div()
-                    .text_size(px(18.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(card.title.clone()),
-            )
-            .child(muted(tr("ui.cockpit.not_started")))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        icon_button(
-                            "edit-todo",
-                            AppIcon::Edit,
-                            tr("ui.cockpit.edit"),
-                            IconBtnKind::Ghost,
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                crate::screens::new_task::open_edit(this, &edit_task, window, cx)
-                            },
-                        )),
-                    )
-                    .child(
-                        button_with_icon(
-                            "launch-todo",
-                            AppIcon::Play,
-                            tr("ui.cockpit.launch"),
-                            BtnKind::Primary,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.launch = Some(LaunchDialog::for_task(&launch_task, &this.store));
-                            cx.notify();
-                        })),
-                    ),
-            )
-            .into_any_element();
+        // Never started: its whole sheet, with "Launch".
+        return not_started_sheet(shell, &card, cx);
     };
 
     let older = shell.cockpit.life.viewing.is_some();
-    let compact = Breakpoint::of(window) == Breakpoint::Compact;
+    let breakpoint = Breakpoint::of(window);
+    let compact = breakpoint == Breakpoint::Compact;
     let panel_width = layout::side_panel(window);
     // The step rail never takes more than ~45% of the work area: the log stays the largest
     // block whatever the number of steps.
@@ -554,7 +546,7 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .cloned()
             .collect()
     };
-    let decisions = decision_cards(shell, &waiting, window, cx);
+    let decisions = decision_cards(shell, &waiting, breakpoint, window, cx);
     let rail_share = if waiting.is_empty() { 0.45 } else { 0.25 };
     let rail_max = ((layout::viewport_height(window) - 150.) * rail_share).max(120.);
     let mut work = div().relative().flex_1().min_h_0().flex().child(
@@ -563,7 +555,14 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .min_w_0()
             .flex()
             .flex_col()
-            .child(lanes_and_steps(shell, &exec, rail_max))
+            .child(lanes_and_steps(
+                shell,
+                &exec,
+                rail_max,
+                waiting.len(),
+                breakpoint,
+                cx,
+            ))
             .child(tabs_panel(shell, &exec, window, cx)),
     );
     if !compact {
@@ -602,13 +601,14 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
 fn decision_cards(
     shell: &mut Shell,
     waiting: &[Decision],
+    breakpoint: Breakpoint,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Option<Stateful<Div>> {
     if waiting.is_empty() {
         return None;
     }
-    let mut band = div()
+    let band = div()
         .id("cockpit-decisions")
         .flex()
         .flex_col()
@@ -621,12 +621,32 @@ fn decision_cards(
         .border_b_1()
         .border_color(c(theme::BORDER))
         .bg(theme::accent_soft())
-        .child(section_label_icon(
-            AppIcon::HumanGate,
-            tr("ui.cockpit.your_decision"),
-        ));
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().flex_1().child(section_label_icon(
+                    AppIcon::HumanGate,
+                    tr("ui.cockpit.your_decision"),
+                )))
+                .children(other_decisions(shell, waiting, cx)),
+        );
+    // Wide windows: the cards sit side by side instead of a narrow column.
+    let wide = breakpoint == Breakpoint::Wide && waiting.len() > 1;
+    let mut cards = div().flex().gap_3();
+    cards = if wide {
+        cards.flex_wrap()
+    } else {
+        cards.flex_col()
+    };
     for decision in waiting {
-        band = band.child(div().max_w(px(960.)).child(inbox::decision_card(
+        let slot = if wide {
+            div().flex_1().min_w(px(560.)).max_w(px(960.))
+        } else {
+            div().max_w(px(960.))
+        };
+        cards = cards.child(slot.child(inbox::decision_card(
             shell,
             decision,
             inbox::CardOptions {
@@ -637,7 +657,28 @@ fn decision_cards(
             cx,
         )));
     }
-    Some(band)
+    Some(band.child(cards))
+}
+
+/// The way to the decisions of the other tasks, beside the band: "Autres décisions · 3".
+fn other_decisions(
+    shell: &Shell,
+    waiting: &[Decision],
+    cx: &mut Context<Shell>,
+) -> Option<Stateful<Div>> {
+    let others = shell.store.inbox.len().saturating_sub(waiting.len());
+    if others == 0 {
+        return None;
+    }
+    Some(
+        button_with_icon(
+            "other-decisions",
+            AppIcon::Inbox,
+            trf("ui.calm.other_decisions", &[("n", others.to_string())]),
+            BtnKind::Ghost,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.go(Route::Inbox, window, cx))),
+    )
 }
 
 fn header(
@@ -724,6 +765,25 @@ fn header(
         ))
         .child(actions)
         .children(toggle)
+        .children(harness_notice(exec).map(|n| div().w_full().child(n)))
+}
+
+/// A calm line when a harness the agents of this run use is not installed.
+fn harness_notice(exec: &ExecutionView) -> Option<Div> {
+    let mut used: Vec<&str> = exec
+        .step_agents
+        .values()
+        .flatten()
+        .map(|a| a.harness.as_str())
+        .chain(
+            exec.lanes
+                .iter()
+                .map(|l| l.harness.split(" · ").next().unwrap_or(l.harness.as_str())),
+        )
+        .collect();
+    used.sort_unstable();
+    used.dedup();
+    crate::screens::onboarding::harness_notice(&used)
 }
 
 /// The agents of a step (harness, model, who it may call) and why it waits for a slot.
@@ -954,62 +1014,279 @@ fn step_row(
     with_tooltip(row, tip.join("\n").into())
 }
 
-/// The right column of a lane: its status, then when it last did something (muted; stronger,
-/// with an alert icon, when a working agent stays silent for long). Never the accent color:
-/// it is kept for "your turn".
-fn lane_status(
-    lane: &LaneView,
-    ix: usize,
-    status: String,
-    status_color: u32,
-    now: jiff::Timestamp,
-) -> Stateful<Div> {
-    let mut column = div()
-        .id(("lane-status", ix))
-        .w(px(150.))
+/// The steps of a compact window: one horizontal strip, so the work area keeps its height.
+fn steps_strip(shell: &mut Shell, exec: &ExecutionView) -> Stateful<Div> {
+    let mut strip = div()
+        .id("steps-strip")
+        .flex()
         .flex_none()
-        .flex()
-        .flex_col()
-        .text_size(px(theme::TEXT_META))
-        .child(div().truncate().text_color(c(status_color)).child(status));
-    let Some(activity) = viewmodel::lane_activity(lane, now) else {
-        return column;
-    };
-    let line = div()
-        .flex()
         .items_center()
         .gap_1()
-        .min_w_0()
-        .children(
-            activity
-                .idle
-                .then(|| icon_colored(AppIcon::CircleAlert, 12., theme::TEXT)),
-        )
-        .child(div().truncate().child(activity.text));
-    let line = if activity.idle {
-        line.text_color(c(theme::TEXT))
-            .font_weight(FontWeight::SEMIBOLD)
-    } else {
-        line.text_color(c(theme::TEXT_SUBTLE))
-    };
-    column = column.child(line);
-    with_tooltip(column, activity.tip.into())
+        .px_5()
+        .py_2()
+        .overflow_x_scroll()
+        .track_scroll(&shell.cockpit.steps_scroll)
+        .border_b_1()
+        .border_color(c(theme::BORDER));
+    for (ix, step) in exec.steps.iter().enumerate() {
+        let look = step_look(step);
+        let current = matches!(look, StepLook::Live | StepLook::Yours | StepLook::Failed);
+        let (color, weight) = match look {
+            StepLook::Live | StepLook::Yours => (theme::TEXT, FontWeight::SEMIBOLD),
+            StepLook::Failed => (theme::DANGER, FontWeight::MEDIUM),
+            StepLook::Done => (theme::TEXT_STRONG_MUTED, FontWeight::NORMAL),
+            StepLook::Upcoming => (theme::TEXT_SUBTLE, FontWeight::NORMAL),
+        };
+        if ix > 0 {
+            strip = strip.child(
+                div()
+                    .flex_none()
+                    .w(px(12.))
+                    .h(px(1.))
+                    .bg(c(theme::BORDER_STRONG)),
+            );
+        }
+        let mut item = div()
+            .id(("strip-step", ix))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .px_1p5()
+            .py(px(3.))
+            .rounded(theme::radius_small())
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .child(step_marker(look, step, ix + 1))
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .font_weight(weight)
+                    .text_color(c(color))
+                    .child(step.id.to_string()),
+            );
+        item = match look {
+            StepLook::Live => item
+                .bg(c(theme::RUNNING_BG))
+                .border_color(c(theme::RUNNING)),
+            StepLook::Yours => item.bg(theme::accent_soft()).border_color(c(theme::ACCENT)),
+            _ => item,
+        };
+        let mut tip = vec![viewmodel::step_meta(step)];
+        if current {
+            tip.extend(viewmodel::step_started_text(step, jiff::Timestamp::now()));
+        }
+        if let Some(agents) = exec.step_agents.get(step.id.as_str()) {
+            let (main, calls) = viewmodel::step_agents_text(agents);
+            tip.extend(main);
+            tip.extend(calls);
+        }
+        strip = strip.child(with_tooltip(item, tip.join("\n").into()));
+    }
+    if std::mem::take(&mut shell.cockpit.reveal_step) && !exec.steps.is_empty() {
+        // Children alternate step / connector.
+        let current = exec.current_step.min(exec.steps.len() - 1);
+        shell.cockpit.steps_scroll.scroll_to_item(current * 2);
+    }
+    strip
 }
 
-fn lanes_and_steps(shell: &mut Shell, exec: &ExecutionView, max_height: f32) -> impl IntoElement {
+/// One agent on one line: name and harness, what it does, the file it last touched, when it
+/// last did something. A click opens its conversation.
+fn agent_row(
+    row: &viewmodel::AgentRow,
+    ix: usize,
+    has_chat: bool,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let agent = row.name.clone();
+    let mut line = div()
+        .id(("agent-row", ix))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_3()
+        .px_2()
+        .py(px(5.))
+        .rounded(theme::radius_small())
+        .text_size(px(theme::TEXT_META))
+        .child(
+            div()
+                .flex_none()
+                .size(px(7.))
+                .rounded_full()
+                .bg(c(if row.finished {
+                    theme::TEXT_SUBTLE
+                } else {
+                    theme::RUNNING
+                })),
+        )
+        .child(
+            div()
+                .w(px(150.))
+                .flex_none()
+                .min_w_0()
+                .flex()
+                .items_baseline()
+                .gap_1p5()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(theme::TEXT_SECONDARY))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(c(theme::TEXT))
+                        .child(row.name.clone()),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(row.harness.clone()),
+                ),
+        )
+        .child(
+            div()
+                .w(px(130.))
+                .flex_none()
+                .truncate()
+                .text_color(c(row.state.1))
+                .child(row.state.0.clone()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_family(theme::MONO)
+                .text_color(c(theme::TEXT_STRONG_MUTED))
+                .child(row.file.clone().unwrap_or_default()),
+        );
+    if let Some(activity) = &row.activity {
+        let mut when = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .children(
+                activity
+                    .idle
+                    .then(|| icon_colored(AppIcon::Quiet, 12., theme::TEXT)),
+            )
+            .child(activity.text.clone());
+        when = if activity.idle {
+            when.text_color(c(theme::TEXT))
+                .font_weight(FontWeight::SEMIBOLD)
+        } else {
+            when.text_color(c(theme::TEXT_SUBTLE))
+        };
+        line = line.child(when);
+    }
+    let tip = match &row.activity {
+        Some(activity) if has_chat => format!(
+            "{}\n{}",
+            activity.tip,
+            trf("ui.icons.open_chat_with", &[("agent", row.name.clone())])
+        ),
+        Some(activity) => activity.tip.clone(),
+        None => row.name.clone(),
+    };
+    if has_chat {
+        line = focusable(line)
+            .cursor_pointer()
+            .role(Role::Button)
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.cockpit.open_chat(&agent, &mut this.store);
+                cx.notify();
+            }));
+    }
+    with_tooltip(line, tip.into())
+}
+
+fn lanes_and_steps(
+    shell: &mut Shell,
+    exec: &ExecutionView,
+    max_height: f32,
+    decisions: usize,
+    breakpoint: Breakpoint,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let now = jiff::Timestamp::now();
+    // Agents: one row each. When none works, one line says why (or nothing once it ended).
+    let rows = viewmodel::agent_rows(exec, &shell.cockpit.entries, now);
+    let idle = viewmodel::idle_reason(exec, decisions);
+    let mut agents = div()
+        .id("lanes")
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap_0p5()
+        .overflow_y_scroll();
+    let show_agents = !rows.is_empty() || idle.is_some();
+    if show_agents {
+        agents = agents.child(div().pb_1().child(section_label(tr("ui.cockpit.lanes"))));
+    }
+    if let Some(idle) = idle {
+        agents = agents.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(theme::TEXT_SECONDARY))
+                .text_color(c(theme::TEXT_STRONG_MUTED))
+                .child(icon_colored(AppIcon::Info, ICON_SMALL, theme::TEXT_SUBTLE))
+                .child(idle),
+        );
+    }
+    // Agents waiting for a slot outside a known step.
+    for queued in exec.queue.iter().filter(|q| q.step.is_none()) {
+        agents = agents.child(
+            div()
+                .text_size(px(theme::TEXT_META))
+                .text_color(c(theme::LINK))
+                .child(viewmodel::queue_text(queued)),
+        );
+    }
+    for (ix, row) in rows.iter().enumerate() {
+        let has_chat = shell.cockpit.sessions.iter().any(|s| s.agent == row.name);
+        agents = agents.child(agent_row(row, ix, has_chat, cx));
+    }
+
+    if breakpoint == Breakpoint::Compact {
+        let strip = steps_strip(shell, exec);
+        let mut column = div().flex().flex_col().flex_none().child(strip);
+        if show_agents {
+            column = column.child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .max_h(px(max_height))
+                    .px_5()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(c(theme::BORDER))
+                    .child(agents),
+            );
+        }
+        return column.into_any_element();
+    }
+
     // Step timeline, with its own scroll: the current step is brought into view.
     let mut steps = div()
         .id("steps")
         .flex()
         .flex_col()
         .gap(px(2.))
-        .w(px(250.))
+        .w(px(if breakpoint == Breakpoint::Wide {
+            320.
+        } else {
+            250.
+        }))
         .flex_none()
         .overflow_y_scroll()
         .track_scroll(&shell.cockpit.steps_scroll);
     steps = steps.child(div().pb_1().child(section_label(tr("ui.cockpit.steps"))));
-    // Times are relative to the render: the live reload repaints them every few seconds.
-    let now = jiff::Timestamp::now();
     for (ix, step) in exec.steps.iter().enumerate() {
         steps = steps.child(step_row(exec, ix, step, now));
     }
@@ -1017,81 +1294,6 @@ fn lanes_and_steps(shell: &mut Shell, exec: &ExecutionView, max_height: f32) -> 
         // Child 0 is the heading.
         let current = exec.current_step.min(exec.steps.len() - 1);
         shell.cockpit.steps_scroll.scroll_to_item(current + 1);
-    }
-    // Agent lanes.
-    let mut lanes = div()
-        .id("lanes")
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .gap_2()
-        .overflow_y_scroll();
-    lanes = lanes.child(section_label(tr("ui.cockpit.lanes")));
-    if exec.lanes.is_empty() {
-        lanes = lanes.child(muted(tr("ui.cockpit.no_lanes")));
-    }
-    // Agents waiting for a slot outside a known step.
-    for queued in exec.queue.iter().filter(|q| q.step.is_none()) {
-        lanes = lanes.child(
-            div()
-                .text_size(px(theme::TEXT_META))
-                .text_color(c(theme::LINK))
-                .child(viewmodel::queue_text(queued)),
-        );
-    }
-    for (lane_ix, lane) in exec.lanes.iter().enumerate() {
-        let total: f32 = lane
-            .blocks
-            .iter()
-            .map(|(_, w)| *w as f32)
-            .sum::<f32>()
-            .max(1.0);
-        let (status, status_color) = viewmodel::lane_status_text(&lane.status);
-        let track = div()
-            .flex()
-            .flex_1()
-            .min_w(px(60.))
-            .h(px(12.))
-            .rounded(px(4.))
-            .bg(c(theme::COLUMN))
-            .overflow_hidden()
-            .children(lane.blocks.iter().map(|(kind, w)| {
-                div()
-                    .h_full()
-                    .w(relative(*w as f32 / total))
-                    .bg(c(viewmodel::block_color(*kind)))
-            }));
-        lanes = lanes.child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .w(px(120.))
-                        .flex_none()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(theme::TEXT_SECONDARY))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(lane.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(theme::TEXT_META))
-                                .text_color(c(theme::TEXT_SUBTLE))
-                                .child(lane.harness.clone()),
-                        ),
-                )
-                .child(track)
-                .child(lane_status(lane, lane_ix, status, status_color, now)),
-        );
     }
     div()
         .flex()
@@ -1103,7 +1305,8 @@ fn lanes_and_steps(shell: &mut Shell, exec: &ExecutionView, max_height: f32) -> 
         .border_b_1()
         .border_color(c(theme::BORDER))
         .child(steps)
-        .child(lanes)
+        .children(show_agents.then_some(agents))
+        .into_any_element()
 }
 
 // ---------------------------------------------------------------- tabs
@@ -1127,7 +1330,13 @@ fn tabs_panel(
         .px_3()
         .border_b_1()
         .border_color(c(theme::BORDER))
-        .child(tab_button(Tab::Log, "tab-log", "ui.cockpit.tab.log", cx))
+        .child(tab_button(
+            Tab::Activity,
+            "tab-activity",
+            "ui.calm.tab.activity",
+            cx,
+        ))
+        .child(tab_button(Tab::Log, "tab-log", "ui.calm.tab.raw_log", cx))
         .child(tab_button(Tab::Diff, "tab-diff", "ui.cockpit.tab.diff", cx))
         .child(tab_button(
             Tab::Artifacts,
@@ -1155,6 +1364,7 @@ fn tabs_panel(
         );
     }
     let content = match current {
+        Tab::Activity => activity_tab(shell, exec, cx).into_any_element(),
         Tab::Log => log_tab(shell, cx).into_any_element(),
         Tab::Diff => diff_tab(shell, exec, cx).into_any_element(),
         Tab::Artifacts => artifacts_tab(shell, exec, cx).into_any_element(),
@@ -1172,17 +1382,137 @@ fn tabs_panel(
         .child(message_bar(shell, exec, window, cx))
 }
 
+/// The activity summary: a few facts per step, newest step first, and the step's past
+/// conversations.
+fn activity_tab(
+    shell: &mut Shell,
+    exec: &ExecutionView,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let summary = viewmodel::activity_summary(&shell.cockpit.entries, &exec.steps);
+    let mut column = div()
+        .id("activity")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .px_5()
+        .py_4()
+        .overflow_y_scroll();
+    if summary.is_empty() {
+        return column.child(muted(tr("ui.calm.activity.empty")));
+    }
+    for (group_ix, group) in summary.iter().enumerate() {
+        let state = exec
+            .steps
+            .iter()
+            .find(|s| s.id.as_str() == group.step)
+            .map(viewmodel::step_meta);
+        let mut block = div().flex().flex_col().gap_1().child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_BODY))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c(theme::TEXT))
+                        .child(group.step.clone()),
+                )
+                .children(state.map(|s| {
+                    div()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(s)
+                })),
+        );
+        for fact in &group.facts {
+            let color = if fact.is_problem() {
+                theme::DANGER
+            } else {
+                theme::TEXT_SUBTLE
+            };
+            block = block.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_color(c(if fact.is_problem() {
+                        theme::DANGER
+                    } else {
+                        theme::TEXT
+                    }))
+                    .child(icon_colored(fact.icon(), ICON_SMALL, color))
+                    .child(fact.text()),
+            );
+        }
+        // The conversations of this step, finished ones included.
+        let sessions: Vec<AgentSession> = shell
+            .cockpit
+            .sessions
+            .iter()
+            .filter(|s| s.step == group.step)
+            .cloned()
+            .collect();
+        if !sessions.is_empty() {
+            let mut links = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .pt_1()
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(tr("ui.calm.activity.conversations")),
+                );
+            for (ix, session) in sessions.into_iter().enumerate() {
+                let agent = session.agent.clone();
+                links = links.child(
+                    button_with_icon(
+                        SharedString::from(format!("activity-chat-{group_ix}-{ix}")),
+                        AppIcon::Chat,
+                        session.agent.clone(),
+                        BtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.cockpit.open_chat(&agent, &mut this.store);
+                        cx.notify();
+                    })),
+                );
+            }
+            block = block.child(links);
+        }
+        column = column.child(block);
+    }
+    column
+}
+
 fn log_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+    let search = shell.cockpit.log_search.read(cx).value().to_string();
+    shell.cockpit.log_filter.search = search;
+    shell.cockpit.visible =
+        viewmodel::filter_log(&shell.cockpit.entries, &shell.cockpit.log_filter);
     let state = &shell.cockpit;
-    let count = state.rows.len();
+    let count = state.visible.len();
     if state.follow {
         state.log_scroll.scroll_to_bottom();
     }
     let view = cx.entity();
     let list = uniform_list("log-rows", count, move |range, _, cx| {
-        let rows = &view.read(cx).cockpit.rows;
+        let cockpit = &view.read(cx).cockpit;
         range
-            .filter_map(|ix| rows.get(ix).map(|row| log_row_element(ix, row)))
+            .filter_map(|ix| {
+                cockpit
+                    .visible
+                    .get(ix)
+                    .and_then(|&row| cockpit.rows.get(row))
+                    .map(|row| log_row_element(ix, row))
+            })
             .collect::<Vec<_>>()
     })
     .track_scroll(&state.log_scroll)
@@ -1218,6 +1548,54 @@ fn log_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
 
     let follow = state.follow;
     let copied = state.copied;
+    let filter = state.log_filter.clone();
+    let total = state.entries.len();
+    let lines = if count == total {
+        trn("ui.log.lines", count)
+    } else {
+        trf(
+            "ui.calm.log.shown",
+            &[("n", count.to_string()), ("total", total.to_string())],
+        )
+    };
+    let chip = |id: &'static str, key: &'static str, on: bool| choice(id, tr(key), on);
+    let filters = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1p5()
+        .child(
+            chip("log-writes", "ui.calm.log.writes", filter.writes).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.cockpit.log_filter.writes = !this.cockpit.log_filter.writes;
+                    cx.notify();
+                },
+            )),
+        )
+        .child(
+            chip("log-commands", "ui.calm.log.commands", filter.commands).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.cockpit.log_filter.commands = !this.cockpit.log_filter.commands;
+                    cx.notify();
+                },
+            )),
+        )
+        .child(
+            chip("log-errors", "ui.calm.log.errors", filter.errors).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.cockpit.log_filter.errors = !this.cockpit.log_filter.errors;
+                    cx.notify();
+                },
+            )),
+        )
+        .child(
+            chip("log-reads", "ui.calm.log.show_reads", filter.show_reads).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.cockpit.log_filter.show_reads = !this.cockpit.log_filter.show_reads;
+                    cx.notify();
+                },
+            )),
+        );
     div()
         .flex_1()
         .min_h_0()
@@ -1227,11 +1605,22 @@ fn log_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             div()
                 .flex()
                 .flex_none()
+                .flex_wrap()
                 .items_center()
                 .gap_3()
                 .px_4()
                 .py_2()
-                .child(muted(trn("ui.log.lines", count)))
+                .child(filters)
+                .child(
+                    div()
+                        .w(px(220.))
+                        .child(Input::new(&shell.cockpit.log_search).prefix(icon_colored(
+                            AppIcon::Search,
+                            ICON_SMALL,
+                            theme::TEXT_SUBTLE,
+                        ))),
+                )
+                .child(muted(lines))
                 .child(div().flex_1())
                 .child(
                     button_with_icon(
@@ -1287,7 +1676,7 @@ fn log_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
 }
 
 fn log_row_element(ix: usize, row: &LogRow) -> Div {
-    let highlights = vec![
+    let mut highlights = vec![
         (
             row.time.clone(),
             HighlightStyle {
@@ -1303,6 +1692,15 @@ fn log_row_element(ix: usize, row: &LogRow) -> Div {
             },
         ),
     ];
+    if !row.agent.is_empty() {
+        highlights.push((
+            row.agent.clone(),
+            HighlightStyle {
+                color: Some(c(theme::TEXT_STRONG_MUTED)),
+                ..Default::default()
+            },
+        ));
+    }
     div()
         .h(px(theme::ROW_HEIGHT))
         .w_full()
@@ -1519,42 +1917,126 @@ fn message_bar(
     _window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
+    // Only live agents can read a message.
+    let live: Vec<(usize, String)> = shell
+        .cockpit
+        .sessions
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.live.is_some())
+        .map(|(ix, s)| (ix, s.agent.clone()))
+        .collect();
+    if live.is_empty() {
+        // Nobody reads now: say so, instead of a field that cannot send.
+        return div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .border_t_1()
+            .border_color(c(theme::BORDER))
+            .text_size(px(theme::TEXT_SECONDARY))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(icon_colored(AppIcon::Chat, ICON_SMALL, theme::TEXT_SUBTLE))
+            .child(tr("ui.calm.message.nobody"))
+            .into_any_element();
+    }
+    // The target is always a live agent.
+    if !live.iter().any(|(ix, _)| *ix == shell.cockpit.target) {
+        shell.cockpit.target = live[0].0;
+    }
     let state = &shell.cockpit;
-    let count = state.sessions.len();
     let session = state.target_session();
-    let agent = session
-        .map(|s| s.agent.clone())
-        .unwrap_or_else(|| tr("ui.cockpit.message.no_agent").to_string());
+    let agent = session.map(|s| s.agent.clone()).unwrap_or_default();
     let hint = session.and_then(|s| {
         viewmodel::message_hint(s.live.as_ref(), false, !state.message.images.is_empty())
     });
-    let target = div().flex().flex_none().px_4().pt_3().child(
-        div()
-            .id("message-target")
-            .px(px(10.))
-            .h(px(28.))
-            .flex()
-            .items_center()
-            .rounded(theme::radius_small())
-            .bg(c(theme::SURFACE_MUTED))
-            .text_size(px(theme::TEXT_SECONDARY))
-            .font_weight(FontWeight::MEDIUM)
+    let several = live.len() > 1;
+    let mut target = div()
+        .id("message-target")
+        .flex()
+        .items_center()
+        .gap_1()
+        .px(px(10.))
+        .h(px(28.))
+        .rounded(theme::radius_small())
+        .bg(c(theme::SURFACE_MUTED))
+        .text_size(px(theme::TEXT_SECONDARY))
+        .font_weight(FontWeight::MEDIUM)
+        .child(trf("ui.cockpit.message.to", &[("agent", agent)]));
+    if several {
+        target = focusable(target)
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if count > 0 {
-                    this.cockpit.target = (this.cockpit.target + 1) % count;
-                }
+            .role(Role::Button)
+            .child(icon_colored(
+                AppIcon::ChevronDown,
+                ICON_SMALL,
+                theme::TEXT_SUBTLE,
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cockpit.target_menu = !this.cockpit.target_menu;
                 cx.notify();
-            }))
-            .child(trf("ui.cockpit.message.to", &[("agent", agent)])),
-    );
+            }));
+    }
+    let mut head = div()
+        .relative()
+        .flex()
+        .flex_none()
+        .px_4()
+        .pt_3()
+        .child(target);
+    if several && state.target_menu {
+        let current = state.target;
+        let mut menu = div()
+            .absolute()
+            .bottom(px(32.))
+            .left(px(16.))
+            .w(px(220.))
+            .p_1()
+            .flex()
+            .flex_col()
+            .bg(c(theme::SURFACE))
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .rounded(theme::radius_menu())
+            .shadow_lg();
+        for (ix, name) in live {
+            let selected = ix == current;
+            let mut row = focusable(
+                div()
+                    .id(("message-target-item", ix))
+                    .px_2()
+                    .py(px(6.))
+                    .rounded(theme::radius_small())
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .cursor_pointer()
+                    .role(Role::MenuItem)
+                    .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                    .child(name),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.cockpit.target = ix;
+                this.cockpit.target_menu = false;
+                cx.notify();
+            }));
+            if selected {
+                row = row
+                    .bg(c(theme::SURFACE_MUTED))
+                    .font_weight(FontWeight::SEMIBOLD);
+            }
+            menu = menu.child(row);
+        }
+        head = head.child(menu);
+    }
     div()
         .flex()
         .flex_none()
         .flex_col()
         .border_t_1()
         .border_color(c(theme::BORDER))
-        .child(target)
+        .child(head)
         .child(conversation::render(
             &state.message,
             "cockpit-message",
@@ -1563,79 +2045,7 @@ fn message_bar(
             hint,
             cx,
         ))
-}
-
-/// The agents of the execution, each with a button that opens its conversation.
-fn sessions_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let mut section = div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(section_label(tr("ui.cockpit.sessions")));
-    if shell.cockpit.sessions.is_empty() {
-        return section.child(muted(tr("ui.cockpit.no_sessions")));
-    }
-    for (n, session) in shell.cockpit.sessions.iter().enumerate() {
-        let agent = session.agent.clone();
-        let dot = if session.live.is_some() {
-            theme::SUCCESS
-        } else {
-            theme::TEXT_SUBTLE
-        };
-        let detail = match &session.model {
-            Some(model) => format!("{} · {} · {}", session.step, session.harness, model),
-            None => format!("{} · {}", session.step, session.harness),
-        };
-        section = section.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .pl_2()
-                .pr_1()
-                .py_1p5()
-                .rounded(theme::radius_small())
-                .border_1()
-                .border_color(c(theme::BORDER))
-                .child(div().flex_none().size(px(7.)).rounded_full().bg(c(dot)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_SECONDARY))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(session.agent.clone()),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(theme::TEXT_META))
-                                .text_color(c(theme::TEXT_SUBTLE))
-                                .child(detail),
-                        ),
-                )
-                .child(
-                    icon_button(
-                        SharedString::from(format!("open-chat-{n}")),
-                        AppIcon::Chat,
-                        trf(
-                            "ui.icons.open_chat_with",
-                            &[("agent", session.agent.clone())],
-                        ),
-                        IconBtnKind::Ghost,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.cockpit.open_chat(&agent, &mut this.store);
-                        cx.notify();
-                    })),
-                ),
-        );
-    }
-    section
+        .into_any_element()
 }
 
 // ---------------------------------------------------------------- right column
@@ -1688,7 +2098,6 @@ fn side_panel(
         );
     }
     panel = panel.children(workdirs_section(exec, cx));
-    panel = panel.child(sessions_section(shell, cx));
     panel = panel.child(section_label(tr("ui.cockpit.checkpoints")));
     if exec.checkpoints.is_empty() {
         panel = panel.child(muted(tr("ui.cockpit.no_checkpoints")));
@@ -1696,6 +2105,9 @@ fn side_panel(
     for checkpoint in &exec.checkpoints {
         let id = checkpoint.id.clone();
         let label = viewmodel::checkpoint_label(&checkpoint.label);
+        let (steps, files) =
+            viewmodel::rewind_cost(&checkpoint.label, &exec.steps, &shell.cockpit.entries);
+        let cost = viewmodel::rewind_text(steps, files);
         panel = panel.child(
             div()
                 .flex()
@@ -1723,14 +2135,17 @@ fn side_panel(
                             div()
                                 .text_size(px(theme::TEXT_META))
                                 .text_color(c(theme::TEXT_SUBTLE))
-                                .child(viewmodel::format_age(checkpoint.minutes_ago)),
+                                .child(viewmodel::join_meta([
+                                    viewmodel::format_age(checkpoint.minutes_ago),
+                                    viewmodel::rewind_undoes(steps, files).unwrap_or_default(),
+                                ])),
                         ),
                 )
                 .children((!older).then(|| {
                     icon_button(
                         SharedString::from(format!("goback-{}", checkpoint.id)),
                         AppIcon::Rollback,
-                        tr("ui.cockpit.go_back_here"),
+                        cost.clone(),
                         IconBtnKind::Ghost,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1785,4 +2200,194 @@ fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div
         );
     }
     Some(section)
+}
+
+/// A task never started: its whole sheet (description, success criteria, orchestration,
+/// repositories, what it waits for), with "Launch" and "Edit".
+fn not_started_sheet(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) -> AnyElement {
+    let launch_task = card.id.clone();
+    let edit_task = card.id.clone();
+    let label = |key: &str| {
+        div()
+            .text_size(px(theme::TEXT_META))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(tr(key))
+    };
+    let info = shell.cockpit.life.info.as_ref();
+    let mut sheet = crate::components::card()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .w_full()
+        .max_w(px(820.))
+        .p_6();
+    // Title, project, actions.
+    sheet = sheet.child(
+        div()
+            .flex()
+            .items_start()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_size(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(card.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT_META))
+                            .text_color(c(theme::TEXT_SUBTLE))
+                            .child(viewmodel::join_meta([
+                                card.project_label(),
+                                tr("ui.cockpit.not_started").to_string(),
+                            ])),
+                    ),
+            )
+            .child(
+                icon_button(
+                    "edit-todo",
+                    AppIcon::Edit,
+                    tr("ui.cockpit.edit"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    crate::screens::new_task::open_edit(this, &edit_task, window, cx)
+                })),
+            )
+            .child(
+                button_with_icon(
+                    "launch-todo",
+                    AppIcon::Play,
+                    tr("ui.cockpit.launch"),
+                    BtnKind::Primary,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.launch = Some(LaunchDialog::for_task(&launch_task, &this.store));
+                    cx.notify();
+                })),
+            ),
+    );
+    // What it waits for, first: it decides when it can start.
+    if let Some(dependency) = &card.depends_on_title {
+        let blocked = card.badges.iter().any(|b| matches!(b, Badge::BlockedBy(_)));
+        let key = if blocked {
+            "ui.calm.sheet.blocked_by"
+        } else {
+            "ui.calm.sheet.after"
+        };
+        sheet = sheet.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded(theme::radius_small())
+                .bg(c(theme::SURFACE_MUTED))
+                .text_size(px(theme::TEXT_SECONDARY))
+                .text_color(c(theme::TEXT_STRONG_MUTED))
+                .child(icon_colored(
+                    if blocked {
+                        AppIcon::StateWaitingSlot
+                    } else {
+                        AppIcon::CircleCheck
+                    },
+                    ICON_SMALL,
+                    theme::TEXT_SUBTLE,
+                ))
+                .child(trf(key, &[("task", dependency.clone())])),
+        );
+    }
+    // Description and success criteria.
+    let mut about = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(label("ui.lifecycle.task.title"));
+    about = about.child(match info.map(|i| i.description.trim()) {
+        Some(text) if !text.is_empty() => {
+            div().text_size(px(theme::TEXT_BODY)).child(text.to_owned())
+        }
+        Some(_) => muted(tr("ui.lifecycle.task.no_description")),
+        None => muted(tr("ui.catalog.loading")),
+    });
+    sheet = sheet.child(about);
+    if let Some(info) = info.filter(|i| !i.criteria.is_empty()) {
+        let mut criteria = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(label("ui.lifecycle.task.criteria"));
+        for criterion in &info.criteria {
+            criteria = criteria.child(
+                div()
+                    .flex()
+                    .gap_1p5()
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .child(bullet())
+                    .child(div().flex_1().min_w_0().child(criterion.clone())),
+            );
+        }
+        sheet = sheet.child(criteria);
+    }
+    // How it will run.
+    let orchestration = if card.orchestration.is_empty() {
+        tr("ui.calm.sheet.orchestration_at_launch").to_string()
+    } else {
+        card.orchestration.clone()
+    };
+    let repos = shell
+        .store
+        .projects
+        .iter()
+        .find(|p| p.id == card.project)
+        .map(|p| p.repos.join(", "))
+        .filter(|r| !r.is_empty())
+        .unwrap_or_else(|| tr("ui.calm.sheet.no_repos").to_string());
+    let fact = |key: &str, value: String| {
+        div()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .min_w(px(200.))
+            .flex_1()
+            .child(label(key))
+            .child(
+                div()
+                    .font_family(theme::MONO)
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .child(value),
+            )
+    };
+    sheet = sheet.child(
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_4()
+            .child(fact("ui.calm.sheet.orchestration", orchestration))
+            .child(fact("ui.calm.sheet.repos", repos)),
+    );
+    if let Some(ticket) = info.and_then(|i| i.ticket.clone()) {
+        sheet = sheet.child(fact("ui.calm.sheet.ticket", ticket));
+    }
+    div()
+        .id("not-started")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .items_center()
+        .px_6()
+        .py_8()
+        .child(sheet)
+        .into_any_element()
 }

@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use honeypot_core::{
-    ChatId, EventEnvelope, ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, RequestId,
-    StepId, StepState, TaskId,
+    ChatId, EventEnvelope, ExecutionEvent, ExecutionId, ExecutionStatus, HumanRequestKind,
+    ProjectId, RequestId, StepId, StepState, TaskId,
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -897,7 +897,10 @@ pub fn task_card(
         badges.push(Badge::Scheduled(scheduled_text(plan.at)));
     }
     let status = exec.map(|e| e.status).or(task.status);
-    let activity = exec.map(|e| task_activity(e, &steps)).unwrap_or_default();
+    let mut activity = exec.map(|e| task_activity(e, &steps)).unwrap_or_default();
+    if activity.execution.is_none() {
+        activity.execution = task.latest_execution.clone();
+    }
     TaskCard {
         id: task.id.clone(),
         project: task.project.clone(),
@@ -955,6 +958,7 @@ fn task_activity(exec: &ApiExecution, steps: &[StepView]) -> TaskActivity {
     let waits = exec.status == ExecutionStatus::Queued
         || (exec.status == ExecutionStatus::Running && !step_running && !exec.queue.is_empty());
     TaskActivity {
+        execution: Some(exec.id.clone()),
         step_number: current.map(|i| i + 1),
         step_started_at: current.and_then(|i| steps[i].started_at),
         last_event_at: exec.updated_at,
@@ -1281,27 +1285,76 @@ fn snake<T: serde::Serialize>(value: &T) -> String {
 /// One log line for a journal event; `None` for events the log does not show.
 pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
     let time = clock(envelope.ts);
+    let mut step: Option<String> = None;
+    let mut who: Option<String> = None;
+    let mut fact = LogFact::None;
     let (kind, text) = match &envelope.event {
         ExecutionEvent::ToolCall {
-            agent, tool, input, ..
+            step: s,
+            agent,
+            tool,
+            input,
+            ..
         } => {
+            step = Some(s.to_string());
+            who = Some(agent.clone());
             let summary = input_summary(Some(input));
-            let text = if summary.is_empty() {
-                format!("{agent} · {tool}")
-            } else {
-                format!("{agent} · {tool}  {summary}")
+            let kind = tool_kind(tool);
+            fact = match kind {
+                LogKind::Write if tool != "write_artifact" => LogFact::Wrote(summary.clone()),
+                LogKind::Command => LogFact::Ran(summary.clone()),
+                _ => LogFact::None,
             };
-            (tool_kind(tool), text)
+            let text = if summary.is_empty() {
+                tool.clone()
+            } else {
+                format!("{tool}  {summary}")
+            };
+            (kind, text)
         }
-        ExecutionEvent::AgentMessage { agent, text, .. } => {
-            (LogKind::Message, format!("{agent} · {}", first_line(text)))
+        ExecutionEvent::ToolResult {
+            step: s,
+            agent,
+            output,
+            is_error,
+            ..
+        } => {
+            let output = output_text(output);
+            let tests = crate::viewmodel::test_counts(&output);
+            if !is_error && tests.is_none() {
+                return None;
+            }
+            step = Some(s.to_string());
+            who = Some(agent.clone());
+            fact = match tests {
+                Some((passed, failed)) => LogFact::Tests { passed, failed },
+                None => LogFact::Error,
+            };
+            (LogKind::Command, format!("→ {}", first_line(&output)))
+        }
+        ExecutionEvent::AgentMessage {
+            step: s,
+            agent,
+            text,
+            ..
+        } => {
+            step = Some(s.to_string());
+            who = Some(agent.clone());
+            fact = LogFact::Message;
+            (LogKind::Message, first_line(text))
         }
         ExecutionEvent::StepStateChanged {
-            step,
+            step: s,
             state,
             reason,
         } => {
-            let mut text = format!("{step} → {}", label("ui.log.step_state.", &snake(state)));
+            step = Some(s.to_string());
+            fact = match state {
+                StepState::Succeeded => LogFact::StepSucceeded,
+                StepState::Failed => LogFact::StepFailed,
+                _ => LogFact::None,
+            };
+            let mut text = format!("{s} → {}", label("ui.log.step_state.", &snake(state)));
             if let Some(reason) = reason.as_deref().filter(|r| !r.is_empty()) {
                 text.push_str(&format!(" ({reason})"));
             }
@@ -1314,29 +1367,54 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             }
             (LogKind::Event, text)
         }
-        ExecutionEvent::ArtifactWritten { step, name } => {
-            (LogKind::Write, format!("{step} · {name}"))
+        ExecutionEvent::ArtifactWritten { step: s, name } => {
+            step = Some(s.to_string());
+            fact = LogFact::Artifact(name.clone());
+            (LogKind::Write, format!("{s} · {name}"))
         }
-        ExecutionEvent::Checkpoint { step, repo, .. } => {
+        ExecutionEvent::Checkpoint { step: s, repo, .. } => {
+            step = Some(s.to_string());
+            fact = LogFact::Checkpoint;
             let text = trf(
                 "ui.log.checkpoint",
-                &[("step", step.to_string()), ("repo", repo.to_string())],
+                &[("step", s.to_string()), ("repo", repo.to_string())],
             );
             (LogKind::Event, text.to_string())
         }
         ExecutionEvent::PermissionRequested {
-            agent, tool, input, ..
-        } => (
-            LogKind::Event,
-            format!("{agent} ? {tool}  {}", input_summary(Some(input))),
-        ),
-        ExecutionEvent::HumanRequested { step, prompt, .. } => {
-            (LogKind::Event, format!("{step} ? {}", first_line(prompt)))
+            step: s,
+            agent,
+            tool,
+            input,
+            ..
+        } => {
+            step = Some(s.to_string());
+            who = Some(agent.clone());
+            fact = LogFact::Permission;
+            (
+                LogKind::Event,
+                format!("? {tool}  {}", input_summary(Some(input))),
+            )
+        }
+        ExecutionEvent::HumanRequested {
+            step: s,
+            kind,
+            prompt,
+            ..
+        } => {
+            step = Some(s.to_string());
+            fact = match kind {
+                HumanRequestKind::Review => LogFact::Review,
+                _ => LogFact::Question,
+            };
+            (LogKind::Event, format!("{s} ? {}", first_line(prompt)))
         }
         ExecutionEvent::HumanAnswered { answer, .. } => {
+            fact = LogFact::Answered;
             (LogKind::You, label("ui.log.answer.", &snake_kind(answer)))
         }
         ExecutionEvent::PermissionAnswered { decision, .. } => {
+            fact = LogFact::Answered;
             (LogKind::You, label("ui.log.decision.", &snake(decision)))
         }
         ExecutionEvent::Rewound { to, .. } => (
@@ -1353,6 +1431,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             attachments,
             ..
         } => {
+            fact = LogFact::Instruction;
             let mut line = format!("→ {agent}: {}", first_line(text));
             if !attachments.is_empty() {
                 line.push_str(&format!(
@@ -1362,8 +1441,16 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             }
             (LogKind::You, line)
         }
-        ExecutionEvent::AgentError { agent, message, .. } => {
-            (LogKind::Event, format!("{agent} ! {}", first_line(message)))
+        ExecutionEvent::AgentError {
+            step: s,
+            agent,
+            message,
+            ..
+        } => {
+            step = Some(s.to_string());
+            who = Some(agent.clone());
+            fact = LogFact::Error;
+            (LogKind::Event, format!("! {}", first_line(message)))
         }
         ExecutionEvent::Started { .. }
         | ExecutionEvent::CheckpointRestored { .. }
@@ -1373,7 +1460,6 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::AgentSessionStarted { .. }
         | ExecutionEvent::HarnessSessionId { .. }
         | ExecutionEvent::HumanMessageDelivered { .. }
-        | ExecutionEvent::ToolResult { .. }
         | ExecutionEvent::AgentTurnCompleted { .. } => {
             return None;
         }
@@ -1382,7 +1468,22 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         time,
         kind,
         text: text.trim_end().to_owned(),
+        step,
+        agent: who,
+        fact,
     })
+}
+
+/// The text of a tool result: a string, or the usual `output` / `stdout` / `content` fields.
+fn output_text(output: &Value) -> String {
+    match output {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => ["output", "stdout", "content", "text"]
+            .iter()
+            .find_map(|k| other.get(k).and_then(Value::as_str).map(str::to_owned))
+            .unwrap_or_else(|| other.to_string()),
+    }
 }
 
 fn snake_kind<T: serde::Serialize>(value: &T) -> String {
@@ -2219,7 +2320,11 @@ mod tests {
         .unwrap();
         let entry = log_entry(&envelope).unwrap();
         assert_eq!(entry.kind, LogKind::Command);
-        assert_eq!(entry.text, "dev-1 · Bash  cargo test");
+        // The agent has its own column: the text no longer repeats it.
+        assert_eq!(entry.text, "Bash  cargo test");
+        assert_eq!(entry.agent.as_deref(), Some("dev-1"));
+        assert_eq!(entry.step.as_deref(), Some("dev"));
+        assert_eq!(entry.fact, LogFact::Ran("cargo test".into()));
         assert_eq!(entry.time.len(), 5);
 
         let message: EventEnvelope<ExecutionEvent> = serde_json::from_value(json!({
@@ -2230,7 +2335,7 @@ mod tests {
         .unwrap();
         let entry = log_entry(&message).unwrap();
         assert_eq!(entry.kind, LogKind::Message);
-        assert_eq!(entry.text, "dev-1 · Done.…");
+        assert_eq!(entry.text, "Done.…");
 
         let started: EventEnvelope<ExecutionEvent> = serde_json::from_value(json!({
             "v": 1, "seq": 1, "ts": "2026-12-01T10:00:00Z",
