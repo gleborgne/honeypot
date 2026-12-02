@@ -443,6 +443,15 @@ impl ServiceClient for HttpClient {
         Ok(())
     }
 
+    fn remove_project(&self, project: &ProjectId) -> ClientResult<()> {
+        self.send(
+            Method::DELETE,
+            &format!("/projects/{}", segment(project.as_str())),
+            None,
+        )?;
+        Ok(())
+    }
+
     fn counters(&self) -> ClientResult<Counters> {
         let tasks = self.all_tasks()?;
         // An older service has no `/harnesses`: the header shows no harness.

@@ -981,6 +981,8 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         ExecutionEvent::Started { .. }
         | ExecutionEvent::CheckpointRestored { .. }
         | ExecutionEvent::WorkspacePrepared { .. }
+        | ExecutionEvent::AgentRegistered { .. }
+        | ExecutionEvent::AgentStatusChanged { .. }
         | ExecutionEvent::AgentSessionStarted { .. }
         | ExecutionEvent::HarnessSessionId { .. }
         | ExecutionEvent::HumanMessageDelivered { .. }
@@ -1571,6 +1573,21 @@ mod tests {
         assert_eq!(lanes[2].status, LaneStatus::WaitingFor("claude".into()));
         assert!(lanes[2].blocks.is_empty());
         assert_eq!(lanes[3].status, LaneStatus::Finished);
+    }
+
+    #[test]
+    fn lanes_of_an_ended_execution_are_finished() {
+        // As the service rebuilds them from the journal once the execution is over.
+        let agents: ApiAgents = serde_json::from_value(json!({"execution": "e1", "live": false,
+            "agents": [
+                {"id": "lead-1", "name": "lead", "step": "dev", "role": "supervisor", "status": "succeeded", "harness": "claude"},
+                {"id": "dev-2", "name": "dev", "step": "dev", "role": "sub_agent", "status": "failed", "parent": "lead-1", "harness": "codex"}
+            ]}))
+        .unwrap();
+        let lanes = lanes(&agents.agents, &AgentActivity::default(), &[]);
+        assert_eq!(lanes.len(), 2);
+        assert!(lanes.iter().all(|l| l.status == LaneStatus::Finished));
+        assert_eq!(lanes[1].harness, "codex");
     }
 
     #[test]

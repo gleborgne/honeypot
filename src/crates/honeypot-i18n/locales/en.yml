@@ -456,6 +456,12 @@ ui:
     read_only: "Read-only: edit the YAML file to change it."
     steps: "Steps"
     yaml: "File"
+  remove_project:
+    busy: "%{count} execution(s) of this project are still in progress. Stop them first: the project cannot be removed while they run."
+    cancel: "Keep the project"
+    confirm: "Remove from HoneyPot"
+    explain: "This only removes the project from HoneyPot. No file, repository or folder is deleted, and its tasks and history are kept: adding the project again brings them back."
+    title: "Remove “%{project}” from HoneyPot?"
   review:
     already_answered: "This review was already answered."
     approve: "Approve"
@@ -491,6 +497,7 @@ ui:
       write_home: "writes in its folder"
       write_worktree: "writes in the worktree"
     read_only: "read-only for now"
+    remove: "Remove from HoneyPot…"
     repos: "Repos"
     rules: "Project rules"
     title: "Settings"

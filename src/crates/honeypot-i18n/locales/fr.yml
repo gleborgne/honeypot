@@ -456,6 +456,12 @@ ui:
     read_only: "Lecture seule : modifie le fichier YAML pour la changer."
     steps: "Étapes"
     yaml: "Fichier"
+  remove_project:
+    busy: "%{count} exécution(s) de ce projet sont encore en cours. Arrêtez-les d’abord : le projet ne peut pas être retiré tant qu’elles tournent."
+    cancel: "Garder le projet"
+    confirm: "Retirer de HoneyPot"
+    explain: "Cela retire seulement le projet de HoneyPot. Aucun fichier, dépôt ou dossier n’est supprimé, et ses tâches et son historique sont conservés : ajouter à nouveau le projet les retrouve."
+    title: "Retirer « %{project} » de HoneyPot ?"
   review:
     already_answered: "Cette relecture a déjà reçu une réponse."
     approve: "Approuver"
@@ -491,6 +497,7 @@ ui:
       write_home: "écrit dans son dossier"
       write_worktree: "écrit dans le worktree"
     read_only: "lecture seule pour l'instant"
+    remove: "Retirer de HoneyPot…"
     repos: "Dépôts"
     rules: "Règles du projet"
     title: "Réglages"

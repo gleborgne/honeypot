@@ -642,6 +642,9 @@ pub trait ServiceClient: Send + Sync + 'static {
     fn addable_projects(&self) -> ClientResult<Vec<ProjectId>>;
     /// Adds a project of the root folder to the active list (`POST /projects`).
     fn add_project(&self, project: &ProjectId) -> ClientResult<()>;
+    /// Removes a project from the active list (`DELETE /projects/{id}`). Nothing is deleted on
+    /// disk; the service refuses (`project_busy`) while an execution of the project is live.
+    fn remove_project(&self, project: &ProjectId) -> ClientResult<()>;
     fn counters(&self) -> ClientResult<Counters>;
 
     /// All tasks of all projects, in priority order (the "To do" order matters).

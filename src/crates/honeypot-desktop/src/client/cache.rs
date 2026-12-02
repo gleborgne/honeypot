@@ -250,6 +250,10 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.add_project(project))
     }
 
+    fn remove_project(&self, project: &ProjectId) -> ClientResult<()> {
+        self.wrote(self.inner.remove_project(project))
+    }
+
     fn counters(&self) -> ClientResult<Counters> {
         self.read(Key::Counters, |v| match v {
             Value::Counters(x) => Some(x.clone()),
@@ -483,6 +487,9 @@ mod tests {
                 unimplemented!()
             }
             fn add_project(&self, _: &ProjectId) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn remove_project(&self, _: &ProjectId) -> ClientResult<()> {
                 unimplemented!()
             }
             fn counters(&self) -> ClientResult<Counters> {

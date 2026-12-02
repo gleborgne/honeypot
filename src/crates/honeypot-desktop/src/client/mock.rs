@@ -30,7 +30,12 @@ struct State {
     next_id: u32,
     /// Projects of the root folder added from the app.
     added: Vec<ProjectId>,
+    /// Projects of the demo root folder removed from the app (they can be added again).
+    removed: Vec<ProjectId>,
 }
+
+/// Projects of the demo root folder that are active at first.
+const BASE_PROJECTS: [&str; 3] = ["honeypot", "inwink-front", "api-events"];
 
 /// Projects of the demo root folder that are not added at first.
 const ADDABLE: [&str; 2] = ["docs-site", "mobile-app"];
@@ -50,6 +55,7 @@ impl MockClient {
             subscribers: Vec::new(),
             next_id: 1,
             added: Vec::new(),
+            removed: Vec::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -129,6 +135,7 @@ impl ServiceClient for MockClient {
             mk("inwink-front", &["front", "design-system"]),
             mk("api-events", &["api", "workers"]),
         ];
+        projects.retain(|p| !s.removed.contains(&p.id));
         projects.extend(s.added.iter().map(|p| mk(p.as_str(), &["main"])));
         Ok(projects)
     }
@@ -139,16 +146,47 @@ impl ServiceClient for MockClient {
             .iter()
             .map(|p| ProjectId::from(*p))
             .filter(|p| !s.added.contains(p))
+            .chain(s.removed.iter().cloned())
             .collect())
     }
 
     fn add_project(&self, project: &ProjectId) -> ClientResult<()> {
         let mut s = self.lock();
+        if s.removed.contains(project) {
+            s.removed.retain(|p| p != project);
+            s.changed();
+            return Ok(());
+        }
         if !ADDABLE.contains(&project.as_str()) {
             return Err(ClientError::NotFound(project.to_string()));
         }
         if !s.added.contains(project) {
             s.added.push(project.clone());
+        }
+        s.changed();
+        Ok(())
+    }
+
+    fn remove_project(&self, project: &ProjectId) -> ClientResult<()> {
+        let mut s = self.lock();
+        let listed = BASE_PROJECTS.contains(&project.as_str()) && !s.removed.contains(project)
+            || s.added.contains(project);
+        if !listed {
+            return Err(ClientError::Api {
+                code: "unknown_project".into(),
+                message: format!("project {project} is not added"),
+            });
+        }
+        if crate::viewmodel::running_executions(&s.tasks, project) > 0 {
+            return Err(ClientError::Api {
+                code: "project_busy".into(),
+                message: format!("project {project} has running executions"),
+            });
+        }
+        if s.added.contains(project) {
+            s.added.retain(|p| p != project);
+        } else {
+            s.removed.push(project.clone());
         }
         s.changed();
         Ok(())
@@ -1540,6 +1578,38 @@ fn sample_chats() -> Vec<ChatDetail> {
 mod tests {
     use super::*;
     use honeypot_core::KanbanColumn;
+
+    #[test]
+    fn removing_a_project_hides_it_and_makes_it_addable_again() {
+        let client = MockClient::new();
+        // A project with a live execution refuses the removal, like the service.
+        let tasks = client.kanban().unwrap();
+        let busy = client
+            .projects()
+            .unwrap()
+            .into_iter()
+            .map(|p| p.id)
+            .find(|id| crate::viewmodel::running_executions(&tasks, id) > 0);
+        if let Some(busy) = busy {
+            assert!(matches!(
+                client.remove_project(&busy),
+                Err(ClientError::Api { ref code, .. }) if code == "project_busy"
+            ));
+        }
+
+        // A project without live executions goes away and can be added again.
+        let free = ProjectId::from("docs-site");
+        client.add_project(&free).unwrap();
+        client.remove_project(&free).unwrap();
+        assert!(client.projects().unwrap().iter().all(|p| p.id != free));
+        assert!(client.addable_projects().unwrap().contains(&free));
+        assert!(matches!(
+            client.remove_project(&free),
+            Err(ClientError::Api { ref code, .. }) if code == "unknown_project"
+        ));
+        client.add_project(&free).unwrap();
+        assert!(client.projects().unwrap().iter().any(|p| p.id == free));
+    }
 
     #[test]
     fn answering_removes_the_decision_and_resumes_the_task() {
