@@ -155,7 +155,12 @@ impl HttpClient {
     }
 
     /// One request; the body of a 2xx answer as text.
-    fn send(&self, method: Method, path: &str, body: Option<&Value>) -> ClientResult<String> {
+    pub(super) fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<String> {
         let result = self.send_once(method.clone(), path, body);
         if result == Err(ClientError::Unauthorized) && self.reload_token() {
             return self.send_once(method, path, body);
@@ -192,7 +197,55 @@ impl HttpClient {
         })
     }
 
-    fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
+    /// One request whatever its status: `(status, body)`. Transport errors and a refused token
+    /// are still errors (the token is reloaded once, as in `send`).
+    pub(super) fn send_raw(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<(u16, String)> {
+        let result = self.send_raw_once(method.clone(), path, body);
+        if result == Err(ClientError::Unauthorized) && self.reload_token() {
+            return self.send_raw_once(method, path, body);
+        }
+        result
+    }
+
+    fn send_raw_once(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<(u16, String)> {
+        let mut request = self
+            .http
+            .request(method, self.url(path))
+            .bearer_auth(self.token());
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        self.runtime.block_on(async {
+            let response = request.send().await.map_err(|e| {
+                if e.is_connect() || e.is_timeout() {
+                    ClientError::Unavailable(self.base_url.clone())
+                } else {
+                    ClientError::BadResponse(e.to_string())
+                }
+            })?;
+            let status = response.status().as_u16();
+            let text = response
+                .text()
+                .await
+                .map_err(|e| ClientError::BadResponse(e.to_string()))?;
+            if status == 401 {
+                return Err(ClientError::Unauthorized);
+            }
+            Ok((status, text))
+        })
+    }
+
+    pub(super) fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
         let text = self.send(Method::GET, path, None)?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
@@ -297,7 +350,7 @@ impl HttpClient {
         Ok(tasks)
     }
 
-    fn project_of(&self, task: &TaskId) -> ClientResult<ProjectId> {
+    pub(super) fn project_of(&self, task: &TaskId) -> ClientResult<ProjectId> {
         if let Some(project) = lock(&self.task_projects).get(task) {
             return Ok(project.clone());
         }
@@ -308,13 +361,35 @@ impl HttpClient {
             .ok_or_else(|| ClientError::NotFound(task.to_string()))
     }
 
-    fn task_detail(&self, task: &TaskId) -> ClientResult<ApiTask> {
+    pub(super) fn task_detail(&self, task: &TaskId) -> ClientResult<ApiTask> {
         let project = self.project_of(task)?;
         self.get(&format!(
             "/projects/{}/tasks/{}",
             segment(project.as_str()),
             segment(task.as_str())
         ))
+    }
+
+    /// The execution changed: read it again next time.
+    pub(super) fn forget(&self, id: &ExecutionId) {
+        lock(&self.finished).remove(id);
+    }
+
+    /// The cockpit view of any execution of a project.
+    pub(super) fn view_of(
+        &self,
+        project: &ProjectId,
+        id: &ExecutionId,
+    ) -> ClientResult<ExecutionView> {
+        let exec = self.api_execution(id)?;
+        let defs = self.definitions(project);
+        let mut view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
+        view.lanes = self.lanes(&exec);
+        // The header counts the changed files and lines; no diff yet (no worktree) counts zero.
+        if let Ok(diff) = self.diff(id) {
+            view.diff_stats = api::diff_stats(&diff);
+        }
+        Ok(view)
     }
 
     fn api_execution(&self, id: &ExecutionId) -> ClientResult<ApiExecution> {
@@ -416,7 +491,7 @@ fn attachment_path(source: &AttachmentSource, file: &str) -> String {
 }
 
 /// Percent-encodes one path segment (ids are plain, names may hold anything).
-fn segment(raw: &str) -> String {
+pub(super) fn segment(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for byte in raw.bytes() {
         match byte {
@@ -637,31 +712,19 @@ impl ServiceClient for HttpClient {
         let Some(id) = detail.latest_execution else {
             return Ok(None);
         };
-        let exec = self.api_execution(&id)?;
-        let defs = self.definitions(&detail.project);
-        let mut view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
-        view.lanes = self.lanes(&exec);
-        // The header counts the changed files and lines; no diff yet (no worktree) counts zero.
-        if let Ok(diff) = self.diff(&id) {
-            view.diff_stats = api::diff_stats(&diff);
-        }
-        Ok(Some(view))
+        self.view_of(&detail.project, &id).map(Some)
     }
 
     fn control(&self, execution: &ExecutionId, action: ControlAction) -> ClientResult<()> {
         let base = format!("/executions/{}", segment(execution.as_str()));
-        let (path, body) = match action {
-            ControlAction::Pause => (format!("{base}/pause"), None),
-            ControlAction::Resume => (format!("{base}/resume"), None),
+        let path = match action {
+            ControlAction::Pause => format!("{base}/pause"),
+            ControlAction::Resume => format!("{base}/resume"),
             // The service cancels the innermost running step.
-            ControlAction::CancelStep => (format!("{base}/steps/cancel"), None),
-            ControlAction::GoBackTo(step) => {
-                (format!("{base}/rewind"), Some(json!({ "step": step })))
-            }
+            ControlAction::CancelStep => format!("{base}/steps/cancel"),
         };
-        self.send(Method::POST, &path, body.as_ref())?;
-        // The execution changed: read it again next time.
-        lock(&self.finished).remove(execution);
+        self.send(Method::POST, &path, None)?;
+        self.forget(execution);
         Ok(())
     }
 
@@ -888,6 +951,18 @@ impl ServiceClient for HttpClient {
 
     fn reload_catalog(&self) -> ClientResult<()> {
         self.post::<Value>("/catalog/reload", &json!({})).map(drop)
+    }
+
+    fn global_settings(&self) -> ClientResult<GlobalSettings> {
+        self.get_global_settings()
+    }
+
+    fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
+        self.put_global_settings(&settings)
+    }
+
+    fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
+        self.get_harness_health()
     }
 
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {

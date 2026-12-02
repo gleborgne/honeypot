@@ -12,15 +12,26 @@
 
 pub mod api;
 pub mod cache;
+// The configuration screens are built on this API in the next batches; until then parts of it
+// are not called yet. Remove the `allow` once they use it.
+#[allow(dead_code)]
+pub mod config;
 pub mod http;
+pub mod lifecycle;
 pub mod mock;
+pub mod settings;
 pub mod ws;
 
 #[cfg(test)]
 mod service_test;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::mpsc::Receiver;
+
+pub use settings::{
+    GlobalSettings, HarnessHealth, MachineSettings, NotificationSettings, RootSource,
+};
 
 use honeypot_core::{
     ChatId, ExecutionId, ExecutionStatus, ProjectId, RequestId, StepId, StepState, TaskId,
@@ -312,6 +323,16 @@ pub struct ExecutionView {
     pub artifacts: Vec<ArtifactRef>,
     pub next_decision: Option<NextDecision>,
     pub diff_stats: DiffStats,
+    /// Why it failed, was interrupted or paused (the service's text).
+    pub reason: Option<String>,
+    /// The directories the agents work in (worktrees or repositories), for "Open in my IDE".
+    pub workdirs: Vec<String>,
+    /// Minutes since it entered its status (`None` when unknown).
+    pub status_minutes: Option<u32>,
+    /// Who works on each step (step id), with which harness and model.
+    pub step_agents: BTreeMap<String, Vec<StepAgent>>,
+    /// Its agents waiting for a slot, and why.
+    pub queue: Vec<QueuedStep>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -371,8 +392,6 @@ pub enum ControlAction {
     Resume,
     /// Cancels the step running now: it fails and follows its `on_error`.
     CancelStep,
-    /// Goes back before a step (the id of a [`Checkpoint`]): its code is restored, it runs again.
-    GoBackTo(String),
 }
 
 // ---------------------------------------------------------------- decisions
@@ -619,24 +638,11 @@ pub struct RepoSetting {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct HarnessSetting {
-    pub name: String,
-    pub how: String,
-    pub used: u32,
-    pub total: u32,
-    pub available: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct ProjectSettings {
     pub id: ProjectId,
     pub home: String,
     pub repos: Vec<RepoSetting>,
     pub agents: Vec<AgentSetting>,
-    pub rules: String,
-    pub harnesses: Vec<HarnessSetting>,
-    pub notify_waiting: bool,
-    pub notify_finished: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -690,6 +696,10 @@ pub struct ChatDetail {
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
 pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
+pub use lifecycle::{
+    AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
+    TaskInfo,
+};
 
 /// A running agent session (`live` in the API).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -797,7 +807,7 @@ pub struct ReleasedLine {
 
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
-pub trait ServiceClient: Send + Sync + 'static {
+pub trait ServiceClient: config::ConfigClient + LifecycleClient + Send + Sync + 'static {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
     /// Projects of the root folder not added yet: they can be added from the app.
     fn addable_projects(&self) -> ClientResult<Vec<ProjectId>>;
@@ -871,6 +881,20 @@ pub trait ServiceClient: Send + Sync + 'static {
     fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery>;
     /// Answers a permission the chat agent asked for (chats have no inbox item).
     fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()>;
+
+    /// The machine settings (`GET /settings`).
+    fn global_settings(&self) -> ClientResult<GlobalSettings> {
+        Err(ClientError::NotFound("settings".into()))
+    }
+    /// Saves the machine settings; limits apply at once, a new root folder after a restart.
+    fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
+        let _ = settings;
+        Err(ClientError::NotFound("settings".into()))
+    }
+    /// Installed, version and logged-in state of each harness (no LLM call).
+    fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
+        Err(ClientError::NotFound("harnesses".into()))
+    }
 
     /// Event stream (WebSocket in the real client). Each call returns a new receiver.
     fn subscribe(&self) -> Receiver<ServiceEvent>;

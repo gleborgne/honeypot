@@ -2,7 +2,7 @@
 //!
 //! Clap help text stays in English; everything printed at run time goes through
 //! `honeypot-i18n` (language: `--lang`, then `HONEYPOT_LANG`, then the system locale).
-//! Except for `serve`, `validate`, `schema` and `paths`, every command is a client of
+//! Except for `serve`, `init`, `validate`, `schema` and `paths`, every command is a client of
 //! the local service (`honeypot serve`).
 
 mod client;
@@ -17,10 +17,14 @@ use std::process::ExitCode;
 
 use anyhow::{Context, anyhow};
 use clap::{ArgGroup, Args, Parser, Subcommand};
-use honeypot_config::{Severity, load_root, schema, validate::validate};
+use honeypot_config::{
+    ScaffoldError, Severity, load_root, scaffold_root, schema, validate::validate,
+};
 use honeypot_i18n::t;
-use honeypot_service::{DEFAULT_PORT, FakeSetup, HarnessSetup, Service, ServiceConfig};
-use honeypot_store::DataLayout;
+use honeypot_service::{
+    DEFAULT_PORT, FakeSetup, HarnessSetup, Service, ServiceConfig, resolve_root,
+};
+use honeypot_store::{DataLayout, MachineSettings};
 use serde_json::{Value, json};
 
 use crate::client::{Client, translate_or};
@@ -65,11 +69,17 @@ enum Command {
     },
     /// Prints the folders used by HoneyPot.
     Paths,
+    /// Creates a new root folder (a chat agent, a dev agent, an example orchestration).
+    /// It becomes the root folder of this machine when none is set yet.
+    Init {
+        /// Folder to create (it may exist; nothing in it is overwritten).
+        path: PathBuf,
+    },
     /// Runs the local service in this terminal (Ctrl+C stops it cleanly).
     Serve {
-        /// HoneyPot root folder.
+        /// HoneyPot root folder (default: the one saved in the machine settings).
         #[arg(long, env = "HONEYPOT_ROOT")]
-        root: PathBuf,
+        root: Option<PathBuf>,
         /// Dev option: also register the fake harness, with an optional YAML scenario.
         #[arg(long, env = "HONEYPOT_FAKE_HARNESS", num_args = 0..=1, default_missing_value = "")]
         fake: Option<String>,
@@ -186,6 +196,15 @@ struct RunArgs {
     project: Option<String>,
 }
 
+/// Where an "always allow" answer is remembered (written into the root folder).
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum AlwaysScope {
+    /// The project's `projet.yaml`, for every agent.
+    Project,
+    /// The agent's file, in every project that uses it.
+    Agent,
+}
+
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("answer").multiple(false).args([
     "approve", "reject", "reply", "retry", "skip", "abort", "allow", "always", "deny",
@@ -217,9 +236,9 @@ struct AnswerArgs {
     /// Permission: allow this once.
     #[arg(long)]
     allow: bool,
-    /// Permission: allow always.
-    #[arg(long)]
-    always: bool,
+    /// Permission: always allow, remembered for the project (default) or the agent.
+    #[arg(long, value_name = "SCOPE", num_args = 0..=1, default_missing_value = "project")]
+    always: Option<AlwaysScope>,
     /// Permission: deny.
     #[arg(long)]
     deny: bool,
@@ -241,8 +260,11 @@ impl AnswerArgs {
             Some(json!({ "kind": "abort" }))
         } else if self.allow {
             Some(json!({ "decision": "allow_once" }))
-        } else if self.always {
-            Some(json!({ "decision": "allow_always" }))
+        } else if let Some(scope) = self.always {
+            Some(json!({ "decision": match scope {
+                AlwaysScope::Project => "allow_always_project",
+                AlwaysScope::Agent => "allow_always_agent",
+            } }))
         } else if self.deny {
             Some(json!({ "decision": "deny" }))
         } else {
@@ -295,6 +317,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        Command::Init { path } => init(&layout_of(cli.data_dir)?, &path),
         Command::Serve { root, fake } => {
             serve(layout_of(cli.data_dir)?, cli.port, root, fake).await?;
             Ok(ExitCode::SUCCESS)
@@ -307,13 +330,62 @@ async fn main() -> anyhow::Result<ExitCode> {
     }
 }
 
+/// `honeypot init <path>`: a new root folder, saved as the machine's one when none is set.
+fn init(layout: &DataLayout, path: &std::path::Path) -> anyhow::Result<ExitCode> {
+    let root = std::path::absolute(path)
+        .with_context(|| t!("cli.error.create_dir", path = path.display()))?;
+    let written = match scaffold_root(&root) {
+        Ok(written) => written,
+        Err(ScaffoldError::Exists(file)) => {
+            eprintln!("{}", t!("cli.init.exists", path = file.display()));
+            return Ok(ExitCode::FAILURE);
+        }
+        Err(ScaffoldError::NotADirectory(file)) => {
+            eprintln!("{}", t!("cli.init.not_a_folder", path = file.display()));
+            return Ok(ExitCode::FAILURE);
+        }
+        Err(ScaffoldError::Io { path, source }) => {
+            return Err(source).with_context(|| t!("cli.error.write_file", path = path.display()));
+        }
+    };
+    println!(
+        "{}",
+        t!(
+            "cli.init.created",
+            path = root.display(),
+            count = written.len()
+        )
+    );
+    let mut settings = MachineSettings::load(layout)?;
+    match &settings.root {
+        None => {
+            settings.root = Some(root);
+            settings.save(layout)?;
+            println!(
+                "{}",
+                t!("cli.init.saved", file = layout.settings_file().display())
+            );
+            println!("{}", t!("cli.init.next"));
+        }
+        Some(current) => {
+            println!("{}", t!("cli.init.kept", path = current.display()));
+            println!("{}", t!("cli.init.next_with_root", path = root.display()));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 async fn serve(
     layout: DataLayout,
     port: u16,
-    root: PathBuf,
+    root: Option<PathBuf>,
     fake: Option<String>,
 ) -> anyhow::Result<()> {
+    let Some((root, source)) = resolve_root(&layout, root)? else {
+        anyhow::bail!(t!("cli.serve.no_root"));
+    };
     let mut config = ServiceConfig::new(layout.clone(), root);
+    config.root_source = source;
     config.addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     if let Some(fake) = fake {
         let script = (!fake.is_empty()).then(|| PathBuf::from(fake));
@@ -330,7 +402,7 @@ async fn serve(
             data = layout.root().display()
         )
     );
-    let _ = tokio::signal::ctrl_c().await;
+    service.wait_for_stop().await;
     println!("{}", t!("cli.serve.stopping"));
     service.shutdown().await
 }
@@ -413,6 +485,7 @@ async fn run_client_command(client: &Client, command: Command) -> anyhow::Result
         Command::Validate { .. }
         | Command::Schema { .. }
         | Command::Paths
+        | Command::Init { .. }
         | Command::Serve { .. } => Ok(()),
     }
 }

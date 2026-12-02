@@ -67,6 +67,20 @@ fn not_a_repository() {
 }
 
 #[test]
+fn status_summary_counts_changes() {
+    let dir = committed_repo();
+    let p = dir.path();
+    let repo = Repo::open(p).expect("open");
+    let clean = repo.status_summary().expect("status");
+    assert_eq!(clean.dirty, 0);
+    assert!(clean.branch.is_some());
+    assert_eq!(clean.ahead, None, "no upstream");
+    write(p, "a.txt", "changed\n");
+    write(p, "new.txt", "new\n");
+    assert_eq!(repo.status_summary().expect("status").dirty, 2);
+}
+
+#[test]
 fn checkpoint_leaves_head_index_and_status_untouched() {
     let dir = committed_repo();
     let p = dir.path();

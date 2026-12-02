@@ -13,7 +13,8 @@ pub mod status;
 pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
 pub use event::{
     Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer,
-    HumanRequestKind, MessageDelivery, PermissionDecision, ProjectEvent, WorkMode, WorkspaceRepo,
+    HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent, WorkMode,
+    WorkspaceRepo,
 };
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};

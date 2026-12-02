@@ -23,7 +23,7 @@ pub const TTL: Duration = Duration::from_secs(5);
 const WORKERS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Key {
+pub(super) enum Key {
     Projects,
     Counters,
     Kanban,
@@ -41,10 +41,13 @@ enum Key {
     Chat(ChatId),
     Sessions(ExecutionId),
     Transcript(ExecutionId, String),
+    TaskInfo(TaskId),
+    ExecutionById(TaskId, ExecutionId),
+    Quotas,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Value {
+pub(super) enum Value {
     Projects(Vec<ProjectSummary>),
     Counters(Counters),
     Kanban(Vec<TaskCard>),
@@ -62,6 +65,8 @@ enum Value {
     Chat(Box<ChatDetail>),
     Sessions(Vec<AgentSession>),
     Transcript(Box<AgentTranscript>),
+    TaskInfo(Box<TaskInfo>),
+    Quotas(Vec<QuotaState>),
 }
 
 fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
@@ -85,6 +90,11 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Transcript(execution, agent) => {
             Value::Transcript(Box::new(client.transcript(execution, agent)?))
         }
+        Key::TaskInfo(task) => Value::TaskInfo(Box::new(client.task_info(task)?)),
+        Key::ExecutionById(task, execution) => {
+            Value::Execution(Some(Box::new(client.execution_by_id(task, execution)?)))
+        }
+        Key::Quotas => Value::Quotas(client.quotas()?),
     })
 }
 
@@ -166,7 +176,16 @@ impl CachedClient {
         Self { inner, shared }
     }
 
-    fn read<T>(&self, key: Key, pick: impl FnOnce(&Value) -> Option<T>) -> ClientResult<T> {
+    /// The client the cache reads from (for the calls that go straight through).
+    pub(super) fn inner(&self) -> &dyn ServiceClient {
+        self.inner.as_ref()
+    }
+
+    pub(super) fn read<T>(
+        &self,
+        key: Key,
+        pick: impl FnOnce(&Value) -> Option<T>,
+    ) -> ClientResult<T> {
         let mut state = self.shared.state();
         let generation = state.generation;
         let (answer, fresh) = match state.entries.get(&key) {
@@ -188,12 +207,129 @@ impl CachedClient {
     }
 
     /// A write went through: everything may have changed.
-    fn wrote<T>(&self, result: ClientResult<T>) -> ClientResult<T> {
+    pub(super) fn wrote<T>(&self, result: ClientResult<T>) -> ClientResult<T> {
         if result.is_ok() {
             self.shared.invalidate();
             self.shared.broadcast(ServiceEvent::Changed);
         }
         result
+    }
+}
+
+/// Root folder files are read when a screen opens them, never cached: the editor must see what
+/// is on disk. Writes go through and invalidate the cache like the other writes.
+impl config::ConfigClient for CachedClient {
+    fn project_config(&self, project: &ProjectId) -> ClientResult<config::ProjectConfigFile> {
+        self.inner.project_config(project)
+    }
+    fn create_project(
+        &self,
+        id: Option<&str>,
+        draft: &config::ProjectConfigDraft,
+    ) -> ClientResult<config::WriteOutcome<ProjectId>> {
+        self.wrote(self.inner.create_project(id, draft))
+    }
+    fn save_project_config(
+        &self,
+        project: &ProjectId,
+        hash: &str,
+        draft: &config::ProjectConfigDraft,
+    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
+        self.wrote(self.inner.save_project_config(project, hash, draft))
+    }
+    fn save_project_prompt(
+        &self,
+        project: &ProjectId,
+        hash: Option<&str>,
+        text: &str,
+    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
+        self.wrote(self.inner.save_project_prompt(project, hash, text))
+    }
+    fn delete_project(&self, project: &ProjectId, files: bool) -> ClientResult<()> {
+        self.wrote(self.inner.delete_project(project, files))
+    }
+    fn repos_status(&self, project: &ProjectId) -> ClientResult<Vec<config::RepoStatus>> {
+        self.inner.repos_status(project)
+    }
+    fn learned_permissions(&self, project: &ProjectId) -> ClientResult<config::LearnedPermissions> {
+        self.inner.learned_permissions(project)
+    }
+    fn revoke_learned(
+        &self,
+        project: &ProjectId,
+        rule: &config::RevokeRule,
+    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
+        self.wrote(self.inner.revoke_learned(project, rule))
+    }
+    fn agent_file(
+        &self,
+        name: &str,
+        project: Option<&ProjectId>,
+    ) -> ClientResult<config::AgentFile> {
+        self.inner.agent_file(name, project)
+    }
+    fn create_agent(
+        &self,
+        project: Option<&ProjectId>,
+        source: &config::NewAgentSource,
+    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
+        self.wrote(self.inner.create_agent(project, source))
+    }
+    fn save_agent(
+        &self,
+        name: &str,
+        project: Option<&ProjectId>,
+        hash: &str,
+        definition: &config::AgentDraft,
+    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
+        self.wrote(self.inner.save_agent(name, project, hash, definition))
+    }
+    fn delete_agent(
+        &self,
+        name: &str,
+        project: Option<&ProjectId>,
+        force: bool,
+    ) -> ClientResult<config::DeleteOutcome> {
+        self.wrote(self.inner.delete_agent(name, project, force))
+    }
+    fn orchestration_file(
+        &self,
+        name: &str,
+        project: Option<&ProjectId>,
+    ) -> ClientResult<config::OrchestrationFile> {
+        self.inner.orchestration_file(name, project)
+    }
+    fn create_orchestration(
+        &self,
+        project: Option<&ProjectId>,
+        source: &config::NewOrchestrationSource,
+    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
+        self.wrote(self.inner.create_orchestration(project, source))
+    }
+    fn save_orchestration(
+        &self,
+        name: &str,
+        project: Option<&ProjectId>,
+        hash: &str,
+        text: &str,
+    ) -> ClientResult<config::WriteOutcome<config::Saved>> {
+        self.wrote(self.inner.save_orchestration(name, project, hash, text))
+    }
+    fn validate_orchestration(
+        &self,
+        project: Option<&ProjectId>,
+        name: Option<&str>,
+        text: &str,
+    ) -> ClientResult<Vec<config::ConfigDiagnostic>> {
+        self.inner.validate_orchestration(project, name, text)
+    }
+    fn delete_orchestration(
+        &self,
+        name: &str,
+        project: Option<&ProjectId>,
+        force: bool,
+    ) -> ClientResult<config::DeleteOutcome> {
+        self.wrote(self.inner.delete_orchestration(name, project, force))
     }
 }
 
@@ -408,6 +544,19 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.reload_catalog())
     }
 
+    // Machine settings: read off the UI thread (settings screen, notifier), never cached.
+    fn global_settings(&self) -> ClientResult<GlobalSettings> {
+        self.inner.global_settings()
+    }
+
+    fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
+        self.inner.save_global_settings(settings)
+    }
+
+    fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
+        self.inner.harness_health()
+    }
+
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
         self.read(Key::Settings(project.clone()), |v| match v {
             Value::Settings(x) => Some(x.as_ref().clone()),
@@ -528,6 +677,27 @@ mod tests {
         );
 
         struct MockDown(Down);
+        crate::client::config::unavailable_config_client!(MockDown);
+        impl LifecycleClient for MockDown {
+            fn task_info(&self, _: &TaskId) -> ClientResult<TaskInfo> {
+                unimplemented!()
+            }
+            fn execution_by_id(&self, _: &TaskId, _: &ExecutionId) -> ClientResult<ExecutionView> {
+                unimplemented!()
+            }
+            fn quotas(&self) -> ClientResult<Vec<QuotaState>> {
+                unimplemented!()
+            }
+            fn cancel_execution(&self, _: &ExecutionId) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn rewind(&self, _: &ExecutionId, _: &str, _: bool) -> ClientResult<()> {
+                unimplemented!()
+            }
+            fn retry_quota(&self, _: &str) -> ClientResult<()> {
+                unimplemented!()
+            }
+        }
         impl ServiceClient for MockDown {
             fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
                 Err(ClientError::Unavailable("down".into()))

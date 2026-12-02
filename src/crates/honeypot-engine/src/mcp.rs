@@ -239,11 +239,11 @@ impl ToolBackend for McpBackend {
             .await
             .map_err(|e| McpToolError::NotFound(e.to_string()))?;
             return Ok(match decision {
-                PermissionDecision::AllowOnce | PermissionDecision::AllowAlways => {
-                    McpDecision::Allow {
-                        updated_input: req.input,
-                    }
-                }
+                PermissionDecision::AllowOnce
+                | PermissionDecision::AllowAlwaysProject
+                | PermissionDecision::AllowAlwaysAgent => McpDecision::Allow {
+                    updated_input: req.input,
+                },
                 PermissionDecision::Deny => McpDecision::Deny {
                     message: PERMISSION_DENIED_MESSAGE.to_owned(),
                     interrupt: None,
@@ -256,7 +256,10 @@ impl ToolBackend for McpBackend {
         };
         match self.call(caller, request).await? {
             ToolResponse::Permission {
-                decision: PermissionDecision::AllowOnce | PermissionDecision::AllowAlways,
+                decision:
+                    PermissionDecision::AllowOnce
+                    | PermissionDecision::AllowAlwaysProject
+                    | PermissionDecision::AllowAlwaysAgent,
             } => Ok(McpDecision::Allow {
                 updated_input: req.input,
             }),

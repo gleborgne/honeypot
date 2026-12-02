@@ -21,6 +21,10 @@ honeypot-core = { path = "../honeypot-core" }
 honeypot-i18n = { path = "../honeypot-i18n" }
 # Data folder layout: where the service writes its API token (same discovery as the CLI).
 honeypot-store = { path = "../honeypot-store" }
+# First launch: a new root folder is the scaffold of `honeypot init`.
+honeypot-config = { path = "../honeypot-config" }
+# The service started by the app: a supervised child that dies with the app (spec §14).
+honeypot-process = { path = "../honeypot-process" }
 # HTTP + WebSocket client of the local service. Same crates as `honeypot-cli`, pinned to the
 # versions of `src/Cargo.lock` (this workspace has its own lock file). Plain HTTP on 127.0.0.1:
 # no TLS feature.

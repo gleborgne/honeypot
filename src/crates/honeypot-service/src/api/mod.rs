@@ -2,16 +2,19 @@
 
 mod catalog;
 mod chats;
+mod config;
 mod control;
 mod executions;
 mod inbox;
 mod planning;
 mod projects;
 mod sessions;
+mod settings;
 mod tasks;
 mod ws;
 
 pub(crate) use planning::run_due_launches;
+pub(crate) use settings::apply_machine_settings;
 
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};
 use axum::routing::{delete, get, post, put};
@@ -39,6 +42,7 @@ pub fn routes() -> Router<AppState> {
         // Projects
         .route("/projects", get(projects::list).post(projects::add))
         .route("/projects/{project}", delete(projects::remove))
+        .merge(config_routes())
         // Catalog
         .route("/catalog/agents", get(catalog::agents))
         .route("/catalog/orchestrations", get(catalog::orchestrations))
@@ -126,6 +130,62 @@ pub fn routes() -> Router<AppState> {
         // WebSocket
         .route("/events", get(ws::events))
         .merge(control_and_planning_routes())
+        .merge(settings_routes())
+}
+
+/// Machine settings and a clean stop (first launch, global settings).
+fn settings_routes() -> Router<AppState> {
+    Router::new()
+        .route("/settings", get(settings::get).put(settings::put))
+        .route("/shutdown", post(settings::shutdown))
+}
+
+/// Editing the root folder (`config.rs`): projects, prompts, agents, orchestrations.
+fn config_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/projects/{project}/config",
+            get(config::get_project).put(config::put_project),
+        )
+        .route("/projects/{project}/prompt", put(config::put_prompt))
+        .route(
+            "/projects/{project}/repos/status",
+            get(config::repos_status),
+        )
+        .route(
+            "/projects/{project}/learned-permissions",
+            get(config::learned_permissions),
+        )
+        .route(
+            "/projects/{project}/learned-permissions/{category}",
+            delete(config::revoke_learned),
+        )
+        .route("/catalog/agents", post(config::create_agent))
+        .route(
+            "/catalog/agents/{name}",
+            get(config::get_agent)
+                .put(config::put_agent)
+                .delete(config::delete_agent),
+        )
+        .route("/catalog/agents/{name}/used-by", get(config::agent_used_by))
+        .route(
+            "/catalog/orchestrations",
+            post(config::create_orchestration),
+        )
+        .route(
+            "/catalog/orchestrations/{name}",
+            get(config::get_orchestration)
+                .put(config::put_orchestration)
+                .delete(config::delete_orchestration),
+        )
+        .route(
+            "/catalog/orchestrations/{name}/used-by",
+            get(config::orchestration_used_by),
+        )
+        .route(
+            "/catalog/validate-orchestration",
+            post(config::validate_orchestration),
+        )
 }
 
 /// Execution control (pause, cancel a step, go back), cockpit extras and planning of
@@ -145,6 +205,7 @@ fn control_and_planning_routes() -> Router<AppState> {
         )
         .route("/executions/{execution}/agents", get(control::agents))
         .route("/harnesses", get(control::harnesses))
+        .route("/harnesses/{quota}/retry", post(control::retry_quota))
         .route(
             "/projects/{project}/todo-order",
             get(planning::todo_order).put(planning::set_todo_order),

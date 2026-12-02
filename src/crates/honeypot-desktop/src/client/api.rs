@@ -40,7 +40,13 @@ pub struct ApiProject {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiExecutionSummary {
     #[serde(default)]
+    pub id: Option<ExecutionId>,
+    #[serde(default)]
     pub orchestration: String,
+    #[serde(default)]
+    pub status: Option<ExecutionStatus>,
+    #[serde(default)]
+    pub created_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -159,6 +165,9 @@ pub struct ApiExecution {
     #[serde(default)]
     pub orchestration: String,
     pub status: ExecutionStatus,
+    /// Why it failed, was interrupted or paused.
+    #[serde(default)]
+    pub reason: Option<String>,
     #[serde(default)]
     pub steps: BTreeMap<StepId, ApiStep>,
     #[serde(default)]
@@ -170,6 +179,12 @@ pub struct ApiExecution {
     /// Where the agents work; `None` for journals written before it was recorded.
     #[serde(default)]
     pub workspace: Option<ApiWorkspace>,
+    /// Agents of each step (journal step id), with their harness and model.
+    #[serde(default)]
+    pub step_agents: BTreeMap<String, Vec<ApiStepAgent>>,
+    /// Agents of the execution waiting for a slot.
+    #[serde(default)]
+    pub queue: Vec<ApiQueued>,
     #[serde(default)]
     pub started_at: Option<Timestamp>,
     #[serde(default)]
@@ -193,6 +208,33 @@ pub struct ApiWorkspaceRepo {
     /// Directory the agents work in (the repository or its worktree).
     #[serde(default)]
     pub workdir: String,
+}
+
+/// One agent of `step_agents`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiStepAgent {
+    pub name: String,
+    #[serde(default)]
+    pub harness: String,
+    #[serde(default)]
+    pub model: Option<String>,
+    /// `step`, `supervisor` or `sub_agent`.
+    #[serde(default)]
+    pub role: String,
+}
+
+/// One agent of `queue`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiQueued {
+    #[serde(default)]
+    pub step: Option<StepId>,
+    #[serde(default)]
+    pub quota: String,
+    /// `quota_paused`, `project_limit`, `harness_limit`, `total_limit` or `ready`.
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub limit: Option<u32>,
 }
 
 /// An agent of `GET /executions/{e}/agents` (one cockpit lane).
@@ -219,7 +261,11 @@ pub struct ApiHarnessUsage {
     #[serde(default)]
     pub running: u32,
     #[serde(default)]
+    pub queued: u32,
+    #[serde(default)]
     pub limit: Option<u32>,
+    #[serde(default)]
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -559,6 +605,104 @@ pub fn execution_view(
         artifacts,
         next_decision: None,
         diff_stats: DiffStats::default(),
+        reason: exec.reason.clone().filter(|r| !r.is_empty()),
+        workdirs: exec
+            .workspace
+            .iter()
+            .flat_map(|w| {
+                w.repos
+                    .iter()
+                    .map(|r| r.workdir.clone())
+                    .filter(|d| !d.is_empty())
+            })
+            .collect(),
+        status_minutes: status_since(exec).map(|at| minutes_between(at, now)),
+        step_agents: exec
+            .step_agents
+            .iter()
+            .map(|(step, agents)| (step.clone(), agents.iter().map(step_agent).collect()))
+            .collect(),
+        queue: exec.queue.iter().map(queued_step).collect(),
+    }
+}
+
+/// When the execution entered its status: the oldest pending request while it waits for the
+/// human, else its last change.
+fn status_since(exec: &ApiExecution) -> Option<Timestamp> {
+    let waiting = matches!(
+        exec.status,
+        ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
+    );
+    let asked = exec.pending.iter().map(|p| p.requested_at).min();
+    match (waiting, asked) {
+        (true, Some(at)) => Some(at),
+        _ => exec.updated_at.or(exec.started_at),
+    }
+}
+
+pub fn step_agent(agent: &ApiStepAgent) -> StepAgent {
+    StepAgent {
+        name: agent.name.clone(),
+        harness: agent.harness.clone(),
+        model: agent.model.clone().filter(|m| !m.is_empty()),
+        role: match agent.role.as_str() {
+            "supervisor" => AgentRole::Supervisor,
+            "sub_agent" => AgentRole::SubAgent,
+            _ => AgentRole::Step,
+        },
+    }
+}
+
+pub fn queued_step(queued: &ApiQueued) -> QueuedStep {
+    let limit = queued.limit.unwrap_or_default();
+    QueuedStep {
+        step: queued.step.clone(),
+        quota: queued.quota.clone(),
+        reason: match queued.reason.as_str() {
+            "quota_paused" => QueueReason::QuotaPaused,
+            "project_limit" => QueueReason::ProjectLimit(limit),
+            "harness_limit" => QueueReason::HarnessLimit(limit),
+            "total_limit" => QueueReason::TotalLimit(limit),
+            _ => QueueReason::Ready,
+        },
+    }
+}
+
+pub fn quota_state(usage: &ApiHarnessUsage) -> QuotaState {
+    QuotaState {
+        quota: usage.quota.clone(),
+        paused: usage.paused,
+        running: usage.running,
+        queued: usage.queued,
+        limit: usage.limit,
+    }
+}
+
+/// Description, criteria, ticket and history of a task (`GET /projects/{p}/tasks/{t}`).
+pub fn task_info(task: &ApiTask, now: Timestamp) -> TaskInfo {
+    let mut executions: Vec<(Option<Timestamp>, ExecutionSummary)> = task
+        .executions
+        .iter()
+        .flatten()
+        .filter_map(|e| {
+            let id = e.id.clone()?;
+            Some((
+                e.created_at,
+                ExecutionSummary {
+                    id,
+                    orchestration: e.orchestration.clone(),
+                    status: e.status,
+                    minutes_ago: e.created_at.map_or(0, |at| minutes_between(at, now)),
+                },
+            ))
+        })
+        .collect();
+    executions.sort_by_key(|e| std::cmp::Reverse(e.0));
+    TaskInfo {
+        description: task.description.clone(),
+        criteria: task.success_criteria.clone(),
+        ticket: task.ticket_url.clone().filter(|t| !t.trim().is_empty()),
+        executions: executions.into_iter().map(|(_, e)| e).collect(),
     }
 }
 
@@ -1016,9 +1160,8 @@ pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
     let comment = answer.comment.clone().filter(|c| !c.trim().is_empty());
     Some(match &answer.answer {
         Answer::Allow(PermissionScope::Once) => json!({ "decision": "allow_once" }),
-        Answer::Allow(PermissionScope::Project | PermissionScope::Agent) => {
-            json!({ "decision": "allow_always" })
-        }
+        Answer::Allow(PermissionScope::Project) => json!({ "decision": "allow_always_project" }),
+        Answer::Allow(PermissionScope::Agent) => json!({ "decision": "allow_always_agent" }),
         Answer::Deny => json!({ "decision": "deny" }),
         Answer::Reply(text) => json!({ "kind": "reply", "text": text }),
         Answer::Approve => json!({ "kind": "approve", "comment": comment }),
@@ -1457,12 +1600,6 @@ pub fn project_settings(project: &ApiProject, agents: &[ApiCatalogEntry]) -> Pro
             })
             .collect(),
         agents: agents.iter().map(agent_setting).collect(),
-        rules: String::new(),
-        harnesses: Vec::new(),
-        // The desktop app notifies for every project (see `notify.rs`); no per-project switch
-        // exists in the service yet, so the settings screen shows what is applied.
-        notify_waiting: true,
-        notify_finished: true,
     }
 }
 
@@ -1795,7 +1932,11 @@ mod tests {
         };
         assert_eq!(
             body(Answer::Allow(PermissionScope::Project), None).unwrap(),
-            json!({"decision": "allow_always"})
+            json!({"decision": "allow_always_project"})
+        );
+        assert_eq!(
+            body(Answer::Allow(PermissionScope::Agent), None).unwrap(),
+            json!({"decision": "allow_always_agent"})
         );
         assert_eq!(
             body(Answer::RequestChanges, Some("redo")).unwrap(),

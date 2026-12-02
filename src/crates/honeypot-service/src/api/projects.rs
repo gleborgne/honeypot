@@ -8,9 +8,11 @@ use axum::http::StatusCode;
 use honeypot_core::ProjectId;
 use serde::{Deserialize, Serialize};
 
-use super::{ApiJson, project_id};
+use honeypot_config::model::ProjectConfig;
+
+use super::{ApiJson, ApiQuery, project_id};
 use crate::AppState;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 
 #[derive(Serialize)]
 pub struct RepoView {
@@ -84,15 +86,34 @@ pub async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<ProjectVi
 
 #[derive(Deserialize)]
 pub struct AddProject {
-    /// Name of the project's folder under `projets/` of the root folder.
-    id: String,
+    /// Name of the project's folder under `projets/` of the root folder. Optional when
+    /// `config` is given (a slug of its name).
+    id: Option<String>,
+    /// Creates the project in the root folder first (`config.rs`).
+    config: Option<ProjectConfig>,
+}
+
+#[derive(Deserialize)]
+pub struct LangQuery {
+    lang: Option<String>,
 }
 
 pub async fn add(
     State(state): State<AppState>,
+    ApiQuery(q): ApiQuery<LangQuery>,
     ApiJson(body): ApiJson<AddProject>,
 ) -> ApiResult<(StatusCode, Json<serde_json::Value>)> {
-    let id = project_id(body.id);
+    if let Some(config) = body.config {
+        return super::config::create_project(&state, body.id, config, q.lang).await;
+    }
+    let Some(id) = body.id else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "id or config is required",
+        ));
+    };
+    let id = project_id(id);
     let created = state.core.add_project(&id)?;
     let status = if created {
         StatusCode::CREATED
@@ -105,10 +126,30 @@ pub async fn add(
     ))
 }
 
+#[derive(Deserialize)]
+pub struct RemoveQuery {
+    /// Also delete `projets/<p>/` from the root folder (never the repositories).
+    #[serde(default)]
+    files: bool,
+}
+
 pub async fn remove(
     State(state): State<AppState>,
     Path(project): Path<String>,
+    ApiQuery(q): ApiQuery<RemoveQuery>,
 ) -> ApiResult<StatusCode> {
-    state.core.remove_project(&project_id(project))?;
+    let id = project_id(project);
+    let added = state.core.project(&id).is_ok();
+    if added || !q.files {
+        state.core.remove_project(&id)?;
+    }
+    if q.files {
+        let core = std::sync::Arc::clone(&state.core);
+        tokio::task::spawn_blocking(move || {
+            super::config::delete_project_files(&core, id.as_str())
+        })
+        .await
+        .map_err(ApiError::internal)??;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

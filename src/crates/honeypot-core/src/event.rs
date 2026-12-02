@@ -436,7 +436,29 @@ pub struct WorkspaceRepo {
 }
 
 impl EventPayload for ExecutionEvent {
-    const SCHEMA_VERSION: u32 = 1;
+    /// Version 2: "allow always" carries its scope (`allow_always_project` /
+    /// `allow_always_agent`) instead of the bare `allow_always` of version 1.
+    const SCHEMA_VERSION: u32 = 2;
+
+    fn upgrade(from: u32, mut raw: serde_json::Value) -> Result<serde_json::Value, UpgradeError> {
+        match from {
+            1 => {
+                // Version 1 learned "allow always" for the agent that asked (by name).
+                if raw.get("type").and_then(|t| t.as_str()) == Some("permission_answered")
+                    && let Some(decision) = raw.get_mut("decision")
+                    && decision.as_str() == Some("allow_always")
+                {
+                    *decision = serde_json::Value::from("allow_always_agent");
+                }
+                Ok(raw)
+            }
+            v if v == Self::SCHEMA_VERSION => Ok(raw),
+            _ => Err(UpgradeError::Unsupported {
+                found: from,
+                current: Self::SCHEMA_VERSION,
+            }),
+        }
+    }
 }
 
 /// Answer to a permission request.
@@ -444,8 +466,38 @@ impl EventPayload for ExecutionEvent {
 #[serde(rename_all = "snake_case")]
 pub enum PermissionDecision {
     AllowOnce,
-    AllowAlways,
+    /// Allow, and remember the rule for every agent of the project
+    /// (`learned_permissions` of `projet.yaml`, spec §5).
+    AllowAlwaysProject,
+    /// Allow, and remember the rule for this agent (`learned_permissions` of its YAML).
+    AllowAlwaysAgent,
     Deny,
+}
+
+/// Where an "allow always" answer is remembered (spec §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LearnScope {
+    /// `learned_permissions` of the project's `projet.yaml`: every agent of the project.
+    Project,
+    /// `learned_permissions` of the agent's definition.
+    Agent,
+}
+
+impl PermissionDecision {
+    /// The request goes through (once or always).
+    pub fn is_allow(self) -> bool {
+        !matches!(self, Self::Deny)
+    }
+
+    /// Where the rule is remembered, for an "allow always" answer.
+    pub fn learn_scope(self) -> Option<LearnScope> {
+        match self {
+            Self::AllowAlwaysProject => Some(LearnScope::Project),
+            Self::AllowAlwaysAgent => Some(LearnScope::Agent),
+            Self::AllowOnce | Self::Deny => None,
+        }
+    }
 }
 
 /// Why an execution waits for a human (§8, kanban mapping).
@@ -520,5 +572,44 @@ mod tests {
         assert!(line.contains(r#""type":"task_created""#));
         let back: EventEnvelope<ProjectEvent> = serde_json::from_str(&line).unwrap();
         assert_eq!(back, env);
+    }
+
+    #[test]
+    fn v1_allow_always_is_upgraded_to_the_agent_scope() {
+        let raw = serde_json::json!({
+            "type": "permission_answered",
+            "request": "r1",
+            "decision": "allow_always",
+        });
+        let upgraded = ExecutionEvent::upgrade(1, raw).unwrap();
+        let event: ExecutionEvent = serde_json::from_value(upgraded).unwrap();
+        assert_eq!(
+            event,
+            ExecutionEvent::PermissionAnswered {
+                request: RequestId::from("r1"),
+                decision: PermissionDecision::AllowAlwaysAgent,
+            }
+        );
+        // Other decisions and other events pass through unchanged.
+        let once = serde_json::json!({
+            "type": "permission_answered", "request": "r2", "decision": "allow_once",
+        });
+        assert_eq!(ExecutionEvent::upgrade(1, once.clone()).unwrap(), once);
+        assert!(ExecutionEvent::upgrade(99, once).is_err());
+    }
+
+    #[test]
+    fn learn_scope_of_each_decision() {
+        assert_eq!(PermissionDecision::AllowOnce.learn_scope(), None);
+        assert_eq!(PermissionDecision::Deny.learn_scope(), None);
+        assert!(!PermissionDecision::Deny.is_allow());
+        assert_eq!(
+            PermissionDecision::AllowAlwaysProject.learn_scope(),
+            Some(LearnScope::Project)
+        );
+        assert_eq!(
+            serde_json::to_value(PermissionDecision::AllowAlwaysAgent).unwrap(),
+            "allow_always_agent"
+        );
     }
 }
