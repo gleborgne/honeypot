@@ -3348,6 +3348,8 @@ mod tests {
             depends_on: vec![],
             depends_on_title: None,
             activity: Default::default(),
+            parent: None,
+            workstreams: None,
         }
     }
 
@@ -3637,6 +3639,7 @@ mod tests {
             step: "s".into(),
             minutes_ago: 1,
             body,
+            link: None,
         };
         let inbox = vec![
             decision(DecisionBody::DiffReview {
@@ -3680,7 +3683,174 @@ mod tests {
                 text: String::new(),
                 options: vec![],
             },
+            link: None,
         }
+    }
+
+    // ------------------------------------------------------------ workstreams
+
+    fn parent_ref(task: &str) -> ParentRef {
+        ParentRef {
+            project: ProjectId::from("api"),
+            task: TaskId::from(task),
+            found: true,
+            title: Some("Parent".into()),
+            project_name: Some("API".into()),
+        }
+    }
+
+    fn workstream(task: &str, family: honeypot_core::StateFamily) -> Workstream {
+        serde_json::from_value(serde_json::json!({
+            "project": "site-web",
+            "task": task,
+            "title": "Child",
+            "family": family,
+        }))
+        .expect("workstream")
+    }
+
+    #[test]
+    fn a_child_task_folds_into_its_parent_on_the_home() {
+        let mut child = card("child", Some(ExecutionStatus::WaitingAnswer));
+        child.parent = Some(parent_ref("parent"));
+        let day = jiff::Timestamp::now();
+        assert_eq!(home_group(&child, &[], day), None);
+        // A parent whose parent is gone shows on its own.
+        child.parent.as_mut().expect("parent").found = false;
+        assert!(home_group(&child, &[], day).is_some());
+    }
+
+    #[test]
+    fn a_parent_takes_the_group_of_its_most_urgent_part() {
+        use honeypot_core::StateFamily as F;
+        let day = jiff::Timestamp::now();
+        let mut parent = card("parent", Some(ExecutionStatus::Running));
+        assert_eq!(home_group(&parent, &[], day), Some(HomeGroup::Running));
+        parent.workstreams = Some(TaskWorkstreams {
+            family: F::YourTurn,
+            items: vec![workstream("c1", F::YourTurn)],
+        });
+        assert_eq!(home_group(&parent, &[], day), Some(HomeGroup::YourTurn));
+        parent.workstreams = Some(TaskWorkstreams {
+            family: F::Done,
+            items: vec![workstream("c1", F::Done)],
+        });
+        assert_eq!(home_group(&parent, &[], day), Some(HomeGroup::Running));
+        // A waiting parent with a running workstream sits with the running ones.
+        let mut waiting = card("parent", None);
+        waiting.workstreams = Some(TaskWorkstreams {
+            family: F::Runs,
+            items: vec![workstream("c1", F::Runs)],
+        });
+        assert_eq!(home_group(&waiting, &[], day), Some(HomeGroup::Running));
+    }
+
+    #[test]
+    fn a_workstream_decision_counts_for_its_parent_once() {
+        let parent = card("parent", Some(ExecutionStatus::Running));
+        let mut child = card("child", Some(ExecutionStatus::WaitingAnswer));
+        child.parent = Some(parent_ref("parent"));
+        let mut asked = question("child", 2);
+        asked.link = Some(DecisionLink {
+            parent: parent_ref("parent"),
+            agent: Some("dev".into()),
+            escalation: None,
+        });
+        asked.project = ProjectId::from("site-web");
+        let inbox = vec![asked];
+        assert!(waits_for_you(&parent, &inbox));
+        assert_eq!(your_turn_count(&[parent, child], &inbox, None).tasks, 1);
+    }
+
+    #[test]
+    fn workstream_pills_say_their_state_and_only_your_turn_is_amber() {
+        use honeypot_core::StateFamily as F;
+        let mut running = workstream("c1", F::Runs);
+        running.steps_done = 2;
+        running.steps_total = 6;
+        let pill = workstream_pill(&running);
+        assert!(pill.state.contains('3') && pill.state.contains('6'), "{}", pill.state);
+        assert!(!pill.your_turn);
+        assert_ne!(pill.state, pill.word);
+
+        let asks = workstream_pill(&workstream("c2", F::YourTurn));
+        assert!(asks.your_turn);
+        assert_eq!(asks.icon, AppIcon::HumanGate);
+
+        let mut pending = workstream("c3", F::YourTurn);
+        pending.launch_pending = true;
+        let pill = workstream_pill(&pending);
+        assert_eq!(pill.state, tr("ui.workstream.state.launch_pending").to_string());
+
+        let mut done = workstream("c4", F::Done);
+        done.end = Some(honeypot_core::WorkstreamEnd::Done);
+        let pill = workstream_pill(&done);
+        assert_eq!(pill.icon, AppIcon::CircleCheck);
+        assert!(!pill.your_turn);
+    }
+
+    #[test]
+    fn an_escalated_question_says_why_it_reached_the_human() {
+        let mut asked = question("child", 2);
+        assert_eq!(escalation_text(&asked), None);
+        asked.link = Some(DecisionLink {
+            parent: parent_ref("parent"),
+            agent: Some("dev".into()),
+            escalation: Some(Escalation {
+                why: honeypot_core::QuestionEscalation::Supervisor,
+                note: Some("product call".into()),
+            }),
+        });
+        let text = escalation_text(&asked).expect("escalated");
+        assert!(text.contains("product call"), "{text}");
+        let origin = decision_origin(&asked).expect("origin");
+        assert!(origin.contains("HoneyPot") && origin.contains("dev"), "{origin}");
+    }
+
+    #[test]
+    fn only_the_questions_an_agent_answered_are_settled() {
+        let q = |answer: Option<&str>, by: Option<&str>| RoutedQuestion {
+            project: ProjectId::from("site-web"),
+            task: TaskId::from("c1"),
+            task_title: String::new(),
+            execution: "e".into(),
+            request: "r".into(),
+            agent: "dev".into(),
+            question: "?".into(),
+            asked_at: jiff::Timestamp::now(),
+            escalated: None,
+            escalation_note: None,
+            answer: answer.map(Into::into),
+            answered_by: by.map(Into::into),
+            answered_at: None,
+        };
+        let all = vec![
+            q(Some("yes"), Some("superviseur")),
+            q(Some("no"), None),
+            q(None, None),
+        ];
+        assert_eq!(settled_questions(&all).len(), 1);
+    }
+
+    #[test]
+    fn a_launch_approval_is_a_validation_with_launch_first() {
+        let launch = Decision {
+            body: DecisionBody::LaunchApproval {
+                title: "Child".into(),
+                orchestration: None,
+                feedback: None,
+            },
+            ..question("child", 1)
+        };
+        assert_eq!(decision_group(&launch), DecisionGroup::Validation);
+        assert_eq!(
+            decision_choices(&launch.body),
+            vec![Choice::Launch, Choice::RefuseLaunch]
+        );
+        assert_eq!(
+            choice_style(Choice::Launch),
+            crate::components::BtnKind::Primary
+        );
     }
 
     #[test]

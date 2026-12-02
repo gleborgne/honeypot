@@ -16,6 +16,8 @@ use honeypot_core::{
 
 use super::*;
 
+mod workstreams;
+
 pub struct MockClient {
     state: Arc<Mutex<State>>,
     /// The demo root folder (projects, agents, orchestrations as files).
@@ -44,10 +46,14 @@ struct State {
     details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
     /// The Claude quota is exhausted (the "paused quota" demo task waits on it).
     claude_paused: bool,
+    /// The workstreams, by parent task.
+    workstreams: Vec<(TaskId, Workstream)>,
+    /// The questions the workstream agents routed to their parent.
+    routed: Vec<RoutedQuestion>,
 }
 
 /// Projects of the demo root folder that are active at first.
-const BASE_PROJECTS: [&str; 3] = ["honeypot", "inwink-front", "api-events"];
+const BASE_PROJECTS: [&str; 5] = ["honeypot", "inwink-front", "api-events", "api", "site-web"];
 
 /// Projects of the demo root folder that are not added at first.
 const ADDABLE: [&str; 2] = ["docs-site", "mobile-app"];
@@ -61,6 +67,8 @@ fn mock_project_name(id: &str) -> String {
         "honeypot" => "HoneyPot".into(),
         "inwink-front" => "Inwink Front".into(),
         "api-events" => "API Événements".into(),
+        "api" => "API".into(),
+        "site-web" => "Site web".into(),
         "docs-site" => "Site de documentation".into(),
         "mobile-app" => "App mobile".into(),
         other => other.into(),
@@ -183,6 +191,8 @@ impl MockClient {
             closed: Vec::new(),
             details: Default::default(),
             claude_paused: true,
+            workstreams: workstreams::sample_workstreams(),
+            routed: workstreams::sample_routed(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -633,6 +643,8 @@ impl ServiceClient for MockClient {
             mk("honeypot", &["honeypot-core", "honeypot-ui"]),
             mk("inwink-front", &["front", "design-system"]),
             mk("api-events", &["api", "workers"]),
+            mk("api", &["api"]),
+            mk("site-web", &["site"]),
         ];
         projects.retain(|p| !s.removed.contains(&p.id));
         projects.extend(s.added.iter().map(|p| mk(p.as_str(), &["main"])));
@@ -713,7 +725,7 @@ impl ServiceClient for MockClient {
     }
 
     fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
-        Ok(self.lock().tasks.clone())
+        Ok(self.lock().cards())
     }
 
     fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId> {
@@ -758,6 +770,8 @@ impl ServiceClient for MockClient {
                 started_at: start.then(Timestamp::now),
                 ..Default::default()
             },
+            parent: None,
+            workstreams: None,
         });
         s.changed();
         Ok(id)
@@ -804,6 +818,12 @@ impl ServiceClient for MockClient {
             return Err(ClientError::Api {
                 code: "execution_active".into(),
                 message: "the task has an execution in progress".into(),
+            });
+        }
+        if s.has_open_workstream(task) {
+            return Err(ClientError::Api {
+                code: "workstream_active".into(),
+                message: "a workstream of the task still runs".into(),
             });
         }
         s.tasks.retain(|t| &t.id != task);
@@ -1449,6 +1469,8 @@ fn task(
         depends_on: Vec::new(),
         depends_on_title: None,
         activity: TaskActivity::default(),
+        parent: None,
+        workstreams: None,
     }
 }
 
@@ -1679,6 +1701,7 @@ fn sample_tasks() -> Vec<TaskCard> {
             }],
         ),
     ];
+    tasks.extend(workstreams::sample_tasks());
     // Demo times: (current step, its start in min, last sign of life in s, start in min).
     for card in &mut tasks {
         let slot = card.activity.waiting_slot.take();
@@ -1698,6 +1721,9 @@ fn sample_tasks() -> Vec<TaskCard> {
             "t-docs" => activity(3, 9, 16 * 60, 40),
             "t-journal" => activity(7, 50, 48 * 60, 120),
             "t-webhook" => activity(5, 30, 25 * 60, 75),
+            workstreams::PARENT => activity(2, 14, 40, 26),
+            workstreams::SITE => activity(3, 9, 5 * 60, 22),
+            "t-front-widget" => activity(5, 20, 40 * 60, 60),
             _ => TaskActivity::default(),
         };
         card.activity.waiting_slot = slot;
@@ -1733,8 +1759,9 @@ fn sample_decisions() -> Vec<Decision> {
         step: StepId::from(step),
         minutes_ago,
         body,
+        link: None,
     };
-    vec![
+    let mut decisions = vec![
         d(
             "req-perm",
             "t-dates",
@@ -1844,7 +1871,9 @@ fn sample_decisions() -> Vec<Decision> {
                 proposed_by: "reviewer".into(),
             },
         ),
-    ]
+    ];
+    decisions.extend(workstreams::sample_decisions());
+    decisions
 }
 
 fn sample_verdict_criteria() -> Vec<CriterionView> {

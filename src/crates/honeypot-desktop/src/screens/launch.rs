@@ -2,7 +2,7 @@
 //! "To do" card onto "In progress", or by the "Launch" button of the cockpit.
 
 use gpui_kit::*;
-use honeypot_core::TaskId;
+use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
 use crate::client::*;
@@ -17,6 +17,9 @@ pub struct LaunchDialog {
     pub options: LaunchOptions,
     /// Repos of the project with their checkbox.
     pub repos: Vec<(String, bool)>,
+    /// Set when the dialog approves a workstream launch (the project of that workstream):
+    /// its button approves the request instead of starting a run.
+    pub approve: Option<ProjectId>,
 }
 
 impl LaunchDialog {
@@ -44,7 +47,36 @@ impl LaunchDialog {
                 repos: vec![],
             },
             repos,
+            approve: None,
         }
+    }
+
+    /// "Lancer" on a workstream launch request: prefilled from the request.
+    pub fn for_approval(decision: &Decision, store: &Store) -> Self {
+        let mut dialog = Self::for_task(&decision.task, store);
+        if let Some(repos) = store
+            .projects
+            .iter()
+            .find(|p| p.id == decision.project)
+            .map(|p| p.repos.iter().map(|r| (r.clone(), true)).collect())
+        {
+            dialog.repos = repos;
+        }
+        if let DecisionBody::LaunchApproval {
+            title,
+            orchestration,
+            ..
+        } = &decision.body
+        {
+            if dialog.title.is_empty() {
+                dialog.title = title.clone();
+            }
+            if let Some(orch) = orchestration.as_ref().filter(|o| !o.is_empty()) {
+                dialog.options.orchestration = orch.clone();
+            }
+        }
+        dialog.approve = Some(decision.project.clone());
+        dialog
     }
 
     /// Options as the service wants them: only the checked repos.
@@ -158,12 +190,22 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                         };
                         let task = dialog.task.clone();
                         let options = dialog.final_options();
-                        this.call(
-                            window,
-                            cx,
-                            move |client| client.start_execution(&task, options),
-                            move |this, _, window, cx| this.open_task(&dialog.task, window, cx),
-                        );
+                        match dialog.approve.clone() {
+                            Some(project) => this.call(
+                                window,
+                                cx,
+                                move |client| client.approve_launch(&project, &task, options),
+                                |_, _, _, _| {},
+                            ),
+                            None => this.call(
+                                window,
+                                cx,
+                                move |client| client.start_execution(&task, options),
+                                move |this, _, window, cx| {
+                                    this.open_task(&dialog.task, window, cx)
+                                },
+                            ),
+                        }
                         cx.notify();
                     })),
                 ),
