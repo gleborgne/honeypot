@@ -4,7 +4,7 @@
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
-use honeypot_core::{ExecutionStatus, KanbanColumn, TaskId};
+use honeypot_core::{KanbanColumn, TaskId};
 
 use crate::app::Shell;
 use crate::client::*;
@@ -281,19 +281,14 @@ fn scroll_cue() -> Div {
         ))
 }
 
-/// The steps of a card. The human gate keeps the accent only when it is the user's turn now;
-/// a gate further on looks like any step to do.
+/// The steps of a card. A human gate draws like a step to do: the card's tag already says when
+/// it is the user's turn, and the accent stays for that tag and the inbox.
 fn bar_segments(card: &TaskCard) -> Vec<viewmodel::Segment> {
     use viewmodel::Segment;
-    let yours = matches!(
-        card.status,
-        Some(ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview)
-    );
     viewmodel::segments(card)
         .into_iter()
-        .enumerate()
-        .map(|(i, s)| match s {
-            Segment::Human if !(yours && i == card.steps_done) => Segment::Todo,
+        .map(|s| match s {
+            Segment::Human => Segment::Todo,
             s => s,
         })
         .collect()

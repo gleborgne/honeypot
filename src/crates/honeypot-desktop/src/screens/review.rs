@@ -26,7 +26,7 @@ pub struct ReviewState {
     diff_scroll: UniformListScrollHandle,
     comment: Entity<TextareaState>,
     /// "Reject and roll back" waits for a second click.
-    confirm_rollback: bool,
+    pub confirm_rollback: bool,
     /// Why "Request changes" did not go through.
     message_error: Option<String>,
     /// Keyboard focus of the screen (A / R answer the review).
@@ -197,20 +197,26 @@ fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
         .child(points)
 }
 
-/// A: approve. R: request changes (asks for the message first when it is empty).
-fn on_key(shell: &mut Shell, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Shell>) {
-    let answer = match layout::plain_key(event, &shell.review.focus, window) {
-        Some("a") => Answer::Approve,
-        Some("r") => Answer::RequestChanges,
-        _ => return,
-    };
+actions!(review, [ApproveReview, RequestChanges]);
+
+/// A: approve. R: request changes. Not while typing in the message.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    let ctx = Some("Review && !Input");
+    vec![
+        KeyBinding::new("a", ApproveReview, ctx),
+        KeyBinding::new("r", RequestChanges, ctx),
+    ]
+}
+
+/// Answers the review from the keyboard. Request changes asks for the message first when it is
+/// empty.
+fn on_key(shell: &mut Shell, answer: Answer, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(task) = shell.review.review.as_ref().map(|r| r.task.clone()) else {
         return;
     };
     if pending_request(shell, &task).is_none() {
         return;
     }
-    cx.stop_propagation();
     let empty = shell.review.comment.read(cx).value().trim().is_empty();
     if matches!(answer, Answer::RequestChanges) && empty {
         shell.review.message_error = Some(tr("ui.review.changes_need_message").to_string());
@@ -223,12 +229,11 @@ fn on_key(shell: &mut Shell, event: &KeyDownEvent, window: &mut Window, cx: &mut
 }
 
 /// The tooltip of a decision button: what it does, then its key.
-fn button_tip(hint: &str, key: &str) -> SharedString {
-    format!(
-        "{hint}\n{}",
-        trf("ui.shortcut.key", &[("key", key.to_owned())])
-    )
-    .into()
+fn button_tip(hint: &str, key: &str) -> Vec<SharedString> {
+    vec![
+        SharedString::from(hint.to_owned()),
+        trf("ui.shortcut.key", &[("key", key.to_owned())]),
+    ]
 }
 
 /// The decisions, pinned under the left column so they never scroll away.
@@ -300,17 +305,17 @@ fn action_bar(
                     ),
             );
     }
-    let approve = with_tooltip(
+    let approve = with_tooltip_lines(
         button_with_icon(
             "review-approve",
             AppIcon::Check,
             tr("ui.review.approve"),
-            BtnKind::Primary,
+            BtnKind::Accent,
         ),
         button_tip(&tr("ui.review.approve_hint"), "A"),
     )
     .on_click(cx.listener(move |this, _, window, cx| decide(this, Answer::Approve, window, cx)));
-    let changes = with_tooltip(
+    let changes = with_tooltip_lines(
         button(
             "review-changes",
             tr("ui.review.request_changes"),
@@ -421,17 +426,7 @@ fn file_list(review: &ReviewView, cx: &mut Context<Shell>) -> impl IntoElement {
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    let others: Vec<&FocusHandle> = [Some(&shell.cockpit.list_focus), shell.inbox.focus.as_ref()]
-        .into_iter()
-        .flatten()
-        .collect();
-    layout::claim_focus(
-        &shell.review.focus,
-        &others,
-        layout::overlay_open(shell),
-        window,
-        cx,
-    );
+    layout::claim_focus(shell, &shell.review.focus, window, cx);
     let Some(review) = shell.review.review.clone() else {
         return div()
             .size_full()
@@ -658,10 +653,14 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .id("review")
         .size_full()
         .flex()
+        .key_context("Review")
         .track_focus(&shell.review.focus)
-        .on_key_down(
-            cx.listener(|this, event: &KeyDownEvent, window, cx| on_key(this, event, window, cx)),
-        )
+        .on_action(cx.listener(|this, _: &ApproveReview, window, cx| {
+            on_key(this, Answer::Approve, window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &RequestChanges, window, cx| {
+            on_key(this, Answer::RequestChanges, window, cx)
+        }))
         .child(left)
         .child(right)
         .into_any_element()

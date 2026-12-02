@@ -129,14 +129,29 @@ fn ordered(shell: &Shell) -> Vec<Decision> {
         .collect()
 }
 
-/// J / K move the selection; A / R answer the selected permission or plan.
-fn on_key(shell: &mut Shell, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(focus) = shell.inbox.focus.clone() else {
-        return;
-    };
-    let Some(key) = layout::plain_key(event, &focus, window) else {
-        return;
-    };
+actions!(
+    inbox,
+    [
+        NextDecision,
+        PreviousDecision,
+        ApproveDecision,
+        RejectDecision
+    ]
+);
+
+/// J / K move the selection; A / R answer the selected permission or plan. Not while typing.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    let ctx = Some("Inbox && !Input");
+    vec![
+        KeyBinding::new("j", NextDecision, ctx),
+        KeyBinding::new("k", PreviousDecision, ctx),
+        KeyBinding::new("a", ApproveDecision, ctx),
+        KeyBinding::new("r", RejectDecision, ctx),
+    ]
+}
+
+/// A shortcut of the inbox: `j`, `k`, `a` or `r`.
+fn on_key(shell: &mut Shell, key: &str, window: &mut Window, cx: &mut Context<Shell>) {
     let decisions = ordered(shell);
     if decisions.is_empty() {
         return;
@@ -161,14 +176,12 @@ fn on_key(shell: &mut Shell, event: &KeyDownEvent, window: &mut Window, cx: &mut
                 DecisionBody::PlanReview { .. } => Answer::RequestChanges,
                 _ => return,
             };
-            cx.stop_propagation();
             let id = decision.id.clone();
             answer(shell, &id, reply, None, window, cx);
             return;
         }
         _ => return,
     };
-    cx.stop_propagation();
     let next = match current {
         Some(ix) => (ix as isize + step).clamp(0, decisions.len() as isize - 1) as usize,
         None => 0,
@@ -201,8 +214,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .focus
         .get_or_insert_with(|| cx.focus_handle())
         .clone();
-    let others = [&shell.cockpit.list_focus, &shell.review.focus];
-    layout::claim_focus(&focus, &others, layout::overlay_open(shell), window, cx);
+    layout::claim_focus(shell, &focus, window, cx);
 
     let decisions = ordered(shell);
     let count = muted(trn("ui.inbox.count", decisions.len()));
@@ -222,9 +234,17 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .id("inbox")
         .size_full()
         .flex()
+        .key_context("Inbox")
         .track_focus(&focus)
-        .on_key_down(
-            cx.listener(|this, event: &KeyDownEvent, window, cx| on_key(this, event, window, cx)),
+        .on_action(cx.listener(|this, _: &NextDecision, window, cx| on_key(this, "j", window, cx)))
+        .on_action(
+            cx.listener(|this, _: &PreviousDecision, window, cx| on_key(this, "k", window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &ApproveDecision, window, cx| on_key(this, "a", window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &RejectDecision, window, cx| on_key(this, "r", window, cx)),
         )
         .child(body)
         .into_any_element()
@@ -638,7 +658,7 @@ fn decision_card(
                     (
                         format!("allow-once-{key}"),
                         tr("ui.inbox.permission.once"),
-                        BtnKind::Primary,
+                        BtnKind::Accent,
                         Answer::Allow(PermissionScope::Once),
                         Some(shortcut_tip("A")),
                     ),
@@ -798,7 +818,7 @@ fn decision_card(
                         (
                             format!("approve-{key}"),
                             tr("ui.inbox.plan.approve"),
-                            BtnKind::Primary,
+                            BtnKind::Accent,
                             Answer::Approve,
                             Some(shortcut_tip("A")),
                         ),

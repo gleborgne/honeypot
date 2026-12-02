@@ -1239,6 +1239,7 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.new_task.depends_clear": "Retirer la dépendance"
 "ui.new_task.depends_empty": "Aucune tâche à attendre dans ce projet."
 "ui.new_task.depends_more": "%{n} autre(s) : affine la recherche."
+"ui.cockpit.task_count": "%{n} tâche(s)"
 
 # --- polish batch 1 ---
 "ui.header.shortcut": "Ctrl+%{key}"

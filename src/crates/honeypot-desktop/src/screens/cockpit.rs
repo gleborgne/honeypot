@@ -275,17 +275,8 @@ fn answer_permission(
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    let others: Vec<&FocusHandle> = [shell.inbox.focus.as_ref(), Some(&shell.review.focus)]
-        .into_iter()
-        .flatten()
-        .collect();
-    layout::claim_focus(
-        &shell.cockpit.list_focus,
-        &others,
-        layout::overlay_open(shell) || shell.cockpit.life.confirm.is_some(),
-        window,
-        cx,
-    );
+    layout::claim_focus(shell, &shell.cockpit.list_focus, window, cx);
+
     let rail = layout::list_rail(window);
     div()
         .size_full()
@@ -313,6 +304,17 @@ fn listed_tasks(shell: &Shell) -> Vec<TaskId> {
         .into_iter()
         .flat_map(|(_, cards)| cards.into_iter().map(|card| card.id.clone()))
         .collect()
+}
+
+actions!(cockpit, [NextTask, PreviousTask]);
+
+/// J / K in the task list: the next or the previous task. Not while typing.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    let ctx = Some("TaskList && !Input");
+    vec![
+        KeyBinding::new("j", NextTask, ctx),
+        KeyBinding::new("k", PreviousTask, ctx),
+    ]
 }
 
 /// J / K: opens the next or the previous task of the list.
@@ -351,10 +353,15 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
         .size_full();
     let mut child_ix = 0;
     for (group, cards) in groups {
+        // "Waiting for you" counts tasks, while the header badge counts decisions: say which.
+        let count = if group == viewmodel::TaskGroup::WaitingForYou {
+            trn("ui.cockpit.task_count", cards.len()).to_string()
+        } else {
+            cards.len().to_string()
+        };
         list = list.child(div().mt_2().child(section_label(format!(
-            "{} · {}",
+            "{} · {count}",
             tr(group.title_key()),
-            cards.len()
         ))));
         child_ix += 1;
         for card in cards {
@@ -365,9 +372,8 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
             }
             let meta =
                 viewmodel::join_meta([card.project.to_string(), viewmodel::task_meta(&card)]);
-            let tip = SharedString::from(format!("{}\n{meta}", card.title));
-            let mut row = div()
-                .id(format!("task-{}", card.id))
+            let tip = vec![SharedString::from(card.title.clone()), meta.clone().into()];
+            let mut row = focusable(div().id(format!("task-{}", card.id)))
                 .flex()
                 .gap_2()
                 .px_2()
@@ -406,7 +412,7 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
             if is_selected {
                 row = row.bg(c(theme::SURFACE)).border_color(c(theme::BORDER));
             }
-            list = list.child(with_tooltip(row, tip));
+            list = list.child(with_tooltip_lines(row, tip));
             child_ix += 1;
         }
     }
@@ -418,16 +424,14 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
         .h_full()
         .border_r_1()
         .border_color(c(theme::BORDER))
+        .key_context("TaskList")
         .track_focus(&shell.cockpit.list_focus)
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-            let step = match layout::plain_key(event, &this.cockpit.list_focus, window) {
-                Some("j") => 1,
-                Some("k") => -1,
-                _ => return,
-            };
-            cx.stop_propagation();
-            move_selection(this, step, window, cx);
-        }))
+        .on_action(
+            cx.listener(|this, _: &NextTask, window, cx| move_selection(this, 1, window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &PreviousTask, window, cx| move_selection(this, -1, window, cx)),
+        )
         .child(list)
 }
 

@@ -64,42 +64,34 @@ pub fn overlay_open(shell: &crate::app::Shell) -> bool {
         || shell.remove_project.is_some()
         || shell.close_task.is_some()
         || shell.lightbox.is_some()
+        || shell.cockpit.life.confirm.is_some()
 }
 
-/// Gives the keyboard focus to a screen container, so its single-letter shortcuts work.
-/// Only when nothing has the focus, or when it sits on the container of another screen
-/// (`others`, left behind by a route change): never steals it from a text field.
+/// Gives the keyboard focus to a screen root with its own shortcuts (DESIGN.md "Focus and
+/// keyboard"), through `Shell::claim_focus`. Also takes it back from the root of another
+/// screen, left focused by a route change. Never while a dialog is open, never from a field.
 pub fn claim_focus(
+    shell: &crate::app::Shell,
     handle: &FocusHandle,
-    others: &[&FocusHandle],
-    overlay_open: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
-    if overlay_open {
+    if overlay_open(shell) {
         return;
     }
-    let free = match window.focused(cx) {
-        None => true,
-        Some(focused) => others.iter().any(|o| **o == focused),
-    };
-    if free {
+    let screens = [
+        Some(&shell.cockpit.list_focus),
+        shell.inbox.focus.as_ref(),
+        Some(&shell.review.focus),
+    ];
+    let stale = window.focused(cx).is_some_and(|focused| {
+        &focused != handle && screens.iter().flatten().any(|s| **s == focused)
+    });
+    if stale {
         window.focus(handle, cx);
+    } else {
+        shell.claim_focus(handle, window, cx);
     }
-}
-
-/// A key of a single-letter shortcut: only when the container itself has the focus (never
-/// while typing in a field) and without modifiers.
-pub fn plain_key<'a>(
-    event: &'a KeyDownEvent,
-    handle: &FocusHandle,
-    window: &Window,
-) -> Option<&'a str> {
-    let m = &event.keystroke.modifiers;
-    if !handle.is_focused(window) || m.control || m.alt || m.platform || m.function {
-        return None;
-    }
-    Some(event.keystroke.key.as_str())
 }
 
 #[cfg(test)]
