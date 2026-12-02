@@ -421,10 +421,14 @@ impl Shell {
                     .gap_2()
                     .child(img(crate::logo::header_logo()).size(px(24.)))
                     .child(
+                        // Wordmark: "Pot" in the brand gold. A logo, so the accent rule
+                        // ("accent = your turn") does not apply here.
                         div()
+                            .flex()
                             .text_size(px(16.))
                             .font_weight(FontWeight::BOLD)
-                            .child("HoneyPot"),
+                            .child("Honey")
+                            .child(div().text_color(c(theme::ACCENT)).child("Pot")),
                     ),
             )
             .child(
