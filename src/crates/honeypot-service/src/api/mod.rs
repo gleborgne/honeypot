@@ -8,10 +8,12 @@ mod inbox;
 mod planning;
 mod projects;
 mod sessions;
+mod settings;
 mod tasks;
 mod ws;
 
 pub(crate) use planning::run_due_launches;
+pub(crate) use settings::apply_machine_settings;
 
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};
 use axum::routing::{delete, get, post, put};
@@ -121,6 +123,14 @@ pub fn routes() -> Router<AppState> {
         // WebSocket
         .route("/events", get(ws::events))
         .merge(control_and_planning_routes())
+        .merge(settings_routes())
+}
+
+/// Machine settings and a clean stop (first launch, global settings).
+fn settings_routes() -> Router<AppState> {
+    Router::new()
+        .route("/settings", get(settings::get).put(settings::put))
+        .route("/shutdown", post(settings::shutdown))
 }
 
 /// Execution control (pause, cancel a step, go back), cockpit extras and planning of

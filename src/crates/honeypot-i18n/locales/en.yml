@@ -602,3 +602,13 @@ ui:
     quit: "Quit"
     show: "Show HoneyPot"
     tooltip: "HoneyPot"
+
+# --- Batch C: first launch (onboarding) and global settings ---
+cli.init.created: "Root folder created: %{path} (%{count} files)"
+cli.init.exists: "%{path} already exists: nothing was written."
+cli.init.kept: "This machine keeps its root folder: %{path}"
+cli.init.next: "Next: run `honeypot serve`, or open the HoneyPot app."
+cli.init.next_with_root: "To use the new one: honeypot serve --root \"%{path}\""
+cli.init.not_a_folder: "%{path} is a file, not a folder."
+cli.init.saved: "It is now the root folder of this machine (%{file})."
+cli.serve.no_root: "No root folder. Create one with `honeypot init <folder>`, pass --root, or choose one in the desktop app."

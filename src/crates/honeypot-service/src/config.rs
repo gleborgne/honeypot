@@ -10,7 +10,7 @@ use honeypot_engine::HarnessRegistry;
 use honeypot_harness::claude::ClaudeHarness;
 use honeypot_harness::codex::CodexHarness;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
-use honeypot_store::DataLayout;
+use honeypot_store::{DataLayout, MachineSettings};
 
 /// Default port of the local API.
 pub const DEFAULT_PORT: u16 = 7420;
@@ -85,6 +85,31 @@ pub struct ServiceConfig {
     pub snapshots: SnapshotPolicy,
     /// Watch the root folder and reload the catalog on change.
     pub watch_root: bool,
+    /// Where [`ServiceConfig::root`] comes from.
+    pub root_source: RootSource,
+}
+
+/// Where the root folder of a running service comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RootSource {
+    /// `--root` or `HONEYPOT_ROOT`: the settings file cannot change it.
+    Override,
+    /// The machine settings file (`settings.json` in the data folder).
+    Settings,
+}
+
+/// The root folder to load: `--root` / `HONEYPOT_ROOT` (`explicit`), else the machine
+/// settings. `Ok(None)` when neither gives one (first launch).
+pub fn resolve_root(
+    layout: &DataLayout,
+    explicit: Option<PathBuf>,
+) -> anyhow::Result<Option<(PathBuf, RootSource)>> {
+    if let Some(root) = explicit {
+        return Ok(Some((root, RootSource::Override)));
+    }
+    let settings = MachineSettings::load(layout)?;
+    Ok(settings.root.map(|root| (root, RootSource::Settings)))
 }
 
 impl ServiceConfig {
@@ -96,6 +121,7 @@ impl ServiceConfig {
             harnesses: HarnessSetup::Real { fake: None },
             snapshots: SnapshotPolicy::default(),
             watch_root: true,
+            root_source: RootSource::Override,
         }
     }
 }

@@ -38,6 +38,7 @@
 pub mod acp;
 pub mod claude;
 pub mod codex;
+pub mod doctor;
 pub mod fake;
 
 use std::collections::BTreeMap;

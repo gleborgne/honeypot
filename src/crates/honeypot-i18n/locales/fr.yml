@@ -602,3 +602,13 @@ ui:
     quit: "Quitter"
     show: "Afficher HoneyPot"
     tooltip: "HoneyPot"
+
+# --- Batch C: first launch (onboarding) and global settings ---
+cli.init.created: "Dossier racine créé : %{path} (%{count} fichiers)"
+cli.init.exists: "%{path} existe déjà : rien n'a été écrit."
+cli.init.kept: "Cette machine garde son dossier racine : %{path}"
+cli.init.next: "Ensuite : lance `honeypot serve`, ou ouvre l'application HoneyPot."
+cli.init.next_with_root: "Pour utiliser le nouveau : honeypot serve --root \"%{path}\""
+cli.init.not_a_folder: "%{path} est un fichier, pas un dossier."
+cli.init.saved: "C'est maintenant le dossier racine de cette machine (%{file})."
+cli.serve.no_root: "Aucun dossier racine. Crée-le avec `honeypot init <dossier>`, passe --root, ou choisis-le dans l'application de bureau."
