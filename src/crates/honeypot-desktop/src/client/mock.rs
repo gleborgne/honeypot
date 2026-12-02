@@ -76,6 +76,17 @@ impl MockClient {
         self
     }
 
+    /// A demo with no active project (the empty state of the projects page).
+    pub fn without_projects(self) -> Self {
+        {
+            let mut s = self.lock();
+            s.removed = BASE_PROJECTS.iter().map(|p| ProjectId::from(*p)).collect();
+            s.tasks.clear();
+            s.decisions.clear();
+        }
+        self
+    }
+
     /// A demo whose reviews carry no verdict of an agent.
     pub fn without_verdict(self) -> Self {
         self.lock().with_verdict = false;

@@ -24,6 +24,9 @@
 //! - `GET /projects/{p}/config`: `{id, path, hash, text, config, prompt: {path, hash|null, text}}`.
 //! - `PUT /projects/{p}/config` `{hash, config}`: `Saved`. Top-level keys that did not change
 //!   keep their text and comments; comments inside a changed key are lost.
+//!   `{hash, text}` instead writes the YAML text as typed (all comments kept); a YAML error is
+//!   an `invalid_config` diagnostic with its line and column. 400 `bad_request` without exactly
+//!   one of `config` and `text`.
 //! - `PUT /projects/{p}/prompt` `{hash|null, text}`: writes `AGENTS.md` (`null` = must not exist
 //!   yet). `Saved`.
 //! - `DELETE /projects/{p}?files=true`: removes the project from HoneyPot and, with `files`,
@@ -382,7 +385,12 @@ pub async fn get_project(
 #[derive(Deserialize)]
 pub struct PutProject {
     hash: String,
-    config: ProjectConfig,
+    /// The structured content (targeted patch of the file)...
+    #[serde(default)]
+    config: Option<ProjectConfig>,
+    /// ...or the YAML text as typed (comments kept). Exactly one of the two.
+    #[serde(default)]
+    text: Option<String>,
 }
 
 pub async fn put_project(
@@ -394,9 +402,23 @@ pub async fn put_project(
     let locale = locale(q.lang.as_deref());
     blocking(&state, move |core| {
         check_project(&core.catalog(), Some(&project))?;
+        if body.config.is_some() == body.text.is_some() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "send exactly one of `config` and `text`",
+            ));
+        }
         let saved = core
             .write_root(|w| {
-                let saved = w.update_project(&project, &body.hash, &body.config)?;
+                let saved = match (&body.config, &body.text) {
+                    (Some(config), _) => w.update_project(&project, &body.hash, config)?,
+                    (None, text) => w.update_project_text(
+                        &project,
+                        &body.hash,
+                        text.as_deref().unwrap_or_default(),
+                    )?,
+                };
                 let t = touched("project", &project, Some(&project), &saved.path);
                 Ok((saved, t))
             })

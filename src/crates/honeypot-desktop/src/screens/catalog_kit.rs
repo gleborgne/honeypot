@@ -1,14 +1,12 @@
-//! Building blocks shared by the agent and orchestration editors: icons and icon buttons, the
-//! "Editor / YAML" tabs, the problem list, the conflict and unsaved-changes banners, the
-//! "new" and "delete" dialogs, and the demo states of `--screen`.
+//! Building blocks shared by the agent and orchestration editors: the open file and its
+//! problems, the conflict and unsaved-changes banners, the "new" and "delete" dialogs, and the
+//! demo states of `--screen`.
 //!
-//! The icon helpers mirror the app-wide icon component (`components/icons.rs`, batch I) with
-//! the same names and signatures, so the screens switch to it by changing one `use` line.
+//! Icons come from `components/icons.rs`; the "Editor / YAML" switch, the YAML editor and its
+//! diagnostics from `view_switch.rs`.
 
 use std::sync::Mutex;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::Icon;
 use gpui_kit::component::input::{EditorState, Input, InputEvent, InputState, Position};
 use gpui_kit::*;
 use honeypot_core::ProjectId;
@@ -21,179 +19,9 @@ use crate::client::config::{
 use crate::components::*;
 use crate::i18n::{tr, trf};
 use crate::theme::{self, c};
+pub use crate::view_switch::{ViewMode, view_switch};
+use crate::view_switch::{show_diagnostics, yaml_editor};
 use crate::viewmodel::TagKind;
-
-// ---------------------------------------------------------------- icons
-
-/// Icon next to body text, and inside an icon button.
-pub const ICON: f32 = 16.0;
-/// Icon in a chip or a meta line.
-pub const ICON_SMALL: f32 = 14.0;
-/// Icon of an empty state.
-pub const ICON_EMPTY: f32 = 28.0;
-/// Side of an icon button.
-pub const ICON_BUTTON: f32 = 28.0;
-
-macro_rules! app_icons {
-    ($($variant:ident => $lucide:ident),* $(,)?) => {
-        gpui_kit::assets::icon_assets!(CatalogIcons, [$($lucide),*]);
-
-        /// An icon of the editors, named by what it means here.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum AppIcon {
-            $($variant),*
-        }
-
-        impl AppIcon {
-            #[cfg(test)]
-            pub const ALL: &'static [AppIcon] = &[$(AppIcon::$variant),*];
-
-            /// The Lucide icon drawn.
-            pub fn name(self) -> IconName {
-                match self {
-                    $(AppIcon::$variant => IconName::$lucide),*
-                }
-            }
-        }
-    };
-}
-
-app_icons! {
-    Plus => Plus,
-    Trash => Trash,
-    Duplicate => CopyPlus,
-    OpenTask => SquareArrowOutUpRight,
-    Undo => Undo2,
-    Form => SlidersHorizontal,
-    FileCode => FileCode,
-    ArrowUp => ArrowUp,
-    ArrowDown => ArrowDown,
-    Failure => TriangleAlert,
-    CircleAlert => CircleAlert,
-    CircleCheck => CircleCheck,
-    Info => Info,
-    Agent => Bot,
-    Supervised => Users,
-    HumanGate => Hand,
-    Action => Cog,
-    Loop => Repeat,
-    Workflow => Workflow,
-}
-
-/// An icon of `size` pixels, in the text color of its parent unless the caller sets one.
-pub fn icon(name: AppIcon, size: f32) -> Icon {
-    // The SVG travels with the icon: nothing to register in the app's asset source.
-    let bytes = CatalogIcons.load(&name.name().path()).ok().flatten();
-    match bytes {
-        Some(bytes) => Icon::default().data(&bytes),
-        None => Icon::empty(),
-    }
-    .size(px(size))
-}
-
-pub fn icon_colored(name: AppIcon, size: f32, color: u32) -> Icon {
-    icon(name, size).text_color(c(color))
-}
-
-/// How an icon button looks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IconBtnKind {
-    /// Grey icon, darker on hover.
-    Ghost,
-    /// Grey icon that turns red on hover: the action removes something.
-    Danger,
-}
-
-/// The dark label shown when the pointer rests on an icon button.
-pub struct TooltipView {
-    text: SharedString,
-}
-
-impl Render for TooltipView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().pl(px(10.)).pt(px(16.)).child(
-            div()
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(theme::radius_small())
-                .bg(c(theme::TEXT))
-                .text_color(c(theme::SURFACE))
-                .font_family(theme::SANS)
-                .text_size(px(theme::TEXT_META))
-                .font_weight(FontWeight::MEDIUM)
-                .whitespace_nowrap()
-                .shadow_md()
-                .child(self.text.clone()),
-        )
-    }
-}
-
-pub fn with_tooltip(element: Stateful<Div>, text: SharedString) -> Stateful<Div> {
-    element.tooltip(move |_, cx| {
-        let text = text.clone();
-        cx.new(|_| TooltipView { text }).into()
-    })
-}
-
-fn icon_button_base(id: impl Into<ElementId>, name: AppIcon, label: SharedString) -> Stateful<Div> {
-    let base = div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(ICON_BUTTON))
-        .rounded(theme::radius_small())
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .child(icon(name, ICON));
-    with_tooltip(base, label)
-}
-
-/// A square button that only shows an icon. `label` is its tooltip and accessible name.
-pub fn icon_button(
-    id: impl Into<ElementId>,
-    name: AppIcon,
-    label: impl Into<SharedString>,
-    kind: IconBtnKind,
-) -> Stateful<Div> {
-    let base = icon_button_base(id, name, label.into())
-        .text_color(c(theme::TEXT_SUBTLE))
-        .cursor_pointer();
-    match kind {
-        IconBtnKind::Ghost => {
-            base.hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
-        }
-        IconBtnKind::Danger => {
-            base.hover(|s| s.bg(c(theme::DANGER_BG)).text_color(c(theme::DANGER)))
-        }
-    }
-}
-
-/// An icon button that cannot be used now; its tooltip says why.
-pub fn icon_button_disabled(
-    id: impl Into<ElementId>,
-    name: AppIcon,
-    label: impl Into<SharedString>,
-) -> Stateful<Div> {
-    icon_button_base(id, name, label.into())
-        .text_color(c(theme::BORDER_STRONG))
-        .cursor_default()
-}
-
-/// A round colored badge with an icon (step kinds).
-pub fn icon_badge(name: AppIcon, bg: u32, fg: u32) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(24.))
-        .rounded_full()
-        .bg(c(bg))
-        .text_color(c(fg))
-        .child(icon(name, ICON_SMALL))
-}
 
 // ---------------------------------------------------------------- demo states
 
@@ -215,13 +43,6 @@ pub fn take_demo(prefix: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------- the editor's parts
-
-/// The two views of one file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DocView {
-    Form,
-    Yaml,
-}
 
 /// A problem of the draft, from the service or from the app's own parser.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -253,94 +74,25 @@ impl Problem {
     }
 }
 
-/// Puts the problems under the text of the YAML editor (wavy underline on their line).
-pub fn show_squiggles(editor: &Entity<EditorState>, problems: &[Problem], cx: &mut App) {
-    use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity as Severity};
-
-    editor.update(cx, |state, cx| {
-        let text = state.text().clone();
-        let lines = text.to_string();
-        if let Some(set) = state.diagnostics_mut() {
-            set.reset(&text);
-            for p in problems {
-                let Some(line) = p.line else { continue };
-                let row = line.saturating_sub(1);
-                let len = lines
-                    .lines()
-                    .nth(row as usize)
-                    .map_or(1, |l| l.chars().count().max(1)) as u32;
-                let start = p.column.map_or(0, |col| col.saturating_sub(1)).min(len);
-                let severity = if p.warning {
-                    Severity::Warning
-                } else {
-                    Severity::Error
-                };
-                set.push(
-                    Diagnostic::new(
-                        Position::new(row, start)..Position::new(row, len),
-                        p.message.clone(),
-                    )
-                    .with_severity(severity),
-                );
-            }
-        }
-        cx.notify();
-    });
-}
-
-/// The "Editor / YAML" tab bar. `on_switch(view)` is called when the other tab is clicked.
-pub fn view_tabs(
-    id: &'static str,
-    view: DocView,
-    on_switch: impl Fn(&mut Shell, DocView, &mut Window, &mut Context<Shell>) + Clone + 'static,
-    cx: &mut Context<Shell>,
-) -> Div {
-    let tab_of = |which: DocView, label: SharedString, glyph: AppIcon, cx: &mut Context<Shell>| {
-        let selected = view == which;
-        let on_switch = on_switch.clone();
-        let base = div()
-            .id(SharedString::from(format!("{id}-{which:?}")))
-            .flex()
-            .items_center()
-            .gap_1p5()
-            .px(px(12.))
-            .py(px(8.))
-            .text_size(px(theme::TEXT_SECONDARY))
-            .font_weight(FontWeight::MEDIUM)
-            .border_b_2()
-            .role(Role::Tab)
-            .child(icon(glyph, ICON_SMALL))
-            .child(label);
-        if selected {
-            base.text_color(c(theme::TEXT))
-                .border_color(c(theme::ACCENT))
-        } else {
-            base.text_color(c(theme::TEXT_SUBTLE))
-                .border_color(gpui_kit::transparent_black())
-                .cursor_pointer()
-                .hover(|s| s.text_color(c(theme::TEXT)))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| on_switch(this, which, window, cx)),
-                )
-        }
-    };
-    div()
-        .flex()
-        .items_end()
-        .border_b_1()
-        .border_color(c(theme::BORDER))
-        .child(tab_of(
-            DocView::Form,
-            tr("ui.catalog.view.form"),
-            AppIcon::Form,
-            cx,
-        ))
-        .child(tab_of(
-            DocView::Yaml,
-            tr("ui.catalog.view.yaml"),
-            AppIcon::FileCode,
-            cx,
-        ))
+/// Puts the problems on the lines of the YAML editor (the shared [`show_diagnostics`]).
+pub fn show_squiggles(editor: &Entity<EditorState>, problems: &[Problem], cx: &mut Context<Shell>) {
+    let diagnostics: Vec<ConfigDiagnostic> = problems
+        .iter()
+        .map(|p| ConfigDiagnostic {
+            severity: if p.warning {
+                DiagnosticSeverity::Warning
+            } else {
+                DiagnosticSeverity::Error
+            },
+            key: String::new(),
+            args: Default::default(),
+            message: p.message.clone(),
+            path: Default::default(),
+            line: p.line,
+            column: p.column,
+        })
+        .collect();
+    show_diagnostics(editor, &diagnostics, cx);
 }
 
 /// The list of problems. A problem with a line moves the YAML editor's cursor there.
@@ -545,16 +297,24 @@ pub fn dialog(id: &'static str, width: f32, panel: Div) -> AnyElement {
         .into_any_element()
 }
 
-pub fn dialog_title(text: impl Into<SharedString>) -> Div {
-    div()
-        .text_size(px(18.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(text.into())
-}
-
-/// A button that cannot be used now (dimmed, no pointer).
-pub fn disabled(b: Stateful<Div>) -> Stateful<Div> {
-    b.opacity(0.45).cursor_default()
+/// The title row of a dialog with its "close" icon button; `on_close` runs unless `busy`.
+pub fn dialog_header(
+    id: &'static str,
+    title: impl Into<SharedString>,
+    busy: bool,
+    on_close: fn(&mut Shell),
+    cx: &mut Context<Shell>,
+) -> Div {
+    let close = dialog_close(id, !busy);
+    let close = if busy {
+        close
+    } else {
+        close.on_click(cx.listener(move |this, _, _, cx| {
+            on_close(this);
+            cx.notify();
+        }))
+    };
+    dialog_title(title, close)
 }
 
 // ---------------------------------------------------------------- new and delete dialogs
@@ -671,14 +431,22 @@ pub struct DeleteDialog {
 pub fn delete_body(
     d: &DeleteDialog,
     title_key: &str,
+    on_close: fn(&mut Shell),
     on_ack: impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
     cx: &mut Context<Shell>,
 ) -> Div {
+    let header = dialog_header(
+        "catalog-delete-close",
+        trf(title_key, &[("name", d.name.clone())]),
+        d.busy,
+        on_close,
+        cx,
+    );
     let mut body = div()
         .flex()
         .flex_col()
         .gap_3()
-        .child(dialog_title(trf(title_key, &[("name", d.name.clone())])))
+        .child(header)
         .child(div().child(trf(
             "ui.catalog.delete.explain",
             &[("location", location_label(d.location.as_ref()).to_string())],
@@ -755,7 +523,7 @@ pub struct Doc {
     /// The text as read: the YAML view is "changed" when it differs.
     pub base_text: String,
     pub yaml: Entity<EditorState>,
-    pub view: DocView,
+    pub view: ViewMode,
     pub used_by: Vec<UsedBy>,
     pub problems: Vec<Problem>,
     /// The file changed since it was read (`Some(None)`: it is gone).
@@ -786,13 +554,8 @@ impl Doc {
         cx: &mut Context<Shell>,
     ) -> Self {
         let text = source.text.clone();
-        let yaml = cx.new(|cx| {
-            let mut state = EditorState::new(window, cx)
-                .language("yaml")
-                .line_number(true);
-            state.set_value(text, window, cx);
-            state
-        });
+        let yaml = yaml_editor(window, cx);
+        yaml.update(cx, |state, cx| state.set_value(text, window, cx));
         cx.subscribe_in(
             &yaml,
             window,
@@ -811,7 +574,7 @@ impl Doc {
             hash: source.hash,
             base_text: source.text,
             yaml,
-            view: DocView::Form,
+            view: ViewMode::Form,
             used_by: source.used_by,
             problems: Vec::new(),
             conflict: None,
@@ -848,7 +611,7 @@ impl Doc {
 
     /// Moves the YAML view's cursor to a 1-based line and column, and shows that view.
     pub fn go_to(&mut self, line: u32, column: u32, window: &mut Window, cx: &mut App) {
-        self.view = DocView::Yaml;
+        self.view = ViewMode::Yaml;
         let position = Position::new(line.saturating_sub(1), column.saturating_sub(1));
         self.yaml.update(cx, |state, cx| {
             state.set_cursor_position(position, window, cx)
@@ -1251,20 +1014,6 @@ pub fn page_scroller(id: &'static str, page: Div) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppIcon, CatalogIcons};
-    use gpui_kit::AssetSource;
-
-    #[test]
-    fn every_icon_is_embedded() {
-        for icon in AppIcon::ALL {
-            let path = icon.name().path();
-            assert!(
-                CatalogIcons.load(&path).unwrap().is_some(),
-                "{icon:?} ({path}) is not embedded"
-            );
-        }
-    }
-
     #[test]
     fn short_paths_keep_the_folder_and_the_file() {
         let p = std::path::Path::new("/home/me/HoneyPot/agents/dev.yaml");

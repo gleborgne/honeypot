@@ -413,7 +413,7 @@ pub fn render_ready(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                     )
                     .on_click(cx.listener(|shell, _, window, cx| {
                         shell.startup.ready = false;
-                        shell.go(Route::Settings, window, cx);
+                        super::settings::open_create(shell, window, cx);
                     })),
                 )
                 .child(

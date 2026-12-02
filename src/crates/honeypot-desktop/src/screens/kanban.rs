@@ -204,7 +204,13 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .pb_3()
                 .child(subtitle)
                 .child(div().flex_1())
-                .child(div().w(px(260.)).child(Input::new(&shell.kanban.search))),
+                .child(div().w(px(260.)).child(
+                    Input::new(&shell.kanban.search).prefix(icon_colored(
+                        AppIcon::Search,
+                        ICON,
+                        theme::TEXT_SUBTLE,
+                    )),
+                )),
         )
         .child(
             div()
@@ -259,7 +265,8 @@ fn card_view(card: &TaskCard, all: &[TaskCard], cx: &mut Context<Shell>) -> impl
         .child(segment_bar(&viewmodel::segments(card)))
         .child(tags)
         .children(
-            crate::screens::lifecycle::kanban_relaunch(card, cx).map(|b| div().flex().child(b)),
+            crate::screens::lifecycle::kanban_relaunch(card, cx)
+                .map(|b| div().flex().justify_end().child(b)),
         );
     if blocked {
         view = view.opacity(0.7);

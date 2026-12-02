@@ -126,7 +126,8 @@ fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     );
 }
 
-fn open_in(shell: &mut Shell, path: &str, terminal: bool, cx: &mut Context<Shell>) {
+/// Opens `path` in the file explorer or a terminal; a failure goes to the error banner.
+pub fn open_in(shell: &mut Shell, path: &str, terminal: bool, cx: &mut Context<Shell>) {
     let result = if terminal {
         editor::open_terminal(path)
     } else {
@@ -148,9 +149,17 @@ fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
     let Some(verdict) = verdict else {
         return card().p_4().child(muted(tr("ui.review.verdict.none")));
     };
-    let (key, fg) = match verdict.kind {
-        VerdictKind::Approved => ("ui.review.verdict.approved", theme::SUCCESS),
-        VerdictKind::ChangesRequested => ("ui.review.verdict.changes_requested", theme::DANGER),
+    let (key, fg, mark) = match verdict.kind {
+        VerdictKind::Approved => (
+            "ui.review.verdict.approved",
+            theme::SUCCESS,
+            AppIcon::CircleCheck,
+        ),
+        VerdictKind::ChangesRequested => (
+            "ui.review.verdict.changes_requested",
+            theme::DANGER,
+            AppIcon::CircleAlert,
+        ),
     };
     let mut points = div().flex().flex_col().gap_1();
     if verdict.points.is_empty() {
@@ -172,8 +181,12 @@ fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
         .gap_2()
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap_2()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(c(fg))
+                .child(icon(mark, ICON))
                 .child(trf(key, &[("agent", verdict.agent.clone())])),
         )
         .child(section_label(tr("ui.review.verdict.points")))
@@ -185,7 +198,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         return div()
             .size_full()
             .flex()
-            .child(empty_state(tr("ui.review.none")))
+            .child(empty_state_icon(AppIcon::Diff, tr("ui.review.none")))
             .into_any_element();
     };
     let can_answer = pending_request(shell, &review.task).is_some();
@@ -228,27 +241,18 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             );
         }
         let not_met = matches!(item.proof, Proof::NotMet(_));
+        let (mark, color) = if item.checked {
+            (AppIcon::CircleCheck, theme::SUCCESS)
+        } else if not_met {
+            (AppIcon::CircleX, theme::DANGER)
+        } else {
+            (AppIcon::CircleTodo, theme::TEXT_SUBTLE)
+        };
         criteria = criteria.child(
             div()
                 .flex()
                 .gap_2()
-                .child(
-                    div()
-                        .text_color(c(if item.checked {
-                            theme::SUCCESS
-                        } else if not_met {
-                            theme::DANGER
-                        } else {
-                            theme::TEXT_SUBTLE
-                        }))
-                        .child(if item.checked {
-                            "✓"
-                        } else if not_met {
-                            "✗"
-                        } else {
-                            "○"
-                        }),
-                )
+                .child(div().pt(px(2.)).child(icon_colored(mark, ICON, color)))
                 .child(text),
         );
     }
@@ -261,44 +265,53 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             Some(branch) => format!("{} · {}", tree.repo, branch),
             None => tree.repo.clone(),
         };
+        // Name and path on the left, "open in the IDE" and "open a terminal" on the right.
         worktrees = worktrees.child(
-            card()
-                .p_3()
-                .gap_2()
-                .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                .child(
-                    div()
-                        .text_size(px(theme::TEXT_META))
-                        .text_color(c(theme::TEXT_SUBTLE))
-                        .font_family(theme::MONO)
-                        .child(tree.path.clone()),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            button(
-                                format!("review-ide-{ix}"),
-                                tr("ui.review.open_ide"),
-                                BtnKind::Secondary,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| open_in(this, &ide_path, false, cx),
-                            )),
+            card().p_3().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icon_colored(AppIcon::Worktree, ICON, theme::TEXT_SUBTLE))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().font_weight(FontWeight::MEDIUM).child(name))
+                            .child(
+                                div()
+                                    .text_size(px(theme::TEXT_META))
+                                    .text_color(c(theme::TEXT_SUBTLE))
+                                    .font_family(theme::MONO)
+                                    .truncate()
+                                    .child(tree.path.clone()),
+                            ),
+                    )
+                    .child(
+                        icon_button(
+                            format!("review-ide-{ix}"),
+                            AppIcon::Ide,
+                            tr("ui.review.open_ide"),
+                            IconBtnKind::Ghost,
                         )
-                        .child(
-                            button(
-                                format!("review-terminal-{ix}"),
-                                tr("ui.review.open_terminal"),
-                                BtnKind::Secondary,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| open_in(this, &term_path, true, cx),
-                            )),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| open_in(this, &ide_path, false, cx)),
                         ),
-                ),
+                    )
+                    .child(
+                        icon_button(
+                            format!("review-terminal-{ix}"),
+                            AppIcon::Terminal,
+                            tr("ui.review.open_terminal"),
+                            IconBtnKind::Ghost,
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| open_in(this, &term_path, true, cx)),
+                        ),
+                    ),
+            ),
         );
     }
 
@@ -308,12 +321,16 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         (Some(save), false) => {
             let _ = save;
             div().flex().child(
-                button("review-reject", tr("ui.review.rollback"), BtnKind::Danger).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.review.confirm_rollback = true;
-                        cx.notify();
-                    }),
-                ),
+                button_with_icon(
+                    "review-reject",
+                    AppIcon::Rollback,
+                    tr("ui.review.rollback"),
+                    BtnKind::Danger,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.review.confirm_rollback = true;
+                    cx.notify();
+                })),
             )
         }
         (Some(save), true) => card()
@@ -417,13 +434,19 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().flex().child(
-                    button("review-approve", tr("ui.review.approve"), BtnKind::Primary).on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            decide(this, Answer::Approve, window, cx)
-                        }),
+                .child(
+                    div().flex().child(
+                        button_with_icon(
+                            "review-approve",
+                            AppIcon::Check,
+                            tr("ui.review.approve"),
+                            BtnKind::Primary,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| decide(this, Answer::Approve, window, cx),
+                        )),
                     ),
-                ))
+                )
                 .child(muted(tr("ui.review.approve_hint"))),
         )
         .child(

@@ -79,14 +79,37 @@ copy the new version.
   Destructive: white, `danger` text, `#E0B4AE` border. Small: 4px 10px, 12px, radius 8px.
 - **Chips.** Pill, 2px 10px, 13px. State chip = colored dot + label + duration.
 - **Status dot.** 7–8px circle. Filled = state color; ring (1.5px `text-subtle`) = to do.
-- **Step timeline.** Horizontal list of step boxes joined by 28×2px links (green when done).
-  Icon circle 18px: done `✓` green, running `▸` blue, human `H` accent, to do `·` grey.
+- **Step timeline.** Vertical list, one row per step with a 22px round marker. Done: check icon
+  on `success-bg`, quiet text. Running: number on `running`, the row in a `running-bg` band with a
+  `running` border and a pulsing "Running" dot. Waiting for the user: hand icon on `accent`, the
+  row in an accent-soft band with a "Your turn" pill. Failed: cross on `danger-bg`. Upcoming:
+  outlined number (hand icon for a human gate), `text-subtle` text.
+- **Cockpit actions.** Only the likely next action keeps its label (Answer, Resume, Open the
+  review, Relaunch); pause, edit, IDE, terminal, cancel step, cancel execution and close are
+  icon buttons. Agent rows open their chat with a chat icon; checkpoints rewind with an icon.
 - **Agent lanes.** Name (mono) + harness, then a 22px track of colored blocks:
   reads `read`, writes `running`, commands `text`, HoneyPot tool `accent`, idle `bg`.
 - **Log.** Mono 12.5px rows: time (`placeholder`), kind (colored), text.
   Kinds: read `text-subtle`, write `write`, command `text`, mcp `link`, you `success`.
 - **Tabs.** 13px, 2px bottom border on the selected tab, selected text 600.
 - **Message bar.** "To <agent>" label + input + primary "Send": talk to an agent without stopping it.
+
+## Icons
+
+- **Library.** [Lucide](https://lucide.dev) through `gpui_kit::assets` (gpui-kit-assets). The app
+  embeds only the icons it uses: add a variant to `AppIcon` in `components/icons.rs`, which
+  feeds `icon_assets!` and `AppAssets`. No other icon set, no copied SVG files, and never a
+  unicode glyph (`✓ × ▸ •`) as an icon. Status dots and bullets are drawn as divs.
+- **Sizes.** 16px inline and in buttons, 14px in small headings, chips and dense rows, 28px in
+  empty states and round badges (decision kinds, step kinds).
+- **Icon button.** Ghost square of 28px, radius 8px, `text-subtle` icon; hover `surface-muted`
+  and `text`, or `danger-bg` and `danger` for a destructive one; disabled `border-strong`.
+  Every icon button has a tooltip and an accessible name, both from the i18n catalogs.
+- **Icon or text.** A view keeps text on its main action (an icon may lead the label: Send,
+  Approve, Launch). Secondary and repeated row actions are icon buttons on the right of their
+  row. Destructive actions keep their confirmation dialog.
+- **Leading icons.** Only where they help scanning: decision and step kinds, tool chips, file
+  rows, section headings of side panels, criteria states. Not on every label.
 
 ## States → colors
 

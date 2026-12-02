@@ -220,7 +220,7 @@ impl OrchDoc {
     fn dirty(&self, cx: &App) -> bool {
         let text_changed = self.doc.text(cx) != self.doc.base_text;
         match (&self.doc.view, &self.form) {
-            (DocView::Form, Some(form)) => text_changed || form.def(cx) != form.base,
+            (ViewMode::Form, Some(form)) => text_changed || form.def(cx) != form.base,
             _ => text_changed,
         }
     }
@@ -229,7 +229,7 @@ impl OrchDoc {
     fn save_text(&self, cx: &App) -> String {
         let text = self.doc.text(cx);
         match (&self.doc.view, &self.form) {
-            (DocView::Form, Some(form)) => {
+            (ViewMode::Form, Some(form)) => {
                 let def = form.def(cx);
                 if def == form.base {
                     text
@@ -366,7 +366,7 @@ fn build_form(doc: &mut Doc, window: &mut Window, cx: &mut Context<Shell>) -> Op
     match draft::parse_orchestration(&doc.base_text) {
         Ok(def) => Some(OrchForm::new(def, window, cx)),
         Err(problem) => {
-            doc.view = DocView::Yaml;
+            doc.view = ViewMode::Yaml;
             doc.problems = vec![Problem::local(&problem)];
             None
         }
@@ -488,7 +488,7 @@ fn set_problems(
     cx.notify();
 }
 
-fn switch_view(shell: &mut Shell, view: DocView, window: &mut Window, cx: &mut Context<Shell>) {
+fn switch_view(shell: &mut Shell, view: ViewMode, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(d) = shell.orchestrations.doc.as_mut() else {
         return;
     };
@@ -496,17 +496,17 @@ fn switch_view(shell: &mut Shell, view: DocView, window: &mut Window, cx: &mut C
         return;
     }
     match view {
-        DocView::Yaml => {
+        ViewMode::Yaml => {
             let text = d.save_text(cx);
             if text != d.doc.text(cx) {
                 d.doc.set_text(text, window, cx);
             }
-            d.doc.view = DocView::Yaml;
+            d.doc.view = ViewMode::Yaml;
             d.doc.generation += 1;
             let generation = d.doc.generation;
             check_yaml(shell, generation, window, cx);
         }
-        DocView::Form => {
+        ViewMode::Form => {
             let text = d.doc.text(cx);
             match draft::parse_orchestration(&text) {
                 Err(problem) => {
@@ -521,7 +521,7 @@ fn switch_view(shell: &mut Shell, view: DocView, window: &mut Window, cx: &mut C
                     if d.form.as_ref().is_none_or(|f| f.base != def) {
                         d.form = Some(OrchForm::new(def, window, cx));
                     }
-                    d.doc.view = DocView::Form;
+                    d.doc.view = ViewMode::Form;
                 }
             }
         }
@@ -535,7 +535,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(d) = shell.orchestrations.doc.as_mut() else {
         return;
     };
-    if let (DocView::Form, Some(form)) = (&d.doc.view, &d.form)
+    if let (ViewMode::Form, Some(form)) = (&d.doc.view, &d.form)
         && !form.errors(cx).is_empty()
     {
         return;
@@ -866,9 +866,9 @@ fn apply_demo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     match demo.as_str() {
-        "orch-yaml" => switch_view(shell, DocView::Yaml, window, cx),
+        "orch-yaml" => switch_view(shell, ViewMode::Yaml, window, cx),
         "orch-invalid" => {
-            switch_view(shell, DocView::Yaml, window, cx);
+            switch_view(shell, ViewMode::Yaml, window, cx);
             if let Some(d) = shell.orchestrations.doc.as_mut() {
                 let text = d
                     .doc
@@ -1050,8 +1050,8 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
     let doc = &d.doc;
     let form_errors = d.form.as_ref().map(|f| f.errors(cx)).unwrap_or_default();
     let blocked = match doc.view {
-        DocView::Form => !form_errors.is_empty(),
-        DocView::Yaml => doc.problems.iter().any(|p| !p.warning),
+        ViewMode::Form => !form_errors.is_empty(),
+        ViewMode::Yaml => doc.problems.iter().any(|p| !p.warning),
     };
     let (save_btn, usable) = save_button("orch-save", dirty, doc.saving, blocked);
     let save_btn = if usable {
@@ -1104,7 +1104,7 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
         .child(if dirty && !doc.saving {
             icon_button(
                 "orch-discard",
-                AppIcon::Undo,
+                AppIcon::Rollback,
                 tr("ui.catalog.discard"),
                 IconBtnKind::Ghost,
             )
@@ -1112,7 +1112,7 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
                 cx.listener(|this, _, window, cx| request(this, Pending::Discard, window, cx)),
             )
         } else {
-            icon_button_disabled("orch-discard", AppIcon::Undo, tr("ui.catalog.discard"))
+            icon_button_disabled("orch-discard", AppIcon::Rollback, tr("ui.catalog.discard"))
         })
         .children((doc.saved && !dirty).then(saved_note))
         .child(save_btn);
@@ -1193,11 +1193,11 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
         ));
     }
 
-    page = page.child(view_tabs("orch-view", doc.view, switch_view, cx));
+    page = page.child(view_switch("orch-view", doc.view, cx, switch_view));
 
     // The flow: the editor's steps, or the YAML text's when it reads.
     let steps = match (&doc.view, &d.form) {
-        (DocView::Form, Some(form)) => Some(form.def(cx).steps),
+        (ViewMode::Form, Some(form)) => Some(form.def(cx).steps),
         _ => draft::parse_orchestration(&doc.text(cx))
             .ok()
             .map(|o| o.steps),
@@ -1205,7 +1205,7 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
     let flow = flow_column(steps.as_deref(), cx);
 
     let main = match doc.view {
-        DocView::Form => match &d.form {
+        ViewMode::Form => match &d.form {
             Some(form) => {
                 let mut main = div().flex().flex_col().gap_4();
                 if draft::has_comments(&doc.base_text) {
@@ -1231,7 +1231,7 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
             }
             None => div(),
         },
-        DocView::Yaml => {
+        ViewMode::Yaml => {
             let mut main = div().flex().flex_col().gap_3();
             if d.form.is_none() {
                 main = main.child(quiet_line(tr("ui.catalog.form_unavailable")));
@@ -1275,8 +1275,8 @@ fn problems(list: &[Problem], cx: &mut Context<Shell>) -> Div {
         list,
         |this, line, column, window, cx| {
             if let Some(d) = this.orchestrations.doc.as_mut() {
-                if d.doc.view == DocView::Form {
-                    switch_view(this, DocView::Yaml, window, cx);
+                if d.doc.view == ViewMode::Form {
+                    switch_view(this, ViewMode::Yaml, window, cx);
                 }
                 if let Some(d) = this.orchestrations.doc.as_mut() {
                     d.doc.go_to(line, column, window, cx);
@@ -1479,7 +1479,7 @@ fn step_card(
         .child(if ix > 0 {
             icon_button(
                 SharedString::from(format!("orch-step-up-{ix}")),
-                AppIcon::ArrowUp,
+                AppIcon::MoveUp,
                 tr("ui.catalog.step.up"),
                 IconBtnKind::Ghost,
             )
@@ -1487,14 +1487,14 @@ fn step_card(
         } else {
             icon_button_disabled(
                 SharedString::from(format!("orch-step-up-{ix}")),
-                AppIcon::ArrowUp,
+                AppIcon::MoveUp,
                 tr("ui.catalog.step.up"),
             )
         })
         .child(if ix + 1 < count {
             icon_button(
                 SharedString::from(format!("orch-step-down-{ix}")),
-                AppIcon::ArrowDown,
+                AppIcon::MoveDown,
                 tr("ui.catalog.step.down"),
                 IconBtnKind::Ghost,
             )
@@ -1502,7 +1502,7 @@ fn step_card(
         } else {
             icon_button_disabled(
                 SharedString::from(format!("orch-step-down-{ix}")),
-                AppIcon::ArrowDown,
+                AppIcon::MoveDown,
                 tr("ui.catalog.step.down"),
             )
         })
@@ -2026,7 +2026,13 @@ fn new_dialog(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_4()
-        .child(dialog_title(tr("ui.catalog.orch.new")))
+        .child(dialog_header(
+            "orch-new-close",
+            tr("ui.catalog.orch.new"),
+            dialog.busy,
+            |this| this.orchestrations.new = None,
+            cx,
+        ))
         .child(field(tr("ui.catalog.new.name"), None, name_field))
         .child(field(tr("ui.catalog.new.source"), None, sources));
     if matches!(dialog.source, NewSource::Template(_)) && !agents.is_empty() {
@@ -2067,6 +2073,7 @@ fn delete_dialog(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let body = delete_body(
         d,
         "ui.catalog.orch.delete_title",
+        |this| this.orchestrations.delete = None,
         |this, _, cx| {
             if let Some(d) = this.orchestrations.delete.as_mut() {
                 d.acknowledged = !d.acknowledged;

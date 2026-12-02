@@ -989,6 +989,33 @@ impl<'a> RootWriter<'a> {
         self.commit(Some(key), &path, &Candidate::Project(config.clone()), &text)
     }
 
+    /// Replaces `projet.yaml` with YAML text as typed (comments kept). Validated like
+    /// [`Self::update_project`]; the schema header of the file is kept when the text has none.
+    pub fn update_project_text(
+        &self,
+        key: &str,
+        expected: &str,
+        text: &str,
+    ) -> Result<Saved, WriteError> {
+        let path = self.project_file(key);
+        let current = check_unchanged(&path, Some(expected))?
+            .ok_or_else(|| WriteError::NotFound(path.clone()))?;
+        let config: ProjectConfig = parse_text(&path, text).map_err(|d| WriteError::Invalid {
+            path: path.clone(),
+            diagnostics: vec![d],
+        })?;
+        let old_header = current
+            .text
+            .lines()
+            .next()
+            .filter(|l| l.starts_with(SCHEMA_HEADER));
+        let text = match old_header {
+            Some(header) if !text.starts_with(SCHEMA_HEADER) => format!("{header}\n{text}"),
+            _ => text.to_owned(),
+        };
+        self.commit(Some(key), &path, &Candidate::Project(config), &text)
+    }
+
     /// Writes the project's `AGENTS.md`; `expected` = `None` when it does not exist yet.
     pub fn write_prompt(
         &self,
@@ -1536,6 +1563,44 @@ mod tests {
             writer.create_project("../x", &config),
             Err(WriteError::InvalidName(_))
         ));
+    }
+
+    #[test]
+    fn project_text_is_written_as_typed_and_validated() {
+        let tmp = root_with_agent();
+        let c = catalog(tmp.path());
+        let writer = RootWriter::new(tmp.path(), &c);
+        let config = ProjectConfig {
+            name: "App".into(),
+            repos: vec![],
+            max_agents: None,
+            permissions: Default::default(),
+            agents: Default::default(),
+            learned_permissions: Default::default(),
+        };
+        let saved = writer.create_project("app", &config).unwrap();
+        let typed = "# Our app.\nname: App renamed\nmax_agents: 2\n";
+        let Err(WriteError::Conflict { .. }) = writer.update_project_text("app", "stale", typed)
+        else {
+            panic!("conflict expected");
+        };
+        let bad = writer.update_project_text("app", &saved.hash, "name: [x\n");
+        let Err(WriteError::Invalid { diagnostics, .. }) = bad else {
+            panic!("invalid expected");
+        };
+        assert!(diagnostics[0].line.is_some(), "{diagnostics:?}");
+        let zero = writer.update_project_text("app", &saved.hash, "name: A\nmax_agents: 0\n");
+        assert!(matches!(zero, Err(WriteError::Invalid { .. })));
+        let done = writer
+            .update_project_text("app", &saved.hash, typed)
+            .unwrap();
+        let text = fs::read_to_string(&done.path).unwrap();
+        assert!(
+            text.starts_with("# yaml-language-server: $schema="),
+            "{text}"
+        );
+        assert!(text.ends_with(typed), "comments kept: {text}");
+        assert_eq!(done.hash, content_hash(&text));
     }
 
     #[test]

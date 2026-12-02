@@ -53,6 +53,7 @@ impl Route {
             | "agents-guard" => Self::Agents,
             "chats" => Self::Chats,
             "settings" => Self::Settings,
+            name if settings::DEMOS.contains(&name) => Self::Settings,
             "global-settings" => Self::GlobalSettings,
             _ => return None,
         })
@@ -203,6 +204,7 @@ impl Shell {
     /// being typed is kept.
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.store.refresh();
+        settings::ensure_names(self, window, cx);
         self.cockpit.reload(&mut self.store);
         match self.route.clone() {
             Route::Cockpit => {
@@ -215,11 +217,7 @@ impl Shell {
             Route::Review(task) => self.review.reload(&task, &mut self.store),
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
-            Route::Settings => {
-                let projects = self.store.projects.clone();
-                self.settings
-                    .load(self.project.clone(), &projects, &mut self.store)
-            }
+            Route::Settings => settings::refresh(self, window, cx),
             Route::Chats => {
                 let projects = self.store.projects.clone();
                 self.chats
@@ -257,6 +255,12 @@ impl Shell {
     }
 
     pub fn go(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
+        // Leaving a project page with unsaved changes asks first.
+        if route != self.route && settings::hold(self, settings::Pending::Route(route.clone()), cx)
+        {
+            self.project_menu = false;
+            return;
+        }
         self.route = route;
         self.project_menu = false;
         self.enter_route(window, cx);
@@ -278,9 +282,7 @@ impl Shell {
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
             Route::Settings => {
-                let projects = self.store.projects.clone();
-                self.settings
-                    .load(self.project.clone(), &projects, &mut self.store);
+                settings::enter(self, window, cx);
                 if self.global.view.is_none() {
                     global_settings::load(self, window, cx);
                 }
@@ -340,27 +342,19 @@ impl Shell {
         );
     }
 
-    /// Removes a project from HoneyPot (nothing is deleted on disk), then leaves its filter.
-    pub fn remove_project(
+    /// After a project left HoneyPot: leaves its filter and reads the lists again.
+    pub fn forget_project(
         &mut self,
-        project: ProjectId,
+        project: &ProjectId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let id = project.clone();
-        self.call(
-            window,
-            cx,
-            move |client| client.remove_project(&id),
-            move |shell, (), window, cx| {
-                if shell.project.as_ref() == Some(&project) {
-                    shell.project = None;
-                }
-                shell.load_addable_projects(window, cx);
-                shell.enter_route(window, cx);
-                cx.notify();
-            },
-        );
+        if self.project.as_ref() == Some(project) {
+            self.project = None;
+        }
+        self.load_addable_projects(window, cx);
+        self.enter_route(window, cx);
+        cx.notify();
     }
 
     pub fn set_project(
@@ -369,6 +363,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if project != self.project
+            && settings::hold(self, settings::Pending::Project(project.clone()), cx)
+        {
+            self.project_menu = false;
+            return;
+        }
         self.project = project;
         self.project_menu = false;
         self.enter_route(window, cx);
@@ -441,7 +441,7 @@ impl Shell {
 
     fn header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let project_label: SharedString = match &self.project {
-            Some(p) => p.to_string().into(),
+            Some(p) => settings::project_name(self, p).into(),
             None => tr("ui.header.all_projects"),
         };
         let waiting = self.store.inbox_of(self.project.as_ref()).count();
@@ -647,7 +647,7 @@ impl Shell {
             menu = menu.child(
                 row(
                     format!("pm-{id}").into(),
-                    id.to_string().into(),
+                    settings::project_name(self, &id).into(),
                     Some(trn("ui.header.active_tasks", project.active_tasks)),
                     selected,
                 )
@@ -671,16 +671,25 @@ impl Shell {
             menu = menu.child(
                 row(
                     format!("pa-{project}").into(),
-                    format!("+ {project}").into(),
+                    project.to_string().into(),
                     None,
                     false,
                 )
+                .child(icon(AppIcon::Plus, ICON_SMALL))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.add_project(project.clone(), window, cx)
                 })),
             );
         }
-        menu
+        menu.child(div().my_1().h(px(1.)).bg(c(theme::BORDER)))
+            .child(
+                row("pm-new".into(), tr("ui.project.menu_new"), None, false)
+                    .child(icon(AppIcon::Plus, ICON_SMALL))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.project_menu = false;
+                        settings::open_create(this, window, cx)
+                    })),
+            )
     }
 }
 

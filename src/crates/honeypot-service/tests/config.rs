@@ -122,6 +122,46 @@ async fn project_create_read_update_and_delete() {
     assert!(diagnostic["message"].as_str().unwrap().contains("dépôt"));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 
+    // The YAML text as typed: comments kept, YAML errors located, both bodies refused.
+    let typed = format!(
+        "# Typed in the app.\nname: Shop typed\nrepos:\n  - name: web\n    path: {}\n",
+        serde_json::to_string(&repo).unwrap()
+    );
+    let (status, error) = call(
+        &service,
+        Method::PUT,
+        "/projects/shop-front/config",
+        Some(json!({ "hash": saved["hash"], "text": "name: [oops\n" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert!(error["error"]["diagnostics"][0]["line"].is_u64(), "{error}");
+    let (status, _) = call(
+        &service,
+        Method::PUT,
+        "/projects/shop-front/config",
+        Some(json!({ "hash": saved["hash"], "text": typed, "config": changed })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let saved = service_put(
+        &service,
+        "/projects/shop-front/config",
+        json!({ "hash": saved["hash"], "text": typed }),
+    )
+    .await;
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.ends_with(&typed), "{text}");
+    assert!(text.starts_with("# yaml-language-server"), "{text}");
+    assert_eq!(
+        saved["hash"],
+        service.get("/projects/shop-front/config").await["hash"]
+    );
+    assert_eq!(
+        service.get("/projects/shop-front/config").await["config"]["name"],
+        "Shop typed"
+    );
+
     // The prompt.
     let prompt = service_put(
         &service,

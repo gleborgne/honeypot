@@ -25,7 +25,6 @@ honeypot-store = { path = "../honeypot-store" }
 # orchestration editors: the YAML model, its parser and the comment-keeping renderer of the
 # root folder writer (the form and the YAML view edit one draft).
 honeypot-config = { path = "../honeypot-config" }
-serde_yaml_ng = "=0.10.0"
 # The service started by the app: a supervised child that dies with the app (spec §14).
 honeypot-process = { path = "../honeypot-process" }
 # HTTP + WebSocket client of the local service. Same crates as `honeypot-cli`, pinned to the
@@ -37,6 +36,9 @@ tokio-tungstenite = "=0.28.0"
 futures-util = { version = "=0.3.34", default-features = false, features = ["std", "sink"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
+# The YAML views (projects, agents, orchestrations): the draft is serialized and parsed (same
+# version as `src/Cargo.lock`).
+serde_yaml_ng = "=0.10.0"
 jiff = "=1.0.3"
 # Images of human messages travel in base64 (same version as `src/Cargo.lock`).
 base64 = "=0.22.1"

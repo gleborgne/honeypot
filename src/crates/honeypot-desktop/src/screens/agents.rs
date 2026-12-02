@@ -225,7 +225,7 @@ impl AgentDoc {
     fn dirty(&self, cx: &App) -> bool {
         let text_changed = self.doc.text(cx) != self.doc.base_text;
         match (&self.doc.view, &self.form) {
-            (DocView::Form, Some(form)) => text_changed || form.def(cx) != form.base,
+            (ViewMode::Form, Some(form)) => text_changed || form.def(cx) != form.base,
             _ => text_changed,
         }
     }
@@ -318,7 +318,7 @@ fn open(shell: &mut Shell, name: String, window: &mut Window, cx: &mut Context<S
             let form = match draft::parse_agent(&doc.base_text) {
                 Ok(def) => Some(AgentForm::new(def, window, cx)),
                 Err(problem) => {
-                    doc.view = DocView::Yaml;
+                    doc.view = ViewMode::Yaml;
                     doc.problems = vec![Problem::local(&problem)];
                     None
                 }
@@ -371,7 +371,7 @@ fn discard(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         Ok(def) => d.form = Some(AgentForm::new(def, window, cx)),
         Err(problem) => {
             d.form = None;
-            d.doc.view = DocView::Yaml;
+            d.doc.view = ViewMode::Yaml;
             d.doc.problems = vec![Problem::local(&problem)];
         }
     }
@@ -429,7 +429,7 @@ pub(super) fn name_problem(name: &str, text: &str) -> Problem {
     }
 }
 
-fn switch_view(shell: &mut Shell, view: DocView, window: &mut Window, cx: &mut Context<Shell>) {
+fn switch_view(shell: &mut Shell, view: ViewMode, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(d) = shell.agents.doc.as_mut() else {
         return;
     };
@@ -437,7 +437,7 @@ fn switch_view(shell: &mut Shell, view: DocView, window: &mut Window, cx: &mut C
         return;
     }
     match view {
-        DocView::Yaml => {
+        ViewMode::Yaml => {
             // The form's changes written onto the text: the keys it did not touch keep theirs.
             if let Some(form) = &d.form {
                 let def = form.def(cx);
@@ -446,11 +446,11 @@ fn switch_view(shell: &mut Shell, view: DocView, window: &mut Window, cx: &mut C
                     d.doc.set_text(text, window, cx);
                 }
             }
-            d.doc.view = DocView::Yaml;
+            d.doc.view = ViewMode::Yaml;
             let generation = d.doc.generation;
             check_yaml(shell, generation, cx);
         }
-        DocView::Form => {
+        ViewMode::Form => {
             let text = d.doc.text(cx);
             match draft::parse_agent(&text) {
                 // The form cannot show this text: stay on the YAML view and say why.
@@ -467,7 +467,7 @@ fn switch_view(shell: &mut Shell, view: DocView, window: &mut Window, cx: &mut C
                         d.form = Some(AgentForm::new(def, window, cx));
                     }
                     d.doc.problems.clear();
-                    d.doc.view = DocView::Form;
+                    d.doc.view = ViewMode::Form;
                 }
             }
         }
@@ -482,7 +482,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     let def = match (&d.doc.view, &d.form) {
-        (DocView::Form, Some(form)) => {
+        (ViewMode::Form, Some(form)) => {
             if !form.errors(cx).is_empty() {
                 return;
             }
@@ -572,7 +572,7 @@ fn reread(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 Ok(def) => d.form = Some(AgentForm::new(def, window, cx)),
                 Err(problem) => {
                     d.form = None;
-                    d.doc.view = DocView::Yaml;
+                    d.doc.view = ViewMode::Yaml;
                     d.doc.problems = vec![Problem::local(&problem)];
                 }
             }
@@ -593,7 +593,7 @@ fn overwrite(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         }
         Some(None) => {
             let def = match (&d.doc.view, &d.form) {
-                (DocView::Form, Some(form)) => Some(form.def(cx)),
+                (ViewMode::Form, Some(form)) => Some(form.def(cx)),
                 _ => draft::parse_agent(&d.doc.text(cx)).ok(),
             };
             let Some(def) = def else { return };
@@ -790,9 +790,9 @@ fn apply_demo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     match demo.as_str() {
-        "agents-yaml" => switch_view(shell, DocView::Yaml, window, cx),
+        "agents-yaml" => switch_view(shell, ViewMode::Yaml, window, cx),
         "agents-invalid" => {
-            switch_view(shell, DocView::Yaml, window, cx);
+            switch_view(shell, ViewMode::Yaml, window, cx);
             if let Some(d) = shell.agents.doc.as_mut() {
                 let text = d.doc.text(cx).replacen("model:", "modle:", 1);
                 d.doc.set_text(text, window, cx);
@@ -955,8 +955,8 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
     let doc = &d.doc;
     let form_errors = d.form.as_ref().map(|f| f.errors(cx)).unwrap_or_default();
     let blocked = match doc.view {
-        DocView::Form => !form_errors.is_empty(),
-        DocView::Yaml => doc.problems.iter().any(|p| !p.warning),
+        ViewMode::Form => !form_errors.is_empty(),
+        ViewMode::Yaml => doc.problems.iter().any(|p| !p.warning),
     };
     let (save_btn, usable) = save_button("agent-save", dirty, doc.saving, blocked);
     let save_btn = if usable {
@@ -1008,7 +1008,7 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
         .child(if dirty && !doc.saving {
             icon_button(
                 "agent-discard",
-                AppIcon::Undo,
+                AppIcon::Rollback,
                 tr("ui.catalog.discard"),
                 IconBtnKind::Ghost,
             )
@@ -1016,7 +1016,7 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
                 cx.listener(|this, _, window, cx| request(this, Pending::Discard, window, cx)),
             )
         } else {
-            icon_button_disabled("agent-discard", AppIcon::Undo, tr("ui.catalog.discard"))
+            icon_button_disabled("agent-discard", AppIcon::Rollback, tr("ui.catalog.discard"))
         })
         .children((doc.saved && !dirty).then(saved_note))
         .child(save_btn);
@@ -1118,16 +1118,16 @@ fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement
         ));
     }
 
-    page = page.child(view_tabs("agent-view", doc.view, switch_view, cx));
+    page = page.child(view_switch("agent-view", doc.view, cx, switch_view));
 
     match doc.view {
-        DocView::Form => {
+        ViewMode::Form => {
             if let Some(form) = &d.form {
                 page = page.children(form_notes(d, &doc.base_text));
                 page = page.child(form_view(form, &doc.name, &fallbacks, &form_errors, cx));
             }
         }
-        DocView::Yaml => {
+        ViewMode::Yaml => {
             if d.form.is_none() {
                 page = page.child(quiet_line(tr("ui.catalog.form_unavailable")));
             }
@@ -1538,7 +1538,13 @@ fn new_dialog(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .flex()
         .flex_col()
         .gap_4()
-        .child(dialog_title(tr("ui.catalog.agent.new")))
+        .child(dialog_header(
+            "agent-new-close",
+            tr("ui.catalog.agent.new"),
+            dialog.busy,
+            |this| this.agents.new = None,
+            cx,
+        ))
         .child(field(tr("ui.catalog.new.name"), None, name_field))
         .child(field(tr("ui.catalog.new.source"), None, sources))
         .child(field(tr("ui.catalog.new.location"), None, locations))
@@ -1629,6 +1635,7 @@ fn delete_dialog(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let body = delete_body(
         d,
         "ui.catalog.agent.delete_title",
+        |this| this.agents.delete = None,
         |this, _, cx| {
             if let Some(d) = this.agents.delete.as_mut() {
                 d.acknowledged = !d.acknowledged;

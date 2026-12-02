@@ -319,6 +319,14 @@ pub trait ConfigClient {
         hash: &str,
         config: &ProjectConfigDraft,
     ) -> ClientResult<WriteOutcome<Saved>>;
+    /// Writes `projet.yaml` from YAML text as typed (comments kept). Same outcomes as
+    /// [`Self::save_project_config`]; a YAML error is an `Invalid` diagnostic with its line.
+    fn save_project_text(
+        &self,
+        project: &ProjectId,
+        hash: &str,
+        text: &str,
+    ) -> ClientResult<WriteOutcome<Saved>>;
     /// Writes `AGENTS.md` (`hash`: `None` when it did not exist).
     fn save_project_prompt(
         &self,
@@ -414,6 +422,15 @@ macro_rules! unavailable_config_client {
                 _: &ProjectId,
                 _: &str,
                 _: &$crate::client::config::ProjectConfigDraft,
+            ) -> ClientResult<$crate::client::config::WriteOutcome<$crate::client::config::Saved>>
+            {
+                Err(ClientError::Unavailable("down".into()))
+            }
+            fn save_project_text(
+                &self,
+                _: &ProjectId,
+                _: &str,
+                _: &str,
             ) -> ClientResult<$crate::client::config::WriteOutcome<$crate::client::config::Saved>>
             {
                 Err(ClientError::Unavailable("down".into()))
@@ -635,6 +652,21 @@ impl ConfigClient for HttpClient {
         outcome(self.send_raw(Method::PUT, &path, Some(&body))?)
     }
 
+    fn save_project_text(
+        &self,
+        project: &ProjectId,
+        hash: &str,
+        text: &str,
+    ) -> ClientResult<WriteOutcome<Saved>> {
+        let path = format!(
+            "/projects/{}/config{}",
+            segment(project.as_str()),
+            query(None, &[])
+        );
+        let body = json!({ "hash": hash, "text": text });
+        outcome(self.send_raw(Method::PUT, &path, Some(&body))?)
+    }
+
     fn save_project_prompt(
         &self,
         project: &ProjectId,
@@ -835,6 +867,8 @@ pub struct MockConfig {
     /// (location, name, text).
     orchestrations: Vec<(Option<ProjectId>, String, String)>,
     learned: BTreeMap<ProjectId, LearnedRules>,
+    /// Rules learned "for this agent everywhere": (agent, rules).
+    agent_learned: Vec<(String, LearnedRules)>,
 }
 
 fn mock_hash(text: &str) -> String {
@@ -1153,6 +1187,20 @@ steps:
                 .into(),
             )]
             .into(),
+            agent_learned: vec![(
+                "dev".to_owned(),
+                [
+                    (
+                        "run_commands".to_owned(),
+                        RuleValue::Patterns(vec![
+                            "npm run lint".into(),
+                            "cargo clippy --workspace --all-targets -- -D warnings".into(),
+                        ]),
+                    ),
+                    ("network".to_owned(), RuleValue::Mode("allow".into())),
+                ]
+                .into(),
+            )],
         }
     }
 }
@@ -1342,6 +1390,10 @@ impl MockClient {
     pub(super) fn config_state(&self) -> MutexGuard<'_, MockConfig> {
         self.config.lock().unwrap_or_else(|p| p.into_inner())
     }
+
+    fn agent_path(name: &str) -> PathBuf {
+        MockConfig::file_path(None, "agents", name)
+    }
 }
 
 /// Shared state of the mock's root folder.
@@ -1422,6 +1474,48 @@ impl ConfigClient for MockClient {
         Ok(WriteOutcome::Saved(saved(path, &text)))
     }
 
+    fn save_project_text(
+        &self,
+        project: &ProjectId,
+        hash: &str,
+        text: &str,
+    ) -> ClientResult<WriteOutcome<Saved>> {
+        let config: ProjectConfigDraft = match serde_yaml_ng::from_str(text) {
+            Ok(config) => config,
+            Err(e) => {
+                let line = e.location().and_then(|l| u32::try_from(l.line()).ok());
+                let mut d = mock_diagnostic("config.diag.read_error", &e.to_string(), line);
+                d.path = PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml"));
+                return Ok(WriteOutcome::Invalid(vec![d]));
+            }
+        };
+        if config.max_agents == Some(0) {
+            let mut d = mock_diagnostic(
+                "config.diag.max_agents_zero",
+                "max_agents must be at least 1",
+                None,
+            );
+            d.path = PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml"));
+            return Ok(WriteOutcome::Invalid(vec![d]));
+        }
+        let mut s = self.config_state();
+        let entry = s
+            .projects
+            .get_mut(project)
+            .ok_or_else(|| ClientError::NotFound(project.to_string()))?;
+        let current = mock_hash(&project_yaml(&entry.0));
+        if current != hash {
+            return Ok(WriteOutcome::Conflict {
+                current_hash: Some(current),
+            });
+        }
+        entry.0 = config.clone();
+        let path = PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml"));
+        drop(s);
+        self.notify_changed();
+        Ok(WriteOutcome::Saved(saved(path, &project_yaml(&config))))
+    }
+
     fn save_project_prompt(
         &self,
         project: &ProjectId,
@@ -1485,7 +1579,16 @@ impl ConfigClient for MockClient {
                 path: PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml")),
                 rules: s.learned.get(project).cloned().unwrap_or_default(),
             },
-            agents: Vec::new(),
+            agents: s
+                .agent_learned
+                .iter()
+                .map(|(name, rules)| AgentLearned {
+                    name: name.clone(),
+                    project: None,
+                    path: Self::agent_path(name),
+                    rules: rules.clone(),
+                })
+                .collect(),
         })
     }
 
@@ -1495,7 +1598,18 @@ impl ConfigClient for MockClient {
         rule: &RevokeRule,
     ) -> ClientResult<WriteOutcome<Saved>> {
         let mut s = self.config_state();
-        let rules = s.learned.entry(project.clone()).or_default();
+        let rules = match &rule.agent {
+            Some(agent) => match s.agent_learned.iter_mut().find(|(n, _)| n == agent) {
+                Some((_, rules)) => rules,
+                None => {
+                    return Err(ClientError::Api {
+                        code: "unknown_rule".into(),
+                        message: rule.category.clone(),
+                    });
+                }
+            },
+            None => s.learned.entry(project.clone()).or_default(),
+        };
         let removed = match (rules.get_mut(&rule.category), &rule.pattern) {
             (None, _) => false,
             (Some(_), None) => rules.remove(&rule.category).is_some(),
