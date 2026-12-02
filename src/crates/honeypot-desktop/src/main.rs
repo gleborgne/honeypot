@@ -3,12 +3,15 @@
 //!
 //! ```text
 //! honeypot-desktop [--mock] [--url http://127.0.0.1:7420] [--token <token>] [--lang fr|en] [--screen <name>]
-//!                  [--task <id> [--execution <id>]]
+//!                  [--task <id> [--execution <id>]] [--window <W>x<H>]
 //! ```
 //!
 //! Without `--mock`, the app connects to the local service, or starts it (`service_process.rs`).
 //! With `--mock`, `--screen` also takes `onboarding`, `connection-failed` and `onboarding-done`
 //! to show the start-up screens.
+//!
+//! `--window 1280x760` sets the initial window size in logical pixels (dev aid, to capture the
+//! screens at several sizes). Without it the window opens at 1360x860.
 
 mod app;
 mod catalog_draft;
@@ -56,6 +59,8 @@ struct Config {
     ready: bool,
     /// `--screen`, for the demos that put a screen in a given state.
     screen: Option<String>,
+    /// Initial window size (`--window <W>x<H>`).
+    window: Size<Pixels>,
 }
 
 impl Global for Config {}
@@ -69,6 +74,14 @@ struct Args {
     screen: Option<String>,
     task: Option<String>,
     execution: Option<String>,
+    window: Option<(f32, f32)>,
+}
+
+/// Parses `<W>x<H>` (e.g. `1280x760`) into a width and a height.
+fn parse_window_size(value: &str) -> Option<(f32, f32)> {
+    let (w, h) = value.split_once(['x', 'X'])?;
+    let (w, h) = (w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?);
+    (w >= 400. && h >= 300.).then_some((w, h))
 }
 
 fn parse_args() -> Args {
@@ -83,6 +96,10 @@ fn parse_args() -> Args {
             "--screen" => args.screen = it.next(),
             "--task" => args.task = it.next(),
             "--execution" => args.execution = it.next(),
+            "--window" => match it.next().as_deref().and_then(parse_window_size) {
+                Some(window) => args.window = Some(window),
+                None => eprintln!("honeypot-desktop: `--window` expects <W>x<H>, e.g. 1280x760"),
+            },
             other => eprintln!("honeypot-desktop: ignoring unknown argument `{other}`"),
         }
     }
@@ -96,7 +113,7 @@ fn show_window(cx: &mut App) {
         return;
     }
     let config = cx.global::<Config>().clone();
-    let bounds = Bounds::centered(None, size(px(1360.), px(860.)), cx);
+    let bounds = Bounds::centered(None, config.window, cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
@@ -214,6 +231,8 @@ fn main() {
     });
     let on_quit = service.clone();
     let screen = args.screen.clone();
+    let (width, height) = args.window.unwrap_or((1360., 860.));
+    let window = size(px(width), px(height));
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
     gpui_kit::application()
@@ -230,6 +249,7 @@ fn main() {
                 service,
                 ready,
                 screen,
+                window,
             });
 
             // The tray icon belongs to this app (not to the service). Created on the main thread.
