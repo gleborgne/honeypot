@@ -19,6 +19,7 @@ pub mod config;
 pub mod http;
 pub mod lifecycle;
 pub mod mock;
+pub mod settings;
 pub mod ws;
 
 #[cfg(test)]
@@ -27,6 +28,10 @@ mod service_test;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::mpsc::Receiver;
+
+pub use settings::{
+    GlobalSettings, HarnessHealth, MachineSettings, NotificationSettings, RootSource,
+};
 
 use honeypot_core::{
     ChatId, ExecutionId, ExecutionStatus, ProjectId, RequestId, StepId, StepState, TaskId,
@@ -633,24 +638,11 @@ pub struct RepoSetting {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct HarnessSetting {
-    pub name: String,
-    pub how: String,
-    pub used: u32,
-    pub total: u32,
-    pub available: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct ProjectSettings {
     pub id: ProjectId,
     pub home: String,
     pub repos: Vec<RepoSetting>,
     pub agents: Vec<AgentSetting>,
-    pub rules: String,
-    pub harnesses: Vec<HarnessSetting>,
-    pub notify_waiting: bool,
-    pub notify_finished: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -889,6 +881,20 @@ pub trait ServiceClient: config::ConfigClient + LifecycleClient + Send + Sync + 
     fn send_chat(&self, chat: &ChatId, message: OutgoingMessage) -> ClientResult<MessageDelivery>;
     /// Answers a permission the chat agent asked for (chats have no inbox item).
     fn answer_chat(&self, chat: &ChatId, request: &RequestId, allow: bool) -> ClientResult<()>;
+
+    /// The machine settings (`GET /settings`).
+    fn global_settings(&self) -> ClientResult<GlobalSettings> {
+        Err(ClientError::NotFound("settings".into()))
+    }
+    /// Saves the machine settings; limits apply at once, a new root folder after a restart.
+    fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
+        let _ = settings;
+        Err(ClientError::NotFound("settings".into()))
+    }
+    /// Installed, version and logged-in state of each harness (no LLM call).
+    fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
+        Err(ClientError::NotFound("harnesses".into()))
+    }
 
     /// Event stream (WebSocket in the real client). Each call returns a new receiver.
     fn subscribe(&self) -> Receiver<ServiceEvent>;

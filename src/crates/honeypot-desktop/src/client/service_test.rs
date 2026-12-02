@@ -668,3 +668,51 @@ fn cancels_relaunches_and_reads_the_history_of_a_task_of_the_real_service() {
     drop(client);
     drop(service);
 }
+
+/// The machine settings screen and the notifier against the real service: read, save, refuse,
+/// and the harness health without any LLM call.
+#[test]
+fn machine_settings_round_trip_through_the_real_service() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, layout) = prepare(tmp.path());
+    let service = Running::start(&root, layout.clone());
+    let client = HttpClient::new(ServiceAddress {
+        base_url: format!("http://{}", service.addr),
+        token: None,
+        token_file: Some(layout.api_token_file()),
+    });
+
+    let view = client.global_settings().unwrap();
+    assert_eq!(view.active_root, root);
+    assert_eq!(view.root_source, RootSource::Override);
+    assert!(view.settings.notifications.approval);
+
+    let mut settings = view.settings.clone();
+    settings.notifications.question = false;
+    settings.harness_limits.total = Some(2);
+    settings.language = Some("fr".into());
+    let saved = client.save_global_settings(settings.clone()).unwrap();
+    assert_eq!(saved.settings, settings);
+    assert_eq!(MachineSettings::load(&layout).unwrap(), settings);
+    assert!(
+        !client
+            .global_settings()
+            .unwrap()
+            .settings
+            .notifications
+            .question
+    );
+
+    settings.language = Some("de".into());
+    let Err(ClientError::Api { code, .. }) = client.save_global_settings(settings) else {
+        panic!("an unknown language is refused");
+    };
+    assert_eq!(code, "invalid_language");
+
+    let health = client.harness_health().unwrap();
+    let names: Vec<&str> = health.iter().map(|h| h.harness.as_str()).collect();
+    assert_eq!(names, ["claude", "codex"]);
+
+    drop(client);
+    drop(service);
+}

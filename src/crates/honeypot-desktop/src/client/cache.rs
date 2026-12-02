@@ -544,6 +544,19 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.reload_catalog())
     }
 
+    // Machine settings: read off the UI thread (settings screen, notifier), never cached.
+    fn global_settings(&self) -> ClientResult<GlobalSettings> {
+        self.inner.global_settings()
+    }
+
+    fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
+        self.inner.save_global_settings(settings)
+    }
+
+    fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
+        self.inner.harness_health()
+    }
+
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
         self.read(Key::Settings(project.clone()), |v| match v {
             Value::Settings(x) => Some(x.as_ref().clone()),

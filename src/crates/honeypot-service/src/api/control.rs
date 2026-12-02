@@ -19,7 +19,7 @@ use honeypot_engine::scheduler::QuotaKey;
 
 use super::executions::{ExecutionView, lookup, view};
 use super::tasks::find_task;
-use super::{ApiJson, execution_id};
+use super::{ApiJson, ApiQuery, execution_id};
 use crate::AppState;
 use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
@@ -323,6 +323,9 @@ pub struct HarnessesView {
     total_limit: Option<usize>,
     running: usize,
     harnesses: Vec<HarnessUsageView>,
+    /// With `?check=true`: is each harness installed, which version, logged in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    health: Option<Vec<honeypot_harness::doctor::HarnessHealth>>,
 }
 
 /// "Retry now" on a quota the harness reported exhausted (§4): the quota `claude` or
@@ -348,11 +351,26 @@ pub async fn retry_quota(
             .scheduler()
             .restore_quota(&QuotaKey::account(kind, account)),
     }
-    Ok(harnesses(State(state)).await)
+    Ok(harnesses(State(state), ApiQuery(HarnessesQuery::default())).await)
 }
 
-/// Use of each harness by the global scheduler (§4): the header counters.
-pub async fn harnesses(State(state): State<AppState>) -> Json<HarnessesView> {
+#[derive(Deserialize, Default)]
+pub struct HarnessesQuery {
+    #[serde(default)]
+    check: bool,
+}
+
+/// Use of each harness by the global scheduler (§4): the header counters. With
+/// `?check=true`, also their health (no LLM call).
+pub async fn harnesses(
+    State(state): State<AppState>,
+    ApiQuery(query): ApiQuery<HarnessesQuery>,
+) -> Json<HarnessesView> {
+    let health = if query.check {
+        Some(super::settings::harness_health().await)
+    } else {
+        None
+    };
     let scheduler = state.core.engine.scheduler();
     let (total_limit, running, usage) =
         scheduler.inspect(|s| (s.limits().total, s.running_total(), s.quota_usage()));
@@ -372,5 +390,6 @@ pub async fn harnesses(State(state): State<AppState>) -> Json<HarnessesView> {
                 paused: u.paused,
             })
             .collect(),
+        health,
     })
 }

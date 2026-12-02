@@ -5,13 +5,20 @@
 //! - [`read_from`]: read-only access to a journal from a given `seq` (rewind, catch-up).
 //! - [`SnapshotStore`]: atomic snapshots of projected states, and
 //!   [`SnapshotStore::restore`] = latest usable snapshot + replay of the tail.
+//! - [`MachineSettings`]: the machine settings file (root folder, language, notifications,
+//!   harness limits).
 //!
 //! No database: a single process writes (the service).
 
 mod event_log;
 mod layout;
+mod settings;
 mod snapshot;
 
 pub use event_log::{EventLog, StoreError, read_from};
 pub use layout::DataLayout;
+pub use settings::{
+    HarnessLimits, LANGUAGES, MAX_LONG_WAIT_MINUTES, MachineSettings, NotificationSettings,
+    SETTINGS_VERSION, SettingsError, parse_quota_key,
+};
 pub use snapshot::{Restored, SNAPSHOT_FORMAT_VERSION, SnapshotStore};

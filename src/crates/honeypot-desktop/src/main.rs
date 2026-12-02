@@ -5,6 +5,10 @@
 //! honeypot-desktop [--mock] [--url http://127.0.0.1:7420] [--token <token>] [--lang fr|en] [--screen <name>]
 //!                  [--task <id> [--execution <id>]]
 //! ```
+//!
+//! Without `--mock`, the app connects to the local service, or starts it (`service_process.rs`).
+//! With `--mock`, `--screen` also takes `onboarding`, `connection-failed` and `onboarding-done`
+//! to show the start-up screens.
 
 mod app;
 mod client;
@@ -17,6 +21,8 @@ mod logo;
 mod notify;
 mod opener;
 mod screens;
+mod service_process;
+mod setup;
 mod store;
 mod theme;
 mod viewmodel;
@@ -34,6 +40,7 @@ use client::cache::CachedClient;
 use client::http::{HttpClient, ServiceAddress};
 use client::mock::MockClient;
 use i18n::tr;
+use service_process::{Failure, ServiceState, Supervisor};
 
 /// What the windows need to build a shell. Lives as long as the process (the tray keeps it alive).
 #[derive(Clone)]
@@ -42,6 +49,9 @@ struct Config {
     route: Route,
     /// The task opened at start (`--task`), and one of its older executions (`--execution`).
     task: Option<(honeypot_core::TaskId, Option<honeypot_core::ExecutionId>)>,
+    service: Supervisor,
+    /// Show the "ready" panel of the end of the onboarding (`--screen onboarding-done`).
+    ready: bool,
 }
 
 impl Global for Config {}
@@ -93,7 +103,14 @@ fn show_window(cx: &mut App) {
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
-            let mut shell = Shell::new(config.client.clone(), config.route.clone(), window, cx);
+            let mut shell = Shell::new(
+                config.client.clone(),
+                config.route.clone(),
+                config.service.clone(),
+                window,
+                cx,
+            );
+            shell.startup.ready = config.ready;
             if let Some((task, execution)) = &config.task {
                 shell.open_task(task, window, cx);
                 if execution.is_some() {
@@ -119,25 +136,55 @@ fn tray_icon_image() -> Icon {
     Icon::from_rgba(rgba.into_raw(), w, h).expect("valid icon buffer")
 }
 
+/// The service state shown by the mock for a start-up `--screen`.
+fn mock_service(screen: Option<&str>) -> (ServiceState, bool) {
+    match screen {
+        Some("onboarding") => (ServiceState::NeedsRoot, false),
+        Some("connection-failed") => (
+            ServiceState::Failed(Failure::Exited(
+                "address 127.0.0.1:7420 already in use (os error 10048)".into(),
+            )),
+            false,
+        ),
+        Some("onboarding-done") => (ServiceState::Running { managed: true }, true),
+        _ => (ServiceState::Running { managed: false }, false),
+    }
+}
+
+/// The language: `--lang`, else the machine settings, else `HONEYPOT_LANG` and the system.
+fn init_language(lang: Option<&str>) {
+    honeypot_i18n::init_from_env();
+    let saved = || {
+        service_process::data_layout()
+            .and_then(|layout| honeypot_store::MachineSettings::load(&layout).ok())
+            .and_then(|settings| settings.language)
+    };
+    if let Some(lang) = lang.map(str::to_owned).or_else(saved) {
+        honeypot_i18n::set_locale(&lang);
+    }
+}
+
 fn main() {
     let args = parse_args();
-    honeypot_i18n::init_from_env();
-    if let Some(lang) = &args.lang {
-        honeypot_i18n::set_locale(lang);
-    }
-    let client: Arc<dyn ServiceClient> = if args.mock {
+    init_language(args.lang.as_deref());
+    let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
+        let (state, ready) = mock_service(args.screen.as_deref());
         // Some screens need a demo in a given state (the empty inbox, a review without verdict).
         let mock = MockClient::new();
-        Arc::new(match args.screen.as_deref() {
+        let mock = match args.screen.as_deref() {
             Some("inbox-empty") => mock.without_decisions(),
             Some("review-bare") => mock.without_verdict(),
             _ => mock,
-        })
+        };
+        (Arc::new(mock), Supervisor::fixed(state), ready)
     } else {
-        // Same discovery as the CLI; a missing service or token shows in the app's banner.
+        // Same discovery as the CLI. The supervisor connects to a running service or starts one.
         let address = ServiceAddress::discover(args.url.clone(), args.token.clone());
         eprintln!("honeypot-desktop: service {}", address.base_url);
-        Arc::new(CachedClient::new(Arc::new(HttpClient::new(address))))
+        let service = Supervisor::new(address.clone(), service_process::data_layout());
+        service.start();
+        let client = Arc::new(CachedClient::new(Arc::new(HttpClient::new(address))));
+        (client, service, false)
     };
     // OS toasts for new inbox items and ended executions; independent of the window.
     notify::spawn(client.clone(), notify::OsNotifier);
@@ -154,6 +201,7 @@ fn main() {
                 .map(honeypot_core::ExecutionId::from),
         )
     });
+    let on_quit = service.clone();
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
     gpui_kit::application()
@@ -166,6 +214,8 @@ fn main() {
                 client,
                 route,
                 task,
+                service,
+                ready,
             });
 
             // The tray icon belongs to this app (not to the service). Created on the main thread.
@@ -193,6 +243,8 @@ fn main() {
                         if event.id == show_id {
                             cx.update(show_window);
                         } else if event.id == quit_id {
+                            // The service the app started stops with it, cleanly.
+                            on_quit.shutdown_managed();
                             cx.update(|cx| cx.quit());
                         }
                     }

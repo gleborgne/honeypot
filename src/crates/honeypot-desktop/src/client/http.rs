@@ -953,6 +953,18 @@ impl ServiceClient for HttpClient {
         self.post::<Value>("/catalog/reload", &json!({})).map(drop)
     }
 
+    fn global_settings(&self) -> ClientResult<GlobalSettings> {
+        self.get_global_settings()
+    }
+
+    fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
+        self.put_global_settings(&settings)
+    }
+
+    fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
+        self.get_harness_health()
+    }
+
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
         let projects: Vec<ApiProject> = self.get("/projects")?;
         let found = projects
