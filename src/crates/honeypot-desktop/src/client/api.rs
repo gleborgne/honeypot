@@ -894,7 +894,7 @@ pub fn task_card(
         }
     }
     if let Some(plan) = &task.scheduled {
-        badges.push(Badge::Scheduled(scheduled_text(plan.at)));
+        badges.push(Badge::Scheduled(plan.at));
     }
     let status = exec.map(|e| e.status).or(task.status);
     let mut activity = exec.map(|e| task_activity(e, &steps)).unwrap_or_default();
@@ -1016,13 +1016,6 @@ pub fn parse_local_time(text: &str, now: Timestamp) -> ClientResult<Timestamp> {
         .to_zoned_datetime(tz)
         .map(|z| z.timestamp())
         .map_err(|_| bad())
-}
-
-/// Short local text of a planned launch on a card: `02/12 09:00`.
-pub fn scheduled_text(at: Timestamp) -> String {
-    at.to_zoned_datetime(TimeZone::system())
-        .strftime("%d/%m %H:%M")
-        .to_string()
 }
 
 /// Tasks still to do or going on (not succeeded, not cancelled), per project.
@@ -2273,7 +2266,6 @@ mod tests {
                 .to_string(),
             "2026-12-02 09:00"
         );
-        assert_eq!(scheduled_text(local), "02/12 09:00");
         assert!(parse_local_time("09:30", now).is_ok());
         assert_eq!(
             parse_local_time(" tomorrow ", now),
@@ -2285,10 +2277,7 @@ mod tests {
             "mode": "worktree", "repos": null, "scheduled_at": "2026-12-01T09:00:00Z"});
         let task: ApiTask = serde_json::from_value(raw).unwrap();
         let card = task_card(&task, None, None, std::slice::from_ref(&task), now);
-        assert_eq!(
-            card.badges,
-            [Badge::Scheduled(scheduled_text(ts("2026-12-02T08:00:00Z")))]
-        );
+        assert_eq!(card.badges, [Badge::Scheduled(ts("2026-12-02T08:00:00Z"))]);
     }
 
     #[test]

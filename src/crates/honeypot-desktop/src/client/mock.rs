@@ -743,7 +743,9 @@ impl ServiceClient for MockClient {
             current_step: None,
             minutes: start.then_some(0),
             badges: match request.launch {
-                LaunchWhen::At(when) => vec![Badge::Scheduled(when)],
+                LaunchWhen::At(when) => api::parse_local_time(&when, Timestamp::now())
+                    .map(|at| vec![Badge::Scheduled(at)])
+                    .unwrap_or_default(),
                 _ => Vec::new(),
             },
             ticket: request.ticket,
@@ -1160,7 +1162,6 @@ impl ServiceClient for MockClient {
             step: StepId::from("relecture-humaine"),
             step_index: 5,
             steps_total: 7,
-            summary_author: "rapporteur".into(),
             summary_md: "Le thème sombre couvre les 14 écrans du back-office. Les couleurs passent par des variables : un seul fichier change le thème.\n\n- Les contrastes passent le seuil d'accessibilité (4,5 pour 1).\n- Point ouvert : les graphiques gardent un fond blanc. L'agent propose une tâche à part.\n".into(),
             verdict: with_verdict.then(|| VerdictView {
                 kind: VerdictKind::ChangesRequested,
@@ -1624,7 +1625,10 @@ fn sample_tasks() -> Vec<TaskCard> {
             None,
             0,
             None,
-            vec![Badge::Scheduled("2026-12-02 09:00".into())],
+            vec![Badge::Scheduled(
+                api::parse_local_time("2026-12-02 09:00", Timestamp::now())
+                    .unwrap_or(Timestamp::UNIX_EPOCH),
+            )],
         ),
         task(
             "t-sort",

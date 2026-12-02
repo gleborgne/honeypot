@@ -140,7 +140,11 @@ pub fn badge_view(badge: &Badge) -> (String, TagKind) {
             TagKind::Info,
         ),
         Badge::Scheduled(when) => (
-            trf("ui.kanban.badge.scheduled", &[("when", when.clone())]).to_string(),
+            trf(
+                "ui.kanban.badge.scheduled",
+                &[("when", scheduled_when(*when))],
+            )
+            .to_string(),
             TagKind::Info,
         ),
         Badge::Agents(n) => (trn("ui.kanban.badge.agents", n).to_string(), TagKind::Run),
@@ -373,7 +377,11 @@ pub fn task_meta(card: &TaskCard) -> String {
         .iter()
         .find(|b| matches!(b, Badge::Scheduled(_)))
     {
-        return trf("ui.tasks.meta.scheduled", &[("when", when.clone())]).to_string();
+        return trf(
+            "ui.tasks.meta.scheduled",
+            &[("when", scheduled_when(*when))],
+        )
+        .to_string();
     }
     match (&card.current_step, card.minutes) {
         (Some(step), Some(min)) => format!("{step} · {}", trn("ui.kanban.badge.minutes", min)),
@@ -920,6 +928,42 @@ pub fn clock_text(hour: i8, minute: i8) -> String {
     .to_string()
 }
 
+/// A planned launch worded for a card, in the local time zone ("today 9:00").
+pub fn scheduled_when(at: jiff::Timestamp) -> String {
+    relative_when(at, jiff::Timestamp::now(), &jiff::tz::TimeZone::system())
+}
+
+/// `at` relative to `now` in `tz`: "today 9:00", "tomorrow 14:30", then "Mon Dec 8, 9:00" (the
+/// wording and the clock style come from the catalog). Minutes are dropped on the hour in French.
+pub fn relative_when(at: jiff::Timestamp, now: jiff::Timestamp, tz: &jiff::tz::TimeZone) -> String {
+    let at = at.to_zoned_datetime(tz.clone());
+    let today = now.to_zoned_datetime(tz.clone()).date();
+    let date = at.date();
+    let time = if at.minute() == 0 {
+        trf("ui.time.clock_round", &[("h", at.hour().to_string())]).to_string()
+    } else {
+        clock_text(at.hour(), at.minute())
+    };
+    if date == today {
+        return trf("ui.time.when.today", &[("time", time)]).to_string();
+    }
+    if today.tomorrow().is_ok_and(|t| t == date) {
+        return trf("ui.time.when.tomorrow", &[("time", time)]).to_string();
+    }
+    let weekday = format!("ui.time.weekday.{}", date.weekday().to_monday_one_offset());
+    let month = format!("ui.time.month.{}", date.month());
+    trf(
+        "ui.time.when.date",
+        &[
+            ("weekday", tr(&weekday).to_string()),
+            ("day", date.day().to_string()),
+            ("month", tr(&month).to_string()),
+            ("time", time),
+        ],
+    )
+    .to_string()
+}
+
 /// A time of day in the local time zone.
 pub fn local_clock(at: jiff::Timestamp) -> String {
     let zoned = at.to_zoned_datetime(jiff::tz::TimeZone::system());
@@ -1007,13 +1051,31 @@ pub fn step_kind_key(kind: StepKind) -> &'static str {
     }
 }
 
-/// "supervised · 3 agents": the kind, then the technical detail.
+/// "supervised · 3 agents": the kind, then the technical detail. For a human gate the detail
+/// starts with the raw YAML gate kind ("review", "question"): known kinds go through the catalog.
 pub fn step_meta(step: &StepView) -> String {
+    let kind = tr(step_kind_key(step.kind));
     if step.detail.is_empty() {
-        tr(step_kind_key(step.kind)).to_string()
-    } else {
-        format!("{} · {}", tr(step_kind_key(step.kind)), step.detail)
+        return kind.to_string();
     }
+    let detail = if step.kind == StepKind::HumanGate {
+        let (gate, rest) = match step.detail.split_once(" · ") {
+            Some((gate, rest)) => (gate, Some(rest)),
+            None => (step.detail.as_str(), None),
+        };
+        let gate = match gate {
+            "review" => tr("ui.step.gate.review").to_string(),
+            "question" => tr("ui.step.gate.question").to_string(),
+            other => other.to_owned(),
+        };
+        match rest {
+            Some(rest) => format!("{gate} · {rest}"),
+            None => gate,
+        }
+    } else {
+        step.detail.clone()
+    };
+    format!("{kind} · {detail}")
 }
 
 /// "started 5 min ago" for the step that runs or waits for the human, when its start is known.
@@ -2980,6 +3042,54 @@ pub fn rewind_undoes(steps: Option<usize>, files: Option<usize>) -> Option<Strin
 mod tests {
     use super::*;
     use honeypot_core::ProjectId;
+
+    #[test]
+    fn scheduled_dates_are_relative_and_human() {
+        honeypot_i18n::set_locale("en");
+        let tz = jiff::tz::TimeZone::UTC;
+        let t = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+        let now = t("2026-12-02T10:00:00Z"); // a Wednesday
+        let when = |s: &str| relative_when(t(s), now, &tz);
+        assert_eq!(when("2026-12-02T09:00:00Z"), "today 9:00");
+        assert_eq!(when("2026-12-03T14:30:00Z"), "tomorrow 14:30");
+        assert_eq!(when("2026-12-08T09:00:00Z"), "Tue Dec 8, 9:00");
+
+        let fr = |key: &str, args: &[(&str, String)]| honeypot_i18n::translate_in("fr", key, args);
+        let time = |h: &str| ("time", h.to_owned());
+        assert_eq!(fr("ui.time.when.today", &[time("9 h")]), "aujourd'hui 9 h");
+        assert_eq!(
+            fr("ui.time.when.tomorrow", &[time("14 h 30")]),
+            "demain 14 h 30"
+        );
+        let date = [
+            ("weekday", fr("ui.time.weekday.1", &[])),
+            ("day", "8".to_owned()),
+            ("month", fr("ui.time.month.12", &[])),
+            time("9 h"),
+        ];
+        assert_eq!(fr("ui.time.when.date", &date), "lun. 8 déc. 9 h");
+        assert_eq!(fr("ui.time.clock_round", &[("h", "9".to_owned())]), "9 h");
+    }
+
+    #[test]
+    fn human_gate_kinds_go_through_the_catalog() {
+        honeypot_i18n::set_locale("en");
+        let gate = |detail: &str| StepView {
+            id: "g".into(),
+            kind: StepKind::HumanGate,
+            state: StepState::Queued,
+            detail: detail.into(),
+            started_at: None,
+            ended_at: None,
+        };
+        assert_eq!(step_meta(&gate("review")), "your turn \u{b7} review");
+        assert_eq!(step_meta(&gate("signoff")), "your turn \u{b7} signoff");
+        assert_eq!(step_meta(&gate("")), "your turn");
+        assert_eq!(
+            honeypot_i18n::translate_in("fr", "ui.step.gate.review", &[]),
+            "relecture"
+        );
+    }
 
     #[test]
     fn meta_lines_drop_empty_parts() {

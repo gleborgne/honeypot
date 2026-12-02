@@ -707,10 +707,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 ))),
         )
         .child(verdict_banner(review.verdict.as_ref()))
-        .child(section_label(trf(
-            "ui.review.summary_by",
-            &[("author", review.summary_author.clone())],
-        )))
+        .child(section_label(tr("ui.review.summary_by")))
         .child(card().p_4().child(summary));
     if !review.criteria.is_empty() {
         content = content
