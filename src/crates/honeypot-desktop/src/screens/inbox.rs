@@ -16,6 +16,7 @@ use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::layout;
 use crate::screens::cockpit::Tab;
+use crate::screens::inbox_context;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, DecisionKind};
 
@@ -368,23 +369,39 @@ fn split_view(
         list = list.child(list_row(decision, is_selected, cx));
         child_ix += 1;
     }
-    let detail = selected
-        .and_then(|id| decisions.iter().find(|d| d.id == id))
-        .map(|d| decision_card(shell, d, false, window, cx));
+    let chosen = selected.and_then(|id| decisions.iter().find(|d| d.id == id));
+    let detail = chosen.map(|d| decision_card(shell, d, false, window, cx));
+    // From 2000 px the task of the decision sits on the right: its steps, changed files and
+    // latest log lines, so the user decides without leaving the inbox.
+    let context = chosen
+        .filter(|d| {
+            layout::Breakpoint::of(window) == layout::Breakpoint::Wide
+                && !d.task.as_str().is_empty()
+        })
+        .map(|d| inbox_context::panel(shell, d, cx));
+    let detail_column = div()
+        .id("inbox-detail")
+        .min_w_0()
+        .h_full()
+        .overflow_y_scroll()
+        .p_6()
+        .children(detail.map(|d| d.max_w(px(960.))));
+    let detail_column = if context.is_some() {
+        detail_column.flex_none().w(px(layout::clamp_width(
+            layout::viewport_width(window),
+            560.,
+            36.,
+            880.,
+        )))
+    } else {
+        detail_column.flex_1()
+    };
     div()
         .size_full()
         .flex()
         .child(list)
-        .child(
-            div()
-                .id("inbox-detail")
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_y_scroll()
-                .p_6()
-                .children(detail.map(|d| d.max_w(px(960.)))),
-        )
+        .child(detail_column)
+        .children(context)
         .into_any_element()
 }
 
@@ -532,25 +549,6 @@ pub fn project_label(decision: &Decision) -> String {
     }
 }
 
-/// What happens if the human says yes (and no), in a sentence.
-fn effect_text(decision: &Decision) -> String {
-    let key = match &decision.body {
-        DecisionBody::Permission { .. } => "ui.inbox.effect.permission",
-        DecisionBody::Question { .. } => "ui.inbox.effect.question",
-        DecisionBody::PlanReview { .. } => "ui.inbox.effect.plan",
-        DecisionBody::DiffReview { .. } => "ui.inbox.effect.diff",
-        DecisionBody::StepFailure { .. } => "ui.inbox.effect.failure",
-        DecisionBody::TaskProposal { .. } => {
-            return trf(
-                "ui.inbox.effect.proposal",
-                &[("project", project_label(decision))],
-            )
-            .to_string();
-        }
-    };
-    tr(key).to_string()
-}
-
 fn decision_card(
     shell: &mut Shell,
     decision: &Decision,
@@ -611,13 +609,13 @@ fn decision_card(
     let id = decision.id.clone();
     let actions =
         |cx: &mut Context<Shell>,
-         buttons: Vec<(String, SharedString, BtnKind, Answer, Option<SharedString>)>| {
+         buttons: Vec<(String, SharedString, BtnKind, Answer, Vec<SharedString>)>| {
             let mut row = div().flex().flex_wrap().gap_2();
             for (btn_id, label, style, ans, tip) in buttons {
                 let id = id.clone();
                 let mut btn = button(btn_id, label, style);
-                if let Some(tip) = tip {
-                    btn = with_tooltip(btn, tip);
+                if !tip.is_empty() {
+                    btn = with_tooltip_lines(btn, tip);
                 }
                 row = row.child(btn.on_click(cx.listener(move |this, _, window, cx| {
                     answer(this, &id, ans.clone(), None, window, cx)
@@ -625,13 +623,6 @@ fn decision_card(
             }
             row
         };
-    let effect = || {
-        div()
-            .text_size(px(theme::TEXT_META))
-            .text_color(c(theme::TEXT_SUBTLE))
-            .child(effect_text(decision))
-    };
-
     let body = match &decision.body {
         DecisionBody::Permission {
             agent,
@@ -651,7 +642,6 @@ fn decision_card(
             } else {
                 trf("ui.inbox.permission.why", &[("reason", reason.clone())]).to_string()
             }))
-            .child(effect())
             .child(actions(
                 cx,
                 vec![
@@ -660,7 +650,7 @@ fn decision_card(
                         tr("ui.inbox.permission.once"),
                         BtnKind::Accent,
                         Answer::Allow(PermissionScope::Once),
-                        Some(shortcut_tip("A")),
+                        vec![tr("ui.inbox.tip.allow"), shortcut_tip("A")],
                     ),
                     // "Always" is remembered: in `projet.yaml` for every agent of the project,
                     // or in the agent's file for that agent everywhere (spec §5). Both can be
@@ -670,10 +660,10 @@ fn decision_card(
                         tr("ui.inbox.permission.always_project"),
                         BtnKind::Secondary,
                         Answer::Allow(PermissionScope::Project),
-                        Some(trf(
+                        vec![trf(
                             "ui.inbox.permission.always_project_note",
                             &[("project", project_label(decision))],
-                        )),
+                        )],
                     ),
                     (
                         format!("allow-always-agent-{key}"),
@@ -683,17 +673,17 @@ fn decision_card(
                         ),
                         BtnKind::Secondary,
                         Answer::Allow(PermissionScope::Agent),
-                        Some(trf(
+                        vec![trf(
                             "ui.inbox.permission.always_agent_note",
                             &[("agent", agent.clone())],
-                        )),
+                        )],
                     ),
                     (
                         format!("deny-{key}"),
                         tr("ui.inbox.permission.no"),
                         BtnKind::Danger,
                         Answer::Deny,
-                        Some(shortcut_tip("R")),
+                        vec![tr("ui.inbox.tip.deny"), shortcut_tip("R")],
                     ),
                 ],
             )),
@@ -725,11 +715,14 @@ fn decision_card(
                         .gap_2()
                         .child(div().flex_1().child(Input::new(&input)))
                         .child(
-                            button_with_icon(
-                                format!("reply-{key}"),
-                                AppIcon::Send,
-                                tr("ui.inbox.reply.send"),
-                                BtnKind::Primary,
+                            with_tooltip(
+                                button_with_icon(
+                                    format!("reply-{key}"),
+                                    AppIcon::Send,
+                                    tr("ui.inbox.reply.send"),
+                                    BtnKind::Primary,
+                                ),
+                                tr("ui.inbox.tip.reply"),
                             )
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
@@ -744,27 +737,18 @@ fn decision_card(
                             )),
                         ),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(div().flex_1().min_w_0().child(effect()))
-                        .child({
-                            let id = decision.id.clone();
-                            button_with_icon(
-                                format!("pause-{key}"),
-                                AppIcon::Pause,
-                                tr("ui.inbox.reply.pause"),
-                                BtnKind::Ghost,
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    answer(this, &id, Answer::PauseTask, None, window, cx)
-                                },
-                            ))
-                        }),
-                )
+                .child(div().flex().child({
+                    let id = decision.id.clone();
+                    button_with_icon(
+                        format!("pause-{key}"),
+                        AppIcon::Pause,
+                        tr("ui.inbox.reply.pause"),
+                        BtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        answer(this, &id, Answer::PauseTask, None, window, cx)
+                    }))
+                }))
         }
         DecisionBody::PlanReview {
             plan_file,
@@ -811,7 +795,6 @@ fn decision_card(
                 .child(list)
                 .child(section_label(tr("ui.inbox.plan.criteria")))
                 .child(crit)
-                .child(effect())
                 .child(actions(
                     cx,
                     vec![
@@ -820,14 +803,14 @@ fn decision_card(
                             tr("ui.inbox.plan.approve"),
                             BtnKind::Accent,
                             Answer::Approve,
-                            Some(shortcut_tip("A")),
+                            vec![tr("ui.inbox.tip.plan_approve"), shortcut_tip("A")],
                         ),
                         (
                             format!("changes-{key}"),
                             tr("ui.inbox.plan.changes"),
                             BtnKind::Secondary,
                             Answer::RequestChanges,
-                            Some(shortcut_tip("R")),
+                            vec![tr("ui.inbox.tip.plan_changes"), shortcut_tip("R")],
                         ),
                     ],
                 ))
@@ -840,13 +823,15 @@ fn decision_card(
                 .gap_2()
                 .child(div().child(summary.clone()))
                 .child(muted(trn("ui.inbox.diff.files", files)))
-                .child(effect())
                 .child(
                     div().flex().child(
-                        button(
-                            format!("open-review-{key}"),
-                            tr("ui.inbox.diff.open"),
-                            BtnKind::Primary,
+                        with_tooltip(
+                            button(
+                                format!("open-review-{key}"),
+                                tr("ui.inbox.diff.open"),
+                                BtnKind::Primary,
+                            ),
+                            tr("ui.inbox.tip.review"),
                         )
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
@@ -868,7 +853,6 @@ fn decision_card(
                 .gap_2()
                 .children(who)
                 .child(mono_block(error.clone()))
-                .child(effect())
                 .child(actions(
                     cx,
                     vec![
@@ -877,21 +861,21 @@ fn decision_card(
                             tr("ui.inbox.failure.retry"),
                             BtnKind::Primary,
                             Answer::Retry,
-                            None,
+                            vec![tr("ui.inbox.tip.retry")],
                         ),
                         (
                             format!("skip-{key}"),
                             tr("ui.inbox.failure.skip"),
                             BtnKind::Secondary,
                             Answer::Skip,
-                            None,
+                            vec![tr("ui.inbox.tip.skip")],
                         ),
                         (
                             format!("abort-{key}"),
                             tr("ui.inbox.failure.abort"),
                             BtnKind::Danger,
                             Answer::Abort,
-                            None,
+                            vec![tr("ui.inbox.tip.abort")],
                         ),
                     ],
                 ))
@@ -910,7 +894,6 @@ fn decision_card(
                 criteria,
                 proposed_by,
             },
-            effect_text(decision),
             window,
             cx,
         ),
@@ -976,7 +959,6 @@ fn proposal_body(
     shell: &mut Shell,
     decision: &Decision,
     view: ProposalView<'_>,
-    effect: String,
     _window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
@@ -1001,10 +983,11 @@ fn proposal_body(
             ],
         )
     };
-    let effect_line = div()
-        .text_size(px(theme::TEXT_META))
-        .text_color(c(theme::TEXT_SUBTLE))
-        .child(effect);
+    // What accepting does, in the tooltip of "Accept" and "Create the task".
+    let accept_tip = trf(
+        "ui.inbox.tip.accept",
+        &[("project", project_label(decision))],
+    );
 
     if let Some(editor) = shell.inbox.editors.get(&key) {
         let field = |label: SharedString, input: AnyElement| {
@@ -1047,15 +1030,18 @@ fn proposal_body(
         );
         let submit_key = key.clone();
         let cancel_key = key.clone();
-        return form.child(effect_line).child(
+        return form.child(
             div()
                 .flex()
                 .gap_2()
                 .child(
-                    button(
-                        format!("proposal-create-{key}"),
-                        tr("ui.inbox.proposal.create"),
-                        BtnKind::Primary,
+                    with_tooltip(
+                        button(
+                            format!("proposal-create-{key}"),
+                            tr("ui.inbox.proposal.create"),
+                            BtnKind::Primary,
+                        ),
+                        accept_tip,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let title_text = title.read(cx).value().trim().to_string();
@@ -1119,16 +1105,19 @@ fn proposal_body(
     }
     let (accept_id, edit_id, dismiss_id) = (id.clone(), id.clone(), id);
     let accept_edits = edits.clone();
-    body.child(effect_line).child(
+    body.child(
         div()
             .flex()
             .flex_wrap()
             .gap_2()
             .child(
-                button(
-                    format!("proposal-accept-{key}"),
-                    tr("ui.inbox.proposal.accept"),
-                    BtnKind::Primary,
+                with_tooltip(
+                    button(
+                        format!("proposal-accept-{key}"),
+                        tr("ui.inbox.proposal.accept"),
+                        BtnKind::Primary,
+                    ),
+                    accept_tip,
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     answer(
@@ -1153,10 +1142,13 @@ fn proposal_body(
                 })),
             )
             .child(
-                button(
-                    format!("proposal-dismiss-{key}"),
-                    tr("ui.inbox.proposal.dismiss"),
-                    BtnKind::Ghost,
+                with_tooltip(
+                    button(
+                        format!("proposal-dismiss-{key}"),
+                        tr("ui.inbox.proposal.dismiss"),
+                        BtnKind::Ghost,
+                    ),
+                    tr("ui.inbox.tip.dismiss"),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     answer(this, &dismiss_id, Answer::DismissProposal, None, window, cx)
