@@ -784,7 +784,7 @@ pub fn input_summary(input: Option<&Value>) -> String {
     let Some(input) = input else {
         return String::new();
     };
-    for key in ["command", "file_path", "path", "url", "pattern"] {
+    for key in ["command", "file_path", "path", "url", "pattern", "query"] {
         if let Some(text) = input.get(key).and_then(Value::as_str) {
             return text.to_owned();
         }
@@ -1275,6 +1275,9 @@ pub struct ApiChat {
     pub model: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
+    /// Agent definition (`chat` by default).
+    #[serde(default)]
+    pub agent: Option<String>,
     pub last_activity: Timestamp,
     #[serde(default)]
     pub live: Option<ApiLive>,
@@ -1319,19 +1322,21 @@ pub fn chat_summary(chat: &ApiChat, now: Timestamp) -> ChatSummary {
         id: chat.id.clone(),
         title: chat.title.clone().unwrap_or_default(),
         agent: harness_label(&chat.harness, chat.model.as_deref()),
+        agent_def: chat.agent.clone().unwrap_or_else(|| "chat".to_owned()),
         minutes_ago: minutes_between(chat.last_activity, now),
     }
 }
 
 pub fn chat_detail(detail: ApiChatDetail, now: Timestamp) -> ChatDetail {
+    let entries = transcript_entries(&detail.entries);
     ChatDetail {
         summary: chat_summary(&detail.chat, now),
-        entries: transcript_entries(&detail.entries),
         live: detail.chat.live.map(Into::into),
-        // The service does not report the files a chat wrote yet.
-        writing: None,
+        // The engine does not track files: they come from the tool calls of the conversation.
+        writing: crate::viewmodel::chat_writing(&entries, detail.chat.live.is_some_and(|l| l.busy)),
+        changed: crate::viewmodel::chat_changed(&entries, &detail.home),
         home: detail.home,
-        changed: Vec::new(),
+        entries,
     }
 }
 
@@ -1861,6 +1866,7 @@ mod tests {
         let detail = chat_detail(detail, now);
         assert_eq!(detail.summary.title, "");
         assert_eq!(detail.summary.agent, "claude · opus");
+        assert_eq!(detail.summary.agent_def, "chat");
         assert_eq!(detail.summary.minutes_ago, 10);
         assert_eq!(detail.home, "C:/home/demo");
         assert_eq!(detail.entries.len(), 1);

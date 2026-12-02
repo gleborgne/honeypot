@@ -22,6 +22,8 @@ pub struct ChatsState {
     composer: Composer,
     /// Agents of the project (the root folder's `chat` agent is the default one).
     agents: Vec<String>,
+    /// The same agents with their permissions, for the side panel.
+    agent_settings: Vec<AgentSetting>,
     /// The "new chat" panel: agent (`None` = default), harness (`None` = the agent's) and model.
     form_open: bool,
     form_agent: Option<String>,
@@ -38,6 +40,7 @@ impl ChatsState {
             detail: None,
             composer: Composer::new(tr("ui.chats.placeholder"), send, window, cx),
             agents: vec![],
+            agent_settings: vec![],
             form_open: false,
             form_agent: None,
             form_harness: None,
@@ -77,7 +80,8 @@ impl ChatsState {
         };
         let result = store.client.project_settings(&project);
         if let Some(settings) = store.keep(result) {
-            self.agents = settings.agents.into_iter().map(|a| a.name).collect();
+            self.agents = settings.agents.iter().map(|a| a.name.clone()).collect();
+            self.agent_settings = settings.agents;
         }
         let result = store.client.chats(&project);
         self.list = store.keep(result).unwrap_or_default();
@@ -388,110 +392,51 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
 
     let messages = viewmodel::chat_messages(&detail.entries);
     let busy = detail.live.is_some_and(|l| l.busy);
+    let started = !detail.entries.is_empty() || detail.live.is_some();
     let source = AttachmentSource::Chat(detail.summary.id.clone());
-    let mut bubbles = conversation::bubbles(
-        &messages,
-        busy,
-        "chat-messages",
-        &source,
-        &shell.store.thumbs,
-        answer,
-        cx,
-    );
-    if let Some(file) = &detail.writing {
-        bubbles = bubbles.child(muted(trf("ui.chats.writing", &[("file", file.clone())])));
-    }
-    let hint = viewmodel::message_hint(detail.live.as_ref(), true, !st.composer.images.is_empty());
-    let composer = conversation::render(&st.composer, "chat", composer, send, hint, cx);
-
-    let mut files = div()
-        .id("chat-files")
-        .flex()
-        .flex_col()
-        .gap_2()
-        .w(px(250.))
-        .flex_none()
-        .p_4()
-        .border_l_1()
-        .border_color(c(theme::BORDER))
-        .overflow_y_scroll();
-    files = files.child(section_label(tr("ui.chats.home"))).child(
-        div()
-            .font_family(theme::MONO)
-            .text_size(px(theme::TEXT_META))
-            .child(detail.home.clone()),
-    );
-    if !detail.changed.is_empty() {
-        files = files.child(div().mt_2().child(section_label(tr("ui.chats.changed"))));
-    }
-    for (name, change) in &detail.changed {
-        let (key, kind) = match change {
-            FileChange::Created => ("ui.chats.created", TagKind::Ok),
-            FileChange::Modified => ("ui.chats.modified", TagKind::Run),
-        };
-        files = files.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(tag(tr(key), kind))
-                .child(
-                    div()
-                        .font_family(theme::MONO)
-                        .text_size(px(theme::TEXT_META))
-                        .child(name.clone()),
-                ),
-        );
-    }
-
-    let (state_key, state_kind) = viewmodel::chat_state(detail.live.as_ref());
-    let mut actions = div().flex().items_center().gap_2();
-    if !detail.entries.is_empty() {
-        actions = actions.child(
-            button("chat-to-task", tr("ui.chats.to_task"), BtnKind::Secondary)
-                .on_click(cx.listener(|this, _, window, cx| task_from_chat(this, window, cx))),
-        );
-    }
-    if detail.live.is_some() {
-        actions = actions.child(
-            button("chat-stop", tr("ui.chats.stop"), BtnKind::Danger)
-                .on_click(cx.listener(|this, _, window, cx| stop_chat(this, window, cx))),
-        );
-    }
-    let mut header = div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .px_5()
-        .py_3()
-        .border_b_1()
-        .border_color(c(theme::BORDER))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title(&detail.summary)),
-                )
-                .child(tag(tr(state_key), state_kind))
-                .child(actions),
+    let status = busy.then(|| match &detail.writing {
+        Some(file) => trf("ui.chats.writing", &[("file", file.clone())]),
+        None => tr("ui.chats.working"),
+    });
+    let body = if messages.is_empty() && !busy {
+        empty_conversation().into_any_element()
+    } else {
+        conversation::bubbles_with_status(
+            &messages,
+            status,
+            "chat-messages",
+            &source,
+            &shell.store.thumbs,
+            answer,
+            cx,
         )
-        .child(muted(detail.summary.agent.clone()));
-    if detail.live.is_none() && !detail.entries.is_empty() {
-        header = header.child(muted(tr("ui.chats.stopped")));
-    }
+        .into_any_element()
+    };
+    let hint = viewmodel::message_hint(detail.live.as_ref(), true, !st.composer.images.is_empty());
+    let composer = div()
+        .w_full()
+        .max_w(px(860.))
+        .px_5()
+        .pb_4()
+        .child(conversation::render(
+            &st.composer,
+            "chat",
+            composer,
+            send,
+            hint,
+            cx,
+        ));
+
+    let files = side_panel(st, detail, cx);
+    let header = header(detail, started, cx);
     let center = div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
+        .items_center()
         .child(header)
-        .child(bubbles)
+        .child(body)
         .child(composer);
     div()
         .size_full()
@@ -499,5 +444,210 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .child(list)
         .child(center)
         .child(files)
+        .into_any_element()
+}
+
+/// What a chat that never ran shows: what the agent can do, and that images can be pasted.
+fn empty_conversation() -> impl IntoElement {
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .p_8()
+        .child(
+            div()
+                .text_size(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(tr("ui.chats.empty_title")),
+        )
+        .child(
+            div()
+                .max_w(px(460.))
+                .text_center()
+                .text_color(c(theme::TEXT_STRONG_MUTED))
+                .child(tr("ui.chats.empty_hint")),
+        )
+        .child(muted(tr("ui.chats.empty_image")))
+}
+
+/// Title, `harness · model`, state, and the actions of the chat.
+fn header(detail: &ChatDetail, started: bool, cx: &mut Context<Shell>) -> AnyElement {
+    let (state_key, state_kind) = viewmodel::chat_state(detail.live.as_ref(), started);
+    let mut actions = div().flex().flex_none().items_center().gap_2().child(
+        button("chat-to-task", tr("ui.chats.to_task"), BtnKind::Secondary)
+            .on_click(cx.listener(|this, _, window, cx| task_from_chat(this, window, cx))),
+    );
+    if detail.live.is_some() {
+        actions = actions.child(
+            button("chat-stop", tr("ui.chats.stop"), BtnKind::Danger)
+                .on_click(cx.listener(|this, _, window, cx| stop_chat(this, window, cx))),
+        );
+    }
+    let mut row = div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .min_w_0()
+                .text_size(px(20.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title(&detail.summary)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .px_2p5()
+                .py(px(2.))
+                .rounded_full()
+                .bg(c(theme::SURFACE_MUTED))
+                .text_size(px(theme::TEXT_SECONDARY))
+                .text_color(c(theme::TEXT_STRONG_MUTED))
+                .child(detail.summary.agent.clone()),
+        )
+        .child(tag(tr(state_key), state_kind))
+        .child(div().flex_1())
+        .child(actions);
+    row = row.w_full();
+    let mut header = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .px_6()
+        .py_3p5()
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(row);
+    if detail.live.is_none() && started {
+        header = header.child(muted(tr("ui.chats.stopped")));
+    }
+    header.into_any_element()
+}
+
+/// The right panel: home folder, files changed by the chat, permissions of its agent.
+fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> AnyElement {
+    let block = || div().flex().flex_col().gap_1p5();
+    let heading = |text: SharedString| {
+        div()
+            .text_size(px(theme::TEXT_SECONDARY))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(text)
+    };
+
+    let home = block()
+        .child(heading(tr("ui.chats.home_title")))
+        .child(muted(tr("ui.chats.home_help")))
+        .child(
+            div()
+                .px_2p5()
+                .py_2()
+                .rounded(theme::radius_small())
+                .bg(c(theme::SURFACE_MUTED))
+                .font_family(theme::MONO)
+                .text_size(px(theme::TEXT_META))
+                .child(viewmodel::display_path(
+                    &detail.home,
+                    viewmodel::user_home().as_deref(),
+                )),
+        );
+
+    let mut changed = block().child(heading(tr("ui.chats.changed_title")));
+    if detail.changed.is_empty() {
+        changed = changed.child(muted(tr("ui.chats.changed_none")));
+    }
+    for (name, change) in &detail.changed {
+        let (key, kind) = match change {
+            FileChange::Created => ("ui.chats.created", TagKind::Ok),
+            FileChange::Modified => ("ui.chats.modified", TagKind::Run),
+        };
+        changed = changed.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_2p5()
+                .py_2()
+                .rounded(theme::radius_small())
+                .border_1()
+                .border_color(c(theme::BORDER))
+                .bg(c(theme::SURFACE))
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .font_family(theme::MONO)
+                        .text_size(px(theme::TEXT_META))
+                        .child(name.clone()),
+                )
+                .child(tag(tr(key), kind)),
+        );
+    }
+
+    let agent = detail.summary.agent_def.clone();
+    let profile = st
+        .agent_settings
+        .iter()
+        .find(|a| a.name == agent)
+        .map(|a| a.permissions)
+        // The default `chat` agent works in the home folder (§9).
+        .or((agent == viewmodel::CHAT_AGENT).then_some(PermissionProfile::WriteHome));
+    let mut permissions = block().child(heading(trf(
+        "ui.chats.perm_title",
+        &[("agent", agent.clone())],
+    )));
+    match profile {
+        Some(profile) => {
+            let mut list = div().flex().flex_col().gap_0p5();
+            for key in viewmodel::permission_lines(profile) {
+                list = list.child(
+                    div()
+                        .flex()
+                        .gap_1p5()
+                        .text_size(px(theme::TEXT_SECONDARY))
+                        .text_color(c(theme::TEXT_STRONG_MUTED))
+                        .child(div().flex_none().child("•"))
+                        .child(div().flex_1().child(tr(key))),
+                );
+            }
+            permissions = permissions.child(list);
+        }
+        None => {
+            permissions =
+                permissions.child(muted(trf("ui.chats.perm_unknown", &[("agent", agent)])));
+        }
+    }
+    permissions = permissions.child(
+        div()
+            .id("chat-perm-settings")
+            .text_size(px(theme::TEXT_SECONDARY))
+            .text_color(c(theme::LINK))
+            .cursor_pointer()
+            .hover(|s| s.text_color(c(theme::LINK_HOVER)))
+            .on_click(
+                cx.listener(|this, _, window, cx| this.go(crate::app::Route::Settings, window, cx)),
+            )
+            .child(tr("ui.chats.perm_change")),
+    );
+
+    div()
+        .id("chat-files")
+        .flex()
+        .flex_col()
+        .gap_5()
+        .w(px(290.))
+        .flex_none()
+        .p_5()
+        .border_l_1()
+        .border_color(c(theme::BORDER))
+        .overflow_y_scroll()
+        .child(home)
+        .child(changed)
+        .child(permissions)
         .into_any_element()
 }

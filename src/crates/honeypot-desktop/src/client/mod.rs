@@ -537,6 +537,8 @@ pub struct ChatSummary {
     pub title: String,
     /// `claude · sonnet`.
     pub agent: String,
+    /// Name of the agent definition the chat runs (`chat` by default).
+    pub agent_def: String,
     pub minutes_ago: u32,
 }
 

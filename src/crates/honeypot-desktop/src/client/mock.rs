@@ -692,6 +692,7 @@ impl ServiceClient for MockClient {
                     id: id.clone(),
                     title: String::new(),
                     agent: api::harness_label(harness, model),
+                    agent_def: "chat".into(),
                     minutes_ago: 0,
                 },
                 entries: Vec::new(),
@@ -1585,6 +1586,7 @@ fn sample_chats() -> Vec<ChatDetail> {
         id: ChatId::from(id),
         title: title.into(),
         agent: agent.into(),
+        agent_def: "chat".into(),
         minutes_ago,
     };
     let empty = |s: ChatSummary| ChatDetail {
