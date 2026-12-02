@@ -85,7 +85,7 @@ app_icons! {
     Pause => Pause,
     CancelStep => SkipForward,
     Edit => Pencil,
-    FollowLive => ArrowDownToLine,
+    FollowLive => Radio,
     Stop => CircleStop,
     ToTask => ListPlus,
     Attach => Paperclip,

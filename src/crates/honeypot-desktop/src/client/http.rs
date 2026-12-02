@@ -860,13 +860,6 @@ impl ServiceClient for HttpClient {
             .ok()
             .or_else(|| pending.and_then(|p| p.prompt.clone()))
             .unwrap_or_default();
-        let summary_author = exec
-            .artifacts
-            .iter()
-            .rev()
-            .find(|a| a.name == "summary.md")
-            .map(|a| a.step.to_string())
-            .unwrap_or_default();
         // The reviewer's verdict, when an agent submitted one.
         let verdict = api::verdict_artifact(&exec.artifacts)
             .and_then(|name| self.artifact(&id, &name).ok())
@@ -903,7 +896,6 @@ impl ServiceClient for HttpClient {
             step,
             step_index,
             steps_total: view.steps.len(),
-            summary_author,
             summary_md,
             verdict,
             criteria,

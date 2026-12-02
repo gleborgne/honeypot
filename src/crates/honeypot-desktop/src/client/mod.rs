@@ -137,8 +137,8 @@ pub struct Counters {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Badge {
     BlockedBy(usize),
-    /// Free text: a date or a time chosen by the user.
-    Scheduled(String),
+    /// The planned launch instant; the view model words it ("tomorrow 9:00").
+    Scheduled(jiff::Timestamp),
     Agents(u32),
     Minutes(u32),
     InReviewStep,
@@ -644,7 +644,6 @@ pub struct ReviewView {
     pub step: StepId,
     pub step_index: usize,
     pub steps_total: usize,
-    pub summary_author: String,
     /// Raw `summary.md`.
     pub summary_md: String,
     /// The reviewer's verdict; `None` when no agent submitted one (nothing is invented then).
