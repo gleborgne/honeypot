@@ -618,6 +618,8 @@ impl Shell {
         let route = target.route();
         let selected = match (&self.route, &route) {
             (Route::Review(_), Route::Inbox) => true,
+            // "Settings" holds two tabs: projects and this machine.
+            (Route::GlobalSettings, Route::Settings) => true,
             (current, wanted) => current == wanted,
         };
         let label = tr(key);
