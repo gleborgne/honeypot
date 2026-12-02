@@ -6,6 +6,7 @@
 //! ```
 
 mod app;
+mod catalog_draft;
 mod client;
 mod components;
 mod editor;
