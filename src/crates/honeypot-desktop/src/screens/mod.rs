@@ -8,6 +8,7 @@ pub mod conversation;
 pub mod inbox;
 pub mod kanban;
 pub mod launch;
+pub mod lifecycle;
 pub mod new_task;
 pub mod orchestrations;
 pub mod remove_project;

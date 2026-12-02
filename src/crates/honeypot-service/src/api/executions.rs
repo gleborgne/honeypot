@@ -8,10 +8,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use honeypot_config::model::RepoConfig;
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_config::{ResolveError, ResolvedOrchestration};
-use honeypot_engine::scheduler::QueueReason;
-use honeypot_config::model::RepoConfig;
 use honeypot_core::projection::{
     ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, StepRecord, WorkspaceRecord,
 };
@@ -19,6 +18,7 @@ use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionStatus, ProjectEvent, ProjectId, StepId, TaskId,
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
+use honeypot_engine::scheduler::QueueReason;
 use honeypot_engine::{EngineError, StartRequest, TaskSpec, WorkspaceMode};
 use honeypot_git::Repo;
 use jiff::Timestamp;

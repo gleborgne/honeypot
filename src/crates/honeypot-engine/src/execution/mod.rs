@@ -515,9 +515,10 @@ impl Engine {
             .steps
             .iter()
             .position(|s| {
-                !state.steps.get(&StepId::from(s.id())).is_some_and(|r| {
-                    matches!(r.state, StepState::Succeeded | StepState::Skipped)
-                })
+                !state
+                    .steps
+                    .get(&StepId::from(s.id()))
+                    .is_some_and(|r| matches!(r.state, StepState::Succeeded | StepState::Skipped))
             })
             .unwrap_or(resolved.root.steps.len());
         let used_agents = honeypot_core::projection::lanes(&journal_events(&events)?).len() as u64;

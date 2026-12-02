@@ -337,7 +337,9 @@ pub async fn retry_quota(
         None => (quota.as_str(), None),
     };
     let kind: HarnessKind = serde_json::from_value(serde_json::Value::String(harness.to_owned()))
-        .map_err(|_| ApiError::not_found("unknown_harness", format!("no harness {harness:?}")))?;
+        .map_err(|_| {
+        ApiError::not_found("unknown_harness", format!("no harness {harness:?}"))
+    })?;
     match account.filter(|a| !a.is_empty()) {
         None => state.core.engine.restore_quota(kind),
         Some(account) => state

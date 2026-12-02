@@ -294,9 +294,7 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     assert_eq!(status(&client), ExecutionStatus::WaitingReview);
 
     // Going back before the agent step: it runs again and the gate asks again.
-    client
-        .control(&view.id, ControlAction::GoBackTo("spec".into()))
-        .unwrap();
+    client.rewind(&view.id, "spec", false).unwrap();
     let deadline = Instant::now() + TIMEOUT;
     loop {
         if client.inbox().unwrap().iter().any(|d| d.id != decision.id) {
@@ -491,6 +489,83 @@ fn opens_agents_and_free_chats_of_the_real_service() {
     poll("the chat to stop", || {
         client.chat(&chat).ok().filter(|d| d.live.is_none())
     });
+
+    drop(client);
+    drop(service);
+}
+
+#[test]
+fn cancels_relaunches_and_reads_the_history_of_a_task_of_the_real_service() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, layout) = prepare(tmp.path());
+    let service = Running::start(&root, layout.clone());
+    let client = HttpClient::new(ServiceAddress {
+        base_url: format!("http://{}", service.addr),
+        token: None,
+        token_file: Some(layout.api_token_file()),
+    });
+    let project = ProjectId::from(PROJECT);
+    client.add_project(&project).unwrap();
+    let options = LaunchOptions {
+        orchestration: "fake-flow".into(),
+        mode: WorkMode::Worktree,
+        repos: Vec::new(),
+    };
+    let task = client
+        .create_task(NewTaskRequest {
+            project: project.clone(),
+            title: "Say hello".into(),
+            ticket: Some("https://example.com/T-1".into()),
+            description: "Print hello on start.".into(),
+            criteria: vec!["the greeting is printed".into()],
+            attachments: Vec::new(),
+            depends_on: None,
+            launch: LaunchWhen::Now,
+            options: options.clone(),
+        })
+        .unwrap();
+    poll("the review gate", || {
+        client.inbox().unwrap().into_iter().next()
+    });
+    let first = client.execution(&task).unwrap().expect("an execution");
+
+    // Who worked on the step, and where: the cockpit opens the worktree from there.
+    let agents = first.step_agents.get("spec").expect("the agents of `spec`");
+    assert_eq!(agents[0].name, "fake-analyst");
+    assert_eq!(agents[0].harness, "fake");
+    assert!(
+        first.workdirs.iter().any(|d| Path::new(d).is_dir()),
+        "{:?}",
+        first.workdirs
+    );
+    assert!(client.quotas().is_ok());
+
+    // The task's description, criteria, ticket and history.
+    let info = client.task_info(&task).unwrap();
+    assert_eq!(info.description, "Print hello on start.");
+    assert_eq!(info.criteria, ["the greeting is printed"]);
+    assert_eq!(info.ticket.as_deref(), Some("https://example.com/T-1"));
+    assert_eq!(info.executions.len(), 1, "{:?}", info.executions);
+
+    // Cancel the whole execution: it ends cancelled; a second cancel is refused.
+    client.cancel_execution(&first.id).unwrap();
+    poll("the cancellation", || {
+        let status = client.execution(&task).unwrap()?.status;
+        (status == ExecutionStatus::Cancelled).then_some(())
+    });
+    assert!(client.cancel_execution(&first.id).is_err());
+
+    // Relaunch the ended task: a second execution; the first stays readable.
+    let second = client.start_execution(&task, options).unwrap();
+    assert_ne!(second, first.id);
+    let info = poll("the second execution", || {
+        let info = client.task_info(&task).unwrap();
+        (info.executions.len() == 2).then_some(info)
+    });
+    assert_eq!(info.executions[0].id, second, "newest first");
+    let older = client.execution_by_id(&task, &first.id).unwrap();
+    assert_eq!(older.id, first.id);
+    assert_eq!(older.status, ExecutionStatus::Cancelled);
 
     drop(client);
     drop(service);

@@ -84,10 +84,7 @@ async fn retry_now_restores_a_paused_quota() {
     let task = service.new_task("Out of quota").await;
     let execution = service.run(&task).await;
     let view = service.wait_for_status(&execution, "paused_quota").await;
-    assert!(
-        view["reason"].as_str().unwrap().contains("quota"),
-        "{view}"
-    );
+    assert!(view["reason"].as_str().unwrap().contains("quota"), "{view}");
 
     let fake = |harnesses: &Value| {
         harnesses["harnesses"]

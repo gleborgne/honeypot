@@ -166,6 +166,10 @@ api:
     image_type_unsupported: "only png, jpeg, gif or webp images"
     images_unsupported: "this agent cannot read images"
     harness_required: "choose a harness for this chat"
+    # Batch D — execution lifecycle
+    not_interrupted: "this execution was not interrupted: there is nothing to resume"
+    resume_failed: "the execution could not resume"
+    unknown_harness: "unknown harness"
 
 config:
   severity:
@@ -632,6 +636,7 @@ ui:
       supervised: "supervised"
   tasks:
     group:
+      attention: "To pick up"
       in_progress: "In progress"
       other: "Other"
       todo: "To do"
@@ -648,3 +653,74 @@ ui:
     quit: "Quit"
     show: "Show HoneyPot"
     tooltip: "HoneyPot"
+  # Batch D — execution lifecycle
+  lifecycle:
+    action:
+      answer: "Answer (%{n})"
+      cancel_execution: "Cancel execution"
+      open_ide: "Open in my IDE"
+      open_inbox: "See its inbox items (%{n})"
+      open_terminal: "Open a terminal"
+      relaunch: "Relaunch"
+      resume: "Resume"
+      retry_now: "Retry now"
+      working: "Working…"
+    confirm:
+      cancel_execution_body: "Every agent stops and the execution ends as cancelled. The worktree, the branch and the checkpoints stay: you can relaunch the task or close it later."
+      cancel_execution_go: "Cancel the execution"
+      cancel_execution_title: "Cancel the whole execution?"
+      cancel_step_body: "The running step stops and fails; the orchestration then follows its on_error rule (retry, skip or stop). What the agents already wrote stays in the worktree."
+      cancel_step_go: "Cancel the step"
+      cancel_step_title: "Cancel the running step?"
+      force_body: "Other executions work on the same branch. Going back would erase their work on it too. Force it only if that work can be lost."
+      force_go: "Force the go back"
+      force_title: "This branch is shared"
+      keep: "Keep it"
+      rewind_body: "The code goes back to this checkpoint and “%{step}” runs again. What came after is undone; the journal keeps the whole history."
+      rewind_go: "Go back"
+      rewind_title: "Go back before “%{step}”?"
+    duration:
+      days: "%{n} d"
+      hours: "%{n} h"
+      minutes: "%{n} min"
+    history:
+      back_to_latest: "Back to the latest"
+      latest: "latest"
+      older_notice: "You are reading an older execution. Its log, diff and steps stay readable; the actions apply to the latest one."
+      run: "Run %{n}"
+      title: "Executions"
+      unknown_status: "unknown"
+    meta:
+      changed: "%{files} files · +%{added} −%{removed}"
+      no_change: "no change yet"
+      ran: "ran %{duration}"
+      since: "for %{duration}"
+    notice:
+      interrupted: "Executions stopped when the service did: %{tasks}. Open one to resume it."
+      dismiss: "Dismiss"
+    open_failed: "Could not open it: %{detail}"
+    queue:
+      harness_limit: "waits for a %{quota} slot (limit %{limit})"
+      project_limit: "waits for a project slot (limit %{limit})"
+      quota_paused: "waits: %{quota} quota paused"
+      ready: "starts in a moment"
+      total_limit: "waits for a HoneyPot slot (limit %{limit})"
+    quota:
+      paused: "%{quota} quota paused"
+      title: "Paused quotas"
+    reason:
+      cancelled_title: "Cancelled"
+      failed_help: "Read the log of the failed step, then relaunch the task or go back to a checkpoint."
+      failed_title: "Why it failed"
+      interrupted_help: "Resume runs it again from the first step that did not finish; the steps already done are kept."
+      interrupted_title: "The service stopped while it ran"
+      none: "The service gave no reason."
+      paused_help: "Its agents start again when the quota comes back. Retry now if you think it is back."
+      paused_title: "Waiting for a harness quota"
+    step:
+      calls: "can call %{names}"
+    task:
+      criteria: "Success criteria"
+      no_description: "No description. Edit the task to say what “done” means."
+      ticket: "Open the ticket"
+      title: "About this task"

@@ -13,12 +13,14 @@
 pub mod api;
 pub mod cache;
 pub mod http;
+pub mod lifecycle;
 pub mod mock;
 pub mod ws;
 
 #[cfg(test)]
 mod service_test;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::mpsc::Receiver;
 
@@ -312,6 +314,16 @@ pub struct ExecutionView {
     pub artifacts: Vec<ArtifactRef>,
     pub next_decision: Option<NextDecision>,
     pub diff_stats: DiffStats,
+    /// Why it failed, was interrupted or paused (the service's text).
+    pub reason: Option<String>,
+    /// The directories the agents work in (worktrees or repositories), for "Open in my IDE".
+    pub workdirs: Vec<String>,
+    /// Minutes since it entered its status (`None` when unknown).
+    pub status_minutes: Option<u32>,
+    /// Who works on each step (step id), with which harness and model.
+    pub step_agents: BTreeMap<String, Vec<StepAgent>>,
+    /// Its agents waiting for a slot, and why.
+    pub queue: Vec<QueuedStep>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -371,8 +383,6 @@ pub enum ControlAction {
     Resume,
     /// Cancels the step running now: it fails and follows its `on_error`.
     CancelStep,
-    /// Goes back before a step (the id of a [`Checkpoint`]): its code is restored, it runs again.
-    GoBackTo(String),
 }
 
 // ---------------------------------------------------------------- decisions
@@ -637,6 +647,10 @@ pub struct ChatDetail {
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
 pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
+pub use lifecycle::{
+    AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
+    TaskInfo,
+};
 
 /// A running agent session (`live` in the API).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -744,7 +758,7 @@ pub struct ReleasedLine {
 
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
-pub trait ServiceClient: Send + Sync + 'static {
+pub trait ServiceClient: LifecycleClient + Send + Sync + 'static {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
     /// Projects of the root folder not added yet: they can be added from the app.
     fn addable_projects(&self) -> ClientResult<Vec<ProjectId>>;
