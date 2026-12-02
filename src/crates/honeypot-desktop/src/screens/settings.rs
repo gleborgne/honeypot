@@ -1382,6 +1382,7 @@ fn conflict_box(
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
                         .text_size(px(theme::TEXT_SECONDARY))
                         .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
                         .child(text),

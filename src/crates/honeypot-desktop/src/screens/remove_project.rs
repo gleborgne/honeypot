@@ -251,10 +251,10 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                     .gap_2()
                     .text_color(c(theme::DANGER))
                     .child(div().pt(px(2.)).child(icon(AppIcon::Failure, 14.)))
-                    .child(trf(
+                    .child(div().flex_1().min_w_0().child(trf(
                         "ui.remove_project.busy",
                         &[("count", dialog.running.to_string())],
-                    )),
+                    ))),
             );
         }
         if let Some(e) = &dialog.error {

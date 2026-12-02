@@ -519,7 +519,7 @@ pub fn render_fields(
                         )),
                     )
                     .child(
-                        div().pt(px(22.)).child(
+                        div().pt(px(28.)).child(
                             icon_button(
                                 SharedString::from(format!("repo-remove-{target:?}-{key}")),
                                 AppIcon::Trash,
