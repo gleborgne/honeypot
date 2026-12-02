@@ -1,0 +1,138 @@
+//! The Configuration section (DESIGN.md "Navigation"): a sub-navigation on the left, then one of
+//! four existing pages: projects (`settings.rs`), agents (`agents.rs`), orchestrations
+//! (`orchestrations.rs`) and this machine (`global_settings.rs`). This module only draws the
+//! sub-navigation around the page.
+
+use gpui_kit::*;
+
+use crate::app::{Route, Shell};
+use crate::components::*;
+use crate::i18n::tr;
+use crate::layout::Breakpoint;
+use crate::theme::{self, c};
+
+/// A page of the section: `(element id, label key, icon, route)`.
+const PAGES: [(&str, &str, AppIcon, ConfigPage); 4] = [
+    (
+        "config-projects",
+        "ui.settings.tab.projects",
+        AppIcon::Folder,
+        ConfigPage::Projects,
+    ),
+    (
+        "config-agents",
+        "ui.nav.agents",
+        AppIcon::Agent,
+        ConfigPage::Agents,
+    ),
+    (
+        "config-orchestrations",
+        "ui.nav.orchestrations",
+        AppIcon::Workflow,
+        ConfigPage::Orchestrations,
+    ),
+    (
+        "config-machine",
+        "ui.settings.tab.machine",
+        AppIcon::Machine,
+        ConfigPage::Machine,
+    ),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConfigPage {
+    Projects,
+    Agents,
+    Orchestrations,
+    Machine,
+}
+
+impl ConfigPage {
+    fn route(self) -> Route {
+        match self {
+            Self::Projects => Route::Settings,
+            Self::Agents => Route::Agents,
+            Self::Orchestrations => Route::Orchestrations,
+            Self::Machine => Route::GlobalSettings,
+        }
+    }
+}
+
+/// The sub-navigation, then `page` (already drawn by its own screen).
+pub fn render(
+    shell: &mut Shell,
+    page: AnyElement,
+    window: &Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let width = if Breakpoint::of(window) == Breakpoint::Compact {
+        168.
+    } else {
+        208.
+    };
+    let mut nav = div()
+        .id("config-nav")
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_0p5()
+        .w(px(width))
+        .h_full()
+        .px_2()
+        .py_4()
+        .bg(c(theme::SURFACE_SOFT))
+        .border_r_1()
+        .border_color(c(theme::BORDER))
+        .role(Role::TabList)
+        .child(
+            div()
+                .px_2()
+                .pb_2()
+                .text_size(px(theme::TEXT_META))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(tr("ui.nav.config")),
+        );
+    for (id, key, name, target) in PAGES {
+        let route = target.route();
+        let selected = shell.route == route;
+        let label = tr(key);
+        let mut item = div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(32.))
+            .px_2()
+            .rounded(theme::radius_small())
+            .text_size(px(theme::TEXT_SECONDARY))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .cursor_pointer()
+            .role(Role::Tab)
+            .aria_label(label.clone())
+            .on_click(cx.listener(move |this, _, window, cx| this.go(route.clone(), window, cx)))
+            .child(icon(name, ICON))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(label),
+            );
+        item = if selected {
+            item.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))
+        } else {
+            item.text_color(c(theme::TEXT_SUBTLE))
+                .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
+        };
+        nav = nav.child(focusable(item));
+    }
+    div()
+        .size_full()
+        .flex()
+        .child(nav)
+        .child(div().flex_1().min_w_0().h_full().child(page))
+        .into_any_element()
+}

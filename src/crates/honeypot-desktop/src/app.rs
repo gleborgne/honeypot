@@ -12,8 +12,8 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::{
-    agents, chats, close_task, cockpit, global_settings, inbox, kanban, launch, lifecycle,
-    new_task, onboarding, orchestrations, remove_project, review, settings,
+    agents, chats, close_task, cockpit, config, global_settings, home, inbox, kanban, launch,
+    lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -27,14 +27,11 @@ actions!(
     [
         /// Ctrl+N: the "New task" screen.
         NewTask,
-        /// Ctrl+1 … Ctrl+7: the sections of the header, in order.
+        /// Ctrl+1 … Ctrl+4: the sections of the header, in order.
+        GoHome,
         GoTasks,
-        GoYourTurn,
-        GoKanban,
-        GoOrchestrations,
-        GoAgents,
         GoChats,
-        GoSettings,
+        GoConfig,
         /// Esc: closes the menu or dialog on top.
         CloseDialog,
     ]
@@ -68,22 +65,20 @@ pub fn bind_keys(cx: &mut App) {
     let ctx = Some(KEY_CONTEXT);
     cx.bind_keys([
         KeyBinding::new(primary!("n"), NewTask, ctx),
-        KeyBinding::new(primary!("1"), GoTasks, ctx),
-        KeyBinding::new(primary!("2"), GoYourTurn, ctx),
-        KeyBinding::new(primary!("3"), GoKanban, ctx),
-        KeyBinding::new(primary!("4"), GoOrchestrations, ctx),
-        KeyBinding::new(primary!("5"), GoAgents, ctx),
-        KeyBinding::new(primary!("6"), GoChats, ctx),
-        KeyBinding::new(primary!("7"), GoSettings, ctx),
+        KeyBinding::new(primary!("1"), GoHome, ctx),
+        KeyBinding::new(primary!("2"), GoTasks, ctx),
+        KeyBinding::new(primary!("3"), GoChats, ctx),
+        KeyBinding::new(primary!("4"), GoConfig, ctx),
         KeyBinding::new("escape", CloseDialog, ctx),
     ]);
+    cx.bind_keys(crate::screens::home::key_bindings());
     cx.bind_keys(crate::screens::cockpit::key_bindings());
     cx.bind_keys(crate::screens::inbox::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
 }
 
-/// Logical window width under which the header is compact: icon-only sections (labels in
-/// tooltips) and the live counters folded into one chip.
+/// Logical window width under which the header is compact: tighter sections and the live
+/// counters folded into one chip. The section labels show at every width.
 const HEADER_COMPACT_BELOW: f32 = 1560.;
 /// Logical window width from which the live counters are spelled out in the header.
 const HEADER_WIDE_FROM: f32 = 1900.;
@@ -107,82 +102,66 @@ impl HeaderSize {
     }
 }
 
-/// The header sections, in order: `(element id, label key, icon, route)`. Ctrl+1 … Ctrl+7 follow
-/// this order.
-const NAV: [(&str, &str, AppIcon, NavTarget); 7] = [
+/// The header sections, in order: `(element id, label key, icon, section)`. Ctrl+1 … Ctrl+4
+/// follow this order (DESIGN.md "Navigation").
+const NAV: [(&str, &str, AppIcon, NavTarget); 4] = [
+    ("nav-home", "ui.nav.home", AppIcon::Home, NavTarget::Home),
     (
         "nav-tasks",
         "ui.nav.tasks",
         AppIcon::NavTasks,
-        NavTarget::Cockpit,
-    ),
-    (
-        "nav-inbox",
-        "ui.nav.your_turn",
-        AppIcon::Inbox,
-        NavTarget::Inbox,
-    ),
-    (
-        "nav-kanban",
-        "ui.nav.kanban",
-        AppIcon::NavKanban,
-        NavTarget::Kanban,
-    ),
-    (
-        "nav-orch",
-        "ui.nav.orchestrations",
-        AppIcon::Workflow,
-        NavTarget::Orchestrations,
-    ),
-    (
-        "nav-agents",
-        "ui.nav.agents",
-        AppIcon::Agent,
-        NavTarget::Agents,
+        NavTarget::Tasks,
     ),
     ("nav-chats", "ui.nav.chats", AppIcon::Chat, NavTarget::Chats),
     (
-        "nav-settings",
-        "ui.nav.settings",
+        "nav-config",
+        "ui.nav.config",
         AppIcon::Settings,
-        NavTarget::Settings,
+        NavTarget::Config,
     ),
 ];
 
-/// A header section (a `Route` without data, usable in a `const`).
+/// A header section. Several routes belong to one section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NavTarget {
-    Cockpit,
-    Inbox,
-    Kanban,
-    Orchestrations,
-    Agents,
+pub enum NavTarget {
+    /// The dashboard, with the decision series and the review it opens.
+    Home,
+    /// The task list (with the task screen) or the kanban.
+    Tasks,
     Chats,
-    Settings,
+    /// Projects, agents, orchestrations and this machine.
+    Config,
 }
 
 impl NavTarget {
-    fn route(self) -> Route {
-        match self {
-            Self::Cockpit => Route::Cockpit,
-            Self::Inbox => Route::Inbox,
-            Self::Kanban => Route::Kanban,
-            Self::Orchestrations => Route::Orchestrations,
-            Self::Agents => Route::Agents,
-            Self::Chats => Route::Chats,
-            Self::Settings => Route::Settings,
+    /// The section a route belongs to (`None` for "New task", reached from its button).
+    pub fn of(route: &Route) -> Option<Self> {
+        match route {
+            Route::Home | Route::Inbox | Route::Review(_) => Some(Self::Home),
+            Route::Cockpit | Route::Kanban => Some(Self::Tasks),
+            Route::Chats => Some(Self::Chats),
+            Route::Settings | Route::GlobalSettings | Route::Agents | Route::Orchestrations => {
+                Some(Self::Config)
+            }
+            Route::NewTask => None,
         }
     }
 }
 
 /// "Ctrl+<key>" for a tooltip.
-fn shortcut_text(key: &str) -> SharedString {
+pub fn shortcut_text(key: &str) -> SharedString {
     trf("ui.header.shortcut", &[("key", key.to_string())])
 }
 
+/// The screens. The header has four sections ([`NavTarget`]); the routes keep their older names
+/// (`Cockpit` is the task list with the task screen, `Settings` the projects page of the
+/// configuration) so every `--screen` name still opens the same screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
+    /// The dashboard (default).
+    Home,
     Cockpit,
+    /// The decision series ("À ton tour"), opened from the Home.
     Inbox,
     Kanban,
     NewTask,
@@ -199,7 +178,9 @@ impl Route {
     /// Name used by `--screen` on the command line.
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
-            "cockpit" => Self::Cockpit,
+            "home" | "home-empty" => Self::Home,
+            "cockpit" | "tasks" => Self::Cockpit,
+            "config" => Self::Settings,
             "inbox" | "inbox-empty" => Self::Inbox,
             // The mock demo has one review waiting (`t-theme`).
             "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
@@ -237,6 +218,11 @@ pub struct Shell {
     /// The "Closed" section of the task list.
     pub closed_tasks: close_task::ClosedTasksState,
     pub cockpit: cockpit::CockpitState,
+    pub home: home::HomeState,
+    /// The view of the Tasks section the user left: the list (`Cockpit`) or the kanban.
+    pub last_tasks: Route,
+    /// The page of the Configuration section the user left.
+    pub last_config: Route,
     /// `--screen tooltips` (mock): the tooltips drawn side by side, to review them.
     pub tooltip_gallery: bool,
     pub inbox: inbox::InboxState,
@@ -281,6 +267,9 @@ impl Shell {
             close_task: None,
             closed_tasks: close_task::ClosedTasksState::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
+            home: home::HomeState::new(cx),
+            last_tasks: Route::Cockpit,
+            last_config: Route::Settings,
             tooltip_gallery: false,
             inbox: inbox::InboxState::default(),
             kanban: kanban::KanbanState::new(window, cx),
@@ -386,7 +375,7 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => self.new_task.fill(&self.store),
-            Route::Inbox | Route::Kanban | Route::GlobalSettings => {}
+            Route::Home | Route::Inbox | Route::Kanban | Route::GlobalSettings => {}
         }
         cx.notify();
     }
@@ -423,10 +412,26 @@ impl Shell {
             self.project_menu = false;
             return;
         }
+        match NavTarget::of(&route) {
+            Some(NavTarget::Tasks) => self.last_tasks = route.clone(),
+            Some(NavTarget::Config) => self.last_config = route.clone(),
+            _ => {}
+        }
         self.route = route;
         self.project_menu = false;
         self.enter_route(window, cx);
         cx.notify();
+    }
+
+    /// Opens a header section: Tasks and Configuration come back to the view the user left.
+    pub fn go_section(&mut self, target: NavTarget, window: &mut Window, cx: &mut Context<Self>) {
+        let route = match target {
+            NavTarget::Home => Route::Home,
+            NavTarget::Tasks => self.last_tasks.clone(),
+            NavTarget::Chats => Route::Chats,
+            NavTarget::Config => self.last_config.clone(),
+        };
+        self.go(route, window, cx);
     }
 
     /// Loads what the new route needs.
@@ -456,14 +461,14 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => self.new_task.prepare(self.project.clone(), &self.store),
-            Route::Inbox | Route::Kanban => {}
+            Route::Home | Route::Inbox | Route::Kanban => {}
         }
     }
 
     /// The task shown first in the cockpit: a running one, else the first task.
     fn default_task(&self) -> Option<TaskId> {
         let project = self.project.as_ref().map(|p| p.as_str());
-        let groups = viewmodel::group_tasks(&self.store.tasks, project);
+        let groups = viewmodel::group_tasks(&self.store.tasks, &self.store.inbox, project);
         groups
             .into_iter()
             .flat_map(|(_, cards)| cards)
@@ -471,12 +476,22 @@ impl Shell {
             .map(|t| t.id)
     }
 
-    /// Opens the header section `index` (Ctrl+1 to Ctrl+7). Not while the service is down: the
+    /// Opens the header section `index` (Ctrl+1 to Ctrl+4). Not while the service is down: the
     /// start-up screens have no sections.
     fn go_nav(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.service.state(), ServiceState::Running { .. }) {
-            self.go(NAV[index].3.route(), window, cx);
+            self.go_section(NAV[index].3, window, cx);
         }
+    }
+
+    /// What waits for the human in the filtered project: the header badge, the Home and the
+    /// task list read this one count.
+    pub fn your_turn(&self) -> viewmodel::YourTurnCount {
+        viewmodel::your_turn_count(
+            &self.store.tasks,
+            &self.store.inbox,
+            self.project.as_ref().map(|p| p.as_str()),
+        )
     }
 
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
@@ -619,18 +634,12 @@ impl Shell {
     fn nav_item(
         &self,
         index: usize,
-        badge: Option<usize>,
+        badge: Option<viewmodel::YourTurnCount>,
         size: HeaderSize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let (id, key, name, target) = NAV[index];
-        let route = target.route();
-        let selected = match (&self.route, &route) {
-            (Route::Review(_), Route::Inbox) => true,
-            // "Settings" holds two tabs: projects and this machine.
-            (Route::GlobalSettings, Route::Settings) => true,
-            (current, wanted) => current == wanted,
-        };
+        let selected = NavTarget::of(&self.route) == Some(target);
         let label = tr(key);
         let mut item = div()
             .id(id)
@@ -647,20 +656,24 @@ impl Shell {
             .cursor_pointer()
             .role(Role::Tab)
             .aria_label(label.clone())
-            .on_click(cx.listener(move |this, _, window, cx| this.go(route.clone(), window, cx)))
-            .child(icon(name, ICON));
-        if size != HeaderSize::Compact {
-            item = item.child(label.clone());
-        }
+            .on_click(cx.listener(move |this, _, window, cx| this.go_section(target, window, cx)))
+            .child(icon(name, ICON))
+            .child(label.clone());
         item = if selected {
             item.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))
         } else {
             item.text_color(c(theme::TEXT_SUBTLE))
                 .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
         };
-        let count = badge.filter(|n| *n > 0);
+        let count = badge.filter(|n| n.decisions + n.tasks > 0);
         if let Some(n) = count {
-            // The one accent of the header: what waits for the user.
+            // The one accent of the header: what waits for the user. It counts decisions; the
+            // tooltip says on how many tasks, in the words of the Home and the task list.
+            let shown = if n.decisions > 0 {
+                n.decisions
+            } else {
+                n.tasks
+            };
             item = item.child(
                 div()
                     .min_w(px(18.))
@@ -671,84 +684,49 @@ impl Shell {
                     .text_size(px(theme::TEXT_META))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_center()
-                    .child(n.to_string()),
+                    .child(shown.to_string()),
             );
         }
         let mut tooltip = vec![label, shortcut_text(&(index + 1).to_string())];
         if let Some(n) = count {
-            // The badge counts decisions (one task can wait on several): said here, since the
-            // task list counts tasks.
-            tooltip.insert(1, trn("ui.header.decisions_waiting", n));
+            tooltip.insert(
+                1,
+                trf(
+                    "ui.header.your_turn",
+                    &[("count", viewmodel::your_turn_text(n))],
+                ),
+            );
         }
         with_tooltip_lines(focusable(item), tooltip)
     }
 
-    /// Live counters of the service: executions running, queued, harness slots. They count the
-    /// whole machine (every project), which the header says when a project is filtered.
+    /// Live counters: "2 actifs · 2 en attente", counted by the same function as the Home
+    /// groups (in the filtered project). From 1900 px the harness slots follow inline; below,
+    /// they are in the tooltip.
     fn counters(&self, size: HeaderSize) -> AnyElement {
-        let counters = &self.store.counters;
-        let running = viewmodel::header_running_text(counters);
-        let queued = trn("ui.header.queued", counters.queued);
-        let harnesses = viewmodel::harness_usage_text(counters);
-        let dot = status_dot(if counters.running > 0 {
-            Some(theme::SUCCESS)
+        let project = self.project.as_ref().map(|p| p.as_str());
+        let live = viewmodel::live_counts(&self.store.tasks, project);
+        let (active, waiting) = viewmodel::live_counts_texts(live);
+        let harnesses = viewmodel::harness_usage_text(&self.store.counters);
+        let running_color = if live.running > 0 {
+            viewmodel::StateFamily::Runs.color()
         } else {
-            None
-        });
-        let filtered = self.project.is_some();
-        if size == HeaderSize::Wide {
-            let mut row = div()
+            theme::TEXT_SUBTLE
+        };
+        let part = |name: AppIcon, color: u32, text: String| {
+            div()
                 .flex()
-                .flex_none()
                 .items_center()
-                .gap_3()
-                .whitespace_nowrap()
-                .text_size(px(theme::TEXT_META))
-                .text_color(c(theme::TEXT_SUBTLE));
-            if filtered {
-                row = row.child(
-                    div()
-                        .text_color(c(theme::PLACEHOLDER))
-                        .child(tr("ui.header.counters_all")),
-                );
-            }
-            row = row
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(dot)
-                        .child(running),
-                )
-                .child(queued);
-            if !harnesses.is_empty() {
-                row = row.child(div().font_family(theme::MONO).child(harnesses));
-            }
-            return row.into_any_element();
-        }
-        // Folded: one chip, the details in its tooltip.
-        let mut lines = vec![
-            if filtered {
-                tr("ui.header.counters_all")
-            } else {
-                tr("ui.header.counters_title")
-            },
-            running.clone().into(),
-            queued,
-        ];
-        lines.extend(
-            counters
-                .harnesses
-                .iter()
-                .map(|h| SharedString::from(format!("{} {}/{}", h.name, h.used, h.total))),
-        );
+                .gap_1()
+                .child(icon_colored(name, ICON_SMALL, color))
+                .child(text)
+        };
         let mut chip = div()
             .id("header-counters")
             .flex()
             .flex_none()
             .items_center()
-            .gap_1p5()
+            .gap_2()
             .h(px(28.))
             .px_2()
             .rounded(theme::radius_small())
@@ -756,27 +734,49 @@ impl Shell {
             .text_size(px(theme::TEXT_META))
             .text_color(c(theme::TEXT_SUBTLE))
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .child(dot)
-            .child(running);
-        if size == HeaderSize::Regular {
-            chip = chip.child("·").child(lines[2].clone());
-        } else if counters.queued > 0 {
-            chip = chip.child(
-                div()
-                    .text_color(c(theme::PLACEHOLDER))
-                    .child(format!("+{}", counters.queued)),
+            .child(part(
+                viewmodel::TaskState::Running.icon(),
+                running_color,
+                active,
+            ))
+            .child("·")
+            .child(part(
+                viewmodel::TaskState::WaitingSlot.icon(),
+                theme::TEXT_SUBTLE,
+                waiting,
+            ));
+        if size == HeaderSize::Wide && !harnesses.is_empty() {
+            chip = chip
+                .child("·")
+                .child(div().font_family(theme::MONO).child(harnesses));
+        }
+        let mut lines = vec![
+            tr("ui.header.counters_title"),
+            trn("ui.home.calm.running", live.running),
+            trn("ui.home.calm.waiting", live.waiting_slot),
+        ];
+        if !self.store.counters.harnesses.is_empty() {
+            lines.push(tr("ui.header.counters_slots"));
+            lines.extend(
+                self.store
+                    .counters
+                    .harnesses
+                    .iter()
+                    .map(|h| SharedString::from(format!("{} {}/{}", h.name, h.used, h.total))),
             );
         }
         with_tooltip_lines(focusable(chip), lines).into_any_element()
     }
 
-    /// The service chip: its state in words ("Service OK"), the details in the tooltip.
-    fn service_chip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The service chip, only when the service has a problem (DESIGN.md "Navigation"): its state
+    /// in words, the details in the tooltip. A service that works says nothing.
+    fn service_chip(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let (color, label, long): (u32, SharedString, SharedString) = match self.service.state() {
+            ServiceState::Running { .. } if self.store.connection.is_none() => return None,
             ServiceState::Running { .. } => (
-                theme::SUCCESS,
-                tr("ui.header.service_ok"),
-                tr("ui.service.running"),
+                theme::DANGER,
+                tr("ui.header.service_unreachable"),
+                tr("ui.app.connection_lost"),
             ),
             ServiceState::Connecting => (
                 theme::RUNNING,
@@ -828,7 +828,7 @@ impl Shell {
             .on_click(cx.listener(|this, _, window, cx| this.go(Route::GlobalSettings, window, cx)))
             .child(status_dot(Some(color)))
             .child(label);
-        with_tooltip_lines(focusable(chip), lines)
+        Some(with_tooltip_lines(focusable(chip), lines))
     }
 
     fn header(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -837,8 +837,8 @@ impl Shell {
             Some(p) => settings::project_name(self, p).into(),
             None => tr("ui.header.all_projects"),
         };
-        // Same set as the inbox list: the decisions of the filtered project.
-        let waiting = self.store.inbox_of(self.project.as_ref()).count();
+        // The count of the Home and the task list, in the filtered project.
+        let waiting = self.your_turn();
         let switcher = div()
             .id("project-switcher")
             .flex()
@@ -887,7 +887,7 @@ impl Shell {
         let switcher = with_tooltip(focusable(switcher), project_label);
         let mut nav = div().flex().flex_none().items_center().gap_0p5();
         for (index, entry) in NAV.iter().enumerate() {
-            let badge = (entry.3 == NavTarget::Inbox).then_some(waiting);
+            let badge = (entry.3 == NavTarget::Home).then_some(waiting);
             nav = nav.child(self.nav_item(index, badge, size, cx));
         }
         let new_task = with_tooltip(
@@ -932,7 +932,7 @@ impl Shell {
             .child(nav)
             .child(div().flex_1())
             .child(self.counters(size))
-            .child(self.service_chip(cx))
+            .children(self.service_chip(cx))
             .child(new_task)
     }
 
@@ -1056,15 +1056,10 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|this, _: &NewTask, window, cx| this.go(Route::NewTask, window, cx)),
             )
-            .on_action(cx.listener(|this, _: &GoTasks, window, cx| this.go_nav(0, window, cx)))
-            .on_action(cx.listener(|this, _: &GoYourTurn, window, cx| this.go_nav(1, window, cx)))
-            .on_action(cx.listener(|this, _: &GoKanban, window, cx| this.go_nav(2, window, cx)))
-            .on_action(
-                cx.listener(|this, _: &GoOrchestrations, window, cx| this.go_nav(3, window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &GoAgents, window, cx| this.go_nav(4, window, cx)))
-            .on_action(cx.listener(|this, _: &GoChats, window, cx| this.go_nav(5, window, cx)))
-            .on_action(cx.listener(|this, _: &GoSettings, window, cx| this.go_nav(6, window, cx)))
+            .on_action(cx.listener(|this, _: &GoHome, window, cx| this.go_nav(0, window, cx)))
+            .on_action(cx.listener(|this, _: &GoTasks, window, cx| this.go_nav(1, window, cx)))
+            .on_action(cx.listener(|this, _: &GoChats, window, cx| this.go_nav(2, window, cx)))
+            .on_action(cx.listener(|this, _: &GoConfig, window, cx| this.go_nav(3, window, cx)))
             .on_action(cx.listener(|this, _: &CloseDialog, _, cx| {
                 if this.close_top_dialog() {
                     cx.notify();
@@ -1091,16 +1086,30 @@ impl Render for Shell {
             onboarding::render_ready(self, cx)
         } else {
             match self.route.clone() {
+                Route::Home => home::render(self, window, cx),
                 Route::Cockpit => cockpit::render(self, window, cx),
                 Route::Inbox => inbox::render(self, window, cx),
                 Route::Kanban => kanban::render(self, window, cx),
                 Route::NewTask => new_task::render(self, window, cx),
                 Route::Review(_) => review::render(self, window, cx),
-                Route::Orchestrations => orchestrations::render(self, window, cx),
-                Route::Agents => agents::render(self, window, cx),
+                // The Configuration section: its sub-navigation, then the page.
+                Route::Orchestrations => {
+                    let page = orchestrations::render(self, window, cx);
+                    config::render(self, page, window, cx)
+                }
+                Route::Agents => {
+                    let page = agents::render(self, window, cx);
+                    config::render(self, page, window, cx)
+                }
+                Route::Settings => {
+                    let page = settings::render(self, window, cx);
+                    config::render(self, page, window, cx)
+                }
+                Route::GlobalSettings => {
+                    let page = global_settings::render(self, window, cx);
+                    config::render(self, page, window, cx)
+                }
                 Route::Chats => chats::render(self, window, cx),
-                Route::Settings => settings::render(self, window, cx),
-                Route::GlobalSettings => global_settings::render(self, window, cx),
             }
         };
         root = root.child(self.header(window, cx));

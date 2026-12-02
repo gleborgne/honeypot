@@ -329,6 +329,7 @@ mod tests {
             ticket: None,
             depends_on: Vec::new(),
             depends_on_title: None,
+            activity: Default::default(),
         }
     }
 

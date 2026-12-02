@@ -228,6 +228,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .pb_3()
                 .child(subtitle)
                 .child(div().flex_1())
+                .child(super::tasks::view_toggle(
+                    super::tasks::TasksView::Kanban,
+                    cx,
+                ))
                 .child(div().w(px(260.)).child(
                     Input::new(&shell.kanban.search).prefix(icon_colored(
                         AppIcon::Search,
@@ -320,12 +324,29 @@ fn card_view(card: &TaskCard, all: &[TaskCard], cx: &mut Context<Shell>) -> impl
         .cursor_pointer()
         .hover(|s| s.border_color(c(theme::BORDER_STRONG)))
         .on_click(cx.listener(move |this, _, window, cx| this.open_task(&id, window, cx)))
-        .child(
-            div()
+        .child({
+            // The state's shape and family color; a task waiting for a slot says so in words,
+            // since its column ("In progress") does not.
+            let state = viewmodel::task_state(card);
+            let mut line = div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .min_w_0()
                 .text_size(px(theme::TEXT_META))
                 .text_color(c(theme::TEXT_SUBTLE))
-                .child(meta),
-        )
+                .child(icon_colored(
+                    state.icon(),
+                    ICON_SMALL,
+                    state.family().color(),
+                ));
+            if state == viewmodel::TaskState::WaitingSlot {
+                line = line
+                    .child(div().flex_none().child(tr(state.label_key())))
+                    .child("·");
+            }
+            line.child(div().min_w_0().truncate().child(meta))
+        })
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)

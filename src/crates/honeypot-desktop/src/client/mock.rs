@@ -120,6 +120,36 @@ impl MockClient {
         self
     }
 
+    /// A demo where nothing waits for the human at all (the calm Home): no decision, the tasks
+    /// that waited for an answer run again, the failed and stopped ones are gone.
+    pub fn without_waiting(self) -> Self {
+        let this = self.without_decisions();
+        {
+            let mut s = this.lock();
+            s.tasks.retain(|card| {
+                !matches!(
+                    card.status,
+                    Some(
+                        ExecutionStatus::Failed
+                            | ExecutionStatus::Interrupted
+                            | ExecutionStatus::PausedQuota
+                    )
+                )
+            });
+            for card in &mut s.tasks {
+                if matches!(
+                    card.status,
+                    Some(ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview)
+                ) {
+                    card.status = Some(ExecutionStatus::Running);
+                    card.human_step = None;
+                    card.activity.last_event_at = Some(mock_ago(40));
+                }
+            }
+        }
+        this
+    }
+
     /// A demo with no active project (the empty state of the projects page).
     pub fn without_projects(self) -> Self {
         {
@@ -666,7 +696,7 @@ impl ServiceClient for MockClient {
         let count = |st: ExecutionStatus| s.tasks.iter().filter(|t| t.status == Some(st)).count();
         Ok(Counters {
             running: count(ExecutionStatus::Running),
-            queued: count(ExecutionStatus::Queued) + 2,
+            queued: count(ExecutionStatus::Queued),
             harnesses: vec![
                 HarnessUsage {
                     name: "Claude".into(),
@@ -719,6 +749,13 @@ impl ServiceClient for MockClient {
             ticket: request.ticket,
             depends_on: request.depends_on.into_iter().collect(),
             depends_on_title: None,
+            activity: TaskActivity {
+                step_number: start.then_some(1),
+                step_started_at: start.then(Timestamp::now),
+                last_event_at: start.then(Timestamp::now),
+                started_at: start.then(Timestamp::now),
+                ..Default::default()
+            },
         });
         s.changed();
         Ok(id)
@@ -1408,6 +1445,20 @@ fn task(
         ticket: None,
         depends_on: Vec::new(),
         depends_on_title: None,
+        activity: TaskActivity::default(),
+    }
+}
+
+/// Demo times of a task: its current step (1-based) started `step_min` minutes ago, its last
+/// journal event `quiet_s` seconds ago, its execution `total_min` minutes ago.
+fn activity(step: usize, step_min: i64, quiet_s: i64, total_min: i64) -> TaskActivity {
+    TaskActivity {
+        step_number: Some(step),
+        step_started_at: Some(mock_ago(step_min * 60)),
+        last_event_at: Some(mock_ago(quiet_s)),
+        started_at: Some(mock_ago(total_min * 60)),
+        reason: None,
+        waiting_slot: None,
     }
 }
 
@@ -1537,7 +1588,32 @@ fn sample_tasks() -> Vec<TaskCard> {
         Some(4),
         vec![Badge::Files(14)],
     );
-    vec![
+    // Waits for a free Claude slot: the harness runs its 4 agents already.
+    let mut lint = task(
+        "t-lint",
+        "honeypot",
+        "Règles clippy du workspace",
+        "feature-standard",
+        Some(Queued),
+        0,
+        None,
+        vec![],
+    );
+    lint.activity.waiting_slot = Some("claude".into());
+    // Started, but its next agents wait for a Codex slot.
+    let mut i18n = task(
+        "t-mails",
+        "inwink-front",
+        "Traduire les e-mails d'inscription",
+        "bugfix",
+        Some(Running),
+        1,
+        None,
+        vec![],
+    );
+    i18n.current_step = Some("corriger".into());
+    i18n.activity.waiting_slot = Some("codex".into());
+    let mut tasks = vec![
         codex,
         task(
             "t-trans",
@@ -1561,6 +1637,8 @@ fn sample_tasks() -> Vec<TaskCard> {
         ),
         azure,
         quota,
+        lint,
+        i18n,
         dates,
         schema,
         csv,
@@ -1595,7 +1673,34 @@ fn sample_tasks() -> Vec<TaskCard> {
                 merged: false,
             }],
         ),
-    ]
+    ];
+    // Demo times: (current step, its start in min, last sign of life in s, start in min).
+    for card in &mut tasks {
+        let slot = card.activity.waiting_slot.take();
+        card.activity = match card.id.as_str() {
+            "t-azure" => activity(3, 18, 20, 41),
+            // Quiet for 9 minutes: the Home says so.
+            "t-quota" => activity(4, 12, 9 * 60, 35),
+            "t-lint" => activity(1, 3, 3 * 60, 3),
+            "t-mails" => activity(2, 6, 6 * 60, 15),
+            "t-dates" => activity(3, 9, 2 * 60, 30),
+            "t-schema" => activity(2, 8, 8 * 60, 14),
+            "t-csv" => activity(2, 12, 6 * 60, 20),
+            "t-cache" => activity(3, 15, 11 * 60, 33),
+            "t-theme" => activity(5, 25, 25 * 60, 70),
+            "t-perf" => activity(4, 30, 52 * 60, 64),
+            "t-sync" => activity(3, 20, 95 * 60, 110),
+            "t-docs" => activity(3, 9, 16 * 60, 40),
+            "t-journal" => activity(7, 50, 48 * 60, 120),
+            "t-webhook" => activity(5, 30, 25 * 60, 75),
+            _ => TaskActivity::default(),
+        };
+        card.activity.waiting_slot = slot;
+        if let Some(status) = card.status {
+            card.activity.reason = demo_reason(&exec_id(card.id.as_str()), status);
+        }
+    }
+    tasks
 }
 
 fn sample_decisions() -> Vec<Decision> {

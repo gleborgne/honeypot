@@ -70,11 +70,19 @@ mod tests {
     fn every_ui_key_used_in_the_code_exists_in_both_catalogs() {
         let keys = ui_keys_in_sources();
         assert!(keys.len() > 50, "the scan found only {} keys", keys.len());
+        let mut missing = Vec::new();
         for key in keys {
             for lang in ["en", "fr"] {
                 let text = honeypot_i18n::translate_in(lang, &key, &[]);
-                assert_ne!(text, key, "key `{key}` is missing in the `{lang}` catalog");
+                if text == key {
+                    missing.push(format!("{lang}: {key}"));
+                }
             }
         }
+        assert!(
+            missing.is_empty(),
+            "keys missing in the catalogs:\n{}",
+            missing.join("\n")
+        );
     }
 }

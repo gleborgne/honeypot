@@ -974,40 +974,6 @@ fn page() -> Div {
         .p_6()
 }
 
-/// The two halves of the settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingsTab {
-    /// The projects and their own settings.
-    Projects,
-    /// The settings of this machine (root folder, language, notifications, harnesses).
-    Machine,
-}
-
-/// "Projects | This machine" at the top of both settings pages.
-pub fn settings_tabs(current: SettingsTab, cx: &mut Context<Shell>) -> Div {
-    view_switch::segmented(
-        "settings-tabs",
-        current,
-        &[
-            (
-                SettingsTab::Projects,
-                AppIcon::FolderOpen,
-                tr("ui.settings.tab.projects"),
-            ),
-            (
-                SettingsTab::Machine,
-                AppIcon::Settings,
-                tr("ui.settings.tab.machine"),
-            ),
-        ],
-        cx,
-        |this: &mut Shell, tab, window, cx| match tab {
-            SettingsTab::Projects => this.go(Route::Settings, window, cx),
-            SettingsTab::Machine => this.go(Route::GlobalSettings, window, cx),
-        },
-    )
-}
-
 fn scroll(id: &'static str, handle: &ScrollHandle, page: Div) -> Stateful<Div> {
     div()
         .id(id)
@@ -1735,19 +1701,13 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
     } else {
         render_list(shell, cx)
     };
-    // "Projects | This machine": both kinds of settings live under the same nav entry.
+    // The Configuration sub-navigation (`screens/config.rs`) goes to "This machine".
     let page = div()
         .w_full()
         .max_w(px(PAGE_WIDTH))
         .flex()
         .flex_col()
-        .child(
-            div()
-                .px_6()
-                .pt_6()
-                .child(settings_tabs(SettingsTab::Projects, cx)),
-        )
-        .child(page.pt_4());
+        .child(page.pt_6());
     div()
         .relative()
         .size_full()
