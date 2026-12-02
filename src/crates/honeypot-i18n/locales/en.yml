@@ -298,6 +298,7 @@ ui:
     checkpoints: "Checkpoints"
     go_back_here: "Go back here"
     lanes: "Agents"
+    edit: "Edit"
     launch: "Launch"
     message:
       no_agent: "no agent"
@@ -324,6 +325,7 @@ ui:
     cancel: "Cancel"
     off: "off"
     on: "on"
+    save: "Save"
   diff:
     empty: "No change yet."
     stats: "%{files} file(s) · +%{added} −%{removed}"
@@ -464,6 +466,7 @@ ui:
     depends_on: "Depends on"
     description: "Description"
     description_placeholder: "What should be done, and why?"
+    edit_title: "Edit the task"
     launch_options: "Launch"
     name: "Title"
     project: "Project"

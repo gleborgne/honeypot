@@ -534,6 +534,60 @@ impl ServiceClient for HttpClient {
         Ok(task.id)
     }
 
+    fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
+        let detail = self.task_detail(task)?;
+        Ok(TaskFields {
+            project: detail.project,
+            title: detail.title,
+            description: detail.description,
+            criteria: detail.success_criteria,
+            // The form picks one dependency.
+            depends_on: detail.depends_on.first().cloned(),
+        })
+    }
+
+    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
+        let detail = self.task_detail(task)?;
+        let base = format!(
+            "/projects/{}/tasks/{}",
+            segment(detail.project.as_str()),
+            segment(task.as_str())
+        );
+        self.send(
+            Method::PATCH,
+            &base,
+            Some(&json!({
+                "title": edit.title,
+                "description": edit.description,
+                "success_criteria": edit.criteria,
+            })),
+        )?;
+        // Align the dependencies on the choice of the form.
+        for old in detail
+            .depends_on
+            .iter()
+            .filter(|d| Some(*d) != edit.depends_on.as_ref())
+        {
+            self.send(
+                Method::DELETE,
+                &format!("{base}/dependencies/{}", segment(old.as_str())),
+                None,
+            )?;
+        }
+        if let Some(new) = edit
+            .depends_on
+            .as_ref()
+            .filter(|d| !detail.depends_on.contains(d))
+        {
+            self.send(
+                Method::PUT,
+                &format!("{base}/dependencies/{}", segment(new.as_str())),
+                None,
+            )?;
+        }
+        Ok(())
+    }
+
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
         let project = self.project_of(task)?;
         self.start_in(&project, task, &options)
