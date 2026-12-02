@@ -475,6 +475,28 @@ Avant chaque étape qui peut écrire, HoneyPot photographie l'état du code de c
 - Kanban **global** (tous projets) ou **par projet**.
 - Chaque tâche garde l'historique de ses exécutions.
 
+### Chantiers dans d'autres projets (tâches liées) **[V1]**
+Problème : une tâche du projet `api` a souvent besoin de travail dans un autre projet (ex. `site-web`, qui consomme l'API). Sans lien, ce travail part de son côté et l'humain doit surveiller des agents. Règle : **l'humain suit une tâche, jamais des agents**.
+
+- Une **tâche mère** peut avoir des **chantiers** : des tâches **enfants**, chacune dans son propre projet (le même projet est permis). Un chantier est une vraie tâche de son projet : son orchestration, son espace de travail, ses règles (`AGENTS.md`, limites de l'ordonnanceur, commandes `run_check`), sa relecture et sa PR.
+- **Un seul niveau** : un chantier ne peut pas avoir lui-même de chantiers (refusé par le moteur).
+- **Création** :
+  - par un **superviseur**, avec l'outil MCP `delegate_task` (§10) ;
+  - par l'humain, avec « Ajouter un chantier » sur l'écran de la tâche mère (choix du projet, titre, description, critères).
+- **Garde-fou** : `projet.yaml` liste les projets vers lesquels ses agents peuvent déléguer (`delegate_to: [site-web]`). Vide par défaut : aucun. Un appel vers un projet absent de la liste est refusé.
+- **Lancement** :
+  - par défaut, la création par un agent arrive dans la boîte de réception comme une **décision** : « L'agent dev veut lancer un chantier sur Site web » → **Lancer** (fenêtre de lancement pré-remplie : orchestration proposée par l'agent ou celle par défaut du projet enfant, mode, dépôts) ou **Refuser** (champ de raison optionnel, transmis à l'agent) ;
+  - `delegate_auto_launch: true` dans le `projet.yaml` **du projet enfant** lance sans demander.
+- **Attente** : le superviseur attend un chantier avec `wait_task`. Pendant l'attente il **rend sa place** à l'ordonnanceur (comme `wait_agent`) ; une longue attente suit la règle des longues attentes humaines (§3 : processus arrêté, puis repris avec la reprise de session du harnais). À la fin, il reçoit : l'état du chantier (terminé, échoué, annulé, refusé), le chemin de son `summary.md` et les liens de ses PR.
+- **Remontée vers la tâche mère** :
+  - toute décision d'un chantier (question, permission, relecture, échec) s'affiche **sous la tâche mère**, avec son origine (« Site web · agent dev demande… ») ;
+  - l'**état affiché** de la tâche mère est celui de la partie la plus urgente, dans cet ordre : à toi → problème → avance → en attente → terminé ;
+  - l'Accueil ne montre que la tâche mère. Un chantier reste visible dans la liste des tâches de son projet, avec le badge « fait partie de <tâche mère> ».
+- **Arrêt et fermeture** :
+  - annuler l'exécution mère propose aussi d'annuler les chantiers en cours (choix explicite, non coché par défaut) ;
+  - fermer la tâche mère exige que ses chantiers soient finis (aucune exécution en cours).
+- **Journal** : le lien est écrit **une seule fois**, dans le journal du projet enfant (champ `parent` de la création de tâche : projet, tâche et, si un agent l'a créé, exécution et agent). Le service reconstruit la liste des chantiers d'une tâche en lisant les projets. Aucune ligne n'est écrite dans deux fichiers.
+
 ### Fermer une tâche **[MVP]**
 - Bouton **« Fermer la tâche »** (et `honeypot task close <id>`), possible seulement quand aucune exécution n'est en cours (toutes terminées, échouées, annulées ou interrompues). La fermeture est journalisée (`TaskClosed`) ; **« Rouvrir »** (`TaskReopened`, `honeypot task reopen <id>`) l'annule.
 - Une tâche fermée **quitte le kanban et les listes** par défaut ; un filtre **« Fermées »** la montre encore. Son historique, ses artefacts et ses journaux sont conservés.
@@ -523,6 +545,8 @@ Toujours branché sur chaque agent lancé par HoneyPot. **Authentification par s
 | `write_artifact` | Écrit un artefact de l'étape (nom + contenu ou chemin), vérifié contre son schéma. |
 | `submit_verdict` | Verdict structuré d'un relecteur (condition de sortie de boucle), critère de réussite par critère. |
 | `propose_task` | Proposer une nouvelle tâche (→ boîte de réception). |
+| `delegate_task` | Réservé aux superviseurs : crée un **chantier** (tâche enfant) dans un projet autorisé par `delegate_to` (§8, « Chantiers dans d'autres projets »). Paramètres : `project`, `title`, `description`, `success_criteria`, `orchestration` (optionnel). Rend l'id du chantier. Le lancement attend la décision humaine, sauf `delegate_auto_launch`. |
+| `wait_task` | Réservé aux superviseurs : attend la fin d'un ou plusieurs chantiers de la tâche, en rendant sa place. Rend l'état, le chemin de `summary.md` et les liens de PR de chacun. `complete_step` reste permis pendant qu'un chantier tourne : le chantier vit sa vie, il ne bloque que si le superviseur l'attend. |
 | `propose_memory` | **[Plus tard]** Proposer un fait de mémoire (→ boîte de réception). |
 | `search_memory` | **[Plus tard]** Chercher dans la mémoire du projet. |
 

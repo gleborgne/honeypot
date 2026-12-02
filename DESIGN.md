@@ -55,6 +55,8 @@ screen) but it is never the default path. When in doubt, remove what invites the
 | Folder of a project | dossier du projet | project folder |
 | Failed / interrupted / quota-paused tasks | à reprendre | to resume |
 | Waiting for a free harness slot | en attente d'une place | waiting for a slot |
+| Child task in another project (SPEC §8) | chantier | workstream |
+| The task that owns workstreams | tâche mère | parent task |
 
 ## Navigation
 
@@ -81,6 +83,25 @@ are reached from Home; they are not header entries.
 - The "À toi" group starts the decision series (button + keyboard). When nothing waits: "Rien ne
   t'attend" and what runs.
 - Readable on a second screen: no hover needed to understand a line.
+- **Workstreams** (chantiers, SPEC §8): only the parent task has a line. It shows its own project
+  and a compact strip of workstreams: `2 chantiers : API avance · Site web à toi`, each with its
+  state icon. The line takes the state of its most urgent part (your turn → problem → runs →
+  waiting → done) and sits in that group. A child task never has its own Home line.
+
+## Workstreams on the task screen
+
+- Under the task title: a **Chantiers** strip. First pill = the parent task's own run (its
+  project), then one pill per workstream: project name + state icon + short state
+  (`à toi`, `étape 3/6`, `terminé`). The pill that needs you is amber; nothing else is.
+- Clicking a pill shows that workstream's steps and agents in the same screen (the parent stays
+  selected in the list). A link icon opens the child task itself.
+- The decision band ("Ta décision") collects decisions of the parent **and** its workstreams.
+  Each says where it comes from in small text: `Site web · agent dev`.
+- A workstream waiting for launch approval is a decision: **Lancer** (Primary, opens the
+  prefilled launch dialog) and **Refuser** (with an optional reason).
+- "Ajouter un chantier" (icon button `git-branch-plus`, tooltip) on the strip lets the human
+  create one: project, title, description, success criteria.
+- A child task's own screen shows a "fait partie de <tâche mère>" link at the top.
 
 ## Screens
 
