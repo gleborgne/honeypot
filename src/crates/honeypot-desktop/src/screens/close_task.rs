@@ -258,23 +258,22 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let Some(dialog) = shell.close_task.as_ref() else {
         return div().into_any_element();
     };
-    let mut panel = card()
-        .w(px(560.))
-        .p_5()
-        .gap_4()
-        .rounded(theme::radius_section())
-        .shadow_lg()
-        .child(dialog_title(
-            trf("ui.close_task.title", &[("task", dialog.title.clone())]),
-            if dialog.busy {
-                dialog_close("close-task-x", false)
-            } else {
-                dialog_close("close-task-x", true).on_click(cx.listener(|this, _, _, cx| {
-                    this.close_task = None;
-                    cx.notify();
-                }))
-            },
-        ));
+    let title_key = if dialog.report.is_some() {
+        "ui.close_task.title_done"
+    } else {
+        "ui.close_task.title"
+    };
+    let mut panel = modal_panel(560.).child(dialog_title(
+        trf(title_key, &[("task", dialog.title.clone())]),
+        if dialog.busy {
+            dialog_close("close-task-x", false)
+        } else {
+            dialog_close("close-task-x", true).on_click(cx.listener(|this, _, _, cx| {
+                this.close_task = None;
+                cx.notify();
+            }))
+        },
+    ));
     let actions = div().flex().justify_end().gap_2();
     let actions = match &dialog.report {
         None => {
@@ -288,7 +287,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                 BtnKind::Danger,
             );
             let confirm = if dialog.busy {
-                confirm.opacity(0.4).cursor_default()
+                disabled(confirm)
             } else {
                 confirm.on_click(cx.listener(|this, _, window, cx| close(this, window, cx)))
             };
@@ -326,17 +325,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         }
     };
     let panel = panel.child(actions);
-    div()
-        .id("close-task-scrim")
-        .absolute()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme::scrim())
-        .occlude()
-        .child(panel)
-        .into_any_element()
+    modal("close-task-scrim", panel)
 }
 
 #[cfg(test)]

@@ -1326,3 +1326,6 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.header.app_version": "HoneyPot %{version}"
 "ui.header.service_open": "Clique pour les réglages de la machine"
 "ui.header.service_url": "Adresse : %{url}"
+
+# --- rest batch 3 ---
+"ui.close_task.title_done": "« %{task} » est fermée"

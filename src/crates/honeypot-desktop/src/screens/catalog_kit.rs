@@ -273,28 +273,7 @@ pub fn field(label: SharedString, hint: Option<SharedString>, control: impl Into
 
 /// A centered dialog over the screen.
 pub fn dialog(id: &'static str, width: f32, panel: Div) -> AnyElement {
-    div()
-        .id(id)
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme::scrim())
-        .occlude()
-        .child(
-            card()
-                .w(px(width))
-                .max_w(relative(0.92))
-                .p_5()
-                .gap_4()
-                .rounded(theme::radius_section())
-                .shadow_lg()
-                .child(panel),
-        )
-        .into_any_element()
+    modal(id, modal_panel(width).child(panel))
 }
 
 /// The title row of a dialog with its "close" icon button; `on_close` runs unless `busy`.

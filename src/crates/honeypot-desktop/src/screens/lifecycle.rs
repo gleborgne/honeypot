@@ -848,19 +848,24 @@ fn confirmed(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 pub fn confirm_overlay(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let confirm = shell.cockpit.life.confirm.as_ref()?;
     let (title, body, go) = confirm_texts(confirm);
-    let panel = card()
-        .w(px(520.))
-        .p_5()
-        .gap_4()
-        .rounded(theme::radius_section())
-        .shadow_lg()
-        .child(dialog_title(
-            title,
-            dialog_close("confirm-x", true).on_click(cx.listener(|this, _, _, cx| {
-                this.cockpit.life.confirm = None;
-                cx.notify();
-            })),
-        ))
+    let busy = shell.cockpit.life.busy.is_some();
+    let close = dialog_close("confirm-x", !busy);
+    let close = if busy {
+        close
+    } else {
+        close.on_click(cx.listener(|this, _, _, cx| {
+            this.cockpit.life.confirm = None;
+            cx.notify();
+        }))
+    };
+    let go = button("confirm-go", go, BtnKind::Danger);
+    let go = if busy {
+        disabled(go)
+    } else {
+        go.on_click(cx.listener(|this, _, window, cx| confirmed(this, window, cx)))
+    };
+    let panel = modal_panel(520.)
+        .child(dialog_title(title, close))
         .child(div().child(body))
         .child(
             div()
@@ -878,26 +883,9 @@ pub fn confirm_overlay(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElem
                         cx.notify();
                     })),
                 )
-                .child(
-                    button("confirm-go", go, BtnKind::Danger)
-                        .on_click(cx.listener(|this, _, window, cx| confirmed(this, window, cx))),
-                ),
+                .child(go),
         );
-    Some(
-        div()
-            .id("lifecycle-confirm-scrim")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme::scrim())
-            .occlude()
-            .child(panel)
-            .into_any_element(),
-    )
+    Some(modal("lifecycle-confirm-scrim", panel))
 }
 
 // ---------------------------------------------------------------- kanban
