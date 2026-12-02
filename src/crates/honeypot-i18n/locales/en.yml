@@ -1,6 +1,6 @@
 cli:
   validate:
-    summary: "%{agents} agent(s), %{orchestrations} orchestration(s), %{projects} project(s) — %{errors} error(s), %{warnings} warning(s)"
+    summary: "agents: %{agents}, orchestrations: %{orchestrations}, projects: %{projects} — errors: %{errors}, warnings: %{warnings}"
   paths:
     data: "data: %{path}"
     global_journal: "global journal: %{path}"
@@ -30,14 +30,14 @@ cli:
     data: "data folder: %{path}"
     projects: "projects: %{count}"
     live: "executions in progress: %{count}"
-    diagnostics: "diagnostics: %{errors} error(s), %{warnings} warning(s)"
+    diagnostics: "diagnostics: errors: %{errors}, warnings: %{warnings}"
     interrupted: "interrupted at startup: %{count}"
     warning: "warning: %{text}"
     warnings:
       long_paths_disabled: 'Windows long paths are disabled: tools run by agents may fail on paths longer than 260 characters (worktrees live deep in the data folder). To enable them, run as an administrator: reg add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 1 /f (or the group policy "Enable Win32 long paths"), then restart HoneyPot.'
   projects:
     none: "no project in the root folder"
-    line: "%{id}  %{state}  %{tasks} task(s)"
+    line: "%{id}  %{state}  tasks: %{tasks}"
     state_added: "added"
     state_available: "available"
     state_missing: "missing from the root folder"
@@ -102,7 +102,9 @@ cli:
     permission: "permission requested [%{request}]: %{agent} wants to use %{tool}"
     permission_answered: "permission %{request}: %{decision}"
     notification: "notification (%{step}): %{message}"
-    lagged: "%{skipped} event(s) were skipped"
+    lagged:
+      one: "%{skipped} event was skipped"
+      other: "%{skipped} events were skipped"
     finished: "execution finished: %{status}"
     stopped: "stream closed by the service"
   column:
@@ -223,7 +225,9 @@ config:
     depth_exceeded: "depth %{depth} > %{max}: %{chain}"
     resolve_unknown_project: "project \"%{project}\" not found"
     resolve_unknown_orchestration: "orchestration \"%{name}\" not found for project \"%{project}\""
-    resolve_invalid_catalog: "the configuration cannot be resolved (%{count} problem(s))"
+    resolve_invalid_catalog:
+      one: "the configuration cannot be resolved (%{count} problem)"
+      other: "the configuration cannot be resolved (%{count} problems)"
     artifact_not_produced: "step \"%{id}\": artifact \"%{name}\" is not produced by any previous step"
     # Batch A: root-folder writer.
     empty_field: "\"%{field}\" must not be empty"
@@ -237,13 +241,17 @@ engine:
     review: "Review requested for step \"%{step}\": %{artifacts}"
     question: "Decision requested for step \"%{step}\": %{artifacts}"
     step_failure: "Step \"%{step}\" failed: %{reason}. Retry, skip the step or abort?"
-    loop_max: "Loop \"%{step}\" reached its limit of %{max} iteration(s). One more round, accept as is, or abort?"
+    loop_max:
+      one: "Loop \"%{step}\" reached its limit of %{max} iteration. One more round, accept as is, or abort?"
+      other: "Loop \"%{step}\" reached its limit of %{max} iterations. One more round, accept as is, or abort?"
   notify:
     step: "Notification from step \"%{step}\""
 
 ui:
   agents:
-    count: "%{n} agent(s)"
+    count:
+      one: "%{n} agent"
+      other: "%{n} agents"
     diagnostics: "Problems found in this file"
     effort: "Effort"
     empty: "No agent."
@@ -302,8 +310,10 @@ ui:
     allowed: "allowed"
     deny: "Deny"
     denied: "denied"
-    images: "%{n} image(s)"
-    permission: "Asks to use: %{tool}"
+    images:
+      one: "%{n} image"
+      other: "%{n} images"
+    permission: "Wants to %{tool}"
     stopped: "Session stopped: your next message starts it again."
     untitled: "New chat"
     waiting: "waits for the end of the turn"
@@ -317,10 +327,10 @@ ui:
     placeholder: "Write to the agent…"
     send: "Send"
     tool:
-      write: "wrote %{what}"
-      command: "ran %{what}"
+      write: "write to %{what}"
+      command: "run %{what}"
       read: "read %{what}"
-      web: "searched the web: %{what}"
+      web: "search the web: %{what}"
     writing: "The agent is writing in %{file}…"
     new_agent: "Agent"
     new_agent_default: "Default agent"
@@ -418,7 +428,9 @@ ui:
     save: "Save"
   diff:
     empty: "No change yet."
-    stats: "%{files} file(s) · +%{added} −%{removed}"
+    stats:
+      one: "%{files} file · +%{added} −%{removed}"
+      other: "%{files} files · +%{added} −%{removed}"
   error:
     api: "the service refused: %{detail}"
     bad_date: "cannot read the date and time “%{value}” (expected 2026-12-02 09:00)"
@@ -436,7 +448,9 @@ ui:
     reorder: "Reordering priorities"
     rewind: "Going back to a checkpoint"
   header:
-    active_tasks: "%{n} active"
+    active_tasks:
+      one: "%{n} active"
+      other: "%{n} active"
     add_project: "Add a project of the root folder"
     all_projects: "All projects"
     new_task: "New task"
@@ -445,7 +459,9 @@ ui:
   inbox:
     count: "%{n} waiting"
     diff:
-      files: "%{n} file(s) changed"
+      files:
+        one: "%{n} file changed"
+        other: "%{n} files changed"
       open: "Open the review"
     empty: "Nothing waits for you."
     failure:
@@ -534,7 +550,9 @@ ui:
       you: "you"
     lines: "%{n} lines"
     rewound: "back before step %{step}"
-    withdrawn: "%{n} request(s) withdrawn"
+    withdrawn:
+      one: "%{n} request withdrawn"
+      other: "%{n} requests withdrawn"
   mode:
     current_branch: "Current branch"
     worktree: "Separate worktree"
@@ -581,14 +599,18 @@ ui:
     body: "%{project} · %{task}"
     detail: "%{body} — %{detail}"
   orch:
-    count: "%{n} orchestration(s)"
+    count:
+      one: "%{n} orchestration"
+      other: "%{n} orchestrations"
     empty: "No orchestration."
     invalid: "invalid"
     read_only: "Read-only: edit the YAML file to change it."
     steps: "Steps"
     yaml: "File"
   remove_project:
-    busy: "%{count} execution(s) of this project are still in progress. Stop them first: the project cannot be removed while they run."
+    busy:
+      one: "%{count} execution of this project is still in progress. Stop it first: the project cannot be removed while it runs."
+      other: "%{count} executions of this project are still in progress. Stop them first: the project cannot be removed while they run."
     cancel: "Keep the project"
     confirm: "Remove from HoneyPot"
     explain: "This only removes the project from HoneyPot. No file, repository or folder is deleted, and its tasks and history are kept: adding the project again brings them back."
@@ -596,7 +618,9 @@ ui:
   review:
     already_answered: "This review was already answered."
     approve: "Approve"
-    blocking: "%{n} blocking point(s)"
+    blocking:
+      one: "%{n} blocking point"
+      other: "%{n} blocking points"
     comment: "Comment"
     comment_placeholder: "Optional for an approval, useful for a rejection…"
     criteria: "Acceptance criteria"
@@ -748,7 +772,7 @@ api.error.invalid_long_wait: "the long-wait delay must be between 1 minute and 2
 api.error.invalid_root: "the root folder must be an absolute path"
 api.error.root_not_found: "this root folder does not exist"
 api.error.settings_io: "the settings file cannot be read or written"
-api.error.unknown_harness: "unknown harness in the limits"
+api.error.unknown_limit_harness: "unknown harness in the limits"
 cli.init.created: "Root folder created: %{path} (%{count} files)"
 cli.init.exists: "%{path} already exists: nothing was written."
 cli.init.kept: "This machine keeps its root folder: %{path}"
@@ -1138,7 +1162,9 @@ ui.settings.no_project.title: "No project yet"
 "ui.project.repo_missing": "This folder does not exist."
 "ui.project.repo_not_git": "This folder is not a git repository."
 "ui.project.repo_clean": "No uncommitted change"
-"ui.project.repo_dirty": "%{n} uncommitted change(s)"
+"ui.project.repo_dirty":
+  one: "%{n} uncommitted change"
+  other: "%{n} uncommitted changes"
 "ui.project.repo_ahead_behind": "%{ahead} ahead, %{behind} behind"
 "ui.project.other_keys": "Also in the file, kept as they are: %{keys}. Edit them in the YAML view."
 "ui.project.loading": "Loading…"

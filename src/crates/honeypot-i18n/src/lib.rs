@@ -109,10 +109,56 @@ pub fn translate(key: &str, args: &[(&str, String)]) -> String {
     translate_in(&current_locale(), key, args)
 }
 
+/// Plural category of `count` in `locale`: `"one"` or `"other"`.
+///
+/// French uses the singular for 0 and 1 ("0 fichier", "1 fichier"), English only for 1
+/// ("0 files", "1 file").
+pub fn plural_category(locale: &str, count: i64) -> &'static str {
+    let singular = if locale.starts_with("fr") {
+        (0..=1).contains(&count)
+    } else {
+        count == 1
+    };
+    if singular { "one" } else { "other" }
+}
+
+/// The number that picks the plural form: the argument `n`, else `count`, else the first
+/// `%{name}` placeholder of `text` whose argument reads as an integer.
+fn plural_count(text: &str, args: &[(&str, String)]) -> Option<i64> {
+    let value = |name: &str| {
+        args.iter()
+            .find(|(k, _)| *k == name)
+            .and_then(|(_, v)| v.trim().parse::<i64>().ok())
+    };
+    value("n").or_else(|| value("count")).or_else(|| {
+        text.split("%{")
+            .skip(1)
+            .filter_map(|rest| rest.split_once('}').map(|(name, _)| name))
+            .find_map(value)
+    })
+}
+
+/// The raw catalogue text of `key`, with plural forms: a key written as a map
+/// `{one: ..., other: ...}` resolves through [`plural_category`] of the count in `args`.
+fn lookup(locale: &str, key: &str, args: &[(&str, String)]) -> Option<String> {
+    if let Some(text) = _rust_i18n_try_translate(locale, key) {
+        return Some(text.into_owned());
+    }
+    let other = _rust_i18n_try_translate(locale, &format!("{key}.other"))?;
+    let count = plural_count(&other, args).unwrap_or(0);
+    let category = plural_category(locale, count);
+    _rust_i18n_try_translate(locale, &format!("{key}.{category}"))
+        .or_else(|| _rust_i18n_try_translate(locale, &format!("{key}.other")))
+        .map(|t| t.into_owned())
+}
+
 /// Translates `key` in an explicit locale (falls back to English, then to the key itself).
+///
+/// A key with plural forms (`key.one` / `key.other` in the catalogue) picks its form from the
+/// count in `args` (`n`, `count`, or the first integer argument).
 pub fn translate_in(locale: &str, key: &str, args: &[(&str, String)]) -> String {
-    let mut text = match _rust_i18n_try_translate(locale, key) {
-        Some(t) => t.into_owned(),
+    let mut text = match lookup(locale, key, args) {
+        Some(t) => t,
         None => return key.to_owned(),
     };
     for (name, value) in args {
@@ -158,38 +204,131 @@ mod tests {
         assert_eq!(normalize_locale("de-DE"), None);
     }
 
+    /// Flattens a catalogue file into its dotted keys, in file order (duplicates kept), by
+    /// indentation (2 spaces per level). Quoted keys (`"ui.a.b":`) lose their quotes.
+    fn flat_keys(locale: &str) -> Vec<String> {
+        let text = catalogue_text(locale);
+        let mut path: Vec<String> = Vec::new();
+        let mut out = Vec::new();
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let depth = (line.len() - line.trim_start().len()) / 2;
+            let (name, value) = if let Some(rest) = trimmed.strip_prefix('"') {
+                let Some(end) = rest.find('"') else { continue };
+                let Some(value) = rest[end + 1..].trim_start().strip_prefix(':') else {
+                    continue;
+                };
+                (rest[..end].to_owned(), value)
+            } else {
+                let Some((name, value)) = trimmed.split_once(':') else {
+                    continue;
+                };
+                (name.to_owned(), value)
+            };
+            path.truncate(depth);
+            path.push(name);
+            if !value.trim().is_empty() {
+                out.push(path.join("."));
+            }
+        }
+        out
+    }
+
+    fn catalogue_text(locale: &str) -> String {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("locales")
+                .join(format!("{locale}.yml")),
+        )
+        .unwrap_or_default()
+    }
+
     /// Every key of every language must exist in every other language.
     #[test]
     fn catalogues_have_the_same_keys() {
-        fn keys(locale: &str) -> BTreeSet<String> {
-            let text = std::fs::read_to_string(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("locales")
-                    .join(format!("{locale}.yml")),
-            )
-            .unwrap_or_default();
-            // Flatten the nested YAML by indentation (2 spaces per level).
-            let mut path: Vec<String> = Vec::new();
-            let mut out = BTreeSet::new();
-            for line in text.lines().filter(|l| !l.trim().is_empty()) {
-                let depth = (line.len() - line.trim_start().len()) / 2;
-                let Some((name, value)) = line.trim().split_once(':') else {
-                    continue;
-                };
-                path.truncate(depth);
-                path.push(name.to_owned());
-                if !value.trim().is_empty() {
-                    out.insert(path.join("."));
-                }
-            }
-            out
-        }
+        let keys = |locale: &str| flat_keys(locale).into_iter().collect::<BTreeSet<_>>();
         let locales = supported_locales();
         assert!(locales.len() >= 2, "{locales:?}");
         let reference = keys("en");
         assert!(!reference.is_empty());
         for locale in &locales {
             assert_eq!(keys(locale), reference, "locale {locale} differs from en");
+        }
+    }
+
+    /// A key written twice (once nested, once flat `"a.b.c":`) silently keeps only one of its
+    /// texts: refuse it.
+    #[test]
+    fn catalogues_have_no_duplicate_keys() {
+        for locale in supported_locales() {
+            let mut seen = BTreeSet::new();
+            let dups: Vec<String> = flat_keys(&locale)
+                .into_iter()
+                .filter(|k| !seen.insert(k.clone()))
+                .collect();
+            assert!(dups.is_empty(), "locale {locale} defines twice: {dups:?}");
+        }
+    }
+
+    /// Plural forms come in pairs, and a key is either plain or plural.
+    #[test]
+    fn plural_keys_have_one_and_other() {
+        for locale in supported_locales() {
+            let keys: BTreeSet<String> = flat_keys(&locale).into_iter().collect();
+            for key in &keys {
+                if let Some(base) = key.strip_suffix(".one") {
+                    assert!(
+                        keys.contains(&format!("{base}.other")),
+                        "{locale}: {base} has `one` but no `other`"
+                    );
+                    assert!(!keys.contains(base), "{locale}: {base} is also a plain key");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn plural_forms_follow_the_language() {
+        assert_eq!(plural_category("fr", 0), "one");
+        assert_eq!(plural_category("fr", 1), "one");
+        assert_eq!(plural_category("fr", 2), "other");
+        assert_eq!(plural_category("en", 0), "other");
+        assert_eq!(plural_category("en", 1), "one");
+        let n = |n: i64| [("n", n.to_string())];
+        assert_eq!(translate_in("en", "ui.agents.count", &n(1)), "1 agent");
+        assert_eq!(translate_in("en", "ui.agents.count", &n(3)), "3 agents");
+        assert_eq!(translate_in("fr", "ui.agents.count", &n(0)), "0 agent");
+        assert_eq!(translate_in("fr", "ui.agents.count", &n(2)), "2 agents");
+    }
+
+    /// No "(s)" plural hacks and no "..." in the catalogues: plural forms and "…".
+    #[test]
+    fn catalogues_use_plural_forms_and_ellipsis() {
+        for locale in supported_locales() {
+            for (ix, line) in catalogue_text(&locale).lines().enumerate() {
+                if line.trim_start().starts_with('#') {
+                    continue;
+                }
+                assert!(!line.contains("(s)"), "{locale}.yml:{}: {line}", ix + 1);
+                assert!(!line.contains("..."), "{locale}.yml:{}: {line}", ix + 1);
+            }
+        }
+    }
+
+    /// French speaks to the user with "tu", never "vous".
+    #[test]
+    fn french_uses_tu() {
+        let words = [" vous ", " vous.", "vous,", "Vous ", " votre ", "Votre ", " vos ", "Vos "];
+        for (ix, line) in catalogue_text("fr").lines().enumerate() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            for w in words {
+                assert!(!line.contains(w), "fr.yml:{} says {w:?}: {line}", ix + 1);
+            }
         }
     }
 }

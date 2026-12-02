@@ -58,7 +58,7 @@ async fn invalid_settings_are_rejected_with_a_code() {
         (
             "harness_limits",
             json!({ "per_harness": { "gpt": 1 } }),
-            "unknown_harness",
+            "unknown_limit_harness",
         ),
         ("harness_limits", json!({ "total": 0 }), "invalid_limit"),
         (

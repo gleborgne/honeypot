@@ -130,7 +130,7 @@ impl SettingsError {
         match self {
             Self::Read { .. } | Self::Parse { .. } | Self::Write { .. } => "settings_io",
             Self::Language(_) => "invalid_language",
-            Self::Harness(_) => "unknown_harness",
+            Self::Harness(_) => "unknown_limit_harness",
             Self::Limit(_) => "invalid_limit",
             Self::LongWait => "invalid_long_wait",
             Self::RootNotAbsolute => "invalid_root",
@@ -328,7 +328,7 @@ mod tests {
             check(&|s| {
                 s.harness_limits.per_harness.insert("gpt".into(), 1);
             }),
-            Err("unknown_harness")
+            Err("unknown_limit_harness")
         );
         assert_eq!(
             check(&|s| s.long_wait_minutes = Some(0)),
