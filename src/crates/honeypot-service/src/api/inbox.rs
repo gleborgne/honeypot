@@ -2,9 +2,10 @@
 //!
 //! Questions, review gates, loops at their maximum, step failures and permission
 //! requests come from the live executions; task proposals from the agents
-//! (`propose_task`) are kept in memory until accepted or dismissed.
+//! (`propose_task`) are journaled in their project until accepted or dismissed.
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use honeypot_core::projection::{ExecutionState, PendingKind};
@@ -84,6 +85,16 @@ struct InboxItem {
     project: ProjectId,
     task: TaskId,
     task_title: Option<String>,
+    project_name: Option<String>,
+}
+
+/// Blocked agents come first (a permission or a question holds a live agent), then the
+/// gates; each group by age.
+fn priority(kind: &str) -> u8 {
+    match kind {
+        "permission" | "question" | "ask_human" => 0,
+        _ => 1,
+    }
 }
 
 pub async fn list(State(state): State<AppState>) -> Json<Value> {
@@ -104,10 +115,15 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
                 project: exec.project.clone(),
                 task: exec.task.clone(),
                 task_title: title.clone(),
+                project_name: core
+                    .catalog()
+                    .projects
+                    .get(exec.project.as_str())
+                    .map(|e| e.config.value.name.clone()),
             });
         }
     }
-    items.sort_by_key(|i| i.pending.requested_at);
+    items.sort_by_key(|i| (priority(&i.pending.kind), i.pending.requested_at));
     Json(json!({ "items": items, "proposals": core.proposals() }))
 }
 
@@ -191,25 +207,55 @@ pub async fn answer(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Turns a proposal of an agent into a task of its project.
+/// What the human may change before accepting a proposal.
+#[derive(Deserialize, Default)]
+pub struct AcceptBody {
+    title: Option<String>,
+    description: Option<String>,
+    success_criteria: Option<Vec<String>>,
+}
+
+/// Turns a proposal of an agent into a task of its project (the body is optional and
+/// carries the edits of the human).
 pub async fn accept_proposal(
     State(state): State<AppState>,
     Path(proposal): Path<String>,
+    body: Bytes,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let core = &state.core;
-    let stored = core.take_proposal(&proposal).ok_or_else(|| {
+    let stored = core.find_proposal(&proposal).ok_or_else(|| {
         ApiError::not_found("unknown_proposal", format!("no proposal {proposal}"))
     })?;
+    let edits: AcceptBody = if body.is_empty() {
+        AcceptBody::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| ApiError::invalid("invalid_body", e.to_string()))?
+    };
+    let title = edits
+        .title
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .unwrap_or(stored.proposal.title);
     let task = TaskId::new();
     core.append_project(
         &stored.project,
         ProjectEvent::TaskCreated {
             task: task.clone(),
-            title: stored.proposal.title,
-            description: stored.proposal.description,
-            success_criteria: stored.proposal.success_criteria,
+            title,
+            description: edits.description.unwrap_or(stored.proposal.description),
+            success_criteria: edits
+                .success_criteria
+                .unwrap_or(stored.proposal.success_criteria),
             ticket_url: None,
             external_content: false,
+        },
+    )?;
+    core.append_project(
+        &stored.project,
+        ProjectEvent::TaskProposalResolved {
+            proposal: stored.id,
+            accepted_as: Some(task.clone()),
         },
     )?;
     Ok((
@@ -222,8 +268,16 @@ pub async fn dismiss_proposal(
     State(state): State<AppState>,
     Path(proposal): Path<String>,
 ) -> ApiResult<StatusCode> {
-    state.core.take_proposal(&proposal).ok_or_else(|| {
+    let core = &state.core;
+    let stored = core.find_proposal(&proposal).ok_or_else(|| {
         ApiError::not_found("unknown_proposal", format!("no proposal {proposal}"))
     })?;
+    core.append_project(
+        &stored.project,
+        ProjectEvent::TaskProposalResolved {
+            proposal: stored.id,
+            accepted_as: None,
+        },
+    )?;
     Ok(StatusCode::NO_CONTENT)
 }

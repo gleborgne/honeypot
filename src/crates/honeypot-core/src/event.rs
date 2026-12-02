@@ -169,6 +169,27 @@ pub enum ProjectEvent {
         #[serde(default)]
         reason: Option<String>,
     },
+    /// An agent proposed a task (`propose_task`); it waits in the inbox until the human
+    /// accepts or dismisses it ([`ProjectEvent::TaskProposalResolved`]).
+    TaskProposed {
+        proposal: String,
+        execution: ExecutionId,
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        success_criteria: Vec<String>,
+        /// Agent that made the proposal.
+        proposed_by: String,
+        step: StepId,
+    },
+    /// The human dealt with a proposal: `accepted_as` is the task it became, `None` when
+    /// the proposal was dismissed.
+    TaskProposalResolved {
+        proposal: String,
+        #[serde(default)]
+        accepted_as: Option<TaskId>,
+    },
 }
 
 impl EventPayload for ProjectEvent {
