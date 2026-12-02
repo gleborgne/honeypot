@@ -95,8 +95,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .size_full()
         .overflow_y_scroll()
         .flex()
-        .justify_center()
-        .child(column)
+        .flex_col()
+        .items_center()
+        .child(column.flex_none())
         .into_any_element()
 }
 
