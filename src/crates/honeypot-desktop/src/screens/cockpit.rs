@@ -314,6 +314,7 @@ fn task_list(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             list = list.child(row);
         }
     }
+    list = list.child(super::close_task::closed_section(shell, cx));
     div()
         .flex_none()
         .w(px(290.))
@@ -414,7 +415,11 @@ fn header(
         .map(|b| format!(" · {b}"))
         .unwrap_or_default();
     let _ = shell;
-    let mut actions = div().flex().items_center().gap_2();
+    let mut actions = div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .children(super::close_task::close_button(card, exec.status, cx));
     if exec.status == ExecutionStatus::WaitingReview {
         actions = actions.child(
             button(

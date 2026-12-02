@@ -144,6 +144,12 @@ pub(crate) async fn launch(
 ) -> ApiResult<(ExecutionId, ExecRef, ExecutionState)> {
     let pstate = core.project_state(&project)?;
     let record = find_task(&pstate, &task)?;
+    if record.is_closed() {
+        return Err(ApiError::conflict(
+            "task_closed",
+            "the task is closed: reopen it first",
+        ));
+    }
     if pstate.is_blocked(&task, |e| core.exec_status(&project, e)) {
         return Err(ApiError::conflict(
             "task_blocked",

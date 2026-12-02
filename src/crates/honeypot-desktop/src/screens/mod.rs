@@ -1,6 +1,7 @@
 //! One module per screen. Each owns its state struct (held by the `Shell`) and a `render`.
 
 pub mod chats;
+pub mod close_task;
 pub mod cockpit;
 pub mod conversation;
 pub mod inbox;

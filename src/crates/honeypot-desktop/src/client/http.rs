@@ -539,6 +539,36 @@ impl ServiceClient for HttpClient {
         self.start_in(&project, task, &options)
     }
 
+    fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {
+        let kanban = self.get::<api::ApiKanban>("/kanban?include_closed=true")?;
+        Ok(kanban.closed.iter().map(api::closed_task).collect())
+    }
+
+    fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+        let report: api::ApiCloseReport = self.post(
+            &format!(
+                "/projects/{}/tasks/{}/close",
+                segment(project.as_str()),
+                segment(task.as_str())
+            ),
+            &json!({}),
+        )?;
+        Ok(report.resources)
+    }
+
+    fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            &format!(
+                "/projects/{}/tasks/{}/reopen",
+                segment(project.as_str()),
+                segment(task.as_str())
+            ),
+            Some(&json!({})),
+        )?;
+        Ok(())
+    }
+
     fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
         self.send(
             Method::PUT,

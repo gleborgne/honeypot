@@ -45,9 +45,13 @@ cli:
     already_added: "project %{id} was already added"
     removed: "project %{id} removed"
   tasks:
+    closed: "Closed"
     none: "no task"
     blocked: " (blocked)"
   task:
+    closed: "task %{id} closed"
+    reopened: "task %{id} reopened"
+    closed_at: "closed: %{at}"
     created: "task %{id} created in %{project}"
     project: "project: %{project}"
     status: "status: %{status}"
@@ -60,6 +64,21 @@ cli:
     executions: "executions (%{count}):"
     no_executions: "no execution yet"
     execution_line: "%{id}  %{orchestration}  %{status}  %{started}"
+  release:
+    nothing: "nothing was left to free"
+    freed: "freed: %{kind} %{target}"
+    kept: "kept: %{kind} %{target} (%{reason})"
+    failed: "not freed: %{kind} %{target}: %{error}"
+    kind:
+      worktree: "worktree"
+      checkpoint_refs: "checkpoints"
+      branch: "branch"
+      session_dir: "session folder"
+    reason:
+      unmerged: "commits not merged into the base branch"
+      uncommitted_changes: "uncommitted changes"
+      worktree_kept: "its worktree is kept"
+      checked_out: "checked out in the repository"
   run:
     started: "execution %{id} started (%{status})"
   inbox:
@@ -110,6 +129,7 @@ cli:
 
 api:
   error:
+    task_closed: "the task is closed: reopen it first"
     bad_request: "invalid request"
     empty_title: "the title is empty"
     forbidden_origin: "the Origin header is not a local address"
@@ -267,6 +287,32 @@ ui:
     agent_finished: "%{agent} finished"
     before_step: "Before step %{step}"
     tests_green: "Tests green"
+  close_task:
+    button: "Close the task"
+    cancel: "Keep it open"
+    closed_group: "Closed"
+    confirm: "Close the task"
+    done: "The task is closed. What was freed and what was kept:"
+    explain: "The task leaves the kanban and the task lists. Its history, artifacts and journals are kept. HoneyPot removes the worktrees of its executions, their checkpoints, their session folders, and the hp/ branches already merged into the base branch."
+    failed: "%{kind} %{target}: not freed (%{error})"
+    freed: "%{kind} %{target}: removed"
+    keeps: "Nothing is lost: an unmerged branch and a worktree with uncommitted changes are kept. You can reopen the task later."
+    kept: "%{kind} %{target}: kept, %{reason}"
+    kind:
+      branch: "Branch"
+      checkpoint_refs: "Checkpoints"
+      session_dir: "Session folder"
+      worktree: "Worktree"
+    none_closed: "No closed task."
+    nothing: "Nothing to free: the executions had already been cleaned up."
+    ok: "OK"
+    reason:
+      checked_out: "it is the current branch"
+      uncommitted_changes: "it has uncommitted changes"
+      unmerged: "not merged into the base branch"
+      worktree_kept: "its worktree is kept"
+    reopen: "Reopen"
+    title: "Close “%{task}”?"
   cockpit:
     no_sessions: "No agent has started yet."
     open_chat: "Open the chat"

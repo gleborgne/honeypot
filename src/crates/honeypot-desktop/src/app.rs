@@ -12,8 +12,8 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trn};
 use crate::screens::{
-    chats, cockpit, inbox, kanban, launch, new_task, orchestrations, remove_project, review,
-    settings,
+    chats, close_task, cockpit, inbox, kanban, launch, new_task, orchestrations, remove_project,
+    review, settings,
 };
 use crate::store::Store;
 use crate::theme::{self, c};
@@ -59,6 +59,10 @@ pub struct Shell {
     pub launch: Option<launch::LaunchDialog>,
     /// Confirmation of "remove the project" (project settings).
     pub remove_project: Option<remove_project::RemoveProjectDialog>,
+    /// "Close the task" dialog, with its report once closed.
+    pub close_task: Option<close_task::CloseTaskDialog>,
+    /// The "Closed" section of the task list.
+    pub closed_tasks: close_task::ClosedTasksState,
     pub cockpit: cockpit::CockpitState,
     pub inbox: inbox::InboxState,
     pub kanban: kanban::KanbanState,
@@ -90,6 +94,8 @@ impl Shell {
             addable_projects: Vec::new(),
             launch: None,
             remove_project: None,
+            close_task: None,
+            closed_tasks: close_task::ClosedTasksState::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
             inbox: inbox::InboxState::default(),
             kanban: kanban::KanbanState::new(window, cx),
@@ -699,6 +705,9 @@ impl Render for Shell {
         }
         if self.remove_project.is_some() {
             root = root.child(remove_project::render(self, cx));
+        }
+        if self.close_task.is_some() {
+            root = root.child(close_task::render(self, cx));
         }
         root
     }

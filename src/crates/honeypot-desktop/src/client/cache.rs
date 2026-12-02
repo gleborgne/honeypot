@@ -27,6 +27,7 @@ enum Key {
     Projects,
     Counters,
     Kanban,
+    ClosedTasks,
     Inbox,
     Execution(TaskId),
     Log(ExecutionId),
@@ -46,6 +47,7 @@ enum Value {
     Projects(Vec<ProjectSummary>),
     Counters(Counters),
     Kanban(Vec<TaskCard>),
+    ClosedTasks(Vec<ClosedTask>),
     Inbox(Vec<Decision>),
     Execution(Option<Box<ExecutionView>>),
     Log(Vec<LogEntry>),
@@ -65,6 +67,7 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Projects => Value::Projects(client.projects()?),
         Key::Counters => Value::Counters(client.counters()?),
         Key::Kanban => Value::Kanban(client.kanban()?),
+        Key::ClosedTasks => Value::ClosedTasks(client.closed_tasks()?),
         Key::Inbox => Value::Inbox(client.inbox()?),
         Key::Execution(task) => Value::Execution(client.execution(task)?.map(Box::new)),
         Key::Log(execution) => Value::Log(client.log(execution)?),
@@ -270,6 +273,21 @@ impl ServiceClient for CachedClient {
 
     fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId> {
         self.wrote(self.inner.create_task(request))
+    }
+
+    fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {
+        self.read(Key::ClosedTasks, |v| match v {
+            Value::ClosedTasks(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+        self.wrote(self.inner.close_task(project, task))
+    }
+
+    fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()> {
+        self.wrote(self.inner.reopen_task(project, task))
     }
 
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
@@ -508,6 +526,15 @@ mod tests {
                 unimplemented!()
             }
             fn create_task(&self, _: NewTaskRequest) -> ClientResult<TaskId> {
+                unimplemented!()
+            }
+            fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {
+                unimplemented!()
+            }
+            fn close_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+                unimplemented!()
+            }
+            fn reopen_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<()> {
                 unimplemented!()
             }
             fn start_execution(&self, _: &TaskId, _: LaunchOptions) -> ClientResult<ExecutionId> {

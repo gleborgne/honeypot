@@ -8,6 +8,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use jiff::Timestamp;
+
 use honeypot_core::{
     ChatId, ExecutionId, ExecutionStatus, ProjectId, RequestId, StepId, StepState, TaskId,
 };
@@ -32,6 +34,8 @@ struct State {
     added: Vec<ProjectId>,
     /// Projects of the demo root folder removed from the app (they can be added again).
     removed: Vec<ProjectId>,
+    /// Closed tasks, most recently closed first, with their closing time.
+    closed: Vec<(TaskCard, Timestamp)>,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -56,6 +60,7 @@ impl MockClient {
             next_id: 1,
             added: Vec::new(),
             removed: Vec::new(),
+            closed: Vec::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -268,6 +273,76 @@ impl ServiceClient for MockClient {
         card.badges.clear();
         s.changed();
         Ok(exec_id(task.as_str()))
+    }
+
+    fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {
+        Ok(self
+            .lock()
+            .closed
+            .iter()
+            .map(|(card, at)| ClosedTask {
+                id: card.id.clone(),
+                project: card.project.clone(),
+                title: card.title.clone(),
+                closed_at: Some(*at),
+            })
+            .collect())
+    }
+
+    fn close_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+        let mut s = self.lock();
+        let card = s.task_mut(task)?.clone();
+        if !card.status.is_some_and(api::is_final) {
+            return Err(ClientError::Api {
+                code: "execution_active".into(),
+                message: "the task has an execution in progress".into(),
+            });
+        }
+        s.tasks.retain(|t| &t.id != task);
+        s.closed.insert(0, (card, Timestamp::now()));
+        s.changed();
+        let exec = exec_id(task.as_str());
+        let line = |kind: &str, target: String, outcome, reason: Option<&str>| ReleasedLine {
+            kind: kind.into(),
+            repo: Some("app".into()),
+            target,
+            outcome,
+            reason: reason.map(Into::into),
+            error: None,
+        };
+        Ok(vec![
+            line(
+                "worktree",
+                format!("…/executions/{exec}/worktrees/app"),
+                ReleaseOutcome::Freed,
+                None,
+            ),
+            line(
+                "checkpoint_refs",
+                format!("refs/honeypot/{exec}/"),
+                ReleaseOutcome::Freed,
+                None,
+            ),
+            line(
+                "branch",
+                format!("hp/{exec}"),
+                ReleaseOutcome::Kept,
+                Some("unmerged"),
+            ),
+        ])
+    }
+
+    fn reopen_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<()> {
+        let mut s = self.lock();
+        let at = s
+            .closed
+            .iter()
+            .position(|(card, _)| &card.id == task)
+            .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
+        let (card, _) = s.closed.remove(at);
+        s.tasks.push(card);
+        s.changed();
+        Ok(())
     }
 
     fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
@@ -1716,6 +1791,35 @@ mod tests {
         ));
         client.add_project(&free).unwrap();
         assert!(client.projects().unwrap().iter().any(|p| p.id == free));
+    }
+
+    #[test]
+    fn closing_a_finished_task_moves_it_out_of_the_kanban_until_reopened() {
+        let client = MockClient::new();
+        let tasks = client.kanban().unwrap();
+        // A live task refuses the close, like the service.
+        if let Some(live) = tasks
+            .iter()
+            .find(|t| t.status.is_some_and(|s| !api::is_final(s)))
+        {
+            assert!(matches!(
+                client.close_task(&live.project, &live.id),
+                Err(ClientError::Api { ref code, .. }) if code == "execution_active"
+            ));
+        }
+        let done = tasks
+            .iter()
+            .find(|t| t.status.is_some_and(api::is_final))
+            .expect("a finished demo task")
+            .clone();
+        let report = client.close_task(&done.project, &done.id).unwrap();
+        assert!(!report.is_empty());
+        assert!(client.kanban().unwrap().iter().all(|t| t.id != done.id));
+        assert_eq!(client.closed_tasks().unwrap()[0].id, done.id);
+
+        client.reopen_task(&done.project, &done.id).unwrap();
+        assert!(client.kanban().unwrap().iter().any(|t| t.id == done.id));
+        assert!(client.closed_tasks().unwrap().is_empty());
     }
 
     #[test]
