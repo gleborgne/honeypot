@@ -174,6 +174,7 @@ fn decision_toast(lang: &str, d: &Decision) -> Toast {
         DecisionBody::PlanReview { title, .. } => ("ui.notify.plan_review", title.as_str()),
         DecisionBody::DiffReview { summary, .. } => ("ui.notify.review", summary.as_str()),
         DecisionBody::StepFailure { error, .. } => ("ui.notify.step_failure", error.as_str()),
+        DecisionBody::TaskProposal { title, .. } => ("ui.notify.proposal", title.as_str()),
     };
     Toast {
         title: title(lang, key),
@@ -279,6 +280,7 @@ mod tests {
             task: "t1".into(),
             task_title: "Add login".into(),
             project: project.into(),
+            project_name: String::new(),
             step: "s1".into(),
             minutes_ago: 0,
             body,

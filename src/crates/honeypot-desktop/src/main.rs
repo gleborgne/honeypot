@@ -108,7 +108,13 @@ fn main() {
         honeypot_i18n::set_locale(lang);
     }
     let client: Arc<dyn ServiceClient> = if args.mock {
-        Arc::new(MockClient::new())
+        // Some screens need a demo in a given state (the empty inbox, a review without verdict).
+        let mock = MockClient::new();
+        Arc::new(match args.screen.as_deref() {
+            Some("inbox-empty") => mock.without_decisions(),
+            Some("review-bare") => mock.without_verdict(),
+            _ => mock,
+        })
     } else {
         // Same discovery as the CLI; a missing service or token shows in the app's banner.
         let address = ServiceAddress::discover(args.url.clone(), args.token.clone());

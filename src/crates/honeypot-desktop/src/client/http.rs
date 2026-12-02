@@ -744,14 +744,25 @@ impl ServiceClient for HttpClient {
     fn inbox(&self) -> ClientResult<Vec<Decision>> {
         let inbox: api::ApiInbox = self.get("/inbox")?;
         let now = Timestamp::now();
-        Ok(inbox
+        let mut decisions: Vec<Decision> = inbox
             .items
             .iter()
             .map(|item| api::decision(item, now))
-            .collect())
+            .collect();
+        decisions.extend(
+            inbox
+                .proposals
+                .iter()
+                .map(|item| api::proposal_decision(item, now)),
+        );
+        Ok(decisions)
     }
 
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {
+        if let Some((path, body)) = api::proposal_call(request, &answer.answer) {
+            self.send(Method::POST, &path, Some(&body))?;
+            return Ok(());
+        }
         let Some(body) = api::answer_body(&answer) else {
             // "Pause the task": the request stays waiting, the execution pauses.
             return self.pause_for(request);
@@ -792,6 +803,34 @@ impl ServiceClient for HttpClient {
             .find(|a| a.name == "summary.md")
             .map(|a| a.step.to_string())
             .unwrap_or_default();
+        // The reviewer's verdict, when an agent submitted one.
+        let verdict = api::verdict_artifact(&exec.artifacts)
+            .and_then(|name| self.artifact(&id, &name).ok())
+            .and_then(|json| api::parse_verdict(&json));
+        let criteria = match &verdict {
+            Some(v) if !v.criteria.is_empty() => v.criteria.clone(),
+            _ => detail
+                .success_criteria
+                .iter()
+                .map(|text| CriterionView {
+                    text: text.clone(),
+                    proof: Proof::ToVerify,
+                    checked: false,
+                    comment: None,
+                })
+                .collect(),
+        };
+        let worktrees = exec
+            .workspace
+            .iter()
+            .flat_map(|w| &w.repos)
+            .filter(|r| !r.workdir.is_empty())
+            .map(|r| Worktree {
+                repo: r.name.clone(),
+                branch: r.branch.clone(),
+                path: r.workdir.clone(),
+            })
+            .collect();
         Ok(ReviewView {
             task: task.clone(),
             execution: id.clone(),
@@ -802,17 +841,10 @@ impl ServiceClient for HttpClient {
             steps_total: view.steps.len(),
             summary_author,
             summary_md,
-            blocking_points: 0,
-            tests_passed: 0,
-            criteria: detail
-                .success_criteria
-                .iter()
-                .map(|text| CriterionView {
-                    text: text.clone(),
-                    proof: Proof::ToVerify,
-                    checked: false,
-                })
-                .collect(),
+            verdict,
+            criteria,
+            worktrees,
+            rollback: view.checkpoints.last().cloned(),
             diff: self.diff(&id).unwrap_or_default(),
         })
     }

@@ -21,6 +21,8 @@ pub struct MockClient {
 }
 
 struct State {
+    /// The review screen shows a verdict (false: no reviewer submitted one).
+    with_verdict: bool,
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     orchestrations: Vec<OrchestrationSummary>,
@@ -51,8 +53,35 @@ const ADDABLE: [&str; 2] = ["docs-site", "mobile-app"];
 const LIVE_TASK: &str = "t-azure";
 
 impl MockClient {
+    /// A demo where nothing waits for the human (the empty inbox).
+    pub fn without_decisions(self) -> Self {
+        {
+            let mut s = self.lock();
+            s.decisions.clear();
+            for card in &mut s.tasks {
+                card.badges.retain(|b| {
+                    !matches!(
+                        b,
+                        Badge::PermissionAsked
+                            | Badge::PlanToValidate
+                            | Badge::Question
+                            | Badge::StepFailed
+                    )
+                });
+            }
+        }
+        self
+    }
+
+    /// A demo whose reviews carry no verdict of an agent.
+    pub fn without_verdict(self) -> Self {
+        self.lock().with_verdict = false;
+        self
+    }
+
     pub fn new() -> Self {
         let state = Arc::new(Mutex::new(State {
+            with_verdict: true,
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             orchestrations: sample_orchestrations(),
@@ -667,6 +696,27 @@ impl ServiceClient for MockClient {
             .position(|d| &d.id == request)
             .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
         let decision = s.decisions.remove(pos);
+        if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
+            if let Answer::AcceptProposal(edits) = answer.answer {
+                let id = TaskId::from(format!("t-new-{}", s.next_id));
+                s.next_id += 1;
+                let mut card = task(
+                    id.as_str(),
+                    decision.project.as_str(),
+                    &edits.title,
+                    "feature-standard",
+                    None,
+                    0,
+                    None,
+                    vec![],
+                );
+                card.orchestration = "feature-standard".into();
+                s.details.insert(id, (edits.description, edits.criteria));
+                s.tasks.push(card);
+            }
+            s.changed();
+            return Ok(());
+        }
         let card = s.task_mut(&decision.task)?;
         card.badges.retain(|b| {
             !matches!(
@@ -693,7 +743,7 @@ impl ServiceClient for MockClient {
                 card.steps_done += 1;
                 card.status = Some(ExecutionStatus::Running);
             }
-            Answer::RequestChanges | Answer::Reject => {
+            Answer::RequestChanges => {
                 card.steps_done = card.steps_done.saturating_sub(2).max(2);
                 card.status = Some(ExecutionStatus::Running);
             }
@@ -713,6 +763,7 @@ impl ServiceClient for MockClient {
         if card.status != Some(ExecutionStatus::WaitingReview) {
             return Err(ClientError::NotFound(format!("review of {task}")));
         }
+        let with_verdict = s.with_verdict;
         Ok(ReviewView {
             task: task.clone(),
             execution: exec_id(task.as_str()),
@@ -723,13 +774,35 @@ impl ServiceClient for MockClient {
             steps_total: 7,
             summary_author: "rapporteur".into(),
             summary_md: "Le thème sombre couvre les 14 écrans du back-office. Les couleurs passent par des variables : un seul fichier change le thème.\n\n- Les contrastes passent le seuil d'accessibilité (4,5 pour 1).\n- Point ouvert : les graphiques gardent un fond blanc. L'agent propose une tâche à part.\n".into(),
-            blocking_points: 0,
-            tests_passed: 212,
-            criteria: vec![
-                CriterionView { text: "Tous les écrans du back-office suivent le thème.".into(), proof: Proof::VerifiedBy("review-adverse".into()), checked: true },
-                CriterionView { text: "Les contrastes passent 4,5 pour 1.".into(), proof: Proof::AutoTest("theme.spec.ts".into()), checked: true },
-                CriterionView { text: "Le choix du thème est gardé après rechargement.".into(), proof: Proof::ToVerify, checked: false },
-            ],
+            verdict: with_verdict.then(|| VerdictView {
+                kind: VerdictKind::ChangesRequested,
+                agent: "review-adverse".into(),
+                points: vec![
+                    "Le choix du thème n'est pas gardé après rechargement de la page.".into(),
+                ],
+                criteria: sample_verdict_criteria(),
+            }),
+            criteria: if with_verdict {
+                sample_verdict_criteria()
+            } else {
+                vec![
+                    "Tous les écrans du back-office suivent le thème.".to_owned(),
+                    "Les contrastes passent 4,5 pour 1.".to_owned(),
+                ]
+                .into_iter()
+                .map(|text| CriterionView { text, proof: Proof::ToVerify, checked: false, comment: None })
+                .collect()
+            },
+            worktrees: vec![Worktree {
+                repo: "back-office".into(),
+                branch: Some("honeypot/theme-sombre".into()),
+                path: "C:/Users/demo/HoneyPot/worktrees/theme-sombre".into(),
+            }],
+            rollback: Some(Checkpoint {
+                id: "implementation".into(),
+                label: CheckpointLabel::BeforeStep(StepId::from("implementation")),
+                minutes_ago: 52,
+            }),
             diff: theme_diff(),
         })
     }
@@ -1106,6 +1179,12 @@ fn sample_decisions() -> Vec<Decision> {
         task: TaskId::from(task),
         task_title: title.into(),
         project: ProjectId::from(project),
+        project_name: match project {
+            "api-events" => "API Événements".into(),
+            "inwink-front" => "Inwink Front".into(),
+            "honeypot" => "HoneyPot".into(),
+            other => other.into(),
+        },
         step: StepId::from(step),
         minutes_ago,
         body,
@@ -1184,6 +1263,61 @@ fn sample_decisions() -> Vec<Decision> {
                 files: 14,
             },
         ),
+        d(
+            "prop-charts",
+            "t-theme",
+            "Thème sombre du back-office",
+            "inwink-front",
+            "implementation",
+            40,
+            DecisionBody::TaskProposal {
+                title: "Adapter les graphiques au thème sombre".into(),
+                description: "Les graphiques gardent un fond blanc en thème sombre. Ils sont dessinés par une bibliothèque à part : il faut lui passer les couleurs du thème.".into(),
+                criteria: vec![
+                    "Les graphiques suivent le thème choisi.".into(),
+                    "Aucun fond blanc ne reste en thème sombre.".into(),
+                ],
+                proposed_by: "dev-1".into(),
+            },
+        ),
+        d(
+            "prop-dead-code",
+            "t-dates",
+            "Migrer l'API dates",
+            "api-events",
+            "implementation",
+            95,
+            DecisionBody::TaskProposal {
+                title: "Supprimer l'ancien format de date".into(),
+                description: String::new(),
+                criteria: vec![],
+                proposed_by: "reviewer".into(),
+            },
+        ),
+    ]
+}
+
+fn sample_verdict_criteria() -> Vec<CriterionView> {
+    let who = || "review-adverse".to_owned();
+    vec![
+        CriterionView {
+            text: "Tous les écrans du back-office suivent le thème.".into(),
+            proof: Proof::VerifiedBy(who()),
+            checked: true,
+            comment: Some("Les 14 écrans ont été parcourus.".into()),
+        },
+        CriterionView {
+            text: "Les contrastes passent 4,5 pour 1.".into(),
+            proof: Proof::AutoTest("theme.spec.ts".into()),
+            checked: true,
+            comment: None,
+        },
+        CriterionView {
+            text: "Le choix du thème est gardé après rechargement.".into(),
+            proof: Proof::NotMet(who()),
+            checked: false,
+            comment: Some("Le thème revient au clair après F5.".into()),
+        },
     ]
 }
 

@@ -60,9 +60,74 @@ pub fn open(path: &str) -> Result<(), String> {
         .map_err(|e| format!("{program}: {e}"))
 }
 
+/// Opens the folder `dir` in the user's IDE: `$VISUAL` / `$EDITOR` when set, else the system
+/// opens the folder (the file explorer).
+pub fn open_folder(dir: &str) -> Result<(), String> {
+    open(dir)
+}
+
+/// Programs that open a terminal in `dir`, best first, without running anything. A candidate
+/// is `(program, arguments, directory to start it in)`.
+pub fn terminal_candidates(dir: &str) -> Vec<(String, Vec<String>, Option<String>)> {
+    let own = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+    if cfg!(windows) {
+        vec![
+            ("wt".into(), own(&["-d", dir]), None),
+            (
+                "cmd".into(),
+                own(&["/C", "start", "", "/D", dir, "cmd"]),
+                None,
+            ),
+        ]
+    } else if cfg!(target_os = "macos") {
+        vec![("open".into(), own(&["-a", "Terminal", dir]), None)]
+    } else {
+        vec![
+            ("x-terminal-emulator".into(), vec![], Some(dir.to_owned())),
+            ("gnome-terminal".into(), vec![], Some(dir.to_owned())),
+            ("konsole".into(), vec![], Some(dir.to_owned())),
+        ]
+    }
+}
+
+/// Opens a terminal in `dir` without waiting for it. The error is a short reason.
+pub fn open_terminal(dir: &str) -> Result<(), String> {
+    let mut last = String::from("no terminal found");
+    for (program, args, cwd) in terminal_candidates(dir) {
+        let mut command = Command::new(&program);
+        command
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if let Some(cwd) = &cwd {
+            command.current_dir(cwd);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        match command.spawn() {
+            Ok(_) => return Ok(()),
+            Err(e) => last = format!("{program}: {e}"),
+        }
+    }
+    Err(last)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_is_started_in_the_folder() {
+        let candidates = terminal_candidates("C:/work/tree");
+        assert!(!candidates.is_empty());
+        assert!(candidates.iter().all(|(_, args, cwd)| {
+            args.iter().any(|a| a == "C:/work/tree") || cwd.as_deref() == Some("C:/work/tree")
+        }));
+    }
 
     #[test]
     fn visual_wins_over_editor_and_keeps_its_arguments() {
