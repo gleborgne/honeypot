@@ -4,7 +4,8 @@
 //! The module has three parts:
 //!
 //! - [`Tracker`]: pure logic. It diffs the inbox and the task cards between two polls and says
-//!   which [`Toast`]s to show (dedupe, the two settings, texts). Unit-tested, no I/O.
+//!   which [`Toast`]s to show (dedupe, the four switches of the machine settings, texts).
+//!   Unit-tested, no I/O.
 //! - [`Notifier`]: the one-method seam over the OS. [`OsNotifier`] is the real one.
 //! - [`spawn`]: a background thread that feeds the tracker from a [`ServiceClient`]. It lives
 //!   as long as the process, not as long as the window: the tray keeps the app running with
@@ -18,16 +19,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::RecvTimeoutError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 
-use crate::client::{Decision, DecisionBody, ServiceClient, TaskCard};
+use crate::client::{Decision, DecisionBody, NotificationSettings, ServiceClient, TaskCard};
 
 /// Longest detail text in a toast body (Windows truncates anyway; keep it readable).
 const DETAIL_MAX_CHARS: usize = 120;
 /// How often the lists are read even without a service event (the cache refetches by TTL).
 const POLL_EVERY: Duration = Duration::from_secs(3);
+/// How often the switches are read again from the machine settings.
+const PREFS_EVERY: Duration = Duration::from_secs(10);
 
 /// A notification, already translated.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,21 +44,16 @@ pub trait Notifier: Send + 'static {
     fn show(&self, toast: &Toast) -> Result<(), String>;
 }
 
-/// The two switches of the project settings (`notify_waiting`, `notify_finished`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NotifyPrefs {
-    pub waiting: bool,
-    pub finished: bool,
-}
+/// The four switches of the machine settings (approval, question, review, finished). While
+/// the settings are not known yet, all are on (`Default`).
+pub type NotifyPrefs = NotificationSettings;
 
-impl Default for NotifyPrefs {
-    /// Used while the settings are not known yet: both on. A toast for the end of an execution
-    /// is low volume (one per run) and the usual reason to leave the app in the tray.
-    fn default() -> Self {
-        Self {
-            waiting: true,
-            finished: true,
-        }
+/// Whether the switches let an inbox item through.
+fn wants(prefs: &NotifyPrefs, body: &DecisionBody) -> bool {
+    match body {
+        DecisionBody::Permission { .. } => prefs.approval,
+        DecisionBody::Question { .. } | DecisionBody::StepFailure { .. } => prefs.question,
+        DecisionBody::PlanReview { .. } | DecisionBody::DiffReview { .. } => prefs.review,
     }
 }
 
@@ -78,7 +76,7 @@ impl Tracker {
         &mut self,
         lang: &str,
         items: &[Decision],
-        prefs: impl Fn(&ProjectId) -> NotifyPrefs,
+        prefs: &NotifyPrefs,
     ) -> Vec<Toast> {
         let current: HashSet<RequestId> = items.iter().map(|d| d.id.clone()).collect();
         // Answered items leave the set, so it never grows without bound.
@@ -87,7 +85,7 @@ impl Tracker {
         };
         items
             .iter()
-            .filter(|d| !previous.contains(&d.id) && prefs(&d.project).waiting)
+            .filter(|d| !previous.contains(&d.id) && wants(prefs, &d.body))
             .map(|d| decision_toast(lang, d))
             .collect()
     }
@@ -98,7 +96,7 @@ impl Tracker {
         &mut self,
         lang: &str,
         cards: &[TaskCard],
-        prefs: impl Fn(&ProjectId) -> NotifyPrefs,
+        prefs: &NotifyPrefs,
     ) -> Vec<Toast> {
         let current: HashMap<TaskId, Option<ExecutionStatus>> =
             cards.iter().map(|c| (c.id.clone(), c.status)).collect();
@@ -113,7 +111,7 @@ impl Tracker {
                     card.status,
                     Some(ExecutionStatus::Succeeded | ExecutionStatus::Failed)
                 );
-                was_running && ends_now && prefs(&card.project).finished
+                was_running && ends_now && prefs.finished
             })
             .map(|card| finished_toast(lang, card))
             .collect()
@@ -217,27 +215,29 @@ impl Notifier for OsNotifier {
 
 // ---------------------------------------------------------------- the feed
 
-/// Settings of a project, or the defaults while they are not available.
-fn prefs_of(client: &dyn ServiceClient, project: &ProjectId) -> NotifyPrefs {
+/// The switches of the machine settings, or all on while they are not available.
+fn read_prefs(client: &dyn ServiceClient) -> NotifyPrefs {
     client
-        .project_settings(project)
-        .map(|s| NotifyPrefs {
-            waiting: s.notify_waiting,
-            finished: s.notify_finished,
-        })
+        .global_settings()
+        .map(|g| g.settings.notifications)
         .unwrap_or_default()
 }
 
 /// One round: read the lists, show the toasts. A failed read (service down, cache still
 /// loading) is skipped; the next round tries again.
-pub fn poll_once(client: &dyn ServiceClient, tracker: &mut Tracker, notifier: &dyn Notifier) {
+pub fn poll_once(
+    client: &dyn ServiceClient,
+    tracker: &mut Tracker,
+    prefs: &NotifyPrefs,
+    notifier: &dyn Notifier,
+) {
     let lang = honeypot_i18n::current_locale();
     let mut toasts = Vec::new();
     if let Ok(items) = client.inbox() {
-        toasts.extend(tracker.observe_inbox(&lang, &items, |p| prefs_of(client, p)));
+        toasts.extend(tracker.observe_inbox(&lang, &items, prefs));
     }
     if let Ok(cards) = client.kanban() {
-        toasts.extend(tracker.observe_tasks(&lang, &cards, |p| prefs_of(client, p)));
+        toasts.extend(tracker.observe_tasks(&lang, &cards, prefs));
     }
     for toast in &toasts {
         if let Err(error) = notifier.show(toast) {
@@ -253,8 +253,17 @@ pub fn spawn(client: Arc<dyn ServiceClient>, notifier: impl Notifier) {
         .name("honeypot-notify".into())
         .spawn(move || {
             let mut tracker = Tracker::new();
+            let mut prefs: Option<(Instant, NotifyPrefs)> = None;
             loop {
-                poll_once(client.as_ref(), &mut tracker, &notifier);
+                let current = match prefs {
+                    Some((read, current)) if read.elapsed() < PREFS_EVERY => current,
+                    _ => {
+                        let current = read_prefs(client.as_ref());
+                        prefs = Some((Instant::now(), current));
+                        current
+                    }
+                };
+                poll_once(client.as_ref(), &mut tracker, &current, &notifier);
                 match events.recv_timeout(POLL_EVERY) {
                     Ok(_) => while events.try_recv().is_ok() {},
                     Err(RecvTimeoutError::Timeout) => {}
@@ -316,31 +325,31 @@ mod tests {
         }
     }
 
-    fn all_on(_: &ProjectId) -> NotifyPrefs {
+    fn all_on() -> NotifyPrefs {
         NotifyPrefs::default()
     }
 
     #[test]
     fn items_present_at_start_are_not_notified_but_new_ones_are_once() {
         let mut tracker = Tracker::new();
-        let first = tracker.observe_inbox("en", &[permission("r1")], all_on);
+        let first = tracker.observe_inbox("en", &[permission("r1")], &all_on());
         assert!(first.is_empty());
         let both = [permission("r1"), permission("r2")];
-        let toasts = tracker.observe_inbox("en", &both, all_on);
+        let toasts = tracker.observe_inbox("en", &both, &all_on());
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].title, "HoneyPot — Permission requested");
         assert_eq!(toasts[0].body, "demo · Add login — Bash: cargo test");
         // Same list again (a refresh, a reconnect): nothing.
-        assert!(tracker.observe_inbox("en", &both, all_on).is_empty());
+        assert!(tracker.observe_inbox("en", &both, &all_on()).is_empty());
     }
 
     #[test]
     fn an_empty_first_read_is_a_baseline_too() {
         let mut tracker = Tracker::new();
-        assert!(tracker.observe_inbox("en", &[], all_on).is_empty());
+        assert!(tracker.observe_inbox("en", &[], &all_on()).is_empty());
         assert_eq!(
             tracker
-                .observe_inbox("en", &[permission("r1")], all_on)
+                .observe_inbox("en", &[permission("r1")], &all_on())
                 .len(),
             1
         );
@@ -393,27 +402,37 @@ mod tests {
     }
 
     #[test]
-    fn the_waiting_switch_filters_by_project() {
+    fn the_switches_filter_by_kind() {
         let mut tracker = Tracker::new();
-        tracker.observe_inbox("en", &[], all_on);
-        let items = [
-            permission("r1"),
+        tracker.observe_inbox("en", &[], &all_on());
+        let question = |id: &str| {
             decision(
-                "r2",
-                "quiet",
+                id,
+                "demo",
                 DecisionBody::Question {
                     text: "?".into(),
                     options: Vec::new(),
                 },
-            ),
-        ];
-        let toasts = tracker.observe_inbox("en", &items, |p| NotifyPrefs {
-            waiting: p.to_string() != "quiet",
-            finished: true,
-        });
+            )
+        };
+        let items = [permission("r1"), question("r2")];
+        let no_questions = NotifyPrefs {
+            question: false,
+            ..all_on()
+        };
+        let toasts = tracker.observe_inbox("en", &items, &no_questions);
         assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].title, "HoneyPot — Permission requested");
+        let no_approvals = NotifyPrefs {
+            approval: false,
+            ..all_on()
+        };
+        let later = [permission("r3"), question("r4")];
+        let toasts = tracker.observe_inbox("en", &later, &no_approvals);
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].title, "HoneyPot — Question from an agent");
         // A muted item is still remembered: it does not toast later when the switch flips.
-        assert!(tracker.observe_inbox("en", &items, all_on).is_empty());
+        assert!(tracker.observe_inbox("en", &later, &all_on()).is_empty());
     }
 
     #[test]
@@ -434,13 +453,13 @@ mod tests {
     fn a_running_execution_that_ends_notifies_once() {
         let mut tracker = Tracker::new();
         let running = [card("t1", Some(ExecutionStatus::Running))];
-        assert!(tracker.observe_tasks("en", &running, all_on).is_empty());
+        assert!(tracker.observe_tasks("en", &running, &all_on()).is_empty());
         let done = [card("t1", Some(ExecutionStatus::Succeeded))];
-        let toasts = tracker.observe_tasks("en", &done, all_on);
+        let toasts = tracker.observe_tasks("en", &done, &all_on());
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].title, "HoneyPot — Execution finished");
         assert_eq!(toasts[0].body, "demo · Add login");
-        assert!(tracker.observe_tasks("en", &done, all_on).is_empty());
+        assert!(tracker.observe_tasks("en", &done, &all_on()).is_empty());
     }
 
     #[test]
@@ -452,13 +471,13 @@ mod tests {
             card("t2", Some(ExecutionStatus::Running)),
             card("t3", Some(ExecutionStatus::WaitingReview)),
         ];
-        assert!(tracker.observe_tasks("en", &start, all_on).is_empty());
+        assert!(tracker.observe_tasks("en", &start, &all_on()).is_empty());
         let later = [
             card("t1", Some(ExecutionStatus::Failed)),
             card("t2", Some(ExecutionStatus::Failed)),
             card("t3", Some(ExecutionStatus::Cancelled)),
         ];
-        let toasts = tracker.observe_tasks("en", &later, all_on);
+        let toasts = tracker.observe_tasks("en", &later, &all_on());
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].title, "HoneyPot — Execution failed");
     }
@@ -466,13 +485,17 @@ mod tests {
     #[test]
     fn the_finished_switch_turns_the_toast_off() {
         let mut tracker = Tracker::new();
-        tracker.observe_tasks("en", &[card("t1", Some(ExecutionStatus::Running))], all_on);
+        tracker.observe_tasks(
+            "en",
+            &[card("t1", Some(ExecutionStatus::Running))],
+            &all_on(),
+        );
         let done = [card("t1", Some(ExecutionStatus::Succeeded))];
-        let off = |_: &ProjectId| NotifyPrefs {
-            waiting: true,
+        let off = NotifyPrefs {
             finished: false,
+            ..all_on()
         };
-        assert!(tracker.observe_tasks("en", &done, off).is_empty());
+        assert!(tracker.observe_tasks("en", &done, &off).is_empty());
     }
 
     struct Recorder(Arc<Mutex<Vec<Toast>>>);
@@ -491,8 +514,9 @@ mod tests {
         let shown = Arc::new(Mutex::new(Vec::new()));
         let notifier = Recorder(shown.clone());
         let mut tracker = Tracker::new();
-        poll_once(&client, &mut tracker, &notifier);
-        poll_once(&client, &mut tracker, &notifier);
+        let prefs = read_prefs(&client);
+        poll_once(&client, &mut tracker, &prefs, &notifier);
+        poll_once(&client, &mut tracker, &prefs, &notifier);
         assert!(shown.lock().unwrap().is_empty());
     }
 }

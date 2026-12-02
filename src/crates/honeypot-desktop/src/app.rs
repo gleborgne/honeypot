@@ -12,9 +12,10 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trn};
 use crate::screens::{
-    agents, chats, close_task, cockpit, inbox, kanban, launch, new_task, orchestrations,
-    remove_project, review, settings,
+    agents, chats, close_task, cockpit, global_settings, inbox, kanban, launch, new_task,
+    onboarding, orchestrations, remove_project, review, settings,
 };
+use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel;
@@ -30,6 +31,8 @@ pub enum Route {
     Agents,
     Chats,
     Settings,
+    /// Settings of the machine: root folder, language, notifications, harnesses.
+    GlobalSettings,
 }
 
 impl Route {
@@ -44,6 +47,7 @@ impl Route {
             "agents" => Self::Agents,
             "chats" => Self::Chats,
             "settings" => Self::Settings,
+            "global-settings" => Self::GlobalSettings,
             _ => return None,
         })
     }
@@ -74,6 +78,13 @@ pub struct Shell {
     pub agents: agents::AgentsState,
     pub settings: settings::SettingsState,
     pub chats: chats::ChatsState,
+    /// The local service: started, watched and restarted by the app.
+    pub service: Supervisor,
+    /// Service state at the last pump: a change redraws and reloads.
+    service_seen: ServiceState,
+    /// First launch, connection and failed start screens.
+    pub startup: onboarding::StartupState,
+    pub global: global_settings::GlobalSettingsState,
     /// An image of a conversation shown large, over the screen.
     pub lightbox: Option<Arc<Image>>,
     events: Receiver<ServiceEvent>,
@@ -84,6 +95,7 @@ impl Shell {
     pub fn new(
         client: Arc<dyn ServiceClient>,
         route: Route,
+        service: Supervisor,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -108,12 +120,19 @@ impl Shell {
             agents: agents::AgentsState::default(),
             settings: settings::SettingsState::default(),
             chats: chats::ChatsState::new(window, cx),
+            service_seen: service.state(),
+            service,
+            startup: onboarding::StartupState::new(window, cx),
+            global: global_settings::GlobalSettingsState::default(),
             lightbox: None,
             events,
             tick: 0,
             store,
         };
         shell.enter_route(window, cx);
+        if matches!(shell.service_seen, ServiceState::Running { .. }) {
+            global_settings::load(&mut shell, window, cx);
+        }
         // Event pump: the service pushes change notices (and journal lines with the mock).
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -150,6 +169,18 @@ impl Shell {
                     dirty = true;
                 }
             }
+        }
+        // The service came up, went down or changed root folder.
+        let service = self.service.state();
+        if service != self.service_seen {
+            let up = matches!(service, ServiceState::Running { .. });
+            self.service_seen = service;
+            if up {
+                self.global.view = None;
+                global_settings::load(self, window, cx);
+                self.enter_route(window, cx);
+            }
+            changed = true;
         }
         // Images that arrived since the last pump: draw them.
         dirty |= self.store.thumbs.take_arrived();
@@ -189,7 +220,7 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => self.new_task.fill(&self.store),
-            Route::Inbox | Route::Kanban => {}
+            Route::Inbox | Route::Kanban | Route::GlobalSettings => {}
         }
         cx.notify();
     }
@@ -243,8 +274,12 @@ impl Shell {
             Route::Settings => {
                 let projects = self.store.projects.clone();
                 self.settings
-                    .load(self.project.clone(), &projects, &mut self.store)
+                    .load(self.project.clone(), &projects, &mut self.store);
+                if self.global.view.is_none() {
+                    global_settings::load(self, window, cx);
+                }
             }
+            Route::GlobalSettings => global_settings::load(self, window, cx),
             Route::Chats => {
                 let projects = self.store.projects.clone();
                 self.chats
@@ -344,6 +379,9 @@ impl Shell {
         self.review = review::ReviewState::new(window, cx);
         self.chats = chats::ChatsState::new(window, cx);
         self.inbox = inbox::InboxState::default();
+        let ready = self.startup.ready;
+        self.startup = onboarding::StartupState::new(window, cx);
+        self.startup.ready = ready;
         self.enter_route(window, cx);
         cx.notify();
     }
@@ -508,6 +546,10 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .min_w_0()
+                    .flex_shrink(1.)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
                     .text_size(px(theme::TEXT_META))
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(
@@ -522,9 +564,25 @@ impl Shell {
                     .child(harnesses),
             )
             .child(
-                button("new-task", tr("ui.header.new_task"), BtnKind::Primary).on_click(
-                    cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx)),
-                ),
+                onboarding::service_chip_content(self)
+                    .id("service-chip")
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .px_2()
+                    .h(px(28.))
+                    .rounded(theme::radius_small())
+                    .cursor_pointer()
+                    .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.go(Route::GlobalSettings, window, cx)
+                    })),
+            )
+            .child(
+                button("new-task", tr("ui.header.new_task"), BtnKind::Primary)
+                    .flex_none()
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx)),
+                    ),
             )
     }
 
@@ -625,17 +683,6 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match self.route.clone() {
-            Route::Cockpit => cockpit::render(self, window, cx),
-            Route::Inbox => inbox::render(self, window, cx),
-            Route::Kanban => kanban::render(self, window, cx),
-            Route::NewTask => new_task::render(self, window, cx),
-            Route::Review(_) => review::render(self, window, cx),
-            Route::Orchestrations => orchestrations::render(self, window, cx),
-            Route::Agents => agents::render(self, window, cx),
-            Route::Chats => chats::render(self, window, cx),
-            Route::Settings => settings::render(self, window, cx),
-        };
         let mut root = div()
             .id("shell")
             .track_focus(&self.focus)
@@ -646,8 +693,31 @@ impl Render for Shell {
             .bg(c(theme::BG))
             .text_color(c(theme::TEXT))
             .font_family(theme::SANS)
-            .text_size(px(theme::TEXT_BODY))
-            .child(self.header(cx));
+            .text_size(px(theme::TEXT_BODY));
+        // Until the service runs: its state (first launch, connecting, failed) and nothing else.
+        if !matches!(self.service.state(), ServiceState::Running { .. }) {
+            let startup = onboarding::render_startup(self, cx);
+            return root
+                .child(onboarding::minimal_header(self))
+                .child(div().flex_1().min_h_0().child(startup));
+        }
+        let body = if self.startup.ready {
+            onboarding::render_ready(self, cx)
+        } else {
+            match self.route.clone() {
+                Route::Cockpit => cockpit::render(self, window, cx),
+                Route::Inbox => inbox::render(self, window, cx),
+                Route::Kanban => kanban::render(self, window, cx),
+                Route::NewTask => new_task::render(self, window, cx),
+                Route::Review(_) => review::render(self, window, cx),
+                Route::Orchestrations => orchestrations::render(self, window, cx),
+                Route::Agents => agents::render(self, window, cx),
+                Route::Chats => chats::render(self, window, cx),
+                Route::Settings => settings::render(self, window, cx),
+                Route::GlobalSettings => global_settings::render(self, window, cx),
+            }
+        };
+        root = root.child(self.header(cx));
         // A lost connection explains the other errors: it is shown alone.
         let banner = match (&self.store.connection, &self.store.error) {
             (Some(reason), _) => Some(format!("{} {reason}", tr("ui.app.connection_lost"))),

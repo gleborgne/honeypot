@@ -155,7 +155,12 @@ impl HttpClient {
     }
 
     /// One request; the body of a 2xx answer as text.
-    fn send(&self, method: Method, path: &str, body: Option<&Value>) -> ClientResult<String> {
+    pub(super) fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> ClientResult<String> {
         let result = self.send_once(method.clone(), path, body);
         if result == Err(ClientError::Unauthorized) && self.reload_token() {
             return self.send_once(method, path, body);
@@ -192,7 +197,7 @@ impl HttpClient {
         })
     }
 
-    fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
+    pub(super) fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
         let text = self.send(Method::GET, path, None)?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
@@ -856,6 +861,18 @@ impl ServiceClient for HttpClient {
 
     fn reload_catalog(&self) -> ClientResult<()> {
         self.post::<Value>("/catalog/reload", &json!({})).map(drop)
+    }
+
+    fn global_settings(&self) -> ClientResult<GlobalSettings> {
+        self.get_global_settings()
+    }
+
+    fn save_global_settings(&self, settings: MachineSettings) -> ClientResult<GlobalSettings> {
+        self.put_global_settings(&settings)
+    }
+
+    fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
+        self.get_harness_health()
     }
 
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {

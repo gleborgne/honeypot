@@ -1310,12 +1310,6 @@ pub fn project_settings(project: &ApiProject, agents: &[ApiCatalogEntry]) -> Pro
             })
             .collect(),
         agents: agents.iter().map(agent_setting).collect(),
-        rules: String::new(),
-        harnesses: Vec::new(),
-        // The desktop app notifies for every project (see `notify.rs`); no per-project switch
-        // exists in the service yet, so the settings screen shows what is applied.
-        notify_waiting: true,
-        notify_finished: true,
     }
 }
 
