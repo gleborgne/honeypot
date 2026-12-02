@@ -91,6 +91,7 @@ fn summary(request: &DelegateRequest) -> WorkstreamSummary {
         last_activity: None,
         pending_decisions: 0,
         pull_requests: vec![],
+        consumes_parent_branch: false,
         summary_path: None,
         outputs: vec![],
         last_progress: None,

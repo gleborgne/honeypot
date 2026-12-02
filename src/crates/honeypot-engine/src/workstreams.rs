@@ -167,6 +167,10 @@ pub struct WorkstreamSummary {
     /// Decisions waiting for the human (questions, reviews, permissions, launch).
     pub pending_decisions: usize,
     pub pull_requests: Vec<String>,
+    /// The workstream got the parent's branches in its context: its PR builds on the
+    /// parent's, so it is merged after it.
+    #[serde(default)]
+    pub consumes_parent_branch: bool,
     /// `summary.md` of the latest execution, when written.
     #[serde(default)]
     pub summary_path: Option<PathBuf>,
@@ -232,4 +236,139 @@ pub trait WorkstreamHost: Send + Sync {
         question: &RequestId,
         note: Option<&str>,
     ) -> Result<(), ToolError>;
+}
+
+/// Marks of the section the engine keeps in the parent's `summary.md`.
+pub const REPORT_BEGIN: &str = "<!-- honeypot:workstreams:begin -->";
+pub const REPORT_END: &str = "<!-- honeypot:workstreams:end -->";
+
+fn state_label(w: &WorkstreamSummary) -> String {
+    use honeypot_i18n::translate;
+    let key = if !w.available {
+        "engine.workstreams.state.unavailable"
+    } else if w.end == Some(WorkstreamEnd::Refused) {
+        "engine.workstreams.state.refused"
+    } else if w.end == Some(WorkstreamEnd::Failed) {
+        "engine.workstreams.state.failed"
+    } else if w.end == Some(WorkstreamEnd::Cancelled) {
+        "engine.workstreams.state.cancelled"
+    } else if w.end == Some(WorkstreamEnd::Done) || w.closed {
+        "engine.workstreams.state.done"
+    } else if w.launch_pending {
+        "engine.workstreams.state.launch_pending"
+    } else if w.start == WorkstreamStart::AfterParent && w.execution.is_none() {
+        "engine.workstreams.state.after_parent"
+    } else {
+        "engine.workstreams.state.running"
+    };
+    translate(key, &[])
+}
+
+/// The deterministic report of the workstreams of a task (`workstreams.md`, and the
+/// section of the parent's `summary.md`): title, project, final state, PR links, and a
+/// merge-order note for the workstreams built on the parent's branches (rule 11).
+/// Empty when there are no workstreams.
+pub fn render_report(parent_title: &str, workstreams: &[WorkstreamSummary]) -> String {
+    use honeypot_i18n::translate;
+    if workstreams.is_empty() {
+        return String::new();
+    }
+    let mut out = format!("## {}\n\n", translate("engine.workstreams.title", &[]));
+    for w in workstreams {
+        out.push_str(&translate(
+            "engine.workstreams.item",
+            &[
+                ("title", w.title.clone()),
+                ("project", w.project.to_string()),
+                ("state", state_label(w)),
+            ],
+        ));
+        out.push('\n');
+        if w.pull_requests.is_empty() {
+            out.push_str(&format!(
+                "  - {}\n",
+                translate("engine.workstreams.no_pr", &[])
+            ));
+        } else {
+            for url in &w.pull_requests {
+                out.push_str(&format!(
+                    "  - {}\n",
+                    translate("engine.workstreams.pr", &[("url", url.clone())])
+                ));
+            }
+        }
+        if w.consumes_parent_branch {
+            out.push_str(&format!(
+                "  - {}\n",
+                translate(
+                    "engine.workstreams.merge_after",
+                    &[("parent", parent_title.to_owned())]
+                )
+            ));
+        }
+    }
+    out
+}
+
+/// Replaces (or appends) the marked workstreams section of `summary`. An empty `section`
+/// only removes an existing one.
+pub fn with_report_section(summary: &str, section: &str) -> String {
+    let base = match (summary.find(REPORT_BEGIN), summary.find(REPORT_END)) {
+        (Some(b), Some(e)) if b < e => {
+            let after = &summary[e + REPORT_END.len()..];
+            format!("{}{}", summary[..b].trim_end(), after.trim_end())
+        }
+        _ => summary.trim_end().to_owned(),
+    };
+    if section.trim().is_empty() {
+        return if base.is_empty() {
+            base
+        } else {
+            format!("{base}\n")
+        };
+    }
+    let sep = if base.is_empty() { "" } else { "\n\n" };
+    format!(
+        "{base}{sep}{REPORT_BEGIN}\n{}\n{REPORT_END}\n",
+        section.trim_end()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn summary(consumes: bool, prs: &[&str]) -> WorkstreamSummary {
+        serde_json::from_value(serde_json::json!({
+            "project": "api", "task": "t1", "title": "API part", "start": "now",
+            "available": true, "family": "done", "end": "done", "closed": false,
+            "launch_pending": false, "steps_done": 2, "steps_total": 2,
+            "pending_decisions": 0, "pull_requests": prs,
+            "consumes_parent_branch": consumes, "outputs": [], "questions": []
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_report_lists_state_prs_and_merge_order() {
+        let report = render_report(
+            "Ship",
+            &[summary(true, &["https://x/pr/1"]), summary(false, &[])],
+        );
+        assert!(report.contains("API part"), "{report}");
+        assert!(report.contains("api"), "{report}");
+        assert!(report.contains("https://x/pr/1"), "{report}");
+        assert_eq!(report.matches("\"Ship\"").count(), 1, "{report}");
+        assert!(render_report("Ship", &[]).is_empty());
+    }
+
+    #[test]
+    fn the_summary_section_is_replaced_not_duplicated() {
+        let once = with_report_section("# Done\n\nAll good.\n", "## W\n- a\n");
+        let twice = with_report_section(&once, "## W\n- b\n");
+        assert_eq!(twice.matches(REPORT_BEGIN).count(), 1, "{twice}");
+        assert!(twice.contains("- b") && !twice.contains("- a"), "{twice}");
+        assert!(twice.starts_with("# Done\n\nAll good."), "{twice}");
+        assert_eq!(with_report_section(&twice, ""), "# Done\n\nAll good.\n");
+    }
 }

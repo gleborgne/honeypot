@@ -84,6 +84,10 @@ pub struct TaskSpec {
     /// parent's work directories).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_only_dirs: Vec<std::path::PathBuf>,
+    /// Set when the execution is resumed after a restart of the service (§8, rule 10):
+    /// the current `task_status` of its workstreams, given to the supervisors it starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_notice: Option<String>,
 }
 
 impl TaskSpec {
@@ -97,6 +101,7 @@ impl TaskSpec {
             context: None,
             inputs: Vec::new(),
             read_only_dirs: Vec::new(),
+            restart_notice: None,
         }
     }
 

@@ -169,7 +169,6 @@ api:
     no_launch_request: "ce chantier n'a pas de lancement en attente d'accord"
     not_a_workstream: "cette tâche n'est pas un chantier"
     orchestration_required: "choisissez une orchestration : le projet n'en a pas par défaut"
-    too_many_workstreams: "la tâche a déjà le nombre maximal de chantiers"
     workstream_active: "un chantier de cette tâche est encore en cours"
     workstream_key_used: "un chantier de cette tâche utilise déjà cette clé"
     workstream_not_running: "rien ne tourne sur ce chantier"
@@ -269,6 +268,22 @@ engine:
       other: "La boucle « %{step} » a atteint sa limite de %{max} tours. Un tour de plus, accepter tel quel, ou abandonner ?"
   notify:
     step: "Notification de l'étape « %{step} »"
+  workstreams:
+    title: "Chantiers"
+    none: "Cette tâche n'a aucun chantier."
+    item: "- **%{title}** (projet %{project}) : %{state}"
+    no_pr: "Aucune pull request"
+    pr: "Pull request : %{url}"
+    merge_after: "À fusionner après la pull request de « %{parent} » (ce chantier s'appuie sur ses branches)."
+    state:
+      done: "terminé"
+      failed: "échoué"
+      cancelled: "annulé"
+      refused: "lancement refusé"
+      running: "en cours"
+      launch_pending: "en attente de l'approbation du lancement"
+      after_parent: "démarre quand l'exécution mère réussit"
+      unavailable: "indisponible (projet retiré)"
 
 ui:
   agents:

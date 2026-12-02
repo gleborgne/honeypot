@@ -169,7 +169,6 @@ api:
     no_launch_request: "this workstream has no launch waiting for approval"
     not_a_workstream: "this task is not a workstream"
     orchestration_required: "choose an orchestration: the project has no default one"
-    too_many_workstreams: "the task already has the maximum number of workstreams"
     workstream_active: "a workstream of this task is still running"
     workstream_key_used: "a workstream of this task already uses this key"
     workstream_not_running: "nothing runs on this workstream"
@@ -269,6 +268,22 @@ engine:
       other: "Loop \"%{step}\" reached its limit of %{max} iterations. One more round, accept as is, or abort?"
   notify:
     step: "Notification from step \"%{step}\""
+  workstreams:
+    title: "Workstreams"
+    none: "This task has no workstreams."
+    item: "- **%{title}** (project %{project}): %{state}"
+    no_pr: "No pull request"
+    pr: "Pull request: %{url}"
+    merge_after: "Merge after the pull request of \"%{parent}\" (this workstream builds on its branches)."
+    state:
+      done: "done"
+      failed: "failed"
+      cancelled: "cancelled"
+      refused: "launch refused"
+      running: "in progress"
+      launch_pending: "waiting for the launch approval"
+      after_parent: "starts once the parent run succeeds"
+      unavailable: "unavailable (project removed)"
 
 ui:
   agents:
