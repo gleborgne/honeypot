@@ -274,9 +274,29 @@ fn connecting() -> AnyElement {
     scroll("connecting", page)
 }
 
+/// `true` when the service output says its port is taken (`os error 10048` on Windows,
+/// `EADDRINUSE` elsewhere): another program, or a service that is still starting.
+pub fn port_in_use(failure: &Failure) -> bool {
+    let Failure::Exited(output) = failure else {
+        return false;
+    };
+    let output = output.to_lowercase();
+    [
+        "os error 10048",
+        "os error 98)",
+        "os error 48)",
+        "address already in use",
+        "address in use",
+        "addrinuse",
+    ]
+    .iter()
+    .any(|needle| output.contains(needle))
+}
+
 pub fn failure_text(failure: &Failure) -> String {
     let t = |key: &str, args: &[(&str, String)]| trf(key, args).to_string();
     match failure {
+        _ if port_in_use(failure) => t("ui.service.failure.port_in_use", &[]),
         Failure::NoBinary => t("ui.service.failure.no_binary", &[]),
         Failure::Spawn(detail) => t("ui.service.failure.spawn", &[("detail", detail.clone())]),
         Failure::Exited(_) => t("ui.service.failure.exited", &[]),
@@ -287,7 +307,8 @@ pub fn failure_text(failure: &Failure) -> String {
     }
 }
 
-fn failed(failure: &Failure, cx: &mut Context<Shell>) -> AnyElement {
+fn failed(failure: &Failure, url: Option<String>, cx: &mut Context<Shell>) -> AnyElement {
+    let port_taken = port_in_use(failure);
     let mut panel = card()
         .w_full()
         .p_6()
@@ -306,6 +327,13 @@ fn failed(failure: &Failure, cx: &mut Context<Shell>) -> AnyElement {
                 ),
         )
         .child(div().child(failure_text(failure)));
+    if port_taken {
+        let url = url.unwrap_or_default();
+        panel = panel.child(muted(trf(
+            "ui.service.failure.port_in_use_help",
+            &[("url", url)],
+        )));
+    }
     if let Failure::Exited(output) = failure
         && !output.is_empty()
     {
@@ -321,7 +349,16 @@ fn failed(failure: &Failure, cx: &mut Context<Shell>) -> AnyElement {
         )));
     }
     let mut actions = div().flex().gap_2().child(
-        button("service-retry", tr("ui.service.retry"), BtnKind::Primary).on_click(cx.listener(
+        button(
+            "service-retry",
+            if port_taken {
+                tr("ui.service.connect_existing")
+            } else {
+                tr("ui.service.retry")
+            },
+            BtnKind::Primary,
+        )
+        .on_click(cx.listener(
             |shell, _, _, cx| {
                 shell.service.start();
                 cx.notify();
@@ -359,7 +396,7 @@ pub fn render_startup(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement 
     match shell.service.state() {
         ServiceState::NeedsRoot => welcome(shell, cx),
         _ if shell.startup.choosing => welcome(shell, cx),
-        ServiceState::Failed(failure) => failed(&failure, cx),
+        ServiceState::Failed(failure) => failed(&failure, shell.service.url(), cx),
         ServiceState::Connecting | ServiceState::Running { .. } => connecting(),
     }
 }
@@ -448,24 +485,22 @@ pub fn minimal_header(shell: &Shell) -> Div {
         .child(service_chip_content(shell))
 }
 
+/// The app's mark and wordmark, as in the full header.
 pub fn logo() -> Div {
     div()
         .flex()
+        .flex_none()
         .items_center()
         .gap_2()
+        .child(img(crate::logo::header_logo()).size(px(24.)))
         .child(
+            // "Pot" in the brand gold: a logo, the accent rule does not apply.
             div()
-                .size(px(22.))
-                .rounded_full()
-                .bg(c(theme::ACCENT))
-                .border_2()
-                .border_color(c(theme::TEXT)),
-        )
-        .child(
-            div()
+                .flex()
                 .text_size(px(16.))
                 .font_weight(FontWeight::BOLD)
-                .child("HoneyPot"),
+                .child("Honey")
+                .child(div().text_color(c(theme::ACCENT)).child("Pot")),
         )
 }
 
@@ -497,4 +532,21 @@ pub fn service_chip_content(shell: &Shell) -> Div {
         .text_color(c(theme::TEXT_SUBTLE))
         .child(status_dot(Some(color)))
         .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Failure, port_in_use};
+
+    #[test]
+    fn port_in_use_is_recognised_from_the_service_output() {
+        let exited = |s: &str| Failure::Exited(s.to_string());
+        assert!(port_in_use(&exited(
+            "Error: listening on 127.0.0.1:7420
+  Une seule utilisation (os error 10048)"
+        )));
+        assert!(port_in_use(&exited("Address already in use (os error 98)")));
+        assert!(!port_in_use(&exited("invalid root folder")));
+        assert!(!port_in_use(&Failure::Timeout));
+    }
 }
