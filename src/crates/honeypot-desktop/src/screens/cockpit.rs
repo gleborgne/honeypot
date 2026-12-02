@@ -13,6 +13,7 @@ use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::layout::{self, Breakpoint};
 use crate::screens::conversation::{self, Composer};
+use crate::screens::inbox;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::{self, LifecycleState};
 use crate::store::Store;
@@ -514,7 +515,22 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
     let panel_width = layout::side_panel(window);
     // The step rail never takes more than ~45% of the work area: the log stays the largest
     // block whatever the number of steps.
-    let rail_max = ((layout::viewport_height(window) - 150.) * 0.45).max(140.);
+    // What waits for the human on this run, on top: the decision card with its buttons, the
+    // same as in the inbox.
+    let waiting: Vec<Decision> = if older {
+        vec![]
+    } else {
+        shell
+            .store
+            .inbox
+            .iter()
+            .filter(|d| d.execution == exec.id)
+            .cloned()
+            .collect()
+    };
+    let decisions = decision_cards(shell, &waiting, window, cx);
+    let rail_share = if waiting.is_empty() { 0.45 } else { 0.25 };
+    let rail_max = ((layout::viewport_height(window) - 150.) * rail_share).max(120.);
     let mut work = div().relative().flex_1().min_h_0().flex().child(
         div()
             .flex_1()
@@ -550,8 +566,52 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
         .children(older.then(|| lifecycle::older_banner(cx)))
         .children(lifecycle::error_line(shell, cx))
         .children(lifecycle::reason_panel(shell, &exec, cx))
+        .children(decisions)
         .child(work)
         .into_any_element()
+}
+
+/// The decisions of the run, each as its inbox card, in a band above the work area. It
+/// scrolls past half the window so the log stays visible.
+fn decision_cards(
+    shell: &mut Shell,
+    waiting: &[Decision],
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Option<Stateful<Div>> {
+    if waiting.is_empty() {
+        return None;
+    }
+    let mut band = div()
+        .id("cockpit-decisions")
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_2()
+        .px_5()
+        .py_3()
+        .max_h(px(layout::viewport_height(window) * 0.5))
+        .overflow_y_scroll()
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .bg(theme::accent_soft())
+        .child(section_label_icon(
+            AppIcon::HumanGate,
+            tr("ui.cockpit.your_decision"),
+        ));
+    for decision in waiting {
+        band = band.child(div().max_w(px(960.)).child(inbox::decision_card(
+            shell,
+            decision,
+            inbox::CardOptions {
+                selected: false,
+                links: false,
+            },
+            window,
+            cx,
+        )));
+    }
+    Some(band)
 }
 
 fn header(

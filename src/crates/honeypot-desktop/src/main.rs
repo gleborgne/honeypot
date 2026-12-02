@@ -20,6 +20,10 @@
 //!   `dialog-catalog-delete`, `dialog-catalog-delete-agent`.
 //! - Menus: `menu-project` (the project switcher, open).
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
+//! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
+//!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the
+//!   agent reviewer asks for changes, the message field open), `inbox-permission` and
+//!   `inbox-failure` (the inbox with that decision chosen; add `--window 1280x800`…).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
 //!

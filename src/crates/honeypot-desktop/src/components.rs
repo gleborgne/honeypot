@@ -12,11 +12,10 @@ use crate::viewmodel::TagKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BtnKind {
-    /// Dark (`text`) with a white label: the one main action of a screen or a dialog.
+    /// Dark (`text`) with a white label: the one main action of a screen or a dialog, and the
+    /// user's answer to what waits for them (Approve, Allow, Have the agents fix it). Amber stays
+    /// on the "your turn" marks, never on a button.
     Primary,
-    /// Amber with a dark label. Only for the user's answer to what waits for them: Approve on a
-    /// human gate, Allow on a permission request (DESIGN.md: accent = "your turn").
-    Accent,
     /// White with a border.
     Secondary,
     /// White with a red border and text (reject, abort).
@@ -45,6 +44,41 @@ pub fn button_with_icon(
         .gap_1p5()
         .child(icon(name, ICON_SMALL))
         .child(label.into())
+}
+
+/// A text button that shows its keyboard key (`1`, `2`…) after the label, as a small key cap.
+pub fn button_with_key(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    kind: BtnKind,
+    key: Option<impl Into<SharedString>>,
+) -> Stateful<Div> {
+    let base = button_base(id, kind).gap_2().child(label.into());
+    let Some(key) = key else {
+        return base;
+    };
+    let fg = match kind {
+        BtnKind::Primary => c(theme::SURFACE),
+        BtnKind::Danger => c(theme::DANGER),
+        _ => c(theme::TEXT_SUBTLE),
+    };
+    base.child(
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .min_w(px(16.))
+            .h(px(16.))
+            .px(px(3.))
+            .rounded(px(4.))
+            .border_1()
+            .border_color(fg.opacity(0.45))
+            .text_size(px(theme::TEXT_META - 1.))
+            .font_family(theme::MONO)
+            .font_weight(FontWeight::NORMAL)
+            .text_color(fg.opacity(0.85))
+            .child(key.into()),
+    )
 }
 
 /// A button shown but not usable now (an action in progress, or not possible yet). It leaves
@@ -82,12 +116,7 @@ fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
             .font_weight(FontWeight::SEMIBOLD)
             .border_1()
             .border_color(c(theme::TEXT)),
-        BtnKind::Accent => base
-            .bg(c(theme::ACCENT))
-            .text_color(c(theme::TEXT))
-            .font_weight(FontWeight::SEMIBOLD)
-            .border_1()
-            .border_color(c(theme::ACCENT)),
+
         BtnKind::Secondary => base
             .bg(c(theme::SURFACE))
             .text_color(c(theme::TEXT))
@@ -108,7 +137,6 @@ fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
             s.bg(c(theme::PRIMARY_HOVER))
                 .border_color(c(theme::PRIMARY_HOVER))
         }),
-        BtnKind::Accent => base.hover(|s| s.opacity(0.88)),
         BtnKind::Danger => base.hover(|s| s.bg(c(theme::DANGER_BG))),
         _ => base.hover(|s| s.bg(c(theme::SURFACE_MUTED))),
     }

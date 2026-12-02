@@ -1337,10 +1337,12 @@ impl ServiceClient for MockClient {
             if let TranscriptItem::Permission {
                 request: r,
                 decision,
+                answered_at,
                 ..
             } = &mut entry.item
                 && r == request
             {
+                *answered_at = Some(Timestamp::now());
                 *decision = Some(if allow {
                     honeypot_core::PermissionDecision::AllowOnce
                 } else {
@@ -1631,6 +1633,11 @@ fn sample_decisions() -> Vec<Decision> {
                 agent: "dev-2".into(),
                 command: "psql $DATABASE_URL -f migrations/0042_dates_utc.sql".into(),
                 reason: "La migration change le type de 3 colonnes de dates. Je dois l'appliquer à la base de test pour lancer les tests.".into(),
+                tool: "Bash".into(),
+                input: serde_json::json!({
+                    "command": "psql $DATABASE_URL -f migrations/0042_dates_utc.sql",
+                    "description": "La migration change le type de 3 colonnes de dates. Je dois l'appliquer à la base de test pour lancer les tests.",
+                }),
             },
         ),
         d(
@@ -2357,6 +2364,16 @@ fn sample_chats() -> Vec<ChatDetail> {
                     "Read",
                     serde_json::json!({ "file_path": "notes/codex-acp.md" }),
                 );
+                say(
+                    &mut e,
+                    TranscriptItem::Permission {
+                        request: RequestId::from("chat-perm-0"),
+                        tool: "Bash".into(),
+                        input: serde_json::json!({ "command": "codex --help" }),
+                        decision: Some(honeypot_core::PermissionDecision::AllowOnce),
+                        answered_at: Some(mock_ago(4 * 60)),
+                    },
+                );
                 tool(
                     &mut e,
                     "Bash",
@@ -2378,6 +2395,7 @@ fn sample_chats() -> Vec<ChatDetail> {
                         tool: "Edit".into(),
                         input: serde_json::json!({ "file_path": "plan-v1.md" }),
                         decision: None,
+                        answered_at: None,
                     },
                 );
                 e

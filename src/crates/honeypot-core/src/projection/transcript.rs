@@ -57,6 +57,9 @@ pub enum TranscriptItem {
         /// `None` while pending.
         #[serde(default)]
         decision: Option<PermissionDecision>,
+        /// When the answer was given (time of the `PermissionAnswered` event).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answered_at: Option<Timestamp>,
     },
     HumanMessage {
         id: String,
@@ -109,9 +112,14 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
         match &env.event {
             ExecutionEvent::PermissionAnswered { request, decision } => {
                 if let Some(&i) = permissions.get(request)
-                    && let TranscriptItem::Permission { decision: d, .. } = &mut out[i].item
+                    && let TranscriptItem::Permission {
+                        decision: d,
+                        answered_at,
+                        ..
+                    } = &mut out[i].item
                 {
                     *d = Some(*decision);
+                    *answered_at = Some(env.ts);
                 }
                 continue;
             }
@@ -192,6 +200,7 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                         tool: tool.clone(),
                         input: input.clone(),
                         decision: None,
+                        answered_at: None,
                     },
                 );
                 permissions.insert(request.clone(), i);
@@ -380,8 +389,9 @@ mod tests {
             &items[2],
             TranscriptItem::Permission {
                 decision: Some(PermissionDecision::AllowOnce),
+                answered_at: Some(at),
                 ..
-            }
+            } if *at == events[5].ts
         ));
         assert!(matches!(
             &items[3],
