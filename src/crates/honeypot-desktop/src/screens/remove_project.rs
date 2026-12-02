@@ -40,15 +40,16 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .gap_4()
         .rounded(theme::radius_section())
         .shadow_lg()
-        .child(
-            div()
-                .text_size(px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(trf(
-                    "ui.remove_project.title",
-                    &[("project", project.to_string())],
-                )),
-        )
+        .child(dialog_title(
+            trf(
+                "ui.remove_project.title",
+                &[("project", project.to_string())],
+            ),
+            dialog_close("remove-project-x", true).on_click(cx.listener(|this, _, _, cx| {
+                this.remove_project = None;
+                cx.notify();
+            })),
+        ))
         .child(div().child(tr("ui.remove_project.explain")));
     if !can_confirm {
         panel = panel.child(div().text_color(c(theme::DANGER)).child(trf(
@@ -56,8 +57,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
             &[("count", dialog.running.to_string())],
         )));
     }
-    let confirm = button(
+    let confirm = button_with_icon(
         "remove-project-go",
+        AppIcon::Trash,
         tr("ui.remove_project.confirm"),
         BtnKind::Danger,
     );

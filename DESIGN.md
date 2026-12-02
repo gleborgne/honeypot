@@ -88,6 +88,23 @@ copy the new version.
 - **Tabs.** 13px, 2px bottom border on the selected tab, selected text 600.
 - **Message bar.** "To <agent>" label + input + primary "Send": talk to an agent without stopping it.
 
+## Icons
+
+- **Library.** [Lucide](https://lucide.dev) through `gpui_kit::assets` (gpui-kit-assets). The app
+  embeds only the icons it uses: add a variant to `AppIcon` in `components/icons.rs`, which
+  feeds `icon_assets!` and `AppAssets`. No other icon set, no copied SVG files, and never a
+  unicode glyph (`✓ × ▸ •`) as an icon. Status dots and bullets are drawn as divs.
+- **Sizes.** 16px inline and in buttons, 14px in small headings, chips and dense rows, 28px in
+  empty states and round badges (decision kinds, step kinds).
+- **Icon button.** Ghost square of 28px, radius 8px, `text-subtle` icon; hover `surface-muted`
+  and `text`, or `danger-bg` and `danger` for a destructive one; disabled `border-strong`.
+  Every icon button has a tooltip and an accessible name, both from the i18n catalogs.
+- **Icon or text.** A view keeps text on its main action (an icon may lead the label: Send,
+  Approve, Launch). Secondary and repeated row actions are icon buttons on the right of their
+  row. Destructive actions keep their confirmation dialog.
+- **Leading icons.** Only where they help scanning: decision and step kinds, tool chips, file
+  rows, section headings of side panels, criteria states. Not on every label.
+
 ## States → colors
 
 | State | Color |

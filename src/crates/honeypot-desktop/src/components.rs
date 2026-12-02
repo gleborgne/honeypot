@@ -1,5 +1,9 @@
-//! Shared building blocks: buttons, chips, status dots, step boxes, tabs, cards.
+//! Shared building blocks: buttons, icons, chips, status dots, step boxes, tabs, cards.
 //! They only know the theme tokens; screens add behavior (`on_click`, ...).
+
+mod icons;
+
+pub use icons::*;
 
 use gpui_kit::*;
 
@@ -24,6 +28,23 @@ pub fn button(
     label: impl Into<SharedString>,
     kind: BtnKind,
 ) -> Stateful<Div> {
+    button_base(id, kind).child(label.into())
+}
+
+/// A text button with a leading icon: the main action of a view or of a dialog.
+pub fn button_with_icon(
+    id: impl Into<ElementId>,
+    name: AppIcon,
+    label: impl Into<SharedString>,
+    kind: BtnKind,
+) -> Stateful<Div> {
+    button_base(id, kind)
+        .gap_1p5()
+        .child(icon(name, ICON_SMALL))
+        .child(label.into())
+}
+
+fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
     let base = div()
         .id(id)
         .flex()
@@ -58,12 +79,11 @@ pub fn button(
             .border_1()
             .border_color(c(theme::SURFACE)),
     };
-    let base = match kind {
+    match kind {
         BtnKind::Primary => base.hover(|s| s.opacity(0.88)),
         BtnKind::Danger => base.hover(|s| s.bg(c(theme::DANGER_BG))),
         _ => base.hover(|s| s.bg(c(theme::SURFACE_MUTED))),
-    };
-    base.child(label.into())
+    }
 }
 
 /// Colors of a tag: `(background, text)`.
@@ -243,6 +263,61 @@ pub fn empty_state(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// An empty state with a large muted icon above its text.
+pub fn empty_state_icon(name: AppIcon, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_1()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .p_8()
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(icon_colored(name, ICON_EMPTY, theme::BORDER_STRONG))
+        .child(div().max_w(px(420.)).text_center().child(text.into()))
+}
+
+/// A small heading with a leading icon (side panels, detail sections).
+pub fn section_label_icon(name: AppIcon, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .text_size(px(theme::TEXT_META))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(icon(name, ICON_SMALL))
+        .child(text.into())
+}
+
+/// The title row of a dialog: the title, then its "close" icon button on the right.
+pub fn dialog_title(title: impl Into<SharedString>, close: Stateful<Div>) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .gap_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title.into()),
+        )
+        .child(close)
+}
+
+/// The "close" icon button of a dialog; `enabled: false` greys it out while the dialog works.
+pub fn dialog_close(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
+    let label = crate::i18n::tr("ui.icons.close");
+    if enabled {
+        icon_button(id, AppIcon::Close, label, IconBtnKind::Ghost)
+    } else {
+        icon_button_disabled(id, AppIcon::Close, label)
+    }
+}
+
 /// Monospace block (YAML, commands, scratchpad).
 pub fn mono_block(text: impl Into<SharedString>) -> Div {
     div()
@@ -255,22 +330,6 @@ pub fn mono_block(text: impl Into<SharedString>) -> Div {
         .text_size(px(theme::TEXT_LOG))
         .text_color(c(theme::TEXT))
         .child(text.into())
-}
-
-/// Square icon-like letter (inbox kinds, kind markers).
-pub fn letter_icon(letter: impl Into<SharedString>, bg: u32, fg: u32) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(28.))
-        .rounded_full()
-        .bg(c(bg))
-        .text_color(c(fg))
-        .text_size(px(theme::TEXT_SECONDARY))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(letter.into())
 }
 
 /// A segmented progress bar (kanban card).

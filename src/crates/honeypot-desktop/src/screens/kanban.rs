@@ -204,7 +204,13 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .pb_3()
                 .child(subtitle)
                 .child(div().flex_1())
-                .child(div().w(px(260.)).child(Input::new(&shell.kanban.search))),
+                .child(div().w(px(260.)).child(
+                    Input::new(&shell.kanban.search).prefix(icon_colored(
+                        AppIcon::Search,
+                        ICON,
+                        theme::TEXT_SUBTLE,
+                    )),
+                )),
         )
         .child(
             div()

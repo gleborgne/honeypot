@@ -128,12 +128,13 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .gap_4()
         .rounded(theme::radius_section())
         .shadow_lg()
-        .child(
-            div()
-                .text_size(px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
+        .child(dialog_title(
+            title,
+            dialog_close("launch-x", true).on_click(cx.listener(|this, _, _, cx| {
+                this.launch = None;
+                cx.notify();
+            })),
+        ))
         .child(field(tr("ui.launch.orchestration"), orchestrations))
         .child(field(tr("ui.launch.mode"), modes))
         .child(field(tr("ui.launch.repos"), repos))
@@ -151,22 +152,26 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                     ),
                 )
                 .child(
-                    button("launch-go", tr("ui.launch.confirm"), BtnKind::Primary).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            let Some(dialog) = this.launch.take() else {
-                                return;
-                            };
-                            let task = dialog.task.clone();
-                            let options = dialog.final_options();
-                            this.call(
-                                window,
-                                cx,
-                                move |client| client.start_execution(&task, options),
-                                move |this, _, window, cx| this.open_task(&dialog.task, window, cx),
-                            );
-                            cx.notify();
-                        }),
-                    ),
+                    button_with_icon(
+                        "launch-go",
+                        AppIcon::Play,
+                        tr("ui.launch.confirm"),
+                        BtnKind::Primary,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let Some(dialog) = this.launch.take() else {
+                            return;
+                        };
+                        let task = dialog.task.clone();
+                        let options = dialog.final_options();
+                        this.call(
+                            window,
+                            cx,
+                            move |client| client.start_execution(&task, options),
+                            move |this, _, window, cx| this.open_task(&dialog.task, window, cx),
+                        );
+                        cx.notify();
+                    })),
                 ),
         );
     div()

@@ -535,16 +535,6 @@ impl DecisionKind {
             Self::Proposal => "ui.inbox.kind.proposal",
         }
     }
-    pub fn letter(self) -> &'static str {
-        match self {
-            Self::Permission => "P",
-            Self::Question => "?",
-            Self::Plan => "V",
-            Self::Diff => "R",
-            Self::Failure => "!",
-            Self::Proposal => "+",
-        }
-    }
 }
 
 /// Message that tells the user what the header counter says.
@@ -1221,17 +1211,6 @@ pub fn message_hint(
 /// A message can go: text or at least one image.
 pub fn can_send(text: &str, images: &[ImageAttachment]) -> bool {
     !text.trim().is_empty() || !images.is_empty()
-}
-
-/// Kind marker of an orchestration step: `(letter, background, foreground)` tokens.
-pub fn orch_step_marker(kind: StepKind) -> (&'static str, u32, u32) {
-    match kind {
-        StepKind::Agent => ("A", theme::RUNNING, theme::SURFACE),
-        StepKind::Supervised => ("S", theme::RUNNING, theme::SURFACE),
-        StepKind::HumanGate => ("H", theme::ACCENT, theme::TEXT),
-        StepKind::Action => ("M", theme::TEXT, theme::SURFACE),
-        StepKind::Loop => ("↻", theme::LINK, theme::SURFACE),
-    }
 }
 
 #[cfg(test)]

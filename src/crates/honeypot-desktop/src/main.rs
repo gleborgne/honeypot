@@ -131,7 +131,8 @@ fn main() {
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        // The default component icons plus the Lucide icons the screens draw.
+        .with_assets(components::AppAssets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             gpui_kit::init(cx);

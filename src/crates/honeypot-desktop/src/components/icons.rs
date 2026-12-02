@@ -1,0 +1,264 @@
+//! Icons: the Lucide set shipped by `gpui-kit-assets`, embedded one by one.
+//!
+//! Every icon the app draws is an [`AppIcon`]. The `app_icons!` list below is the single source:
+//! it names the variant, picks the Lucide SVG and embeds only that SVG ([`AppAssets`]). A test
+//! loads every variant, so an icon cannot render blank.
+//!
+//! Sizes (DESIGN.md "Icons"): 16 px next to body text and in icon buttons, 14 px in chips and
+//! meta lines, 20 px in round badges, 28 px in empty states.
+
+use gpui_kit::assets::{Assets, IconName};
+use gpui_kit::component::Icon;
+use gpui_kit::*;
+
+use crate::theme::{self, c};
+
+/// Icon next to body text, and inside an icon button.
+pub const ICON: f32 = 16.0;
+/// Icon in a chip or a meta line.
+pub const ICON_SMALL: f32 = 14.0;
+/// Icon of an empty state.
+pub const ICON_EMPTY: f32 = 28.0;
+/// Side of an icon button.
+pub const ICON_BUTTON: f32 = 28.0;
+
+macro_rules! app_icons {
+    ($($variant:ident => $lucide:ident),* $(,)?) => {
+        gpui_kit::assets::icon_assets!(ExtraIcons, [$($lucide),*]);
+
+        /// An icon of the app, named by what it means here.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum AppIcon {
+            $($variant),*
+        }
+
+        impl AppIcon {
+            /// Every icon, to check that each one is embedded.
+            #[cfg(test)]
+            pub const ALL: &'static [AppIcon] = &[$(AppIcon::$variant),*];
+
+            /// The Lucide icon drawn.
+            pub fn name(self) -> IconName {
+                match self {
+                    $(AppIcon::$variant => IconName::$lucide),*
+                }
+            }
+        }
+    };
+}
+
+app_icons! {
+    // Decision kinds (inbox).
+    Permission => ShieldQuestionMark,
+    Question => MessageCircleQuestionMark,
+    Plan => ClipboardList,
+    Diff => FileDiff,
+    Failure => TriangleAlert,
+    Proposal => Lightbulb,
+    // States.
+    Check => Check,
+    CircleCheck => CircleCheck,
+    CircleX => CircleX,
+    CircleTodo => Circle,
+    CircleAlert => CircleAlert,
+    Kept => CircleMinus,
+    // Row actions.
+    OpenTask => SquareArrowOutUpRight,
+    Log => ScrollText,
+    Ide => CodeXml,
+    Terminal => SquareTerminal,
+    FolderOpen => FolderOpen,
+    Copy => Copy,
+    Refresh => RefreshCw,
+    EditFile => FilePenLine,
+    Close => X,
+    Reopen => ArchiveRestore,
+    Archive => Archive,
+    Rollback => Undo2,
+    Stop => CircleStop,
+    ToTask => ListPlus,
+    Attach => Paperclip,
+    Send => SendHorizontal,
+    Play => Play,
+    Schedule => CalendarClock,
+    Plus => Plus,
+    Trash => Trash,
+    ChevronDown => ChevronDown,
+    ChevronRight => ChevronRight,
+    // Things.
+    Chat => MessageSquare,
+    Agent => Bot,
+    Supervised => Users,
+    HumanGate => Hand,
+    Action => Cog,
+    Loop => Repeat,
+    FileRead => FileText,
+    FileWrite => FilePen,
+    FileCode => FileCode,
+    FileNew => FilePlus,
+    Web => Globe,
+    Tool => Plug,
+    Home => House,
+    Worktree => FolderGit2,
+    Shield => ShieldCheck,
+    Inbox => Inbox,
+    Search => Search,
+    Workflow => Workflow,
+}
+
+/// The app's asset source: the selected Lucide icons, then the default component icons.
+pub struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        // `Assets` answers an error for a path it does not hold: ask the selection first.
+        if let Some(bytes) = ExtraIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = Assets.list(path)?;
+        paths.extend(ExtraIcons.list(path)?);
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+}
+
+/// An icon of `size` pixels. It takes the text color of its parent unless the caller sets one
+/// with `.text_color(..)`.
+pub fn icon(name: AppIcon, size: f32) -> Icon {
+    Icon::new(name.name()).size(px(size))
+}
+
+/// An icon in a given color token.
+pub fn icon_colored(name: AppIcon, size: f32, color: u32) -> Icon {
+    icon(name, size).text_color(c(color))
+}
+
+/// How an icon button looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconBtnKind {
+    /// Grey icon, darker on hover.
+    Ghost,
+    /// Grey icon that turns red on hover: the action removes or stops something.
+    Danger,
+}
+
+/// The dark label shown when the pointer rests on an icon button.
+pub struct TooltipView {
+    text: SharedString,
+}
+
+impl Render for TooltipView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // Offset from the pointer, so the label does not sit under it.
+        div().pl(px(10.)).pt(px(16.)).child(
+            div()
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(theme::radius_small())
+                .bg(c(theme::TEXT))
+                .text_color(c(theme::SURFACE))
+                .font_family(theme::SANS)
+                .text_size(px(theme::TEXT_META))
+                .font_weight(FontWeight::MEDIUM)
+                .whitespace_nowrap()
+                .shadow_md()
+                .child(self.text.clone()),
+        )
+    }
+}
+
+/// Attaches the tooltip `text` to an element.
+pub fn with_tooltip(element: Stateful<Div>, text: SharedString) -> Stateful<Div> {
+    element.tooltip(move |_, cx| {
+        let text = text.clone();
+        cx.new(|_| TooltipView { text }).into()
+    })
+}
+
+fn icon_button_base(id: impl Into<ElementId>, name: AppIcon, label: SharedString) -> Stateful<Div> {
+    let base = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(ICON_BUTTON))
+        .rounded(theme::radius_small())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .child(icon(name, ICON));
+    with_tooltip(base, label)
+}
+
+/// A square button that only shows an icon. `label` is its tooltip and its accessible name
+/// (always from the i18n catalog). The caller adds `.on_click(..)`.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    name: AppIcon,
+    label: impl Into<SharedString>,
+    kind: IconBtnKind,
+) -> Stateful<Div> {
+    let base = icon_button_base(id, name, label.into())
+        .text_color(c(theme::TEXT_SUBTLE))
+        .cursor_pointer();
+    match kind {
+        IconBtnKind::Ghost => {
+            base.hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
+        }
+        IconBtnKind::Danger => {
+            base.hover(|s| s.bg(c(theme::DANGER_BG)).text_color(c(theme::DANGER)))
+        }
+    }
+}
+
+/// An icon button that cannot be used now; its tooltip says why.
+pub fn icon_button_disabled(
+    id: impl Into<ElementId>,
+    name: AppIcon,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
+    icon_button_base(id, name, label.into())
+        .text_color(c(theme::BORDER_STRONG))
+        .cursor_default()
+}
+
+/// A round colored badge with an icon (decision kinds, orchestration step kinds).
+pub fn icon_badge(name: AppIcon, bg: u32, fg: u32) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded_full()
+        .bg(c(bg))
+        .text_color(c(fg))
+        .child(icon(name, ICON))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppAssets, AppIcon};
+    use gpui_kit::AssetSource;
+
+    #[test]
+    fn every_icon_is_embedded() {
+        for icon in AppIcon::ALL {
+            let path = icon.name().path();
+            let loaded = AppAssets.load(&path).expect("loads");
+            assert!(loaded.is_some(), "{icon:?} ({path}) is not embedded");
+        }
+    }
+
+    #[test]
+    fn the_component_icons_stay_available() {
+        // Inputs and other kit components draw their own icons from the default bundle.
+        assert!(AppAssets.load("icons/check.svg").unwrap().is_some());
+        assert!(!AppAssets.list("icons/").unwrap().is_empty());
+    }
+}

@@ -167,6 +167,11 @@ fn nothing_waits(cx: &mut Context<Shell>) -> Div {
         .items_center()
         .gap_3()
         .p_8()
+        .child(icon_colored(
+            AppIcon::Inbox,
+            ICON_EMPTY,
+            theme::BORDER_STRONG,
+        ))
         .child(
             div()
                 .text_size(px(theme::TEXT_BODY + 2.))
@@ -182,13 +187,25 @@ fn nothing_waits(cx: &mut Context<Shell>) -> Div {
                 .child(tr("ui.inbox.nothing.body")),
         )
         .child(
-            button(
+            button_with_icon(
                 "inbox-new-task",
+                AppIcon::Plus,
                 tr("ui.inbox.nothing.action"),
                 BtnKind::Secondary,
             )
             .on_click(cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx))),
         )
+}
+
+fn kind_icon(kind: DecisionKind) -> AppIcon {
+    match kind {
+        DecisionKind::Permission => AppIcon::Permission,
+        DecisionKind::Question => AppIcon::Question,
+        DecisionKind::Plan => AppIcon::Plan,
+        DecisionKind::Diff => AppIcon::Diff,
+        DecisionKind::Failure => AppIcon::Failure,
+        DecisionKind::Proposal => AppIcon::Proposal,
+    }
 }
 
 fn kind_colors(kind: DecisionKind) -> (u32, u32) {
@@ -266,7 +283,7 @@ fn decision_card(
         .flex()
         .items_center()
         .gap_3()
-        .child(letter_icon(kind.letter(), bg, fg))
+        .child(icon_badge(kind_icon(kind), bg, fg))
         .child(
             div()
                 .flex()
@@ -281,13 +298,20 @@ fn decision_card(
                         .child(meta.join(" · ")),
                 ),
         )
-        .child(muted(
-            trf(
-                "ui.inbox.since",
-                &[("age", viewmodel::format_age(decision.minutes_ago))],
-            )
-            .to_string(),
-        ));
+        .child(
+            div().flex_none().child(muted(
+                trf(
+                    "ui.inbox.since",
+                    &[("age", viewmodel::format_age(decision.minutes_ago))],
+                )
+                .to_string(),
+            )),
+        );
+    let head = if decision.task.as_str().is_empty() {
+        head
+    } else {
+        head.child(links(decision, cx))
+    };
 
     let id = decision.id.clone();
     let actions = |cx: &mut Context<Shell>,
@@ -388,8 +412,9 @@ fn decision_card(
                         .gap_2()
                         .child(div().flex_1().child(Input::new(&input)))
                         .child(
-                            button(
+                            button_with_icon(
                                 format!("reply-{key}"),
+                                AppIcon::Send,
                                 tr("ui.inbox.reply.send"),
                                 BtnKind::Primary,
                             )
@@ -445,7 +470,8 @@ fn decision_card(
                     div()
                         .flex()
                         .gap_2()
-                        .child(div().text_color(c(theme::SUCCESS)).child("✓"))
+                        .items_center()
+                        .child(icon_colored(AppIcon::Check, ICON_SMALL, theme::SUCCESS))
                         .child(item.clone()),
                 );
             }
@@ -560,39 +586,35 @@ fn decision_card(
         ),
     };
 
-    let mut card = card().gap_3().p_4().child(head).child(body);
-    if !decision.task.as_str().is_empty() {
-        card = card.child(links(decision, cx));
-    }
-    card
+    card().gap_3().p_4().child(head).child(body)
 }
 
-/// "Open the task" and "See the execution": where the decision comes from.
+/// "Open the task" and "See the execution": where the decision comes from, as icon buttons.
 fn links(decision: &Decision, cx: &mut Context<Shell>) -> Div {
     let key = decision.id.to_string();
     let task = decision.task.clone();
     let execution_task = decision.task.clone();
     div()
         .flex()
-        .gap_2()
-        .pt_2()
-        .border_t_1()
-        .border_color(c(theme::BORDER))
+        .flex_none()
+        .gap_0p5()
         .child(
-            button(
+            icon_button(
                 format!("open-task-{key}"),
+                AppIcon::OpenTask,
                 tr("ui.inbox.link.task"),
-                BtnKind::Ghost,
+                IconBtnKind::Ghost,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_task(&task, window, cx);
             })),
         )
         .child(
-            button(
+            icon_button(
                 format!("open-execution-{key}"),
+                AppIcon::Log,
                 tr("ui.inbox.link.execution"),
-                BtnKind::Ghost,
+                IconBtnKind::Ghost,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_task(&execution_task, window, cx);
@@ -746,7 +768,8 @@ fn proposal_body(
                 div()
                     .flex()
                     .gap_2()
-                    .child(div().text_color(c(theme::SUCCESS)).child("✓"))
+                    .items_center()
+                    .child(icon_colored(AppIcon::Check, ICON_SMALL, theme::SUCCESS))
                     .child(item.clone()),
             );
         }

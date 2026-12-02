@@ -46,18 +46,22 @@ pub fn close_button(
     }
     let (project, task, title) = (card.project.clone(), card.id.clone(), card.title.clone());
     Some(
-        button("close-task", tr("ui.close_task.button"), BtnKind::Secondary).on_click(cx.listener(
-            move |this, _, _, cx| {
-                this.close_task = Some(CloseTaskDialog {
-                    project: project.clone(),
-                    task: task.clone(),
-                    title: title.clone(),
-                    busy: false,
-                    report: None,
-                });
-                cx.notify();
-            },
-        )),
+        button_with_icon(
+            "close-task",
+            AppIcon::Archive,
+            tr("ui.close_task.button"),
+            BtnKind::Secondary,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.close_task = Some(CloseTaskDialog {
+                project: project.clone(),
+                task: task.clone(),
+                title: title.clone(),
+                busy: false,
+                report: None,
+            });
+            cx.notify();
+        })),
     )
 }
 
@@ -127,7 +131,11 @@ pub fn closed_section(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement 
         .into_iter()
         .filter(|t| filter.as_ref().is_none_or(|p| p == &t.project))
         .collect();
-    let arrow = if open { "▾" } else { "▸" };
+    let arrow = if open {
+        AppIcon::ChevronDown
+    } else {
+        AppIcon::ChevronRight
+    };
     let mut section = div().mt_3().flex().flex_col().gap_1().child(
         div()
             .id("closed-tasks-toggle")
@@ -136,11 +144,10 @@ pub fn closed_section(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement 
                 this.closed_tasks.open = !this.closed_tasks.open;
                 cx.notify();
             }))
-            .child(section_label(format!(
-                "{arrow} {} · {}",
-                tr("ui.close_task.closed_group"),
-                closed.len()
-            ))),
+            .child(section_label_icon(
+                arrow,
+                format!("{} · {}", tr("ui.close_task.closed_group"), closed.len()),
+            )),
     );
     if !open {
         return section.into_any_element();
@@ -179,10 +186,11 @@ pub fn closed_section(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement 
                         ),
                 )
                 .child(
-                    button(
+                    icon_button(
                         format!("reopen-{}", task.id),
-                        tr("ui.close_task.reopen"),
-                        BtnKind::Ghost,
+                        AppIcon::Reopen,
+                        tr("ui.icons.reopen"),
+                        IconBtnKind::Ghost,
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         reopen(this, project.clone(), id.clone(), window, cx)
@@ -195,13 +203,14 @@ pub fn closed_section(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement 
 
 fn report_line(line: &ReleasedLine) -> Div {
     let kind = tr(&format!("ui.close_task.kind.{}", line.kind));
-    let (text, color) = match line.outcome {
+    let (text, color, mark) = match line.outcome {
         ReleaseOutcome::Freed => (
             trf(
                 "ui.close_task.freed",
                 &[("kind", kind.to_string()), ("target", line.target.clone())],
             ),
             theme::SUCCESS_TEXT,
+            AppIcon::CircleCheck,
         ),
         ReleaseOutcome::Kept => (
             trf(
@@ -220,6 +229,7 @@ fn report_line(line: &ReleasedLine) -> Div {
                 ],
             ),
             theme::ACCENT_TEXT_ON_SOFT,
+            AppIcon::Kept,
         ),
         ReleaseOutcome::Failed => (
             trf(
@@ -231,12 +241,16 @@ fn report_line(line: &ReleasedLine) -> Div {
                 ],
             ),
             theme::DANGER,
+            AppIcon::CircleX,
         ),
     };
     div()
+        .flex()
+        .gap_2()
         .text_size(px(theme::TEXT_SECONDARY))
         .text_color(c(color))
-        .child(text)
+        .child(div().flex_none().pt(px(2.)).child(icon(mark, ICON_SMALL)))
+        .child(div().flex_1().min_w_0().child(text))
 }
 
 /// The dialog, over the screen.
@@ -250,23 +264,26 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .gap_4()
         .rounded(theme::radius_section())
         .shadow_lg()
-        .child(
-            div()
-                .text_size(px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(trf(
-                    "ui.close_task.title",
-                    &[("task", dialog.title.clone())],
-                )),
-        );
+        .child(dialog_title(
+            trf("ui.close_task.title", &[("task", dialog.title.clone())]),
+            if dialog.busy {
+                dialog_close("close-task-x", false)
+            } else {
+                dialog_close("close-task-x", true).on_click(cx.listener(|this, _, _, cx| {
+                    this.close_task = None;
+                    cx.notify();
+                }))
+            },
+        ));
     let actions = div().flex().justify_end().gap_2();
     let actions = match &dialog.report {
         None => {
             panel = panel
                 .child(div().child(tr("ui.close_task.explain")))
                 .child(div().child(tr("ui.close_task.keeps")));
-            let confirm = button(
+            let confirm = button_with_icon(
                 "close-task-go",
+                AppIcon::Archive,
                 tr("ui.close_task.confirm"),
                 BtnKind::Danger,
             );

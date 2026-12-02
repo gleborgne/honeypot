@@ -65,13 +65,14 @@ fn detail(agent: &AgentDetail, cx: &mut Context<Shell>) -> AnyElement {
             div()
                 .flex()
                 .items_center()
-                .gap_3()
+                .gap_1()
                 .child(div().flex_1().child(page_title(agent.name.clone())))
                 .child(
-                    button(
+                    icon_button(
                         "agent-open",
+                        AppIcon::EditFile,
                         tr("ui.agents.open_editor"),
-                        BtnKind::Secondary,
+                        IconBtnKind::Ghost,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Err(reason) = crate::editor::open(&file) {
@@ -81,16 +82,20 @@ fn detail(agent: &AgentDetail, cx: &mut Context<Shell>) -> AnyElement {
                     })),
                 )
                 .child(
-                    button("agent-reload", tr("ui.agents.reload"), BtnKind::Secondary).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.call(
-                                window,
-                                cx,
-                                |client| client.reload_catalog(),
-                                |_, _, _, _| {},
-                            );
-                        }),
-                    ),
+                    icon_button(
+                        "agent-reload",
+                        AppIcon::Refresh,
+                        tr("ui.icons.reload_agents"),
+                        IconBtnKind::Ghost,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.call(
+                            window,
+                            cx,
+                            |client| client.reload_catalog(),
+                            |_, _, _, _| {},
+                        );
+                    })),
                 ),
         )
         .child(muted(tr("ui.agents.read_only")));
@@ -223,8 +228,11 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                     .flex()
                     .items_center()
                     .gap_2()
+                    .child(icon_colored(AppIcon::Agent, ICON, theme::TEXT_SUBTLE))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .font_weight(FontWeight::MEDIUM)
                             .child(agent.name.clone()),
                     )
@@ -232,6 +240,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             )
             .child(
                 div()
+                    .pl(px(24.))
                     .text_size(px(theme::TEXT_META))
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(format!("{} · {model}", agent.harness)),
@@ -245,7 +254,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         list = list.child(row);
     }
     let body = match st.list.get(st.selected) {
-        None => empty_state(tr("ui.agents.empty")).into_any_element(),
+        None => empty_state_icon(AppIcon::Agent, tr("ui.agents.empty")).into_any_element(),
         Some(agent) => detail(&agent.clone(), cx),
     };
     div()
