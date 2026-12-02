@@ -194,19 +194,23 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let Some(dialog) = shell.remove_project.as_ref() else {
         return div().into_any_element();
     };
-    let title = div()
-        .text_size(px(18.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(trf(
+    let close = dialog_close("remove-project-x", !dialog.busy);
+    let close = if dialog.busy {
+        close
+    } else {
+        close.on_click(cx.listener(|this, _, _, cx| {
+            this.remove_project = None;
+            cx.notify();
+        }))
+    };
+    let title = dialog_title(
+        trf(
             "ui.remove_project.title",
             &[("project", dialog.name.clone())],
-        ));
-    let mut panel = card()
-        .w(px(540.))
-        .p_5()
-        .gap_4()
-        .rounded(theme::radius_section())
-        .shadow_lg();
+        ),
+        close,
+    );
+    let mut panel = modal_panel(540.);
     if dialog.kept_files {
         // Done, but the folder could not go: say why, and what is left.
         panel = panel
@@ -292,17 +296,5 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                 .child(go),
         );
     }
-    div()
-        .id("remove-project-scrim")
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme::scrim())
-        .occlude()
-        .child(panel)
-        .into_any_element()
+    modal("remove-project-scrim", panel)
 }

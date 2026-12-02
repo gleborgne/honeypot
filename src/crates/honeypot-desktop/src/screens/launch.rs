@@ -9,7 +9,6 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf};
 use crate::store::Store;
-use crate::theme;
 
 pub struct LaunchDialog {
     pub task: TaskId,
@@ -122,12 +121,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         );
     }
     let title = trf("ui.launch.title", &[("title", dialog.title.clone())]);
-    let panel = card()
-        .w(px(520.))
-        .p_5()
-        .gap_4()
-        .rounded(theme::radius_section())
-        .shadow_lg()
+    let panel = modal_panel(520.)
         .child(dialog_title(
             title,
             dialog_close("launch-x", true).on_click(cx.listener(|this, _, _, cx| {
@@ -174,17 +168,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                     })),
                 ),
         );
-    div()
-        .id("launch-scrim")
-        .absolute()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme::scrim())
-        .occlude()
-        .child(panel)
-        .into_any_element()
+    modal("launch-scrim", panel)
 }
 
 fn field(label: impl Into<SharedString>, content: impl IntoElement) -> Div {

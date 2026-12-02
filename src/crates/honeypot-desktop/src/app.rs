@@ -12,8 +12,8 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::{
-    agents, chats, close_task, cockpit, global_settings, inbox, kanban, launch, new_task,
-    onboarding, orchestrations, remove_project, review, settings,
+    agents, chats, close_task, cockpit, global_settings, inbox, kanban, launch, lifecycle,
+    new_task, onboarding, orchestrations, remove_project, review, settings,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -215,7 +215,7 @@ impl Route {
             "settings" => Self::Settings,
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "global-settings" => Self::GlobalSettings,
-            _ => return None,
+            name => return crate::demo::route(name),
         })
     }
 }
@@ -237,6 +237,8 @@ pub struct Shell {
     /// The "Closed" section of the task list.
     pub closed_tasks: close_task::ClosedTasksState,
     pub cockpit: cockpit::CockpitState,
+    /// `--screen tooltips` (mock): the tooltips drawn side by side, to review them.
+    pub tooltip_gallery: bool,
     pub inbox: inbox::InboxState,
     pub kanban: kanban::KanbanState,
     pub new_task: new_task::NewTaskState,
@@ -279,6 +281,7 @@ impl Shell {
             close_task: None,
             closed_tasks: close_task::ClosedTasksState::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
+            tooltip_gallery: false,
             inbox: inbox::InboxState::default(),
             kanban: kanban::KanbanState::new(window, cx),
             new_task: new_task::NewTaskState::new(window, cx),
@@ -479,6 +482,13 @@ impl Shell {
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
         self.cockpit.select(task, &mut self.store, window, cx);
         self.go(Route::Cockpit, window, cx);
+    }
+
+    /// Opens the project switcher menu and reads what it offers to add.
+    pub fn open_project_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.project_menu = true;
+        self.load_addable_projects(window, cx);
+        cx.notify();
     }
 
     /// Reads the projects of the root folder not added yet (shown in the project menu).
@@ -853,11 +863,12 @@ impl Shell {
             .aria_label(project_label.clone())
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
             .on_click(cx.listener(|this, _, window, cx| {
-                this.project_menu = !this.project_menu;
                 if this.project_menu {
-                    this.load_addable_projects(window, cx);
+                    this.project_menu = false;
+                    cx.notify();
+                } else {
+                    this.open_project_menu(window, cx);
                 }
-                cx.notify();
             }))
             .child(
                 div()
@@ -1167,6 +1178,18 @@ impl Render for Shell {
         }
         if self.close_task.is_some() {
             root = root.child(close_task::render(self, cx));
+        }
+        if let Some(guard) = settings::guard_overlay(self, cx) {
+            root = root.child(guard);
+        }
+        if self.tooltip_gallery {
+            root = root.child(crate::demo::tooltip_gallery(self));
+        }
+        // Cancel / go back: asked over the whole window, from the cockpit only.
+        if self.route == Route::Cockpit
+            && let Some(confirm) = lifecycle::confirm_overlay(self, cx)
+        {
+            root = root.child(confirm);
         }
         root
     }

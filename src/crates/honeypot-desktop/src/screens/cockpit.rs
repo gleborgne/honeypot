@@ -551,7 +551,6 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
         .children(lifecycle::error_line(shell, cx))
         .children(lifecycle::reason_panel(shell, &exec, cx))
         .child(work)
-        .children(lifecycle::confirm_overlay(shell, cx))
         .into_any_element()
 }
 

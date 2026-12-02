@@ -10,6 +10,22 @@
 //! With `--mock`, `--screen` also takes `onboarding`, `connection-failed` and `onboarding-done`
 //! to show the start-up screens.
 //!
+//! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings.rs`):
+//!
+//! - Dialogs: `dialog-close-task`, `dialog-close-task-report`, `dialog-launch`,
+//!   `dialog-cancel-step`, `dialog-cancel-execution`, `dialog-rewind`, `dialog-force-rewind`,
+//!   `dialog-review-rollback`, `dialog-remove-project`, `dialog-remove-project-busy`,
+//!   `dialog-revoke-permission`, `dialog-unsaved-guard`, `dialog-unsaved-guard-agent`,
+//!   `dialog-unsaved-guard-orch`, `dialog-catalog-new`, `dialog-catalog-new-agent`,
+//!   `dialog-catalog-delete`, `dialog-catalog-delete-agent`.
+//! - Menus: `menu-project` (the project switcher, open).
+//! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
+//! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
+//!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
+//!
+//! The `dialog-*` names that open a settings or catalog screen are aliases of that screen's
+//! demo (`dialog-revoke-permission` is `project-revoke`).
+//!
 //! `--window 1280x760` sets the initial window size in logical pixels (dev aid, to capture the
 //! screens at several sizes). Without it the window opens at 1360x860.
 
@@ -17,6 +33,7 @@ mod app;
 mod catalog_draft;
 mod client;
 mod components;
+mod demo;
 mod editor;
 mod fonts;
 mod i18n;
@@ -138,6 +155,9 @@ fn show_window(cx: &mut App) {
             {
                 screens::settings::demo(&mut shell, screen, window, cx);
             }
+            if let Some(screen) = config.screen.as_deref() {
+                demo::apply(&mut shell, screen, window, cx);
+            }
             if let Some((task, execution)) = &config.task {
                 shell.open_task(task, window, cx);
                 if execution.is_some() {
@@ -192,11 +212,12 @@ fn init_language(lang: Option<&str>) {
 }
 
 fn main() {
-    let args = parse_args();
+    let mut args = parse_args();
     init_language(args.lang.as_deref());
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = mock_service(args.screen.as_deref());
         // Some screens need a demo in a given state (the empty inbox, a review without verdict).
+        args.screen = args.screen.map(|s| demo::canonical(&s).to_owned());
         screens::catalog_kit::set_demo(args.screen.clone());
         let mock = MockClient::new();
         let mock = match args.screen.as_deref() {

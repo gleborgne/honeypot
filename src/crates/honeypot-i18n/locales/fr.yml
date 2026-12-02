@@ -1360,3 +1360,6 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.inbox.context.open_log": "Tout le journal"
 "ui.review.diff_unified": "Vue unifiée"
 "ui.review.diff_split": "Côte à côte"
+
+# --- rest batch 3 ---
+"ui.close_task.title_done": "« %{task} » est fermée"

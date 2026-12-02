@@ -175,34 +175,56 @@ pub struct TooltipView {
     lines: Vec<SharedString>,
 }
 
+/// A tooltip line longer than this (in characters) makes the tooltip wrap at [`TOOLTIP_WIDTH`].
+const TOOLTIP_WRAP_AT: usize = 48;
+/// Width of a tooltip that wraps. GPUI lays a tooltip out at its min-content size, so a tooltip
+/// that may wrap needs a fixed width (else it breaks after every word).
+const TOOLTIP_WIDTH: f32 = 320.;
+
+/// The dark label of a tooltip: one line, or a title then its details.
+pub fn tooltip_body(lines: &[SharedString]) -> Div {
+    let long = lines
+        .iter()
+        .any(|line| line.chars().count() > TOOLTIP_WRAP_AT);
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap_0p5()
+        .px(px(8.))
+        .py(px(4.))
+        .rounded(theme::radius_small())
+        .bg(c(theme::TEXT))
+        .text_color(c(theme::SURFACE))
+        .font_family(theme::SANS)
+        .text_size(px(theme::TEXT_META))
+        .font_weight(FontWeight::MEDIUM)
+        .shadow_md();
+    // Short labels stay on one line; long ones wrap at a fixed width.
+    let mut body = if long {
+        body.w(px(TOOLTIP_WIDTH))
+    } else {
+        body.whitespace_nowrap()
+    };
+    for (i, line) in lines.iter().enumerate() {
+        let row = div().child(line.clone());
+        body = body.child(if i == 0 && lines.len() > 1 {
+            row.font_weight(FontWeight::SEMIBOLD)
+        } else if i > 0 {
+            row.text_color(c(theme::BORDER_STRONG))
+        } else {
+            row
+        });
+    }
+    body
+}
+
 impl Render for TooltipView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .px(px(8.))
-            .py(px(4.))
-            .rounded(theme::radius_small())
-            .bg(c(theme::TEXT))
-            .text_color(c(theme::SURFACE))
-            .font_family(theme::SANS)
-            .text_size(px(theme::TEXT_META))
-            .font_weight(FontWeight::MEDIUM)
-            .whitespace_nowrap()
-            .shadow_md();
-        for (i, line) in self.lines.iter().enumerate() {
-            let row = div().child(line.clone());
-            body = body.child(if i == 0 && self.lines.len() > 1 {
-                row.font_weight(FontWeight::SEMIBOLD)
-            } else if i > 0 {
-                row.text_color(c(theme::BORDER_STRONG))
-            } else {
-                row
-            });
-        }
         // Offset from the pointer, so the label does not sit under it.
-        div().pl(px(10.)).pt(px(16.)).child(body)
+        div()
+            .pl(px(10.))
+            .pt(px(16.))
+            .child(tooltip_body(&self.lines))
     }
 }
 

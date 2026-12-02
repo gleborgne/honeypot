@@ -311,6 +311,36 @@ pub fn section_label_icon(name: AppIcon, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// The panel of a modal dialog: `width` wide, never more than 92 % of the window, so its text
+/// wraps on a small window instead of running off the edges.
+pub fn modal_panel(width: f32) -> Div {
+    card()
+        .w(px(width))
+        .max_w(relative(0.92))
+        .p_5()
+        .gap_4()
+        .rounded(theme::radius_section())
+        .shadow_lg()
+}
+
+/// A modal dialog over the whole window: the scrim, which blocks the screen below, and the
+/// panel centred on it. Build the panel with [`modal_panel`], its title with [`dialog_title`].
+pub fn modal(id: impl Into<ElementId>, panel: Div) -> AnyElement {
+    div()
+        .id(id)
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme::scrim())
+        .occlude()
+        .child(panel)
+        .into_any_element()
+}
+
 /// The title row of a dialog: the title, then its "close" icon button on the right.
 pub fn dialog_title(title: impl Into<SharedString>, close: Stateful<Div>) -> Div {
     div()

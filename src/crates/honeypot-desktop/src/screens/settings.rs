@@ -94,6 +94,8 @@ pub struct SettingsState {
     last_read: Option<Instant>,
     /// A `--screen` demo to put on screen once the project is read.
     demo: Option<String>,
+    /// The page scroll, so a demo can show the bottom of the page.
+    scroll: ScrollHandle,
 }
 
 fn prompt_area(window: &mut Window, cx: &mut Context<Shell>) -> Entity<TextareaState> {
@@ -415,19 +417,19 @@ fn leave(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
+/// The "unsaved changes" question, drawn by the shell over the whole window (header
+/// included: its navigation is what usually asked to leave).
+pub fn guard_overlay(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    (shell.route == Route::Settings && shell.settings.guard.is_some()).then(|| guard_dialog(cx))
+}
+
 fn guard_dialog(cx: &mut Context<Shell>) -> AnyElement {
-    let panel = card()
-        .w(px(480.))
-        .p_5()
-        .gap_3()
-        .rounded(theme::radius_section())
-        .shadow_lg()
-        .child(
-            div()
-                .text_size(px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(tr("ui.project.guard_title")),
-        )
+    let close = dialog_close("guard-x", true).on_click(cx.listener(|this, _, _, cx| {
+        this.settings.guard = None;
+        cx.notify();
+    }));
+    let panel = modal_panel(480.)
+        .child(dialog_title(tr("ui.project.guard_title"), close))
         .child(div().child(tr("ui.project.guard_body")))
         .child(
             div()
@@ -448,19 +450,7 @@ fn guard_dialog(cx: &mut Context<Shell>) -> AnyElement {
                     ),
                 ),
         );
-    div()
-        .id("guard-scrim")
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme::scrim())
-        .occlude()
-        .child(panel)
-        .into_any_element()
+    modal("guard-scrim", panel)
 }
 
 // ---------------------------------------------------------------- actions
@@ -796,8 +786,10 @@ pub const DEMOS: &[&str] = &[
     "project-invalid",
     "project-conflict",
     "project-guard",
+    "project-learned",
     "project-revoke",
     "project-delete",
+    "project-delete-busy",
     "project-delete-blocked",
     "project-new",
     "project-new-error",
@@ -935,7 +927,9 @@ fn apply_demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Conte
                 shell.settings.guard = Some(Pending::Route(Route::Cockpit));
             }
         }
+        "project-learned" => shell.settings.scroll.scroll_to_bottom(),
         "project-revoke" => {
+            shell.settings.scroll.scroll_to_bottom();
             shell.settings.learned.confirm = shell
                 .settings
                 .learned
@@ -948,10 +942,14 @@ fn apply_demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Conte
                     agent: Some(a.name.clone()),
                 });
         }
-        "project-delete" | "project-delete-blocked" => {
+        "project-delete" | "project-delete-busy" | "project-delete-blocked" => {
             open_remove(shell, cx);
             if let Some(dialog) = shell.remove_project.as_mut() {
                 dialog.delete_files = true;
+                // The mock runs executions of the project: only `-busy` keeps them.
+                if name != "project-delete-busy" {
+                    dialog.running = 0;
+                }
                 if name == "project-delete-blocked" {
                     dialog.kept_files = true;
                 }
@@ -1010,9 +1008,10 @@ pub fn settings_tabs(current: SettingsTab, cx: &mut Context<Shell>) -> Div {
     )
 }
 
-fn scroll(id: &'static str, page: Div) -> Stateful<Div> {
+fn scroll(id: &'static str, handle: &ScrollHandle, page: Div) -> Stateful<Div> {
     div()
         .id(id)
+        .track_scroll(handle)
         .size_full()
         .overflow_y_scroll()
         .flex()
@@ -1549,7 +1548,9 @@ fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                 .py_1()
                 .child(
                     div()
-                        .w(px(180.))
+                        // Agent ids run long (`relecteur-securite-applicative`): the model
+                        // column has room to give.
+                        .w(px(260.))
                         .flex_none()
                         .font_weight(FontWeight::MEDIUM)
                         .overflow_hidden()
@@ -1747,14 +1748,20 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .child(settings_tabs(SettingsTab::Projects, cx)),
         )
         .child(page.pt_4());
-    let mut root = div().relative().size_full().child(scroll("settings", page));
-    if shell.settings.guard.is_some() {
-        root = root.child(guard_dialog(cx));
-    }
-    root.into_any_element()
+    div()
+        .relative()
+        .size_full()
+        .child(scroll("settings", &shell.settings.scroll, page))
+        .into_any_element()
 }
 
-/// Esc: closes the "unsaved changes" question (staying on the page). `true` when it closed.
+/// Esc: closes the "unsaved changes" question (staying on the page), else cancels the
+/// revocation of a learned permission. `true` when something closed.
 pub fn close_dialog(shell: &mut Shell) -> bool {
-    shell.settings.guard.take().is_some()
+    if shell.settings.guard.take().is_some() {
+        return true;
+    }
+    shell.route == Route::Settings
+        && !shell.settings.learned.revoking
+        && shell.settings.learned.confirm.take().is_some()
 }
