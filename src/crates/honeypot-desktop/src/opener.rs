@@ -26,35 +26,6 @@ pub fn ide_command(
     crate::editor::command_for(dir, custom, None)
 }
 
-/// The program, arguments and working directory that open a terminal in `dir`.
-pub fn terminal_command(dir: &str, has_wt: bool) -> (String, Vec<String>) {
-    if cfg!(windows) {
-        if has_wt {
-            ("wt".into(), vec!["-d".into(), dir.to_owned()])
-        } else {
-            // `start` takes the first quoted argument as a window title: give it an empty one.
-            (
-                "cmd".into(),
-                vec![
-                    "/C".into(),
-                    "start".into(),
-                    String::new(),
-                    "/D".into(),
-                    dir.to_owned(),
-                    "cmd".into(),
-                ],
-            )
-        }
-    } else if cfg!(target_os = "macos") {
-        (
-            "open".into(),
-            vec!["-a".into(), "Terminal".into(), dir.to_owned()],
-        )
-    } else {
-        ("x-terminal-emulator".into(), Vec::new())
-    }
-}
-
 /// Opens `dir` in the user's IDE.
 pub fn open_in_ide(dir: &str) -> Result<(), String> {
     exists(dir)?;
@@ -81,8 +52,7 @@ pub fn open_in_ide(dir: &str) -> Result<(), String> {
 /// Opens a terminal in `dir`.
 pub fn open_terminal(dir: &str) -> Result<(), String> {
     exists(dir)?;
-    let (program, args) = terminal_command(dir, on_path("wt"));
-    spawn(&program, &args, Some(Path::new(dir)))
+    crate::editor::open_terminal(dir)
 }
 
 /// Opens a web link in the browser.
@@ -160,19 +130,6 @@ mod tests {
         assert_eq!((program.as_str(), args), ("code", vec!["/w".to_owned()]));
         let (program, _) = ide_command("/w", None, None, None, false);
         assert!(["cmd", "open", "xdg-open"].contains(&program.as_str()));
-    }
-
-    #[test]
-    fn the_terminal_opens_in_the_worktree() {
-        let (program, args) = terminal_command("/w", true);
-        if cfg!(windows) {
-            assert_eq!(program, "wt");
-            assert_eq!(args, ["-d", "/w"]);
-            let (_, args) = terminal_command("/w", false);
-            assert!(args.contains(&"/w".to_owned()));
-        } else {
-            assert!(!program.is_empty());
-        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ mod editor;
 mod fonts;
 mod i18n;
 mod images;
+mod logo;
 mod notify;
 mod opener;
 mod screens;
@@ -109,25 +110,13 @@ fn show_window(cx: &mut App) {
     cx.activate(true);
 }
 
-/// A 32x32 amber disc with a dark ring, generated at runtime (no asset needed).
+/// The tray icon: the HoneyPot logo, decoded from the embedded 32 px PNG.
 fn tray_icon_image() -> Icon {
-    let (w, h) = (32u32, 32u32);
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let (dx, dy) = (x as f32 - 15.5, y as f32 - 15.5);
-            let d = (dx * dx + dy * dy).sqrt();
-            let px = if d < 12.0 {
-                [0xE9, 0xA4, 0x22, 0xFF]
-            } else if d < 14.0 {
-                [0x1C, 0x1B, 0x19, 0xFF]
-            } else {
-                [0, 0, 0, 0]
-            };
-            rgba.extend_from_slice(&px);
-        }
-    }
-    Icon::from_rgba(rgba, w, h).expect("valid icon buffer")
+    let rgba = image::load_from_memory_with_format(logo::PNG_32, image::ImageFormat::Png)
+        .expect("the embedded logo is a valid PNG")
+        .into_rgba8();
+    let (w, h) = rgba.dimensions();
+    Icon::from_rgba(rgba.into_raw(), w, h).expect("valid icon buffer")
 }
 
 fn main() {
@@ -137,7 +126,13 @@ fn main() {
         honeypot_i18n::set_locale(lang);
     }
     let client: Arc<dyn ServiceClient> = if args.mock {
-        Arc::new(MockClient::new())
+        // Some screens need a demo in a given state (the empty inbox, a review without verdict).
+        let mock = MockClient::new();
+        Arc::new(match args.screen.as_deref() {
+            Some("inbox-empty") => mock.without_decisions(),
+            Some("review-bare") => mock.without_verdict(),
+            _ => mock,
+        })
     } else {
         // Same discovery as the CLI; a missing service or token shows in the app's banner.
         let address = ServiceAddress::discover(args.url.clone(), args.token.clone());

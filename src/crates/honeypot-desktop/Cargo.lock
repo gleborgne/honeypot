@@ -3645,6 +3645,7 @@ name = "honeypot-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "embed-resource",
  "futures-util",
  "gpui-kit",
  "honeypot-core",
@@ -3653,6 +3654,7 @@ dependencies = [
  "honeypot-i18n",
  "honeypot-service",
  "honeypot-store",
+ "image",
  "jiff",
  "notify-rust",
  "reqwest",

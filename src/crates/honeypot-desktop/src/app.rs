@@ -37,7 +37,9 @@ impl Route {
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "cockpit" => Self::Cockpit,
-            "inbox" => Self::Inbox,
+            "inbox" | "inbox-empty" => Self::Inbox,
+            // The mock demo has one review waiting (`t-theme`).
+            "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
             "kanban" => Self::Kanban,
             "new-task" => Self::NewTask,
             "orchestrations" => Self::Orchestrations,
@@ -419,19 +421,16 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .child(img(crate::logo::header_logo()).size(px(24.)))
                     .child(
+                        // Wordmark: "Pot" in the brand gold. A logo, so the accent rule
+                        // ("accent = your turn") does not apply here.
                         div()
-                            .size(px(22.))
-                            .rounded_full()
-                            .bg(c(theme::ACCENT))
-                            .border_2()
-                            .border_color(c(theme::TEXT)),
-                    )
-                    .child(
-                        div()
+                            .flex()
                             .text_size(px(16.))
                             .font_weight(FontWeight::BOLD)
-                            .child("HoneyPot"),
+                            .child("Honey")
+                            .child(div().text_color(c(theme::ACCENT)).child("Pot")),
                     ),
             )
             .child(
