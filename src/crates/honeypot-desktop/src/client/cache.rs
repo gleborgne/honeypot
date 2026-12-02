@@ -35,6 +35,7 @@ pub(super) enum Key {
     Scratchpad(ExecutionId),
     Review(TaskId),
     Orchestrations,
+    OrchestrationsIn(Option<ProjectId>),
     Agents(Option<ProjectId>),
     Settings(ProjectId),
     Chats(ProjectId),
@@ -82,6 +83,9 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Scratchpad(execution) => Value::Text(client.scratchpad(execution)?),
         Key::Review(task) => Value::Review(Box::new(client.review(task)?)),
         Key::Orchestrations => Value::Orchestrations(client.orchestrations()?),
+        Key::OrchestrationsIn(project) => {
+            Value::Orchestrations(client.orchestrations_in(project.as_ref())?)
+        }
         Key::Agents(project) => Value::Agents(client.agents(project.as_ref())?),
         Key::Settings(project) => Value::Settings(Box::new(client.project_settings(project)?)),
         Key::Chats(project) => Value::Chats(client.chats(project)?),
@@ -528,6 +532,16 @@ impl ServiceClient for CachedClient {
 
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
         self.read(Key::Orchestrations, |v| match v {
+            Value::Orchestrations(x) => Some(x.clone()),
+            _ => None,
+        })
+    }
+
+    fn orchestrations_in(
+        &self,
+        project: Option<&ProjectId>,
+    ) -> ClientResult<Vec<OrchestrationSummary>> {
+        self.read(Key::OrchestrationsIn(project.cloned()), |v| match v {
             Value::Orchestrations(x) => Some(x.clone()),
             _ => None,
         })

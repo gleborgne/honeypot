@@ -64,7 +64,11 @@ where
     plain
         .and_then(|plain| writer::render_document(Some(old), &plain).ok())
         .filter(reads_back)
-        .or_else(|| writer::render_document(Some(old), value).ok().filter(reads_back))
+        .or_else(|| {
+            writer::render_document(Some(old), value)
+                .ok()
+                .filter(reads_back)
+        })
         .unwrap_or_else(|| serde_yaml_ng::to_string(value).unwrap_or_else(|_| old.to_owned()))
 }
 
@@ -186,7 +190,11 @@ pub fn policy_rule<'a>(policy: &'a PermissionPolicy, category: &str) -> Option<&
     }
 }
 
-pub fn set_policy_rule(policy: &mut PermissionPolicy, category: &str, rule: Option<PermissionRule>) {
+pub fn set_policy_rule(
+    policy: &mut PermissionPolicy,
+    category: &str,
+    rule: Option<PermissionRule>,
+) {
     if let Some(field) = writer::policy_field_mut(policy, category) {
         *field = rule;
     }
@@ -516,10 +524,7 @@ pub fn flow(steps: &[Step]) -> Vec<FlowStep> {
                 Step::HumanGate(_) => (String::new(), Vec::new()),
                 Step::Supervised(s) => (s.supervisor.clone(), Vec::new()),
                 Step::Loop(s) => (format!("× {}", s.max_iterations), flow(&s.steps)),
-                Step::Action(s) => (
-                    s.command.clone().unwrap_or_default(),
-                    Vec::new(),
-                ),
+                Step::Action(s) => (s.command.clone().unwrap_or_default(), Vec::new()),
                 Step::Orchestration(s) => (s.use_.clone(), Vec::new()),
             };
             FlowStep {
@@ -545,7 +550,10 @@ mod tests {
         assert_eq!(drafts[0].target, "analyste");
         assert_eq!(drafts[1].on_reject.as_deref(), Some("spec"));
         let back: Vec<Step> = drafts.iter().map(StepDraft::to_step).collect();
-        assert_eq!(back, orch.steps, "the loop keeps its inner steps and conditions");
+        assert_eq!(
+            back, orch.steps,
+            "the loop keeps its inner steps and conditions"
+        );
     }
 
     #[test]
@@ -557,7 +565,9 @@ mod tests {
         assert!(text.contains("description: Ship it fast"));
         assert_eq!(parse_orchestration(&text).unwrap(), orch);
         assert!(has_comments(ORCH));
-        assert!(!has_comments("# yaml-language-server: $schema=x\nname: a\n"));
+        assert!(!has_comments(
+            "# yaml-language-server: $schema=x\nname: a\n"
+        ));
     }
 
     #[test]

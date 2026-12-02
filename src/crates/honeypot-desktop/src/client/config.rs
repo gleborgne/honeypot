@@ -845,20 +845,7 @@ fn mock_hash(text: &str) -> String {
 }
 
 fn agent_yaml(def: &AgentDraft) -> String {
-    let mut out = format!("name: {}\nharness: {}\n", def.name, def.harness);
-    if let Some(model) = &def.model {
-        out.push_str(&format!("model: {model}\n"));
-    }
-    if let Some(effort) = &def.effort {
-        out.push_str(&format!("effort: {effort}\n"));
-    }
-    if let Some(instructions) = &def.instructions {
-        out.push_str("instructions: |\n");
-        for line in instructions.lines() {
-            out.push_str(&format!("  {line}\n"));
-        }
-    }
-    out
+    serde_yaml_ng::to_string(def).unwrap_or_else(|_| format!("name: {}\n", def.name))
 }
 
 fn project_yaml(config: &ProjectConfigDraft) -> String {
@@ -925,6 +912,33 @@ impl Default for MockConfig {
             fallback: None,
             other: Map::new(),
         };
+        let with = |mut def: AgentDraft, other: Value| {
+            if let Value::Object(map) = other {
+                def.other = map;
+            }
+            def
+        };
+        let mut analyste = with(
+            agent(
+                "analyste",
+                "claude",
+                "opus",
+                "You read the code and write a short spec.\nYou never change a file.",
+            ),
+            json!({
+                "skills": ["spec-writing"],
+                "tools": {"allow": ["Read", "Grep", "Glob"]},
+                "permissions": {"edit_files": "deny", "run_commands": ["git status*", "git diff*"]},
+            }),
+        );
+        analyste.effort = Some("high".into());
+        let mut relecteur = agent(
+            "relecteur",
+            "codex",
+            "gpt-5",
+            "You review the diff against the plan.",
+        );
+        relecteur.fallback = Some("analyste".into());
         let honeypot = ProjectId::from("honeypot");
         Self {
             projects: [
@@ -958,16 +972,178 @@ impl Default for MockConfig {
             ]
             .into(),
             agents: vec![
-                (None, agent("analyste", "claude", "opus", "You turn the task into a plan.")),
+                (None, analyste),
                 (None, agent("superviseur", "claude", "opus", "You split the plan and delegate.")),
-                (None, agent("relecteur", "codex", "gpt-5", "You review the diff against the plan.")),
-                (Some(honeypot.clone()), agent("dev", "codex", "gpt-5", "You implement the plan.")),
+                (None, relecteur),
+                (None, agent("dev", "claude", "sonnet", "You implement the plan.")),
+                (
+                    None,
+                    with(
+                        agent(
+                            "relecteur-securite-applications-mobiles-et-api-publiques",
+                            "claude",
+                            "opus",
+                            "You look for security flaws in the mobile apps and the public API.",
+                        ),
+                        json!({"permissions": {"network": "ask", "git_push": "deny"}}),
+                    ),
+                ),
+                (
+                    Some(honeypot.clone()),
+                    with(
+                        agent("dev", "codex", "gpt-5", "You implement the plan."),
+                        json!({
+                            "skills": ["rust"],
+                            "tools": {"deny": ["WebSearch"]},
+                            "permissions": {"edit_files": "workspace", "run_commands": ["cargo *"]},
+                            "user_settings": false,
+                        }),
+                    ),
+                ),
             ],
-            orchestrations: vec![(
-                None,
-                "feature-standard".into(),
-                "name: feature-standard\nsteps:\n  - id: spec\n    type: agent\n    agent: analyste\n    input: task.md\n    output: plan.md\n  - id: plan-review\n    type: human_gate\n    kind: review\n    show: plan.md\n  - id: build\n    type: agent\n    agent: dev\n    input: plan.md\n".into(),
-            )],
+            orchestrations: vec![
+                (None, "feature-standard".into(), r#"# Feature workflow of the team.
+# Spec, plan review, build with a supervisor, adversarial review, human review, then a PR.
+name: feature-standard
+description: For a new feature. A spec is written, you approve the plan, several agents code, a reviewer looks for flaws, you review, then a PR.
+steps:
+  - id: spec
+    type: agent
+    agent: analyste
+    input: task.md
+    output: plan.md
+  - id: validation-plan
+    type: human_gate
+    kind: review
+    show: plan.md
+    on_reject: { goto: spec }
+  - id: implementation
+    type: supervised
+    supervisor: superviseur
+    allowed_agents: [dev]
+    max_agents: 3
+    input: plan.md
+  - id: review
+    type: orchestration
+    use: review-adverse
+  - id: relecture-humaine
+    type: human_gate
+    kind: review
+    show: [summary.md, execution.diff]
+    on_reject: { goto: implementation }
+    rollback: true
+  - id: push
+    type: action
+    action: git_push
+  - id: pr
+    type: action
+    action: create_pr
+"#.into()),
+                (None, "review-adverse".into(), r#"name: review-adverse
+description: A reviewer looks for flaws, a supervisor has them fixed, until the reviewer approves.
+inputs: [plan]
+outputs: [verdict, findings]
+steps:
+  - id: review-loop
+    type: loop
+    max_iterations: 3
+    exit: any
+    until:
+      - verdict: { from: relecteur, equals: approved }
+    steps:
+      - id: relecteur
+        type: agent
+        agent: relecteur
+        input: [plan, execution.diff]
+        output: [findings, verdict]
+      - id: correctif
+        type: supervised
+        supervisor: superviseur
+        allowed_agents: [dev]
+        input: findings
+"#.into()),
+                (None, "bugfix".into(), r#"name: bugfix
+description: For a bug. An agent reproduces it with a test, fixes it, then you review.
+steps:
+  - id: reproduire
+    type: agent
+    agent: dev
+    input: task.md
+    output: repro.md
+  - id: corriger
+    type: agent
+    agent: dev
+    input: repro.md
+  - id: tests
+    type: action
+    action: run_command
+    command: cargo test
+    on_error: { retry: 2 }
+  - id: relecture-humaine
+    type: human_gate
+    kind: review
+  - id: pr
+    type: action
+    action: create_pr
+"#.into()),
+                (
+                    None,
+                    "migration-progressive-des-services-historiques-vers-la-nouvelle-plateforme"
+                        .into(),
+                    r#"name: migration-progressive-des-services-historiques-vers-la-nouvelle-plateforme
+description: Moves one legacy service at a time to the new platform, with a human checkpoint after every service and a rollback path when the contract tests fail.
+steps:
+  - id: inventaire-des-dependances-du-service
+    type: agent
+    agent: relecteur-securite-applications-mobiles-et-api-publiques
+    input: task.md
+    output: inventaire.md
+  - id: validation
+    type: human_gate
+    kind: review
+    show: inventaire.md
+"#.into(),
+                ),
+                (Some(honeypot.clone()), "exploration".into(), r#"name: exploration
+description: For a question. An agent searches, then writes a report. The code does not change.
+steps:
+  - id: recherche
+    type: agent
+    agent: analyste
+    input: task.md
+    output: notes.md
+  - id: rapport
+    type: agent
+    agent: relecteur
+    input: notes.md
+    output: summary.md
+  - id: lecture
+    type: human_gate
+    kind: question
+    show: summary.md
+"#.into()),
+                (Some(honeypot.clone()), "surveiller-ci".into(), r#"name: surveiller-ci
+description: After a PR. HoneyPot waits for the CI and starts an agent to fix it when it fails.
+steps:
+  - id: attendre-ci
+    type: action
+    action: wait_ci
+    output: ci_logs
+  - id: corriger-ci
+    type: loop
+    max_iterations: 3
+    until:
+      - command: cargo test
+    steps:
+      - id: correctif
+        type: agent
+        agent: dev
+        input: ci_logs
+  - id: prevenir
+    type: action
+    action: notify
+"#.into()),
+            ],
             learned: [(
                 honeypot,
                 [(
@@ -1018,9 +1194,22 @@ impl MockConfig {
     }
 
     fn agent_users(&self, name: &str) -> Vec<UsedBy> {
+        // `agent: x`, `supervisor: x`, `allowed_agents: [x, y]`.
+        let uses = |text: &str| {
+            text.lines().any(|line| {
+                let line = line.trim().trim_start_matches("- ");
+                ["agent:", "supervisor:", "allowed_agents:"]
+                    .iter()
+                    .filter_map(|key| line.strip_prefix(key))
+                    .any(|rest| {
+                        rest.split([',', '[', ']'])
+                            .any(|n| n.trim().trim_matches(['"', '\'']) == name)
+                    })
+            })
+        };
         self.orchestrations
             .iter()
-            .filter(|(_, _, text)| text.contains(&format!("agent: {name}\n")))
+            .filter(|(_, _, text)| uses(text))
             .map(|(loc, n, _)| UsedBy {
                 kind: UsedByKind::Orchestration,
                 name: n.clone(),
@@ -1066,7 +1255,78 @@ impl MockConfig {
                 }
             }
         }
+        if out.is_empty()
+            && let Err(located) = honeypot_config::writer::parse_text::<
+                honeypot_config::model::Orchestration,
+            >(std::path::Path::new("orchestration.yaml"), text)
+        {
+            out.push(mock_diagnostic(
+                "config.diag.read_error",
+                &located.diagnostic.message(),
+                located.line.and_then(|l| u32::try_from(l).ok()),
+            ));
+        }
         out
+    }
+
+    /// The agents seen from `project` (a project file hides the root one of the same name).
+    pub(super) fn agent_details(&self, project: Option<&ProjectId>) -> Vec<super::AgentDetail> {
+        self.agents
+            .iter()
+            .filter(|(loc, def)| match loc {
+                Some(p) => Some(p) == project,
+                None => !project.is_some_and(|p| {
+                    self.agents
+                        .iter()
+                        .any(|(l, d)| l.as_ref() == Some(p) && d.name == def.name)
+                }),
+            })
+            .map(|(loc, def)| {
+                let entry = api::ApiCatalogEntry {
+                    name: def.name.clone(),
+                    scope: if loc.is_some() { "project" } else { "root" }.into(),
+                    path: Self::file_path(loc.as_ref(), "agents", &def.name)
+                        .display()
+                        .to_string(),
+                    definition: serde_json::to_value(def).unwrap_or_default(),
+                };
+                api::agent_detail(&entry, &[])
+            })
+            .collect()
+    }
+
+    /// The orchestrations seen from `project`, or every file with `all`.
+    pub(super) fn orchestration_summaries(
+        &self,
+        project: Option<&ProjectId>,
+        all: bool,
+    ) -> Vec<super::OrchestrationSummary> {
+        self.orchestrations
+            .iter()
+            .filter(|(loc, name, _)| {
+                all || match loc {
+                    Some(p) => Some(p) == project,
+                    None => !project.is_some_and(|p| {
+                        self.orchestrations
+                            .iter()
+                            .any(|(l, n, _)| l.as_ref() == Some(p) && n == name)
+                    }),
+                }
+            })
+            .map(|(loc, name, text)| {
+                let entry = api::ApiCatalogEntry {
+                    name: name.clone(),
+                    scope: if loc.is_some() { "project" } else { "root" }.into(),
+                    path: Self::file_path(loc.as_ref(), "orchestrations", name)
+                        .display()
+                        .to_string(),
+                    definition: serde_yaml_ng::from_str(text)
+                        .unwrap_or_else(|_| json!({ "name": name })),
+                };
+                let valid = self.check_text(loc.as_ref(), text).is_empty();
+                api::orchestration_summary(&entry, Some(text.clone()), valid)
+            })
+            .collect()
     }
 }
 
@@ -1079,7 +1339,7 @@ fn saved(path: PathBuf, text: &str) -> Saved {
 }
 
 impl MockClient {
-    fn config_state(&self) -> MutexGuard<'_, MockConfig> {
+    pub(super) fn config_state(&self) -> MutexGuard<'_, MockConfig> {
         self.config.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
@@ -1403,10 +1663,22 @@ impl ConfigClient for MockClient {
         let mut s = self.config_state();
         let text = match source {
             NewOrchestrationSource::Text(text) => text.clone(),
-            NewOrchestrationSource::Template { name, agent, .. } => format!(
-                "name: {name}\nsteps:\n  - id: work\n    type: agent\n    agent: {}\n    input: task.md\n",
-                agent.as_deref().unwrap_or("analyste")
-            ),
+            NewOrchestrationSource::Template {
+                template,
+                name,
+                agent,
+            } => {
+                let agent = agent.as_deref().unwrap_or("analyste");
+                if template == "plan-then-build" {
+                    format!(
+                        "name: {name}\nsteps:\n  - id: plan\n    type: agent\n    agent: {agent}\n    input: task.md\n    output: plan.md\n  - id: plan-review\n    type: human_gate\n    kind: review\n    show: plan.md\n    on_reject: {{ goto: plan }}\n  - id: build\n    type: agent\n    agent: {agent}\n    input: plan.md\n"
+                    )
+                } else {
+                    format!(
+                        "name: {name}\nsteps:\n  - id: work\n    type: agent\n    agent: {agent}\n    input: task.md\n"
+                    )
+                }
+            }
             NewOrchestrationSource::Duplicate {
                 from,
                 from_project,

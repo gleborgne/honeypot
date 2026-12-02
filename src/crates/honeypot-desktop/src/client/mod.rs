@@ -862,6 +862,15 @@ pub trait ServiceClient: config::ConfigClient + LifecycleClient + Send + Sync + 
     fn review(&self, task: &TaskId) -> ClientResult<ReviewView>;
 
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>>;
+    /// The orchestrations visible from a project (the root ones without one): what the
+    /// orchestration editor lists.
+    fn orchestrations_in(
+        &self,
+        project: Option<&ProjectId>,
+    ) -> ClientResult<Vec<OrchestrationSummary>> {
+        let _ = project;
+        self.orchestrations()
+    }
     /// The agents visible from a project (all root agents without one).
     fn agents(&self, project: Option<&ProjectId>) -> ClientResult<Vec<AgentDetail>>;
     /// Reads the root folder again (`POST /catalog/reload`), after a YAML file was edited.

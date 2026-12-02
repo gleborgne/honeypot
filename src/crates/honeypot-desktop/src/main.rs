@@ -171,6 +171,7 @@ fn main() {
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = mock_service(args.screen.as_deref());
         // Some screens need a demo in a given state (the empty inbox, a review without verdict).
+        screens::catalog_kit::set_demo(args.screen.clone());
         let mock = MockClient::new();
         let mock = match args.screen.as_deref() {
             Some("inbox-empty") => mock.without_decisions(),

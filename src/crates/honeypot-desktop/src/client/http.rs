@@ -913,7 +913,14 @@ impl ServiceClient for HttpClient {
     }
 
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>> {
-        let entries = self.catalog("orchestrations", None)?;
+        self.orchestrations_in(None)
+    }
+
+    fn orchestrations_in(
+        &self,
+        project: Option<&ProjectId>,
+    ) -> ClientResult<Vec<OrchestrationSummary>> {
+        let entries = self.catalog("orchestrations", project)?;
         let diagnostics: api::ApiDiagnostics =
             self.get("/catalog/diagnostics")
                 .unwrap_or(api::ApiDiagnostics {

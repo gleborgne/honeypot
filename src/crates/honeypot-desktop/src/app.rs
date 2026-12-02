@@ -45,8 +45,12 @@ impl Route {
             "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
             "kanban" => Self::Kanban,
             "new-task" => Self::NewTask,
-            "orchestrations" => Self::Orchestrations,
-            "agents" => Self::Agents,
+            // Editor demos (batch F): the screen and a state of it.
+            "orchestrations" | "orch-yaml" | "orch-invalid" | "orch-form-error" | "orch-new"
+            | "orch-delete" | "orch-conflict" | "orch-long" | "orch-guard" => Self::Orchestrations,
+            "agents" | "agents-yaml" | "agents-invalid" | "agents-form-error" | "agents-new"
+            | "agents-name-error" | "agents-delete" | "agents-conflict" | "agents-long"
+            | "agents-guard" => Self::Agents,
             "chats" => Self::Chats,
             "settings" => Self::Settings,
             "global-settings" => Self::GlobalSettings,
@@ -209,8 +213,8 @@ impl Shell {
                 }
             }
             Route::Review(task) => self.review.reload(&task, &mut self.store),
-            Route::Orchestrations => self.orchestrations.load(&mut self.store),
-            Route::Agents => self.agents.load(self.project.as_ref(), &mut self.store),
+            Route::Orchestrations => orchestrations::load(self, window, cx),
+            Route::Agents => agents::load(self, window, cx),
             Route::Settings => {
                 let projects = self.store.projects.clone();
                 self.settings
@@ -271,8 +275,8 @@ impl Shell {
                 }
             }
             Route::Review(task) => self.review.load(&task, &mut self.store, window, cx),
-            Route::Orchestrations => self.orchestrations.load(&mut self.store),
-            Route::Agents => self.agents.load(self.project.as_ref(), &mut self.store),
+            Route::Orchestrations => orchestrations::load(self, window, cx),
+            Route::Agents => agents::load(self, window, cx),
             Route::Settings => {
                 let projects = self.store.projects.clone();
                 self.settings
