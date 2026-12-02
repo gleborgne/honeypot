@@ -897,6 +897,7 @@ pub fn task_card(
         badges.push(Badge::Scheduled(scheduled_text(plan.at)));
     }
     let status = exec.map(|e| e.status).or(task.status);
+    let activity = exec.map(|e| task_activity(e, &steps)).unwrap_or_default();
     TaskCard {
         id: task.id.clone(),
         project: task.project.clone(),
@@ -934,6 +935,37 @@ pub fn task_card(
             .first()
             .and_then(|d| all.iter().find(|t| &t.id == d))
             .map(|t| t.title.clone()),
+        activity,
+    }
+}
+
+/// Times and reasons of an execution for the Home dashboard. `steps` are its step views.
+fn task_activity(exec: &ApiExecution, steps: &[StepView]) -> TaskActivity {
+    let current = steps
+        .iter()
+        .position(|s| {
+            matches!(
+                s.state,
+                StepState::Running | StepState::WaitingHuman | StepState::Failed
+            )
+        })
+        .or_else(|| steps.iter().position(|s| s.state == StepState::Queued));
+    let step_running = steps.iter().any(|s| s.state == StepState::Running);
+    // A queued execution, or a running one whose agents all wait in the queue, waits for a slot.
+    let waits = exec.status == ExecutionStatus::Queued
+        || (exec.status == ExecutionStatus::Running && !step_running && !exec.queue.is_empty());
+    TaskActivity {
+        step_number: current.map(|i| i + 1),
+        step_started_at: current.and_then(|i| steps[i].started_at),
+        last_event_at: exec.updated_at,
+        started_at: exec.started_at,
+        reason: exec.reason.clone(),
+        waiting_slot: waits.then(|| {
+            exec.queue
+                .first()
+                .map(|q| q.quota.clone())
+                .unwrap_or_default()
+        }),
     }
 }
 

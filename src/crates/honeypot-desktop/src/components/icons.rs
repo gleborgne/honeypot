@@ -62,6 +62,13 @@ app_icons! {
     CircleTodo => Circle,
     CircleAlert => CircleAlert,
     Kept => CircleMinus,
+    // Task states (`viewmodel::TaskState::icon`): one shape per state.
+    StateRunning => CirclePlay,
+    StateWaitingSlot => Hourglass,
+    StatePaused => CirclePause,
+    StatePausedQuota => Clock,
+    StateCancelled => CircleSlash,
+    Quiet => BellOff,
     // Row actions.
     OpenTask => SquareArrowOutUpRight,
     Log => ScrollText,
@@ -123,6 +130,10 @@ app_icons! {
     // Header navigation (one icon per section).
     NavTasks => ListChecks,
     NavKanban => Columns3,
+    NavList => List,
+    // Configuration sub-navigation.
+    Folder => Folder,
+    Machine => Monitor,
     // Diff layouts (review).
     DiffUnified => Rows2,
     DiffSplit => Columns2,

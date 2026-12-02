@@ -18,6 +18,7 @@
 //!   `dialog-revoke-permission`, `dialog-unsaved-guard`, `dialog-unsaved-guard-agent`,
 //!   `dialog-unsaved-guard-orch`, `dialog-catalog-new`, `dialog-catalog-new-agent`,
 //!   `dialog-catalog-delete`, `dialog-catalog-delete-agent`.
+//! - Home: `home` (the sample tasks), `home-empty` (nothing waits for the user).
 //! - Menus: `menu-project` (the project switcher, open).
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
@@ -222,6 +223,7 @@ fn main() {
         let mock = MockClient::new();
         let mock = match args.screen.as_deref() {
             Some("inbox-empty") => mock.without_decisions(),
+            Some("home-empty") => mock.without_waiting(),
             Some("review-bare") => mock.without_verdict(),
             Some("project-empty") => mock.without_projects(),
             _ => mock,
@@ -242,7 +244,7 @@ fn main() {
         .screen
         .as_deref()
         .and_then(Route::from_name)
-        .unwrap_or(Route::Cockpit);
+        .unwrap_or(Route::Home);
     let task = args.task.as_deref().map(|task| {
         (
             honeypot_core::TaskId::from(task),
@@ -264,7 +266,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             fonts::register(cx);
-            // Ctrl+N, Ctrl+1 … Ctrl+7, Esc, and the shortcuts of each screen.
+            // Ctrl+N, Ctrl+1 … Ctrl+4, Esc, and the shortcuts of each screen.
             app::bind_keys(cx);
             cx.set_global(Config {
                 client,

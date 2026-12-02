@@ -6,6 +6,7 @@ use std::ops::Range;
 use honeypot_core::{ExecutionStatus, KanbanColumn, ProjectId, StepState, TaskId};
 
 use crate::client::*;
+use crate::components::AppIcon;
 use crate::i18n::{tr, trf, trn};
 use crate::theme;
 
@@ -79,17 +80,21 @@ pub fn column_title_key(column: KanbanColumn) -> &'static str {
     }
 }
 
-/// Dot color of a column (token).
+/// Dot color of a column (token): the color of its state family.
 pub fn column_color(column: KanbanColumn) -> u32 {
+    column_family(column).color()
+}
+
+/// The state family of a kanban column (DESIGN.md "States → colors").
+pub fn column_family(column: KanbanColumn) -> StateFamily {
     match column {
-        KanbanColumn::Todo | KanbanColumn::PausedQuota | KanbanColumn::Interrupted => {
-            theme::TEXT_SUBTLE
+        KanbanColumn::Todo | KanbanColumn::PausedQuota | KanbanColumn::Cancelled => {
+            StateFamily::Waiting
         }
-        KanbanColumn::InProgress => theme::RUNNING,
-        KanbanColumn::WaitingAnswer => theme::ACCENT,
-        KanbanColumn::ToReview => theme::LINK,
-        KanbanColumn::Done => theme::SUCCESS,
-        KanbanColumn::Failed | KanbanColumn::Cancelled => theme::DANGER,
+        KanbanColumn::InProgress => StateFamily::Runs,
+        KanbanColumn::WaitingAnswer | KanbanColumn::ToReview => StateFamily::YourTurn,
+        KanbanColumn::Done => StateFamily::Done,
+        KanbanColumn::Failed | KanbanColumn::Interrupted => StateFamily::Problem,
     }
 }
 
@@ -103,7 +108,7 @@ pub enum Segment {
 
 /// The progress bar of a card: one segment per step.
 pub fn segments(card: &TaskCard) -> Vec<Segment> {
-    let running = card.status == Some(ExecutionStatus::Running);
+    let running = task_state(card) == TaskState::Running;
     (0..card.steps_total)
         .map(|i| {
             if i < card.steps_done || card.status == Some(ExecutionStatus::Succeeded) {
@@ -288,7 +293,12 @@ impl TaskGroup {
     }
 }
 
-pub fn task_group(card: &TaskCard) -> TaskGroup {
+/// The group of a task in the task list. `inbox` holds the open decisions: a task with one
+/// waits for you whatever its status (the same rule as the Home "À toi" group).
+pub fn task_group(card: &TaskCard, inbox: &[Decision]) -> TaskGroup {
+    if waits_for_you(card, inbox) {
+        return TaskGroup::WaitingForYou;
+    }
     match column_of(card) {
         KanbanColumn::InProgress => TaskGroup::InProgress,
         KanbanColumn::WaitingAnswer | KanbanColumn::ToReview => TaskGroup::WaitingForYou,
@@ -301,7 +311,11 @@ pub fn task_group(card: &TaskCard) -> TaskGroup {
 }
 
 /// The groups of the cockpit list, "Waiting for you" first (the default selection comes from it).
-pub fn group_tasks(tasks: &[TaskCard], project: Option<&str>) -> Vec<(TaskGroup, Vec<TaskCard>)> {
+pub fn group_tasks(
+    tasks: &[TaskCard],
+    inbox: &[Decision],
+    project: Option<&str>,
+) -> Vec<(TaskGroup, Vec<TaskCard>)> {
     [
         TaskGroup::WaitingForYou,
         TaskGroup::Attention,
@@ -313,7 +327,9 @@ pub fn group_tasks(tasks: &[TaskCard], project: Option<&str>) -> Vec<(TaskGroup,
     .map(|group| {
         let cards = tasks
             .iter()
-            .filter(|t| project.is_none_or(|p| t.project.as_str() == p) && task_group(t) == group)
+            .filter(|t| {
+                project.is_none_or(|p| t.project.as_str() == p) && task_group(t, inbox) == group
+            })
             .cloned()
             .collect::<Vec<_>>();
         (group, cards)
@@ -324,12 +340,9 @@ pub fn group_tasks(tasks: &[TaskCard], project: Option<&str>) -> Vec<(TaskGroup,
 
 /// Dot of a task in a list: `Some(color)` = filled, `None` = ring ("to do").
 pub fn task_dot(card: &TaskCard) -> Option<u32> {
-    match column_of(card) {
-        KanbanColumn::Todo => None,
-        column => Some(match column {
-            KanbanColumn::InProgress => theme::SUCCESS,
-            other => column_color(other),
-        }),
+    match task_state(card) {
+        TaskState::Todo => None,
+        state => Some(state.family().color()),
     }
 }
 
@@ -367,6 +380,598 @@ pub fn task_meta(card: &TaskCard) -> String {
         (Some(step), None) => step.clone(),
         _ => card.orchestration.clone(),
     }
+}
+
+// ---------------------------------------------------------------- state families
+
+/// The five state families (DESIGN.md "States → colors"): one color each, the same everywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateFamily {
+    /// Works on its own (blue).
+    Runs,
+    /// Waits for the human: answer, review, permission (honey amber).
+    YourTurn,
+    /// Succeeded (green).
+    Done,
+    /// To do, waiting for a slot, paused (gray).
+    Waiting,
+    /// Failed or interrupted (red).
+    Problem,
+}
+
+impl StateFamily {
+    /// Color of the family's dots, icons and group titles (token).
+    pub fn color(self) -> u32 {
+        match self {
+            Self::Runs => theme::RUNNING,
+            Self::YourTurn => theme::ACCENT,
+            Self::Done => theme::SUCCESS,
+            Self::Waiting => theme::TEXT_SUBTLE,
+            Self::Problem => theme::DANGER,
+        }
+    }
+
+    /// `(background, text)` tokens of a chip of the family.
+    pub fn chip(self) -> (u32, u32) {
+        match self {
+            Self::Runs => (theme::RUNNING_BG, theme::RUNNING_TEXT),
+            Self::YourTurn => (theme::SURFACE_MUTED, theme::ACCENT_TEXT_ON_SOFT),
+            Self::Done => (theme::SUCCESS_BG, theme::SUCCESS_TEXT),
+            Self::Waiting => (theme::SURFACE_MUTED, theme::TEXT_STRONG_MUTED),
+            Self::Problem => (theme::DANGER_BG, theme::DANGER),
+        }
+    }
+}
+
+/// The state of a task as the screens tell it: the status of its latest execution, refined
+/// (a queued execution waits for a slot, a permission is not a question).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskState {
+    Todo,
+    /// Queued, or started but every next agent waits for a harness slot. Not running.
+    WaitingSlot,
+    Running,
+    Paused,
+    PausedQuota,
+    /// Waits for an answer (question, plan, failed step).
+    Answer,
+    /// Waits for a permission.
+    Permission,
+    /// Waits for the human review.
+    Review,
+    Done,
+    Failed,
+    Interrupted,
+    Cancelled,
+}
+
+impl TaskState {
+    /// The state of an execution status. `waits_slot`: its agents wait for a harness slot.
+    pub fn of_status(status: Option<ExecutionStatus>, waits_slot: bool) -> Self {
+        match status {
+            None => Self::Todo,
+            Some(ExecutionStatus::Queued) => Self::WaitingSlot,
+            Some(ExecutionStatus::Running) if waits_slot => Self::WaitingSlot,
+            Some(ExecutionStatus::Running) => Self::Running,
+            Some(ExecutionStatus::WaitingAnswer) => Self::Answer,
+            Some(ExecutionStatus::WaitingReview) => Self::Review,
+            Some(ExecutionStatus::PausedQuota) => Self::PausedQuota,
+            Some(ExecutionStatus::Paused) => Self::Paused,
+            Some(ExecutionStatus::Interrupted) => Self::Interrupted,
+            Some(ExecutionStatus::Succeeded) => Self::Done,
+            Some(ExecutionStatus::Failed) => Self::Failed,
+            Some(ExecutionStatus::Cancelled) => Self::Cancelled,
+        }
+    }
+
+    pub fn family(self) -> StateFamily {
+        match self {
+            Self::Running => StateFamily::Runs,
+            Self::Answer | Self::Permission | Self::Review => StateFamily::YourTurn,
+            Self::Done => StateFamily::Done,
+            Self::Todo | Self::WaitingSlot | Self::Paused | Self::PausedQuota | Self::Cancelled => {
+                StateFamily::Waiting
+            }
+            Self::Failed | Self::Interrupted => StateFamily::Problem,
+        }
+    }
+
+    /// The shape of the state: color is never the only signal.
+    pub fn icon(self) -> AppIcon {
+        match self {
+            Self::Todo => AppIcon::CircleTodo,
+            Self::WaitingSlot => AppIcon::StateWaitingSlot,
+            Self::Running => AppIcon::StateRunning,
+            Self::Paused => AppIcon::StatePaused,
+            Self::PausedQuota => AppIcon::StatePausedQuota,
+            Self::Answer => AppIcon::HumanGate,
+            Self::Permission => AppIcon::Permission,
+            Self::Review => AppIcon::Diff,
+            Self::Done => AppIcon::CircleCheck,
+            Self::Failed => AppIcon::CircleX,
+            Self::Interrupted => AppIcon::CircleAlert,
+            Self::Cancelled => AppIcon::StateCancelled,
+        }
+    }
+
+    /// The state in words ("En cours", "En attente d'une place").
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Todo => "ui.state.todo",
+            Self::WaitingSlot => "ui.state.waiting_slot",
+            Self::Running => "ui.status.running",
+            Self::Paused => "ui.status.paused",
+            Self::PausedQuota => "ui.status.paused_quota",
+            Self::Answer => "ui.status.waiting_answer",
+            Self::Permission => "ui.state.permission",
+            Self::Review => "ui.status.waiting_review",
+            Self::Done => "ui.status.succeeded",
+            Self::Failed => "ui.status.failed",
+            Self::Interrupted => "ui.status.interrupted",
+            Self::Cancelled => "ui.status.cancelled",
+        }
+    }
+}
+
+/// The state of a task: the one function every list, card and counter reads.
+pub fn task_state(card: &TaskCard) -> TaskState {
+    match TaskState::of_status(card.status, card.activity.waiting_slot.is_some()) {
+        TaskState::Answer if card.badges.contains(&Badge::PermissionAsked) => TaskState::Permission,
+        state => state,
+    }
+}
+
+// ---------------------------------------------------------------- counts (one number, one definition)
+
+/// True when the task waits for the human: an open decision, or a status that waits for them.
+pub fn waits_for_you(card: &TaskCard, inbox: &[Decision]) -> bool {
+    task_state(card).family() == StateFamily::YourTurn || inbox.iter().any(|d| d.task == card.id)
+}
+
+/// What waits for the human: the header badge, the Home and the task list show this count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct YourTurnCount {
+    /// Open decisions.
+    pub decisions: usize,
+    /// Tasks that wait for the human (with a decision or a status that waits for them).
+    pub tasks: usize,
+}
+
+/// Counts what waits for the human in `project` (`None` = every project).
+pub fn your_turn_count(
+    tasks: &[TaskCard],
+    inbox: &[Decision],
+    project: Option<&str>,
+) -> YourTurnCount {
+    let in_project = |p: &ProjectId| project.is_none_or(|want| p.as_str() == want);
+    let inbox: Vec<Decision> = inbox
+        .iter()
+        .filter(|d| in_project(&d.project))
+        .cloned()
+        .collect();
+    let mut ids: Vec<&TaskId> = tasks
+        .iter()
+        .filter(|t| in_project(&t.project) && waits_for_you(t, &inbox))
+        .map(|t| &t.id)
+        .collect();
+    // A decision of a task the list does not hold (closed meanwhile) still waits.
+    ids.extend(inbox.iter().map(|d| &d.task));
+    ids.sort();
+    ids.dedup();
+    YourTurnCount {
+        decisions: inbox.len(),
+        tasks: ids.len(),
+    }
+}
+
+/// "7 décisions sur 5 tâches", "1 décision sur 1 tâche", "2 tâches" (reviews without decision).
+pub fn your_turn_text(count: YourTurnCount) -> String {
+    match (count.decisions, count.tasks) {
+        (0, 0) => tr("ui.count.nothing_waits").to_string(),
+        (0, tasks) => trn("ui.cockpit.task_count", tasks).to_string(),
+        (decisions, tasks) => format!(
+            "{} {}",
+            trn("ui.count.decisions", decisions),
+            trn("ui.count.on_tasks", tasks)
+        ),
+    }
+}
+
+/// Tasks that work on their own and tasks that wait for a harness slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LiveCounts {
+    pub running: usize,
+    pub waiting_slot: usize,
+}
+
+/// The header counters and the Home groups count with this function.
+pub fn live_counts(tasks: &[TaskCard], project: Option<&str>) -> LiveCounts {
+    let mut counts = LiveCounts::default();
+    for card in tasks
+        .iter()
+        .filter(|t| project.is_none_or(|p| t.project.as_str() == p))
+    {
+        match task_state(card) {
+            TaskState::Running => counts.running += 1,
+            TaskState::WaitingSlot => counts.waiting_slot += 1,
+            _ => {}
+        }
+    }
+    counts
+}
+
+/// "2 actifs", "2 en attente" (header counters, never "+2").
+pub fn live_counts_texts(counts: LiveCounts) -> (String, String) {
+    (
+        trn("ui.count.active", counts.running).to_string(),
+        trn("ui.count.waiting_slot", counts.waiting_slot).to_string(),
+    )
+}
+
+// ---------------------------------------------------------------- Home dashboard
+
+/// The groups of the Home, in this order. Empty groups are hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeGroup {
+    /// "À toi": decisions and reviews.
+    YourTurn,
+    /// "Avancent seules": running.
+    Running,
+    /// "En attente d'une place".
+    WaitingSlot,
+    /// "À reprendre": failed, interrupted, paused.
+    ToResume,
+    /// "Terminées aujourd'hui" (folded).
+    DoneToday,
+}
+
+impl HomeGroup {
+    pub const ORDER: [HomeGroup; 5] = [
+        HomeGroup::YourTurn,
+        HomeGroup::Running,
+        HomeGroup::WaitingSlot,
+        HomeGroup::ToResume,
+        HomeGroup::DoneToday,
+    ];
+
+    pub fn title_key(self) -> &'static str {
+        match self {
+            Self::YourTurn => "ui.home.group.your_turn",
+            Self::Running => "ui.home.group.running",
+            Self::WaitingSlot => "ui.home.group.waiting_slot",
+            Self::ToResume => "ui.home.group.to_resume",
+            Self::DoneToday => "ui.home.group.done_today",
+        }
+    }
+
+    /// The family whose color marks the group title.
+    pub fn family(self) -> StateFamily {
+        match self {
+            Self::YourTurn => StateFamily::YourTurn,
+            Self::Running => StateFamily::Runs,
+            Self::WaitingSlot => StateFamily::Waiting,
+            Self::ToResume => StateFamily::Problem,
+            Self::DoneToday => StateFamily::Done,
+        }
+    }
+}
+
+/// The Home group of a task, `None` when the Home does not show it (to do, cancelled, done
+/// before `day_start`).
+pub fn home_group(
+    card: &TaskCard,
+    inbox: &[Decision],
+    day_start: jiff::Timestamp,
+) -> Option<HomeGroup> {
+    if waits_for_you(card, inbox) {
+        return Some(HomeGroup::YourTurn);
+    }
+    match task_state(card) {
+        TaskState::Running => Some(HomeGroup::Running),
+        TaskState::WaitingSlot => Some(HomeGroup::WaitingSlot),
+        TaskState::Failed | TaskState::Interrupted | TaskState::PausedQuota | TaskState::Paused => {
+            Some(HomeGroup::ToResume)
+        }
+        TaskState::Done
+            if card
+                .activity
+                .last_event_at
+                .is_some_and(|at| at >= day_start) =>
+        {
+            Some(HomeGroup::DoneToday)
+        }
+        _ => None,
+    }
+}
+
+/// One line of the Home: everything readable without a hover.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HomeRow {
+    pub card: TaskCard,
+    pub state: TaskState,
+    /// "3/7 · implementation".
+    pub step: Option<String>,
+    /// Why it waits or stopped: "permission · 2 min", the failure reason, "claude".
+    pub reason: Option<String>,
+    /// "depuis 12 min", or "il y a 2 h" for a done task.
+    pub since: Option<String>,
+    /// "silencieux depuis 9 min" when a running task's agents went quiet.
+    pub quiet: Option<String>,
+    /// Open decisions of the task.
+    pub decisions: usize,
+    /// The task waits for its human review (its row opens the review screen).
+    pub review: bool,
+}
+
+/// "3/7 · implementation", "3/7", or the step id alone.
+pub fn step_progress(card: &TaskCard) -> Option<String> {
+    let number = card
+        .activity
+        .step_number
+        .filter(|_| card.steps_total > 0)
+        .map(|n| format!("{}/{}", n.min(card.steps_total), card.steps_total));
+    match (number, &card.current_step) {
+        (Some(n), Some(step)) => Some(format!("{n} \u{b7} {step}")),
+        (Some(n), None) => Some(n),
+        (None, Some(step)) => Some(step.clone()),
+        (None, None) => None,
+    }
+}
+
+/// First letter in lower case: a label used inside a sentence ("Permission" → "permission").
+fn lower_first(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The decision of a task to show first: one that blocks an agent, then the oldest.
+fn first_decision<'a>(decisions: &[&'a Decision]) -> Option<&'a Decision> {
+    decisions.iter().copied().min_by_key(|d| {
+        (
+            decision_group(d) != DecisionGroup::BlocksAgent,
+            std::cmp::Reverse(d.minutes_ago),
+        )
+    })
+}
+
+fn home_row(
+    card: &TaskCard,
+    group: HomeGroup,
+    inbox: &[Decision],
+    now: jiff::Timestamp,
+) -> HomeRow {
+    let state = task_state(card);
+    let decisions: Vec<&Decision> = inbox.iter().filter(|d| d.task == card.id).collect();
+    let age = |at: Option<jiff::Timestamp>| at.map(|at| seconds_since(at, now));
+    let since_text =
+        |seconds: u64| trf("ui.home.since", &[("duration", format_span(seconds))]).to_string();
+    let reason = match group {
+        HomeGroup::YourTurn => match first_decision(&decisions) {
+            Some(first) => {
+                let kind = lower_first(&tr(decision_kind(first).label_key()));
+                let mut text = format!("{kind} \u{b7} {}", format_duration(first.minutes_ago));
+                if decisions.len() > 1 {
+                    text = format!(
+                        "{text} \u{b7} {}",
+                        trn("ui.count.decisions", decisions.len())
+                    );
+                }
+                Some(text)
+            }
+            None => Some(lower_first(&tr(state.label_key()))),
+        },
+        HomeGroup::WaitingSlot => card
+            .activity
+            .waiting_slot
+            .clone()
+            .filter(|quota| !quota.is_empty())
+            .map(|quota| trf("ui.home.waiting_for", &[("quota", quota)]).to_string()),
+        HomeGroup::ToResume => Some(
+            card.activity
+                .reason
+                .clone()
+                .filter(|r| !r.trim().is_empty())
+                .unwrap_or_else(|| lower_first(&tr(state.label_key()))),
+        ),
+        HomeGroup::Running | HomeGroup::DoneToday => None,
+    };
+    let since = match group {
+        HomeGroup::DoneToday => age(card.activity.last_event_at).map(format_age_seconds),
+        HomeGroup::Running => {
+            age(card.activity.step_started_at.or(card.activity.started_at)).map(since_text)
+        }
+        _ => age(card
+            .activity
+            .last_event_at
+            .or(card.activity.step_started_at))
+        .map(since_text),
+    };
+    let quiet = match (state, age(card.activity.last_event_at)) {
+        (TaskState::Running, Some(seconds)) if seconds >= LANE_IDLE_SECONDS => {
+            Some(trf("ui.lane.idle_for", &[("duration", format_span(seconds))]).to_string())
+        }
+        _ => None,
+    };
+    HomeRow {
+        card: card.clone(),
+        state,
+        step: step_progress(card),
+        reason,
+        since,
+        quiet,
+        decisions: decisions.len(),
+        review: state == TaskState::Review,
+    }
+}
+
+/// Sort key inside a group: what waits longest first, quiet agents first, latest done first.
+fn home_order(row: &HomeRow, group: HomeGroup, inbox: &[Decision]) -> (bool, i64) {
+    let last = row
+        .card
+        .activity
+        .last_event_at
+        .map_or(0, |at| at.as_second());
+    match group {
+        HomeGroup::YourTurn => {
+            let decisions: Vec<&Decision> =
+                inbox.iter().filter(|d| d.task == row.card.id).collect();
+            match first_decision(&decisions) {
+                Some(first) => (
+                    decision_group(first) != DecisionGroup::BlocksAgent,
+                    -i64::from(first.minutes_ago),
+                ),
+                None => (true, last),
+            }
+        }
+        HomeGroup::Running => (row.quiet.is_none(), last),
+        HomeGroup::WaitingSlot => (false, last),
+        HomeGroup::ToResume | HomeGroup::DoneToday => (false, -last),
+    }
+}
+
+/// What the Home shows: its groups and the numbers of its summary line.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct HomeVm {
+    pub groups: Vec<(HomeGroup, Vec<HomeRow>)>,
+    pub your_turn: YourTurnCount,
+    pub live: LiveCounts,
+    pub done_today: usize,
+    pub to_resume: usize,
+    /// The earliest start of an execution shown today ("Depuis 9 h 10").
+    pub since: Option<jiff::Timestamp>,
+}
+
+impl HomeVm {
+    pub fn rows(&self, group: HomeGroup) -> &[HomeRow] {
+        self.groups
+            .iter()
+            .find(|(g, _)| *g == group)
+            .map_or(&[], |(_, rows)| rows.as_slice())
+    }
+
+    /// Nothing waits for the human: no decision, nothing to resume.
+    pub fn calm(&self) -> bool {
+        self.rows(HomeGroup::YourTurn).is_empty() && self.rows(HomeGroup::ToResume).is_empty()
+    }
+}
+
+/// The Home of `project` (`None` = every project). `day_start` is the start of the local day
+/// (the "done today" group and the summary count from it).
+pub fn home_view(
+    tasks: &[TaskCard],
+    inbox: &[Decision],
+    project: Option<&str>,
+    now: jiff::Timestamp,
+    day_start: jiff::Timestamp,
+) -> HomeVm {
+    let visible: Vec<&TaskCard> = tasks
+        .iter()
+        .filter(|t| project.is_none_or(|p| t.project.as_str() == p))
+        .collect();
+    let inbox: Vec<Decision> = inbox
+        .iter()
+        .filter(|d| project.is_none_or(|p| d.project.as_str() == p))
+        .cloned()
+        .collect();
+    let groups: Vec<(HomeGroup, Vec<HomeRow>)> = HomeGroup::ORDER
+        .into_iter()
+        .map(|group| {
+            let mut rows: Vec<HomeRow> = visible
+                .iter()
+                .filter(|t| home_group(t, &inbox, day_start) == Some(group))
+                .map(|t| home_row(t, group, &inbox, now))
+                .collect();
+            rows.sort_by_key(|row| home_order(row, group, &inbox));
+            (group, rows)
+        })
+        .filter(|(_, rows)| !rows.is_empty())
+        .collect();
+    let count = |group: HomeGroup| {
+        groups
+            .iter()
+            .find(|(g, _)| *g == group)
+            .map_or(0, |(_, rows)| rows.len())
+    };
+    let since = groups
+        .iter()
+        .flat_map(|(_, rows)| rows.iter())
+        .filter_map(|row| row.card.activity.started_at)
+        .filter(|at| *at >= day_start)
+        .min();
+    HomeVm {
+        your_turn: your_turn_count(tasks, &inbox, project),
+        live: live_counts(tasks, project),
+        done_today: count(HomeGroup::DoneToday),
+        to_resume: count(HomeGroup::ToResume),
+        since,
+        groups,
+    }
+}
+
+/// "9 h 10" (FR) or "9:10" (EN): a time of day.
+pub fn clock_text(hour: i8, minute: i8) -> String {
+    trf(
+        "ui.time.clock",
+        &[("h", hour.to_string()), ("m", format!("{minute:02}"))],
+    )
+    .to_string()
+}
+
+/// A time of day in the local time zone.
+pub fn local_clock(at: jiff::Timestamp) -> String {
+    let zoned = at.to_zoned_datetime(jiff::tz::TimeZone::system());
+    clock_text(zoned.hour(), zoned.minute())
+}
+
+/// Start of the local day of `now`.
+pub fn local_day_start(now: jiff::Timestamp) -> jiff::Timestamp {
+    now.to_zoned_datetime(jiff::tz::TimeZone::system())
+        .start_of_day()
+        .map_or(now, |z| z.timestamp())
+}
+
+/// "Depuis 9 h 10 : 2 terminées · 1 à reprendre · 3 t'attendent". `since` is the time already
+/// written ([`local_clock`]). Zero parts are left out; `None` when every part is zero.
+pub fn home_summary_text(vm: &HomeVm, since: Option<String>) -> Option<String> {
+    let mut parts = Vec::new();
+    if vm.done_today > 0 {
+        parts.push(trn("ui.home.summary.done", vm.done_today).to_string());
+    }
+    if vm.to_resume > 0 {
+        parts.push(trn("ui.home.summary.to_resume", vm.to_resume).to_string());
+    }
+    if vm.your_turn.tasks > 0 {
+        parts.push(trn("ui.home.summary.your_turn", vm.your_turn.tasks).to_string());
+    }
+    if vm.live.running > 0 {
+        parts.push(trn("ui.home.summary.running", vm.live.running).to_string());
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let parts = join_meta(parts);
+    Some(match since {
+        Some(time) => trf("ui.home.summary.since", &[("time", time), ("parts", parts)]).to_string(),
+        None => trf("ui.home.summary.today", &[("parts", parts)]).to_string(),
+    })
+}
+
+/// The empty state of the Home: "Rien ne t'attend." then what runs.
+pub fn home_calm_text(vm: &HomeVm) -> (String, String) {
+    let detail = match (vm.live.running, vm.live.waiting_slot) {
+        (0, 0) => tr("ui.home.calm.idle").to_string(),
+        (running, 0) => trn("ui.home.calm.running", running).to_string(),
+        (0, waiting) => trn("ui.home.calm.waiting", waiting).to_string(),
+        (running, waiting) => format!(
+            "{} {}",
+            trn("ui.home.calm.running", running),
+            trn("ui.home.calm.waiting", waiting)
+        ),
+    };
+    (tr("ui.home.calm.title").to_string(), detail)
 }
 
 // ---------------------------------------------------------------- steps and lanes
@@ -539,27 +1144,9 @@ pub fn status_label_key(status: ExecutionStatus) -> &'static str {
 
 /// `(background, text, dot)` tokens of the state chip (DESIGN.md "States to colors").
 pub fn status_colors(status: ExecutionStatus) -> (u32, u32, u32) {
-    match status {
-        ExecutionStatus::Queued
-        | ExecutionStatus::PausedQuota
-        | ExecutionStatus::Paused
-        | ExecutionStatus::Interrupted => (
-            theme::SURFACE_MUTED,
-            theme::TEXT_STRONG_MUTED,
-            theme::TEXT_SUBTLE,
-        ),
-        ExecutionStatus::Running | ExecutionStatus::Succeeded => {
-            (theme::SUCCESS_BG, theme::SUCCESS_TEXT, theme::SUCCESS)
-        }
-        ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview => (
-            theme::SURFACE_MUTED,
-            theme::ACCENT_TEXT_ON_SOFT,
-            theme::ACCENT,
-        ),
-        ExecutionStatus::Failed | ExecutionStatus::Cancelled => {
-            (theme::DANGER_BG, theme::DANGER, theme::DANGER)
-        }
-    }
+    let family = TaskState::of_status(Some(status), false).family();
+    let (bg, fg) = family.chip();
+    (bg, fg, family.color())
 }
 
 // ---------------------------------------------------------------- inbox
@@ -648,11 +1235,6 @@ impl DecisionKind {
             Self::Proposal => "ui.inbox.kind.proposal",
         }
     }
-}
-
-/// Message that tells the user what the header counter says.
-pub fn header_running_text(counters: &Counters) -> String {
-    trn("ui.header.running", counters.running).to_string()
 }
 
 pub fn harness_usage_text(counters: &Counters) -> String {
@@ -1504,6 +2086,7 @@ mod tests {
             ticket: None,
             depends_on: vec![],
             depends_on_title: None,
+            activity: Default::default(),
         }
     }
 
@@ -1698,7 +2281,7 @@ mod tests {
             card("c", Some(ExecutionStatus::WaitingReview)),
             card("d", Some(ExecutionStatus::Failed)),
         ];
-        let groups: Vec<TaskGroup> = group_tasks(&tasks, None)
+        let groups: Vec<TaskGroup> = group_tasks(&tasks, &[], None)
             .into_iter()
             .map(|(g, _)| g)
             .collect();
@@ -1717,7 +2300,7 @@ mod tests {
             card("c", Some(ExecutionStatus::Interrupted)),
             card("d", Some(ExecutionStatus::PausedQuota)),
         ];
-        let groups: Vec<(TaskGroup, usize)> = group_tasks(&tasks, None)
+        let groups: Vec<(TaskGroup, usize)> = group_tasks(&tasks, &[], None)
             .into_iter()
             .map(|(g, cards)| (g, cards.len()))
             .collect();
@@ -1819,6 +2402,262 @@ mod tests {
         assert_eq!(groups[0].1.len(), 2);
         assert_eq!(groups[1].0, DecisionGroup::Validation);
         assert_eq!(groups[2].0, DecisionGroup::Proposals);
+    }
+
+    /// An open question of `task`, asked `minutes_ago`.
+    fn question(task: &str, minutes_ago: u32) -> Decision {
+        Decision {
+            id: format!("r-{task}-{minutes_ago}").into(),
+            execution: "e".into(),
+            task: task.into(),
+            task_title: "T".into(),
+            project: "honeypot".into(),
+            project_name: "HoneyPot".into(),
+            step: "s".into(),
+            minutes_ago,
+            body: DecisionBody::Question {
+                text: String::new(),
+                options: vec![],
+            },
+        }
+    }
+
+    #[test]
+    fn one_function_maps_a_state_to_its_family_color_and_icon() {
+        let slot = |mut card: TaskCard| {
+            card.activity.waiting_slot = Some("claude".into());
+            card
+        };
+        assert_eq!(task_state(&card("a", None)), TaskState::Todo);
+        // Queued, or running with every agent waiting for a harness slot: not running.
+        let queued = card("q", Some(ExecutionStatus::Queued));
+        assert_eq!(task_state(&queued), TaskState::WaitingSlot);
+        let held = slot(card("h", Some(ExecutionStatus::Running)));
+        assert_eq!(task_state(&held), TaskState::WaitingSlot);
+        assert_eq!(TaskState::WaitingSlot.family(), StateFamily::Waiting);
+        assert_ne!(TaskState::WaitingSlot.icon(), TaskState::Running.icon());
+
+        let running = card("r", Some(ExecutionStatus::Running));
+        assert_eq!(task_state(&running), TaskState::Running);
+        assert_eq!(task_state(&running).family().color(), theme::RUNNING);
+
+        let mut asked = card("p", Some(ExecutionStatus::WaitingAnswer));
+        assert_eq!(task_state(&asked), TaskState::Answer);
+        asked.badges.push(Badge::PermissionAsked);
+        assert_eq!(task_state(&asked), TaskState::Permission);
+        assert_eq!(task_state(&asked).family().color(), theme::ACCENT);
+
+        assert_eq!(StateFamily::Done.color(), theme::SUCCESS);
+        assert_eq!(StateFamily::Waiting.color(), theme::TEXT_SUBTLE);
+        assert_eq!(StateFamily::Problem.color(), theme::DANGER);
+        assert_eq!(TaskState::Failed.family(), StateFamily::Problem);
+        assert_eq!(TaskState::Interrupted.family(), StateFamily::Problem);
+        // The kanban columns and the status chips read the same families.
+        assert_eq!(column_color(KanbanColumn::InProgress), theme::RUNNING);
+        assert_eq!(column_color(KanbanColumn::ToReview), theme::ACCENT);
+        assert_ne!(
+            status_colors(ExecutionStatus::Queued),
+            status_colors(ExecutionStatus::Running)
+        );
+    }
+
+    #[test]
+    fn your_turn_counts_decisions_and_the_tasks_they_belong_to() {
+        honeypot_i18n::set_locale("en");
+        let tasks = vec![
+            card("a", Some(ExecutionStatus::WaitingAnswer)),
+            card("b", Some(ExecutionStatus::Running)),
+            // A review without decision still waits for the user.
+            card("c", Some(ExecutionStatus::WaitingReview)),
+            card("d", Some(ExecutionStatus::Running)),
+        ];
+        let inbox = vec![question("a", 3), question("a", 1), question("b", 2)];
+        let count = your_turn_count(&tasks, &inbox, None);
+        assert_eq!(
+            count,
+            YourTurnCount {
+                decisions: 3,
+                tasks: 3
+            }
+        );
+        assert_eq!(your_turn_text(count), "3 decisions on 3 tasks");
+        assert_eq!(
+            your_turn_count(&tasks, &inbox, Some("other")),
+            YourTurnCount::default()
+        );
+        assert_eq!(
+            your_turn_text(YourTurnCount::default()),
+            "Nothing waits for you"
+        );
+        assert!(waits_for_you(&tasks[1], &inbox));
+        assert!(!waits_for_you(&tasks[3], &inbox));
+    }
+
+    #[test]
+    fn live_counts_never_count_a_queued_task_as_running() {
+        honeypot_i18n::set_locale("en");
+        let mut held = card("h", Some(ExecutionStatus::Running));
+        held.activity.waiting_slot = Some("codex".into());
+        let tasks = vec![
+            card("r", Some(ExecutionStatus::Running)),
+            card("q", Some(ExecutionStatus::Queued)),
+            held,
+            card("w", Some(ExecutionStatus::WaitingAnswer)),
+        ];
+        let counts = live_counts(&tasks, None);
+        assert_eq!(
+            counts,
+            LiveCounts {
+                running: 1,
+                waiting_slot: 2
+            }
+        );
+        assert_eq!(
+            live_counts_texts(counts),
+            ("1 active".to_owned(), "2 waiting".to_owned())
+        );
+    }
+
+    #[test]
+    fn step_progress_reads_number_total_and_id() {
+        let mut c = card("a", Some(ExecutionStatus::Running));
+        assert_eq!(step_progress(&c), None);
+        c.current_step = Some("implementation".into());
+        assert_eq!(step_progress(&c).as_deref(), Some("implementation"));
+        c.activity.step_number = Some(3);
+        assert_eq!(
+            step_progress(&c).as_deref(),
+            Some("3/7 \u{b7} implementation")
+        );
+        c.current_step = None;
+        assert_eq!(step_progress(&c).as_deref(), Some("3/7"));
+    }
+
+    #[test]
+    fn the_home_groups_tasks_in_order_and_hides_empty_groups() {
+        honeypot_i18n::set_locale("en");
+        let t = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+        let now = t("2026-12-02T15:00:00Z");
+        let day_start = t("2026-12-02T00:00:00Z");
+        let with = |mut c: TaskCard, last: &str, started: &str| {
+            c.activity.last_event_at = Some(t(last));
+            c.activity.started_at = Some(t(started));
+            c.activity.step_started_at = Some(t(started));
+            c
+        };
+        let mut failed = with(
+            card("f", Some(ExecutionStatus::Failed)),
+            "2026-12-02T14:00:00Z",
+            "2026-12-02T13:00:00Z",
+        );
+        failed.activity.reason = Some("tests failed".into());
+        let tasks = vec![
+            card("todo", None),
+            // Quiet for 10 min: shown first among the running tasks.
+            with(
+                card("quiet", Some(ExecutionStatus::Running)),
+                "2026-12-02T14:50:00Z",
+                "2026-12-02T09:10:00Z",
+            ),
+            with(
+                card("busy", Some(ExecutionStatus::Running)),
+                "2026-12-02T14:59:50Z",
+                "2026-12-02T14:00:00Z",
+            ),
+            with(
+                card("ask", Some(ExecutionStatus::WaitingAnswer)),
+                "2026-12-02T14:55:00Z",
+                "2026-12-02T12:00:00Z",
+            ),
+            failed,
+            with(
+                card("done", Some(ExecutionStatus::Succeeded)),
+                "2026-12-02T11:00:00Z",
+                "2026-12-02T10:00:00Z",
+            ),
+            with(
+                card("old", Some(ExecutionStatus::Succeeded)),
+                "2026-12-01T11:00:00Z",
+                "2026-12-01T10:00:00Z",
+            ),
+        ];
+        let inbox = vec![question("ask", 5)];
+        let vm = home_view(&tasks, &inbox, None, now, day_start);
+        let order: Vec<HomeGroup> = vm.groups.iter().map(|(g, _)| *g).collect();
+        // No task waits for a slot: that group is hidden.
+        assert_eq!(
+            order,
+            vec![
+                HomeGroup::YourTurn,
+                HomeGroup::Running,
+                HomeGroup::ToResume,
+                HomeGroup::DoneToday
+            ]
+        );
+        let ids = |group| -> Vec<String> {
+            vm.rows(group)
+                .iter()
+                .map(|r| r.card.id.to_string())
+                .collect()
+        };
+        assert_eq!(ids(HomeGroup::Running), vec!["quiet", "busy"]);
+        assert_eq!(ids(HomeGroup::DoneToday), vec!["done"]);
+        let quiet = &vm.rows(HomeGroup::Running)[0];
+        assert_eq!(quiet.quiet.as_deref(), Some("quiet for 10 min"));
+        assert_eq!(vm.rows(HomeGroup::Running)[1].quiet, None);
+        assert_eq!(
+            vm.rows(HomeGroup::ToResume)[0].reason.as_deref(),
+            Some("tests failed")
+        );
+        let ask = &vm.rows(HomeGroup::YourTurn)[0];
+        assert_eq!(ask.decisions, 1);
+        assert!(!ask.review);
+        assert!(ask.reason.as_deref().unwrap().contains("5 min"));
+        assert_eq!(vm.done_today, 1);
+        assert_eq!(vm.to_resume, 1);
+        assert_eq!(vm.since, Some(t("2026-12-02T09:10:00Z")));
+        assert!(!vm.calm());
+
+        assert_eq!(
+            home_summary_text(&vm, Some("9:10".into())).as_deref(),
+            Some(
+                "Since 9:10: 1 done \u{b7} 1 to resume \u{b7} 1 waits for you \u{b7} 2 moving on their own"
+            )
+        );
+        assert_eq!(clock_text(9, 5), "9:05");
+    }
+
+    #[test]
+    fn a_calm_home_says_what_runs() {
+        honeypot_i18n::set_locale("en");
+        let vm = home_view(
+            &[],
+            &[],
+            None,
+            jiff::Timestamp::UNIX_EPOCH,
+            jiff::Timestamp::UNIX_EPOCH,
+        );
+        assert!(vm.calm());
+        assert!(vm.groups.is_empty());
+        assert_eq!(home_summary_text(&vm, None), None);
+        assert_eq!(home_calm_text(&vm).0, "Nothing waits for you.");
+        let tasks = vec![
+            card("r", Some(ExecutionStatus::Running)),
+            card("s", Some(ExecutionStatus::Running)),
+            card("q", Some(ExecutionStatus::Queued)),
+        ];
+        let vm = home_view(
+            &tasks,
+            &[],
+            None,
+            jiff::Timestamp::UNIX_EPOCH,
+            jiff::Timestamp::UNIX_EPOCH,
+        );
+        assert!(vm.calm());
+        assert_eq!(
+            home_calm_text(&vm).1,
+            "2 tasks move on without you. 1 waits for a slot."
+        );
     }
 
     #[test]

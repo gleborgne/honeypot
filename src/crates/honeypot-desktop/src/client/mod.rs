@@ -175,6 +175,25 @@ pub struct TaskCard {
     pub depends_on: Vec<TaskId>,
     /// Name of the task it waits for (display only).
     pub depends_on_title: Option<String>,
+    /// Times and reasons of the latest execution (Home dashboard).
+    pub activity: TaskActivity,
+}
+
+/// What the Home dashboard tells about a task's latest execution, besides its status.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TaskActivity {
+    /// 1-based position of the current step in the orchestration.
+    pub step_number: Option<usize>,
+    /// When the current step started.
+    pub step_started_at: Option<Timestamp>,
+    /// Time of the execution's latest journal event (the agents' last sign of life).
+    pub last_event_at: Option<Timestamp>,
+    /// When the execution started.
+    pub started_at: Option<Timestamp>,
+    /// Why the execution failed, stopped or paused (the service's text, user content).
+    pub reason: Option<String>,
+    /// The harness or quota the execution waits for, when it waits for a slot.
+    pub waiting_slot: Option<String>,
 }
 
 impl TaskCard {

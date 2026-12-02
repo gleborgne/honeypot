@@ -300,7 +300,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 /// The tasks of the list, in display order.
 fn listed_tasks(shell: &Shell) -> Vec<TaskId> {
     let project = shell.project.as_ref().map(|p| p.as_str().to_owned());
-    viewmodel::group_tasks(&shell.store.tasks, project.as_deref())
+    viewmodel::group_tasks(&shell.store.tasks, &shell.store.inbox, project.as_deref())
         .into_iter()
         .flat_map(|(_, cards)| cards.into_iter().map(|card| card.id.clone()))
         .collect()
@@ -339,7 +339,8 @@ fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut 
 
 fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl IntoElement {
     let project = shell.project.as_ref().map(|p| p.as_str().to_owned());
-    let groups = viewmodel::group_tasks(&shell.store.tasks, project.as_deref());
+    let groups = viewmodel::group_tasks(&shell.store.tasks, &shell.store.inbox, project.as_deref());
+    let your_turn = shell.your_turn();
     let selected = shell.cockpit.selected.clone();
     let reveal = std::mem::take(&mut shell.cockpit.reveal_task);
     let mut list = div()
@@ -350,14 +351,25 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
         .p_3()
         .overflow_y_scroll()
         .track_scroll(&shell.cockpit.list_scroll)
-        .size_full();
+        .flex_1()
+        .min_h_0()
+        .w_full();
     let mut child_ix = 0;
     for (group, cards) in groups {
-        // "Waiting for you" counts tasks, while the header badge counts decisions: say which.
-        let count = if group == viewmodel::TaskGroup::WaitingForYou {
-            trn("ui.cockpit.task_count", cards.len()).to_string()
-        } else {
-            cards.len().to_string()
+        // "Waiting for you": the count of the header badge and the Home, in the same words.
+        // "In progress": the header counters, "2 actifs · 2 en attente".
+        let count = match group {
+            viewmodel::TaskGroup::WaitingForYou => viewmodel::your_turn_text(your_turn),
+            viewmodel::TaskGroup::InProgress => {
+                let live = viewmodel::live_counts(&cards, None);
+                if live.waiting_slot == 0 {
+                    cards.len().to_string()
+                } else {
+                    let (active, waiting) = viewmodel::live_counts_texts(live);
+                    format!("{active} · {waiting}")
+                }
+            }
+            _ => cards.len().to_string(),
         };
         list = list.child(div().mt_2().child(section_label(format!(
             "{} · {count}",
@@ -383,11 +395,15 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
                 .cursor_pointer()
                 .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
                 .on_click(cx.listener(move |this, _, window, cx| this.open_task(&id, window, cx)))
-                .child(
-                    div()
-                        .mt(px(5.))
-                        .child(status_dot(viewmodel::task_dot(&card))),
-                )
+                .child({
+                    // The state's shape and family color (DESIGN.md "States → colors").
+                    let state = viewmodel::task_state(&card);
+                    div().mt(px(2.)).child(icon_colored(
+                        state.icon(),
+                        ICON_SMALL,
+                        state.family().color(),
+                    ))
+                })
                 .child(
                     div()
                         .flex()
@@ -430,6 +446,16 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
         )
         .on_action(
             cx.listener(|this, _: &PreviousTask, window, cx| move_selection(this, -1, window, cx)),
+        )
+        .flex()
+        .flex_col()
+        // The Tasks section: this list or the kanban.
+        .child(
+            div()
+                .flex_none()
+                .px_3()
+                .pt_3()
+                .child(super::tasks::view_toggle(super::tasks::TasksView::List, cx)),
         )
         .child(list)
 }
