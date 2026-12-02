@@ -17,6 +17,7 @@ pub mod http;
 pub mod lifecycle;
 pub mod mock;
 pub mod settings;
+pub mod workstreams;
 pub mod ws;
 
 #[cfg(test)]
@@ -177,6 +178,10 @@ pub struct TaskCard {
     pub depends_on_title: Option<String>,
     /// Times and reasons of the latest execution (Home dashboard).
     pub activity: TaskActivity,
+    /// The parent task, when this task is a workstream.
+    pub parent: Option<ParentRef>,
+    /// The workstreams of this task, when it is a parent.
+    pub workstreams: Option<TaskWorkstreams>,
 }
 
 /// What the Home dashboard tells about a task's latest execution, besides its status.
@@ -202,6 +207,17 @@ impl TaskCard {
     /// The project as the screens show it: its human name, else its id.
     pub fn project_label(&self) -> String {
         project_label(&self.project, &self.project_name)
+    }
+
+    /// The parent task, when this task is a workstream whose parent still exists: it folds into
+    /// the parent (no Home line of its own).
+    pub fn live_parent(&self) -> Option<&ParentRef> {
+        self.parent.as_ref().filter(|p| p.found)
+    }
+
+    /// The workstreams of this task (empty when it has none).
+    pub fn workstream_list(&self) -> &[Workstream] {
+        self.workstreams.as_ref().map_or(&[], |w| w.items.as_slice())
     }
 }
 
@@ -535,6 +551,15 @@ pub enum DecisionBody {
         criteria: Vec<String>,
         proposed_by: String,
     },
+    /// A workstream launch waits for the human (`launches` of the inbox). Its id is the task id;
+    /// `task`/`project` of the decision are the workstream.
+    LaunchApproval {
+        title: String,
+        /// Proposed orchestration; `None` = the project's default, or to choose.
+        orchestration: Option<String>,
+        /// The parent's new instructions on a relaunch.
+        feedback: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -550,6 +575,31 @@ pub struct Decision {
     pub step: StepId,
     pub minutes_ago: u32,
     pub body: DecisionBody,
+    /// Set on the decisions of a workstream: shown under its parent task.
+    pub link: Option<DecisionLink>,
+}
+
+impl Decision {
+    /// The task the decision shows under: the parent of a workstream, else its own task.
+    pub fn owner_task(&self) -> &TaskId {
+        match &self.link {
+            Some(link) if link.parent.found => &link.parent.task,
+            _ => &self.task,
+        }
+    }
+
+    /// The project of [`Self::owner_task`].
+    pub fn owner_project(&self) -> &ProjectId {
+        match &self.link {
+            Some(link) if link.parent.found => &link.parent.project,
+            _ => &self.project,
+        }
+    }
+
+    /// The decision belongs to `task`, itself or through one of its workstreams.
+    pub fn concerns(&self, task: &TaskId) -> bool {
+        &self.task == task || self.owner_task() == task
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -801,6 +851,10 @@ pub struct ChatDetail {
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
 pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
+pub use workstreams::{
+    DecisionLink, Escalation, NewWorkstream, OpenQuestion, ParentRef, ProgressNote,
+    RoutedQuestion, TaskWorkstreams, Workstream, WorkstreamClient,
+};
 pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
     TaskInfo,
@@ -912,7 +966,9 @@ pub struct ReleasedLine {
 
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
-pub trait ServiceClient: config::ConfigClient + LifecycleClient + Send + Sync + 'static {
+pub trait ServiceClient:
+    config::ConfigClient + LifecycleClient + WorkstreamClient + Send + Sync + 'static
+{
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
     /// Projects of the root folder not added yet: they can be added from the app.
     fn addable_projects(&self) -> ClientResult<Vec<ProjectId>>;
