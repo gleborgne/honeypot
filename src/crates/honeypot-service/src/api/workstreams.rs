@@ -61,6 +61,16 @@ fn parent_execution(core: &Core, parent: &TaskParent) -> Option<ExecutionId> {
     })
 }
 
+/// Repositories of the parent's workspace (what a workstream gets in its context).
+fn parent_repos(core: &Core, parent: &TaskParent) -> Vec<honeypot_core::WorkspaceRepo> {
+    parent_execution(core, parent)
+        .as_ref()
+        .and_then(|e| core.exec_state(&parent.project, e))
+        .and_then(|s| s.workspace)
+        .map(|w| w.repos)
+        .unwrap_or_default()
+}
+
 /// The task as the engine runs it. For a workstream: the parent link, the generated
 /// context (parent task, its branches and work directories, read-only), the parent's
 /// work directories as read-only directories, the parent artifacts it was given, and
@@ -88,12 +98,7 @@ pub(crate) fn task_spec(
         .project_name(&parent.project)
         .unwrap_or_else(|| parent.project.to_string());
     let parent_exec = parent_execution(core, &parent);
-    let repos = parent_exec
-        .as_ref()
-        .and_then(|e| core.exec_state(&parent.project, e))
-        .and_then(|s| s.workspace)
-        .map(|w| w.repos)
-        .unwrap_or_default();
+    let repos = parent_repos(core, &parent);
 
     let mut context = format!(
         "This task is a workstream of the task \"{parent_title}\" of the project \
@@ -356,6 +361,7 @@ fn unavailable(
         last_activity: None,
         pending_decisions: 0,
         pull_requests: Vec::new(),
+        consumes_parent_branch: false,
         summary_path: None,
         outputs: Vec::new(),
         last_progress: None,
@@ -482,6 +488,10 @@ pub(crate) fn summary(core: &Core, project: &ProjectId, task: &TaskId) -> Workst
             .max(),
         pending_decisions,
         pull_requests,
+        consumes_parent_branch: record
+            .parent
+            .as_ref()
+            .is_some_and(|p| !parent_repos(core, p).is_empty()),
         summary_path,
         outputs,
         last_progress: record.last_progress.as_ref().map(|p| ProgressView {
@@ -512,6 +522,24 @@ pub(crate) fn summaries(core: &Core, project: &ProjectId, task: &TaskId) -> Vec<
         .iter()
         .map(|(p, t)| summary(core, p, t))
         .collect()
+}
+
+/// What a supervisor gets when its execution is resumed after a restart (§8, rule 10):
+/// the current `task_status` of its workstreams, as `task_status` would answer, so it does
+/// not have to ask. `None` when the task has no workstreams.
+pub(crate) fn restart_notice(core: &Core, project: &ProjectId, task: &TaskId) -> Option<String> {
+    let all = summaries(core, project, task);
+    if all.is_empty() {
+        return None;
+    }
+    let json = serde_json::to_string_pretty(&all).ok()?;
+    Some(format!(
+        "## Workstreams after the restart\n\nThe service restarted while you were working. \
+         Here is the current state of your workstreams, as `task_status` reports it (the \
+         workstreams kept running or were interrupted on their own; you do not need to ask \
+         again before acting on it). Use `wait_task` to wait for those that are not final \
+         yet, and answer the pending questions.\n\n```json\n{json}\n```\n"
+    ))
 }
 
 /// How the workstreams of a task add up, for the task views.
@@ -838,30 +866,92 @@ fn route_question(
             timeout.as_secs()
         ),
     );
+    arm_question_timeout(core, project, task, request, timeout);
+}
+
+/// Hands the question to the human once `delay` passed, if it still waits for the
+/// supervisor then.
+fn arm_question_timeout(
+    core: &Arc<Core>,
+    project: &ProjectId,
+    task: &TaskId,
+    request: &RequestId,
+    delay: std::time::Duration,
+) {
     let core = Arc::clone(core);
     let (project, task, request) = (project.clone(), task.clone(), request.clone());
     tokio::spawn(async move {
-        tokio::time::sleep(timeout).await;
-        let waiting = core
-            .project_state(&project)
-            .ok()
-            .and_then(|s| s.question(&request).map(|(_, q)| q.is_for_supervisor()))
-            .unwrap_or(false);
-        if waiting {
-            let escalated = core.append_project(
-                &project,
-                ProjectEvent::WorkstreamQuestionEscalated {
-                    task,
-                    request,
-                    reason: QuestionEscalation::Timeout,
-                    note: None,
-                },
-            );
-            if let Err(e) = escalated {
-                tracing::warn!(error = %e.message, "cannot escalate a workstream question");
+        tokio::time::sleep(delay).await;
+        escalate_on_timeout(&core, &project, &task, &request);
+    });
+}
+
+fn escalate_on_timeout(core: &Core, project: &ProjectId, task: &TaskId, request: &RequestId) {
+    let waiting = core
+        .project_state(project)
+        .ok()
+        .and_then(|s| s.question(request).map(|(_, q)| q.is_for_supervisor()))
+        .unwrap_or(false);
+    if !waiting {
+        return;
+    }
+    let escalated = core.append_project(
+        project,
+        ProjectEvent::WorkstreamQuestionEscalated {
+            task: task.clone(),
+            request: request.clone(),
+            reason: QuestionEscalation::Timeout,
+            note: None,
+        },
+    );
+    if let Err(e) = escalated {
+        tracing::warn!(error = %e.message, "cannot escalate a workstream question");
+    }
+}
+
+/// Time left before a question asked at `asked_at` goes to the human; `None` when it
+/// already ran out.
+fn question_delay(
+    timeout: std::time::Duration,
+    asked_at: jiff::Timestamp,
+    now: jiff::Timestamp,
+) -> Option<std::time::Duration> {
+    let elapsed = u64::try_from(now.as_millisecond() - asked_at.as_millisecond()).unwrap_or(0);
+    let timeout = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+    timeout
+        .checked_sub(elapsed)
+        .filter(|left| *left > 0)
+        .map(std::time::Duration::from_millis)
+}
+
+/// At start-up: the timers of the questions still waiting for a supervisor are lost with
+/// the process. Re-arms them with the time left since the question was asked (from the
+/// journal); a question whose time ran out goes to the human at once. Returns the
+/// questions handed to the human now. Needs a tokio runtime.
+pub(crate) fn rearm_question_timeouts(core: &Arc<Core>) -> usize {
+    let now = jiff::Timestamp::now();
+    let mut expired = 0;
+    for project in core.open_projects() {
+        let Ok(state) = core.project_state(&project) else {
+            continue;
+        };
+        for (task, record) in &state.tasks {
+            let Some(parent) = &record.parent else {
+                continue;
+            };
+            let timeout = core.question_timeout(&parent.project);
+            for q in record.questions.iter().filter(|q| q.is_for_supervisor()) {
+                match question_delay(timeout, q.asked_at, now) {
+                    None => {
+                        escalate_on_timeout(core, &project, task, &q.request);
+                        expired += 1;
+                    }
+                    Some(delay) => arm_question_timeout(core, &project, task, &q.request, delay),
+                }
             }
         }
-    });
+    }
+    expired
 }
 
 // ---------------------------------------------------------------------------
@@ -878,6 +968,7 @@ pub(crate) fn install(core: &Arc<Core>) {
     core.engine.set_workstream_host(Arc::new(Host {
         core: Arc::downgrade(core),
     }));
+    rearm_question_timeouts(core);
 }
 
 fn api_to_tool(e: ApiError) -> ToolError {
@@ -1075,13 +1166,6 @@ impl WorkstreamHost for Host {
             return Ok(outcome(DelegateAction::Relaunched, started, pending));
         }
 
-        let max = parent_config.max_workstreams() as usize;
-        if core.workstreams_of(&parent.project, &parent.task).len() >= max {
-            return Err(ToolError::refused(format!(
-                "this task already has {max} workstreams (max_workstreams of project {})",
-                parent.project
-            )));
-        }
         let task = TaskId::new();
         core.append_project(
             &request.project,
@@ -1327,16 +1411,6 @@ pub async fn create(
         return Err(ApiError::invalid("empty_title", "the title is empty"));
     }
     let existing = core.workstreams_of(&parent_project, &parent_task);
-    let max = core.catalog().projects.get(parent_project.as_str()).map_or(
-        honeypot_config::model::ProjectConfig::DEFAULT_MAX_WORKSTREAMS,
-        |e| e.config.value.max_workstreams(),
-    ) as usize;
-    if existing.len() >= max {
-        return Err(ApiError::conflict(
-            "too_many_workstreams",
-            format!("this task already has {max} workstreams (max_workstreams)"),
-        ));
-    }
     let key = body
         .key
         .map(|k| k.trim().to_owned())
@@ -1621,4 +1695,34 @@ pub(crate) fn launch_items(core: &Core) -> Vec<LaunchItem> {
     }
     items.sort_by_key(|i| i.requested_at);
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_question_keeps_the_time_it_has_left() {
+        let asked = jiff::Timestamp::from_second(1_000).unwrap();
+        let at = |s: i64| jiff::Timestamp::from_second(1_000 + s).unwrap();
+        let ten_minutes = Duration::from_secs(600);
+        assert_eq!(
+            question_delay(ten_minutes, asked, at(0)),
+            Some(Duration::from_secs(600))
+        );
+        assert_eq!(
+            question_delay(ten_minutes, asked, at(250)),
+            Some(Duration::from_secs(350))
+        );
+        assert_eq!(question_delay(ten_minutes, asked, at(600)), None);
+        assert_eq!(question_delay(ten_minutes, asked, at(9_000)), None);
+        // A clock that went back never makes the wait longer than the timeout.
+        assert_eq!(
+            question_delay(ten_minutes, at(100), asked),
+            Some(Duration::from_secs(600))
+        );
+        assert_eq!(question_delay(Duration::ZERO, asked, asked), None);
+    }
 }

@@ -21,7 +21,7 @@ use tokio::sync::{Notify, broadcast, oneshot, watch};
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::actions::GitHost;
-use crate::artifacts::{ArtifactScope, EXECUTION_DIFF};
+use crate::artifacts::{ArtifactScope, EXECUTION_DIFF, SUMMARY_MD, WORKSTREAMS_MD};
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::journal::Journal;
@@ -705,16 +705,82 @@ impl ExecutionCtx {
     }
 
     /// Writes the virtual artifacts among `names` that are computed on demand.
-    pub fn materialize<'a>(
+    ///
+    /// `workstreams.md` is generated from the state of the task's workstreams; the root
+    /// `summary.md` gets the same report as a marked section (§8, rule 11).
+    pub async fn materialize<'a>(
         &self,
         scope: &Scope,
         names: impl IntoIterator<Item = &'a str>,
     ) -> Result<(), EngineError> {
+        let names: Vec<&str> = names.into_iter().collect();
         for name in names {
             if name == EXECUTION_DIFF {
                 let diff = self.execution_diff()?;
                 scope.artifacts.write(EXECUTION_DIFF, diff.as_bytes())?;
+            } else if name == WORKSTREAMS_MD {
+                let report = self.workstreams_report().await;
+                let text = if report.is_empty() {
+                    honeypot_i18n::translate("engine.workstreams.none", &[])
+                } else {
+                    report
+                };
+                scope.artifacts.write(WORKSTREAMS_MD, text.as_bytes())?;
+            } else if name == SUMMARY_MD && scope.artifacts == self.root_scope.artifacts {
+                self.refresh_summary(false).await?;
             }
+        }
+        Ok(())
+    }
+
+    /// The report of the workstreams of this task; empty when it has none (or is itself
+    /// a workstream, or the engine has no host).
+    pub async fn workstreams_report(&self) -> String {
+        if self.task.parent.is_some() {
+            return String::new();
+        }
+        let Some(host) = self.services.workstream_host() else {
+            return String::new();
+        };
+        let parent = crate::workstreams::ParentRef {
+            project: self.project.clone(),
+            task: self.task.id.clone(),
+            execution: self.id.clone(),
+            agent: "engine".to_owned(),
+        };
+        match host.status(&parent, None).await {
+            Ok(list) => crate::workstreams::render_report(&self.task.title, &list),
+            Err(e) => {
+                tracing::warn!(execution = %self.id, error = %e, "cannot read the workstreams");
+                String::new()
+            }
+        }
+    }
+
+    /// Keeps the workstreams section of the root `summary.md` up to date (written by the
+    /// engine, so deterministic). `create` also writes `summary.md` when no agent did
+    /// (end of the run).
+    pub async fn refresh_summary(&self, create: bool) -> Result<(), EngineError> {
+        let artifacts = &self.root_scope.artifacts;
+        let exists = artifacts.exists(SUMMARY_MD);
+        if !exists && !create {
+            return Ok(());
+        }
+        let section = self.workstreams_report().await;
+        if section.is_empty() && !exists {
+            return Ok(());
+        }
+        let current = if exists {
+            artifacts.read_to_string(SUMMARY_MD)?
+        } else {
+            String::new()
+        };
+        if section.is_empty() && !current.contains(crate::workstreams::REPORT_BEGIN) {
+            return Ok(());
+        }
+        let updated = crate::workstreams::with_report_section(&current, &section);
+        if updated != current {
+            artifacts.write(SUMMARY_MD, updated.as_bytes())?;
         }
         Ok(())
     }

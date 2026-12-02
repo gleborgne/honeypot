@@ -74,7 +74,8 @@ pub async fn resume(
 async fn resume_interrupted(core: &Arc<Core>, id: &ExecutionId, exec: &ExecRef) -> ApiResult<()> {
     let pstate = core.project_state(&exec.project)?;
     let record = find_task(&pstate, &exec.task)?;
-    let task = super::workstreams::task_spec(core, &exec.project, &exec.task, record);
+    let mut task = super::workstreams::task_spec(core, &exec.project, &exec.task, record);
+    task.restart_notice = super::workstreams::restart_notice(core, &exec.project, &exec.task);
     let engine = core.engine.clone();
     let (project, execution) = (exec.project.clone(), id.clone());
     // Restoring a checkpoint runs git: off the async threads.

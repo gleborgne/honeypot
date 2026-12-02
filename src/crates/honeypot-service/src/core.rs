@@ -540,6 +540,13 @@ impl Core {
         ids
     }
 
+    /// The projects whose journal is open (added to the service).
+    pub fn open_projects(&self) -> Vec<ProjectId> {
+        let mut ids: Vec<ProjectId> = lock(&self.projects).keys().cloned().collect();
+        ids.sort();
+        ids
+    }
+
     pub fn project_state(&self, id: &ProjectId) -> ApiResult<ProjectState> {
         Ok(self.project(id)?.state())
     }

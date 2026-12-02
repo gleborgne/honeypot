@@ -106,7 +106,7 @@ has `open_now > 0` (`now` workstreams not final) stays in `in_progress`. `POST .
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/projects/{p}/tasks/{t}/workstreams` | `{project, task, brief, workstreams: [summary]}` (`brief` as in the task view, `null` without workstream) |
-| POST | `/projects/{p}/tasks/{t}/workstreams` | the human adds a workstream: `{project, title, description?, success_criteria?, key?, start?: "now"\|"after_parent"}` -> 201 summary. Not bound by `delegate_to`, bound by `max_workstreams`; launched like any task (no approval asked). 409 `nested_workstream`, `too_many_workstreams`, `workstream_key_used`; 422 `empty_title` |
+| POST | `/projects/{p}/tasks/{t}/workstreams` | the human adds a workstream: `{project, title, description?, success_criteria?, key?, start?: "now"\|"after_parent"}` -> 201 summary. Not bound by `delegate_to`; launched like any task (no approval asked). 409 `nested_workstream`, `workstream_key_used`; 422 `empty_title` |
 | GET | `/projects/{p}/tasks/{t}/workstream-questions` | questions of the agents of the task's workstreams, oldest first: `[{project, task, task_title, execution, request, agent, question, asked_at, escalated, escalation_note, answer, answered_by, answered_at}]`; `escalated`: `null` (with the supervisor), `supervisor`, `timeout`, `no_supervisor`; `answered_by: null` with an `answer` = the human |
 | POST | `/projects/{p}/tasks/{t}/workstream-message` | `{text}` on a workstream: written to its running agents (`read_messages`) and journaled in its project (to correct an answer, add an instruction); 409 `not_a_workstream`, `workstream_not_running`; 422 `empty_text` |
 | POST | `/projects/{p}/tasks/{t}/launch/approve` | approves the launch an agent asked for; optional body `{orchestration?, mode?, repos?}` (default: the proposed orchestration, else the project's `default_orchestration`) -> 201 summary; 409 `no_launch_request`, 422 `orchestration_required` |
@@ -114,9 +114,17 @@ has `open_now > 0` (`now` workstreams not final) stays in `in_progress`. `POST .
 
 Workstream summary: `{project, task, key, title, start, available, family, status, execution, end,
 closed, launch_pending, steps_done, steps_total, current_step, last_activity, pending_decisions,
-pull_requests, summary_path, outputs, last_progress: {agent, note, at}, questions: [{id, agent,
+pull_requests, consumes_parent_branch, summary_path, outputs, last_progress: {agent, note, at}, questions: [{id, agent,
 question, asked_at, escalated, answer, answered_by}]}`. `end` (`done, failed, cancelled, refused`)
 is set once the workstream is final; `available: false` when its project left HoneyPot.
+`consumes_parent_branch`: the workstream got the parent's branches in its context, so its PR is
+merged after the parent's. The parent's `summary.md` carries a deterministic, engine-written section
+(between `<!-- honeypot:workstreams:begin/end -->`) listing each workstream: title, project, final
+state, PR links, merge-order note; the virtual artifact `workstreams.md` holds the same report.
+On `POST /executions/{id}/resume` of an interrupted parent run, its supervisors get the current
+state of the workstreams in their prompt, and pending question timeouts are re-armed at start-up
+(a question whose time ran out goes to the human at once). The old `max_workstreams` setting is
+ignored: workstreams are not limited per task.
 `pending_decisions` counts the decisions waiting for the human (a question still with the
 supervisor is not one; a pending launch is).
 

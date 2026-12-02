@@ -744,7 +744,8 @@ pub(crate) async fn agent_step(
         inputs.push(HUMAN_FEEDBACK_MD.to_owned());
     }
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
-    ctx.materialize(scope, inputs.iter().map(String::as_str))?;
+    ctx.materialize(scope, inputs.iter().map(String::as_str))
+        .await?;
     let prompt = build_prompt(ctx, scope, &inputs, &outputs, None);
     let (agent_id, slot) = ctx.register_agent(
         &step.agent.name,
@@ -818,17 +819,16 @@ pub(crate) async fn supervised_step(
 ) -> StepResult {
     let inputs: Vec<String> = step.input.iter().map(str::to_owned).collect();
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
-    ctx.materialize(scope, inputs.iter().map(String::as_str))?;
-    let prompt = build_prompt(
-        ctx,
-        scope,
-        &inputs,
-        &outputs,
-        Some(&supervisor_instructions(
-            step,
-            min_limit(step.max_agents, scope.max_agents),
-        )),
-    );
+    ctx.materialize(scope, inputs.iter().map(String::as_str))
+        .await?;
+    let mut instructions =
+        supervisor_instructions(step, min_limit(step.max_agents, scope.max_agents));
+    if let Some(notice) = &ctx.task.restart_notice {
+        instructions.push('\n');
+        instructions.push_str(notice.trim_end());
+        instructions.push('\n');
+    }
+    let prompt = build_prompt(ctx, scope, &inputs, &outputs, Some(&instructions));
     let supervisor = Arc::new(SupervisorState {
         step: id.clone(),
         allowed: step.allowed_agents.clone(),
