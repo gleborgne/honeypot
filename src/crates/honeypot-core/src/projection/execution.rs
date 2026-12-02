@@ -203,6 +203,8 @@ impl Projection for ExecutionState {
             } => self.set_step(step, *state, reason.clone(), ts),
             ExecutionEvent::AgentMessage { .. }
             | ExecutionEvent::ToolCall { .. }
+            | ExecutionEvent::AgentRegistered { .. }
+            | ExecutionEvent::AgentStatusChanged { .. }
             | ExecutionEvent::AgentSessionStarted { .. }
             | ExecutionEvent::HarnessSessionId { .. }
             | ExecutionEvent::HumanMessage { .. }

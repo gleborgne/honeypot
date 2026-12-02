@@ -8,5 +8,6 @@ pub mod kanban;
 pub mod launch;
 pub mod new_task;
 pub mod orchestrations;
+pub mod remove_project;
 pub mod review;
 pub mod settings;

@@ -18,4 +18,4 @@ pub use event::{
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection};
-pub use status::{ExecutionStatus, KanbanColumn, StepState};
+pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};

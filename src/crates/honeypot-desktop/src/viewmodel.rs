@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use honeypot_core::{ExecutionStatus, KanbanColumn, StepState, TaskId};
+use honeypot_core::{ExecutionStatus, KanbanColumn, ProjectId, StepState, TaskId};
 
 use crate::client::*;
 use crate::i18n::{tr, trf, trn};
@@ -155,6 +155,28 @@ pub struct ColumnVm {
 
 /// Columns of the board. Cards keep the service order (the "To do" order is the priority).
 /// `project` filters one project; `query` matches the title or the project, case-insensitively.
+/// Executions of `project` that the service still holds live: it refuses to remove the project
+/// while one exists (`project_busy`). Everything but a finished or interrupted execution counts.
+pub fn running_executions(tasks: &[TaskCard], project: &ProjectId) -> usize {
+    tasks
+        .iter()
+        .filter(|t| &t.project == project)
+        .filter(|t| {
+            matches!(
+                t.status,
+                Some(
+                    ExecutionStatus::Queued
+                        | ExecutionStatus::Running
+                        | ExecutionStatus::WaitingAnswer
+                        | ExecutionStatus::WaitingReview
+                        | ExecutionStatus::PausedQuota
+                        | ExecutionStatus::Paused
+                )
+            )
+        })
+        .count()
+}
+
 pub fn kanban_columns(tasks: &[TaskCard], project: Option<&str>, query: &str) -> Vec<ColumnVm> {
     let query = query.trim().to_lowercase();
     let visible: Vec<&TaskCard> = tasks
@@ -1055,6 +1077,25 @@ mod tests {
             depends_on: vec![],
             depends_on_title: None,
         }
+    }
+
+    #[test]
+    fn running_executions_count_only_live_ones_of_the_project() {
+        let mut other = card("z", Some(ExecutionStatus::Running));
+        other.project = ProjectId::from("other");
+        let tasks = vec![
+            card("a", None),
+            card("b", Some(ExecutionStatus::Running)),
+            card("c", Some(ExecutionStatus::WaitingReview)),
+            card("d", Some(ExecutionStatus::Paused)),
+            card("e", Some(ExecutionStatus::Succeeded)),
+            card("f", Some(ExecutionStatus::Interrupted)),
+            card("g", Some(ExecutionStatus::Failed)),
+            other,
+        ];
+        assert_eq!(running_executions(&tasks, &ProjectId::from("honeypot")), 3);
+        assert_eq!(running_executions(&tasks, &ProjectId::from("other")), 1);
+        assert_eq!(running_executions(&tasks, &ProjectId::from("none")), 0);
     }
 
     #[test]

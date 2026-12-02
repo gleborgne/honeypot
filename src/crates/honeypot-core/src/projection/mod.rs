@@ -10,6 +10,7 @@
 
 mod execution;
 mod global;
+mod lanes;
 mod project;
 mod transcript;
 
@@ -22,6 +23,7 @@ pub use execution::{
     RewindRecord, StepRecord, WorkspaceRecord,
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
+pub use lanes::{AgentLane, lanes};
 pub use project::{ChatRecord, ExecutionRef, ProjectState, ScheduledLaunch, TaskRecord};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 

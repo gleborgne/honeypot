@@ -6,6 +6,7 @@
 //! the local service (`honeypot serve`).
 
 mod client;
+mod prefix;
 mod task_show;
 mod watch;
 
@@ -370,14 +371,19 @@ async fn run_client_command(client: &Client, command: Command) -> anyhow::Result
             let body = args
                 .body()
                 .ok_or_else(|| anyhow!(t!("cli.error.no_answer")))?;
+            let request = resolve_request(client, &args.request).await?;
             client
-                .post(&format!("/inbox/{}/answer", args.request), body)
+                .post(&format!("/inbox/{request}/answer"), body)
                 .await?;
             println!("{}", t!("cli.answer.sent"));
             Ok(())
         }
-        Command::Watch { execution, from } => watch::watch(client, &execution, from).await,
+        Command::Watch { execution, from } => {
+            let execution = resolve_execution(client, &execution).await?;
+            watch::watch(client, &execution, from).await
+        }
         Command::Cancel { execution } => {
+            let execution = resolve_execution(client, &execution).await?;
             client
                 .post(&format!("/executions/{execution}/cancel"), json!({}))
                 .await?;
@@ -660,6 +666,49 @@ async fn resolve_task(
         1 => Ok(matches.remove(0)),
         0 => Err(anyhow!(t!("cli.error.unknown_task", task = wanted))),
         _ => Err(anyhow!(t!("cli.error.ambiguous_task", task = wanted))),
+    }
+}
+
+/// Finds a pending request by identifier or unique prefix in the inbox.
+async fn resolve_request(client: &Client, wanted: &str) -> anyhow::Result<String> {
+    let inbox = client.get("/inbox").await?;
+    let ids = items(&inbox, "items").iter().map(|i| text(i, "request"));
+    match prefix::resolve(wanted, ids) {
+        prefix::Resolved::One(id) => Ok(id),
+        prefix::Resolved::None => Err(anyhow!(t!("api.error.unknown_request"))),
+        prefix::Resolved::Ambiguous(ids) => Err(anyhow!(t!(
+            "cli.error.ambiguous_request",
+            request = wanted,
+            matches = ids.join(", ")
+        ))),
+    }
+}
+
+/// Finds an execution by identifier or unique prefix among the latest execution of each
+/// task and the live executions. An unknown value is passed through: the service answers.
+async fn resolve_execution(client: &Client, wanted: &str) -> anyhow::Result<String> {
+    let kanban = client.get("/kanban").await?;
+    let status = client.get("/status").await?;
+    let mut ids: Vec<&str> = Vec::new();
+    for column in items(&kanban, "columns") {
+        for task in items(column, "tasks") {
+            ids.push(text(task, "latest_execution"));
+        }
+    }
+    ids.extend(
+        items(&status, "live_executions")
+            .iter()
+            .filter_map(Value::as_str),
+    );
+    ids.retain(|id| !id.is_empty());
+    match prefix::resolve(wanted, ids) {
+        prefix::Resolved::One(id) => Ok(id),
+        prefix::Resolved::None => Ok(wanted.to_owned()),
+        prefix::Resolved::Ambiguous(ids) => Err(anyhow!(t!(
+            "cli.error.ambiguous_execution",
+            execution = wanted,
+            matches = ids.join(", ")
+        ))),
     }
 }
 

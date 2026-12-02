@@ -179,6 +179,14 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     assert_eq!(projects[0].id.as_str(), PROJECT);
     assert_eq!(projects[0].repos, ["app"]);
 
+    // Removing a project only drops it from the list; it can be added again.
+    client.remove_project(&addable[0]).unwrap();
+    assert!(client.projects().unwrap().is_empty());
+    assert_eq!(client.addable_projects().unwrap(), addable);
+    assert!(client.remove_project(&addable[0]).is_err());
+    client.add_project(&addable[0]).unwrap();
+    let projects = client.projects().unwrap();
+
     // A task created through the client shows on the board and as a live event.
     let task = client
         .create_task(NewTaskRequest {

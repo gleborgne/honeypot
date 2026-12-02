@@ -731,6 +731,15 @@ impl ExecutionCtx {
         let n = self.next_agent.fetch_add(1, Ordering::SeqCst);
         let id = AgentId::from(format!("{name}-{n}"));
         let slot = Arc::new(AgentSlot::new());
+        // Journaled so the lanes of an ended execution can be rebuilt (`projection::lanes`).
+        self.append(ExecutionEvent::AgentRegistered {
+            step: step.clone(),
+            agent: id.to_string(),
+            name: name.to_owned(),
+            role,
+            repo: repo.clone(),
+            parent: parent.as_ref().map(ToString::to_string),
+        })?;
         lock(&self.agents).insert(
             id.clone(),
             AgentEntry {
@@ -756,8 +765,24 @@ impl ExecutionCtx {
     }
 
     pub fn set_agent_status(&self, id: &AgentId, status: AgentStatus) {
-        if let Some(entry) = lock(&self.agents).get_mut(id) {
-            entry.info.status = status;
+        let changed = {
+            let mut agents = lock(&self.agents);
+            match agents.get_mut(id) {
+                Some(entry) if entry.info.status != status => {
+                    entry.info.status = status;
+                    Some(entry.info.step.clone())
+                }
+                _ => None,
+            }
+        };
+        if let Some(step) = changed
+            && let Err(e) = self.append(ExecutionEvent::AgentStatusChanged {
+                step,
+                agent: id.to_string(),
+                status,
+            })
+        {
+            tracing::warn!(agent = %id, error = %e, "journaling the agent status");
         }
     }
 

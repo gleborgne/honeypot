@@ -12,7 +12,8 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trn};
 use crate::screens::{
-    chats, cockpit, inbox, kanban, launch, new_task, orchestrations, review, settings,
+    chats, cockpit, inbox, kanban, launch, new_task, orchestrations, remove_project, review,
+    settings,
 };
 use crate::store::Store;
 use crate::theme::{self, c};
@@ -56,6 +57,8 @@ pub struct Shell {
     /// Projects of the root folder that can be added (read when the project menu opens).
     pub addable_projects: Vec<ProjectId>,
     pub launch: Option<launch::LaunchDialog>,
+    /// Confirmation of "remove the project" (project settings).
+    pub remove_project: Option<remove_project::RemoveProjectDialog>,
     pub cockpit: cockpit::CockpitState,
     pub inbox: inbox::InboxState,
     pub kanban: kanban::KanbanState,
@@ -86,6 +89,7 @@ impl Shell {
             project_menu: false,
             addable_projects: Vec::new(),
             launch: None,
+            remove_project: None,
             cockpit: cockpit::CockpitState::new(window, cx),
             inbox: inbox::InboxState::default(),
             kanban: kanban::KanbanState::new(window, cx),
@@ -279,6 +283,29 @@ impl Shell {
             move |shell, (), window, cx| {
                 shell.addable_projects.retain(|p| p != &project);
                 shell.set_project(Some(project), window, cx);
+            },
+        );
+    }
+
+    /// Removes a project from HoneyPot (nothing is deleted on disk), then leaves its filter.
+    pub fn remove_project(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = project.clone();
+        self.call(
+            window,
+            cx,
+            move |client| client.remove_project(&id),
+            move |shell, (), window, cx| {
+                if shell.project.as_ref() == Some(&project) {
+                    shell.project = None;
+                }
+                shell.load_addable_projects(window, cx);
+                shell.enter_route(window, cx);
+                cx.notify();
             },
         );
     }
@@ -669,6 +696,9 @@ impl Render for Shell {
                             .child(tr("ui.chats.image_close")),
                     ),
             );
+        }
+        if self.remove_project.is_some() {
+            root = root.child(remove_project::render(self, cx));
         }
         root
     }

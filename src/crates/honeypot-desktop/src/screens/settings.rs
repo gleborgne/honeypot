@@ -7,6 +7,7 @@ use crate::app::Shell;
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{LANGUAGES, tr, trf};
+use crate::screens::remove_project;
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, TagKind};
@@ -75,7 +76,23 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(s.id.to_string()),
                     )
-                    .child(muted(tr("ui.settings.read_only"))),
+                    .child(muted(tr("ui.settings.read_only")))
+                    .child(div().flex_1())
+                    .child({
+                        let project = s.id.clone();
+                        button(
+                            "settings-remove-project",
+                            tr("ui.settings.remove"),
+                            BtnKind::Danger,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.remove_project = Some(remove_project::RemoveProjectDialog::new(
+                                project.clone(),
+                                &this.store.tasks,
+                            ));
+                            cx.notify();
+                        }))
+                    }),
             )
             .child(muted(trf("ui.settings.home", &[("path", s.home.clone())])));
 

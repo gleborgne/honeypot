@@ -8,7 +8,7 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use honeypot_core::{ExecutionId, StepId};
 use honeypot_engine::EngineError;
-use honeypot_engine::tools::{AgentInfo, Role};
+use honeypot_engine::tools::{AgentInfo, AgentStatus, Role};
 use serde::{Deserialize, Serialize};
 
 use super::executions::{ExecutionView, lookup, view};
@@ -163,13 +163,15 @@ pub struct AgentView {
 #[derive(Serialize)]
 pub struct AgentsView {
     execution: ExecutionId,
-    /// Agents are only known while the execution runs in this service process.
+    /// The execution runs in this service process (the lanes then come from memory).
     live: bool,
     agents: Vec<AgentView>,
 }
 
-/// Agents of a live execution (the cockpit lanes): step agents, supervisors and their
-/// sub-agents, with their status. Ended executions answer an empty list.
+/// Agents of an execution (the cockpit lanes): step agents, supervisors and their
+/// sub-agents, with their status. A live execution answers from memory; an ended or
+/// restarted one, from its journal (agents still `queued`/`running` there never finished:
+/// they are reported `failed`).
 pub async fn agents(
     State(state): State<AppState>,
     Path(execution): Path<String>,
@@ -177,7 +179,12 @@ pub async fn agents(
     let core = &state.core;
     let id = execution_id(execution);
     let (_, st) = lookup(core, &id)?;
-    let mut agents: Vec<AgentInfo> = core.engine.agents(&id);
+    let live = core.engine.live_executions().contains(&id);
+    let mut agents: Vec<AgentInfo> = if live {
+        core.engine.agents(&id)
+    } else {
+        journal_agents(core, &id)?
+    };
     // Supervisors before their sub-agents, then by step and name.
     agents.sort_by(|a, b| {
         let rank = |i: &AgentInfo| (i.role == Role::SubAgent) as u8;
@@ -187,7 +194,6 @@ pub async fn agents(
             b.name.as_str(),
         ))
     });
-    let live = core.engine.live_executions().contains(&id);
     Ok(Json(AgentsView {
         execution: id,
         live,
@@ -199,6 +205,30 @@ pub async fn agents(
             })
             .collect(),
     }))
+}
+
+/// The lanes of an execution that does not run in this process, from its journal.
+fn journal_agents(core: &Core, id: &ExecutionId) -> ApiResult<Vec<AgentInfo>> {
+    let exec = core
+        .exec_ref(id)
+        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
+    let path = core.layout.execution_events(&exec.project, id);
+    let events = honeypot_store::read_from::<honeypot_core::ExecutionEvent>(path, 1)?;
+    Ok(honeypot_core::projection::lanes(&events)
+        .into_iter()
+        .map(|lane| AgentInfo {
+            id: lane.id.into(),
+            name: lane.name,
+            step: lane.step,
+            role: lane.role,
+            status: match lane.status {
+                AgentStatus::Queued | AgentStatus::Running => AgentStatus::Failed,
+                done => done,
+            },
+            repo: lane.repo,
+            parent: lane.parent.map(Into::into),
+        })
+        .collect())
 }
 
 /// Harness of the agent `name` in a frozen configuration: the first object with that
