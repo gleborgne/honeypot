@@ -27,6 +27,10 @@ honeypot-store = { path = "../honeypot-store" }
 honeypot-config = { path = "../honeypot-config" }
 # The service started by the app: a supervised child that dies with the app (spec §14).
 honeypot-process = { path = "../honeypot-process" }
+# First launch and missing-harness notices: is Claude Code / Codex installed on this machine
+# (`doctor`: PATH lookup and `--version` only, never an LLM call). Also the fake harness of the
+# integration test.
+honeypot-harness = { path = "../honeypot-harness" }
 # HTTP + WebSocket client of the local service. Same crates as `honeypot-cli`, pinned to the
 # versions of `src/Cargo.lock` (this workspace has its own lock file). Plain HTTP on 127.0.0.1:
 # no TLS feature.
@@ -53,7 +57,6 @@ embed-resource = "=3.0.12"
 # Integration test: the real service in-process, with the fake harness only.
 honeypot-service = { path = "../honeypot-service" }
 honeypot-engine = { path = "../honeypot-engine" }
-honeypot-harness = { path = "../honeypot-harness" }
 tempfile = "=3.27.0"
 
 [profile.dev]

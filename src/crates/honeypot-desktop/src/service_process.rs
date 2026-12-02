@@ -64,6 +64,48 @@ pub enum Failure {
     Remote(String),
     /// A running service did not stop for a restart.
     StopRefused,
+    /// A service answers, but refuses the app's token: it runs on another data folder.
+    TokenRefused,
+}
+
+/// What the user can act on, behind a [`Failure`]: the connection screen names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// Another program holds the port (or a HoneyPot service still starting).
+    PortBusy,
+    /// No `honeypot` program to start.
+    ServiceNotFound,
+    /// The service refuses the app's token.
+    TokenRefused,
+    /// Anything else: the screen gives the detail and the log.
+    Other,
+}
+
+impl Failure {
+    pub fn cause(&self) -> Cause {
+        match self {
+            Self::Exited(output) if port_in_use(output) => Cause::PortBusy,
+            Self::NoBinary => Cause::ServiceNotFound,
+            Self::TokenRefused => Cause::TokenRefused,
+            _ => Cause::Other,
+        }
+    }
+}
+
+/// `true` when the service output says its port is taken (`os error 10048` on Windows,
+/// `EADDRINUSE` elsewhere).
+fn port_in_use(output: &str) -> bool {
+    let output = output.to_lowercase();
+    [
+        "os error 10048",
+        "os error 98)",
+        "os error 48)",
+        "address already in use",
+        "address in use",
+        "addrinuse",
+    ]
+    .iter()
+    .any(|needle| output.contains(needle))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -214,8 +256,30 @@ impl Supervisor {
         })
     }
 
+    /// `false` only when the service answers 401 to the app's token (any other answer, or no
+    /// answer, is left to the client).
+    fn token_accepted(&self, live: &Live) -> bool {
+        let token = live
+            .address
+            .token
+            .clone()
+            .unwrap_or_else(|| read_token(live.address.token_file.as_deref()));
+        let url = format!("{}/api/v1/settings", live.address.base_url);
+        live.runtime.block_on(async {
+            match live.http.get(&url).bearer_auth(token).send().await {
+                Ok(response) => response.status() != reqwest::StatusCode::UNAUTHORIZED,
+                Err(_) => true,
+            }
+        })
+    }
+
     fn ensure_running(&self, live: &Live) {
         if self.healthy(live) {
+            // A service started elsewhere (another data folder) may not know the app's token.
+            if !self.token_accepted(live) {
+                self.set(ServiceState::Failed(Failure::TokenRefused));
+                return;
+            }
             let managed = lock(&live.child).is_some();
             self.set(ServiceState::Running { managed });
             return;
@@ -513,6 +577,23 @@ mod tests {
         assert_eq!(strip_ansi(&tail[0]), "INFO starting");
         let plain = vec!["a".to_owned(), "b".to_owned()];
         assert_eq!(last_lines(&plain), "a\nb");
+    }
+
+    #[test]
+    fn each_failure_names_its_cause() {
+        let exited = |s: &str| Failure::Exited(s.to_string());
+        assert_eq!(
+            exited("listening on 127.0.0.1:7420\n  Une seule utilisation (os error 10048)").cause(),
+            Cause::PortBusy
+        );
+        assert_eq!(
+            exited("Address already in use (os error 98)").cause(),
+            Cause::PortBusy
+        );
+        assert_eq!(exited("invalid root folder").cause(), Cause::Other);
+        assert_eq!(Failure::NoBinary.cause(), Cause::ServiceNotFound);
+        assert_eq!(Failure::TokenRefused.cause(), Cause::TokenRefused);
+        assert_eq!(Failure::Timeout.cause(), Cause::Other);
     }
 
     #[test]

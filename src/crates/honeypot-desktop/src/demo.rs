@@ -9,12 +9,91 @@ use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Route, Shell};
-use crate::client::{ReleaseOutcome, ReleasedLine};
+use crate::client::{HarnessHealth, ReleaseOutcome, ReleasedLine};
 use crate::components::tooltip_body;
 use crate::i18n::{tr, trf};
 use crate::screens::close_task::CloseTaskDialog;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
+use crate::screens::onboarding::Step;
+use crate::service_process::{Failure, ServiceState};
+
+/// Start-up demos (first run, connection failed): the service is not running, or the first
+/// run is not over. Shown before any route.
+pub const STARTUP: &[&str] = &[
+    "onboarding",
+    "onboarding-tools-found",
+    "onboarding-tools-missing",
+    "onboarding-tools-checking",
+    "onboarding-root",
+    "onboarding-project",
+    "onboarding-done",
+    "connection-failed",
+    "connection-failed-port",
+    "connection-failed-no-service",
+    "connection-failed-token",
+    "connection-failed-other",
+];
+
+/// What the mock shows for a `--screen`: the service state, and whether the first-run panels
+/// (project step, done) are on screen.
+pub fn startup_service(screen: Option<&str>) -> (ServiceState, bool) {
+    let failed = |f| (ServiceState::Failed(f), false);
+    let screen = screen.filter(|s| STARTUP.contains(s));
+    match screen.unwrap_or_default() {
+        name if name.starts_with("onboarding-tools") => (ServiceState::NeedsRoot, false),
+        "onboarding" | "onboarding-root" => (ServiceState::NeedsRoot, false),
+        "onboarding-project" | "onboarding-done" => (ServiceState::Running { managed: true }, true),
+        "connection-failed" | "connection-failed-port" => failed(Failure::Exited(
+            "address 127.0.0.1:7420 already in use (os error 10048)".into(),
+        )),
+        "connection-failed-no-service" => failed(Failure::NoBinary),
+        "connection-failed-token" => failed(Failure::TokenRefused),
+        "connection-failed-other" => failed(Failure::Exited(
+            "Invalid root folder: C:\\Users\\camille\\HoneyPot\\agents\\dev.yaml line 4: unknown harness `claud`".into(),
+        )),
+        _ => (ServiceState::Running { managed: false }, false),
+    }
+}
+
+/// What the harness check answers in the mock (`None`: still checking). By default Claude Code
+/// is installed and Codex is not, so screens can show the "missing harness" notice.
+pub fn mock_harnesses(screen: Option<&str>) -> Option<Vec<HarnessHealth>> {
+    let claude = |installed: bool| HarnessHealth {
+        harness: "claude".into(),
+        program: "claude".into(),
+        installed,
+        path: installed.then(|| r"C:\Users\camille\.local\bin\claude.exe".into()),
+        version: installed.then(|| "2.1.4 (Claude Code)".into()),
+        logged_in: Some(installed),
+    };
+    let codex = |installed: bool| HarnessHealth {
+        harness: "codex".into(),
+        program: "codex-acp".into(),
+        installed,
+        path: installed.then(|| r"C:\Users\camille\AppData\Roaming\npm\codex-acp.cmd".into()),
+        version: installed.then(|| "codex-cli 0.48.0".into()),
+        logged_in: Some(installed),
+    };
+    match screen.unwrap_or_default() {
+        "onboarding-tools-checking" => None,
+        "onboarding-tools-found" => Some(vec![claude(true), codex(true)]),
+        "onboarding-tools-missing" => Some(vec![claude(false), codex(false)]),
+        _ => Some(vec![claude(true), codex(false)]),
+    }
+}
+
+/// The first-run step of a start-up demo.
+fn startup_step(name: &str) -> Option<Step> {
+    Some(match name {
+        "onboarding" => Step::Tools,
+        name if name.starts_with("onboarding-tools") => Step::Tools,
+        "onboarding-root" => Step::Root,
+        "onboarding-project" => Step::Project,
+        "onboarding-done" => Step::Done,
+        _ => return None,
+    })
+}
 
 /// The dialog demos this module opens itself, with the screen they open on.
 const OWN: &[(&str, &str)] = &[
@@ -68,6 +147,11 @@ const TO_DO: &str = "t-sort";
 
 /// Opens the dialog of a demo, once the shell exists. Does nothing for other names.
 pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
+    if let Some(step) = startup_step(name) {
+        shell.startup.step = step;
+        cx.notify();
+        return;
+    }
     match name {
         "dialog-close-task" | "dialog-close-task-report" => {
             let task = TaskId::from(FINISHED);
@@ -198,8 +282,21 @@ fn report() -> Vec<ReleasedLine> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ALIASES, OWN, canonical, route};
+    use super::{ALIASES, OWN, STARTUP, canonical, mock_harnesses, route, startup_service};
     use crate::app::Route;
+    use crate::service_process::ServiceState;
+
+    #[test]
+    fn every_startup_demo_stops_before_the_routes() {
+        for name in STARTUP {
+            let (state, ready) = startup_service(Some(name));
+            let running = matches!(state, ServiceState::Running { .. });
+            assert!(!running || ready, "{name}");
+        }
+        assert_eq!(mock_harnesses(Some("onboarding-tools-checking")), None);
+        let default = mock_harnesses(None).unwrap();
+        assert!(default.iter().any(|h| h.installed) && default.iter().any(|h| !h.installed));
+    }
 
     #[test]
     fn every_demo_opens_a_screen() {
