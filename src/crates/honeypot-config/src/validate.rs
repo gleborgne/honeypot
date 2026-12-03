@@ -18,8 +18,8 @@ use honeypot_core::{AgentOption, HONEYPOT_MCP_SERVER, HarnessKind};
 
 use crate::loader::{Catalog, ConfigFile, Diagnostic, PROJECT_FILE, Skill};
 use crate::model::{
-    ActionKind, AgentDef, ExitCondition, McpServer, McpTransport, OnError, OnReject, Orchestration,
-    ProjectConfig, Step,
+    ActionKind, ActionStep, AgentDef, ExitCondition, McpServer, McpTransport, OnError, OnReject,
+    Orchestration, ProjectConfig, Step,
 };
 
 /// Default maximum nesting depth of sub-orchestrations.
@@ -198,10 +198,19 @@ impl View<'_> {
                 if s.action == ActionKind::RunCommand && s.command.is_none() {
                     problems.push(err("config.diag.run_command_missing_command"));
                 }
+                if s.action == ActionKind::RunChecks && s.command.is_some() {
+                    problems.push(err("config.diag.run_checks_with_command"));
+                }
+                if s.action != ActionKind::RunChecks && !s.checks.is_empty() {
+                    problems.push(err("config.diag.checks_need_run_checks"));
+                }
                 if let Some(repo) = &s.repo
                     && self.repo_missing(repo)
                 {
                     problems.push(self.repo_problem(&err, repo));
+                }
+                if s.action == ActionKind::RunChecks {
+                    self.check_names(&err, s, &mut problems);
                 }
             }
             Step::Agent(s) => {
@@ -225,6 +234,26 @@ impl View<'_> {
             Step::Supervised(_) => {}
         }
         out.extend(problems);
+    }
+
+    /// Names listed in `checks:` must be declared by a target repository (known project only).
+    fn check_names(
+        &self,
+        err: &dyn Fn(&'static str) -> Diagnostic,
+        step: &ActionStep,
+        problems: &mut Vec<Diagnostic>,
+    ) {
+        let Some(project) = self.project else { return };
+        let targets: Vec<_> = project
+            .repos
+            .iter()
+            .filter(|r| step.repo.as_deref().is_none_or(|name| r.name == name))
+            .collect();
+        for name in &step.checks {
+            if !targets.iter().any(|r| r.checks.contains_key(name)) {
+                problems.push(err("config.diag.unknown_check").arg("check", name));
+            }
+        }
     }
 
     /// Outside a project (shared orchestration) the repositories are not known yet.

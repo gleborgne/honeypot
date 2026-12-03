@@ -298,7 +298,7 @@ Modèle "mixte" : le YAML fixe les grandes phases et les garde-fous (qui ne peuv
    - `rollback` (avec `goto`) : `false` par défaut → l'étape ciblée repart **du code actuel** ; `true` → le code revient d'abord au point de sauvegarde pris avant l'étape ciblée.
 3. **supervised** — un agent superviseur lance les sous-agents de son choix (via le MCP), dans une limite fixée (ex. 4 agents max, liste d'agents autorisés). Il peut lancer un sous-agent directement dans un dépôt ciblé (paramètre `repo` de `spawn_agent`). L'étape se termine quand le superviseur appelle `complete_step`.
 4. **loop** — répète un sous-ensemble d'étapes jusqu'à une condition de sortie.
-5. **action** — étape sans LLM : `git_push`, `create_pr`, `run_command` (lancer les tests…), `notify`, `wait_ci` (attendre le résultat de la CI d'une PR **[Plus tard]**)… Le push git reste ainsi une action déterministe du moteur pendant que les agents gardent `git_push: deny`.
+5. **action** — étape sans LLM : `git_push`, `create_pr`, `run_command` (lancer les tests…), `run_checks` (lancer les `checks` déclarés dans `projet.yaml`, un à la fois par dépôt, tous exécutés même si l'un échoue ; `repo:` et `checks: [nom, …]` optionnels, rapport texte dans `output:`), `notify`, `wait_ci` (attendre le résultat de la CI d'une PR **[Plus tard]**)… Le push git reste ainsi une action déterministe du moteur pendant que les agents gardent `git_push: deny`.
 6. **orchestration** — exécute une autre orchestration comme une seule étape (sous-orchestration réutilisable, comme une fonction).
 
 ### Fin d'une étape et échecs **[MVP]**

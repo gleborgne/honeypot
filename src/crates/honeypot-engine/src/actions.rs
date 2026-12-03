@@ -33,6 +33,31 @@ impl CommandOutput {
         let start = lines.len().saturating_sub(20);
         lines[start..].join("\n")
     }
+
+    /// Last `max` lines of the combined output; a first line says how many were dropped.
+    pub fn tail_lines(&self, max: usize) -> String {
+        let all = format!("{}{}", self.stdout, self.stderr);
+        let lines: Vec<&str> = all.lines().collect();
+        let start = lines.len().saturating_sub(max);
+        let kept = lines[start..].join("\n");
+        if start == 0 {
+            kept
+        } else {
+            format!("[... {start} earlier lines omitted ...]\n{kept}")
+        }
+    }
+}
+
+/// Runs a repository check under the per-repository check lock: one build/test at a time
+/// per working directory (they share a target folder). Used by the `run_check` tool and
+/// the `run_checks` action.
+pub async fn run_locked_check(
+    locks: &crate::scheduler::CheckLocks<PathBuf>,
+    workdir: &Path,
+    command: &str,
+) -> Result<CommandOutput, EngineError> {
+    let _guard = locks.lock(workdir.to_path_buf()).await;
+    run_shell(command, workdir).await
 }
 
 fn shell(command: &str) -> (String, Vec<String>) {

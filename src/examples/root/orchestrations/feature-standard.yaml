@@ -18,6 +18,7 @@ steps:
     allowed_agents: [dev]
     max_agents: 4
     input: plan.md
+  - { id: checks, type: action, action: run_checks, output: checks.txt }
   - id: review
     type: orchestration
     use: review-adverse
@@ -27,7 +28,7 @@ steps:
   - id: human-review
     type: human_gate
     kind: review
-    show: [summary.md, execution.diff]
+    show: [summary.md, checks.txt, execution.diff]
     on_reject: { goto: implementation }
   - id: push
     type: action

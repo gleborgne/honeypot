@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use honeypot_core::HumanRequestKind;
 
-use crate::actions::run_shell;
+use crate::actions::run_locked_check;
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Scope, SupervisorState};
@@ -279,8 +279,7 @@ async fn run_check(
         ))
     })?;
     // One build/test at a time per repository (shared target folder).
-    let _guard = ctx.services.check_locks.lock(ws.workdir.clone()).await;
-    let out = run_shell(&command, &ws.workdir).await?;
+    let out = run_locked_check(&ctx.services.check_locks, &ws.workdir, &command).await?;
     Ok(ToolResponse::Check(CheckResult {
         repo: repo_name,
         check: check.to_owned(),
