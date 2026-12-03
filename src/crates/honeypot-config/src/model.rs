@@ -497,6 +497,10 @@ pub struct ActionStep {
     /// Target repository (name declared in `projet.yaml`).
     #[serde(default)]
     pub repo: Option<String>,
+    /// Names of the checks (`repos[].checks` of `projet.yaml`) to run for `run_checks`;
+    /// empty = every declared check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<String>,
     #[serde(default)]
     pub input: OneOrMany,
     #[serde(default)]
@@ -511,6 +515,8 @@ pub enum ActionKind {
     GitPush,
     CreatePr,
     RunCommand,
+    /// Runs the checks declared by the target repositories, one at a time per repository.
+    RunChecks,
     Notify,
     /// Later.
     WaitCi,

@@ -257,8 +257,9 @@ impl StepType {
     }
 }
 
-pub const ACTIONS: [ActionKind; 5] = [
+pub const ACTIONS: [ActionKind; 6] = [
     ActionKind::RunCommand,
+    ActionKind::RunChecks,
     ActionKind::GitPush,
     ActionKind::CreatePr,
     ActionKind::Notify,
@@ -270,6 +271,7 @@ pub fn action_key(action: ActionKind) -> &'static str {
         ActionKind::GitPush => "ui.catalog.action.git_push",
         ActionKind::CreatePr => "ui.catalog.action.create_pr",
         ActionKind::RunCommand => "ui.catalog.action.run_command",
+        ActionKind::RunChecks => "ui.catalog.action.run_checks",
         ActionKind::Notify => "ui.catalog.action.notify",
         ActionKind::WaitCi => "ui.catalog.action.wait_ci",
     }
@@ -476,6 +478,12 @@ impl StepDraft {
                     None
                 },
                 repo: Self::opt(&self.repo),
+                checks: match original {
+                    Some(Step::Action(a)) if self.action == ActionKind::RunChecks => {
+                        a.checks.clone()
+                    }
+                    _ => Vec::new(),
+                },
                 input: many(&self.input),
                 output: many(&self.output),
                 on_error,

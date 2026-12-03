@@ -12,6 +12,11 @@
           "type": "string"
         },
         {
+          "const": "run_checks",
+          "description": "Runs the checks declared by the target repositories, one at a time per repository.",
+          "type": "string"
+        },
+        {
           "const": "wait_ci",
           "description": "Later.",
           "type": "string"
@@ -575,6 +580,13 @@
           "properties": {
             "action": {
               "$ref": "#/$defs/ActionKind"
+            },
+            "checks": {
+              "description": "Names of the checks (`repos[].checks` of `projet.yaml`) to run for `run_checks`;\nempty = every declared check.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "command": {
               "default": null,

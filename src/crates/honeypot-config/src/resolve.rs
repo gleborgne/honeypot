@@ -765,7 +765,7 @@ mod tests {
         assert_eq!(r.project.key, "demo");
         assert_eq!(r.project.max_agents, Some(3));
         assert_eq!(r.project.repos[0].checks["test"], "npm test");
-        assert_eq!(r.root.steps.len(), 7);
+        assert_eq!(r.root.steps.len(), 8);
 
         // Step override beats the definition; project `network: allow` beats the agent's `ask`.
         let spec = agent_step(&r.root.steps, "spec");
@@ -786,7 +786,7 @@ mod tests {
         assert_eq!(fallback.name, "dev-codex");
 
         // The sub-orchestration is unfolded; the parent overrides `relecteur`'s model.
-        let ResolvedStep::Orchestration(sub) = &r.root.steps[3] else {
+        let ResolvedStep::Orchestration(sub) = &r.root.steps[4] else {
             panic!("sub-orchestration expected")
         };
         assert_eq!(sub.scope.name, "review-adverse");
