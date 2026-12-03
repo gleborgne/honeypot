@@ -756,6 +756,8 @@ pub struct HomeRow {
     /// The state its icon shows: the group's family wins over the task's own run (a running
     /// parent whose workstream waits for you shows the amber hand).
     pub badge: TaskState,
+    /// Why the task is stuck (its stall alert, in one sentence): the row shows a "stuck" badge.
+    pub stuck: Option<String>,
 }
 
 /// The state a Home line shows for `state` in `group`: the same family as its group.
@@ -878,6 +880,7 @@ fn home_row(
         review: state == TaskState::Review,
         workstreams: card.workstream_list().iter().map(workstream_pill).collect(),
         badge: home_badge(state, group),
+        stuck: stall_reason_of(inbox, &card.project, &card.id),
     }
 }
 
@@ -1145,6 +1148,84 @@ pub fn escalation_text(decision: &Decision) -> Option<String> {
             tr("ui.workstream.escalated.no_supervisor").to_string()
         }
     })
+}
+
+/// Longest error excerpt in the one-line reason of a stuck-task alert.
+const STALL_ERROR_CHARS: usize = 100;
+
+/// First line of an error, at most [`STALL_ERROR_CHARS`] characters.
+fn error_excerpt(error: &str) -> String {
+    let line = error.lines().map(str::trim).find(|l| !l.is_empty());
+    let line = line.unwrap_or_default();
+    if line.chars().count() <= STALL_ERROR_CHARS {
+        return line.to_owned();
+    }
+    let cut: String = line.chars().take(STALL_ERROR_CHARS - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// The one sentence of a stall alert, in the language `translate` speaks. A detail the service
+/// did not send falls back to a sentence without it.
+type TranslateFn<'a> = dyn Fn(&str, &[(&str, String)]) -> String + 'a;
+
+pub fn stall_sentence_with(
+    translate: &TranslateFn<'_>,
+    rule: StallRule,
+    details: &StallDetails,
+) -> String {
+    match rule {
+        StallRule::NoProgress => match details.minutes {
+            Some(minutes) => translate("ui.stall.no_progress", &[("minutes", minutes.to_string())]),
+            None => translate("ui.stall.no_progress_plain", &[]),
+        },
+        StallRule::RepeatedError => {
+            let count = details.count.unwrap_or(0).to_string();
+            let excerpt = details.error.as_deref().map(error_excerpt);
+            match excerpt.filter(|e| !e.is_empty()) {
+                Some(error) => translate(
+                    "ui.stall.repeated_error",
+                    &[("count", count), ("error", error)],
+                ),
+                None => translate("ui.stall.repeated_error_plain", &[("count", count)]),
+            }
+        }
+        StallRule::LoopNearMax => match (details.iteration, details.max_iterations) {
+            (Some(iteration), Some(max)) => translate(
+                "ui.stall.loop_near_max",
+                &[
+                    ("iteration", iteration.to_string()),
+                    ("max", max.to_string()),
+                ],
+            ),
+            _ => translate("ui.stall.loop_near_max_plain", &[]),
+        },
+    }
+}
+
+/// [`stall_sentence_with`] in the language of the UI.
+pub fn stall_sentence(rule: StallRule, details: &StallDetails) -> String {
+    stall_sentence_with(&honeypot_i18n::translate, rule, details)
+}
+
+/// The stall alert of a task, matched by project and task (the "stuck" badge of the lists).
+pub fn stall_alert_of<'a>(
+    inbox: &'a [Decision],
+    project: &ProjectId,
+    task: &TaskId,
+) -> Option<&'a Decision> {
+    inbox.iter().find(|d| {
+        matches!(d.body, DecisionBody::StuckAlert { .. })
+            && &d.project == project
+            && &d.task == task
+    })
+}
+
+/// The one-line reason a task is stuck, when it has a stall alert.
+pub fn stall_reason_of(inbox: &[Decision], project: &ProjectId, task: &TaskId) -> Option<String> {
+    match &stall_alert_of(inbox, project, task)?.body {
+        DecisionBody::StuckAlert { rule, details, .. } => Some(stall_sentence(*rule, details)),
+        _ => None,
+    }
 }
 
 /// "Site web · agent dev": where a workstream decision comes from.
@@ -1454,6 +1535,8 @@ pub fn status_colors(status: ExecutionStatus) -> (u32, u32, u32) {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecisionGroup {
+    /// Stuck tasks (stall alerts): urgent, above everything.
+    Stuck,
     BlocksAgent,
     Validation,
     Proposals,
@@ -1462,6 +1545,7 @@ pub enum DecisionGroup {
 impl DecisionGroup {
     pub fn title_key(self) -> &'static str {
         match self {
+            Self::Stuck => "ui.inbox.group.stuck",
             Self::BlocksAgent => "ui.inbox.group.blocks_agent",
             Self::Validation => "ui.inbox.group.validations",
             Self::Proposals => "ui.inbox.group.proposals",
@@ -1478,6 +1562,7 @@ pub fn decision_group(decision: &Decision) -> DecisionGroup {
         | DecisionBody::DiffReview { .. }
         | DecisionBody::LaunchApproval { .. } => DecisionGroup::Validation,
         DecisionBody::TaskProposal { .. } => DecisionGroup::Proposals,
+        DecisionBody::StuckAlert { .. } => DecisionGroup::Stuck,
     }
 }
 
@@ -1485,6 +1570,7 @@ pub fn decision_group(decision: &Decision) -> DecisionGroup {
 /// the mockup (the service already sorts, this only groups).
 pub fn group_decisions(inbox: &[Decision]) -> Vec<(DecisionGroup, Vec<Decision>)> {
     [
+        DecisionGroup::Stuck,
         DecisionGroup::BlocksAgent,
         DecisionGroup::Validation,
         DecisionGroup::Proposals,
@@ -1513,6 +1599,7 @@ pub enum DecisionKind {
     Failure,
     Proposal,
     Launch,
+    Stuck,
 }
 
 pub fn decision_kind(decision: &Decision) -> DecisionKind {
@@ -1524,6 +1611,7 @@ pub fn decision_kind(decision: &Decision) -> DecisionKind {
         DecisionBody::StepFailure { .. } => DecisionKind::Failure,
         DecisionBody::TaskProposal { .. } => DecisionKind::Proposal,
         DecisionBody::LaunchApproval { .. } => DecisionKind::Launch,
+        DecisionBody::StuckAlert { .. } => DecisionKind::Stuck,
     }
 }
 
@@ -1537,6 +1625,7 @@ impl DecisionKind {
             Self::Failure => "ui.inbox.kind.failure",
             Self::Proposal => "ui.inbox.kind.proposal",
             Self::Launch => "ui.inbox.kind.launch",
+            Self::Stuck => "ui.inbox.kind.stuck",
         }
     }
 }
@@ -1567,6 +1656,8 @@ pub enum Choice {
     DismissProposal,
     /// Launch a workstream (opens the launch dialog, prefilled from the request).
     Launch,
+    /// Dismiss a stall alert until the situation changes.
+    DismissAlert,
     /// Refuse that launch (the optional reason goes to the parent supervisor).
     RefuseLaunch,
 }
@@ -1595,6 +1686,7 @@ pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
             Choice::DismissProposal,
         ],
         DecisionBody::LaunchApproval { .. } => vec![Choice::Launch, Choice::RefuseLaunch],
+        DecisionBody::StuckAlert { .. } => vec![Choice::DismissAlert],
     }
 }
 
@@ -1610,7 +1702,7 @@ pub fn choice_style(choice: Choice) -> crate::components::BtnKind {
         | Choice::AcceptProposal
         | Choice::Launch => BtnKind::Primary,
         Choice::Deny | Choice::Abort => BtnKind::Danger,
-        Choice::PauseTask | Choice::DismissProposal => BtnKind::Ghost,
+        Choice::PauseTask | Choice::DismissProposal | Choice::DismissAlert => BtnKind::Ghost,
         _ => BtnKind::Secondary,
     }
 }
@@ -3301,6 +3393,114 @@ mod tests {
     use super::*;
     use honeypot_core::ProjectId;
 
+    fn stuck(id: &str, task: &str, rule: StallRule, details: StallDetails) -> Decision {
+        Decision {
+            body: DecisionBody::StuckAlert {
+                rule,
+                agent: Some("dev".into()),
+                details,
+            },
+            id: id.into(),
+            task: task.into(),
+            ..question(task, 1)
+        }
+    }
+
+    #[test]
+    fn each_stall_rule_reads_as_one_sentence_in_both_languages() {
+        let say = |lang: &str, rule, details: &StallDetails| {
+            stall_sentence_with(
+                &|k, a| honeypot_i18n::translate_in(lang, k, a),
+                rule,
+                details,
+            )
+        };
+        let minutes = StallDetails {
+            minutes: Some(25),
+            ..Default::default()
+        };
+        assert_eq!(
+            say("fr", StallRule::NoProgress, &minutes),
+            "Aucun progrès depuis 25 min"
+        );
+        assert_eq!(
+            say("en", StallRule::NoProgress, &minutes),
+            "No progress for 25 min"
+        );
+        let error = StallDetails {
+            count: Some(4),
+            error: Some("\n  test x failed\nsecond line".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            say("fr", StallRule::RepeatedError, &error),
+            "Même erreur 4 fois : test x failed"
+        );
+        let long = StallDetails {
+            count: Some(3),
+            error: Some("e".repeat(300)),
+            ..Default::default()
+        };
+        let sentence = say("en", StallRule::RepeatedError, &long);
+        assert!(sentence.starts_with("Same error 3 times: eee"));
+        assert!(sentence.ends_with('…') && sentence.chars().count() < 140);
+        let turn = StallDetails {
+            iteration: Some(3),
+            max_iterations: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(
+            say("fr", StallRule::LoopNearMax, &turn),
+            "Dernier tour de boucle (3/3) sans approbation"
+        );
+        assert_eq!(
+            say("en", StallRule::LoopNearMax, &turn),
+            "Last loop turn (3/3) without approval"
+        );
+        // Details the service left out: a sentence without them, never a broken one.
+        let none = StallDetails::default();
+        assert_eq!(
+            say("en", StallRule::NoProgress, &none),
+            "No progress for a while"
+        );
+        assert_eq!(
+            say("en", StallRule::LoopNearMax, &none),
+            "Last loop turn without approval"
+        );
+    }
+
+    #[test]
+    fn stuck_alerts_come_first_and_dismiss_is_their_only_choice() {
+        let alert = stuck("a", "t1", StallRule::NoProgress, StallDetails::default());
+        let inbox = vec![question("t2", 1), alert.clone()];
+        let groups = group_decisions(&inbox);
+        assert_eq!(groups[0].0, DecisionGroup::Stuck);
+        assert_eq!(decision_kind(&alert), DecisionKind::Stuck);
+        assert_eq!(decision_choices(&alert.body), vec![Choice::DismissAlert]);
+    }
+
+    #[test]
+    fn a_task_is_matched_to_its_alert_by_project_and_task() {
+        let mut alert = stuck(
+            "a",
+            "t1",
+            StallRule::NoProgress,
+            StallDetails {
+                minutes: Some(30),
+                ..Default::default()
+            },
+        );
+        alert.project = "demo".into();
+        let inbox = vec![question("t1", 1), alert];
+        let (demo, other): (ProjectId, ProjectId) = ("demo".into(), "other".into());
+        assert!(stall_alert_of(&inbox, &demo, &"t1".into()).is_some());
+        assert!(stall_alert_of(&inbox, &demo, &"t2".into()).is_none());
+        assert!(stall_alert_of(&inbox, &other, &"t1".into()).is_none());
+        // A plain question on the task is not an alert.
+        let plain = vec![question("t1", 1)];
+        assert!(stall_reason_of(&plain, &demo, &"t1".into()).is_none());
+    }
+
     #[test]
     fn scheduled_dates_are_relative_and_human() {
         honeypot_i18n::set_locale("en");
@@ -3666,6 +3866,7 @@ mod tests {
             minutes_ago: 1,
             body,
             link: None,
+            overdue: false,
         };
         let inbox = vec![
             decision(DecisionBody::DiffReview {
@@ -3710,6 +3911,7 @@ mod tests {
                 options: vec![],
             },
             link: None,
+            overdue: false,
         }
     }
 

@@ -235,7 +235,7 @@ impl CockpitState {
     }
 
     /// Shows the conversation of `agent` in the Chat tab; messages go to it.
-    fn open_chat(&mut self, agent: &str, store: &mut Store) {
+    pub(crate) fn open_chat(&mut self, agent: &str, store: &mut Store) {
         if let Some(n) = self.sessions.iter().position(|s| s.agent == agent) {
             self.target = n;
         }

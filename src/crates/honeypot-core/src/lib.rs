@@ -8,6 +8,7 @@ pub mod event;
 pub mod harness;
 pub mod ids;
 pub mod projection;
+pub mod stall;
 pub mod status;
 pub mod workstream;
 
@@ -20,5 +21,6 @@ pub use event::{
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection};
+pub use stall::{StallAlert, StallDetails, StallRule, StallThresholds, stall_alerts};
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};
 pub use workstream::{StateFamily, WorkstreamEnd};

@@ -173,6 +173,30 @@ pub fn tag(text: impl Into<SharedString>, kind: TagKind) -> Div {
         .child(text.into())
 }
 
+/// A small red pill with an icon and a tooltip: the "stuck" badge of a task (the tooltip says
+/// why, in one line) and the "overdue" marker of a decision.
+pub fn alert_pill(
+    id: impl Into<ElementId>,
+    name: AppIcon,
+    text: impl Into<SharedString>,
+    tip: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let pill = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .px(px(8.))
+        .rounded_full()
+        .bg(c(theme::DANGER_BG))
+        .text_color(c(theme::DANGER))
+        .text_size(px(theme::TEXT_META))
+        .child(icon(name, 12.))
+        .child(text.into());
+    with_tooltip(pill, tip.into())
+}
+
 /// A pill with free colors (status chip of the cockpit header).
 pub fn chip(text: impl Into<SharedString>, bg: u32, fg: u32, dot: Option<u32>) -> Div {
     let mut row = div()

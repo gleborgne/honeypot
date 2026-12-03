@@ -1102,6 +1102,14 @@ impl ServiceClient for MockClient {
         Ok(self.lock().decisions.clone())
     }
 
+    fn dismiss_alert(&self, alert: &RequestId) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.decisions
+            .retain(|d| !(&d.id == alert && matches!(d.body, DecisionBody::StuckAlert { .. })));
+        s.changed();
+        Ok(())
+    }
+
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {
         let mut s = self.lock();
         let pos = s
@@ -1779,6 +1787,7 @@ fn sample_decisions() -> Vec<Decision> {
         minutes_ago,
         body,
         link: None,
+        overdue: false,
     };
     let mut decisions = vec![
         d(
@@ -1892,7 +1901,92 @@ fn sample_decisions() -> Vec<Decision> {
         ),
     ];
     decisions.extend(workstreams::sample_decisions());
-    decisions
+    // A diff review left waiting for hours: the card says "overdue".
+    if let Some(late) = decisions.iter_mut().find(|d| d.id.as_str() == "req-diff") {
+        late.minutes_ago = 5 * 60 + 10;
+        late.overdue = true;
+    }
+    // Stuck tasks (one per stall rule) come first.
+    let stuck = |id: &str,
+                 task: &str,
+                 title: &str,
+                 project: &str,
+                 step: &str,
+                 agent: Option<&str>,
+                 minutes_ago: u32,
+                 rule: StallRule,
+                 details: StallDetails| Decision {
+        id: RequestId::from(id),
+        execution: exec_id(task),
+        task: TaskId::from(task),
+        task_title: title.into(),
+        project: ProjectId::from(project),
+        project_name: match project {
+            "inwink-front" => "Inwink Front".into(),
+            "honeypot" => "HoneyPot".into(),
+            other => other.into(),
+        },
+        step: StepId::from(step),
+        minutes_ago,
+        body: DecisionBody::StuckAlert {
+            rule,
+            agent: agent.map(str::to_owned),
+            details,
+        },
+        link: None,
+        overdue: false,
+    };
+    let mut alerts = vec![
+        stuck(
+            "alert-quota",
+            "t-quota",
+            "Quota Claude dans la barre",
+            "honeypot",
+            "review",
+            Some("reviewer"),
+            25,
+            StallRule::NoProgress,
+            StallDetails {
+                minutes: Some(25),
+                ..StallDetails::default()
+            },
+        ),
+        stuck(
+            "alert-azure",
+            "t-azure",
+            "Import des tickets Azure DevOps",
+            "honeypot",
+            "implementation",
+            Some("dev-1"),
+            14,
+            StallRule::RepeatedError,
+            StallDetails {
+                count: Some(4),
+                error: Some(
+                    "cargo test azure::parses_work_item ... FAILED: expected field `fields.System.Title`"
+                        .into(),
+                ),
+                ..StallDetails::default()
+            },
+        ),
+        stuck(
+            "alert-theme",
+            "t-theme",
+            "Thème sombre du back-office",
+            "inwink-front",
+            "relecture-auto",
+            None,
+            3,
+            StallRule::LoopNearMax,
+            StallDetails {
+                iteration: Some(3),
+                max_iterations: Some(3),
+                ..StallDetails::default()
+            },
+        ),
+    ];
+    alerts.append(&mut decisions);
+    alerts
 }
 
 fn sample_verdict_criteria() -> Vec<CriterionView> {
@@ -2852,6 +2946,38 @@ mod tests {
         client.reopen_task(&done.project, &done.id).unwrap();
         assert!(client.kanban().unwrap().iter().any(|t| t.id == done.id));
         assert!(client.closed_tasks().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_demo_inbox_has_one_alert_per_rule_and_dismissing_one_removes_it() {
+        let client = MockClient::new();
+        let alerts = |c: &MockClient| -> Vec<StallRule> {
+            c.inbox()
+                .unwrap()
+                .iter()
+                .filter_map(|d| match d.body {
+                    DecisionBody::StuckAlert { rule, .. } => Some(rule),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            alerts(&client),
+            vec![
+                StallRule::NoProgress,
+                StallRule::RepeatedError,
+                StallRule::LoopNearMax
+            ]
+        );
+        assert!(client.inbox().unwrap().iter().any(|d| d.overdue));
+        client
+            .dismiss_alert(&RequestId::from("alert-quota"))
+            .unwrap();
+        assert_eq!(alerts(&client).len(), 2);
+        // Already gone: not an error.
+        client
+            .dismiss_alert(&RequestId::from("alert-quota"))
+            .unwrap();
     }
 
     #[test]

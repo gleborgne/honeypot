@@ -418,6 +418,14 @@ fn row_view(
                                 .text_color(c(theme::TEXT))
                                 .child(row.card.title.clone()),
                         )
+                        .children(row.stuck.as_ref().map(|why| {
+                            alert_pill(
+                                format!("home-stuck-{}", row.card.id),
+                                AppIcon::Stuck,
+                                tr("ui.stall.badge"),
+                                SharedString::from(why.clone()),
+                            )
+                        }))
                         .child(
                             div()
                                 .flex_none()

@@ -1,7 +1,7 @@
 //! Machine settings (`GET/PUT /settings`), harness health and a clean stop (`POST /shutdown`).
 //!
-//! The settings live in the data folder (`honeypot_store::MachineSettings`). Limits and the
-//! long-wait delay apply at once; a new root folder needs a restart of the service, which the
+//! The settings live in the data folder (`honeypot_store::MachineSettings`). Limits, the
+//! long-wait delay and the stall alert thresholds apply at once; a new root folder needs a restart of the service, which the
 //! view says (`restart_required`).
 
 use std::path::PathBuf;
@@ -82,7 +82,10 @@ pub fn apply_limits(core: &Core, settings: &MachineSettings) {
 /// At startup: the limits of `settings.json`. A broken file is logged, not fatal.
 pub fn apply_machine_settings(core: &Core) {
     match MachineSettings::load(&core.layout) {
-        Ok(settings) => apply_limits(core, &settings),
+        Ok(settings) => {
+            apply_limits(core, &settings);
+            core.set_stall_settings(settings.stall_alerts);
+        }
         Err(e) => tracing::warn!(error = %e, "machine settings ignored"),
     }
 }
@@ -111,6 +114,7 @@ pub async fn put(
         settings.save(&state.core.layout).map_err(settings_error)?;
     }
     apply_limits(&state.core, &settings);
+    state.core.set_stall_settings(settings.stall_alerts);
     Ok(Json(view(&state, settings)))
 }
 

@@ -19,8 +19,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::event::{EventEnvelope, EventPayload};
 
 pub use execution::{
-    ArtifactRecord, CheckpointRecord, ExecutionState, PendingKind, PendingRequest, RestoreRecord,
-    RewindRecord, StepRecord, WorkspaceRecord,
+    AgentTrack, ArtifactRecord, CheckpointRecord, ErrorGroup, ExecutionState, PendingKind,
+    PendingRequest, RestoreRecord, RewindRecord, StepRecord, StepRun, WorkspaceRecord,
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes, last_activity};

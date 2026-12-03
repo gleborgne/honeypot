@@ -12,11 +12,11 @@ use honeypot_core::{
 };
 use honeypot_engine::tools::TaskProposal;
 use honeypot_engine::{Engine, EngineConfig, EngineEvent, HarnessRegistry};
-use honeypot_store::{DataLayout, EventLog, SnapshotStore, StoreError};
+use honeypot_store::{DataLayout, EventLog, SnapshotStore, StallAlertSettings, StoreError};
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 
-use crate::config::SnapshotPolicy;
+use crate::config::{Clock, SnapshotPolicy};
 use crate::error::{ApiError, ApiResult};
 
 /// Locks a std mutex, ignoring poisoning (critical sections keep the data consistent
@@ -199,6 +199,14 @@ pub enum Frame {
         /// `workstream_progress_reported`…).
         cause: String,
     },
+    /// The stall alerts shown in the inbox, or its overdue decisions, changed (spec §17).
+    /// Checked periodically, since the rules depend on time.
+    StallAlertsChanged {
+        /// Ids of the visible alerts.
+        alerts: Vec<String>,
+        /// Requests of the overdue decisions.
+        overdue: Vec<String>,
+    },
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
         skipped: u64,
@@ -253,6 +261,10 @@ pub struct Core {
     /// Bumped at every workstream change (`wait_task` sleeps on it).
     workstream_changes: watch::Sender<u64>,
     pub(crate) watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// The time of the time-based rules (stall alerts, overdue decisions).
+    clock: Clock,
+    /// Stall alert thresholds of the machine settings, updated by `PUT /settings`.
+    stall_settings: RwLock<StallAlertSettings>,
 }
 
 fn load_catalog(root: &Path) -> Catalog {
@@ -269,6 +281,7 @@ impl Core {
         root: PathBuf,
         harnesses: HarnessRegistry,
         policy: SnapshotPolicy,
+        clock: Clock,
     ) -> anyhow::Result<Arc<Self>> {
         use anyhow::Context;
         std::fs::create_dir_all(layout.root()).context("creating the data folder")?;
@@ -311,6 +324,8 @@ impl Core {
             watcher: Mutex::new(None),
             workstreams: Mutex::new(WorkstreamIndex::default()),
             workstream_changes: watch::channel(0).0,
+            clock,
+            stall_settings: RwLock::new(StallAlertSettings::default()),
         };
 
         let added: Vec<ProjectId> = lock(&core.global)
@@ -448,6 +463,26 @@ impl Core {
             warnings: catalog.diagnostics.len() - errors,
         });
         catalog
+    }
+
+    // -- clock and stall alert settings ---------------------------------------
+
+    pub fn now(&self) -> jiff::Timestamp {
+        self.clock.now()
+    }
+
+    pub fn stall_settings(&self) -> StallAlertSettings {
+        *self
+            .stall_settings
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn set_stall_settings(&self, settings: StallAlertSettings) {
+        *self
+            .stall_settings
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = settings;
     }
 
     // -- live hub -----------------------------------------------------------

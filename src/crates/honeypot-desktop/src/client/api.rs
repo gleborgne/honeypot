@@ -326,6 +326,47 @@ pub struct ApiInboxItem {
     /// The parent task, on the items of a workstream.
     #[serde(default)]
     pub parent: Option<ParentRef>,
+    /// The decision waits longer than the human-wait threshold (older services: never).
+    #[serde(default)]
+    pub overdue: bool,
+}
+
+/// A stall alert (`alerts` of `GET /inbox`, spec §17).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiAlert {
+    pub id: String,
+    /// `no_progress`, `repeated_error`, `loop_near_max`; others are ignored (newer service).
+    pub rule: String,
+    pub execution: ExecutionId,
+    pub project: ProjectId,
+    pub task: TaskId,
+    #[serde(default)]
+    pub task_title: Option<String>,
+    #[serde(default)]
+    pub project_name: Option<String>,
+    #[serde(default)]
+    pub parent: Option<ParentRef>,
+    #[serde(default)]
+    pub step: Option<StepId>,
+    #[serde(default)]
+    pub agent: Option<String>,
+    pub since: Timestamp,
+    #[serde(default)]
+    pub details: ApiAlertDetails,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ApiAlertDetails {
+    #[serde(default)]
+    pub minutes: Option<u32>,
+    #[serde(default)]
+    pub count: Option<u32>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub iteration: Option<u32>,
+    #[serde(default)]
+    pub max_iterations: Option<u32>,
 }
 
 /// A workstream launch waiting for the human (`launches` of `GET /inbox`).
@@ -381,6 +422,8 @@ pub struct ApiInbox {
     pub proposals: Vec<ApiProposalItem>,
     #[serde(default)]
     pub launches: Vec<ApiLaunchItem>,
+    #[serde(default)]
+    pub alerts: Vec<ApiAlert>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1139,6 +1182,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
             agent: p.agent.clone(),
             escalation: None,
         }),
+        overdue: item.overdue,
     }
 }
 
@@ -1163,7 +1207,46 @@ pub fn launch_decision(item: &ApiLaunchItem, now: Timestamp) -> Decision {
             agent: None,
             escalation: None,
         }),
+        overdue: false,
     }
+}
+
+/// A stall alert as an inbox decision (its id is the alert id). `None` for a rule this client
+/// does not know (a newer service): the card would say nothing useful.
+pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
+    let rule = match item.rule.as_str() {
+        "no_progress" => StallRule::NoProgress,
+        "repeated_error" => StallRule::RepeatedError,
+        "loop_near_max" => StallRule::LoopNearMax,
+        _ => return None,
+    };
+    Some(Decision {
+        id: RequestId::from(item.id.as_str()),
+        execution: item.execution.clone(),
+        task: item.task.clone(),
+        task_title: item.task_title.clone().unwrap_or_default(),
+        project: item.project.clone(),
+        project_name: item.project_name.clone().unwrap_or_default(),
+        step: item.step.clone().unwrap_or_else(|| StepId::from("")),
+        minutes_ago: minutes_between(item.since, now),
+        body: DecisionBody::StuckAlert {
+            rule,
+            agent: item.agent.clone().filter(|a| !a.is_empty()),
+            details: StallDetails {
+                minutes: item.details.minutes,
+                count: item.details.count,
+                error: item.details.error.clone(),
+                iteration: item.details.iteration,
+                max_iterations: item.details.max_iterations,
+            },
+        },
+        link: item.parent.clone().map(|parent| DecisionLink {
+            parent,
+            agent: item.agent.clone(),
+            escalation: None,
+        }),
+        overdue: false,
+    })
 }
 
 /// Fills the agent and the escalation of the `ask_parent` decisions from the routed questions
@@ -1202,6 +1285,7 @@ pub fn proposal_decision(item: &ApiProposalItem, now: Timestamp) -> Decision {
             proposed_by: item.proposal.proposed_by.clone(),
         },
         link: None,
+        overdue: false,
     }
 }
 
@@ -2177,6 +2261,67 @@ mod tests {
         assert!(
             matches!(second.body, DecisionBody::Question { ref text, .. } if text == "Which DB?")
         );
+    }
+
+    #[test]
+    fn alerts_and_overdue_are_read_and_an_older_service_still_works() {
+        let inbox: ApiInbox = serde_json::from_value(json!({
+            "items": [
+                {"request": "r1", "step": "dev", "kind": "ask_human", "prompt": "?", "seq": 1,
+                 "requested_at": "2026-12-01T05:00:00Z", "execution": "e1", "project": "demo",
+                 "task": "t1", "overdue": true},
+                {"request": "r2", "step": "dev", "kind": "ask_human", "prompt": "?", "seq": 2,
+                 "requested_at": "2026-12-01T10:00:00Z", "execution": "e1", "project": "demo",
+                 "task": "t1"}
+            ],
+            "alerts": [
+                {"id": "a1", "rule": "repeated_error", "execution": "e1", "project": "demo",
+                 "task": "t1", "task_title": "Login", "step": "tests", "agent": "dev",
+                 "since": "2026-12-01T10:00:00Z",
+                 "details": {"count": 4, "error": "test x failed"}},
+                {"id": "a2", "rule": "from_the_future", "execution": "e1", "project": "demo",
+                 "task": "t1", "since": "2026-12-01T10:00:00Z"},
+                {"id": "a3", "rule": "no_progress", "execution": "e2", "project": "demo",
+                 "task": "t2", "since": "2026-12-01T09:40:00Z", "agent": null,
+                 "parent": {"project": "demo", "task": "t0", "found": true, "title": "Parent"},
+                 "details": {"minutes": 25}}
+            ]
+        }))
+        .unwrap();
+        let now = ts("2026-12-01T10:05:00Z");
+        assert!(decision(&inbox.items[0], now).overdue);
+        assert!(!decision(&inbox.items[1], now).overdue);
+        let alerts: Vec<Decision> = inbox
+            .alerts
+            .iter()
+            .filter_map(|a| alert_decision(a, now))
+            .collect();
+        // The unknown rule is skipped.
+        assert_eq!(alerts.len(), 2);
+        assert_eq!(alerts[0].id.as_str(), "a1");
+        assert_eq!(alerts[0].minutes_ago, 5);
+        assert_eq!(alerts[0].step.as_str(), "tests");
+        assert_eq!(
+            alerts[0].body,
+            DecisionBody::StuckAlert {
+                rule: StallRule::RepeatedError,
+                agent: Some("dev".into()),
+                details: StallDetails {
+                    count: Some(4),
+                    error: Some("test x failed".into()),
+                    ..StallDetails::default()
+                },
+            }
+        );
+        assert!(alerts[0].link.is_none());
+        assert_eq!(alerts[1].link.as_ref().unwrap().parent.task.as_str(), "t0");
+        assert!(matches!(
+            alerts[1].body,
+            DecisionBody::StuckAlert { agent: None, .. }
+        ));
+        // An older service sends neither `alerts` nor `overdue`.
+        let old: ApiInbox = serde_json::from_value(json!({"items": []})).unwrap();
+        assert!(old.alerts.is_empty());
     }
 
     #[test]

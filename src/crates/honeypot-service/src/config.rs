@@ -87,6 +87,33 @@ pub struct ServiceConfig {
     pub watch_root: bool,
     /// Where [`ServiceConfig::root`] comes from.
     pub root_source: RootSource,
+    /// The time the time-based rules (stall alerts, overdue decisions) read.
+    pub clock: Clock,
+}
+
+/// A source of the current time. The system clock, except in tests that need time to
+/// pass faster (the journals keep their own timestamps).
+#[derive(Clone)]
+pub struct Clock(Arc<dyn Fn() -> jiff::Timestamp + Send + Sync>);
+
+impl Clock {
+    pub fn system() -> Self {
+        Self(Arc::new(jiff::Timestamp::now))
+    }
+
+    pub fn new(now: impl Fn() -> jiff::Timestamp + Send + Sync + 'static) -> Self {
+        Self(Arc::new(now))
+    }
+
+    pub fn now(&self) -> jiff::Timestamp {
+        (self.0)()
+    }
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self::system()
+    }
 }
 
 /// Where the root folder of a running service comes from.
@@ -122,6 +149,7 @@ impl ServiceConfig {
             snapshots: SnapshotPolicy::default(),
             watch_root: true,
             root_source: RootSource::Override,
+            clock: Clock::system(),
         }
     }
 }

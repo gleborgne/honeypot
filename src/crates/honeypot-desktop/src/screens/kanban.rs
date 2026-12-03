@@ -126,6 +126,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let columns = viewmodel::kanban_columns(&shell.store.tasks, project.as_deref(), &query);
     let total: usize = columns.iter().map(|col| col.cards.len()).sum();
     let all_tasks = shell.store.tasks.clone();
+    let inbox = shell.store.inbox.clone();
 
     // Board padding is 24 px on each side: more columns than fit means a horizontal scroll.
     let room = crate::layout::viewport_width(window) - 48.;
@@ -155,7 +156,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .gap_2()
             .overflow_y_scroll();
         for card in &column.cards {
-            cards = cards.child(card_view(card, &all_tasks, cx));
+            let stuck = viewmodel::stall_reason_of(&inbox, &card.project, &card.id);
+            cards = cards.child(card_view(card, &all_tasks, stuck, cx));
         }
         board = board.child(
             div()
@@ -298,11 +300,24 @@ fn bar_segments(card: &TaskCard) -> Vec<viewmodel::Segment> {
         .collect()
 }
 
-fn card_view(card: &TaskCard, all: &[TaskCard], cx: &mut Context<Shell>) -> impl IntoElement {
+fn card_view(
+    card: &TaskCard,
+    all: &[TaskCard],
+    stuck: Option<String>,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
     let column = viewmodel::column_of(card);
     let blocked = viewmodel::is_blocked(card, all);
     let id = card.id.clone();
     let mut tags = div().flex().flex_wrap().gap_1p5();
+    if let Some(why) = stuck {
+        tags = tags.child(alert_pill(
+            format!("card-stuck-{}", card.id),
+            AppIcon::Stuck,
+            tr("ui.stall.badge"),
+            SharedString::from(why),
+        ));
+    }
     for badge in &card.badges {
         let (text, kind) = viewmodel::badge_view(badge);
         tags = tags.child(tag(text, kind));

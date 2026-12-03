@@ -274,6 +274,13 @@ pub enum ProjectEvent {
         by: Option<String>,
         answer: String,
     },
+    /// The human dismissed a stall alert of `execution` (spec §17, "Règles de blocage").
+    /// `alert` is the alert id: a new occurrence of the situation has another id and
+    /// shows again.
+    StallAlertDismissed {
+        execution: ExecutionId,
+        alert: String,
+    },
 }
 
 /// Why a workstream question went to the human.

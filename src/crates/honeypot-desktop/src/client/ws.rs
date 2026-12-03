@@ -193,6 +193,10 @@ mod tests {
         );
         let moved = r#"{"type":"workstream_changed","parent_project":"api","parent_task":"t1","project":"site-web","task":"t2","execution":"e2","cause":"status"}"#;
         assert_eq!(frame_event(moved), Some(ServiceEvent::Changed));
+        assert_eq!(
+            frame_event(r#"{"type":"stall_alerts_changed","alerts":["a1"],"overdue":[]}"#),
+            Some(ServiceEvent::Changed)
+        );
         assert_eq!(frame_event(r#"{"type":"hello","version":"0.1.0"}"#), None);
         assert_eq!(
             frame_event(r#"{"type":"delta","execution":"e1","step":"s","agent":"a","text":"x"}"#),

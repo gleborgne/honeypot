@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use honeypot_core::HarnessKind;
+use honeypot_core::{HarnessKind, StallThresholds};
 use serde::{Deserialize, Serialize};
 
 use crate::DataLayout;
@@ -39,6 +39,8 @@ pub struct NotificationSettings {
     pub review: bool,
     /// An execution ended (succeeded or failed).
     pub finished: bool,
+    /// A stall alert appeared, or a decision waits for too long (spec §17).
+    pub stalled: bool,
 }
 
 impl Default for NotificationSettings {
@@ -48,7 +50,68 @@ impl Default for NotificationSettings {
             question: true,
             review: true,
             finished: true,
+            stalled: true,
         }
+    }
+}
+
+/// Longest no-progress delay, in minutes (one day).
+pub const MAX_NO_PROGRESS_MINUTES: u32 = 24 * 60;
+/// Largest repeated-error count.
+pub const MAX_REPEATED_ERROR_COUNT: u32 = 100;
+/// Longest human wait before a decision is overdue, in hours (one week).
+pub const MAX_HUMAN_WAIT_HOURS: u32 = 7 * 24;
+
+/// Thresholds of the stall rules (spec §17, "Règles de blocage"), independent of the
+/// concierge. `enabled: false` turns off the alerts and the overdue flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StallAlertSettings {
+    pub enabled: bool,
+    /// No journal event for this many minutes on a working agent step.
+    pub no_progress_minutes: u32,
+    /// The same tool error this many times in a step.
+    pub repeated_error_count: u32,
+    /// Alert when a loop starts its last allowed iteration.
+    pub loop_near_max: bool,
+    /// A decision waiting for longer than this is overdue.
+    pub human_wait_hours: u32,
+}
+
+impl Default for StallAlertSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            no_progress_minutes: 20,
+            repeated_error_count: 3,
+            loop_near_max: true,
+            human_wait_hours: 4,
+        }
+    }
+}
+
+impl StallAlertSettings {
+    /// The thresholds of the rules, `None` when the alerts are off.
+    pub fn thresholds(&self) -> Option<StallThresholds> {
+        self.enabled.then_some(StallThresholds {
+            no_progress_minutes: self.no_progress_minutes,
+            repeated_error_count: self.repeated_error_count,
+            loop_near_max: self.loop_near_max,
+        })
+    }
+
+    fn validate(&self) -> Result<(), SettingsError> {
+        let field = |name: &str| Err(SettingsError::StallAlerts(name.to_owned()));
+        if !(1..=MAX_NO_PROGRESS_MINUTES).contains(&self.no_progress_minutes) {
+            return field("no_progress_minutes");
+        }
+        if !(2..=MAX_REPEATED_ERROR_COUNT).contains(&self.repeated_error_count) {
+            return field("repeated_error_count");
+        }
+        if !(1..=MAX_HUMAN_WAIT_HOURS).contains(&self.human_wait_hours) {
+            return field("human_wait_hours");
+        }
+        Ok(())
     }
 }
 
@@ -76,6 +139,8 @@ pub struct MachineSettings {
     /// After this many minutes waiting on a human, an agent's process is stopped to free
     /// memory, and resumed when the human answers (spec §3). `None` = never.
     pub long_wait_minutes: Option<u32>,
+    /// Thresholds of the stall alerts (spec §17).
+    pub stall_alerts: StallAlertSettings,
 }
 
 impl Default for MachineSettings {
@@ -87,6 +152,7 @@ impl Default for MachineSettings {
             notifications: NotificationSettings::default(),
             harness_limits: HarnessLimits::default(),
             long_wait_minutes: Some(15),
+            stall_alerts: StallAlertSettings::default(),
         }
     }
 }
@@ -122,6 +188,8 @@ pub enum SettingsError {
     LongWait,
     #[error("the root folder must be an absolute path")]
     RootNotAbsolute,
+    #[error("invalid stall alert threshold `{0}`")]
+    StallAlerts(String),
 }
 
 impl SettingsError {
@@ -134,6 +202,7 @@ impl SettingsError {
             Self::Limit(_) => "invalid_limit",
             Self::LongWait => "invalid_long_wait",
             Self::RootNotAbsolute => "invalid_root",
+            Self::StallAlerts(_) => "invalid_stall_alerts",
         }
     }
 }
@@ -220,7 +289,7 @@ impl MachineSettings {
         {
             return Err(SettingsError::LongWait);
         }
-        Ok(())
+        self.stall_alerts.validate()
     }
 
     /// The long-wait delay as a duration.
@@ -295,6 +364,18 @@ mod tests {
         assert_eq!(settings.language.as_deref(), Some("en"));
         assert!(!settings.notifications.review);
         assert!(settings.notifications.approval);
+        // A file written before the stall alerts: their defaults.
+        assert!(settings.notifications.stalled);
+        assert_eq!(settings.stall_alerts, StallAlertSettings::default());
+        std::fs::write(
+            &path,
+            r#"{"stall_alerts":{"enabled":false,"no_progress_minutes":45}}"#,
+        )
+        .unwrap();
+        let settings = MachineSettings::load_file(&path).unwrap();
+        assert!(!settings.stall_alerts.enabled);
+        assert_eq!(settings.stall_alerts.no_progress_minutes, 45);
+        assert_eq!(settings.stall_alerts.human_wait_hours, 4);
     }
 
     #[test]
@@ -337,6 +418,27 @@ mod tests {
         assert_eq!(
             check(&|s| s.root = Some(PathBuf::from("relative"))),
             Err("invalid_root")
+        );
+        let changes: [fn(&mut MachineSettings); 6] = [
+            |s| s.stall_alerts.no_progress_minutes = 0,
+            |s| s.stall_alerts.no_progress_minutes = MAX_NO_PROGRESS_MINUTES + 1,
+            |s| s.stall_alerts.repeated_error_count = 1,
+            |s| s.stall_alerts.repeated_error_count = MAX_REPEATED_ERROR_COUNT + 1,
+            |s| s.stall_alerts.human_wait_hours = 0,
+            |s| s.stall_alerts.human_wait_hours = MAX_HUMAN_WAIT_HOURS + 1,
+        ];
+        for change in changes {
+            assert_eq!(check(&change), Err("invalid_stall_alerts"));
+        }
+        // Turned off: no thresholds, so no rule fires.
+        let off = StallAlertSettings {
+            enabled: false,
+            ..StallAlertSettings::default()
+        };
+        assert_eq!(off.thresholds(), None);
+        assert_eq!(
+            StallAlertSettings::default().thresholds(),
+            Some(StallThresholds::default())
         );
     }
 
