@@ -5,412 +5,412 @@ created: 2026-12-01
 tags:
   - area
 ---
-# HoneyPot — Spécification
+# HoneyPot — Specification
 
-> Version 0.4 — 2026-12-01. Fin d'étape et gestion des échecs, ordonnanceur sans interblocage, config figée au lancement, lancement direct dans un dépôt, contradictions corrigées, périmètre V1 / V1.1 / V1.2, nouvelles idées (schéma JSON, rapport d'exécution, dépendances, lancement programmé…).
+> Version 0.4 — 2026-12-01. Step completion and failure handling, deadlock-free scheduler, config frozen at launch, direct launch inside a repository, contradictions fixed, V1 / V1.1 / V1.2 scope, new ideas (JSON schema, run report, dependencies, scheduled launch…).
 
 ## 1. Vision
 
-HoneyPot est une application de bureau qui fait le **chef d'orchestre d'agents LLM de codage**. L'utilisateur ne supervise pas des agents un par un : il supervise des **tâches**, sur un kanban, et n'intervient qu'aux moments clés (valider un plan, répondre à une question, relire un résultat).
+HoneyPot is a desktop application that acts as the **conductor of LLM coding agents**. The user does not supervise agents one by one: they supervise **tasks**, on a kanban board, and step in only at key moments (approving a plan, answering a question, reviewing a result).
 
-Les outils existants (T3 Code, Orca…) adaptent les anciens flux de travail sans les repenser, et imposent souvent les worktrees et une vision silotée sur un répertoire ou un repo git. 
-HoneyPot :
-- repense le flux autour d'**orchestrations** (spec → validation → dev → review → PR) définies par l'utilisateur ;
-- laisse le choix **worktree ou branche courante** à chaque exécution ;
-- fait abstraction du fournisseur de LLM, en utilisant les **abonnements existants** de l'utilisateur via leurs CLI officielles.
+Existing tools (T3 Code, Orca…) adapt the old workflows without rethinking them, and often impose worktrees and a view siloed on one directory or one git repo.
+HoneyPot:
+- rethinks the workflow around user-defined **orchestrations** (spec → approval → dev → review → PR);
+- lets the user choose **worktree or current branch** for each run;
+- is independent of the LLM provider, using the user's **existing subscriptions** through their official CLIs.
 
 
 
-HoneyPot met les tâches comme élément principal de travail et de suivi, pas les agents ou les repo git.
+HoneyPot makes tasks the main unit of work and tracking, not agents or git repos.
 
 &nbsp;
 
-**Public** : d'abord l'auteur, mais publié en open source sur GitHub dès le départ (installation simple, doc, config propre).
+**Audience**: the author first, but published as open source on GitHub from the start (simple installation, docs, clean config).
 
-**Licence** : MIT OR Apache-2.0 (double licence standard Rust).
+**License**: MIT OR Apache-2.0 (the standard Rust dual license).
 
-## 2. Glossaire
+## 2. Glossary
 
-| Terme | Définition |
+| Term | Definition |
 |---|---|
-| **Harnais** | Programme CLI qui fait tourner un LLM et lui donne des outils : Claude Code, Codex, Antigravity, OpenCode, Pi… |
-| **Agent** | Comportement réutilisable : harnais + modèle + consignes + skills + politique de permissions. |
-| **Orchestration** | Flux de travail en étapes (fichier YAML), le plus souvent des agents. |
-| **Tâche** | Fiche de travail d'un projet. Seul objet visible sur le kanban. |
-| **Exécution** | Lancement d'une orchestration sur une tâche. Une tâche peut avoir plusieurs exécutions (ex. un essai raté, puis un second). Remplace la notion de "job". |
-| **Chat** | Conversation libre avec un agent, dans un projet, hors orchestration. |
-| **Dossier racine** | Dossier configurable qui contient toute la configuration HoneyPot (agents, orchestrations, projets). |
-| **Dossier maison** | Dossier d'un projet, dans le dossier racine (config, prompt, skills, scratchpad). Chaque agent tourne dans un répertoire de session isolé adossé à ce dossier, sauf l'agent du chat libre, qui démarre dans le dossier maison lui-même. |
-| **Scratchpad** | Brouillon libre partagé entre agents (par exécution ou par projet). |
-| **Mémoire** | **[Plus tard]** Faits validés par l'humain, donnés à chaque agent du projet. |
-| **Boîte de réception** | Tout ce qui attend une action humaine (questions, validations, faits de mémoire proposés…). |
-| **Concierge** | **[Plus tard]** Petit agent unique qui voit toutes les tâches de tous les projets : il fait le point, signale les tâches coincées et prépare les décisions de l'humain (§17). |
+| **Harness** | CLI program that runs an LLM and gives it tools: Claude Code, Codex, Antigravity, OpenCode, Pi… |
+| **Agent** | Reusable behavior: harness + model + instructions + skills + permission policy. |
+| **Orchestration** | Workflow made of steps (YAML file), most often agents. |
+| **Task** | A project's work card. The only object visible on the kanban. |
+| **Run** | One launch of an orchestration on a task. A task can have several runs (e.g. a failed attempt, then a second one). Replaces the notion of "job". |
+| **Chat** | Free conversation with an agent, inside a project, outside any orchestration. |
+| **Root folder** | Configurable folder that holds all HoneyPot configuration (agents, orchestrations, projects). |
+| **Home folder** | A project's folder, inside the root folder (config, prompt, skills, scratchpad). Each agent runs in an isolated session directory backed by this folder, except the free-chat agent, which starts in the home folder itself. |
+| **Scratchpad** | Free draft shared between agents (per run or per project). |
+| **Memory** | **[Later]** Facts validated by the human, given to every agent of the project. |
+| **Inbox** | Everything that waits for a human action (questions, approvals, proposed memory facts…). |
+| **Concierge** | **[Later]** A single small agent that sees all tasks of all projects: it gives status updates, flags stuck tasks and prepares the human's decisions (§17). |
 
 ## 3. Architecture
 
 ```
 ┌──────────────────────┐      ┌──────────────────────┐
-│ Appli de bureau      │      │ Webapp mobile         │
-│ (Rust + GPUI, riche) │      │ (vue allégée, LAN)    │
+│ Desktop app          │      │ Mobile webapp         │
+│ (Rust + GPUI, rich)  │      │ (light view, LAN)     │
 └──────────┬───────────┘      └──────────┬────────────┘
-           │   API locale (HTTP + WebSocket)│
+           │   Local API (HTTP + WebSocket) │
            └──────────────┬────────────────┘
                 ┌─────────▼─────────┐
-                │ Service HoneyPot  │  ← tourne en fond (icône zone de notif)
+                │ HoneyPot service  │  ← runs in background (tray icon)
                 │ (Rust)            │
-                │ - moteur d'orchestration
-                │ - connecteurs harnais
-                │ - serveur MCP interne
-                │ - fichiers JSONL (état vivant)
+                │ - orchestration engine
+                │ - harness connectors
+                │ - internal MCP server
+                │ - JSONL files (live state)
                 └─────────┬─────────┘
-                          │ lance / pilote
+                          │ launches / drives
         ┌─────────────────┼──────────────────┐
      claude CLI       codex (ACP)         agy (Antigravity)  …
 ```
 
-- **Service central** en Rust, processus séparé. Les tâches continuent quand on ferme l'appli de bureau. L'appli de bureau et la webapp ne sont que des clients.
-- **Appli de bureau** : native, fluide, empreinte CPU/mémoire minimale. **Pas de webview** (Tauri/Electron exclus).
-  - Choix : **GPUI** (framework UI de Zed) + **gpui-component** (≈75 composants : markdown, coloration Tree-sitter, éditeur de code, listes virtualisées, dock à onglets).
-  - **Risque principal** : GPUI est pré-1.0, la version crates.io est figée depuis fin 2025, la doc est mince. Les agents de codage risquent de générer du code pour une mauvaise version.
-  - **Mitigation** :
-    - épingler une seule révision Git de GPUI, ne jamais mélanger les lignes ;
-    - garder la couche UI fine au-dessus d'un cœur indépendant de l'UI ;
-    - **prototype jetable d'abord** (2–3 jours, sous Windows) : **journal d'agent qui défile en direct** (des milliers de lignes qui arrivent en continu : c'est l'écran le plus regardé) + vue diff en lecture seule + kanban simple. Critères **Go / No-Go** mesurés : sélection et copier-coller de texte, scroll/redimensionnement fluides, icône zone de notification (systray) indépendante de la fenêtre, temps de compilation incrémentale et capacité d'un agent LLM à coder en GPUI sans boucler sur des erreurs, consommation RAM sur 50 cartes + un diff de 1 000 lignes. Si l'essai échoue, on rediscute du framework (hors webview).
-  - À construire soi-même sur GPUI : glisser-déposer du kanban, vue diff en lecture seule (V1) puis commentaires inline sur les lignes, et plus tard l'éditeur graphique d'orchestrations.
-- **Webapp mobile** : interface web séparée, simple, servie par le service. Accès sur le réseau local uniquement.
-- **Plateformes** : Windows en priorité (la majorité du public), mais cross-platform (macOS, Linux).
-- **Stockage** :
-  - **Configuration** (agents, orchestrations, skills, mémoire, scratchpad de projet) → fichiers texte dans le **dossier racine**, versionnables avec git.
-  - **État vivant** (tâches, exécutions, journaux des agents, artefacts) → **fichiers** (journal JSONL + snapshots, voir ci-dessous) dans le dossier de données de l'application (ex. `%LOCALAPPDATA%\HoneyPot`), **jamais** dans le dossier racine (risque de corruption si la racine est dans OneDrive).
-  - **Pas de base de données** dans le MVP : un seul processus écrit (le service), et le journal d'événements est naturellement un fichier où l'on ajoute des lignes.
+- **Central service** in Rust, separate process. Tasks keep running when the desktop app is closed. The desktop app and the webapp are only clients.
+- **Desktop app**: native, smooth, minimal CPU/memory footprint. **No webview** (Tauri/Electron ruled out).
+  - Choice: **GPUI** (Zed's UI framework) + **gpui-component** (≈75 components: markdown, Tree-sitter highlighting, code editor, virtualized lists, tabbed dock).
+  - **Main risk**: GPUI is pre-1.0, the crates.io version has been frozen since late 2025, docs are thin. Coding agents are likely to generate code for the wrong version.
+  - **Mitigation**:
+    - pin a single Git revision of GPUI, never mix lines;
+    - keep the UI layer thin on top of a UI-independent core;
+    - **throwaway prototype first** (2–3 days, on Windows): **live scrolling agent log** (thousands of lines arriving continuously: this is the most-watched screen) + read-only diff view + simple kanban. Measured **Go / No-Go** criteria: text selection and copy-paste, smooth scrolling/resizing, tray (systray) icon independent of the window, incremental build time and the ability of an LLM agent to write GPUI code without looping on errors, RAM use with 50 cards + a 1,000-line diff. If the trial fails, the framework is discussed again (still no webview).
+  - To build ourselves on GPUI: kanban drag-and-drop, read-only diff view (V1) then inline comments on lines, and later the graphical orchestration editor.
+- **Mobile webapp**: separate, simple web interface, served by the service. Local network access only.
+- **Platforms**: Windows first (most of the audience), but cross-platform (macOS, Linux).
+- **Storage**:
+  - **Configuration** (agents, orchestrations, skills, memory, project scratchpad) → text files in the **root folder**, versionable with git.
+  - **Live state** (tasks, runs, agent logs, artifacts) → **files** (JSONL journal + snapshots, see below) in the application's data folder (e.g. `%LOCALAPPDATA%\HoneyPot`), **never** in the root folder (risk of corruption if the root is in OneDrive).
+  - **No database** in the MVP: a single process writes (the service), and the event journal is naturally a file to which lines are appended.
 
-> Légende : **[MVP]** = dans la V1 ; **[V1.1]** / **[V1.2]** = versions suivantes déjà planifiées ; **[Plus tard]** = après (voir §15).
+> Legend: **[MVP]** = in V1; **[V1.1]** / **[V1.2]** = next versions already planned; **[Later]** = after that (see §15).
 
-### Journal d'événements **[MVP]**
-Le cœur du service est un **journal d'événements append-only** (on ajoute, on ne modifie jamais) : message d'agent, appel d'outil, demande et réponse de permission, changement d'état d'étape, validation humaine, point de sauvegarde… L'état visible (kanban, statut des exécutions) est **recalculé à partir du journal** (event sourcing).
+### Event journal **[MVP]**
+The core of the service is an **append-only event journal** (we add, we never modify): agent message, tool call, permission request and answer, step state change, human approval, checkpoint… The visible state (kanban, run status) is **recomputed from the journal** (event sourcing).
 
-Ce que ça apporte :
-- reprise après plantage (on relit le journal) ;
-- synchronisation des clients (bureau, mobile) : ils s'abonnent au flux d'événements ;
-- "rembobinage" : revoir ce qu'a fait un agent à un instant donné ;
-- base des statistiques (§14).
+What this brings:
+- recovery after a crash (we re-read the journal);
+- client synchronization (desktop, mobile): they subscribe to the event stream;
+- "rewind": see what an agent did at a given moment;
+- the basis of statistics (§14).
 
-#### Deux niveaux de journal
-- **Journal global, minimaliste** : uniquement ce qui ne dépend d'aucun projet — projets ajoutés / retirés, appareils mobiles appairés / révoqués, événements de quota par harnais / compte (quota épuisé, quota revenu).
-- **Journal par projet** : tout le reste — tâches, chats, et un fichier par exécution.
+#### Two journal levels
+- **Global journal, minimal**: only what depends on no project — projects added / removed, mobile devices paired / revoked, quota events per harness / account (quota exhausted, quota back).
+- **Per-project journal**: everything else — tasks, chats, and one file per run.
 
-Un projet peut ainsi être archivé, déplacé ou supprimé en bloc, et un journal de projet ne grossit qu'avec l'activité de ce projet.
+A project can thus be archived, moved or deleted as a whole, and a project journal only grows with that project's activity.
 
-#### Stockage sur fichiers
+#### File storage
 ```
-<données de l'appli>/
-  global/events.jsonl                       ← journal global minimaliste
-  projects/<projet>/
-    events.jsonl                            ← tâches, chats (création, modification, statut)
-    executions/<id>/events.jsonl            ← journal d'une exécution
-    executions/<id>/artifacts/              ← artefacts de l'exécution
-    chats/<id>/events.jsonl                 ← journal d'un chat libre
-    snapshots/                              ← photos régulières de l'état du projet
+<app data>/
+  global/events.jsonl                       ← minimal global journal
+  projects/<project>/
+    events.jsonl                            ← tasks, chats (creation, change, status)
+    executions/<id>/events.jsonl            ← journal of one run
+    executions/<id>/artifacts/              ← artifacts of the run
+    chats/<id>/events.jsonl                 ← journal of a free chat
+    snapshots/                              ← regular snapshots of the project state
   global/snapshots/
 ```
-- **Format JSONL** : une ligne = un événement JSON (horodatage, type, données).
-- **Un seul écrivain** : le service central. Les clients (bureau, mobile) ne lisent que via l'API.
-- **Durabilité vs streaming** : on distingue deux flux :
-  - **Événements durables** (changement d'état, message complet en fin de tour, appel d'outil, permission, verdict, artefact) → écrits dans le JSONL et forcés sur disque (`fsync`). Au redémarrage, une dernière ligne coupée par un plantage est ignorée.
-  - **Deltas de streaming** (tokens/chunks en cours de frappe) → éphémères, diffusés sur WebSocket aux clients connectés mais jamais `fsync` individuellement (évite de saturer les IOPS sous Windows NTFS et de gonfler le JSONL).
-- **Atomicité** : règle de conception → un événement = une ligne dans un seul fichier, qui est l'unique source de vérité. Pas de mise à jour qui touche plusieurs fichiers à la fois.
-- **Version de format** : chaque événement porte un numéro de version de schéma (`v`). Au chargement, les anciens formats sont convertis à la volée. Ainsi, une mise à jour de HoneyPot relit toujours les anciens journaux.
-- **Config figée au lancement** : au démarrage d'une exécution, l'orchestration *résolue* (sous-orchestrations dépliées, surcharges appliquées, définitions d'agents, politique de permissions) est copiée dans le premier événement du journal de l'exécution. Modifier un YAML pendant qu'une exécution tourne n'a aucun effet sur elle, et le rembobinage reste exact.
-- **État calculé en mémoire** : au démarrage, le service charge le dernier snapshot puis rejoue les événements postérieurs.
-- **Couche "stockage" abstraite** dans le code : si les statistiques ou la recherche deviennent lourdes, un index (ex. SQLite) pourra être ajouté derrière cette couche **[Plus tard]**, sans changer le reste. Les fichiers JSONL restent la source de vérité.
+- **JSONL format**: one line = one JSON event (timestamp, type, data).
+- **Single writer**: the central service. Clients (desktop, mobile) only read through the API.
+- **Durability vs streaming**: we distinguish two flows:
+  - **Durable events** (state change, complete message at end of turn, tool call, permission, verdict, artifact) → written to the JSONL and forced to disk (`fsync`). On restart, a last line cut off by a crash is ignored.
+  - **Streaming deltas** (tokens/chunks while being typed) → ephemeral, broadcast over WebSocket to connected clients but never individually `fsync`ed (avoids saturating IOPS on Windows NTFS and bloating the JSONL).
+- **Atomicity**: design rule → one event = one line in a single file, which is the only source of truth. No update that touches several files at once.
+- **Format version**: each event carries a schema version number (`v`). On load, old formats are converted on the fly. So a HoneyPot update can always re-read old journals.
+- **Config frozen at launch**: when a run starts, the *resolved* orchestration (sub-orchestrations expanded, overrides applied, agent definitions, permission policy) is copied into the first event of the run's journal. Changing a YAML while a run is in progress has no effect on it, and rewind stays exact.
+- **State computed in memory**: at startup, the service loads the latest snapshot then replays the later events.
+- **Abstract "storage" layer** in the code: if statistics or search become heavy, an index (e.g. SQLite) can be added behind this layer **[Later]**, without changing the rest. The JSONL files remain the source of truth.
 
-### Ordonnanceur **[MVP]**
-Un "guichet" limite le nombre d'agents actifs en même temps, sur **deux niveaux** :
-- **Ordonnanceur global, minimaliste** : il protège ce qui est partagé entre tous les projets, c'est-à-dire les quotas d'abonnement et la machine.
-  - limite **par harnais / compte** (ex. 4 agents Claude, 3 Codex, 2 Antigravity) ;
-  - limite **totale** d'agents (RAM / CPU) ;
-  - répartition équitable entre les projets qui attendent (chacun son tour).
-- **Ordonnanceur par projet** : il gère la file d'attente du projet.
-  - limite d'agents propre au projet (ex. 3 max pour ce projet) ;
-  - priorité réglable par tâche ;
-  - garde-fou build/test en branche courante (§8).
-- Un agent ne démarre que quand **les deux niveaux** donnent leur accord : le projet choisit quelle étape passe en premier, le global dit si une place est libre.
-- **Pas d'interblocage** : une place n'est occupée que par un agent qui *travaille*. Un agent qui attend (superviseur dans `wait_agent`, agent dans `ask_human` ou une demande de permission) **rend sa place**, et la reprend en priorité quand l'attente se termine. Sans cette règle, des superviseurs qui attendent leurs sous-agents pourraient occuper toutes les places : les sous-agents ne démarreraient jamais et tout resterait bloqué.
-- **Longue attente humaine** : au-delà d'un délai configurable (ex. 15 min), le processus de l'agent qui attend est arrêté pour libérer la RAM. Il est relancé avec la reprise de session du harnais quand l'humain répond.
-- Les étapes en trop attendent leur tour (état visible : "en file d'attente", avec la raison : limite du projet ou quota global) ;
-- l'ordonnanceur est aussi le levier principal de consommation RAM : chaque processus d'agent pèse ~150–400 Mo (ordre de grandeur), bien plus que l'interface.
+### Scheduler **[MVP]**
+A "gate" limits the number of agents active at the same time, on **two levels**:
+- **Global scheduler, minimal**: it protects what is shared between all projects, i.e. subscription quotas and the machine.
+  - limit **per harness / account** (e.g. 4 Claude agents, 3 Codex, 2 Antigravity);
+  - **total** limit of agents (RAM / CPU);
+  - fair sharing between the waiting projects (each in turn).
+- **Per-project scheduler**: it manages the project's queue.
+  - agent limit specific to the project (e.g. max 3 for this project);
+  - priority adjustable per task;
+  - build/test guard on the current branch (§8).
+- An agent only starts when **both levels** agree: the project chooses which step goes first, the global one says whether a slot is free.
+- **No deadlock**: a slot is only held by an agent that is *working*. An agent that waits (supervisor in `wait_agent`, agent in `ask_human` or a permission request) **gives up its slot**, and takes it back with priority when the wait ends. Without this rule, supervisors waiting for their sub-agents could hold all the slots: the sub-agents would never start and everything would stay blocked.
+- **Long human wait**: past a configurable delay (e.g. 15 min), the process of the waiting agent is stopped to free RAM. It is restarted with the harness's session resume when the human answers.
+- Extra steps wait their turn (visible state: "queued", with the reason: project limit or global quota);
+- the scheduler is also the main lever on RAM use: each agent process weighs ~150–400 MB (order of magnitude), far more than the interface.
 
-## 4. Dossier racine et projets
+## 4. Root folder and projects
 
-Le chemin du dossier racine est configurable.
+The path of the root folder is configurable.
 
 ```
-<racine HoneyPot>/
-  agents/            ← définitions d'agents communes (YAML)
-  orchestrations/    ← orchestrations communes (YAML)
-  skills/            ← skills communs (format standard : dossier + SKILL.md)
-  projets/
-    mon-projet/      ← dossier maison du projet
-      projet.yaml    ← nom, dépôts du projet, réglages
-      AGENTS.md      ← prompt système du projet
+<HoneyPot root>/
+  agents/            ← shared agent definitions (YAML)
+  orchestrations/    ← shared orchestrations (YAML)
+  skills/            ← shared skills (standard format: folder + SKILL.md)
+  projects/
+    my-project/      ← project home folder
+      project.yaml    ← name, project repositories, settings
+      AGENTS.md      ← project system prompt
       skills/
-      agents/        ← redéfinitions locales (remplacent la version commune de même nom)
+      agents/        ← local redefinitions (replace the shared version of the same name)
       orchestrations/
-      memoire/       ← un fichier markdown par fait validé [Plus tard]
-      scratchpad/    ← scratchpad durable du projet
+      memory/       ← one markdown file per validated fact [Later]
+      scratchpad/    ← durable project scratchpad
 ```
 
-- Un **projet** = un dossier maison + une liste d'un ou plusieurs répertoires / dépôts git (GitHub et Azure DevOps supportés).
-- **Répertoire de session isolé** (comportement uniforme mono- et multi-dépôts) : chaque agent démarre dans un **répertoire de session éphémère** créé par HoneyPot dans le dossier de données de l'application (`%LOCALAPPDATA%`), avec accès aux dépôts (ou worktrees) du projet via les options « répertoires additionnels » des harnais (et leurs chemins injectés dans le contexte).
-- **Lancement direct dans un dépôt** : une étape `agent` (option `workdir: <dépôt>`) ou un superviseur (paramètre `repo` de `spawn_agent`) peut lancer un agent **directement dans un dépôt ou son worktree**. Les harnais sont optimisés pour démarrer dans le dépôt : ils y lisent son `CLAUDE.md` / `AGENTS.md`, ses chemins relatifs et ses réglages propres. Dans ce cas, la config HoneyPot (prompt, skills, MCP, permissions) passe uniquement par les options de la CLI, sans écrire de fichier dans le dépôt (faisabilité à vérifier par harnais, surtout pour les skills).
-- **Ordre de fusion des prompts** : prompt du projet (`AGENTS.md` du dossier maison) + instructions de l'agent, puis le `AGENTS.md` / `CLAUDE.md` propre au dépôt, que le harnais lit lui-même s'il le trouve.
-- **Préparation d'un worktree** : `projet.yaml` déclare une commande `setup` par dépôt (ex. copier le `.env`, `npm install`), lancée à la création de chaque worktree. Sans elle, un worktree neuf est souvent inutilisable.
-- Les agents de dev **ne modifient pas** le dossier maison, sauf via les outils MCP (scratchpad, propositions de mémoire). Seul l'agent du chat libre démarre dans le dossier maison (voir §9).
-- Un agent ou une orchestration défini dans le projet **remplace** celui du même nom au niveau racine.
+- A **project** = a home folder + a list of one or more directories / git repositories (GitHub and Azure DevOps supported).
+- **Isolated session directory** (same behavior for single- and multi-repo): each agent starts in an **ephemeral session directory** created by HoneyPot in the application's data folder (`%LOCALAPPDATA%`), with access to the project's repositories (or worktrees) through the harnesses' "additional directories" options (and their paths injected into the context).
+- **Direct launch inside a repository**: an `agent` step (option `workdir: <repo>`) or a supervisor (`repo` parameter of `spawn_agent`) can launch an agent **directly inside a repository or its worktree**. Harnesses are optimized to start in the repository: they read its `CLAUDE.md` / `AGENTS.md`, its relative paths and its own settings there. In this case, HoneyPot's config (prompt, skills, MCP, permissions) goes only through CLI options, without writing any file in the repository (feasibility to check per harness, especially for skills).
+- **Prompt merge order**: project prompt (`AGENTS.md` of the home folder) + agent instructions, then the repository's own `AGENTS.md` / `CLAUDE.md`, which the harness reads itself if it finds it.
+- **Worktree preparation**: `project.yaml` declares a `setup` command per repository (e.g. copy the `.env`, `npm install`), run when each worktree is created. Without it, a fresh worktree is often unusable.
+- Dev agents **do not modify** the home folder, except through MCP tools (scratchpad, memory proposals). Only the free-chat agent starts in the home folder (see §9).
+- An agent or orchestration defined in the project **replaces** the one of the same name at root level.
 
-### Édition depuis l'interface
-L'interface permet de créer, modifier et supprimer les projets (`projet.yaml`, `AGENTS.md`), les agents et les orchestrations, sans ouvrir les fichiers. **Les fichiers YAML restent la source de vérité** : l'interface écrit dans ces mêmes fichiers, et une modification faite à la main reste possible à tout moment.
-- Chaque écriture est **validée avant de remplacer le fichier** (écriture atomique) : un contenu invalide est refusé, avec les erreurs et leur position (ligne, colonne).
-- **Pas d'écrasement silencieux** : si le fichier a changé depuis sa lecture (édition à la main, autre fenêtre), l'écriture est refusée et l'interface propose de recharger.
-- Les commentaires sont conservés autant que possible (les clés non modifiées gardent leur texte ; l'éditeur d'orchestration travaille sur le texte brut).
-- Supprimer un agent ou une orchestration encore utilisé demande une confirmation, avec la liste de ce qui l'utilise. Supprimer un projet ne touche **jamais** à ses dépôts ; effacer aussi son dossier maison est un choix explicite.
+### Editing from the interface
+The interface can create, modify and delete projects (`project.yaml`, `AGENTS.md`), agents and orchestrations, without opening the files. **The YAML files remain the source of truth**: the interface writes to these same files, and a hand edit stays possible at any time.
+- Each write is **validated before replacing the file** (atomic write): invalid content is refused, with the errors and their position (line, column).
+- **No silent overwrite**: if the file changed since it was read (hand edit, another window), the write is refused and the interface offers to reload.
+- Comments are kept as far as possible (unchanged keys keep their text; the orchestration editor works on the raw text).
+- Deleting an agent or orchestration that is still used asks for confirmation, with the list of what uses it. Deleting a project **never** touches its repositories; also erasing its home folder is an explicit choice.
 
-### Prompt système et skills
-HoneyPot **traduit** : on écrit une seule fois (`AGENTS.md` + skills au format `SKILL.md`), et au lancement HoneyPot génère le prompt et les skills là où chaque harnais les attend (ex. `CLAUDE.md` / `.claude/skills` pour Claude, `AGENTS.md` pour Codex…) **dans le répertoire de session de l'agent** (par copie ou via les flags CLI dédiés — pas de symlinks Windows, aucune écriture dans le dossier maison partagé ni dans les dépôts git). Ainsi, plusieurs agents aux skills différents peuvent tourner en parallèle sur le même projet sans collision.
+### System prompt and skills
+HoneyPot **translates**: you write once (`AGENTS.md` + skills in `SKILL.md` format), and at launch HoneyPot generates the prompt and skills where each harness expects them (e.g. `CLAUDE.md` / `.claude/skills` for Claude, `AGENTS.md` for Codex…) **in the agent's session directory** (by copy or through dedicated CLI flags — no Windows symlinks, no write in the shared home folder nor in git repositories). So several agents with different skills can run in parallel on the same project without collision.
 
-Mise en œuvre pour Claude Code : seuls les skills listés par l'agent sont **copiés** (dossier complet) dans `<dossier de données>/sessions/<exécution>/<agent>/.claude/skills/<nom>/`, et ce répertoire de session est passé avec `--add-dir` (Claude Code charge les skills du `.claude/skills/` de chaque dossier ajouté, voir <https://code.claude.com/docs/en/skills>). Le répertoire de session est supprimé à la fin de la session. Un skill du projet remplace celui du même nom au niveau racine.
+Implementation for Claude Code: only the skills listed by the agent are **copied** (whole folder) into `<data folder>/sessions/<run>/<agent>/.claude/skills/<name>/`, and this session directory is passed with `--add-dir` (Claude Code loads the skills of the `.claude/skills/` of each added folder, see <https://code.claude.com/docs/en/skills>). The session directory is deleted at the end of the session. A project skill replaces the one of the same name at root level.
 
 ## 5. Agents
 
-Un agent est défini en YAML :
+An agent is defined in YAML:
 
 ```yaml
 # agents/dev.yaml
 name: dev
 harness: claude          # claude | codex | antigravity | opencode | pi
 model: sonnet
-effort: medium           # si le harnais le permet
+effort: medium           # if the harness supports it
 instructions: |
-  Tu es un développeur. Tu implémentes la partie du plan qui t'est confiée…
-skills: [tdd, conventions-projet]   # dossiers skills/<nom>/SKILL.md (racine ou projet)
+  You are a developer. You implement the part of the plan that is entrusted to you…
+skills: [tdd, project-conventions]   # folders skills/<name>/SKILL.md (root or project)
 permissions:
-  edit_files: workspace  # libre dans l'espace de travail
-  run_commands: ask      # allow | ask | deny, ou liste de motifs autorisés
+  edit_files: workspace  # free inside the workspace
+  run_commands: ask      # allow | ask | deny, or list of allowed patterns
   network: ask
   delete_files: ask
   git_push: deny
-tools:                   # outils intégrés disponibles (disponibilité, pas autorisation)
-  allow: [Read, Edit, Write, Glob, Grep, Bash, Skill]   # absent = tous les outils du harnais
-  deny: [WebFetch]       # retirés du contexte de l'agent
-mcp_servers:             # serveurs MCP en plus (celui de HoneyPot est toujours branché)
+tools:                   # built-in tools available (availability, not authorization)
+  allow: [Read, Edit, Write, Glob, Grep, Bash, Skill]   # absent = all the harness's tools
+  deny: [WebFetch]       # removed from the agent's context
+mcp_servers:             # extra MCP servers (HoneyPot's is always plugged in)
   - name: github
-    type: http           # stdio (défaut) | http | sse
+    type: http           # stdio (default) | http | sse
     url: https://api.githubcopilot.com/mcp/
-    headers: { X-Client: honeypot }   # en-têtes HTTP (optionnel)
-  - name: fichiers
-    command: npx         # stdio : command, args, env
+    headers: { X-Client: honeypot }   # HTTP headers (optional)
+  - name: files
+    command: npx         # stdio: command, args, env
     args: [-y, "@modelcontextprotocol/server-filesystem", "."]
     env: { LOG_LEVEL: warn }
-fallback: dev-codex      # agent remplaçant si quota épuisé (optionnel)
-user_settings: true      # charge les réglages personnels de l'utilisateur pour le harnais (défaut true)
+fallback: dev-codex      # replacement agent if quota is exhausted (optional)
+user_settings: true      # load the user's personal settings for the harness (default true)
 ```
 
-- **Politique par défaut** : modification libre des fichiers de l'espace de travail ; demande pour le reste (réseau, suppression, push git).
-- **Surcharges** : un seul ordre de priorité, le plus à droite gagne → `définition de l'agent` < `règles du projet` (dans `projet.yaml`, dont les permissions apprises « dans ce projet ») < `orchestration enfant` < `orchestration parente`. Une orchestration peut changer le harnais, le modèle, la politique de permissions et les outils (`tools`) d'un agent pour une étape ; pour `tools`, chaque champ défini (`allow`, `deny`) remplace celui du niveau inférieur. `skills` et `mcp_servers` font partie de la définition de l'agent et ne se surchargent pas (utiliser un autre agent). Rien n'est redéfini au lancement d'une tâche.
-- **`tools`** : décide quels outils intégrés **existent** pour l'agent, pas lesquels sont **autorisés** (c'est le rôle de `permissions`). Claude Code : `allow` → `--tools` (n'affecte pas les outils MCP ; liste vide = aucun outil intégré), `deny` → `--disallowedTools`. Jamais `--allowedTools`, qui pré-autoriserait. Les outils du MCP HoneyPot (`mcp__honeypot__*`) ne peuvent pas être retirés : `honeypot validate` refuse un `deny` qui les masquerait. Avec des `skills` et une liste `allow`, ajouter `Skill` (avertissement sinon).
-- **`mcp_servers`** : `name` (unique, `honeypot` est réservé), `type` (`stdio` par défaut, `http`, `sse`), puis `command`/`args`/`env` (stdio) ou `url`/`headers` (http, sse). Ils s'ajoutent au serveur HoneyPot ; leurs outils ne sont **pas** pré-autorisés : chaque appel passe par la politique de permissions (outil inconnu = demande).
-- **`skills`** : noms de dossiers `skills/<nom>/` contenant un `SKILL.md`, cherchés dans le projet puis à la racine ; un nom inconnu est une erreur de `honeypot validate`. Voir §4 pour l'installation.
-- **`user_settings`** (défaut `true`) : `true` = le harnais se comporte comme lorsque l'utilisateur le lance à la main (réglages personnels chargés) ; `false` = ils sont écartés et seuls ceux du dépôt s'appliquent (Claude Code : `--setting-sources project,local`). Sans effet pour les harnais qui n'ont pas d'équivalent ; propre à l'agent, une orchestration ne le surcharge pas.
-- Les demandes de permission non couvertes par la politique remontent dans la **boîte de réception**.
+- **Default policy**: free modification of workspace files; ask for the rest (network, deletion, git push).
+- **Overrides**: a single priority order, rightmost wins → `agent definition` < `project rules` (in `project.yaml`, including the permissions learned "in this project") < `child orchestration` < `parent orchestration`. An orchestration can change an agent's harness, model, permission policy and tools (`tools`) for one step; for `tools`, each defined field (`allow`, `deny`) replaces the one of the lower level. `skills` and `mcp_servers` are part of the agent definition and are not overridden (use another agent). Nothing is redefined when a task is launched.
+- **`tools`**: decides which built-in tools **exist** for the agent, not which are **authorized** (that is the role of `permissions`). Claude Code: `allow` → `--tools` (does not affect MCP tools; empty list = no built-in tool), `deny` → `--disallowedTools`. Never `--allowedTools`, which would pre-authorize. The tools of the HoneyPot MCP (`mcp__honeypot__*`) cannot be removed: `honeypot validate` refuses a `deny` that would hide them. With `skills` and an `allow` list, add `Skill` (warning otherwise).
+- **`mcp_servers`**: `name` (unique, `honeypot` is reserved), `type` (`stdio` by default, `http`, `sse`), then `command`/`args`/`env` (stdio) or `url`/`headers` (http, sse). They are added to the HoneyPot server; their tools are **not** pre-authorized: each call goes through the permission policy (unknown tool = ask).
+- **`skills`**: names of `skills/<name>/` folders containing a `SKILL.md`, searched in the project then at root; an unknown name is a `honeypot validate` error. See §4 for installation.
+- **`user_settings`** (default `true`): `true` = the harness behaves as when the user launches it by hand (personal settings loaded); `false` = they are set aside and only the repository's apply (Claude Code: `--setting-sources project,local`). No effect for harnesses with no equivalent; specific to the agent, an orchestration does not override it.
+- Permission requests not covered by the policy go up to the **inbox**.
 
-### Permissions qui apprennent **[MVP, version simple]**
-Une demande de permission propose trois réponses positives :
-- **Oui, une fois** ;
-- **Toujours dans ce projet** → la règle est ajoutée à la politique du projet ;
-- **Toujours pour cet agent** → la règle est ajoutée à la définition de l'agent.
+### Permissions that learn **[MVP, simple version]**
+A permission request offers three positive answers:
+- **Yes, once**;
+- **Always in this project** → the rule is added to the project's policy;
+- **Always for this agent** → the rule is added to the agent's definition.
 
-La boîte de réception se vide avec le temps. Les règles apprises sont écrites dans les fichiers YAML du dossier racine (`learned_permissions` de `projet.yaml` ou de l'agent), visibles et révocables depuis l'interface ou à la main.
+The inbox empties over time. Learned rules are written into the YAML files of the root folder (`learned_permissions` of `project.yaml` or of the agent), visible and revocable from the interface or by hand.
 
-### Ce que les permissions protègent (et ce qu'elles ne protègent pas)
-- Les permissions sont un **garde-fou contre les erreurs** d'un agent de bonne foi. Ce n'est **pas un bac à sable** : une règle `git_push: deny` se contourne (un script qui pousse, un alias git…). La vraie protection du push, c'est qu'il passe par l'action déterministe du moteur.
-- **Injection de prompt** : un ticket, une page web ou un fichier peut contenir du texte qui donne des ordres à l'agent. Les tâches créées depuis un contenu externe (ticket public…) sont marquées « contenu externe » : leur premier lancement demande une validation humaine, et aucune permission n'est assouplie automatiquement pour elles.
-- Un vrai bac à sable (conteneur, compte système limité) est une option **[Plus tard]**.
+### What permissions protect (and what they do not)
+- Permissions are a **guard against mistakes** by a well-meaning agent. They are **not a sandbox**: a `git_push: deny` rule can be bypassed (a script that pushes, a git alias…). The real protection of push is that it goes through the engine's deterministic action.
+- **Prompt injection**: a ticket, web page or file may contain text that gives orders to the agent. Tasks created from external content (public ticket…) are marked "external content": their first launch asks for human approval, and no permission is relaxed automatically for them.
+- A real sandbox (container, restricted system account) is an option **[Later]**.
 
-## 6. Connecteurs de harnais
+## 6. Harness connectors
 
-Principe : **aucun risque avec les conditions d'utilisation des fournisseurs**. HoneyPot pilote les CLI officielles, sur lesquelles l'utilisateur s'est connecté lui-même avec son abonnement. HoneyPot ne stocke ni ne manipule jamais d'identifiants.
+Principle: **no risk with the providers' terms of use**. HoneyPot drives the official CLIs, on which the user has logged in themselves with their subscription. HoneyPot never stores or handles credentials.
 
-Modèle interne : HoneyPot parle un format interne inspiré de **ACP** (Agent Client Protocol : nouvelle session, envoi de message, demande de permission, reprise, injection de serveurs MCP). Chaque harnais a un connecteur qui traduit.
+Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Client Protocol: new session, send message, permission request, resume, MCP server injection). Each harness has a connector that translates.
 
-| Harnais | Connecteur | Message en cours de route | Demande de permission | Reprise |
+| Harness | Connector | Mid-turn message | Permission request | Resume |
 |---|---|---|---|---|
-| **Claude Code** | **Connecteur maison** qui pilote le binaire officiel `claude` non modifié (`-p --input-format stream-json --output-format stream-json`, `--permission-prompt-tool` vers le MCP HoneyPot, `--mcp-config`). **Pas d'adaptateur ACP tiers** (conditions d'Anthropic). | Oui | Oui | `--resume` |
-| **Codex** | **ACP via `codex-acp`** en V1 : premier connecteur ACP, modèle pour OpenCode et Pi. Repli possible sur `codex app-server` (JSON-RPC bidirectionnel) si ACP manque d'une fonction. | Oui | Oui | Oui (threads) |
-| **Antigravity** (`agy`) **[V1.1]** | stream-json ou `agy acp` | Oui | **Non en mode sans écran** → la politique de l'agent est traduite en **liste fixe d'autorisations** ; le reste est refusé et l'agent le signale via le MCP HoneyPot. Piste ACP à vérifier pendant le dev. | `--conversation <id>` |
-| OpenCode (plus tard) | ACP natif ou `opencode serve` | Oui | Oui | Oui |
-| Pi (plus tard) | `pi --mode rpc` ou `pi-acp` | Oui | Non (Pi ne demande pas) | Oui |
+| **Claude Code** | **In-house connector** that drives the unmodified official `claude` binary (`-p --input-format stream-json --output-format stream-json`, `--permission-prompt-tool` pointing to the HoneyPot MCP, `--mcp-config`). **No third-party ACP adapter** (Anthropic's terms). | Yes | Yes | `--resume` |
+| **Codex** | **ACP through `codex-acp`** in V1: first ACP connector, model for OpenCode and Pi. Fallback to `codex app-server` (bidirectional JSON-RPC) possible if ACP lacks a feature. | Yes | Yes | Yes (threads) |
+| **Antigravity** (`agy`) **[V1.1]** | stream-json or `agy acp` | Yes | **No in headless mode** → the agent's policy is translated into a **fixed allow-list**; the rest is refused and the agent reports it through the HoneyPot MCP. ACP lead to verify during development. | `--conversation <id>` |
+| OpenCode (later) | native ACP or `opencode serve` | Yes | Yes | Yes |
+| Pi (later) | `pi --mode rpc` or `pi-acp` | Yes | No (Pi does not ask) | Yes |
 
-Gemini CLI n'est pas visé : il ne sert plus les abonnés grand public depuis juin 2026 (remplacé par Antigravity).
+Gemini CLI is not targeted: it no longer serves consumer subscribers since June 2026 (replaced by Antigravity).
 
-### Options d'agent par harnais
-Le YAML d'un agent reste neutre ; chaque connecteur traduit ce que son harnais sait faire et ignore le reste. `honeypot validate` émet un **avertissement** pour chaque option ignorée par le harnais de l'agent.
+### Agent options per harness
+An agent's YAML stays neutral; each connector translates what its harness can do and ignores the rest. `honeypot validate` emits a **warning** for each option ignored by the agent's harness.
 
 | Option | Claude Code | Codex | Antigravity | OpenCode | Pi |
 |---|---|---|---|---|---|
-| `mcp_servers` | Oui (`--mcp-config`) | Oui (`mcpServers` ACP) | Non (pas de connecteur ; fichiers `mcp_config.json` seulement) | Non (pas de connecteur ; ACP le permet) | Non (pas de connecteur ; `mcp.json` seulement) |
-| `skills` | Oui (copie + `--add-dir`) | Non (lus seulement dans le dépôt et le dossier personnel) | Non (pas de connecteur) | Non (pas de connecteur) | Non (pas de connecteur ; `--skill` existe) |
-| `tools.allow` | Oui (`--tools`) | Non (pas de liste d'outils) | Non | Non | Non (pas de connecteur ; `--tools` existe) |
-| `tools.deny` | Oui (`--disallowedTools`) | En partie : `WebSearch`, `Bash`/`shell`, `view_image` (options `-c`) | Non | Non | Non (pas de connecteur ; `--exclude-tools` existe) |
-| `user_settings: false` | Oui (`--setting-sources project,local`) | Non (déplacer `CODEX_HOME` perdrait la connexion) | Non | Non | Non |
+| `mcp_servers` | Yes (`--mcp-config`) | Yes (ACP `mcpServers`) | No (no connector; `mcp_config.json` files only) | No (no connector; ACP allows it) | No (no connector; `mcp.json` only) |
+| `skills` | Yes (copy + `--add-dir`) | No (only read in the repository and the home directory) | No (no connector) | No (no connector) | No (no connector; `--skill` exists) |
+| `tools.allow` | Yes (`--tools`) | No (no tool list) | No | No | No (no connector; `--tools` exists) |
+| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (`-c` options) | No | No | No (no connector; `--exclude-tools` exists) |
+| `user_settings: false` | Yes (`--setting-sources project,local`) | No (moving `CODEX_HOME` would lose the login) | No | No | No |
 
-Le faux harnais accepte tout (il enregistre la demande de session pour les tests).
+The fake harness accepts everything (it records the session request for tests).
 
-### Faux harnais **[MVP]**
-Un harnais `fake` qui rejoue des conversations scriptées ou enregistrées (messages, appels d'outils, demandes de permission, verdicts, erreurs de quota, plantages).
+### Fake harness **[MVP]**
+A `fake` harness that replays scripted or recorded conversations (messages, tool calls, permission requests, verdicts, quota errors, crashes).
 
-Usage :
-- tester le moteur (boucles, sous-orchestrations, ordonnanceur, reprise) **sans consommer de quota** et sans attendre un vrai LLM ;
-- tests automatisés du projet : les agents qui codent HoneyPot ont un moyen fiable de vérifier leur travail ;
-- démos et captures d'écran.
+Uses:
+- test the engine (loops, sub-orchestrations, scheduler, resume) **without consuming quota** and without waiting for a real LLM;
+- the project's automated tests: the agents that code HoneyPot have a reliable way to check their work;
+- demos and screenshots.
 
-Les sessions réelles peuvent être enregistrées depuis le journal d'événements pour devenir des scénarios de test : bouton **« Transformer en test »** dans la vue d'une exécution (idéal pour reproduire un bug du moteur).
+Real sessions can be recorded from the event journal to become test scenarios: a **"Turn into a test"** button in a run's view (ideal to reproduce an engine bug).
 
-**Mode chat** : tout agent en cours (dans une exécution ou dans un chat libre) peut être ouvert en vue chat : suivre son travail en direct, lui répondre, lui donner une instruction en cours de route.
+**Chat mode**: any running agent (in a run or in a free chat) can be opened in chat view: follow its work live, answer it, give it an instruction mid-way.
 
-- **Ouvrir** : dans le cockpit, la section « Conversations » liste les agents de l'exécution (un point vert tant que la session tourne). « Ouvrir la discussion » affiche sa conversation dans un onglet « Discussion · agent » : messages de l'agent, actions (lecture, écriture, commande, web, autres outils), demandes de permission avec « Autoriser » / « Refuser » sur place, erreurs. La barre de message s'adresse à cet agent.
-- **La conversation se lit dans le journal** : messages humains, messages et appels d'outils de l'agent, fins de tour, erreurs. Elle reste lisible après la fin de l'agent ; on ne peut plus lui écrire (refus `agent_not_running`).
-- **Message en plein tour**, selon le harnais :
-  - Claude Code (flux JSON) : le message part **tout de suite**, l'agent le lit pendant son tour ;
-  - harnais ACP (Codex…) : un tour ne reçoit rien de nouveau ; le message **attend la fin du tour** puis lance le tour suivant. L'interface le signale avant l'envoi et affiche « attend la fin du tour » sur la bulle jusqu'à sa remise.
-- **Images** : coller une capture (presse-papiers) ou choisir des fichiers. png, jpeg, gif ou webp ; **4 images au plus par message, 5 Mo au plus par image**. Elles sont gardées dans le dossier de données à côté du journal, jamais dans le dossier racine. Un harnais qui ne lit pas les images refuse le message (l'interface prévient avant l'envoi).
-- **Limites** : un message vide est refusé ; les messages refusés ne sont pas journalisés.
+- **Open**: in the cockpit, the "Conversations" section lists the run's agents (a green dot while the session runs). "Open the discussion" shows its conversation in a "Discussion · agent" tab: agent messages, actions (read, write, command, web, other tools), permission requests with "Allow" / "Deny" in place, errors. The message bar addresses this agent.
+- **The conversation is read from the journal**: human messages, agent messages and tool calls, end of turns, errors. It stays readable after the agent ends; you can no longer write to it (refusal `agent_not_running`).
+- **Mid-turn message**, depending on the harness:
+  - Claude Code (JSON stream): the message is sent **right away**, the agent reads it during its turn;
+  - ACP harnesses (Codex…): a turn receives nothing new; the message **waits for the end of the turn** then starts the next turn. The interface says so before sending and shows "waiting for end of turn" on the bubble until it is delivered.
+- **Images**: paste a screenshot (clipboard) or choose files. png, jpeg, gif or webp; **at most 4 images per message, at most 5 MB per image**. They are kept in the data folder next to the journal, never in the root folder. A harness that cannot read images refuses the message (the interface warns before sending).
+- **Limits**: an empty message is refused; refused messages are not journaled.
 
-**À vérifier** : une source secondaire indique que l'usage de Claude en mode sans écran puiserait dans un quota mensuel séparé ("Agent SDK credit") depuis mi-2026. À vérifier **dès le jalon 1** : si c'est vrai, la promesse « j'utilise mon abonnement » est fragilisée pour Claude.
+**To verify**: a secondary source says that using Claude in headless mode would draw on a separate monthly quota ("Agent SDK credit") since mid-2026. To verify **from milestone 1**: if true, the "I use my subscription" promise is weakened for Claude.
 
 ## 7. Orchestrations
 
-Fichiers YAML.
-- **[MVP]** Bouton **« Ouvrir dans mon éditeur »**, rechargement automatique à l'enregistrement, erreurs de validation claires dans l'appli.
-- **Schéma JSON** publié avec HoneyPot pour les YAML (agents, orchestrations, `projet.yaml`) : VS Code et les autres éditeurs donnent l'autocomplétion et signalent les erreurs, sans rien coder dans HoneyPot.
-- Commande **`honeypot validate`** : vérifie le schéma, l'absence de récursion, les `goto` valides, et que chaque artefact attendu est produit par une étape précédente.
-- **[Plus tard]** Fenêtre d'édition YAML intégrée, puis **éditeur graphique** (boîtes et flèches) produisant le même YAML.
+YAML files.
+- **[MVP]** **"Open in my editor"** button, automatic reload on save, clear validation errors in the app.
+- **JSON schema** published with HoneyPot for the YAML files (agents, orchestrations, `project.yaml`): VS Code and other editors give autocompletion and flag errors, without coding anything in HoneyPot.
+- **`honeypot validate`** command: checks the schema, the absence of recursion, valid `goto`s, and that each expected artifact is produced by an earlier step.
+- **[Later]** Built-in YAML editing window, then a **graphical editor** (boxes and arrows) producing the same YAML.
 
-Modèle "mixte" : le YAML fixe les grandes phases et les garde-fous (qui ne peuvent pas être sautés) ; à l'intérieur d'une phase supervisée, un agent superviseur décide librement comment découper le travail.
+"Mixed" model: the YAML fixes the big phases and the guardrails (which cannot be skipped); inside a supervised phase, a supervisor agent freely decides how to split the work.
 
-### Les 6 types d'étapes
-1. **agent** — un agent fait un travail et produit un résultat (ex. `plan.md`).
-2. **human_gate** — validation humaine : l'exécution s'arrête jusqu'à valider / refuser / commenter. Attributs :
-   - `kind` : `review` (relecture d'un résultat → colonne `À reviewer`) ou `question` (décision → colonne `Attend une réponse de toi`, valeur par défaut) ;
-   - `on_reject` : `abort` par défaut, ou `goto: <step_id>`. En cas de refus ou de commentaire avec `goto`, le moteur génère automatiquement un artefact `human_feedback.md` injecté à l'étape ciblée. Un `goto` ne vise qu'une étape de la même orchestration (pas de saut vers le parent ni vers un enfant) ;
-   - `rollback` (avec `goto`) : `false` par défaut → l'étape ciblée repart **du code actuel** ; `true` → le code revient d'abord au point de sauvegarde pris avant l'étape ciblée.
-3. **supervised** — un agent superviseur lance les sous-agents de son choix (via le MCP), dans une limite fixée (ex. 4 agents max, liste d'agents autorisés). Il peut lancer un sous-agent directement dans un dépôt ciblé (paramètre `repo` de `spawn_agent`). L'étape se termine quand le superviseur appelle `complete_step`.
-4. **loop** — répète un sous-ensemble d'étapes jusqu'à une condition de sortie.
-5. **action** — étape sans LLM : `git_push`, `create_pr`, `run_command` (lancer les tests…), `run_checks` (lancer les `checks` déclarés dans `projet.yaml`, un à la fois par dépôt, tous exécutés même si l'un échoue ; `repo:` et `checks: [nom, …]` optionnels, rapport texte dans `output:`), `notify`, `wait_ci` (attendre le résultat de la CI d'une PR **[Plus tard]**)… Le push git reste ainsi une action déterministe du moteur pendant que les agents gardent `git_push: deny`.
-6. **orchestration** — exécute une autre orchestration comme une seule étape (sous-orchestration réutilisable, comme une fonction).
+### The 6 step types
+1. **agent** — an agent does a piece of work and produces a result (e.g. `plan.md`).
+2. **human_gate** — human approval: the run stops until approve / reject / comment. Attributes:
+   - `kind`: `review` (review of a result → `To review` column) or `question` (decision → `Waiting for an answer` column, default value);
+   - `on_reject`: `abort` by default, or `goto: <step_id>`. On refusal or comment with `goto`, the engine automatically generates a `human_feedback.md` artifact injected into the target step. A `goto` only targets a step of the same orchestration (no jump to the parent or to a child);
+   - `rollback` (with `goto`): `false` by default → the target step restarts **from the current code**; `true` → the code first goes back to the checkpoint taken before the target step.
+3. **supervised** — a supervisor agent launches the sub-agents of its choice (via MCP), within a fixed limit (e.g. max 4 agents, list of allowed agents). It can launch a sub-agent directly in a targeted repository (`repo` parameter of `spawn_agent`). The step ends when the supervisor calls `complete_step`.
+4. **loop** — repeats a subset of steps until an exit condition.
+5. **action** — step without LLM: `git_push`, `create_pr`, `run_command` (run the tests…), `run_checks` (run the `checks` declared in `project.yaml`, one at a time per repository, all executed even if one fails; optional `repo:` and `checks: [name, …]`, text report in `output:`), `notify`, `wait_ci` (wait for the CI result of a PR **[Later]**)… Git push thus stays a deterministic engine action while agents keep `git_push: deny`.
+6. **orchestration** — runs another orchestration as a single step (reusable sub-orchestration, like a function).
 
-### Fin d'une étape et échecs **[MVP]**
-- **Fin normale** :
-  - étape `agent` → l'agent termine son tour **et** tous les artefacts déclarés en `output` existent ;
-  - étape `supervised` → le superviseur appelle l'outil MCP `complete_step`. Le moteur refuse tant qu'un sous-agent tourne encore ;
-  - étape `action` → la commande se termine sans erreur.
-- **Écriture d'un artefact** : l'agent appelle l'outil MCP `write_artifact` (nom + contenu, ou chemin d'un fichier). Le moteur range le fichier dans le dossier de l'exécution et vérifie son schéma s'il en a un.
-- **Échec** : l'étape échoue si l'agent plante, s'arrête sans produire un artefact déclaré, produit un artefact invalide, ou si une action échoue (ex. `create_pr`).
-- **Attribut `on_error`** sur chaque étape :
-  - `ask_human` (par défaut) → la tâche passe dans `Attend une réponse de toi`, avec « Réessayer », « Ignorer l'étape » ou « Abandonner » ;
-  - `retry: N` → relance l'étape depuis son point de sauvegarde, au plus N fois, puis `ask_human` ;
+### Step completion and failures **[MVP]**
+- **Normal end**:
+  - `agent` step → the agent finishes its turn **and** all artifacts declared in `output` exist;
+  - `supervised` step → the supervisor calls the MCP tool `complete_step`. The engine refuses while a sub-agent is still running;
+  - `action` step → the command ends without error.
+- **Writing an artifact**: the agent calls the MCP tool `write_artifact` (name + content, or path of a file). The engine stores the file in the run's folder and checks its schema if it has one.
+- **Failure**: the step fails if the agent crashes, stops without producing a declared artifact, produces an invalid artifact, or if an action fails (e.g. `create_pr`).
+- **`on_error` attribute** on each step:
+  - `ask_human` (default) → the task goes to `Waiting for an answer`, with "Retry", "Skip the step" or "Abandon";
+  - `retry: N` → restarts the step from its checkpoint, at most N times, then `ask_human`;
   - `goto: <step_id>`.
 
-### Artefacts **[MVP]**
-Le résultat d'une étape est un ou plusieurs **artefacts** : des fichiers nommés (ex. `plan.md`, `review.findings.json`, `diff.patch`), rangés dans un dossier propre à l'exécution (dans le dossier de données de l'application), et visibles dans l'interface.
-- Une étape déclare ses artefacts produits (`output`) et attendus (`input`).
-- L'étape suivante reçoit le **chemin** des artefacts, pas leur contenu (pas de limite de taille de prompt, l'agent lit ce dont il a besoin).
-- Un artefact peut être structuré (JSON avec schéma), ex. les verdicts et listes de points de review.
-- Les artefacts font partie du contrat d'entrées/sorties des sous-orchestrations.
-- **Artefacts virtuels fournis par le moteur** : `task.md` (énoncé de la tâche), `execution.diff` (diff courant calculé à la volée depuis le premier point de sauvegarde git de l'exécution), et `human_feedback.md` (dernier retour humain sur un `human_gate`). Utilisables directement dans `input` ou `show`.
+### Artifacts **[MVP]**
+The result of a step is one or more **artifacts**: named files (e.g. `plan.md`, `review.findings.json`, `diff.patch`), stored in a folder specific to the run (in the application's data folder), and visible in the interface.
+- A step declares its produced (`output`) and expected (`input`) artifacts.
+- The next step receives the **path** of the artifacts, not their content (no prompt size limit, the agent reads what it needs).
+- An artifact can be structured (JSON with schema), e.g. review verdicts and lists of points.
+- Artifacts are part of the input/output contract of sub-orchestrations.
+- **Virtual artifacts provided by the engine**: `task.md` (the task statement), `execution.diff` (current diff computed on the fly from the run's first git checkpoint), and `human_feedback.md` (latest human feedback on a `human_gate`). Usable directly in `input` or `show`.
 
-### Rapport d'exécution **[MVP]**
-Avant chaque `human_gate` de type `review` et à la fin de l'exécution (réussie ou non), un petit agent `rapporteur` (modèle léger, désactivable) produit l'artefact **`summary.md`** : ce qui a été fait, les choix faits, les points à vérifier, et l'état de chaque critère de réussite de la tâche.
-- Il s'affiche au-dessus du diff pendant la relecture humaine.
-- `create_pr` l'utilise pour la description de la PR.
-- C'est la vue principale sur mobile, où un gros diff est illisible.
+### Run report **[MVP]**
+Before each `review` `human_gate` and at the end of the run (successful or not), a small `reporter` agent (light model, can be disabled) produces the **`summary.md`** artifact: what was done, the choices made, the points to check, and the status of each of the task's success criteria.
+- It is shown above the diff during human review.
+- `create_pr` uses it for the PR description.
+- It is the main view on mobile, where a big diff is unreadable.
 
-### Sous-orchestrations
-Le moteur est **récursif dès la V1** : une orchestration peut en appeler une autre.
+### Sub-orchestrations
+The engine is **recursive from V1**: an orchestration can call another.
 
-Règles :
-1. **Contrat d'entrées / sorties** : une orchestration déclare ce qu'elle attend (`inputs`) et ce qu'elle rend (`outputs`). Seul ce contrat passe entre parent et enfant.
-2. **Pas de récursion** : au chargement, HoneyPot refuse une orchestration qui s'appelle elle-même (directement ou par un détour). Profondeur maximale configurable (3 par défaut).
-3. **Même contexte d'exécution** : l'enfant partage l'espace de travail du parent (worktree ou branche courante, dépôts cochés) et le scratchpad de l'exécution.
-4. **Validations humaines** : une étape `human_gate` de l'enfant arrive dans la boîte de réception comme les autres. Le kanban montre **une seule tâche** ; le détail des niveaux est visible en ouvrant l'exécution.
-5. **Surcharges** : le parent peut surcharger le harnais, le modèle et la politique de permissions des agents de l'enfant, par nom d'agent. Ordre de priorité (le même qu'au §5) : `agent` < `règles du projet` < `orchestration enfant` < `orchestration parente`.
-6. **Limites cumulées** : les limites d'agents (`max_agents`) et de tours (`max_iterations`) de l'enfant s'appliquent dans sa propre portée ; la consommation de jetons remonte dans celle de l'exécution parente.
+Rules:
+1. **Input / output contract**: an orchestration declares what it expects (`inputs`) and what it returns (`outputs`). Only this contract passes between parent and child.
+2. **No recursion**: at load time, HoneyPot refuses an orchestration that calls itself (directly or through a detour). Maximum depth configurable (3 by default).
+3. **Same run context**: the child shares the parent's workspace (worktree or current branch, ticked repositories) and the run's scratchpad.
+4. **Human approvals**: a `human_gate` step of the child arrives in the inbox like the others. The kanban shows **a single task**; the detail of the levels is visible by opening the run.
+5. **Overrides**: the parent can override the harness, model and permission policy of the child's agents, by agent name. Priority order (same as §5): `agent` < `project rules` < `child orchestration` < `parent orchestration`.
+6. **Cumulative limits**: the child's agent limits (`max_agents`) and turn limits (`max_iterations`) apply within its own scope; token consumption bubbles up into the parent run's.
 
 ```yaml
-# orchestrations/review-adverse.yaml
-name: review-adverse
+# orchestrations/adversarial-review.yaml
+name: adversarial-review
 inputs: [plan]
 outputs: [verdict, findings]
 steps:
-  - id: boucle
+  - id: review-loop
     type: loop
     max_iterations: 3
     exit: any
     until:
-      - verdict: { from: relecteur, equals: approved }
+      - verdict: { from: reviewer, equals: approved }
     steps:
-      - id: relecteur
+      - id: reviewer
         type: agent
-        agent: relecteur
+        agent: reviewer
         input: [plan, execution.diff]
         output: findings
-      - id: correctif
+      - id: fix
         type: supervised
-        supervisor: superviseur
+        supervisor: supervisor
         allowed_agents: [dev]
         input: findings
 ```
 
-### Orchestration `surveiller-ci` **[Plus tard]**
-Pas de mécanisme spécial : c'est une orchestration réutilisable faite des briques existantes.
+### `watch-ci` orchestration **[Later]**
+No special mechanism: it is a reusable orchestration made of the existing building blocks.
 
 ```yaml
-# orchestrations/surveiller-ci.yaml
-name: surveiller-ci
+# orchestrations/watch-ci.yaml
+name: watch-ci
 inputs: [pr]
 outputs: [ci_status]
 steps:
-  - id: boucle-ci
+  - id: ci-loop
     type: loop
     max_iterations: 3
     exit: any
     until:
       - artifact: { name: ci_logs, field: status, equals: success }
     steps:
-      - id: attente-ci
+      - id: ci-wait
         type: action
-        action: wait_ci          # attend la fin de la CI, produit ci_logs (statut + journaux)
+        action: wait_ci          # waits for the CI to finish, produces ci_logs (status + logs)
         output: ci_logs
-      - id: correctif-ci
+      - id: ci-fix
         type: agent
         agent: dev
-        input: ci_logs           # corrige ce qui a cassé
+        input: ci_logs           # fixes what broke
       - id: push
         type: action
-        action: git_push         # push déterministe par le moteur
+        action: git_push         # deterministic push by the engine
 ```
 
-La tâche ne passe à `Terminé` que quand la CI est verte (si l'orchestration parente utilise `surveiller-ci`).
+The task only moves to `Done` when the CI is green (if the parent orchestration uses `watch-ci`).
 
-### Conditions de sortie d'une boucle
-- **verdict** : un agent appelle l'outil MCP `submit_verdict` (`approved` / `changes_requested` + liste de points) ;
-- **command** : une commande réussit (code de sortie 0), ex. `npm test` ;
-- **artifact** : un champ d'un artefact structuré a une valeur donnée, ex. `artifact: { name: ci_logs, field: status, equals: success }` (`verdict` est un raccourci de ce cas) ;
-- **human** : l'humain dit "ça suffit" ;
-- **max_iterations** : **obligatoire**.
+### Loop exit conditions
+- **verdict**: an agent calls the MCP tool `submit_verdict` (`approved` / `changes_requested` + list of points);
+- **command**: a command succeeds (exit code 0), e.g. `npm test`;
+- **artifact**: a field of a structured artifact has a given value, e.g. `artifact: { name: ci_logs, field: status, equals: success }` (`verdict` is a shortcut for this case);
+- **human**: the human says "that's enough";
+- **max_iterations**: **mandatory**.
 
-Le YAML précise si l'on sort dès qu'une condition est remplie (`any`) ou quand toutes le sont (`all`). Les conditions `until` sont **évaluées après chaque étape** de la boucle : dès qu'une condition de sortie est satisfaite (ex. `relecteur` renvoie `approved` ou `wait_ci` renvoie `success`), la boucle se termine immédiatement sans exécuter les étapes suivantes du tour. Si `max_iterations` est atteint, la tâche passe dans "Attend une réponse de toi", avec trois réponses : **« Un tour de plus »**, **« Accepter tel quel »** (on passe à l'étape suivante), **« Abandonner »**.
+The YAML says whether we exit as soon as one condition is met (`any`) or when all are (`all`). The `until` conditions are **evaluated after each step** of the loop: as soon as an exit condition is satisfied (e.g. `reviewer` returns `approved` or `wait_ci` returns `success`), the loop ends immediately without running the remaining steps of the turn. If `max_iterations` is reached, the task goes to "Waiting for an answer", with three answers: **"One more turn"**, **"Accept as is"** (we move on to the next step), **"Abandon"**.
 
-### Exemple
+### Example
 
 ```yaml
 # orchestrations/feature-standard.yaml
@@ -418,31 +418,31 @@ name: feature-standard
 steps:
   - id: spec
     type: agent
-    agent: analyste
+    agent: analyst
     override: { harness: codex, model: gpt-5 }
     output: plan.md
-  - id: validation-plan
+  - id: plan-approval
     type: human_gate
     kind: review
     show: plan.md
     on_reject: { goto: spec }
   - id: implementation
     type: supervised
-    supervisor: superviseur
+    supervisor: supervisor
     allowed_agents: [dev]
     max_agents: 4
     input: plan.md
   - id: review
     type: orchestration
-    use: review-adverse         # sous-orchestration réutilisable
+    use: adversarial-review         # reusable sub-orchestration
     inputs: { plan: plan.md }
     override:
-      relecteur: { model: opus }
-  - id: relecture-humaine
+      reviewer: { model: opus }
+  - id: human-review
     type: human_gate
     kind: review
     show: [summary.md, execution.diff]
-    on_reject: { goto: implementation }   # rollback: false par défaut → on repart du code actuel
+    on_reject: { goto: implementation }   # rollback: false by default → we restart from the current code
   - id: push
     type: action
     action: git_push
@@ -451,372 +451,371 @@ steps:
     action: create_pr
 ```
 
-## 8. Tâches, exécutions et kanban
+## 8. Tasks, runs and kanban
 
-- Les **tâches** vivent dans HoneyPot.
-- Création :
-  - à la main ;
-  - **depuis un ticket GitHub ou Azure DevOps** : **[MVP]** on colle le lien, la tâche le garde (titre et description recopiés à la main) ; **[Plus tard]** import automatique du contenu du ticket ;
-  - **depuis un chat** (voir §9).
-  - Les agents peuvent **proposer** des tâches (via le MCP) ; elles arrivent dans la boîte de réception.
-  - Déclenchement automatique depuis les tickets (ex. étiquette `honeypot`) : plus tard, avec validation humaine avant démarrage.
-- **Contenu d'une tâche** : titre, description, **critères de réussite** (liste reprise dans `task.md` ; le relecteur rend son verdict critère par critère), **pièces jointes** (captures d'écran, fichiers) transmises aux agents comme artefacts. La description est un document **Markdown** : les images collées dedans (retours de revue d'interface avec captures) sont enregistrées comme pièces jointes de la tâche, dans le dossier de données et jamais dans le journal, et référencées par `attachments/<fichier>`. Au lancement d'une exécution, puis avant chaque étape d'agent, HoneyPot les copie dans le dossier `attachments/` à côté de `task.md` (les liens relatifs fonctionnent) et ajoute une ligne à `task.md` pour que l'agent aille voir les images.
-- **Dépendances** : une tâche peut attendre la fin d'une autre (« B attend A »). Elle reste dans `À faire` avec un badge « bloquée » et ne peut pas être lancée avant.
-- **Lancement programmé** : « lancer à telle heure » ou « lancer quand le quota de tel harnais revient » (ex. la nuit). L'ordonnanceur global connaît déjà les quotas.
-- **Lancement d'une exécution** : choisir l'orchestration, le mode (**worktree** ou **branche courante**), et cocher les **dépôts concernés** (tous cochés par défaut). En mode worktree : un worktree par dépôt coché, une PR par dépôt modifié.
-- **Branche courante** : pas de verrou imposé sur les fichiers. Les agents se coordonnent eux-mêmes via le MCP (messages, annonces "je prends ce fichier").
-  - **[MVP]** Garde-fou : une seule commande de **build / test** à la fois par dépôt (sinon un agent voit échouer des tests à cause du travail à moitié fait d'un autre et part corriger un faux problème). Les commandes concernées sont déclarées dans `projet.yaml` et exécutées via l'outil MCP dédié `run_check`, qui passe par le verrou de l'ordonnanceur (fonctionne sur tous les harnais, y compris Antigravity, indépendamment des règles de permission).
-  - **[Plus tard]** Option "un seul écrivain à la fois", si la coordination libre se passe mal en pratique.
-  - **Limite connue** : plusieurs exécutions modifient les mêmes fichiers. Le diff d'une exécution (`execution.diff`) contient donc aussi le travail des autres exécutions et du développeur. Pour une relecture propre, utiliser le mode worktree.
+- **Tasks** live in HoneyPot.
+- Creation:
+  - by hand;
+  - **from a GitHub or Azure DevOps ticket**: **[MVP]** you paste the link, the task keeps it (title and description copied by hand); **[Later]** automatic import of the ticket content;
+  - **from a chat** (see §9).
+  - Agents can **propose** tasks (via MCP); they arrive in the inbox.
+  - Automatic triggering from tickets (e.g. `honeypot` label): later, with human approval before start.
+- **Content of a task**: title, description, **success criteria** (list copied into `task.md`; the reviewer gives its verdict criterion by criterion), **attachments** (screenshots, files) passed to the agents as artifacts. The description is a **Markdown** document: images pasted into it (UI review feedback with screenshots) are saved as attachments of the task, in the data folder and never in the journal, and referenced as `attachments/<file>`. When a run is launched, then before each agent step, HoneyPot copies them into the `attachments/` folder next to `task.md` (relative links work) and adds a line to `task.md` so the agent goes to look at the images.
+- **Dependencies**: a task can wait for another to finish ("B waits for A"). It stays in `To do` with a "blocked" badge and cannot be launched before.
+- **Scheduled launch**: "launch at such time" or "launch when the quota of such harness comes back" (e.g. at night). The global scheduler already knows the quotas.
+- **Launching a run**: choose the orchestration, the mode (**worktree** or **current branch**), and tick the **repositories involved** (all ticked by default). In worktree mode: one worktree per ticked repository, one PR per modified repository.
+- **Current branch**: no lock imposed on files. Agents coordinate themselves through MCP (messages, "I'm taking this file" announcements).
+  - **[MVP]** Guard: only one **build / test** command at a time per repository (otherwise an agent sees tests fail because of another's half-done work and goes off to fix a false problem). The concerned commands are declared in `project.yaml` and run through the dedicated MCP tool `run_check`, which goes through the scheduler's lock (works on all harnesses, including Antigravity, regardless of permission rules).
+  - **[Later]** "One writer at a time" option, if free coordination goes badly in practice.
+  - **Known limit**: several runs modify the same files. A run's diff (`execution.diff`) therefore also contains the work of the other runs and of the developer. For a clean review, use worktree mode.
 
-### Points de sauvegarde git **[MVP]**
-Avant chaque étape qui peut écrire, HoneyPot photographie l'état du code de chaque dépôt concerné — fichiers suivis **et** nouveaux fichiers non suivis, hors fichiers ignorés par `.gitignore` — (commit sur une **référence git cachée**, ex. `refs/honeypot/<exécution>/<étape>`, via un `GIT_INDEX_FILE` temporaire + `write-tree` / `commit-tree` / `update-ref`, qui ne touche ni à `HEAD`, ni à l'index courant, ni à l'historique).
-- Bouton **"annuler cette étape"** / **"revenir avant l'étape X"** dans la vue d'une exécution.
-- **Sécurité au rollback** : avant de restaurer un point de sauvegarde, HoneyPot prend un snapshot de sécurité automatique (permettant d'annuler l'annulation). Il **bloque** le retour arrière si d'autres exécutions tournent sur la même branche courante, car le retour effacerait aussi leur travail ; l'utilisateur peut forcer après une confirmation explicite.
-- Indispensable en mode branche courante ; utile aussi en worktree.
-- Les références cachées sont nettoyées quand la tâche est terminée (après un délai configurable).
-- **Colonnes du kanban** (dérivées de l'exécution en cours) :
-  `À faire` → `En cours` → `Attend une réponse de toi` → `À reviewer` → `Terminé`, plus `Échoué`, `Annulé`, `En pause (quota)`, `Interrompue`.
-- **Correspondance** : `human_gate` de type `review` → `À reviewer` ; `human_gate` de type `question`, `ask_human`, demande de permission, boucle au maximum, échec d'étape → `Attend une réponse de toi`.
-- **Glisser-déposer** : les colonnes sont calculées à partir de l'état des exécutions, donc on ne déplace pas une carte librement. Le glisser-déposer sert à **trier les priorités** dans `À faire`, et à **lancer** une tâche (glisser vers `En cours` ouvre la fenêtre de lancement).
-- Kanban **global** (tous projets) ou **par projet**.
-- Chaque tâche garde l'historique de ses exécutions.
+### Git checkpoints **[MVP]**
+Before each step that may write, HoneyPot snapshots the code state of each concerned repository — tracked files **and** new untracked files, except files ignored by `.gitignore` — (commit on a **hidden git reference**, e.g. `refs/honeypot/<run>/<step>`, via a temporary `GIT_INDEX_FILE` + `write-tree` / `commit-tree` / `update-ref`, which touches neither `HEAD`, nor the current index, nor the history).
+- **"Undo this step"** / **"Go back before step X"** button in a run's view.
+- **Rollback safety**: before restoring a checkpoint, HoneyPot takes an automatic safety snapshot (making it possible to undo the undo). It **blocks** the rollback if other runs are running on the same current branch, because the rollback would also erase their work; the user can force it after explicit confirmation.
+- Essential in current-branch mode; also useful in worktree mode.
+- Hidden references are cleaned up when the task is finished (after a configurable delay).
+- **Kanban columns** (derived from the current run):
+  `To do` → `In progress` → `Waiting for an answer` → `To review` → `Done`, plus `Failed`, `Cancelled`, `Paused (quota)`, `Interrupted`.
+- **Mapping**: `human_gate` of type `review` → `To review`; `human_gate` of type `question`, `ask_human`, permission request, loop at maximum, step failure → `Waiting for an answer`.
+- **Drag-and-drop**: columns are computed from the state of the runs, so a card cannot be moved freely. Drag-and-drop is used to **sort priorities** within `To do`, and to **launch** a task (dragging to `In progress` opens the launch window).
+- **Global** kanban (all projects) or **per project**.
+- Each task keeps the history of its runs.
 
-### Chantiers dans d'autres projets (tâches liées) **[V1]**
-Problème : une tâche du projet `api` a souvent besoin de travail dans un autre projet (ex. `site-web`, qui consomme l'API). Sans lien, ce travail part de son côté et l'humain doit surveiller des agents. Règle : **l'humain suit une tâche, jamais des agents**.
+### Workstreams in other projects (linked tasks) **[V1]**
+Problem: a task of the `api` project often needs work in another project (e.g. `site-web`, which consumes the API). Without a link, this work goes off on its own and the human has to watch agents. Rule: **the human follows a task, never agents**.
 
-- Une **tâche mère** peut avoir des **chantiers** : des tâches **enfants**, chacune dans son propre projet (le même projet est permis). Un chantier est une vraie tâche de son projet : son orchestration, son espace de travail, ses règles (`AGENTS.md`, limites de l'ordonnanceur, commandes `run_check`), sa relecture et sa PR.
-- **Un seul niveau** : un chantier ne peut pas avoir lui-même de chantiers (refusé par le moteur).
-- **Création** :
-  - par un **superviseur**, avec l'outil MCP `delegate_task` (§10) ;
-  - par l'humain, avec « Ajouter un chantier » sur l'écran de la tâche mère (choix du projet, titre, description, critères).
-- **Garde-fou** : `projet.yaml` liste les projets vers lesquels ses agents peuvent déléguer (`delegate_to: [site-web]`). Vide par défaut : aucun. Un appel vers un projet absent de la liste est refusé.
-- **Lancement** :
-  - par défaut, la création par un agent arrive dans la boîte de réception comme une **décision** : « L'agent dev veut lancer un chantier sur Site web » → **Lancer** (fenêtre de lancement pré-remplie : orchestration proposée par l'agent ou celle par défaut du projet enfant, mode, dépôts) ou **Refuser** (champ de raison optionnel, transmis à l'agent) ;
-  - `delegate_auto_launch: true` dans le `projet.yaml` **du projet enfant** lance sans demander.
-- **Attente** : le superviseur attend ses chantiers avec `wait_task`. Pendant l'attente il **rend sa place** à l'ordonnanceur (comme `wait_agent`). À la fin, il reçoit pour chacun : l'état final (terminé, échoué, annulé, refusé), le chemin de son `summary.md`, les liens de ses PR et les chemins de ses artefacts de sortie. *Limite actuelle : l'arrêt du processus pendant une longue attente (§3) n'existe pas encore, ni pour `wait_task` ni pour `wait_agent` : le superviseur garde son processus.*
-- **Remontée vers la tâche mère** :
-  - toute décision d'un chantier (question, permission, relecture, échec) s'affiche **sous la tâche mère**, avec son origine (« Site web · agent dev demande… ») ;
-  - l'**état affiché** de la tâche mère est celui de la partie la plus urgente, dans cet ordre : à toi → problème → avance → en attente → terminé ;
-  - l'Accueil ne montre que la tâche mère. Un chantier reste visible dans la liste des tâches de son projet, avec le badge « fait partie de <tâche mère> ».
-- **Arrêt et fermeture** :
-  - annuler l'exécution mère propose aussi d'annuler les chantiers en cours (choix explicite, non coché par défaut) ;
-  - fermer la tâche mère exige que ses chantiers soient finis (aucune exécution en cours).
-- **Journal** : le lien est écrit **une seule fois**, dans le journal du projet enfant (champ `parent` de la création de tâche : projet, tâche et, si un agent l'a créé, exécution et agent). Le service reconstruit la liste des chantiers d'une tâche en lisant les projets. Aucune ligne n'est écrite dans deux fichiers.
-- **Index** : le service tient un index « tâche mère → chantiers » de tous les projets. Il le reconstruit au démarrage en relisant les journaux, puis le tient à jour en direct. Chaque changement d'un chantier (état, étape, décision, artefact, note) part sur le WebSocket dans une trame `workstream_changed` étiquetée avec la tâche mère.
-- **Suivi** : pour chaque chantier, le service calcule un résumé : famille d'état, étape k/n et nom de l'étape en cours, dernière activité, nombre de décisions en attente, liens de PR, chemin de `summary.md`, artefacts de sortie, dernière note de progression et questions en attente. La tâche mère reçoit l'état agrégé (la famille la plus urgente) et le compte par famille.
-- **Notes au superviseur** : le superviseur de la tâche mère reçoit des **jalons** dans ses messages (`read_messages`, expéditeur `workstreams`) : lancement attendu ou fait, refus, question, permission ou relecture d'un chantier, fin (réussie, échouée, annulée, interrompue), note de progression. Les agents d'un chantier envoient leurs notes avec `report_progress` : la note est écrite dans le journal du projet **enfant**, la dernière s'affiche dans le résumé et part au superviseur.
+- A **parent task** can have **workstreams**: **child** tasks, each in its own project (the same project is allowed). A workstream is a real task of its project: its orchestration, its workspace, its rules (`AGENTS.md`, scheduler limits, `run_check` commands), its review and its PR.
+- **One level only**: a workstream cannot itself have workstreams (refused by the engine).
+- **Creation**:
+  - by a **supervisor**, with the MCP tool `delegate_task` (§10);
+  - by the human, with "Add a workstream" on the parent task's screen (choice of project, title, description, criteria).
+- **Guard**: `project.yaml` lists the projects its agents may delegate to (`delegate_to: [site-web]`). Empty by default: none. A call towards a project not in the list is refused.
+- **Launch**:
+  - by default, a creation by an agent arrives in the inbox as a **decision**: "The dev agent wants to launch a workstream on Site web" → **Launch** (pre-filled launch window: orchestration proposed by the agent or the child project's default one, mode, repositories) or **Refuse** (optional reason field, passed to the agent);
+  - `delegate_auto_launch: true` in the **child project's** `project.yaml` launches without asking.
+- **Waiting**: the supervisor waits for its workstreams with `wait_task`. While waiting it **gives up its slot** to the scheduler (like `wait_agent`). At the end, it receives for each one: the final state (done, failed, cancelled, refused), the path of its `summary.md`, the links of its PRs and the paths of its output artifacts. *Current limit: stopping the process during a long wait (§3) does not exist yet, neither for `wait_task` nor for `wait_agent`: the supervisor keeps its process.*
+- **Reporting up to the parent task**:
+  - every decision of a workstream (question, permission, review, failure) is shown **under the parent task**, with its origin ("Site web · dev agent asks…");
+  - the parent task's **displayed state** is that of the most urgent part, in this order: yours → problem → progressing → waiting → done;
+  - Home only shows the parent task. A workstream stays visible in the task list of its project, with the badge "part of <parent task>".
+- **Stopping and closing**:
+  - cancelling the parent run also offers to cancel the running workstreams (explicit choice, not ticked by default);
+  - closing the parent task requires its workstreams to be finished (no run in progress).
+- **Journal**: the link is written **only once**, in the child project's journal (`parent` field of the task creation: project, task and, if an agent created it, run and agent). The service rebuilds a task's list of workstreams by reading the projects. No line is written in two files.
+- **Index**: the service keeps a "parent task → workstreams" index of all projects. It rebuilds it at startup by re-reading the journals, then keeps it up to date live. Each change of a workstream (state, step, decision, artifact, note) goes out on the WebSocket in a `workstream_changed` frame labeled with the parent task.
+- **Tracking**: for each workstream, the service computes a summary: state family, step k/n and name of the current step, last activity, number of pending decisions, PR links, path of `summary.md`, output artifacts, last progress note and pending questions. The parent task receives the aggregated state (the most urgent family) and the count per family.
+- **Notes to the supervisor**: the parent task's supervisor receives **milestones** in its messages (`read_messages`, sender `workstreams`): launch expected or done, refusal, question, permission or review of a workstream, end (succeeded, failed, cancelled, interrupted), progress note. The agents of a workstream send their notes with `report_progress`: the note is written in the **child** project's journal, the latest one is shown in the summary and goes to the supervisor.
 
-#### Cycle de vie et cas limites
-1. **Contexte** : à son lancement, un chantier reçoit un bloc « Contexte » dans `task.md` (tâche mère, projet, branches et dossiers de travail de la mère). Les dossiers de travail de la mère sont donnés **en lecture seule** (dossiers additionnels du harnais). `inputs` de `delegate_task` copie des artefacts de l'exécution mère dans les artefacts du chantier.
-2. **Démarrage** : `start: now` (défaut) demande le lancement tout de suite ; `start: after_parent` le demande quand l'exécution mère réussit. `wait_task` sur un chantier `after_parent` est refusé (l'attente ne finirait jamais).
-3. **Clé** : `key` est obligatoire et unique par tâche mère. Un second `delegate_task` avec la même clé ne crée rien : si le chantier tourne, la nouvelle description lui est envoyée comme message ; s'il est fini, le chantier existant est rendu. `relaunch: true` demande un nouveau lancement (nouvelle décision humaine, sauf `delegate_auto_launch`) ; le texte est remis au chantier dans `parent_feedback.md`.
-4. **`wait_task`** ne rend la main que sur des états finaux, ou plus tôt quand une question d'un chantier attend le superviseur. `timeout_seconds` (optionnel) rend l'état courant avec `final: false`. `task_status` donne le même résumé sans attendre.
-5. **`message_task`** envoie un message aux agents d'un chantier qui tourne (écrit dans le journal du projet enfant). Refusé si rien ne tourne : il faut relancer.
-6. **Fin de la tâche mère** : elle n'est « faite » que si sa propre exécution est finie **et** que tous ses chantiers `now` sont dans un état final ; sinon elle reste « en cours ». La fermer est refusé tant qu'un chantier tourne ; un lancement `after_parent` en attente ne bloque pas.
-7. **Retour en arrière** : revenir à un point de sauvegarde de la mère ne touche jamais aux chantiers ; la réponse porte l'avertissement « les chantiers ne sont pas annulés ».
-8. **Pas de limite de nombre** : une tâche peut avoir autant de chantiers que nécessaire (la validation humaine du lancement et `delegate_to` restent les garde-fous). L'ancienne clé `max_workstreams` de `projet.yaml` est acceptée mais ignorée.
-9. **Échec d'un chantier** : un chantier échoué, annulé ou refusé envoie un jalon au superviseur ; l'exécution mère n'échoue jamais toute seule.
-10. **Redémarrage** : l'index est reconstruit. Un superviseur qui était dans `wait_task` reprend comme toute exécution interrompue ; à la reprise (bouton **Reprendre**), le superviseur reçoit **automatiquement** dans son prompt l'état courant de ses chantiers (le même résumé que `task_status`) ; il peut appeler `wait_task` pour attendre ceux qui ne sont pas finis. Les questions de chantier en attente d'un superviseur voient leur délai (`parent_answer_timeout_minutes`) **réarmé au démarrage** avec le temps restant d'après le journal ; un délai déjà écoulé renvoie la question à l'humain tout de suite.
-11. **Rapport** : le `summary.md` de la mère liste chaque chantier (titre, projet, état final, liens de PR) avec la note « fusionner après la PR de <tâche mère> » quand le chantier s'appuie sur les branches de la mère. C'est le **moteur** qui écrit cette section (entre deux repères `<!-- honeypot:workstreams:* -->`, remise à jour avant chaque `human_gate`, avant `create_pr` et à la fin de l'exécution, même en échec) ; l'agent `rapporteur` peut aussi lire l'artefact virtuel **`workstreams.md`** (même contenu) en entrée.
+#### Life cycle and edge cases
+1. **Context**: at launch, a workstream receives a "Context" block in `task.md` (parent task, project, branches and working folders of the parent). The parent's working folders are given **read-only** (additional folders of the harness). `inputs` of `delegate_task` copies artifacts of the parent run into the workstream's artifacts.
+2. **Start**: `start: now` (default) asks for launch right away; `start: after_parent` asks for it when the parent run succeeds. `wait_task` on an `after_parent` workstream is refused (the wait would never end).
+3. **Key**: `key` is mandatory and unique per parent task. A second `delegate_task` with the same key creates nothing: if the workstream is running, the new description is sent to it as a message; if it is finished, the existing workstream is returned. `relaunch: true` asks for a new launch (new human decision, except `delegate_auto_launch`); the text is given to the workstream in `parent_feedback.md`.
+4. **`wait_task`** only returns on final states, or earlier when a question from a workstream waits for the supervisor. `timeout_seconds` (optional) returns the current state with `final: false`. `task_status` gives the same summary without waiting.
+5. **`message_task`** sends a message to the agents of a running workstream (written in the child project's journal). Refused if nothing is running: you must relaunch.
+6. **End of the parent task**: it is only "done" if its own run is finished **and** all its `now` workstreams are in a final state; otherwise it stays "in progress". Closing it is refused while a workstream is running; a pending `after_parent` launch does not block.
+7. **Going back**: returning to a checkpoint of the parent never touches the workstreams; the response carries the warning "workstreams are not cancelled".
+8. **No limit on the number**: a task can have as many workstreams as needed (human approval of the launch and `delegate_to` remain the guardrails). The old `max_workstreams` key of `project.yaml` is accepted but ignored.
+9. **Failure of a workstream**: a failed, cancelled or refused workstream sends a milestone to the supervisor; the parent run never fails on its own.
+10. **Restart**: the index is rebuilt. A supervisor that was in `wait_task` resumes like any interrupted run; on resume (**Resume** button), the supervisor **automatically** receives in its prompt the current state of its workstreams (the same summary as `task_status`); it can call `wait_task` to wait for those not finished. The timeout (`parent_answer_timeout_minutes`) of workstream questions waiting for a supervisor is **re-armed at startup** with the time remaining according to the journal; a timeout already elapsed sends the question back to the human right away.
+11. **Report**: the parent's `summary.md` lists each workstream (title, project, final state, PR links) with the note "merge after the PR of <parent task>" when the workstream builds on the parent's branches. It is the **engine** that writes this section (between two `<!-- honeypot:workstreams:* -->` markers, refreshed before each `human_gate`, before `create_pr` and at the end of the run, even on failure); the `reporter` agent can also read the virtual artifact **`workstreams.md`** (same content) as input.
 
-#### Questions d'un chantier
-- Un agent de chantier pose ses questions **techniques sur le travail de la mère** avec `ask_parent` ; `ask_human` reste la voie pour les choix de l'humain. Les descriptions des outils orientent l'agent. Les permissions et les relectures ne vont **jamais** à un agent : elles restent des décisions humaines.
-- **Routage** : la question va au superviseur de la mère s'il tourne (jalon dans ses messages). `wait_task` rend la main tout de suite avec les questions en attente ; `task_status` les liste. Le superviseur répond avec `answer_question` ou passe la main à l'humain avec `escalate_question` (note optionnelle).
-- **Repli vers l'humain** : la question arrive dans la boîte de réception, **sous la tâche mère**, avec son origine (projet · agent), quand aucun superviseur ne tourne, quand le superviseur l'escalade, ou après `parent_answer_timeout_minutes` (dans `projet.yaml` de la mère, défaut 10). La première réponse gagne : une réponse tardive du superviseur est refusée.
-- L'agent qui demande attend comme pour `ask_human` et **rend sa place** pendant l'attente.
-- Tout est écrit dans le journal du projet **enfant** (question, escalade, réponse et qui l'a donnée). L'activité de la mère montre qui a tranché. L'API liste les questions d'une tâche mère. L'humain corrige une réponse en écrivant au chantier (même chemin que `message_task`).
-- Un superviseur de tâche mère ne peut pas utiliser `ask_parent` (il n'est pas dans un chantier).
+#### Questions from a workstream
+- A workstream agent asks its **technical questions about the parent's work** with `ask_parent`; `ask_human` remains the way for the human's choices. The tool descriptions guide the agent. Permissions and reviews **never** go to an agent: they remain human decisions.
+- **Routing**: the question goes to the parent's supervisor if it is running (milestone in its messages). `wait_task` returns right away with the pending questions; `task_status` lists them. The supervisor answers with `answer_question` or hands over to the human with `escalate_question` (optional note).
+- **Fallback to the human**: the question arrives in the inbox, **under the parent task**, with its origin (project · agent), when no supervisor is running, when the supervisor escalates it, or after `parent_answer_timeout_minutes` (in the parent's `project.yaml`, default 10). The first answer wins: a late answer from the supervisor is refused.
+- The asking agent waits as with `ask_human` and **gives up its slot** during the wait.
+- Everything is written in the **child** project's journal (question, escalation, answer and who gave it). The parent's activity shows who decided. The API lists the questions of a parent task. The human corrects an answer by writing to the workstream (same path as `message_task`).
+- A parent task's supervisor cannot use `ask_parent` (it is not inside a workstream).
 
-### Fermer une tâche **[MVP]**
-- Bouton **« Fermer la tâche »** (et `honeypot task close <id>`), possible seulement quand aucune exécution n'est en cours (toutes terminées, échouées, annulées ou interrompues). La fermeture est journalisée (`TaskClosed`) ; **« Rouvrir »** (`TaskReopened`, `honeypot task reopen <id>`) l'annule.
-- Une tâche fermée **quitte le kanban et les listes** par défaut ; un filtre **« Fermées »** la montre encore. Son historique, ses artefacts et ses journaux sont conservés.
-- La fermeture **libère les ressources** de chaque exécution, au mieux (un échec est signalé sans bloquer le reste) : worktrees (puis `git worktree prune`), références cachées `refs/honeypot/<exécution>/…`, dossiers de session, et branche `hp/<exécution>` **seulement si elle est fusionnée** dans la branche de base. Une branche non fusionnée, ou un worktree avec des modifications non commitées, est **gardé** : on ne détruit jamais de travail.
-- HoneyPot affiche un **rapport** : ce qui a été libéré, ce qui a été gardé et pourquoi. Fermer à nouveau retente la libération. Rouvrir ne recrée pas les worktrees.
+### Closing a task **[MVP]**
+- **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
+- A closed task **leaves the kanban and the lists** by default; a **"Closed"** filter still shows it. Its history, artifacts and journals are kept.
+- Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
+- HoneyPot shows a **report**: what was freed, what was kept and why. Closing again retries the release. Reopening does not recreate the worktrees.
 
-### Relecture du résultat
-- **[MVP]** Dans HoneyPot : rapport **`summary.md`** au-dessus d'une **vue diff en lecture seule** (`execution.diff`), champ de **commentaire global**, bouton **"Ouvrir dans l'IDE / le terminal"** (sur le bon worktree ou la branche), et bouton **"renvoyer aux agents"** qui relance l'étape cible (via `on_reject` + `human_feedback.md`). La PR n'est créée qu'à la fin, quand l'humain est satisfait.
-- **[Plus tard]** Commentaires inline sur les lignes dans la vue diff, et détection automatique de modifications faites à la main dans l'IDE avant reprise.
+### Reviewing the result
+- **[MVP]** In HoneyPot: **`summary.md`** report above a **read-only diff view** (`execution.diff`), **global comment** field, **"Open in IDE / terminal"** button (on the right worktree or branch), and **"send back to the agents"** button that restarts the target step (via `on_reject` + `human_feedback.md`). The PR is only created at the end, when the human is satisfied.
+- **[Later]** Inline comments on lines in the diff view, and automatic detection of changes made by hand in the IDE before resuming.
 
-## 9. Chat libre
+## 9. Free chat
 
-- Ouvrir un chat dans un projet en choisissant **harnais + modèle** (fixés à la création : une conversation ne se transfère pas d'un harnais à l'autre).
-- Un chat appartient toujours à un projet : son **dossier maison est celui du projet** (prompt `AGENTS.md`, skills, scratchpad du projet).
-- **Exception à la règle du répertoire de session** : l'agent du chat **démarre directement dans le dossier maison**. Il a accès aux dépôts du projet (répertoires additionnels) et travaille dans la **branche courante**.
-- Comme pour le lancement direct dans un dépôt, la config propre au harnais (prompt, skills, MCP, permissions) passe par les options de la CLI : HoneyPot n'écrit aucun fichier généré (`CLAUDE.md`, `.claude/skills`…) dans le dossier maison.
-- Ce que l'agent du chat peut modifier dans le dossier maison (ex. `AGENTS.md`, orchestrations du projet) suit la politique de permissions de l'agent `chat`.
-- Utilise un agent `chat` par défaut (politique de permissions modifiable).
-- Visible et utilisable **aussi depuis la webapp mobile**.
-- **"Créer une tâche"** : l'agent du chat rédige la tâche (titre, description, critères de réussite) ; l'humain relit, corrige, enregistre. La tâche garde un lien vers le chat d'origine.
+- Open a chat in a project by choosing **harness + model** (fixed at creation: a conversation does not transfer from one harness to another).
+- A chat always belongs to a project: its **home folder is the project's** (`AGENTS.md` prompt, skills, project scratchpad).
+- **Exception to the session-directory rule**: the chat agent **starts directly in the home folder**. It has access to the project's repositories (additional directories) and works on the **current branch**.
+- As for direct launch inside a repository, the harness-specific config (prompt, skills, MCP, permissions) goes through CLI options: HoneyPot writes no generated file (`CLAUDE.md`, `.claude/skills`…) in the home folder.
+- What the chat agent may modify in the home folder (e.g. `AGENTS.md`, the project's orchestrations) follows the permission policy of the `chat` agent.
+- Uses a default `chat` agent (permission policy editable).
+- Visible and usable **from the mobile webapp too**.
+- **"Create a task"**: the chat agent drafts the task (title, description, success criteria); the human reviews, corrects, saves. The task keeps a link to the originating chat.
 
-Notes de mise en œuvre :
-- Le chat est déclaré dans le journal du projet (harnais, modèle, agent, titre) ; sa conversation a son propre journal dans le dossier de données (`chats/<id>/events.jsonl`), images à côté.
-- Sans agent `chat` dans le dossier racine, il faut choisir le harnais à la création (`harness_required`) ; l'application de bureau prend alors Claude.
-- Sans titre, le chat prend la première ligne de son premier message.
-- La session démarre au premier message, reste ouverte entre les messages jusqu'à son arrêt ; le message suivant la relance (avec l'identifiant de session du harnais quand il le permet).
-- Les demandes de permission du chat se répondent dans le chat, pas dans la boîte de réception.
-- Application de bureau : à la création, choix de l'agent (par défaut `chat`), du harnais et du modèle ; bouton d'arrêt et état du chat (au travail, en attente, arrêté) ; vignettes des images (clic pour agrandir) ; « Créer une tâche » ouvre l'écran de nouvelle tâche pré-rempli depuis la conversation (titre = première ligne du premier message, description = vos messages + dernière réponse de l'agent) ; l'humain relit et enregistre.
-- Pas encore fait : la rédaction de la tâche par l'agent lui-même (outils MCP), le lien de la tâche vers son chat d'origine (le journal des tâches n'a pas ce champ), les fichiers modifiés par le chat (le moteur ne les suit pas) ; le chat ne prend pas de place dans l'ordonnanceur et ses outils MCP (hors permissions) ne sont pas branchés.
+Implementation notes:
+- The chat is declared in the project's journal (harness, model, agent, title); its conversation has its own journal in the data folder (`chats/<id>/events.jsonl`), images next to it.
+- Without a `chat` agent in the root folder, the harness must be chosen at creation (`harness_required`); the desktop app then takes Claude.
+- Without a title, the chat takes the first line of its first message.
+- The session starts at the first message and stays open between messages until it is stopped; the next message restarts it (with the harness's session id when it allows).
+- The chat's permission requests are answered in the chat, not in the inbox.
+- Desktop app: at creation, choice of the agent (default `chat`), harness and model; stop button and chat state (working, waiting, stopped); image thumbnails (click to enlarge); "Create a task" opens the new-task screen pre-filled from the conversation (title = first line of the first message, description = your messages + the agent's last answer); the human reviews and saves.
+- Not done yet: the drafting of the task by the agent itself (MCP tools), the link from the task to its originating chat (the task journal has no such field), the files modified by the chat (the engine does not track them); the chat takes no slot in the scheduler and its MCP tools (outside permissions) are not plugged in.
 
-## 10. Serveur MCP interne
+## 10. Internal MCP server
 
-Toujours branché sur chaque agent lancé par HoneyPot. **Authentification par session** : chaque agent reçoit un jeton de session unique (header / variable d'env) permettant au serveur MCP d'identifier l'exécution, l'étape et le rôle de l'appelant (ex. réserver `spawn_agent` aux seuls superviseurs, isoler les scratchpads). Outils prévus :
+Always plugged into every agent launched by HoneyPot. **Per-session authentication**: each agent receives a unique session token (header / env variable) letting the MCP server identify the run, the step and the caller's role (e.g. reserve `spawn_agent` for supervisors only, isolate scratchpads). Planned tools:
 
-| Outil | Rôle |
+| Tool | Role |
 |---|---|
-| `ask_human` | Poser une question à l'humain (→ boîte de réception, notification). |
-| `request_permission` | Cible de `--permission-prompt-tool` pour Claude, et équivalents. |
-| `run_check` | Exécute une commande de build/test déclarée dans `projet.yaml` derrière le verrou de l'ordonnanceur (garde-fou en branche courante). |
-| `scratchpad_read` / `scratchpad_write` | Scratchpad de l'**exécution** (temporaire, attaché à l'exécution, relisible ensuite) ou du **projet** (durable). |
-| `send_message` / `read_messages` | Messages directs entre agents d'une même exécution. |
-| `list_agents` | Voir les autres agents de l'exécution et ce qu'ils font. |
-| `claim_file` / `release_file` | Annonces "je travaille sur ce fichier" (indicatif, pas un verrou). |
-| `spawn_agent` / `wait_agent` | Réservé aux superviseurs, dans les limites de l'étape `supervised`. Paramètre optionnel `repo` : lance l'agent directement dans un dépôt (ou son worktree). Pendant `wait_agent`, le superviseur rend sa place à l'ordonnanceur. |
-| `complete_step` | Réservé aux superviseurs : déclare l'étape `supervised` terminée (refusé tant qu'un sous-agent tourne). |
-| `write_artifact` | Écrit un artefact de l'étape (nom + contenu ou chemin), vérifié contre son schéma. |
-| `submit_verdict` | Verdict structuré d'un relecteur (condition de sortie de boucle), critère de réussite par critère. |
-| `propose_task` | Proposer une nouvelle tâche (→ boîte de réception). |
-| `delegate_task` | Réservé aux superviseurs : crée un **chantier** (tâche enfant) dans un projet autorisé par `delegate_to` (§8, « Chantiers dans d'autres projets »). Paramètres : `project`, `key` (obligatoire, unique par tâche mère), `title`, `description`, `success_criteria`, `orchestration` (optionnel), `start` (`now` ou `after_parent`), `inputs` (artefacts de la mère à copier), `relaunch`. Rend l'action faite (`created`, `message_sent`, `existing`, `relaunched`), le chantier et si le lancement attend l'humain (sauf `delegate_auto_launch`). Refusé dans un chantier (un seul niveau). |
-| `wait_task` | Réservé aux superviseurs : attend la fin des chantiers `now` de la tâche (ou de ceux listés par clé ou id), en rendant sa place. Rend la main plus tôt si une question d'un chantier attend, ou après `timeout_seconds` (`final: false`). Rend pour chacun l'état, le chemin de `summary.md`, les liens de PR et les artefacts de sortie. Refusé sur un chantier `after_parent`. `complete_step` reste permis pendant qu'un chantier tourne : le chantier vit sa vie, il ne bloque que si le superviseur l'attend. |
-| `task_status` | Réservé aux superviseurs : le même résumé que `wait_task`, sans attendre (un chantier par clé ou id, ou tous). |
-| `message_task` | Réservé aux superviseurs : envoie un message aux agents d'un chantier qui tourne. Refusé si rien ne tourne. |
-| `answer_question` / `escalate_question` | Réservés aux superviseurs : répondre à une question d'un chantier, ou la passer à l'humain (note optionnelle). Refusé si quelqu'un a déjà répondu. |
-| `report_progress` | Réservé aux agents d'un chantier : courte note de progression pour la tâche mère (journal du projet enfant, jalon au superviseur). |
-| `ask_parent` | Réservé aux agents d'un chantier : question technique au superviseur de la tâche mère, repli vers l'humain (§8, « Questions d'un chantier »). L'agent rend sa place pendant l'attente. |
-| `propose_memory` | **[Plus tard]** Proposer un fait de mémoire (→ boîte de réception). |
-| `search_memory` | **[Plus tard]** Chercher dans la mémoire du projet. |
+| `ask_human` | Ask the human a question (→ inbox, notification). |
+| `request_permission` | Target of `--permission-prompt-tool` for Claude, and equivalents. |
+| `run_check` | Runs a build/test command declared in `project.yaml` behind the scheduler's lock (guard on the current branch). |
+| `scratchpad_read` / `scratchpad_write` | Scratchpad of the **run** (temporary, attached to the run, readable afterwards) or of the **project** (durable). |
+| `send_message` / `read_messages` | Direct messages between agents of the same run. |
+| `list_agents` | See the other agents of the run and what they are doing. |
+| `claim_file` / `release_file` | "I'm working on this file" announcements (indicative, not a lock). |
+| `spawn_agent` / `wait_agent` | Reserved for supervisors, within the limits of the `supervised` step. Optional `repo` parameter: launches the agent directly in a repository (or its worktree). During `wait_agent`, the supervisor gives up its slot to the scheduler. |
+| `complete_step` | Reserved for supervisors: declares the `supervised` step finished (refused while a sub-agent is running). |
+| `write_artifact` | Writes an artifact of the step (name + content or path), checked against its schema. |
+| `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion. |
+| `propose_task` | Propose a new task (→ inbox). |
+| `delegate_task` | Reserved for supervisors: creates a **workstream** (child task) in a project allowed by `delegate_to` (§8, "Workstreams in other projects"). Parameters: `project`, `key` (mandatory, unique per parent task), `title`, `description`, `success_criteria`, `orchestration` (optional), `start` (`now` or `after_parent`), `inputs` (artifacts of the parent to copy), `relaunch`. Returns the action taken (`created`, `message_sent`, `existing`, `relaunched`), the workstream and whether the launch is waiting for the human (except `delegate_auto_launch`). Refused inside a workstream (one level only). |
+| `wait_task` | Reserved for supervisors: waits for the task's `now` workstreams to finish (or those listed by key or id), giving up its slot. Returns earlier if a workstream's question is waiting, or after `timeout_seconds` (`final: false`). Returns for each one the state, the path of `summary.md`, the PR links and the output artifacts. Refused on an `after_parent` workstream. `complete_step` stays allowed while a workstream is running: the workstream lives its own life, it only blocks if the supervisor waits for it. |
+| `task_status` | Reserved for supervisors: the same summary as `wait_task`, without waiting (one workstream by key or id, or all). |
+| `message_task` | Reserved for supervisors: sends a message to the agents of a running workstream. Refused if nothing is running. |
+| `answer_question` / `escalate_question` | Reserved for supervisors: answer a workstream's question, or hand it to the human (optional note). Refused if someone has already answered. |
+| `report_progress` | Reserved for workstream agents: short progress note for the parent task (child project's journal, milestone to the supervisor). |
+| `ask_parent` | Reserved for workstream agents: technical question to the parent task's supervisor, falling back to the human (§8, "Questions from a workstream"). The agent gives up its slot while waiting. |
+| `propose_memory` | **[Later]** Propose a memory fact (→ inbox). |
+| `search_memory` | **[Later]** Search the project's memory. |
 
-## 11. Mémoire du projet
+## 11. Project memory
 
-- **Scratchpad de projet** = brouillon libre. **Mémoire** = faits **validés par l'humain**.
-- Les agents **proposent** un fait (`propose_memory`) ; l'humain valide, remplace ou refuse dans la boîte de réception. L'écran de validation montre les faits proches (recherche plein texte + similarité simple) et propose : ajouter, remplacer, ignorer.
-- V1 simple, sans bibliothèque externe :
-  - un fichier markdown par fait dans `memoire/` (lisible, modifiable à la main, versionnable) ;
-  - métadonnées : id, portée (chemins concernés), agent et session d'origine, date de validation, lien `remplacé_par` (on ne supprime pas, on marque comme remplacé) ;
-  - tous les faits validés sont injectés au démarrage de chaque agent, dans une limite de taille ;
-  - `search_memory` fait une recherche simple dans le texte des fichiers (suffisant pour quelques dizaines de faits). Index plein texte (ex. `tantivy` ou SQLite FTS5) **[Plus tard]** si besoin.
-- Plus tard, en option : recherche sémantique (embeddings locaux, ex. `fastembed`). Les crates Rust de "mémoire d'agent" existantes (`rustmem`, `memrust`, `meme`, `memvid-core`) sont jeunes : à réévaluer.
-- **À affiner.**
+- **Project scratchpad** = free draft. **Memory** = facts **validated by the human**.
+- Agents **propose** a fact (`propose_memory`); the human approves, replaces or refuses in the inbox. The validation screen shows nearby facts (full-text search + simple similarity) and offers: add, replace, ignore.
+- Simple V1, with no external library:
+  - one markdown file per fact in `memory/` (readable, hand-editable, versionable);
+  - metadata: id, scope (paths concerned), originating agent and session, validation date, `replaced_by` link (we do not delete, we mark as replaced);
+  - all validated facts are injected at the start of each agent, within a size limit;
+  - `search_memory` does a simple search in the text of the files (enough for a few dozen facts). Full-text index (e.g. `tantivy` or SQLite FTS5) **[Later]** if needed.
+- Later, optionally: semantic search (local embeddings, e.g. `fastembed`). The existing Rust "agent memory" crates (`rustmem`, `memrust`, `meme`, `memvid-core`) are young: to re-evaluate.
+- **To refine.**
 
-## 12. Webapp mobile **[V1.2]** et sécurité
+## 12. Mobile webapp **[V1.2]** and security
 
-- **API locale** : authentification obligatoire même sur `localhost` (jeton local stocké dans `%LOCALAPPDATA%` ou named pipe / Unix socket pour l'appli de bureau) et vérification stricte de l'en-tête `Origin` sur les WebSockets (protection CSRF et DNS rebinding depuis le navigateur).
-- **Webapp mobile** : suivre les tâches, répondre aux questions et validations, utiliser les chats, depuis le téléphone, **sur le réseau local**.
-- **Désactivée par défaut.**
-- **Appairage par QR code** : l'appli de bureau affiche un QR code, le téléphone le scanne et reçoit un jeton d'accès. Appareils révocables à tout moment. Sur le LAN, HTTP en clair expose le jeton sur le Wi-Fi : prévoir un avertissement explicite dans l'UI (et TLS local auto-signé ou Tailscale **[Plus tard]**).
-- Plus tard, en option : accès hors réseau local via Tailscale.
+- **Local API**: mandatory authentication even on `localhost` (local token stored in `%LOCALAPPDATA%`, or named pipe / Unix socket for the desktop app) and strict checking of the `Origin` header on WebSockets (protection against CSRF and DNS rebinding from the browser).
+- **Mobile webapp**: follow tasks, answer questions and approvals, use chats, from the phone, **on the local network**.
+- **Disabled by default.**
+- **QR code pairing**: the desktop app shows a QR code, the phone scans it and receives an access token. Devices revocable at any time. On the LAN, plain HTTP exposes the token on the Wi-Fi: plan an explicit warning in the UI (and self-signed local TLS or Tailscale **[Later]**).
+- Later, optionally: access outside the local network via Tailscale.
 
 ## 13. Notifications
 
-Via **ntfy** **[V1.2]**, avec le mobile : question d'un agent, validation attendue, exécution terminée / échouée, quota épuisé. En V1, l'app de bureau affiche aussi une **notification du système** (toast Windows ; macOS et Linux via la même bibliothèque) pour chaque nouvel élément de la boîte de réception (permission, validation, question d'un agent) et quand une exécution se termine ou échoue, selon les réglages `notify_waiting` et `notify_finished` ; la boîte de réception reste la source de vérité. Web push natif éventuellement plus tard (demande HTTPS, contraignant sur iPhone).
+Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run finished / failed, quota exhausted. In V1, the desktop app also shows a **system notification** (Windows toast; macOS and Linux through the same library) for each new inbox item (permission, approval, agent question) and when a run finishes or fails, according to the `notify_waiting` and `notify_finished` settings; the inbox remains the source of truth. Native web push possibly later (requires HTTPS, constraining on iPhone).
 
-## 14. Quotas, consommation et robustesse
+## 14. Quotas, consumption and robustness
 
-- Affichage de la consommation (jetons) par exécution et par agent.
-- **Quota d'abonnement épuisé** : si l'agent a un `fallback`, bascule sur cet agent, qui **recommence l'étape** depuis son point de sauvegarde (une conversation ne passe pas d'un harnais à l'autre), avec le scratchpad de l'exécution ; sinon l'exécution passe en `En pause (quota)` et reprend automatiquement quand le quota revient. Stratégie de détection du retour : lecture de l'heure de réinitialisation si le harnais la fournit dans l'erreur, sinon sondage périodique avec backoff exponentiel + bouton manuel **"Réessayer maintenant"**.
-- **Plantage du service / redémarrage du PC** : les exécutions passent en `Interrompue`, avec un bouton **Reprendre** (utilise la reprise de session des harnais et le journal d'événements). Pas de reprise automatique.
-- **Zéro processus orphelin** : chaque arbre de processus d'agent (CLI + sous-processus de build/test) est attaché à un **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) sous Windows et à un process group (`setpgid`) sous Unix, pour garantir qu'aucun agent zombie ne continue à modifier les fichiers ou consommer du quota si le service plante.
+- Display of consumption (tokens) per run and per agent.
+- **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the run's scratchpad; otherwise the run goes to `Paused (quota)` and resumes automatically when the quota comes back. Detection strategy for the return: read the reset time if the harness gives it in the error, otherwise periodic polling with exponential backoff + manual **"Retry now"** button.
+- **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume.
+- **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
 
-### Statistiques **[Plus tard]**
-Calculées à partir du journal d'événements, par orchestration, par agent et par modèle :
-- taux de réussite des exécutions ;
-- jetons consommés, durée ;
-- nombre de tours de boucles (review, CI) ;
-- nombre de corrections humaines (refus de plan, commentaires de relecture).
+### Statistics **[Later]**
+Computed from the event journal, per orchestration, per agent and per model:
+- run success rate;
+- tokens consumed, duration;
+- number of loop turns (review, CI);
+- number of human corrections (plan rejections, review comments).
 
-But : comparer objectivement des variantes (ex. "Codex pour la spec + Claude pour le dev" vs l'inverse).
+Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" vs the reverse).
 
-## 15. Périmètre
+## 15. Scope
 
 ### V1 (MVP)
-- Harnais : **Claude Code** (connecteur maison) et **Codex** (via ACP : premier connecteur ACP), plus le **faux harnais** de test.
-- Service central + stockage sur fichiers (JSONL versionné + snapshots, pas de base de données) + dossier racine configurable + répertoires de session isolés + **lancement direct dans un dépôt** (`workdir`, `spawn_agent` avec `repo`) + commande `setup` des worktrees.
-- **Journal d'événements** comme cœur du système (événements durables `fsync` + deltas de streaming éphémères), **config figée au lancement** ; **ordonnanceur** à deux niveaux (global + par projet), sans interblocage (un agent qui attend rend sa place), limites par harnais / compte.
-- **Artefacts** entre étapes (`write_artifact`, artefacts virtuels `task.md`, `execution.diff`, `human_feedback.md`) et **rapport `summary.md`** ; **fin d'étape** (`complete_step`) et **gestion des échecs** (`on_error`) ; **points de sauvegarde git** (fichiers non suivis inclus, snapshot de sécurité, retour arrière bloqué si une autre exécution tourne sur la branche) ; garde-fou build/test via MCP `run_check`.
-- **Permissions qui apprennent** (version simple : une fois / projet / agent), marquage « contenu externe ».
-- Agents et orchestrations en YAML : **schéma JSON** + `honeypot validate`, « Ouvrir dans mon éditeur » + rechargement ; les 6 types d'étapes, dont les sous-orchestrations, `human_gate` avec `kind` / `on_reject` / `rollback`, conditions de boucle (dont `artifact`), et `action: git_push`.
-- Tâches : critères de réussite, pièces jointes, **dépendances**, **lancement programmé**, lien vers un ticket collé à la main.
-- Quotas : `En pause (quota)`, détection du retour, remplaçant (`fallback`) qui recommence l'étape.
-- Appli de bureau GPUI : kanban (global / par projet ; glisser-déposer pour prioriser et lancer), vue chat d'un agent (journal en direct), boîte de réception, `summary.md` + **vue diff en lecture seule** + commentaire global + « Ouvrir dans l'IDE / le terminal », chat libre + "créer une tâche", bouton « Transformer en test ».
-- MCP interne authentifié par session : scratchpads, messages entre agents, `ask_human`, permissions, `run_check`, `spawn_agent`, `complete_step`, `write_artifact`, `submit_verdict`, `propose_task`.
-- Worktree ou branche courante au lancement ; choix des dépôts.
+- Harnesses: **Claude Code** (in-house connector) and **Codex** (through ACP: first ACP connector), plus the test **fake harness**.
+- Central service + file storage (versioned JSONL + snapshots, no database) + configurable root folder + isolated session directories + **direct launch inside a repository** (`workdir`, `spawn_agent` with `repo`) + worktree `setup` command.
+- **Event journal** as the core of the system (durable `fsync` events + ephemeral streaming deltas), **config frozen at launch**; two-level **scheduler** (global + per project), deadlock-free (a waiting agent gives up its slot), limits per harness / account.
+- **Artifacts** between steps (`write_artifact`, virtual artifacts `task.md`, `execution.diff`, `human_feedback.md`) and **`summary.md` report**; **step completion** (`complete_step`) and **failure handling** (`on_error`); **git checkpoints** (untracked files included, safety snapshot, rollback blocked if another run is running on the branch); build/test guard via MCP `run_check`.
+- **Permissions that learn** (simple version: once / project / agent), "external content" marking.
+- Agents and orchestrations in YAML: **JSON schema** + `honeypot validate`, "Open in my editor" + reload; the 6 step types, including sub-orchestrations, `human_gate` with `kind` / `on_reject` / `rollback`, loop conditions (including `artifact`), and `action: git_push`.
+- Tasks: success criteria, attachments, **dependencies**, **scheduled launch**, link to a hand-pasted ticket.
+- Quotas: `Paused (quota)`, return detection, replacement (`fallback`) that restarts the step.
+- GPUI desktop app: kanban (global / per project; drag-and-drop to prioritize and launch), an agent's chat view (live log), inbox, `summary.md` + **read-only diff view** + global comment + "Open in IDE / terminal", free chat + "create a task", "Turn into a test" button.
+- Session-authenticated internal MCP: scratchpads, messages between agents, `ask_human`, permissions, `run_check`, `spawn_agent`, `complete_step`, `write_artifact`, `submit_verdict`, `propose_task`.
+- Worktree or current branch at launch; choice of repositories.
 
 ### V1.1
-- **Antigravity** (liste fixe d'autorisations en mode sans écran ; vérifier `agy acp`).
+- **Antigravity** (fixed allow-list in headless mode; verify `agy acp`).
 
 ### V1.2
-- **Webapp mobile** : voir les tâches et leur `summary.md`, répondre aux questions et validations, chats. Appairage QR code + authentification de l'API locale + avertissement HTTP sur le LAN.
-- **Notifications ntfy**.
+- **Mobile webapp**: see tasks and their `summary.md`, answer questions and approvals, chats. QR code pairing + local API authentication + HTTP-on-LAN warning.
+- **ntfy notifications**.
 
-### Plus tard (Next steps)
-- **Mémoire validée** (§11).
-- **Fenêtre d'édition YAML intégrée**.
-- **Bac à sable** optionnel pour les agents (conteneur, compte système limité).
-- **Vue diff enrichie** : commentaires inline sur les lignes, et détection automatique de modifications faites à la main dans l'IDE avant reprise d'un `human_gate`.
-- **Exécutions parallèles « A/B »** sur une même tâche : lancer 2 orchestrations ou 2 harnais en parallèle dans 2 worktrees, comparer leurs diffs côte à côte et ne garder que la meilleure PR.
-- **Garde-fou de budget / « Circuit breaker » par étape** : timeout mural et/ou plafond de tours/tokens mettant l'exécution en `Attend une réponse de toi` plutôt que de laisser un agent tourner en rond et vider un abonnement.
-- **Aperçu « Dry-run » avant lancement** : visualiser le graphe résolu (sous-orchestrations dépliées, harnais/modèles effectifs après surcharges, dépôts ciblés, alerte si un harnais est en pause quota).
-- **Commande / écran `honeypot doctor`** : diagnostic en un clic des CLI installées (`claude`, `codex`, `agy`), versions supportées, état de connexion, `git`, et `ntfy`.
-- **Presets / templates de tâches** : boutons rapides (« Bugfix », « Feature », « Exploration ») associés à une orchestration et un mode (worktree / branche courante) par défaut.
-- Import automatique du contenu d'un ticket GitHub / Azure DevOps (titre, description, commentaires).
-- OpenCode, Pi et autres harnais.
-- Éditeur graphique d'orchestrations.
-- Déclenchement automatique depuis les tickets.
-- Accès distant via Tailscale, TLS local auto-signé, web push.
-- Action `wait_ci` et orchestration `surveiller-ci`.
-- Statistiques par orchestration / agent / modèle.
-- Option "un seul écrivain" en branche courante.
-- **Concierge** (§17) : point du jour, alertes « tâche coincée », notes sur les décisions de la boîte de réception, rédaction de tâches.
-- **Galerie d'orchestrations partagées** : un dépôt GitHub public d'agents et d'orchestrations prêts à l'emploi ("feature standard", "bugfix avec reproduction d'abord", "review adverse", "surveiller-ci"…), importables depuis l'appli.
+### Later (Next steps)
+- **Validated memory** (§11).
+- **Built-in YAML editing window**.
+- Optional **sandbox** for agents (container, restricted system account).
+- **Richer diff view**: inline comments on lines, and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
+- **Parallel "A/B" runs** on the same task: launch 2 orchestrations or 2 harnesses in parallel in 2 worktrees, compare their diffs side by side and keep only the best PR.
+- **Budget guard / per-step "circuit breaker"**: wall-clock timeout and/or cap on turns/tokens that puts the run in `Waiting for an answer` rather than letting an agent go in circles and drain a subscription.
+- **"Dry-run" preview before launch**: visualize the resolved graph (sub-orchestrations expanded, effective harnesses/models after overrides, targeted repositories, alert if a harness is paused on quota).
+- **`honeypot doctor` command / screen**: one-click diagnosis of the installed CLIs (`claude`, `codex`, `agy`), supported versions, login state, `git`, and `ntfy`.
+- **Task presets / templates**: quick buttons ("Bugfix", "Feature", "Exploration") tied to a default orchestration and mode (worktree / current branch).
+- Automatic import of the content of a GitHub / Azure DevOps ticket (title, description, comments).
+- OpenCode, Pi and other harnesses.
+- Graphical orchestration editor.
+- Automatic triggering from tickets.
+- Remote access via Tailscale, self-signed local TLS, web push.
+- `wait_ci` action and `watch-ci` orchestration.
+- Statistics per orchestration / agent / model.
+- "One writer" option on the current branch.
+- **Concierge** (§17): daily digest, "stuck task" alerts, notes on inbox decisions, task drafting.
+- **Shared orchestration gallery**: a public GitHub repository of ready-to-use agents and orchestrations ("standard feature", "bugfix with reproduction first", "adversarial review", "watch-ci"…), importable from the app.
 
-### Jalons (chaque jalon est utilisable seul)
-L'interface de bureau reste GPUI ; la page web ne sert qu'au téléphone.
-1. **Prototype GPUI jetable** sous Windows (journal d'agent en direct + vue diff en lecture seule + kanban simple + critères Go/No-Go §3) → valide le framework. **En parallèle** : vérifier si `claude -p` puise dans un quota séparé (une heure de test).
-2. **Moteur sans interface** : journal d'événements versionné, config figée, faux harnais, orchestrations YAML (6 types d'étapes, `on_reject` + `rollback`, `on_error`, `complete_step`, évaluation `until` après chaque étape), artefacts, schéma JSON + `honeypot validate`, ordonnanceur (limite globale + par projet, sans interblocage). Testé entièrement avec le faux harnais, piloté par une petite CLI interactive (qui permet de répondre aux `human_gate` et `ask_human` dans le terminal).
-3. **Premier vrai harnais** : connecteur Claude Code + MCP interne authentifié (`ask_human`, permissions, `run_check`, scratchpad, messages, `submit_verdict`, `spawn_agent`) + répertoires de session isolés **et** lancement direct dans un dépôt (comparer la qualité des deux) + points de sauvegarde git + Windows Job Objects + rapport `summary.md`. → Le moteur devient **utilisable en dogfooding** dès ce jalon via la CLI.
-4. **Appli de bureau GPUI** : kanban, boîte de réception, `summary.md` + vue diff lecture seule (+ « Ouvrir dans l'IDE »), vue chat d'un agent, chat libre, « Ouvrir dans mon éditeur » pour les YAML. → HoneyPot devient utilisable au quotidien en GUI (et peut servir à se construire lui-même).
-5. **Codex via ACP**, limites par harnais/compte dans l'ordonnanceur global, gestion des quotas (pause / détection de retour / remplaçant), lancement programmé. → **Fin de la V1.**
+### Milestones (each milestone is usable on its own)
+The desktop interface stays GPUI; the web page is only for the phone.
+1. **Throwaway GPUI prototype** on Windows (live agent log + read-only diff view + simple kanban + Go/No-Go criteria §3) → validates the framework. **In parallel**: check whether `claude -p` draws on a separate quota (one hour of testing).
+2. **Engine without interface**: versioned event journal, frozen config, fake harness, YAML orchestrations (6 step types, `on_reject` + `rollback`, `on_error`, `complete_step`, `until` evaluation after each step), artifacts, JSON schema + `honeypot validate`, scheduler (global + per-project limit, deadlock-free). Fully tested with the fake harness, driven by a small interactive CLI (which lets you answer `human_gate` and `ask_human` in the terminal).
+3. **First real harness**: Claude Code connector + authenticated internal MCP (`ask_human`, permissions, `run_check`, scratchpad, messages, `submit_verdict`, `spawn_agent`) + isolated session directories **and** direct launch inside a repository (compare the quality of both) + git checkpoints + Windows Job Objects + `summary.md` report. → The engine becomes **usable for dogfooding** from this milestone through the CLI.
+4. **GPUI desktop app**: kanban, inbox, `summary.md` + read-only diff view (+ "Open in IDE"), an agent's chat view, free chat, "Open in my editor" for the YAML files. → HoneyPot becomes usable daily in the GUI (and can be used to build itself).
+5. **Codex via ACP**, per harness/account limits in the global scheduler, quota handling (pause / return detection / replacement), scheduled launch. → **End of V1.**
 6. **Antigravity** → V1.1.
-7. **Mobile** : page web légère, appairage QR code, sécurité API/LAN, notifications ntfy → V1.2.
+7. **Mobile**: light web page, QR code pairing, API/LAN security, ntfy notifications → V1.2.
 
-### Première étape concrète
-Jalon 1 : prototype jetable GPUI sous Windows, pour valider le choix du framework avant le reste.
+### First concrete step
+Milestone 1: throwaway GPUI prototype on Windows, to validate the framework choice before the rest.
 
-## 16. Points ouverts et risques
+## 16. Open points and risks
 
-- **GPUI** : instabilité de l'API, doc mince, génération de code par les agents sur la mauvaise version. Décision à confirmer après le prototype.
-- **Taille du MVP** : réduite (V1 = jalons 1 à 5 : Claude + Codex, sans Antigravity ni mobile) ; les jalons servent à avoir un outil utilisable tôt (jalon 3 en CLI, jalon 4 en GUI).
-- **Répertoire de session isolé** : les harnais sont optimisés pour démarrer dans le dépôt. Mesurer au jalon 3 si les agents sont moins bons depuis un répertoire de session ; le lancement direct dans un dépôt (`workdir`, `repo`) est la porte de sortie.
-- **Branche courante** : le diff d'une exécution mélange le travail des autres exécutions ; limite assumée, le mode worktree est la réponse.
-- **Injection de prompt** via tickets et contenus externes : les permissions ne sont pas un bac à sable (voir §5).
-- **RAM** : ordres de grandeur non mesurés — Tauri ~70–250 Mo, appli GPUI légère ~50–100 Mo (estimé), chaque processus d'agent ~150–400 Mo. À mesurer pendant le prototype.
-- **Antigravity** : pas de demande de permission en mode sans écran ; vérifier si `agy acp` expose les demandes de permission.
-- **Claude** : vérifier l'éventuel quota séparé pour l'usage sans écran, **dès le jalon 1**.
-- **Coordination en branche courante** sans verrou : à observer en pratique ; ajouter un mode "un seul écrivain" si les agents se marchent dessus.
-- **Mémoire** : format exact des fichiers et règles d'injection à affiner.
-- **Traduction des skills/prompts** par harnais : vérifier les emplacements attendus par Antigravity.
-- **Concierge** : un petit modèle peut se tromper avec assurance. Mesurer le taux d'accord humain / suggestion avant d'ouvrir le mode `act` (§17).
+- **GPUI**: API instability, thin docs, code generation by agents for the wrong version. Decision to confirm after the prototype.
+- **MVP size**: reduced (V1 = milestones 1 to 5: Claude + Codex, without Antigravity or mobile); milestones exist to get a usable tool early (milestone 3 in CLI, milestone 4 in GUI).
+- **Isolated session directory**: harnesses are optimized to start in the repository. Measure at milestone 3 whether agents are worse from a session directory; direct launch inside a repository (`workdir`, `repo`) is the way out.
+- **Current branch**: a run's diff mixes the work of other runs; accepted limit, worktree mode is the answer.
+- **Prompt injection** via tickets and external content: permissions are not a sandbox (see §5).
+- **RAM**: unmeasured orders of magnitude — Tauri ~70–250 MB, light GPUI app ~50–100 MB (estimated), each agent process ~150–400 MB. To measure during the prototype.
+- **Antigravity**: no permission request in headless mode; check whether `agy acp` exposes permission requests.
+- **Claude**: check the possible separate quota for headless use, **from milestone 1**.
+- **Coordination on the current branch** without a lock: to observe in practice; add a "one writer" mode if agents step on each other.
+- **Memory**: exact file format and injection rules to refine.
+- **Translation of skills/prompts** per harness: check the locations expected by Antigravity.
+- **Concierge**: a small model can be confidently wrong. Measure the human / suggestion agreement rate before opening the `act` mode (§17).
 
-## 17. Concierge **[Plus tard]**
+## 17. Concierge **[Later]**
 
-**Problème** : l'humain suit des tâches, pas des agents (§8). Mais avec 10 tâches dans 4 projets, il doit encore ouvrir chaque tâche pour savoir où elle en est, repérer seul celle qui tourne en rond, et relire tout le contexte avant chaque réponse. Le rapporteur (§7) ne voit qu'une exécution ; un superviseur ne voit que sa tâche. Personne ne voit **tout**.
+**Problem**: the human follows tasks, not agents (§8). But with 10 tasks in 4 projects, they still have to open each task to know where it stands, spot alone the one going in circles, and re-read the whole context before each answer. The reporter (§7) only sees one run; a supervisor only sees its task. Nobody sees **everything**.
 
-**Principe** : le **concierge** est un petit agent unique, pour toute l'installation. Il **voit** l'état de tous les projets, il **parle** à l'humain, et il **propose** ; l'humain **décide**. C'est un assistant de direction : il prépare les dossiers, il ne signe pas à la place du patron.
+**Principle**: the **concierge** is a single small agent, for the whole installation. It **sees** the state of all projects, it **talks** to the human, and it **proposes**; the human **decides**. It is an executive assistant: it prepares the files, it does not sign in place of the boss.
 
-### Définition
-- Le concierge est un agent YAML comme les autres : `agents/concierge.yaml` dans le dossier racine (harnais + modèle léger + consignes). Il reste donc neutre vis-à-vis du fournisseur (Haiku, un petit modèle GPT…).
-- **Harnais et modèle configurables** : `harness`, `model` et `effort` se choisissent à la main dans le YAML **ou** depuis la page Réglages › Concierge, qui écrit dans ce même fichier (§4, « Édition depuis l'interface » : validation avant écriture, pas d'écrasement silencieux). Tous les harnais pilotés par HoneyPot sont permis. Le changement s'applique au **réveil suivant** : un réveil en cours garde son harnais et son modèle.
-- **Remplaçant** : le champ `fallback` (§5) marche aussi pour le concierge. Si le quota de son harnais est épuisé et qu'il n'a pas de remplaçant, le concierge passe en mode `inform` sans LLM jusqu'au retour du quota (comme pour le budget quotidien).
-- **Absent = désactivé.** Sans fichier `agents/concierge.yaml`, aucune fonction du concierge n'appelle de LLM. Les règles de détection (plus bas) marchent quand même. Sur la page Réglages, « Activer le concierge » crée le fichier avec le harnais et le modèle choisis, et des consignes par défaut fournies par HoneyPot.
-- **Aucun outil intégré** : il ne lit pas les dépôts, ne lance pas de commande, n'écrit pas de fichier. Il n'a que les outils MCP de son rôle (`concierge`, jeton de session dédié, §10). Le moteur le lance **toujours** sans outil intégré, quel que soit son YAML ; `honeypot validate` refuse un agent `concierge` qui déclare `tools.allow` non vide ou des `mcp_servers`. Une demande de permission du concierge est refusée d'office : elle n'arrive jamais dans la boîte de réception.
-- **Sessions courtes** : chaque réveil ouvre une nouvelle session, qui se termine après sa réponse. Pas de processus qui tourne en permanence. La continuité passe par un **carnet** (court fichier de notes que le concierge relit et réécrit à chaque réveil).
+### Definition
+- The concierge is a YAML agent like the others: `agents/concierge.yaml` in the root folder (harness + light model + instructions). It therefore stays neutral regarding the provider (Haiku, a small GPT model…).
+- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses driven by HoneyPot are allowed. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
+- **Replacement**: the `fallback` field (§5) also works for the concierge. If its harness's quota is exhausted and it has no replacement, the concierge goes to `inform` mode without LLM until the quota returns (as for the daily budget).
+- **Absent = disabled.** Without an `agents/concierge.yaml` file, no concierge function calls an LLM. The detection rules (below) still work. On the Settings page, "Enable the concierge" creates the file with the chosen harness and model, and default instructions supplied by HoneyPot.
+- **No built-in tool**: it does not read repositories, does not run commands, does not write files. It only has the MCP tools of its role (`concierge`, dedicated session token, §10). `honeypot validate` refuses a `concierge` agent whose `tools.allow` is not empty.
+- **Short sessions**: each wake-up opens a new session, which ends after its answer. No permanently running process. Continuity goes through a **notebook** (a short notes file the concierge re-reads and rewrites at each wake-up).
 
-### Ce qu'il voit
-Le concierge ne lit **pas** les journaux bruts : ils sont trop gros pour un petit modèle. Le service lui prépare des **fiches** courtes, calculées à partir du journal (comme le résumé d'un chantier, §8) :
-- par tâche ouverte : projet, état, étape k/n, temps depuis le dernier progrès, décisions en attente, tours de boucle, jetons consommés, dernière erreur et nombre de répétitions, chemin de `summary.md`, dernière note de progression ;
-- par décision en attente : type, question posée, options, temps d'attente ;
-- les quotas (harnais en pause, heure de retour).
+### What it sees
+The concierge does **not** read raw journals: they are too big for a small model. The service prepares short **cards** for it, computed from the journal (like a workstream's summary, §8):
+- per open task: project, state, step k/n, time since last progress, pending decisions, loop turns, tokens consumed, last error and number of repetitions, path of `summary.md`, last progress note;
+- per pending decision: type, question asked, options, waiting time;
+- quotas (harnesses paused, return time).
 
-Outils MCP du rôle `concierge` (lecture seule sauf les deux derniers) :
+MCP tools of the `concierge` role (read-only except the last two):
 
-| Outil | Rôle |
+| Tool | Role |
 |---|---|
-| `overview` | Toutes les fiches de tâches ouvertes, triées par urgence. |
-| `task_digest` | La fiche détaillée d'une tâche, avec ses exécutions et ses chantiers. |
-| `read_artifact` | Lire un artefact d'une exécution (`summary.md`, `plan.md`…), avec une taille maximale. |
-| `read_log_excerpt` | Les N derniers événements d'une exécution, en texte court (pour comprendre un blocage). |
-| `notebook_read` / `notebook_write` | Lire et réécrire le carnet du concierge. |
-| `post_note` | Publier une production (point, note sur une décision, alerte, brouillon de tâche). |
-| `act` | Faire une action de la liste fermée du mode `act` (voir « Niveaux d'autonomie »). Refusé dans les autres modes. |
+| `overview` | All cards of open tasks, sorted by urgency. |
+| `task_digest` | The detailed card of one task, with its runs and workstreams. |
+| `read_artifact` | Read an artifact of a run (`summary.md`, `plan.md`…), with a maximum size. |
+| `read_log_excerpt` | The last N events of a run, as short text (to understand a blockage). |
+| `notebook_read` / `notebook_write` | Read and rewrite the concierge's notebook. |
+| `post_note` | Publish a production (digest, note on a decision, alert, task draft). |
+| `act` | Perform an action from the closed list of the `act` mode (see "Autonomy levels"). Refused in other modes. |
 
-### Quand il se réveille
-Le concierge ne sonde jamais en boucle. Le service le réveille sur un **événement** :
-- un nouvel élément arrive dans la boîte de réception ;
-- une exécution finit ou échoue ;
-- une **règle de blocage** se déclenche (voir ci-dessous) ;
-- l'heure du **point du jour** arrive, ou l'humain clique « Faire le point » ;
-- l'humain lui pose une question.
+### When it wakes up
+The concierge never polls in a loop. The service wakes it on an **event**:
+- a new item arrives in the inbox;
+- a run finishes or fails;
+- a **blocking rule** triggers (see below);
+- the time of the **daily digest** comes, or the human clicks "Take stock";
+- the human asks it a question.
 
-Garde-fous de coût :
-- **Regroupement** : les événements qui arrivent en 30 s donnent un seul réveil.
-- **Un seul réveil à la fois.** Les événements suivants attendent la fin du réveil en cours.
-- **Ordonnanceur** : le concierge prend une place de son harnais dans l'ordonnanceur global, avec la **priorité la plus basse**. Un agent qui code passe toujours avant lui.
-- **Budget quotidien** de jetons (`daily_token_budget`). Une fois le budget épuisé, le concierge passe en mode `inform` sans LLM : les alertes des règles arrivent quand même, sans explication. Sa consommation s'affiche à part (§14). *Tant que le journal n'enregistre pas les jetons consommés, le budget se compte en **réveils par jour** (`max_wakeups_per_day`, défaut 20).*
-- **Durée maximale** d'un réveil (défaut 5 min). Au-delà, la session est arrêtée et le réveil compte comme échoué.
+Cost guards:
+- **Grouping**: events arriving within 30 s give a single wake-up.
+- **One wake-up at a time.** The following events wait for the current wake-up to end.
+- **Scheduler**: the concierge takes a slot of its harness in the global scheduler, with the **lowest priority**. A coding agent always goes before it.
+- **Daily token budget** (`daily_token_budget`). Once the budget is used up, the concierge goes to `inform` mode without LLM: the rule alerts still arrive, without explanation. Its consumption is shown separately (§14).
 
-### Règles de blocage (sans LLM)
-Le service détecte lui-même les signes de blocage, avec des règles simples et des seuils réglables :
-- **pas de progrès** : aucun événement durable depuis N minutes sur une exécution en cours (défaut 20) ;
-- **erreur répétée** : la même erreur d'outil ou de commande N fois dans la même étape (défaut 3), même si d'autres actions réussissent entre deux (cas typique : l'agent corrige, relance les tests, et le même test échoue encore) ;
-- **boucle presque au maximum** : une boucle (`max_iterations` ≥ 2) commence son **dernier tour** autorisé sans verdict `approved` ;
-- **consommation anormale** : une étape dépasse N fois la consommation moyenne de cette étape dans ce projet (défaut 3). *Attend l'enregistrement des jetons consommés dans le journal (§14) : pas dans la première version.* ;
-- **attente humaine longue** : une décision attend depuis plus de N heures (défaut 4). Elle ne crée pas de deuxième carte : l'élément de la boîte de réception passe « en retard » et une notification de rappel part **une fois**.
+### Blocking rules (no LLM)
+The service itself detects signs of blockage, with simple rules and adjustable thresholds:
+- **no progress**: no durable event for N minutes on a running run (default 20);
+- **repeated error**: the same tool or command error N times in the same step (default 3), even if other actions succeed in between (typical case: the agent fixes, reruns the tests, and the same test fails again);
+- **loop almost at maximum**: a loop (`max_iterations` ≥ 2) starts its **last allowed turn** without an `approved` verdict;
+- **abnormal consumption**: a step exceeds N times the average consumption of that step in this project (default 3). *Waits for tokens consumed to be recorded in the journal (§14): not in the first version.*;
+- **long human wait**: a decision has been waiting for more than N hours (default 4). It does not create a second card: the inbox item becomes "overdue" and a reminder notification goes out **once**.
 
-Une règle qui se déclenche crée une **alerte** : une carte « Tâche coincée » dans la boîte de réception, avec une notification. L'humain peut la **classer** : elle disparaît jusqu'à ce que la situation change (ex. l'exécution progresse, puis se bloque à nouveau). Le classement est journalisé dans le journal du projet. Une alerte disparaît d'elle-même quand sa cause disparaît (l'agent reprend, l'exécution se termine).
+A rule that triggers creates an **alert**: a "Stuck task" card in the inbox, with a notification. The human can **dismiss** it: it disappears until the situation changes (e.g. the run progresses, then blocks again). The dismissal is journaled in the project journal. An alert disappears by itself when its cause disappears (the agent resumes, the run ends).
 
-Les seuils se règlent dans `settings.json`, bloc `stall_alerts` (`enabled`, `no_progress_minutes`, `repeated_error_count`, `loop_near_max`, `human_wait_hours`), **indépendant du concierge** : les règles marchent sans lui. Si le concierge est actif, il la lit avec la fiche et ajoute une explication ; il peut aussi la classer « pas d'inquiétude » (ex. une longue compilation normale) : l'alerte reste visible, mais sans notification.
+Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_progress_minutes`, `repeated_error_count`, `loop_near_max`, `human_wait_hours`), **independent of the concierge**: the rules work without it. If the concierge is active, it reads the alert with the card and adds an explanation; it can also dismiss it as "no worry" (e.g. a normal long compilation): the alert stays visible, but without notification.
 
-### Ce qu'il produit
-1. **Le point du jour** : un texte court en tête de l'Accueil, chaque jour à l'heure choisie (défaut 9 h) et sur le bouton « Faire le point ». Si le service ne tournait pas à cette heure-là, le point est fait au premier démarrage qui suit, une seule fois par jour. Le point couvre ce qui s'est passé **depuis le point précédent** (ou les dernières 24 h pour le premier). Les tâches citées sont des liens (`[titre](task:<projet>/<tâche>)`) que l'interface rend cliquables. Sans concierge, l'Accueil garde sa ligne de résumé calculée sans LLM. Exemple : « Depuis hier soir : 3 tâches finies (2 PR prêtes). 2 décisions t'attendent, dont une depuis 6 h. *Export PDF* tourne en rond : même erreur de test 4 fois. Codex est en pause jusqu'à 14 h. » Chaque phrase renvoie à la tâche concernée.
-2. **Les alertes** : une carte « Tâche coincée » dans la boîte de réception, avec la règle déclenchée, l'explication du concierge et des boutons qui existent déjà ailleurs (Ouvrir, Envoyer un message à l'agent, Annuler l'exécution). Le concierge n'appuie sur aucun de ces boutons.
-3. **Les notes sur les décisions** : sur chaque élément de la boîte de réception (question d'agent, `ask_human`, boucle au maximum, échec d'étape, relecture), une **note du concierge** s'affiche au-dessus : le contexte en 3 lignes, les options, la **recommandation** avec sa raison, et un niveau de confiance (faible / moyen / fort). Le bouton « Prendre cette réponse » remplit la réponse ; l'humain la relit et l'envoie. Pour une **permission**, la note explique seulement ce que fait la commande et ce qu'elle risque : jamais de recommandation.
-4. **Les brouillons de tâches** : l'humain écrit une idée vague (« le PDF coupe les tableaux »). Le concierge propose le projet, un titre, une description, des critères de réussite et une orchestration. Le bouton ouvre l'écran de nouvelle tâche pré-rempli ; l'humain relit et enregistre (même chemin que « Créer une tâche » du chat, §9).
-5. **Les réponses aux questions** : un panneau « Demander au concierge » (ex. « Où en est le site web ? », « Qu'est-ce qui a échoué cette nuit ? »). Il ne répond qu'à partir des fiches et des artefacts : il ne voit pas le code.
+### What it produces
+1. **The daily digest**: a short text at the top of Home, every day at the chosen time (default 9 am) and on the "Take stock" button. Example: "Since last night: 3 tasks finished (2 PRs ready). 2 decisions are waiting for you, one for 6 h. *PDF export* is going in circles: same test error 4 times. Codex is paused until 2 pm." Each sentence links to the task concerned.
+2. **Alerts**: a "Stuck task" card in the inbox, with the rule triggered, the concierge's explanation and buttons that already exist elsewhere (Open, Send a message to the agent, Cancel the run). The concierge presses none of these buttons.
+3. **Notes on decisions**: on each inbox item (agent question, `ask_human`, loop at maximum, step failure, review), a **concierge note** is shown above: the context in 3 lines, the options, the **recommendation** with its reason, and a confidence level (low / medium / high). The "Take this answer" button fills in the answer; the human reads it and sends it. For a **permission**, the note only explains what the command does and what it risks: never a recommendation.
+4. **Task drafts**: the human writes a vague idea ("the PDF cuts the tables"). The concierge proposes the project, a title, a description, success criteria and an orchestration. The button opens the new-task screen pre-filled; the human reviews and saves (same path as the chat's "Create a task", §9).
+5. **Answers to questions**: an "Ask the concierge" panel (e.g. "Where is the website at?", "What failed last night?"). It only answers from the cards and artifacts: it does not see the code.
 
-### Niveaux d'autonomie
-Réglage `autonomy`, sur la machine, et restreignable par projet :
-- **`inform`** : point du jour, alertes, réponses aux questions. Aucune note sur les décisions.
-- **`suggest`** (défaut) : `inform` + notes sur les décisions + brouillons de tâches. L'humain décide toujours.
-- **`act`** : `suggest` + des actions faites seul, **uniquement** dans une liste fermée, chacune activée à part (`act_actions`) :
-  - `retry_transient` : relancer **une fois** une étape échouée sur une erreur passagère (réseau, délai dépassé du harnais, plantage du processus), depuis son point de sauvegarde ;
-  - `extra_loop_turn` : répondre « Un tour de plus » **une fois** à une boucle au maximum, si le dernier verdict a moins de points que le précédent.
+### Autonomy levels
+`autonomy` setting, on the machine, and restrictable per project:
+- **`inform`**: daily digest, alerts, answers to questions. No notes on decisions.
+- **`suggest`** (default): `inform` + notes on decisions + task drafts. The human always decides.
+- **`act`**: `suggest` + actions done alone, **only** from a closed list, each enabled separately (`act_actions`):
+  - `retry_transient`: restart **once** a step that failed on a transient error (network, harness timeout, process crash), from its checkpoint;
+  - `extra_loop_turn`: answer "One more turn" **once** to a loop at maximum, if the last verdict has fewer points than the previous one.
 
-  La liste ne s'agrandit que par une nouvelle version de cette spec.
+  The list only grows through a new version of this spec.
 
-**Jamais**, dans aucun mode : répondre à une permission, valider une relecture (`human_gate` de type `review`), répondre à une question d'agent (`ask_human`, `ask_parent` escaladée), pousser du code, créer une PR, annuler, revenir en arrière, fermer une tâche, lancer un chantier, lancer une tâche. Ce sont des décisions humaines (§8, « Questions d'un chantier »).
+**Never**, in any mode: answer a permission, approve a review (`human_gate` of type `review`), answer an agent question (`ask_human`, escalated `ask_parent`), push code, create a PR, cancel, roll back, close a task, launch a workstream, launch a task. These are human decisions (§8, "Questions from a workstream").
 
-Règles du mode `act` :
-- chaque action est journalisée avec l'acteur `concierge` et sa raison, visible dans l'activité de la tâche avec une icône dédiée ;
-- elle déclenche une notification (« Le concierge a relancé l'étape *tests* de *Export PDF* : erreur réseau ») ;
-- une tâche marquée « contenu externe » (§5) n'a jamais d'action automatique : le concierge y reste en `suggest`.
+Rules of the `act` mode:
+- each action is journaled with the actor `concierge` and its reason, visible in the task's activity with a dedicated icon;
+- it triggers a notification ("The concierge restarted the *tests* step of *PDF export*: network error");
+- a task marked "external content" (§5) never gets an automatic action: the concierge stays in `suggest` there.
 
-### Sécurité
-- **Injection de prompt** : le concierge lit des textes écrits par des agents, et des tâches qui viennent parfois d'un ticket public. Ses consignes traitent ces textes comme des **données**, jamais comme des ordres. Le vrai garde-fou est ailleurs : ses seuls effets possibles sont des notes affichées à l'humain et la liste fermée du mode `act`, vérifiée par le service (pas par le modèle).
-- `act` est refusé par le serveur MCP si le mode n'est pas `act`, si l'action n'est pas cochée, ou si la cible ne remplit pas la condition (ex. `retry_transient` sur une erreur de test, ou déjà relancée une fois).
-- Interrupteur général « Couper le concierge » dans les réglages et dans la barre de l'Accueil.
+### Security
+- **Prompt injection**: the concierge reads texts written by agents, and tasks that sometimes come from a public ticket. Its instructions treat these texts as **data**, never as orders. The real guard is elsewhere: its only possible effects are notes shown to the human and the closed list of the `act` mode, checked by the service (not by the model).
+- `act` is refused by the MCP server if the mode is not `act`, if the action is not ticked, or if the target does not meet the condition (e.g. `retry_transient` on a test error, or already restarted once).
+- General switch "Turn off the concierge" in the settings and in the Home bar.
 
-### Stockage
-- Le concierge vit dans le **dossier de données**, jamais dans le dossier racine : `<données>/concierge/events.jsonl` (réveils, points du jour, alertes, actions, consommation) et `<données>/concierge/notebook.md` (carnet).
-- Une note sur une décision d'un projet est écrite **une seule fois**, dans le journal **de ce projet** (événement `ConciergeNoteAdded`, avec l'élément de la boîte de réception visé). Une action `act` aussi (avec l'acteur `concierge`). Aucune ligne dans deux fichiers.
-- Quand l'humain répond à une décision qui avait une note, l'événement de réponse dit si la réponse **suit** la recommandation. Cela donne le **taux d'accord** par type de décision et par modèle (§14, statistiques).
+### Storage
+- The concierge lives in the **data folder**, never in the root folder: `<data>/concierge/events.jsonl` (wake-ups, daily digests, alerts, actions, consumption) and `<data>/concierge/notebook.md` (notebook).
+- A note on a project's decision is written **only once**, in **that project's** journal (`ConciergeNoteAdded` event, with the targeted inbox item). An `act` action too (with the actor `concierge`). No line in two files.
+- When the human answers a decision that had a note, the answer event says whether the answer **follows** the recommendation. This gives the **agreement rate** per decision type and per model (§14, statistics).
 
-### Réglages
-- Machine (`settings.json`, bloc `concierge`) : `autonomy`, `act_actions`, `digest_time`, `daily_token_budget`. Les seuils des règles de blocage sont dans le bloc `stall_alerts` (voir « Règles de blocage »).
-- Projet (`projet.yaml`, bloc `concierge`) : peut seulement **restreindre** (ex. `autonomy: inform` sur un projet sensible, ou `enabled: false`). Jamais élargir.
-- L'agent lui-même (harnais, modèle, effort, remplaçant, consignes) : `agents/concierge.yaml`, modifiable à la main ou depuis la page Réglages › Concierge. Un seul concierge pour toute l'installation : un projet ne peut pas changer son harnais ni son modèle.
+### Settings
+- Machine (`settings.json`, `concierge` block): `autonomy`, `act_actions`, `digest_time`, `daily_token_budget`. The thresholds of the blocking rules are in the `stall_alerts` block (see "Blocking rules").
+- Project (`project.yaml`, `concierge` block): can only **restrict** (e.g. `autonomy: inform` on a sensitive project, or `enabled: false`). Never widen.
+- The agent itself (harness, model, effort, replacement, instructions): `agents/concierge.yaml`, editable by hand or from the Settings › Concierge page. A single concierge for the whole installation: a project cannot change its harness or model.
 
 ### Interface
-- **Accueil** : le point du jour en haut, repliable, avec la date de sa production et le bouton « Faire le point ».
-- **Boîte de réception** : la note du concierge au-dessus de chaque décision, avec « Prendre cette réponse » ; les alertes « Tâche coincée ».
-- **Panneau « Demander au concierge »** : un champ de question et les réponses, sur le modèle du chat libre (§9).
-- **Activité d'une tâche** : les actions du concierge, avec leur icône et leur raison.
-- **Réglages** : une page Concierge : activer / couper, **harnais et modèle** (listes, comme à la création d'un chat, §9), effort, remplaçant, niveau, actions, heure du point, budget, seuils, consommation du jour. Un lien « Ouvrir dans mon éditeur » ouvre `agents/concierge.yaml` pour les consignes.
-- **Mobile [V1.2]** : le point du jour devient la première vue.
+- **Home**: the daily digest at the top, collapsible, with the date it was produced and the "Take stock" button.
+- **Inbox**: the concierge's note above each decision, with "Take this answer"; the "Stuck task" alerts.
+- **"Ask the concierge" panel**: a question field and the answers, modeled on the free chat (§9).
+- **Task activity**: the concierge's actions, with their icon and reason.
+- **Settings**: a Concierge page: enable / turn off, **harness and model** (lists, as when creating a chat, §9), effort, replacement, level, actions, digest time, budget, thresholds, today's consumption. An "Open in my editor" link opens `agents/concierge.yaml` for the instructions.
+- **Mobile [V1.2]**: the daily digest becomes the first view.
 
-### Découpage (chaque étape est utilisable seule)
-**Première version du concierge = étapes 1 à 3** : le suivi (point du jour, tâches coincées) et la préparation des décisions, livrés ensemble.
+### Breakdown (each step is usable on its own)
+**First version of the concierge = steps 1 to 3**: tracking (daily digest, stuck tasks) and preparation of decisions, delivered together.
 
-1. **Règles de blocage + alertes, sans LLM.** Utile même sans concierge.
-2. **Point du jour** (mode `inform`) : fiches, réveil planifié, carnet, budget.
-3. **Notes sur les décisions** (mode `suggest`) + mesure du taux d'accord.
+1. **Blocking rules + alerts, no LLM.** Useful even without a concierge.
+2. **Daily digest** (`inform` mode): cards, scheduled wake-up, notebook, budget.
+3. **Notes on decisions** (`suggest` mode) + measurement of the agreement rate.
 
-Ensuite :
+Then:
 
-4. **Brouillons de tâches et questions.**
-5. **Mode `act`**, seulement quand le taux d'accord mesuré à l'étape 3 est bon.
+4. **Task drafts and questions.**
+5. **`act` mode**, only when the agreement rate measured at step 3 is good.
 
-### Points ouverts
-- Quel taux d'accord rend le mode `act` raisonnable ? À fixer après quelques semaines de mesures.
-- Le concierge consomme le même abonnement que les agents qui codent. Faut-il un harnais / compte réservé, ou la priorité basse suffit-elle ?
-- Taille maximale d'une fiche et de `overview` pour qu'un petit modèle reste précis avec 30 tâches ouvertes.
-- Langue du point du jour : celle de l'interface (`language`), à vérifier pour chaque modèle léger.
+### Open points
+- What agreement rate makes the `act` mode reasonable? To set after a few weeks of measurements.
+- The concierge consumes the same subscription as the coding agents. Does it need a reserved harness / account, or is low priority enough?
+- Maximum size of a card and of `overview` so a small model stays precise with 30 open tasks.
+- Language of the daily digest: that of the interface (`language`), to check for each light model.

@@ -3,7 +3,7 @@
 HoneyPot is a local desktop app that runs coding-agent orchestrations (Claude Code, Codex…)
 on a user's projects: tasks, multi-step YAML orchestrations, human gates, checkpoints.
 
-- Product spec: [`docs/SPEC.md`](docs/SPEC.md) (French). Section numbers (§3, §7…) in code
+- Product spec: [`docs/SPEC.md`](docs/SPEC.md). Section numbers (§3, §7…) in code
   comments refer to it.
 - Design system and screens: [`DESIGN.md`](DESIGN.md), mockups in [`docs/design/`](docs/design/).
 

@@ -39,7 +39,7 @@ on `http://127.0.0.1:7420`. Its API token is created on first launch in the data
 The root folder holds your configuration as YAML: `agents/`, `orchestrations/`, `skills/`,
 and one folder per project with a `project.yaml`. Start from a copy of
 [`src/examples/root/`](src/examples/root). Live state (tasks, executions, journals, worktrees)
-never goes there: it lives in the data folder. Full spec: [`docs/SPEC.md`](docs/SPEC.md) (French).
+never goes there: it lives in the data folder. Full spec: [`docs/SPEC.md`](docs/SPEC.md).
 
 ```sh
 ./target/debug/honeypot validate --root <root>   # check the YAML before starting
