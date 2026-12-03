@@ -427,7 +427,7 @@
             },
             "workdir": {
               "default": null,
-              "description": "Runs the agent directly in this repository (name declared in `projet.yaml`).",
+              "description": "Runs the agent directly in this repository (name declared in `project.yaml`).",
               "type": [
                 "string",
                 "null"
@@ -582,7 +582,7 @@
               "$ref": "#/$defs/ActionKind"
             },
             "checks": {
-              "description": "Names of the checks (`repos[].checks` of `projet.yaml`) to run for `run_checks`;\nempty = every declared check.",
+              "description": "Names of the checks (`repos[].checks` of `project.yaml`) to run for `run_checks`;\nempty = every declared check.",
               "items": {
                 "type": "string"
               },
@@ -613,7 +613,7 @@
             },
             "repo": {
               "default": null,
-              "description": "Target repository (name declared in `projet.yaml`).",
+              "description": "Target repository (name declared in `project.yaml`).",
               "type": [
                 "string",
                 "null"

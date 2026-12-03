@@ -76,7 +76,7 @@ pub struct ScheduleBody {
     /// `worktree` (default) or `current_branch`.
     #[serde(default)]
     mode: Option<WorkspaceMode>,
-    /// Repositories (names from `projet.yaml`); absent = all of them.
+    /// Repositories (names from `project.yaml`); absent = all of them.
     #[serde(default)]
     repos: Option<Vec<String>>,
 }

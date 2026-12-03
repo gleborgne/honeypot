@@ -38,8 +38,8 @@ Human messages and chats add: 404 `unknown_agent`, `unknown_chat`, `unknown_atta
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/projects` | projects of the root folder and added ones: `id, name, home_dir, added, in_catalog, repos, tasks` |
-| POST | `/projects` | `{"id": "<folder under projets/>"}`; 201 when added, 200 if already; 404 if not in the root folder. With `{"id"?, "config": {..projet.yaml..}}`: creates the project in the root folder, then adds it |
-| DELETE | `/projects/{project}?files=true` | removes from the active list (data kept); 409 if executions are running. `files=true` also deletes `projets/<p>/` (never the repositories) |
+| POST | `/projects` | `{"id": "<folder under projects/>"}`; 201 when added, 200 if already; 404 if not in the root folder. With `{"id"?, "config": {..project.yaml..}}`: creates the project in the root folder, then adds it |
+| DELETE | `/projects/{project}?files=true` | removes from the active list (data kept); 409 if executions are running. `files=true` also deletes `projects/<p>/` (never the repositories) |
 
 ### Catalog (root folder)
 | Method | Path | Notes |
@@ -75,13 +75,13 @@ the YAML files stay the source of truth. Reads return a `hash`; writes send it b
 
 The full contract is at the top of `src/api/config.rs`. Every write is followed by
 `catalog_reloaded` and `config_changed` (`kind, name, project, path, exists`). An "always allow"
-answer (`allow_always_project` / `allow_always_agent`) is written into `projet.yaml` or the agent
+answer (`allow_always_project` / `allow_always_agent`) is written into `project.yaml` or the agent
 file the same way.
 
 ### Tasks and kanban
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/projects/{p}/tasks` | list of task views (`id, project, project_name, title, ...`; `project_name` is the `name` of `projet.yaml`, `null` when the project left the root folder) |
+| GET | `/projects/{p}/tasks` | list of task views (`id, project, project_name, title, ...`; `project_name` is the `name` of `project.yaml`, `null` when the project left the root folder) |
 | POST | `/projects/{p}/tasks` | `{title, description?, success_criteria?, ticket_url?}` -> 201 task view |
 | GET | `/projects/{p}/tasks/{t}` | task view with `executions` |
 | PATCH | `/projects/{p}/tasks/{t}` | `{title?, description?, success_criteria?}` |
@@ -105,14 +105,14 @@ execution starts, and before each agent step, the engine copies them to `attachm
 `task.md` and adds one line about them to `task.md` (a task without attachments gets the same
 `task.md` as before).
 
-Workstream fields of the task view (§8 "Chantiers"): `parent` (only on a workstream:
+Workstream fields of the task view (§8 "Workstreams"): `parent` (only on a workstream:
 `{project, task, found, title, project_name, key?, start}`, `found: false` when the parent is gone)
 and `workstreams` (only on a parent: `{total, family, counts: {family: n}, open_now}`, `family` being
 the most urgent of `your_turn, problem, runs, waiting, done`). A task whose own run is done but that
 has `open_now > 0` (`now` workstreams not final) stays in `in_progress`. `POST .../close` answers 409
 `workstream_active` while a workstream runs.
 
-### Workstreams (§8 "Chantiers")
+### Workstreams (§8 "Workstreams")
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/projects/{p}/tasks/{t}/workstreams` | `{project, task, brief, workstreams: [summary]}` (`brief` as in the task view, `null` without workstream) |

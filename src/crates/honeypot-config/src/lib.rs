@@ -5,7 +5,7 @@
 //!   agents/*.yaml
 //!   orchestrations/*.yaml
 //!   skills/<name>/SKILL.md
-//!   projets/<project>/projet.yaml (+ local agents/, orchestrations/, skills/)
+//!   projects/<project>/project.yaml (+ local agents/, orchestrations/, skills/)
 //! ```
 //!
 //! - [`model`]: the Rust types of the YAML files (also used to generate the JSON schemas).

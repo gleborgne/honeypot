@@ -86,7 +86,7 @@ pub async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<ProjectVi
 
 #[derive(Deserialize)]
 pub struct AddProject {
-    /// Name of the project's folder under `projets/` of the root folder. Optional when
+    /// Name of the project's folder under `projects/` of the root folder. Optional when
     /// `config` is given (a slug of its name).
     id: Option<String>,
     /// Creates the project in the root folder first (`config.rs`).
@@ -128,7 +128,7 @@ pub async fn add(
 
 #[derive(Deserialize)]
 pub struct RemoveQuery {
-    /// Also delete `projets/<p>/` from the root folder (never the repositories).
+    /// Also delete `projects/<p>/` from the root folder (never the repositories).
     #[serde(default)]
     files: bool,
 }

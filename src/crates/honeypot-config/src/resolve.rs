@@ -1,4 +1,4 @@
-//! Resolution of an orchestration (spec §3 "Config figée au lancement", §5, §7).
+//! Resolution of an orchestration (spec §3 "Config frozen at launch", §5, §7).
 //!
 //! [`resolve`] turns a loaded [`Catalog`], a project key and an orchestration name into a
 //! [`ResolvedOrchestration`]: a self-contained, serializable value. The engine copies it into the
@@ -712,7 +712,7 @@ mod tests {
         );
         write(
             r,
-            "projets/p/projet.yaml",
+            "projects/p/project.yaml",
             &format!("name: P\n{project_extra}\n"),
         );
         write(
@@ -769,7 +769,7 @@ mod tests {
 
         // Step override beats the definition; project `network: allow` beats the agent's `ask`.
         let spec = agent_step(&r.root.steps, "spec");
-        assert_eq!(spec.agent.name, "analyste");
+        assert_eq!(spec.agent.name, "analyst");
         assert_eq!(spec.agent.harness, HarnessKind::Codex);
         assert_eq!(spec.agent.model.as_deref(), Some("gpt-5"));
         assert_eq!(spec.agent.permissions.network, mode(PermissionMode::Allow));
@@ -778,24 +778,24 @@ mod tests {
         let ResolvedStep::Supervised(sup) = &r.root.steps[2] else {
             panic!("supervised expected")
         };
-        assert_eq!(sup.supervisor.name, "superviseur");
+        assert_eq!(sup.supervisor.name, "supervisor");
         assert_eq!(sup.allowed_agents[0].name, "dev");
         assert_eq!(sup.max_agents, Some(4));
         // The fallback is resolved in full.
         let fallback = sup.allowed_agents[0].fallback.as_ref().unwrap();
         assert_eq!(fallback.name, "dev-codex");
 
-        // The sub-orchestration is unfolded; the parent overrides `relecteur`'s model.
+        // The sub-orchestration is unfolded; the parent overrides `reviewer`'s model.
         let ResolvedStep::Orchestration(sub) = &r.root.steps[4] else {
             panic!("sub-orchestration expected")
         };
-        assert_eq!(sub.scope.name, "review-adverse");
+        assert_eq!(sub.scope.name, "adversarial-review");
         assert_eq!(sub.scope.input_mapping["plan"], "plan.md");
         let ResolvedStep::Loop(l) = &sub.scope.steps[0] else {
             panic!("loop expected")
         };
         assert_eq!(l.max_iterations, 3);
-        let rel = agent_step(&l.steps, "relecteur");
+        let rel = agent_step(&l.steps, "reviewer");
         assert_eq!(rel.agent.model.as_deref(), Some("opus"));
     }
 
@@ -850,8 +850,8 @@ mod tests {
         let r = dir.path();
         write(r, "skills/tdd/SKILL.md", "root");
         write(r, "skills/shared/SKILL.md", "root");
-        write(r, "projets/p/projet.yaml", "name: P\n");
-        write(r, "projets/p/skills/tdd/SKILL.md", "project");
+        write(r, "projects/p/project.yaml", "name: P\n");
+        write(r, "projects/p/skills/tdd/SKILL.md", "project");
         write(
             r,
             "agents/a.yaml",
@@ -867,7 +867,7 @@ mod tests {
         let resolved = resolve(&catalog, "p", "o").unwrap();
         let agent = &agent_step(&resolved.root.steps, "s").agent;
         // The project's skill wins over the root's.
-        assert_eq!(agent.skill_dirs["tdd"], r.join("projets/p/skills/tdd"));
+        assert_eq!(agent.skill_dirs["tdd"], r.join("projects/p/skills/tdd"));
         assert_eq!(agent.skill_dirs["shared"], r.join("skills/shared"));
         assert_eq!(agent.mcp_servers[0].url.as_deref(), Some("http://h/mcp"));
 
@@ -912,7 +912,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let r = dir.path();
         write(r, "agents/a.yaml", "name: a\nharness: claude\nmodel: m0\n");
-        write(r, "projets/p/projet.yaml", "name: P\n");
+        write(r, "projects/p/project.yaml", "name: P\n");
         write(
             r,
             "orchestrations/leaf.yaml",
@@ -947,7 +947,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let r = dir.path();
         write(r, "agents/a.yaml", "name: a\nharness: fake\n");
-        write(r, "projets/p/projet.yaml", "name: P\n");
+        write(r, "projects/p/project.yaml", "name: P\n");
         write(
             r,
             "orchestrations/inner.yaml",
@@ -1025,7 +1025,7 @@ learned_permissions:
         );
         write(
             r,
-            "projets/p/projet.yaml",
+            "projects/p/project.yaml",
             "name: P\nlearned_permissions:\n  run_commands: [\"cargo test\", \"npm test\"]\n  delete_files: allow\n",
         );
         write(
@@ -1077,7 +1077,7 @@ learned_permissions:
     fn hash_changes_with_content() {
         let catalog = example();
         let a = resolve(&catalog, "demo", "feature-standard").unwrap();
-        let other = resolve(&catalog, "demo", "review-adverse").unwrap();
+        let other = resolve(&catalog, "demo", "adversarial-review").unwrap();
         assert_ne!(a.hash, other.hash);
         let mut tampered = a.clone();
         tampered.root.max_agents = Some(99);
@@ -1093,7 +1093,7 @@ learned_permissions:
             "agents/a.yaml",
             "name: a\nharness: claude\nmodel: sonnet\n",
         );
-        write(r, "projets/p/projet.yaml", "name: P\n");
+        write(r, "projects/p/project.yaml", "name: P\n");
         write(
             r,
             "orchestrations/o.yaml",
@@ -1143,7 +1143,7 @@ learned_permissions:
     fn inconsistent_catalog_gives_diagnostics() {
         let dir = tempfile::tempdir().unwrap();
         let r = dir.path();
-        write(r, "projets/p/projet.yaml", "name: P\n");
+        write(r, "projects/p/project.yaml", "name: P\n");
         write(
             r,
             "orchestrations/a.yaml",
@@ -1182,7 +1182,7 @@ steps:
     fn depth_limit_is_enforced() {
         let dir = tempfile::tempdir().unwrap();
         let r = dir.path();
-        write(r, "projets/p/projet.yaml", "name: P\n");
+        write(r, "projects/p/project.yaml", "name: P\n");
         for (name, next) in [
             ("l1", Some("l2")),
             ("l2", Some("l3")),

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../../schemas/agent.schema.json
-name: relecteur
+name: reviewer
 harness: codex
 instructions: |
   You review the diff (execution.diff) against the plan and the success criteria.

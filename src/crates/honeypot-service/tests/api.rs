@@ -42,7 +42,7 @@ async fn task_runs_through_a_human_gate_to_success() {
     let kanban = service.get(&format!("/projects/{PROJECT}/kanban")).await;
     assert_eq!(column(&kanban, "to_review").len(), 1);
     assert!(column(&kanban, "todo").is_empty());
-    // The card carries the human name of the project (`projet.yaml`).
+    // The card carries the human name of the project (`project.yaml`).
     assert_eq!(column(&kanban, "to_review")[0]["project_name"], "Demo");
 
     // Step times come from the journal: the agent step ran and ended, the gate waits.

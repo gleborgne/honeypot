@@ -1,4 +1,4 @@
-//! Workstreams (§8 "Chantiers dans d'autres projets"): child tasks of a parent task, possibly in
+//! Workstreams (§8 "Workstreams in other projects"): child tasks of a parent task, possibly in
 //! other projects. The DTOs the screens read, and the calls that act on them.
 //!
 //! The workstreams of a parent come with its [`TaskCard`] (the kanban reads them); the routed
@@ -177,7 +177,7 @@ pub struct DecisionLink {
     pub escalation: Option<Escalation>,
 }
 
-/// "Ajouter un chantier": what the dialog sends.
+/// "Add a workstream": what the dialog sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewWorkstream {
     pub project: ProjectId,

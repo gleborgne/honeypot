@@ -128,7 +128,7 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum ProjectAction {
-    /// Adds a project of the root folder (folder name under `projets/`).
+    /// Adds a project of the root folder (folder name under `projects/`).
     Add { id: String },
     /// Removes a project from the active list (its data is kept).
     Remove { id: String },
@@ -199,7 +199,7 @@ struct RunArgs {
 /// Where an "always allow" answer is remembered (written into the root folder).
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 enum AlwaysScope {
-    /// The project's `projet.yaml`, for every agent.
+    /// The project's `project.yaml`, for every agent.
     Project,
     /// The agent's file, in every project that uses it.
     Agent,

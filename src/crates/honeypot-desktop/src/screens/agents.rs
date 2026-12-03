@@ -841,7 +841,7 @@ fn apply_demo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 form.model
                     .update(cx, |s, cx| s.set_value("sonnet", window, cx));
             }
-            shell.agents.pending = Some(Pending::Open("relecteur".into()));
+            shell.agents.pending = Some(Pending::Open("reviewer".into()));
         }
         _ => {}
     }

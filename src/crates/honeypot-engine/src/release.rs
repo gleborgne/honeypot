@@ -28,7 +28,7 @@ pub struct ReleaseTarget {
     pub repos: Vec<ReleaseRepo>,
 }
 
-/// A repository declared in `projet.yaml`.
+/// A repository declared in `project.yaml`.
 #[derive(Debug, Clone)]
 pub struct ReleaseRepo {
     pub name: String,

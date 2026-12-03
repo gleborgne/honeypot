@@ -17,7 +17,7 @@
 //! the project the name is **seen from** (a project definition hides the root one).
 //!
 //! Projects:
-//! - `POST /projects` `{id?, config: ProjectConfig}`: creates `projets/<id>/projet.yaml` and an
+//! - `POST /projects` `{id?, config: ProjectConfig}`: creates `projects/<id>/project.yaml` and an
 //!   empty `AGENTS.md`, then adds the project. `id` defaults to a slug of `config.name`.
 //!   201 `{id, created: true, path, hash}`; 409 `config_exists`. (`{id}` alone adds an existing
 //!   project, as before.)
@@ -30,7 +30,7 @@
 //! - `PUT /projects/{p}/prompt` `{hash|null, text}`: writes `AGENTS.md` (`null` = must not exist
 //!   yet). `Saved`.
 //! - `DELETE /projects/{p}?files=true`: removes the project from HoneyPot and, with `files`,
-//!   deletes `projets/<p>/` (409 `repo_inside_project` when a repository lies inside it). The
+//!   deletes `projects/<p>/` (409 `repo_inside_project` when a repository lies inside it). The
 //!   repositories themselves are never touched.
 //! - `GET /projects/{p}/repos/status`: `[{name, path, exists, git, branch, dirty, ahead, behind}]`
 //!   (read-only; `ahead`/`behind` are `null` without an upstream).
@@ -125,7 +125,7 @@ impl Core {
     }
 
     /// Writes an "always allow" answer into the root folder (spec §5): the project's
-    /// `projet.yaml`, or the file of the agent as seen from the project.
+    /// `project.yaml`, or the file of the agent as seen from the project.
     pub(crate) fn persist_learned(
         &self,
         execution: &ExecutionId,
@@ -455,7 +455,7 @@ pub async fn put_prompt(
     .await
 }
 
-/// Deletes `projets/<p>/` (`DELETE /projects/{p}?files=true`, after removing it).
+/// Deletes `projects/<p>/` (`DELETE /projects/{p}?files=true`, after removing it).
 pub(crate) fn delete_project_files(core: &Core, project: &str) -> ApiResult<()> {
     core.write_root(|w| {
         let dir = w.delete_project_files(project)?;

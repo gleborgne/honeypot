@@ -29,7 +29,7 @@ pub struct ApiRepo {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiProject {
     pub id: ProjectId,
-    /// Human name (`projet.yaml`); `None` when the project left the root folder.
+    /// Human name (`project.yaml`); `None` when the project left the root folder.
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]

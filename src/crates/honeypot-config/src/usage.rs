@@ -181,10 +181,10 @@ mod tests {
         );
         // Project `p` hides the root `dev` with its own.
         w(
-            "projets/p/projet.yaml",
+            "projects/p/project.yaml",
             "name: P\nagents:\n  dev: { model: opus }\n",
         );
-        w("projets/p/agents/dev.yaml", "name: dev\nharness: codex\n");
+        w("projects/p/agents/dev.yaml", "name: dev\nharness: codex\n");
         let catalog = load_root(root);
 
         let root_dev = catalog.agents["dev"].path.clone();

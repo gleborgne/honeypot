@@ -267,7 +267,7 @@ fn group_section(
 }
 
 /// One task: state, name and project, step, why, since when.
-/// "2 chantiers : API avance · Site web à toi": the workstreams of a parent, one line.
+/// "2 workstreams : API avance · Site web à toi": the workstreams of a parent, one line.
 fn workstream_strip(row: &HomeRow) -> Option<Div> {
     if row.workstreams.is_empty() {
         return None;

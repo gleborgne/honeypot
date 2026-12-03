@@ -1,4 +1,4 @@
-//! The fields of `projet.yaml` as a form: name, concurrency and repositories. Used to create a
+//! The fields of `project.yaml` as a form: name, concurrency and repositories. Used to create a
 //! project and to edit one. The keys the form does not show travel untouched in `other`.
 //!
 //! Errors come from the service's diagnostics (`invalid_config`) and are put next to the field
@@ -28,7 +28,7 @@ pub struct RepoRow {
 
 pub struct ProjectForm {
     pub name: Entity<InputState>,
-    /// The folder name under `projets/` (creation only; empty = from the name).
+    /// The folder name under `projects/` (creation only; empty = from the name).
     pub id: Entity<InputState>,
     pub max_agents: Entity<InputState>,
     repos: Vec<RepoRow>,

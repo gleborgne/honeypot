@@ -215,7 +215,7 @@ fn launch_decision(task: &str, title: &str, minutes_ago: u32) -> Decision {
         },
         link: Some(DecisionLink {
             parent: parent_ref(),
-            agent: Some("superviseur".into()),
+            agent: Some("supervisor".into()),
             escalation: None,
         }),
         overdue: false,
@@ -241,7 +241,7 @@ pub(super) fn sample_routed() -> Vec<RoutedQuestion> {
                 "Oui : le champ `participantId`, dans la réponse 201. Voir le plan de la tâche mère."
                     .into(),
             ),
-            answered_by: Some("superviseur".into()),
+            answered_by: Some("supervisor".into()),
             answered_at: Some(mock_ago(54 * 60)),
         },
         RoutedQuestion {

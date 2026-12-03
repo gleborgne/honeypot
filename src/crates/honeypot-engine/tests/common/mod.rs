@@ -294,7 +294,7 @@ impl Fixture {
         let config_root = tmp.path().join("config");
         std::fs::create_dir_all(config_root.join("agents")).unwrap();
         std::fs::create_dir_all(config_root.join("orchestrations")).unwrap();
-        std::fs::create_dir_all(config_root.join("projets").join(PROJECT)).unwrap();
+        std::fs::create_dir_all(config_root.join("projects").join(PROJECT)).unwrap();
         for (name, extra) in agents {
             let harness = if extra.contains("harness:") {
                 String::new()
@@ -318,7 +318,7 @@ impl Fixture {
         }
         let repo_path = repo.display().to_string().replace('\\', "/");
         std::fs::write(
-            config_root.join("projets").join(PROJECT).join("projet.yaml"),
+            config_root.join("projects").join(PROJECT).join("project.yaml"),
             format!(
                 "name: Demo\nrepos:\n  - name: app\n    path: '{repo_path}'\n    checks:\n      status: git status --short\n"
             ),

@@ -549,13 +549,13 @@ pub fn flow(steps: &[Step]) -> Vec<FlowStep> {
 mod tests {
     use super::*;
 
-    const ORCH: &str = "# How we ship a feature.\nname: ship\ndescription: Ship it\nsteps:\n  - id: spec\n    type: agent\n    agent: analyste\n    output: plan.md\n  - id: check\n    type: human_gate\n    kind: review\n    show: [plan.md]\n    on_reject:\n      goto: spec\n  - id: tests\n    type: loop\n    max_iterations: 2\n    until:\n      - human\n    steps:\n      - id: fix\n        type: agent\n        agent: dev\n";
+    const ORCH: &str = "# How we ship a feature.\nname: ship\ndescription: Ship it\nsteps:\n  - id: spec\n    type: agent\n    agent: analyst\n    output: plan.md\n  - id: check\n    type: human_gate\n    kind: review\n    show: [plan.md]\n    on_reject:\n      goto: spec\n  - id: tests\n    type: loop\n    max_iterations: 2\n    until:\n      - human\n    steps:\n      - id: fix\n        type: agent\n        agent: dev\n";
 
     #[test]
     fn steps_round_trip_through_the_form() {
         let orch = parse_orchestration(ORCH).unwrap();
         let drafts: Vec<StepDraft> = orch.steps.iter().map(StepDraft::from_step).collect();
-        assert_eq!(drafts[0].target, "analyste");
+        assert_eq!(drafts[0].target, "analyst");
         assert_eq!(drafts[1].on_reject.as_deref(), Some("spec"));
         let back: Vec<Step> = drafts.iter().map(StepDraft::to_step).collect();
         assert_eq!(

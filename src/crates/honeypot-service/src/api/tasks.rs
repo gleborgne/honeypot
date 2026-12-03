@@ -45,7 +45,7 @@ pub struct ExecutionSummary {
 pub struct TaskView {
     id: TaskId,
     project: ProjectId,
-    /// Human name of the project (`projet.yaml`); `null` when it left the root folder.
+    /// Human name of the project (`project.yaml`); `null` when it left the root folder.
     project_name: Option<String>,
     title: String,
     description: String,

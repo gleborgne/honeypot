@@ -1269,7 +1269,7 @@ impl ServiceClient for MockClient {
         };
         Ok(ProjectSettings {
             id: project.clone(),
-            home: format!("~/HoneyPot/projets/{project}"),
+            home: format!("~/HoneyPot/projects/{project}"),
             repos: vec![
                 RepoSetting {
                     name: "honeypot-core".into(),
@@ -1375,7 +1375,7 @@ impl ServiceClient for MockClient {
                 entries: Vec::new(),
                 live: None,
                 writing: None,
-                home: "~/HoneyPot/projets/honeypot".into(),
+                home: "~/HoneyPot/projects/honeypot".into(),
                 changed: Vec::new(),
             },
         );
@@ -2739,7 +2739,7 @@ fn sample_chats() -> Vec<ChatDetail> {
         entries: Vec::new(),
         live: None,
         writing: None,
-        home: "~/HoneyPot/projets/honeypot".into(),
+        home: "~/HoneyPot/projects/honeypot".into(),
         changed: Vec::new(),
     };
     vec![
@@ -2804,7 +2804,7 @@ fn sample_chats() -> Vec<ChatDetail> {
                 queues_mid_turn: false,
             }),
             writing: Some("plan-v1.md".into()),
-            home: "~/HoneyPot/projets/honeypot".into(),
+            home: "~/HoneyPot/projects/honeypot".into(),
             changed: vec![
                 ("notes/quotas.md".into(), FileChange::Created),
                 ("plan-v1.md".into(), FileChange::Modified),

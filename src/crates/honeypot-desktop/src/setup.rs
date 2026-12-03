@@ -10,7 +10,7 @@ use honeypot_config::{ScaffoldError, scaffold_root};
 use honeypot_store::{DataLayout, MachineSettings};
 
 /// Folders of a root folder: one of them must be there.
-const ROOT_MARKERS: [&str; 3] = ["agents", "orchestrations", "projets"];
+const ROOT_MARKERS: [&str; 3] = ["agents", "orchestrations", "projects"];
 
 /// Why a folder cannot become the root folder. [`Self::message`] gives the translated text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub enum SetupError {
     NotAbsolute(PathBuf),
     Missing(PathBuf),
     NotAFolder(PathBuf),
-    /// A folder without `agents/`, `orchestrations/` or `projets/`.
+    /// A folder without `agents/`, `orchestrations/` or `projects/`.
     NotARoot(PathBuf),
     /// A file the new root folder needs is already there.
     Exists(PathBuf),

@@ -437,7 +437,7 @@ impl Core {
         )
     }
 
-    /// The human name of a project (`name` of its `projet.yaml`); `None` when the project
+    /// The human name of a project (`name` of its `project.yaml`); `None` when the project
     /// is not in the root folder.
     pub fn project_name(&self, project: &ProjectId) -> Option<String> {
         self.catalog()

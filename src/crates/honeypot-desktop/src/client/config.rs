@@ -38,7 +38,7 @@ pub const PERMISSION_CATEGORIES: &[&str] = &[
 
 // ---------------------------------------------------------------- DTOs
 
-/// One repository of a project (`repos:` of `projet.yaml`).
+/// One repository of a project (`repos:` of `project.yaml`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoDraft {
     pub name: String,
@@ -50,7 +50,7 @@ pub struct RepoDraft {
     pub checks: BTreeMap<String, String>,
 }
 
-/// The content of `projet.yaml`.
+/// The content of `project.yaml`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProjectConfigDraft {
     pub name: String,
@@ -335,9 +335,9 @@ pub enum NewOrchestrationSource {
 /// network: call them off the UI thread. `project` is where a file **lives** for a creation,
 /// and the project a name is **seen from** for the others.
 pub trait ConfigClient {
-    /// `projet.yaml` and `AGENTS.md` of a project of the root folder.
+    /// `project.yaml` and `AGENTS.md` of a project of the root folder.
     fn project_config(&self, project: &ProjectId) -> ClientResult<ProjectConfigFile>;
-    /// Creates `projets/<id>/` (id: a slug of the name when `None`) and adds the project.
+    /// Creates `projects/<id>/` (id: a slug of the name when `None`) and adds the project.
     fn create_project(
         &self,
         id: Option<&str>,
@@ -349,7 +349,7 @@ pub trait ConfigClient {
         hash: &str,
         config: &ProjectConfigDraft,
     ) -> ClientResult<WriteOutcome<Saved>>;
-    /// Writes `projet.yaml` from YAML text as typed (comments kept). Same outcomes as
+    /// Writes `project.yaml` from YAML text as typed (comments kept). Same outcomes as
     /// [`Self::save_project_config`]; a YAML error is an `Invalid` diagnostic with its line.
     fn save_project_text(
         &self,
@@ -364,7 +364,7 @@ pub trait ConfigClient {
         hash: Option<&str>,
         text: &str,
     ) -> ClientResult<WriteOutcome<Saved>>;
-    /// Removes the project from HoneyPot; with `files`, also deletes `projets/<id>/`. The
+    /// Removes the project from HoneyPot; with `files`, also deletes `projects/<id>/`. The
     /// repositories are never touched.
     fn delete_project(&self, project: &ProjectId, files: bool) -> ClientResult<()>;
     fn repos_status(&self, project: &ProjectId) -> ClientResult<Vec<RepoStatus>>;
@@ -987,9 +987,9 @@ impl Default for MockConfig {
             }
             def
         };
-        let mut analyste = with(
+        let mut analyst = with(
             agent(
-                "analyste",
+                "analyst",
                 "claude",
                 "opus",
                 "You read the code and write a short spec.\nYou never change a file.",
@@ -1000,14 +1000,14 @@ impl Default for MockConfig {
                 "permissions": {"edit_files": "deny", "run_commands": ["git status*", "git diff*"]},
             }),
         );
-        analyste.effort = Some("high".into());
-        let mut relecteur = agent(
-            "relecteur",
+        analyst.effort = Some("high".into());
+        let mut reviewer = agent(
+            "reviewer",
             "codex",
             "gpt-5",
             "You review the diff against the plan.",
         );
-        relecteur.fallback = Some("analyste".into());
+        reviewer.fallback = Some("analyst".into());
         let honeypot = ProjectId::from("honeypot");
         Self {
             projects: [
@@ -1049,15 +1049,15 @@ impl Default for MockConfig {
             ]
             .into(),
             agents: vec![
-                (None, analyste),
-                (None, agent("superviseur", "claude", "opus", "You split the plan and delegate.")),
-                (None, relecteur),
+                (None, analyst),
+                (None, agent("supervisor", "claude", "opus", "You split the plan and delegate.")),
+                (None, reviewer),
                 (None, agent("dev", "claude", "sonnet", "You implement the plan.")),
                 (
                     None,
                     with(
                         agent(
-                            "relecteur-securite-applications-mobiles-et-api-publiques",
+                            "security-reviewer-for-mobile-apps-and-public-apis",
                             "claude",
                             "opus",
                             "You look for security flaws in the mobile apps and the public API.",
@@ -1086,7 +1086,7 @@ description: For a new feature. A spec is written, you approve the plan, several
 steps:
   - id: spec
     type: agent
-    agent: analyste
+    agent: analyst
     input: task.md
     output: plan.md
   - id: validation-plan
@@ -1096,13 +1096,13 @@ steps:
     on_reject: { goto: spec }
   - id: implementation
     type: supervised
-    supervisor: superviseur
+    supervisor: supervisor
     allowed_agents: [dev]
     max_agents: 3
     input: plan.md
   - id: review
     type: orchestration
-    use: review-adverse
+    use: adversarial-review
   - id: relecture-humaine
     type: human_gate
     kind: review
@@ -1116,7 +1116,7 @@ steps:
     type: action
     action: create_pr
 "#.into()),
-                (None, "review-adverse".into(), r#"name: review-adverse
+                (None, "adversarial-review".into(), r#"name: adversarial-review
 description: A reviewer looks for flaws, a supervisor has them fixed, until the reviewer approves.
 inputs: [plan]
 outputs: [verdict, findings]
@@ -1126,16 +1126,16 @@ steps:
     max_iterations: 3
     exit: any
     until:
-      - verdict: { from: relecteur, equals: approved }
+      - verdict: { from: reviewer, equals: approved }
     steps:
-      - id: relecteur
+      - id: reviewer
         type: agent
-        agent: relecteur
+        agent: reviewer
         input: [plan, execution.diff]
         output: [findings, verdict]
       - id: correctif
         type: supervised
-        supervisor: superviseur
+        supervisor: supervisor
         allowed_agents: [dev]
         input: findings
 "#.into()),
@@ -1172,7 +1172,7 @@ description: Moves one legacy service at a time to the new platform, with a huma
 steps:
   - id: inventaire-des-dependances-du-service
     type: agent
-    agent: relecteur-securite-applications-mobiles-et-api-publiques
+    agent: security-reviewer-for-mobile-apps-and-public-apis
     input: task.md
     output: inventaire.md
   - id: validation
@@ -1186,12 +1186,12 @@ description: For a question. An agent searches, then writes a report. The code d
 steps:
   - id: recherche
     type: agent
-    agent: analyste
+    agent: analyst
     input: task.md
     output: notes.md
   - id: rapport
     type: agent
-    agent: relecteur
+    agent: reviewer
     input: notes.md
     output: summary.md
   - id: lecture
@@ -1199,7 +1199,7 @@ steps:
     kind: question
     show: summary.md
 "#.into()),
-                (Some(honeypot.clone()), "surveiller-ci".into(), r#"name: surveiller-ci
+                (Some(honeypot.clone()), "watch-ci".into(), r#"name: watch-ci
 description: After a PR. HoneyPot waits for the CI and starts an agent to fix it when it fails.
 steps:
   - id: attendre-ci
@@ -1279,7 +1279,7 @@ impl MockConfig {
     fn file_path(location: Option<&ProjectId>, dir: &str, name: &str) -> PathBuf {
         let base = location.map_or_else(
             || "~/HoneyPot".to_owned(),
-            |p| format!("~/HoneyPot/projets/{p}"),
+            |p| format!("~/HoneyPot/projects/{p}"),
         );
         PathBuf::from(format!("{base}/{dir}/{name}.yaml"))
     }
@@ -1463,12 +1463,12 @@ impl ConfigClient for MockClient {
         let text = project_yaml(config);
         Ok(ProjectConfigFile {
             id: project.clone(),
-            path: PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml")),
+            path: PathBuf::from(format!("~/HoneyPot/projects/{project}/project.yaml")),
             hash: mock_hash(&text),
             text,
             config: config.clone(),
             prompt: PromptFile {
-                path: PathBuf::from(format!("~/HoneyPot/projets/{project}/AGENTS.md")),
+                path: PathBuf::from(format!("~/HoneyPot/projects/{project}/AGENTS.md")),
                 hash: Some(mock_hash(prompt)),
                 text: prompt.clone(),
             },
@@ -1522,7 +1522,7 @@ impl ConfigClient for MockClient {
         }
         entry.0 = config.clone();
         let text = project_yaml(config);
-        let path = PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml"));
+        let path = PathBuf::from(format!("~/HoneyPot/projects/{project}/project.yaml"));
         drop(s);
         self.notify_changed();
         Ok(WriteOutcome::Saved(saved(path, &text)))
@@ -1539,7 +1539,7 @@ impl ConfigClient for MockClient {
             Err(e) => {
                 let line = e.location().and_then(|l| u32::try_from(l.line()).ok());
                 let mut d = mock_diagnostic("config.diag.read_error", &e.to_string(), line);
-                d.path = PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml"));
+                d.path = PathBuf::from(format!("~/HoneyPot/projects/{project}/project.yaml"));
                 return Ok(WriteOutcome::Invalid(vec![d]));
             }
         };
@@ -1549,7 +1549,7 @@ impl ConfigClient for MockClient {
                 "max_agents must be at least 1",
                 None,
             );
-            d.path = PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml"));
+            d.path = PathBuf::from(format!("~/HoneyPot/projects/{project}/project.yaml"));
             return Ok(WriteOutcome::Invalid(vec![d]));
         }
         let mut s = self.config_state();
@@ -1564,7 +1564,7 @@ impl ConfigClient for MockClient {
             });
         }
         entry.0 = config.clone();
-        let path = PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml"));
+        let path = PathBuf::from(format!("~/HoneyPot/projects/{project}/project.yaml"));
         drop(s);
         self.notify_changed();
         Ok(WriteOutcome::Saved(saved(path, &project_yaml(&config))))
@@ -1588,7 +1588,7 @@ impl ConfigClient for MockClient {
             });
         }
         entry.1 = text.to_owned();
-        let path = PathBuf::from(format!("~/HoneyPot/projets/{project}/AGENTS.md"));
+        let path = PathBuf::from(format!("~/HoneyPot/projects/{project}/AGENTS.md"));
         Ok(WriteOutcome::Saved(saved(path, text)))
     }
 
@@ -1630,7 +1630,7 @@ impl ConfigClient for MockClient {
         }
         Ok(LearnedPermissions {
             project: ProjectLearned {
-                path: PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml")),
+                path: PathBuf::from(format!("~/HoneyPot/projects/{project}/project.yaml")),
                 rules: s.learned.get(project).cloned().unwrap_or_default(),
             },
             agents: s
@@ -1684,7 +1684,7 @@ impl ConfigClient for MockClient {
                 message: rule.category.clone(),
             });
         }
-        let path = PathBuf::from(format!("~/HoneyPot/projets/{project}/projet.yaml"));
+        let path = PathBuf::from(format!("~/HoneyPot/projects/{project}/project.yaml"));
         Ok(WriteOutcome::Saved(saved(path, &rule.category)))
     }
 
@@ -1838,7 +1838,7 @@ impl ConfigClient for MockClient {
                 name,
                 agent,
             } => {
-                let agent = agent.as_deref().unwrap_or("analyste");
+                let agent = agent.as_deref().unwrap_or("analyst");
                 if template == "plan-then-build" {
                     format!(
                         "name: {name}\nsteps:\n  - id: plan\n    type: agent\n    agent: {agent}\n    input: task.md\n    output: plan.md\n  - id: plan-review\n    type: human_gate\n    kind: review\n    show: plan.md\n    on_reject: {{ goto: plan }}\n  - id: build\n    type: agent\n    agent: {agent}\n    input: plan.md\n"

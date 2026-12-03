@@ -1,4 +1,4 @@
-//! Workstreams (§8, "Chantiers dans d'autres projets"): how the state of a workstream
+//! Workstreams (§8, "Workstreams in other projects"): how the state of a workstream
 //! reads from its parent task, and how the parts of a task add up.
 //!
 //! The parent task shows the state of its most urgent part, in this order:

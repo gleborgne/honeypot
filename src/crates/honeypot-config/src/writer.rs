@@ -64,7 +64,7 @@ impl FileKind {
         match self {
             Self::Agent => "agent.schema.json",
             Self::Orchestration => "orchestration.schema.json",
-            Self::Project => "projet.schema.json",
+            Self::Project => "project.schema.json",
         }
     }
 }
@@ -438,7 +438,7 @@ pub fn check_candidate(
         .collect()
 }
 
-/// Checks of `projet.yaml` that [`validate`] does not make (it trusts the loader for them).
+/// Checks of `project.yaml` that [`validate`] does not make (it trusts the loader for them).
 fn project_checks(
     catalog: &Catalog,
     key: &str,
@@ -957,7 +957,7 @@ impl<'a> RootWriter<'a> {
 
     // -- projects --------------------------------------------------------------
 
-    /// Creates `projets/<key>/` with `projet.yaml` and an empty `AGENTS.md`.
+    /// Creates `projects/<key>/` with `project.yaml` and an empty `AGENTS.md`.
     pub fn create_project(&self, key: &str, config: &ProjectConfig) -> Result<Saved, WriteError> {
         if !is_valid_name(key) {
             return Err(WriteError::InvalidName(key.to_owned()));
@@ -975,7 +975,7 @@ impl<'a> RootWriter<'a> {
         Ok(saved)
     }
 
-    /// Replaces the content of `projet.yaml` (targeted patch, see the module documentation).
+    /// Replaces the content of `project.yaml` (targeted patch, see the module documentation).
     pub fn update_project(
         &self,
         key: &str,
@@ -989,7 +989,7 @@ impl<'a> RootWriter<'a> {
         self.commit(Some(key), &path, &Candidate::Project(config.clone()), &text)
     }
 
-    /// Replaces `projet.yaml` with YAML text as typed (comments kept). Validated like
+    /// Replaces `project.yaml` with YAML text as typed (comments kept). Validated like
     /// [`Self::update_project`]; the schema header of the file is kept when the text has none.
     pub fn update_project_text(
         &self,
@@ -1034,7 +1034,7 @@ impl<'a> RootWriter<'a> {
         })
     }
 
-    /// Deletes the project's home folder (`projets/<key>/`). Refused when a repository of the
+    /// Deletes the project's home folder (`projects/<key>/`). Refused when a repository of the
     /// project sits inside it: the user's repositories are never touched.
     pub fn delete_project_files(&self, key: &str) -> Result<PathBuf, WriteError> {
         if !is_valid_name(key) {
@@ -1508,7 +1508,11 @@ mod tests {
             "# yaml-language-server: $schema=../schemas/agent.schema.json"
         );
         assert_eq!(
-            schema_header(root, &root.join("projets/p/agents/a.yaml"), FileKind::Agent),
+            schema_header(
+                root,
+                &root.join("projects/p/agents/a.yaml"),
+                FileKind::Agent
+            ),
             "# yaml-language-server: $schema=../../../schemas/agent.schema.json"
         );
         let moved = with_header(
@@ -1544,7 +1548,7 @@ mod tests {
         let saved = writer.create_project("my-app", &config).unwrap();
         let text = fs::read_to_string(&saved.path).unwrap();
         assert!(
-            text.starts_with("# yaml-language-server: $schema=../../schemas/projet.schema.json\n")
+            text.starts_with("# yaml-language-server: $schema=../../schemas/project.schema.json\n")
         );
         assert_eq!(saved.hash, content_hash(&text));
         assert_eq!(
@@ -1555,7 +1559,7 @@ mod tests {
             fs::read_to_string(writer.prompt_file("my-app")).unwrap(),
             ""
         );
-        assert!(tmp.path().join("schemas/projet.schema.json").is_file());
+        assert!(tmp.path().join("schemas/project.schema.json").is_file());
         assert!(matches!(
             writer.create_project("my-app", &config),
             Err(WriteError::Exists(_))
@@ -1633,7 +1637,7 @@ mod tests {
         assert!(keys.contains(&"config.diag.empty_field"), "{keys:?}");
         assert!(keys.contains(&"config.diag.duplicate_repo"), "{keys:?}");
         assert!(keys.contains(&"config.diag.max_agents_zero"), "{keys:?}");
-        assert!(!tmp.path().join("projets/p").exists(), "nothing written");
+        assert!(!tmp.path().join("projects/p").exists(), "nothing written");
     }
 
     #[test]

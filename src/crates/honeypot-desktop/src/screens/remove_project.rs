@@ -1,5 +1,5 @@
 //! Confirmation dialog of "Remove the project" (project page). The project leaves HoneyPot; on
-//! request its folder (`projets/<id>/`: `projet.yaml`, `AGENTS.md`, its agents and
+//! request its folder (`projects/<id>/`: `project.yaml`, `AGENTS.md`, its agents and
 //! orchestrations) is deleted too. The repositories are never touched. The service refuses while
 //! an execution of the project is live, and keeps the folder when a repository lies inside it.
 

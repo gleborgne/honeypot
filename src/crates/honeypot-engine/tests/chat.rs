@@ -20,7 +20,7 @@ fn spec(f: &Fixture, chat: &ChatId) -> ChatSpec {
     ChatSpec {
         project: f.project(),
         chat: chat.clone(),
-        home: f.config_root.join("projets").join(PROJECT),
+        home: f.config_root.join("projects").join(PROJECT),
         repos: vec![f.repo.clone()],
         agent: default_chat_agent(HarnessKind::Fake, Some("fake-model".into())),
     }
@@ -110,7 +110,7 @@ async fn a_chat_session_starts_in_the_home_folder_and_lives_across_turns() {
     let session = &sessions[0];
     assert_eq!(
         session.spec.workdir,
-        f.config_root.join("projets").join(PROJECT)
+        f.config_root.join("projects").join(PROJECT)
     );
     assert_eq!(session.additional_dirs, vec![f.repo.clone()]);
     assert_eq!(session.spec.model.as_deref(), Some("fake-model"));

@@ -59,7 +59,7 @@ macro_rules! generated_id {
 }
 
 string_id!(
-    /// Project identifier: the name of its home folder (`projets/<id>/`).
+    /// Project identifier: the name of its home folder (`projects/<id>/`).
     ProjectId
 );
 string_id!(

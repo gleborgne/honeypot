@@ -29,7 +29,7 @@ pub enum WorkspaceMode {
 #[derive(Debug, Clone)]
 pub struct RepoWorkspace {
     pub name: String,
-    /// The repository declared in `projet.yaml`.
+    /// The repository declared in `project.yaml`.
     pub source: PathBuf,
     /// Where agents work: `source`, or the worktree.
     pub workdir: PathBuf,

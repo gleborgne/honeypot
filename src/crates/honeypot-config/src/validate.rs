@@ -572,8 +572,8 @@ steps:
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "skills/tdd/SKILL.md", "---\nname: tdd\n---\n");
         write(dir.path(), "skills/not-a-skill/readme.txt", "x");
-        write(dir.path(), "projets/p/projet.yaml", "name: P\n");
-        write(dir.path(), "projets/p/skills/local/SKILL.md", "x");
+        write(dir.path(), "projects/p/project.yaml", "name: P\n");
+        write(dir.path(), "projects/p/skills/local/SKILL.md", "x");
         write(
             dir.path(),
             "agents/dev.yaml",
@@ -581,7 +581,7 @@ steps:
         );
         write(
             dir.path(),
-            "projets/p/agents/pdev.yaml",
+            "projects/p/agents/pdev.yaml",
             "name: pdev\nharness: claude\nskills: [tdd, local]\n",
         );
         let catalog = load_root(dir.path());
@@ -752,10 +752,10 @@ tools:
             "agents/dev.yaml",
             "name: dev\nharness: claude\n",
         );
-        write(dir.path(), "projets/p/projet.yaml", "name: P\n");
+        write(dir.path(), "projects/p/project.yaml", "name: P\n");
         write(
             dir.path(),
-            "projets/p/agents/dev.yaml",
+            "projects/p/agents/dev.yaml",
             "name: dev\nharness: codex\n",
         );
         let catalog = load_root(dir.path());

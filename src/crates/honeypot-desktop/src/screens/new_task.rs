@@ -741,7 +741,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let mut projects = div().flex().flex_wrap().gap_2();
     for project in &shell.store.projects {
         let id = project.id.clone();
-        // The human name on the button; the id (folder under `projets/`) in its tooltip.
+        // The human name on the button; the id (folder under `projects/`) in its tooltip.
         let tip = trf("ui.new_task.project_id", &[("id", id.to_string())]);
         projects = projects.child(with_tooltip(
             choice(

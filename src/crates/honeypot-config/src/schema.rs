@@ -16,7 +16,7 @@ pub fn all() -> Vec<(&'static str, serde_json::Value)> {
             "orchestration.schema.json",
             schema_for!(Orchestration).to_value(),
         ),
-        ("projet.schema.json", schema_for!(ProjectConfig).to_value()),
+        ("project.schema.json", schema_for!(ProjectConfig).to_value()),
     ]
 }
 

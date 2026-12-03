@@ -110,7 +110,7 @@ impl Env {
         std::fs::write(root.join("orchestrations/fake-flow.yaml"), FAKE_FLOW).unwrap();
         let repo_path = repo.display().to_string().replace('\\', "/");
         std::fs::write(
-            root.join("projets").join(PROJECT).join("projet.yaml"),
+            root.join("projects").join(PROJECT).join("project.yaml"),
             format!("name: Demo\nrepos:\n  - name: app\n    path: '{repo_path}'\n"),
         )
         .unwrap();

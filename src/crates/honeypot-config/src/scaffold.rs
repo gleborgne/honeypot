@@ -5,7 +5,7 @@
 //!   agents/chat.yaml                  ← agent of the free chats (§9)
 //!   agents/dev.yaml                   ← a developer agent
 //!   orchestrations/dev-review.yaml    ← dev, then a human review of the diff
-//!   projets/                          ← one folder per project
+//!   projects/                          ← one folder per project
 //!   schemas/*.schema.json             ← editor autocompletion for the files above
 //! ```
 //!
@@ -142,7 +142,7 @@ mod tests {
         let root = dir.path().join("HoneyPot");
         let written = scaffold_root(&root).unwrap();
         assert!(written.iter().all(|p| p.is_file()));
-        assert!(root.join("projets").is_dir());
+        assert!(root.join("projects").is_dir());
 
         let mut catalog = load_root(&root);
         validate(&mut catalog);

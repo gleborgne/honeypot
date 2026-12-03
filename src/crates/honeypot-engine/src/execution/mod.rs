@@ -160,7 +160,7 @@ pub struct StartRequest {
     /// Frozen configuration (journaled in `Started`).
     pub resolved: ResolvedOrchestration,
     pub mode: WorkspaceMode,
-    /// Selected repositories (names from `projet.yaml`); `None` = all of them.
+    /// Selected repositories (names from `project.yaml`); `None` = all of them.
     pub repos: Option<Vec<String>>,
 }
 

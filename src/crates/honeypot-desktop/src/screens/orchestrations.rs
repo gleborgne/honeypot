@@ -346,7 +346,7 @@ pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     if st.doc.is_none() && !st.opening && st.new.is_none() {
         let wanted = match st.demo.as_deref() {
             Some("orch-long") => st.list.iter().find(|o| o.id.len() > 30),
-            Some("orch-delete") => st.list.iter().find(|o| o.id == "review-adverse"),
+            Some("orch-delete") => st.list.iter().find(|o| o.id == "adversarial-review"),
             _ => None,
         };
         if let Some(name) = wanted.or(st.list.first()).map(|o| o.id.clone()) {
@@ -887,7 +887,7 @@ fn apply_demo(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 let text = d
                     .doc
                     .text(cx)
-                    .replacen("agent: analyste", "agent: architecte", 1);
+                    .replacen("agent: analyst", "agent: architecte", 1);
                 d.doc.set_text(text, window, cx);
                 d.doc.generation += 1;
                 let generation = d.doc.generation;

@@ -13,9 +13,9 @@ use serde::de::DeserializeOwned;
 use crate::model::{AgentDef, Orchestration, ProjectConfig};
 
 /// Name of the projects folder inside the root folder.
-pub const PROJECTS_DIR: &str = "projets";
+pub const PROJECTS_DIR: &str = "projects";
 /// Name of a project's config file.
-pub const PROJECT_FILE: &str = "projet.yaml";
+pub const PROJECT_FILE: &str = "project.yaml";
 /// Name of the skills folder (root folder and project home folders).
 pub const SKILLS_DIR: &str = "skills";
 /// File that makes a folder of `skills/` a skill.

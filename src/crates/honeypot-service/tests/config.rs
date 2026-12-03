@@ -39,13 +39,13 @@ async fn project_create_read_update_and_delete() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert_eq!(created["id"], "shop-front");
-    let file = env.root.join("projets/shop-front/projet.yaml");
+    let file = env.root.join("projects/shop-front/project.yaml");
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(
         text.starts_with("# yaml-language-server: $schema="),
         "{text}"
     );
-    assert!(env.root.join("projets/shop-front/AGENTS.md").is_file());
+    assert!(env.root.join("projects/shop-front/AGENTS.md").is_file());
     let projects = service.get("/projects").await;
     let shop = projects
         .as_array()
@@ -194,7 +194,7 @@ async fn project_create_read_update_and_delete() {
     )
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert!(!env.root.join("projets/shop-front").exists());
+    assert!(!env.root.join("projects/shop-front").exists());
     assert!(env.repo.join("README.md").is_file());
     let projects = service.get("/projects").await;
     assert!(
@@ -232,7 +232,7 @@ async fn agents_crud_with_used_by() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    assert!(env.root.join("projets/demo/agents/checker.yaml").is_file());
+    assert!(env.root.join("projects/demo/agents/checker.yaml").is_file());
     let read = service
         .get(&format!("/catalog/agents/checker?project={PROJECT}"))
         .await;
@@ -313,7 +313,7 @@ async fn agents_crud_with_used_by() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(!env.root.join("projets/demo/agents/checker.yaml").exists());
+    assert!(!env.root.join("projects/demo/agents/checker.yaml").exists());
     let (status, _) = call(
         &service,
         Method::DELETE,
@@ -426,7 +426,7 @@ async fn orchestrations_text_validation_and_used_by() {
 }
 
 /// The agent asks to run `npm test`; "always allow for the project" writes the rule into
-/// `projet.yaml`, and it can be revoked.
+/// `project.yaml`, and it can be revoked.
 const PERMISSION_SCRIPT: &str = r#"
 turns:
   - events:
@@ -453,7 +453,7 @@ async fn always_allow_for_the_project_is_written_and_revoked() {
     .await;
     assert!(status.is_success(), "{status} {body}");
 
-    let learned = wait_for("the learned rule in projet.yaml", || async {
+    let learned = wait_for("the learned rule in project.yaml", || async {
         let learned = service
             .get(&format!("/projects/{PROJECT}/learned-permissions"))
             .await;
@@ -461,7 +461,7 @@ async fn always_allow_for_the_project_is_written_and_revoked() {
     })
     .await;
     assert_eq!(learned["project"]["rules"]["run_commands"][0], "npm test");
-    let text = std::fs::read_to_string(env.root.join("projets/demo/projet.yaml")).unwrap();
+    let text = std::fs::read_to_string(env.root.join("projects/demo/project.yaml")).unwrap();
     assert!(text.contains("learned_permissions"), "{text}");
 
     let (status, body) = call(
@@ -472,7 +472,7 @@ async fn always_allow_for_the_project_is_written_and_revoked() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let text = std::fs::read_to_string(env.root.join("projets/demo/projet.yaml")).unwrap();
+    let text = std::fs::read_to_string(env.root.join("projects/demo/project.yaml")).unwrap();
     assert!(!text.contains("learned_permissions"), "{text}");
     let (status, body) = call(
         &service,

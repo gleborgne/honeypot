@@ -1,5 +1,5 @@
 //! Projects: the list of the projects, the creation of one, and the page of one project, where
-//! everything of `projet.yaml` and `AGENTS.md` is seen and edited. The settings of the machine
+//! everything of `project.yaml` and `AGENTS.md` is seen and edited. The settings of the machine
 //! (language, notifications, harnesses) are in `global_settings.rs`.
 //!
 //! - All projects (header filter on "All projects"): the list, or how to create the first one.
@@ -261,7 +261,7 @@ pub fn refresh(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) 
     }
 }
 
-/// The name of a project (`projet.yaml`), as the service lists it; its id while unknown.
+/// The name of a project (`project.yaml`), as the service lists it; its id while unknown.
 pub fn project_name(shell: &Shell, project: &ProjectId) -> String {
     shell
         .store
@@ -826,7 +826,7 @@ fn diag(
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect(),
         message: message.to_string(),
-        path: "projet.yaml".into(),
+        path: "project.yaml".into(),
         line,
         column: None,
     }
@@ -1003,7 +1003,7 @@ fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         .global
         .view
         .as_ref()
-        .map(|v| v.active_root.join("projets"));
+        .map(|v| v.active_root.join("projects"));
     let mut actions = div().flex().gap_2().child(
         button_with_icon(
             "settings-create-first",
@@ -1514,7 +1514,7 @@ fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                 .py_1()
                 .child(
                     div()
-                        // Agent ids run long (`relecteur-securite-applicative`): the model
+                        // Agent ids run long (`security-reviewer-applications`): the model
                         // column has room to give.
                         .w(px(260.))
                         .flex_none()

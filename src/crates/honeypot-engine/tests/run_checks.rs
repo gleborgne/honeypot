@@ -1,4 +1,4 @@
-//! The `run_checks` action (spec §7): the checks declared in `projet.yaml`, run through the
+//! The `run_checks` action (spec §7): the checks declared in `project.yaml`, run through the
 //! per-repository check lock, reported in one artifact.
 
 #![allow(clippy::unwrap_used)]
@@ -15,7 +15,7 @@ fn orchestration(step_extra: &str) -> String {
     )
 }
 
-/// Rewrites `projet.yaml` with `app` (and `lib` when given) declaring the given checks.
+/// Rewrites `project.yaml` with `app` (and `lib` when given) declaring the given checks.
 fn declare(f: &Fixture, app: &str, lib: Option<&str>) {
     let app_path = f.repo.display().to_string().replace('\\', "/");
     let mut yaml = format!("name: Demo\nrepos:\n  - name: app\n    path: '{app_path}'\n{app}");
@@ -27,9 +27,9 @@ fn declare(f: &Fixture, app: &str, lib: Option<&str>) {
     }
     std::fs::write(
         f.config_root
-            .join("projets")
+            .join("projects")
             .join(PROJECT)
-            .join("projet.yaml"),
+            .join("project.yaml"),
         yaml,
     )
     .unwrap();
@@ -171,7 +171,7 @@ fn an_unknown_check_name_is_a_validation_error_in_a_project() {
     declare(&f, "    checks:\n      build: echo ok\n", None);
     let dir = f
         .config_root
-        .join("projets")
+        .join("projects")
         .join(PROJECT)
         .join("orchestrations");
     std::fs::create_dir_all(&dir).unwrap();

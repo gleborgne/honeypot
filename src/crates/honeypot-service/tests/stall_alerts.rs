@@ -63,7 +63,7 @@ fn env_with_slow_check() -> Env {
     let env = Env::new();
     let repo_path = env.repo.display().to_string().replace('\\', "/");
     std::fs::write(
-        env.root.join("projets").join(PROJECT).join("projet.yaml"),
+        env.root.join("projects").join(PROJECT).join("project.yaml"),
         format!(
             "name: Demo\nrepos:\n  - name: app\n    path: '{repo_path}'\n    checks:\n      slow: '{SLOW_CHECK}'\n"
         ),

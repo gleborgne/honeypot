@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../../schemas/orchestration.schema.json
-name: review-adverse
+name: adversarial-review
 inputs: [plan]
 outputs: [verdict, findings]
 steps:
@@ -8,15 +8,15 @@ steps:
     max_iterations: 3
     exit: any
     until:
-      - verdict: { from: relecteur, equals: approved }
+      - verdict: { from: reviewer, equals: approved }
     steps:
-      - id: relecteur
+      - id: reviewer
         type: agent
-        agent: relecteur
+        agent: reviewer
         input: [plan, execution.diff]
         output: [findings, verdict]
       - id: correctif
         type: supervised
-        supervisor: superviseur
+        supervisor: supervisor
         allowed_agents: [dev]
         input: findings

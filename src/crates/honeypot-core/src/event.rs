@@ -112,7 +112,7 @@ pub enum ProjectEvent {
         /// Task created from external content (prompt injection risk, §5).
         #[serde(default)]
         external_content: bool,
-        /// The task is a workstream (§8, "Chantiers"): a child of a task of this or
+        /// The task is a workstream (§8 "Workstreams"): a child of a task of this or
         /// another project. Written once, here, in the child project's journal only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<TaskParent>,
@@ -246,7 +246,7 @@ pub enum ProjectEvent {
         text: String,
     },
     /// An agent of the workstream asked the parent supervisor a question (`ask_parent`,
-    /// §8 "Questions d'un chantier"). The question is the human request `request` of
+    /// §8 "Questions from a workstream"). The question is the human request `request` of
     /// `execution` (kind `ask_parent`); its answer is journaled there too.
     WorkstreamQuestionAsked {
         task: TaskId,
@@ -615,7 +615,7 @@ impl EventPayload for ExecutionEvent {
 pub enum PermissionDecision {
     AllowOnce,
     /// Allow, and remember the rule for every agent of the project
-    /// (`learned_permissions` of `projet.yaml`, spec §5).
+    /// (`learned_permissions` of `project.yaml`, spec §5).
     AllowAlwaysProject,
     /// Allow, and remember the rule for this agent (`learned_permissions` of its YAML).
     AllowAlwaysAgent,
@@ -626,7 +626,7 @@ pub enum PermissionDecision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LearnScope {
-    /// `learned_permissions` of the project's `projet.yaml`: every agent of the project.
+    /// `learned_permissions` of the project's `project.yaml`: every agent of the project.
     Project,
     /// `learned_permissions` of the agent's definition.
     Agent,
@@ -659,7 +659,7 @@ pub enum HumanRequestKind {
     /// The agent called the `ask_human` tool.
     AskHuman,
     /// An agent of a workstream called `ask_parent`: the parent supervisor answers
-    /// first, the human when it cannot (§8 "Questions d'un chantier").
+    /// first, the human when it cannot (§8 "Questions from a workstream").
     AskParent,
     /// A loop reached its maximum number of iterations.
     LoopMax,

@@ -249,7 +249,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Content of `projets/<project>/projet.yaml`.",
+  "description": "Content of `projects/<project>/project.yaml`.",
   "properties": {
     "agents": {
       "additionalProperties": {
@@ -291,7 +291,7 @@
       ]
     },
     "max_workstreams": {
-      "description": "Deprecated and ignored: workstreams are no longer limited per task. Still accepted\nso that existing `projet.yaml` files keep loading.",
+      "description": "Deprecated and ignored: workstreams are no longer limited per task. Still accepted\nso that existing `project.yaml` files keep loading.",
       "format": "uint32",
       "minimum": 0,
       "type": [

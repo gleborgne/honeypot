@@ -226,7 +226,7 @@ pub struct AgentOverride {
 // Projects (§4)
 // ---------------------------------------------------------------------------
 
-/// Content of `projets/<project>/projet.yaml`.
+/// Content of `projects/<project>/project.yaml`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
@@ -258,7 +258,7 @@ pub struct ProjectConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_orchestration: Option<String>,
     /// Deprecated and ignored: workstreams are no longer limited per task. Still accepted
-    /// so that existing `projet.yaml` files keep loading.
+    /// so that existing `project.yaml` files keep loading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_workstreams: Option<u32>,
     /// Minutes a workstream question (`ask_parent`) waits for a supervisor of this
@@ -372,7 +372,7 @@ pub struct AgentStep {
     pub input: OneOrMany,
     #[serde(default)]
     pub output: OneOrMany,
-    /// Runs the agent directly in this repository (name declared in `projet.yaml`).
+    /// Runs the agent directly in this repository (name declared in `project.yaml`).
     #[serde(default)]
     pub workdir: Option<String>,
     #[serde(default)]
@@ -494,10 +494,10 @@ pub struct ActionStep {
     /// Command for `run_command`.
     #[serde(default)]
     pub command: Option<String>,
-    /// Target repository (name declared in `projet.yaml`).
+    /// Target repository (name declared in `project.yaml`).
     #[serde(default)]
     pub repo: Option<String>,
-    /// Names of the checks (`repos[].checks` of `projet.yaml`) to run for `run_checks`;
+    /// Names of the checks (`repos[].checks` of `project.yaml`) to run for `run_checks`;
     /// empty = every declared check.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<String>,
@@ -550,7 +550,7 @@ name: feature-standard
 steps:
   - id: spec
     type: agent
-    agent: analyste
+    agent: analyst
     override: { harness: codex, model: gpt-5 }
     output: plan.md
   - id: validation-plan
@@ -560,22 +560,22 @@ steps:
     on_reject: { goto: spec }
   - id: implementation
     type: supervised
-    supervisor: superviseur
+    supervisor: supervisor
     allowed_agents: [dev]
     max_agents: 4
     input: plan.md
     on_error: { retry: 2 }
   - id: review
     type: orchestration
-    use: review-adverse
+    use: adversarial-review
     inputs: { plan: plan.md }
     override:
-      relecteur: { model: opus }
+      reviewer: { model: opus }
   - id: retry-loop
     type: loop
     max_iterations: 3
     until:
-      - verdict: { from: relecteur, equals: approved }
+      - verdict: { from: reviewer, equals: approved }
       - command: npm test
       - artifact: { name: ci_logs, field: status, equals: success }
       - human

@@ -1,4 +1,4 @@
-//! Workstreams (spec §8, "Chantiers dans d'autres projets"): child tasks linked to a
+//! Workstreams (spec §8, "Workstreams in other projects"): child tasks linked to a
 //! parent task, possibly in another project.
 //!
 //! The service is the [`WorkstreamHost`] of the engine: it checks what needs the other

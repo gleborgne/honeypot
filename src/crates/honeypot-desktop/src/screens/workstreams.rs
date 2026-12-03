@@ -1,5 +1,5 @@
-//! Workstreams on the task screen (§8): the "Chantiers" strip under the title, the detail of
-//! one workstream, the parent link of a child task, the "Ajouter un chantier" dialog, the
+//! Workstreams on the task screen (§8): the "Workstreams" strip under the title, the detail of
+//! one workstream, the parent link of a child task, the "Add a workstream" dialog, the
 //! activity entries of the parent (questions settled by its supervisor, progress notes) and
 //! the "Corriger" dialog.
 //!
@@ -35,7 +35,7 @@ impl WorkstreamsState {
     }
 }
 
-/// "Ajouter un chantier": project, title, description, success criteria.
+/// "Add a workstream": project, title, description, success criteria.
 pub struct AddDialog {
     pub parent_project: ProjectId,
     pub parent: TaskId,
@@ -96,7 +96,7 @@ pub fn parent_link(card: &TaskCard, cx: &mut Context<Shell>) -> Option<Stateful<
 
 // ---------------------------------------------------------------- strip
 
-/// The "Chantiers" strip: the parent's own run first, then one pill per workstream.
+/// The "Workstreams" strip: the parent's own run first, then one pill per workstream.
 pub fn strip(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
     let items = card.workstream_list();
     if items.is_empty() {
@@ -440,7 +440,7 @@ fn minutes_since(at: jiff::Timestamp, now: jiff::Timestamp) -> u32 {
 
 // ---------------------------------------------------------------- add
 
-/// The "Ajouter un chantier" icon button of the header (not on a workstream itself).
+/// The "Add a workstream" icon button of the header (not on a workstream itself).
 pub fn add_button(card: &TaskCard, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
     if card.live_parent().is_some() {
         return None;

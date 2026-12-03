@@ -1122,7 +1122,7 @@ pub fn own_pill(card: &TaskCard, inbox: &[Decision]) -> WorkstreamPill {
     }
 }
 
-/// "2 chantiers :" before the Home strip.
+/// "2 workstreams :" before the Home strip.
 pub fn workstream_strip_label(count: usize) -> String {
     trn("ui.workstream.strip", count).to_string()
 }
@@ -2812,7 +2812,7 @@ pub fn queue_text(queued: &QueuedStep) -> String {
     .to_string()
 }
 
-/// "who works on this step, with what": `analyste · codex · gpt-5`, then the agents a
+/// "who works on this step, with what": `analyst · codex · gpt-5`, then the agents a
 /// supervisor may call (`can call dev, dev-codex`).
 pub fn step_agents_text(agents: &[StepAgent]) -> (Option<String>, Option<String>) {
     let line = |a: &StepAgent| match &a.model {
@@ -4100,7 +4100,7 @@ mod tests {
             answered_at: None,
         };
         let all = vec![
-            q(Some("yes"), Some("superviseur")),
+            q(Some("yes"), Some("supervisor")),
             q(Some("no"), None),
             q(None, None),
         ];
@@ -4750,8 +4750,8 @@ mod tests {
     #[test]
     fn paths_are_shown_with_one_separator_style_and_the_user_home_as_tilde() {
         assert_eq!(
-            display_path(r"C:\Users\me\HoneyPot/projets\demo", Some(r"c:\Users\me")),
-            "~/HoneyPot/projets/demo"
+            display_path(r"C:\Users\me\HoneyPot/projects\demo", Some(r"c:\Users\me")),
+            "~/HoneyPot/projects/demo"
         );
         assert_eq!(display_path(r"\\?\C:\data\demo\", None), "C:/data/demo");
         assert_eq!(display_path("/srv/demo", Some("/home/me")), "/srv/demo");
@@ -5328,7 +5328,7 @@ mod tests {
                 LogFact::Ran("cargo test".into()),
             ),
             line(LogKind::Command, "dev-2", "error: boom", LogFact::Error),
-            line(LogKind::Mcp, "superviseur", "list_artifacts", LogFact::None),
+            line(LogKind::Mcp, "supervisor", "list_artifacts", LogFact::None),
         ];
         let mut filter = LogFilter::default();
         // Reads hidden by default, everything else shown.

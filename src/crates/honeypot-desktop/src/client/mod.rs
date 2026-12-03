@@ -94,7 +94,7 @@ pub type ClientResult<T> = Result<T, ClientError>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectSummary {
     pub id: ProjectId,
-    /// Human name (`name` of `projet.yaml`); empty when unknown (the id stands for it).
+    /// Human name (`name` of `project.yaml`); empty when unknown (the id stands for it).
     pub name: String,
     pub repos: Vec<String>,
     pub active_tasks: usize,

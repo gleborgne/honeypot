@@ -3,7 +3,7 @@ name: feature-standard
 steps:
   - id: spec
     type: agent
-    agent: analyste
+    agent: analyst
     override: { harness: codex, model: gpt-5 }
     input: task.md
     output: plan.md
@@ -14,17 +14,17 @@ steps:
     on_reject: { goto: spec }
   - id: implementation
     type: supervised
-    supervisor: superviseur
+    supervisor: supervisor
     allowed_agents: [dev]
     max_agents: 4
     input: plan.md
   - { id: checks, type: action, action: run_checks, output: checks.txt }
   - id: review
     type: orchestration
-    use: review-adverse
+    use: adversarial-review
     inputs: { plan: plan.md }
     override:
-      relecteur: { model: opus }
+      reviewer: { model: opus }
   - id: human-review
     type: human_gate
     kind: review

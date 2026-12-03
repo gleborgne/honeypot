@@ -1,4 +1,4 @@
-//! Workstreams (§8, "Chantiers dans d'autres projets"): the engine side.
+//! Workstreams (§8, "Workstreams in other projects"): the engine side.
 //!
 //! A supervisor delegates a child task to another project (`delegate_task`), follows it
 //! (`task_status`, `wait_task`), talks to it (`message_task`) and answers the questions

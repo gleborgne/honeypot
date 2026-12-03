@@ -1,4 +1,4 @@
-//! Workstreams (§8 "Chantiers"): child tasks a supervisor delegates to another project,
+//! Workstreams (§8 "Workstreams"): child tasks a supervisor delegates to another project,
 //! launch approval, progress, routed questions, index rebuild, close and cancel guards.
 //!
 //! The agents are puppets: test sessions that hold their turn open while the test calls
@@ -243,17 +243,17 @@ fn setup(env: &Env, parent_extra: &str) {
     std::fs::write(repo.join("README.md"), "api\n").unwrap();
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-q", "-m", "initial"]);
-    let dir = env.root.join("projets").join(CHILD);
+    let dir = env.root.join("projects").join(CHILD);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
-        dir.join("projet.yaml"),
+        dir.join("project.yaml"),
         format!(
             "name: API\nrepos:\n  - name: api\n    path: '{}'\ndefault_orchestration: {ORCHESTRATION}\n",
             repo.display().to_string().replace('\\', "/")
         ),
     )
     .unwrap();
-    let demo = env.root.join("projets").join(PROJECT).join("projet.yaml");
+    let demo = env.root.join("projects").join(PROJECT).join("project.yaml");
     let mut text = std::fs::read_to_string(&demo).unwrap();
     text.push_str(&format!("delegate_to: [{CHILD}]\n{parent_extra}"));
     std::fs::write(demo, text).unwrap();
@@ -882,7 +882,7 @@ async fn question_timeouts_are_rearmed_after_a_restart() {
     service.crash();
 
     // The delay ran out while the service was down: the human gets it at start-up.
-    let demo = env.root.join("projets").join(PROJECT).join("projet.yaml");
+    let demo = env.root.join("projects").join(PROJECT).join("project.yaml");
     let mut text = std::fs::read_to_string(&demo).unwrap();
     text.push_str("parent_answer_timeout_minutes: 0\n");
     std::fs::write(demo, text).unwrap();
