@@ -1164,10 +1164,10 @@ fn error_excerpt(error: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// The one sentence of a stall alert, in the language `translate` speaks. A detail the service
-/// did not send falls back to a sentence without it.
 type TranslateFn<'a> = dyn Fn(&str, &[(&str, String)]) -> String + 'a;
 
+/// The one sentence of a stall alert, in the language `translate` speaks. A detail the service
+/// did not send falls back to a sentence without it.
 pub fn stall_sentence_with(
     translate: &TranslateFn<'_>,
     rule: StallRule,
