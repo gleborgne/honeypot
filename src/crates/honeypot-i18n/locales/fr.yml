@@ -63,6 +63,7 @@ cli:
     none: "aucun"
     executions: "exécutions (%{count}) :"
     no_executions: "aucune exécution pour l'instant"
+    attachments: "pièces jointes (%{count}) :"
     execution_line: "%{id}  %{orchestration}  %{status}  %{started}"
     parent: "chantier de : %{title} (%{project} · %{task})"
     parent_key: "clé du chantier : %{key}"
@@ -144,6 +145,11 @@ cli:
 api:
   error:
     task_closed: "la tâche est fermée : rouvre-la d'abord"
+    unsupported_media_type: "l'image doit être un fichier PNG, JPEG, GIF ou WebP"
+    invalid_attachment_name: "le nom de cette pièce jointe n'est pas valide"
+    attachment_too_large: "l'image est trop grande (20 Mio au maximum)"
+    empty_attachment: "l'image est vide"
+    attachment_exists: "la tâche a déjà une pièce jointe de ce nom"
     bad_request: "requête invalide"
     empty_title: "le titre est vide"
     forbidden_origin: "l'en-tête Origin n'est pas une adresse locale"

@@ -86,6 +86,10 @@ file the same way.
 | GET | `/projects/{p}/tasks/{t}` | task view with `executions` |
 | PATCH | `/projects/{p}/tasks/{t}` | `{title?, description?, success_criteria?}` |
 | DELETE | `/projects/{p}/tasks/{t}` | 409 while an execution is in progress |
+| POST | `/projects/{p}/tasks/{t}/attachments?name=` | image pasted into the description: body = raw bytes, `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp` (else 415), max 20 MiB (413 `attachment_too_large`). `name` optional: base name, anything outside `[A-Za-z0-9._-]` becomes `-`, the extension must match the type (else 400 `invalid_attachment_name`); default `capture-<n>.<ext>`, smallest free `n`. Existing name -> 409 `attachment_exists`; closed task -> 409 `task_closed`. 201 `{id, file, media_type, size, path}` where `path` is `attachments/<file>`, the link to put in the Markdown |
+| GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description contains `path` |
+| GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the image, with its content type |
+| DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `task_closed` |
 | PUT / DELETE | `/projects/{p}/tasks/{t}/dependencies/{d}` | "t waits for d"; cycles refused |
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
 | GET | `/kanban` | same, all added projects (`project: null`) |
@@ -94,6 +98,12 @@ Task view: `id, project, title, description, success_criteria, ticket_url, exter
 depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
 scheduled`. In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
+
+Task attachments are plain files in the task's `attachments/` folder of the data folder (the folder
+is the list; nothing is journaled, no WebSocket frame). Deleting the task deletes them. When an
+execution starts, and before each agent step, the engine copies them to `attachments/` next to
+`task.md` and adds one line about them to `task.md` (a task without attachments gets the same
+`task.md` as before).
 
 Workstream fields of the task view (§8 "Chantiers"): `parent` (only on a workstream:
 `{project, task, found, title, project_name, key?, start}`, `found: false` when the parent is gone)

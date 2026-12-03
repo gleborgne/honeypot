@@ -305,7 +305,11 @@ pub async fn remove(
             "the task has an execution in progress",
         ));
     }
-    core.append_project(&project, ProjectEvent::TaskDeleted { task })?;
+    core.append_project(&project, ProjectEvent::TaskDeleted { task: task.clone() })?;
+    // The pasted images go with the task (best effort).
+    if let Some(dir) = core.layout.task_attachments(&project, &task).parent() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

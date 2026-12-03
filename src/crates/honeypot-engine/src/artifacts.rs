@@ -22,6 +22,10 @@ pub const HUMAN_FEEDBACK_MD: &str = "human_feedback.md";
 /// State of the workstreams of the task: title, project, final state, PR links, merge order.
 pub const WORKSTREAMS_MD: &str = "workstreams.md";
 pub const SUMMARY_MD: &str = "summary.md";
+/// Folder of the artifacts root holding the images pasted into the task description.
+pub const TASK_ATTACHMENTS_DIR: &str = "attachments";
+/// Line added to `task.md` when the task has attachments.
+pub const TASK_ATTACHMENTS_NOTE: &str = "Images referenced above are files in the `attachments/` folder next to this file; open them to see them.";
 /// Artifact written by `submit_verdict`.
 pub const VERDICT: &str = "verdict";
 
@@ -136,6 +140,50 @@ impl ArtifactScope {
         let content = fs::read(&src).map_err(|e| EngineError::io(&src, e))?;
         self.write(to_name, &content)
     }
+}
+
+/// Writes `task.md` and, when the task has attachments (`src`, in the data folder), copies
+/// them to `<artifacts root>/attachments/` so the relative links of the description
+/// resolve. Snapshot semantics: what exists now; called again at each agent step launch
+/// to pick up later uploads. Returns whether the task has attachments. Without any,
+/// `task.md` is exactly [`crate::TaskSpec::to_markdown`].
+pub fn sync_task_attachments(
+    src: &Path,
+    root: &ArtifactScope,
+    task: &crate::TaskSpec,
+) -> Result<bool, EngineError> {
+    let files: Vec<PathBuf> = match fs::read_dir(src) {
+        Ok(entries) => entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| !n.starts_with('.'))
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    let has = !files.is_empty();
+    let markdown = task.to_markdown_with(has);
+    if root.read_to_string(TASK_MD).ok().as_deref() != Some(markdown.as_str()) {
+        root.write(TASK_MD, markdown.as_bytes())?;
+    }
+    if has {
+        let dest = root.root_dir().join(TASK_ATTACHMENTS_DIR);
+        fs::create_dir_all(&dest).map_err(|e| EngineError::io(&dest, e))?;
+        for file in files {
+            let Some(name) = file.file_name() else {
+                continue;
+            };
+            let target = dest.join(name);
+            if !target.exists() {
+                fs::copy(&file, &target).map_err(|e| EngineError::io(&target, e))?;
+            }
+        }
+    }
+    Ok(has)
 }
 
 /// Reads `field` (dotted path, e.g. `result.status`) of a JSON document.
