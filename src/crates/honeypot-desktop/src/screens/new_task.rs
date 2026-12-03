@@ -314,6 +314,8 @@ fn upload_pending(
     project: ProjectId,
     task: TaskId,
     text: String,
+    // Set when the launch waits for the images (see `submit`): started once they are up.
+    start: Option<LaunchOptions>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
@@ -356,10 +358,14 @@ fn upload_pending(
                     // Best effort: a link left behind shows an empty image, nothing worse.
                     let _ = client.set_task_description(&project, &task, &fixed);
                 }
-                failed
+                let started = start.map(|options| client.start_execution(&task, options));
+                (failed, started)
             }
         },
-        move |shell, failed, _, cx| {
+        move |shell, (failed, started), _, cx| {
+            if let Some(Err(e)) = started {
+                shell.store.error = Some(e.to_string());
+            }
             if !failed.is_empty() {
                 shell.store.error = Some(
                     trf("ui.new_task.images_failed", &[("files", failed.join(", "))]).to_string(),
@@ -461,7 +467,7 @@ fn save_edit(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mut Cont
         move |client| client.update_task(&task, edit),
         move |shell, (), window, cx| {
             if let Some(project) = project {
-                upload_pending(shell, project, id.clone(), text, window, cx);
+                upload_pending(shell, project, id.clone(), text, None, window, cx);
             }
             clear(shell, window, cx);
             shell.new_task.editing = None;
@@ -490,6 +496,28 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         When::Todo => LaunchWhen::Todo,
         When::At => LaunchWhen::At(st.when_at.read(cx).value().trim().to_string()),
     };
+    // Agents read the images next to `task.md` when a step launches: with pasted images,
+    // "now" means create, upload, then start, so the first step sees them.
+    let description = st.description.read(cx).value().to_string();
+    let start_after_upload = (launch == LaunchWhen::Now
+        && st
+            .pending
+            .iter()
+            .any(|p| model::is_referenced(&description, &p.name)))
+    .then(|| LaunchOptions {
+        repos: st
+            .repos
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(r, _)| r.clone())
+            .collect(),
+        ..st.options.clone()
+    });
+    let launch = if start_after_upload.is_some() {
+        LaunchWhen::Todo
+    } else {
+        launch
+    };
     let request = NewTaskRequest {
         project,
         title,
@@ -517,10 +545,19 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         cx,
         move |client| client.create_task(request),
         move |shell, id, window, cx| {
-            upload_pending(shell, project, id.clone(), text, window, cx);
+            let opens_task = start_after_upload.is_some();
+            upload_pending(
+                shell,
+                project,
+                id.clone(),
+                text,
+                start_after_upload,
+                window,
+                cx,
+            );
             clear(shell, window, cx);
             match launch {
-                LaunchWhen::Todo => shell.go(Route::Kanban, window, cx),
+                LaunchWhen::Todo if !opens_task => shell.go(Route::Kanban, window, cx),
                 _ => shell.open_task(&id, window, cx),
             }
         },

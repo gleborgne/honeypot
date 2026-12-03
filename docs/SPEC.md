@@ -38,6 +38,7 @@ HoneyPot :
 | **Scratchpad** | Brouillon libre partagé entre agents (par exécution ou par projet). |
 | **Mémoire** | **[Plus tard]** Faits validés par l'humain, donnés à chaque agent du projet. |
 | **Boîte de réception** | Tout ce qui attend une action humaine (questions, validations, faits de mémoire proposés…). |
+| **Concierge** | **[Plus tard]** Petit agent unique qui voit toutes les tâches de tous les projets : il fait le point, signale les tâches coincées et prépare les décisions de l'humain (§17). |
 
 ## 3. Architecture
 
@@ -659,6 +660,7 @@ But : comparer objectivement des variantes (ex. "Codex pour la spec + Claude pou
 - Action `wait_ci` et orchestration `surveiller-ci`.
 - Statistiques par orchestration / agent / modèle.
 - Option "un seul écrivain" en branche courante.
+- **Concierge** (§17) : point du jour, alertes « tâche coincée », notes sur les décisions de la boîte de réception, rédaction de tâches.
 - **Galerie d'orchestrations partagées** : un dépôt GitHub public d'agents et d'orchestrations prêts à l'emploi ("feature standard", "bugfix avec reproduction d'abord", "review adverse", "surveiller-ci"…), importables depuis l'appli.
 
 ### Jalons (chaque jalon est utilisable seul)
@@ -687,3 +689,125 @@ Jalon 1 : prototype jetable GPUI sous Windows, pour valider le choix du framewor
 - **Coordination en branche courante** sans verrou : à observer en pratique ; ajouter un mode "un seul écrivain" si les agents se marchent dessus.
 - **Mémoire** : format exact des fichiers et règles d'injection à affiner.
 - **Traduction des skills/prompts** par harnais : vérifier les emplacements attendus par Antigravity.
+- **Concierge** : un petit modèle peut se tromper avec assurance. Mesurer le taux d'accord humain / suggestion avant d'ouvrir le mode `act` (§17).
+
+## 17. Concierge **[Plus tard]**
+
+**Problème** : l'humain suit des tâches, pas des agents (§8). Mais avec 10 tâches dans 4 projets, il doit encore ouvrir chaque tâche pour savoir où elle en est, repérer seul celle qui tourne en rond, et relire tout le contexte avant chaque réponse. Le rapporteur (§7) ne voit qu'une exécution ; un superviseur ne voit que sa tâche. Personne ne voit **tout**.
+
+**Principe** : le **concierge** est un petit agent unique, pour toute l'installation. Il **voit** l'état de tous les projets, il **parle** à l'humain, et il **propose** ; l'humain **décide**. C'est un assistant de direction : il prépare les dossiers, il ne signe pas à la place du patron.
+
+### Définition
+- Le concierge est un agent YAML comme les autres : `agents/concierge.yaml` dans le dossier racine (harnais + modèle léger + consignes). Il reste donc neutre vis-à-vis du fournisseur (Haiku, un petit modèle GPT…).
+- **Harnais et modèle configurables** : `harness`, `model` et `effort` se choisissent à la main dans le YAML **ou** depuis la page Réglages › Concierge, qui écrit dans ce même fichier (§4, « Édition depuis l'interface » : validation avant écriture, pas d'écrasement silencieux). Tous les harnais pilotés par HoneyPot sont permis. Le changement s'applique au **réveil suivant** : un réveil en cours garde son harnais et son modèle.
+- **Remplaçant** : le champ `fallback` (§5) marche aussi pour le concierge. Si le quota de son harnais est épuisé et qu'il n'a pas de remplaçant, le concierge passe en mode `inform` sans LLM jusqu'au retour du quota (comme pour le budget quotidien).
+- **Absent = désactivé.** Sans fichier `agents/concierge.yaml`, aucune fonction du concierge n'appelle de LLM. Les règles de détection (plus bas) marchent quand même. Sur la page Réglages, « Activer le concierge » crée le fichier avec le harnais et le modèle choisis, et des consignes par défaut fournies par HoneyPot.
+- **Aucun outil intégré** : il ne lit pas les dépôts, ne lance pas de commande, n'écrit pas de fichier. Il n'a que les outils MCP de son rôle (`concierge`, jeton de session dédié, §10). `honeypot validate` refuse un agent `concierge` dont `tools.allow` n'est pas vide.
+- **Sessions courtes** : chaque réveil ouvre une nouvelle session, qui se termine après sa réponse. Pas de processus qui tourne en permanence. La continuité passe par un **carnet** (court fichier de notes que le concierge relit et réécrit à chaque réveil).
+
+### Ce qu'il voit
+Le concierge ne lit **pas** les journaux bruts : ils sont trop gros pour un petit modèle. Le service lui prépare des **fiches** courtes, calculées à partir du journal (comme le résumé d'un chantier, §8) :
+- par tâche ouverte : projet, état, étape k/n, temps depuis le dernier progrès, décisions en attente, tours de boucle, jetons consommés, dernière erreur et nombre de répétitions, chemin de `summary.md`, dernière note de progression ;
+- par décision en attente : type, question posée, options, temps d'attente ;
+- les quotas (harnais en pause, heure de retour).
+
+Outils MCP du rôle `concierge` (lecture seule sauf les deux derniers) :
+
+| Outil | Rôle |
+|---|---|
+| `overview` | Toutes les fiches de tâches ouvertes, triées par urgence. |
+| `task_digest` | La fiche détaillée d'une tâche, avec ses exécutions et ses chantiers. |
+| `read_artifact` | Lire un artefact d'une exécution (`summary.md`, `plan.md`…), avec une taille maximale. |
+| `read_log_excerpt` | Les N derniers événements d'une exécution, en texte court (pour comprendre un blocage). |
+| `notebook_read` / `notebook_write` | Lire et réécrire le carnet du concierge. |
+| `post_note` | Publier une production (point, note sur une décision, alerte, brouillon de tâche). |
+| `act` | Faire une action de la liste fermée du mode `act` (voir « Niveaux d'autonomie »). Refusé dans les autres modes. |
+
+### Quand il se réveille
+Le concierge ne sonde jamais en boucle. Le service le réveille sur un **événement** :
+- un nouvel élément arrive dans la boîte de réception ;
+- une exécution finit ou échoue ;
+- une **règle de blocage** se déclenche (voir ci-dessous) ;
+- l'heure du **point du jour** arrive, ou l'humain clique « Faire le point » ;
+- l'humain lui pose une question.
+
+Garde-fous de coût :
+- **Regroupement** : les événements qui arrivent en 30 s donnent un seul réveil.
+- **Un seul réveil à la fois.** Les événements suivants attendent la fin du réveil en cours.
+- **Ordonnanceur** : le concierge prend une place de son harnais dans l'ordonnanceur global, avec la **priorité la plus basse**. Un agent qui code passe toujours avant lui.
+- **Budget quotidien** de jetons (`daily_token_budget`). Une fois le budget épuisé, le concierge passe en mode `inform` sans LLM : les alertes des règles arrivent quand même, sans explication. Sa consommation s'affiche à part (§14).
+
+### Règles de blocage (sans LLM)
+Le service détecte lui-même les signes de blocage, avec des règles simples et des seuils réglables :
+- **pas de progrès** : aucun événement durable depuis N minutes sur une exécution en cours (défaut 20) ;
+- **erreur répétée** : la même erreur d'outil ou de commande N fois de suite (défaut 3) ;
+- **boucle presque au maximum** : avant-dernier tour d'une boucle, sans verdict `approved` ;
+- **consommation anormale** : une étape dépasse N fois la consommation moyenne de cette étape dans ce projet (défaut 3) ;
+- **attente humaine longue** : une décision attend depuis plus de N heures (défaut 4).
+
+Une règle qui se déclenche crée une **alerte**. Si le concierge est actif, il la lit avec la fiche et ajoute une explication ; il peut aussi la classer « pas d'inquiétude » (ex. une longue compilation normale) : l'alerte reste visible, mais sans notification.
+
+### Ce qu'il produit
+1. **Le point du jour** : un texte court en tête de l'Accueil, chaque jour à l'heure choisie (défaut 9 h) et sur le bouton « Faire le point ». Exemple : « Depuis hier soir : 3 tâches finies (2 PR prêtes). 2 décisions t'attendent, dont une depuis 6 h. *Export PDF* tourne en rond : même erreur de test 4 fois. Codex est en pause jusqu'à 14 h. » Chaque phrase renvoie à la tâche concernée.
+2. **Les alertes** : une carte « Tâche coincée » dans la boîte de réception, avec la règle déclenchée, l'explication du concierge et des boutons qui existent déjà ailleurs (Ouvrir, Envoyer un message à l'agent, Annuler l'exécution). Le concierge n'appuie sur aucun de ces boutons.
+3. **Les notes sur les décisions** : sur chaque élément de la boîte de réception (question d'agent, `ask_human`, boucle au maximum, échec d'étape, relecture), une **note du concierge** s'affiche au-dessus : le contexte en 3 lignes, les options, la **recommandation** avec sa raison, et un niveau de confiance (faible / moyen / fort). Le bouton « Prendre cette réponse » remplit la réponse ; l'humain la relit et l'envoie. Pour une **permission**, la note explique seulement ce que fait la commande et ce qu'elle risque : jamais de recommandation.
+4. **Les brouillons de tâches** : l'humain écrit une idée vague (« le PDF coupe les tableaux »). Le concierge propose le projet, un titre, une description, des critères de réussite et une orchestration. Le bouton ouvre l'écran de nouvelle tâche pré-rempli ; l'humain relit et enregistre (même chemin que « Créer une tâche » du chat, §9).
+5. **Les réponses aux questions** : un panneau « Demander au concierge » (ex. « Où en est le site web ? », « Qu'est-ce qui a échoué cette nuit ? »). Il ne répond qu'à partir des fiches et des artefacts : il ne voit pas le code.
+
+### Niveaux d'autonomie
+Réglage `autonomy`, sur la machine, et restreignable par projet :
+- **`inform`** : point du jour, alertes, réponses aux questions. Aucune note sur les décisions.
+- **`suggest`** (défaut) : `inform` + notes sur les décisions + brouillons de tâches. L'humain décide toujours.
+- **`act`** : `suggest` + des actions faites seul, **uniquement** dans une liste fermée, chacune activée à part (`act_actions`) :
+  - `retry_transient` : relancer **une fois** une étape échouée sur une erreur passagère (réseau, délai dépassé du harnais, plantage du processus), depuis son point de sauvegarde ;
+  - `extra_loop_turn` : répondre « Un tour de plus » **une fois** à une boucle au maximum, si le dernier verdict a moins de points que le précédent.
+
+  La liste ne s'agrandit que par une nouvelle version de cette spec.
+
+**Jamais**, dans aucun mode : répondre à une permission, valider une relecture (`human_gate` de type `review`), répondre à une question d'agent (`ask_human`, `ask_parent` escaladée), pousser du code, créer une PR, annuler, revenir en arrière, fermer une tâche, lancer un chantier, lancer une tâche. Ce sont des décisions humaines (§8, « Questions d'un chantier »).
+
+Règles du mode `act` :
+- chaque action est journalisée avec l'acteur `concierge` et sa raison, visible dans l'activité de la tâche avec une icône dédiée ;
+- elle déclenche une notification (« Le concierge a relancé l'étape *tests* de *Export PDF* : erreur réseau ») ;
+- une tâche marquée « contenu externe » (§5) n'a jamais d'action automatique : le concierge y reste en `suggest`.
+
+### Sécurité
+- **Injection de prompt** : le concierge lit des textes écrits par des agents, et des tâches qui viennent parfois d'un ticket public. Ses consignes traitent ces textes comme des **données**, jamais comme des ordres. Le vrai garde-fou est ailleurs : ses seuls effets possibles sont des notes affichées à l'humain et la liste fermée du mode `act`, vérifiée par le service (pas par le modèle).
+- `act` est refusé par le serveur MCP si le mode n'est pas `act`, si l'action n'est pas cochée, ou si la cible ne remplit pas la condition (ex. `retry_transient` sur une erreur de test, ou déjà relancée une fois).
+- Interrupteur général « Couper le concierge » dans les réglages et dans la barre de l'Accueil.
+
+### Stockage
+- Le concierge vit dans le **dossier de données**, jamais dans le dossier racine : `<données>/concierge/events.jsonl` (réveils, points du jour, alertes, actions, consommation) et `<données>/concierge/notebook.md` (carnet).
+- Une note sur une décision d'un projet est écrite **une seule fois**, dans le journal **de ce projet** (événement `ConciergeNoteAdded`, avec l'élément de la boîte de réception visé). Une action `act` aussi (avec l'acteur `concierge`). Aucune ligne dans deux fichiers.
+- Quand l'humain répond à une décision qui avait une note, l'événement de réponse dit si la réponse **suit** la recommandation. Cela donne le **taux d'accord** par type de décision et par modèle (§14, statistiques).
+
+### Réglages
+- Machine (`settings.json`, bloc `concierge`) : `autonomy`, `act_actions`, `digest_time`, `daily_token_budget`, seuils des règles de blocage.
+- Projet (`projet.yaml`, bloc `concierge`) : peut seulement **restreindre** (ex. `autonomy: inform` sur un projet sensible, ou `enabled: false`). Jamais élargir.
+- L'agent lui-même (harnais, modèle, effort, remplaçant, consignes) : `agents/concierge.yaml`, modifiable à la main ou depuis la page Réglages › Concierge. Un seul concierge pour toute l'installation : un projet ne peut pas changer son harnais ni son modèle.
+
+### Interface
+- **Accueil** : le point du jour en haut, repliable, avec la date de sa production et le bouton « Faire le point ».
+- **Boîte de réception** : la note du concierge au-dessus de chaque décision, avec « Prendre cette réponse » ; les alertes « Tâche coincée ».
+- **Panneau « Demander au concierge »** : un champ de question et les réponses, sur le modèle du chat libre (§9).
+- **Activité d'une tâche** : les actions du concierge, avec leur icône et leur raison.
+- **Réglages** : une page Concierge : activer / couper, **harnais et modèle** (listes, comme à la création d'un chat, §9), effort, remplaçant, niveau, actions, heure du point, budget, seuils, consommation du jour. Un lien « Ouvrir dans mon éditeur » ouvre `agents/concierge.yaml` pour les consignes.
+- **Mobile [V1.2]** : le point du jour devient la première vue.
+
+### Découpage (chaque étape est utilisable seule)
+**Première version du concierge = étapes 1 à 3** : le suivi (point du jour, tâches coincées) et la préparation des décisions, livrés ensemble.
+
+1. **Règles de blocage + alertes, sans LLM.** Utile même sans concierge.
+2. **Point du jour** (mode `inform`) : fiches, réveil planifié, carnet, budget.
+3. **Notes sur les décisions** (mode `suggest`) + mesure du taux d'accord.
+
+Ensuite :
+
+4. **Brouillons de tâches et questions.**
+5. **Mode `act`**, seulement quand le taux d'accord mesuré à l'étape 3 est bon.
+
+### Points ouverts
+- Quel taux d'accord rend le mode `act` raisonnable ? À fixer après quelques semaines de mesures.
+- Le concierge consomme le même abonnement que les agents qui codent. Faut-il un harnais / compte réservé, ou la priorité basse suffit-elle ?
+- Taille maximale d'une fiche et de `overview` pour qu'un petit modèle reste précis avec 30 tâches ouvertes.
+- Langue du point du jour : celle de l'interface (`language`), à vérifier pour chaque modèle léger.
