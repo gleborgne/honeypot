@@ -339,6 +339,7 @@ impl Engine {
             mcp,
             chats: Default::default(),
             workstreams: std::sync::RwLock::new(None),
+            concierge: std::sync::RwLock::new(None),
         });
         if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {
             let handle = McpServer::start_on(

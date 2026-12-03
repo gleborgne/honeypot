@@ -37,7 +37,7 @@ pub struct GlobalSettingsState {
 
 /// Runs a client call off the UI thread; `done` gets the result back on it. Unlike
 /// `Shell::call`, errors stay on this page instead of the banner.
-fn run<T: Send + 'static>(
+pub(crate) fn run<T: Send + 'static>(
     shell: &Shell,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -190,11 +190,11 @@ fn root_for(path: &std::path::Path, live: bool) -> Result<PathBuf, SetupError> {
     }
 }
 
-fn page_card(label: &'static str) -> Div {
+pub(crate) fn page_card(label: &'static str) -> Div {
     card().p_4().gap_3().child(section_label(tr(label)))
 }
 
-fn row(label: impl Into<SharedString>) -> Div {
+pub(crate) fn row(label: impl Into<SharedString>) -> Div {
     div().flex().items_center().gap_3().min_h(px(32.)).child(
         div()
             .w(px(180.))
@@ -204,7 +204,7 @@ fn row(label: impl Into<SharedString>) -> Div {
     )
 }
 
-fn mono(text: impl Into<SharedString>) -> Div {
+pub(crate) fn mono(text: impl Into<SharedString>) -> Div {
     div()
         .font_family(theme::MONO)
         .text_size(px(theme::TEXT_META))
@@ -213,7 +213,7 @@ fn mono(text: impl Into<SharedString>) -> Div {
 }
 
 /// An on/off switch. Disabled while a save is on its way.
-fn toggle(id: impl Into<ElementId>, on: bool, enabled: bool) -> Stateful<Div> {
+pub(crate) fn toggle(id: impl Into<ElementId>, on: bool, enabled: bool) -> Stateful<Div> {
     let track = div()
         .id(id)
         .flex()
@@ -245,7 +245,7 @@ fn toggle(id: impl Into<ElementId>, on: bool, enabled: bool) -> Stateful<Div> {
 }
 
 /// `−  value  +`. The caller adds the clicks on `{id}-minus` and `{id}-plus`.
-fn stepper(
+pub(crate) fn stepper(
     id: &str,
     value: SharedString,
     enabled: bool,
@@ -303,7 +303,7 @@ fn less(limit: Option<u32>) -> Option<u32> {
     limit.and_then(|n| (n > 1).then(|| n - 1))
 }
 
-fn harness_label(harness: &str) -> SharedString {
+pub(crate) fn harness_label(harness: &str) -> SharedString {
     // Product names: not translated.
     match harness {
         "claude" => "Claude Code".into(),
@@ -545,7 +545,7 @@ fn nudge(value: u32, up: bool, step: u32, range: (u32, u32)) -> u32 {
 }
 
 /// A labelled switch row with its help line.
-fn switch_row(label: &'static str, help: &'static str, switch: Stateful<Div>) -> Div {
+pub(crate) fn switch_row(label: &'static str, help: &'static str, switch: Stateful<Div>) -> Div {
     div()
         .flex()
         .items_center()
@@ -562,7 +562,7 @@ fn switch_row(label: &'static str, help: &'static str, switch: Stateful<Div>) ->
 }
 
 /// A labelled stepper row with its help line.
-fn stepper_row(label: &'static str, help: &'static str, stepper: Div) -> Div {
+pub(crate) fn stepper_row(label: &'static str, help: &'static str, stepper: Div) -> Div {
     div()
         .flex()
         .flex_col()

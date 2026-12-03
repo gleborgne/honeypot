@@ -76,6 +76,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     if let Some(summary) = viewmodel::home_summary_text(&vm, vm.since.map(viewmodel::local_clock)) {
         head = head.child(muted(summary));
     }
+    let digest = crate::screens::concierge::home_panel(shell, cx);
 
     let state = SectionState {
         show_done: shell.home.show_done,
@@ -138,6 +139,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .pt_5()
                 .pb_8()
                 .child(head)
+                .children(digest)
                 .child(body),
         )
         .into_any_element()

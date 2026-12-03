@@ -15,6 +15,7 @@ pub mod actions;
 pub mod artifacts;
 pub mod chat;
 pub mod commands;
+pub mod concierge;
 pub mod error;
 pub mod events;
 mod execution;
@@ -34,6 +35,7 @@ pub mod workspace;
 pub mod workstreams;
 
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
+pub use concierge::{ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError};
 pub use error::EngineError;
 pub use events::EngineEvent;
 pub use execution::{

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use honeypot_core::{HarnessKind, StallThresholds};
+use honeypot_core::{DigestTime, HarnessKind, StallThresholds};
 use serde::{Deserialize, Serialize};
 
 use crate::DataLayout;
@@ -115,6 +115,56 @@ impl StallAlertSettings {
     }
 }
 
+/// Largest daily wake-up budget of the concierge.
+pub const MAX_CONCIERGE_WAKEUPS_PER_DAY: u32 = 500;
+/// Longest concierge wake-up, in minutes.
+pub const MAX_CONCIERGE_WAKE_MINUTES: u32 = 60;
+
+/// The concierge (spec §17). It also needs a valid `agents/concierge.yaml` to run; turning
+/// it off keeps that file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConciergeSettings {
+    pub enabled: bool,
+    /// Local time of the daily digest, `HH:MM`.
+    pub digest_time: String,
+    pub max_wakeups_per_day: u32,
+    /// A wake-up longer than this is stopped and recorded as failed.
+    pub max_wake_minutes: u32,
+}
+
+impl Default for ConciergeSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            digest_time: "09:00".to_owned(),
+            max_wakeups_per_day: 20,
+            max_wake_minutes: 5,
+        }
+    }
+}
+
+impl ConciergeSettings {
+    /// The digest time, `None` when it is not `HH:MM`.
+    pub fn digest_time(&self) -> Option<DigestTime> {
+        self.digest_time.parse().ok()
+    }
+
+    fn validate(&self) -> Result<(), SettingsError> {
+        let field = |name: &str| Err(SettingsError::Concierge(name.to_owned()));
+        if self.digest_time().is_none() {
+            return field("digest_time");
+        }
+        if !(1..=MAX_CONCIERGE_WAKEUPS_PER_DAY).contains(&self.max_wakeups_per_day) {
+            return field("max_wakeups_per_day");
+        }
+        if !(1..=MAX_CONCIERGE_WAKE_MINUTES).contains(&self.max_wake_minutes) {
+            return field("max_wake_minutes");
+        }
+        Ok(())
+    }
+}
+
 /// Limits of the global scheduler (spec §3). Missing = no limit.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -141,6 +191,8 @@ pub struct MachineSettings {
     pub long_wait_minutes: Option<u32>,
     /// Thresholds of the stall alerts (spec §17).
     pub stall_alerts: StallAlertSettings,
+    /// The concierge and its daily digest (spec §17).
+    pub concierge: ConciergeSettings,
 }
 
 impl Default for MachineSettings {
@@ -153,6 +205,7 @@ impl Default for MachineSettings {
             harness_limits: HarnessLimits::default(),
             long_wait_minutes: Some(15),
             stall_alerts: StallAlertSettings::default(),
+            concierge: ConciergeSettings::default(),
         }
     }
 }
@@ -190,6 +243,8 @@ pub enum SettingsError {
     RootNotAbsolute,
     #[error("invalid stall alert threshold `{0}`")]
     StallAlerts(String),
+    #[error("invalid concierge setting `{0}`")]
+    Concierge(String),
 }
 
 impl SettingsError {
@@ -203,6 +258,7 @@ impl SettingsError {
             Self::LongWait => "invalid_long_wait",
             Self::RootNotAbsolute => "invalid_root",
             Self::StallAlerts(_) => "invalid_stall_alerts",
+            Self::Concierge(_) => "invalid_concierge_settings",
         }
     }
 }
@@ -289,7 +345,8 @@ impl MachineSettings {
         {
             return Err(SettingsError::LongWait);
         }
-        self.stall_alerts.validate()
+        self.stall_alerts.validate()?;
+        self.concierge.validate()
     }
 
     /// The long-wait delay as a duration.
@@ -376,6 +433,15 @@ mod tests {
         assert!(!settings.stall_alerts.enabled);
         assert_eq!(settings.stall_alerts.no_progress_minutes, 45);
         assert_eq!(settings.stall_alerts.human_wait_hours, 4);
+        // A file written before the concierge: its defaults; a partial block keeps the rest.
+        assert_eq!(settings.concierge, ConciergeSettings::default());
+        assert!(settings.concierge.enabled);
+        assert_eq!(settings.concierge.digest_time, "09:00");
+        std::fs::write(&path, r#"{"concierge":{"enabled":false}}"#).unwrap();
+        let settings = MachineSettings::load_file(&path).unwrap();
+        assert!(!settings.concierge.enabled);
+        assert_eq!(settings.concierge.max_wakeups_per_day, 20);
+        assert_eq!(settings.concierge.max_wake_minutes, 5);
     }
 
     #[test]
@@ -430,6 +496,18 @@ mod tests {
         for change in changes {
             assert_eq!(check(&change), Err("invalid_stall_alerts"));
         }
+        let changes: [fn(&mut MachineSettings); 6] = [
+            |s| s.concierge.digest_time = "9h".into(),
+            |s| s.concierge.digest_time = "24:00".into(),
+            |s| s.concierge.max_wakeups_per_day = 0,
+            |s| s.concierge.max_wakeups_per_day = MAX_CONCIERGE_WAKEUPS_PER_DAY + 1,
+            |s| s.concierge.max_wake_minutes = 0,
+            |s| s.concierge.max_wake_minutes = MAX_CONCIERGE_WAKE_MINUTES + 1,
+        ];
+        for change in changes {
+            assert_eq!(check(&change), Err("invalid_concierge_settings"));
+        }
+        assert_eq!(check(&|s| s.concierge.digest_time = "23:59".into()), Ok(()));
         // Turned off: no thresholds, so no rule fires.
         let off = StallAlertSettings {
             enabled: false,

@@ -12,7 +12,7 @@ use crate::layout::Breakpoint;
 use crate::theme::{self, c};
 
 /// A page of the section: `(element id, label key, icon, route)`.
-const PAGES: [(&str, &str, AppIcon, ConfigPage); 4] = [
+const PAGES: [(&str, &str, AppIcon, ConfigPage); 5] = [
     (
         "config-projects",
         "ui.settings.tab.projects",
@@ -37,6 +37,12 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 4] = [
         AppIcon::Machine,
         ConfigPage::Machine,
     ),
+    (
+        "config-concierge",
+        "ui.concierge.nav",
+        AppIcon::Concierge,
+        ConfigPage::Concierge,
+    ),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +51,7 @@ enum ConfigPage {
     Agents,
     Orchestrations,
     Machine,
+    Concierge,
 }
 
 impl ConfigPage {
@@ -54,6 +61,7 @@ impl ConfigPage {
             Self::Agents => Route::Agents,
             Self::Orchestrations => Route::Orchestrations,
             Self::Machine => Route::GlobalSettings,
+            Self::Concierge => Route::Concierge,
         }
     }
 }

@@ -1,0 +1,93 @@
+//! Small per-machine choices of the window, kept between runs: the digest the user folded on the
+//! Home. A JSON file in the data folder (live state never goes in the root folder, spec §14).
+//!
+//! Never an error for the user: when the file cannot be read or written the choice only lasts
+//! until the app closes. In `--mock` mode nothing is written ([`keep_in_memory`]).
+
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Prefs {
+    /// The `published_at` (RFC 3339) of the digest the user folded: a newer digest opens again.
+    folded_digest: Option<String>,
+}
+
+struct State {
+    prefs: Prefs,
+    /// `None`: nothing is written (mock mode).
+    path: Option<PathBuf>,
+    loaded: bool,
+}
+
+fn state() -> MutexGuard<'static, State> {
+    static STATE: OnceLock<Mutex<State>> = OnceLock::new();
+    STATE
+        .get_or_init(|| {
+            Mutex::new(State {
+                prefs: Prefs::default(),
+                path: crate::service_process::data_layout()
+                    .map(|layout| layout.root().join("desktop-prefs.json")),
+                loaded: false,
+            })
+        })
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn load(st: &mut State) {
+    if st.loaded {
+        return;
+    }
+    st.loaded = true;
+    st.prefs = st
+        .path
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+}
+
+/// Mock mode: choices last for the run only, the user's data folder is left alone.
+pub fn keep_in_memory() {
+    let mut st = state();
+    st.path = None;
+    st.loaded = true;
+}
+
+/// Is the digest published at `published_at` (RFC 3339) the one the user folded?
+pub fn digest_is_folded(published_at: &str) -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.folded_digest.as_deref() == Some(published_at)
+}
+
+/// Folds (or opens again) the digest published at `published_at`.
+pub fn set_digest_folded(published_at: &str, folded: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.folded_digest = folded.then(|| published_at.to_owned());
+    if let (Some(path), Ok(text)) = (&st.path, serde_json::to_string(&st.prefs)) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folded_digest_is_remembered_until_a_newer_one_comes() {
+        keep_in_memory();
+        assert!(!digest_is_folded("2026-12-03T08:00:00Z"));
+        set_digest_folded("2026-12-03T08:00:00Z", true);
+        assert!(digest_is_folded("2026-12-03T08:00:00Z"));
+        // A newer digest is not the folded one: it shows open.
+        assert!(!digest_is_folded("2026-12-04T08:00:00Z"));
+        set_digest_folded("2026-12-03T08:00:00Z", false);
+        assert!(!digest_is_folded("2026-12-03T08:00:00Z"));
+    }
+}

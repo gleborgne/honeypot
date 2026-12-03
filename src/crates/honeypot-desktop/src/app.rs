@@ -12,8 +12,9 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::{
-    agents, chats, close_task, cockpit, config, global_settings, home, inbox, kanban, launch,
-    lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings, workstreams,
+    agents, chats, close_task, cockpit, concierge, config, global_settings, home, inbox, kanban,
+    launch, lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings,
+    workstreams,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -141,9 +142,11 @@ impl NavTarget {
             Route::Home | Route::Inbox | Route::Review(_) => Some(Self::Home),
             Route::Cockpit | Route::Kanban => Some(Self::Tasks),
             Route::Chats => Some(Self::Chats),
-            Route::Settings | Route::GlobalSettings | Route::Agents | Route::Orchestrations => {
-                Some(Self::Config)
-            }
+            Route::Settings
+            | Route::GlobalSettings
+            | Route::Agents
+            | Route::Orchestrations
+            | Route::Concierge => Some(Self::Config),
             Route::NewTask => None,
         }
     }
@@ -170,6 +173,8 @@ pub enum Route {
     Orchestrations,
     Agents,
     Chats,
+    /// The concierge (spec §17): agent, schedule and budget.
+    Concierge,
     Settings,
     /// Settings of the machine: root folder, language, notifications, harnesses.
     GlobalSettings,
@@ -180,6 +185,11 @@ impl Route {
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "home" | "home-empty" => Self::Home,
+            name if crate::client::concierge::MockCase::of_screen(name)
+                .is_some_and(|_| name.starts_with("home-")) =>
+            {
+                Self::Home
+            }
             "cockpit" | "tasks" => Self::Cockpit,
             "config" => Self::Settings,
             "inbox" | "inbox-empty" => Self::Inbox,
@@ -197,6 +207,9 @@ impl Route {
             "settings" => Self::Settings,
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "global-settings" => Self::GlobalSettings,
+            "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
+                Self::Concierge
+            }
             name => return crate::demo::route(name),
         })
     }
@@ -236,6 +249,7 @@ pub struct Shell {
     pub agents: agents::AgentsState,
     pub settings: settings::SettingsState,
     pub chats: chats::ChatsState,
+    pub concierge_page: concierge::ConciergeState,
     /// The local service: started, watched and restarted by the app.
     pub service: Supervisor,
     /// Service state at the last pump: a change redraws and reloads.
@@ -285,6 +299,7 @@ impl Shell {
             agents: agents::AgentsState::default(),
             settings: settings::SettingsState::default(),
             chats: chats::ChatsState::new(window, cx),
+            concierge_page: concierge::ConciergeState::new(window, cx),
             service_seen: service.state(),
             service,
             startup: onboarding::StartupState::new(window, cx),
@@ -376,6 +391,7 @@ impl Shell {
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
             Route::Settings => settings::refresh(self, window, cx),
+            Route::Concierge => concierge::reload_quietly(self),
             Route::Chats => {
                 let projects = self.store.projects.clone();
                 self.chats
@@ -462,6 +478,7 @@ impl Shell {
                 }
             }
             Route::GlobalSettings => global_settings::load(self, window, cx),
+            Route::Concierge => concierge::load(self, window, cx),
             Route::Chats => {
                 let projects = self.store.projects.clone();
                 self.chats
@@ -1124,6 +1141,10 @@ impl Render for Shell {
                 }
                 Route::GlobalSettings => {
                     let page = global_settings::render(self, window, cx);
+                    config::render(self, page, window, cx)
+                }
+                Route::Concierge => {
+                    let page = concierge::render(self, window, cx);
                     config::render(self, page, window, cx)
                 }
                 Route::Chats => chats::render(self, window, cx),

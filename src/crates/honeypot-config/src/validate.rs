@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use honeypot_core::capabilities::{codex_tool_switch, hides_honeypot_tools};
+use honeypot_core::concierge::CONCIERGE_AGENT;
 use honeypot_core::{AgentOption, HONEYPOT_MCP_SERVER, HarnessKind};
 
 use crate::loader::{Catalog, ConfigFile, Diagnostic, PROJECT_FILE, Skill};
@@ -95,6 +96,7 @@ impl View<'_> {
             }
         }
         check_mcp_servers(path, &def.mcp_servers, out);
+        check_concierge(path, def, out);
         check_tools(path, def, out);
         check_harness_support(path, def, out);
     }
@@ -405,6 +407,22 @@ fn check_mcp_servers(path: &Path, servers: &[McpServer], out: &mut Vec<Diagnosti
     }
 }
 
+/// The concierge (spec §17) reads untrusted text (task titles, logs): it never gets a
+/// built-in tool or an extra MCP server. The engine starts it with none anyway; a file
+/// asking for some is refused so the user is not misled.
+fn check_concierge(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
+    if def.name != CONCIERGE_AGENT {
+        return;
+    }
+    let tools = def.tools.allow.as_ref().is_some_and(|a| !a.is_empty());
+    if tools || !def.mcp_servers.is_empty() {
+        out.push(Diagnostic::error(
+            path,
+            "config.diag.concierge_capabilities",
+        ));
+    }
+}
+
 /// `tools`: the agent needs HoneyPot's tools; `allow` only covers built-in tools; a skill
 /// needs Claude Code's `Skill` tool.
 fn check_tools(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
@@ -643,6 +661,33 @@ mcp_servers:
         );
         let diags = diagnostics(dir.path());
         assert!(has(&diags, Severity::Error, "config.diag.read_error"));
+    }
+
+    #[test]
+    fn the_concierge_gets_no_tools_and_no_mcp_servers() {
+        let key = "config.diag.concierge_capabilities";
+        let dir = tempfile::tempdir().unwrap();
+        let template = crate::templates::concierge_agent(HarnessKind::Claude, None, None);
+        write(dir.path(), "agents/concierge.yaml", &template);
+        assert!(!has(&diagnostics(dir.path()), Severity::Error, key));
+
+        let with_tools = "name: concierge\nharness: claude\ntools:\n  allow: [Read]\n";
+        write(dir.path(), "agents/concierge.yaml", with_tools);
+        assert!(has(&diagnostics(dir.path()), Severity::Error, key));
+
+        let with_mcp = "name: concierge\nharness: claude\nmcp_servers:\n  - name: gh\n    \
+                        command: gh-mcp\n";
+        write(dir.path(), "agents/concierge.yaml", with_mcp);
+        assert!(has(&diagnostics(dir.path()), Severity::Error, key));
+
+        // Another agent may have both.
+        write(dir.path(), "agents/concierge.yaml", &template);
+        write(
+            dir.path(),
+            "agents/dev.yaml",
+            "name: dev\nharness: claude\ntools:\n  allow: [Read]\n",
+        );
+        assert!(!has(&diagnostics(dir.path()), Severity::Error, key));
     }
 
     #[test]

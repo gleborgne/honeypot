@@ -12,6 +12,7 @@
 
 pub mod api;
 pub mod cache;
+pub mod concierge;
 pub mod config;
 pub mod http;
 pub mod lifecycle;
@@ -1113,6 +1114,44 @@ pub trait ServiceClient:
     /// Installed, version and logged-in state of each harness (no LLM call).
     fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
         Err(ClientError::NotFound("harnesses".into()))
+    }
+
+    /// The concierge: its digest, agent and state (`GET /concierge`). `None`: this service has
+    /// no concierge (an older version); the UI shows nothing about it.
+    fn concierge(&self) -> ClientResult<Option<concierge::ConciergeView>> {
+        Ok(None)
+    }
+    /// "Faire le point" (`POST /concierge/digest`). The digest arrives with a service event.
+    fn request_digest(&self) -> ClientResult<()> {
+        Err(ClientError::NotFound("concierge".into()))
+    }
+    /// Creates `agents/concierge.yaml` (`POST /concierge/agent`).
+    fn create_concierge_agent(
+        &self,
+        draft: concierge::AgentDraft,
+    ) -> ClientResult<concierge::ConciergeWrite> {
+        let _ = draft;
+        Err(ClientError::NotFound("concierge".into()))
+    }
+    /// Changes some fields of the agent file (`PUT /concierge/agent`).
+    fn update_concierge_agent(
+        &self,
+        patch: concierge::AgentPatch,
+    ) -> ClientResult<concierge::ConciergeWrite> {
+        let _ = patch;
+        Err(ClientError::NotFound("concierge".into()))
+    }
+    /// The concierge block of the machine settings.
+    fn concierge_settings(&self) -> ClientResult<concierge::ConciergeSettings> {
+        Err(ClientError::NotFound("settings".into()))
+    }
+    /// Saves the concierge block; the other settings are left as they are.
+    fn save_concierge_settings(
+        &self,
+        settings: concierge::ConciergeSettings,
+    ) -> ClientResult<concierge::ConciergeSettings> {
+        let _ = settings;
+        Err(ClientError::NotFound("settings".into()))
     }
 
     /// Event stream (WebSocket in the real client). Each call returns a new receiver.

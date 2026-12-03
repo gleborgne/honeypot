@@ -1069,6 +1069,39 @@ impl ServiceClient for HttpClient {
         self.get_harness_health()
     }
 
+    fn concierge(&self) -> ClientResult<Option<concierge::ConciergeView>> {
+        self.get_concierge()
+    }
+
+    fn request_digest(&self) -> ClientResult<()> {
+        self.post_digest()
+    }
+
+    fn create_concierge_agent(
+        &self,
+        draft: concierge::AgentDraft,
+    ) -> ClientResult<concierge::ConciergeWrite> {
+        self.post_concierge_agent(&draft)
+    }
+
+    fn update_concierge_agent(
+        &self,
+        patch: concierge::AgentPatch,
+    ) -> ClientResult<concierge::ConciergeWrite> {
+        self.put_concierge_agent(&patch)
+    }
+
+    fn concierge_settings(&self) -> ClientResult<concierge::ConciergeSettings> {
+        self.get_concierge_settings()
+    }
+
+    fn save_concierge_settings(
+        &self,
+        settings: concierge::ConciergeSettings,
+    ) -> ClientResult<concierge::ConciergeSettings> {
+        self.put_concierge_settings(&settings)
+    }
+
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {
         let projects: Vec<ApiProject> = self.get("/projects")?;
         let found = projects

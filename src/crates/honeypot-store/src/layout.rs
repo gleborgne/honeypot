@@ -131,6 +131,26 @@ impl DataLayout {
         self.root.join("sessions")
     }
 
+    /// The concierge's live state (§17): its journal, its notebook, its sessions.
+    pub fn concierge_dir(&self) -> PathBuf {
+        self.root.join("concierge")
+    }
+
+    /// The concierge journal (`ConciergeEvent`s).
+    pub fn concierge_events(&self) -> PathBuf {
+        self.concierge_dir().join(EVENTS_FILE)
+    }
+
+    /// The concierge's notebook, rewritten whole by the concierge itself.
+    pub fn concierge_notebook(&self) -> PathBuf {
+        self.concierge_dir().join("notebook.md")
+    }
+
+    /// Ephemeral session folders of the concierge's wake-ups (removed afterwards).
+    pub fn concierge_sessions(&self) -> PathBuf {
+        self.concierge_dir().join("sessions")
+    }
+
     /// File holding the local API access token (§12).
     pub fn api_token_file(&self) -> PathBuf {
         self.root.join("api-token")

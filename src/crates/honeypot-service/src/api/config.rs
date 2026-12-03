@@ -94,7 +94,7 @@ use crate::error::{ApiError, ApiResult};
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 /// What a write touched, for the `config_changed` frame.
-struct Touched {
+pub(super) struct Touched {
     kind: &'static str,
     name: String,
     project: Option<String>,
@@ -105,7 +105,7 @@ struct Touched {
 impl Core {
     /// Runs a write against a freshly loaded catalog (the file watcher may lag), under the
     /// write lock; on success reloads the catalog and announces the change.
-    fn write_root<T>(
+    pub(super) fn write_root<T>(
         &self,
         f: impl FnOnce(&RootWriter) -> Result<(T, Touched), WriteError>,
     ) -> Result<T, WriteError> {
@@ -166,7 +166,12 @@ impl Core {
     }
 }
 
-fn touched(kind: &'static str, name: &str, project: Option<&str>, path: &Path) -> Touched {
+pub(super) fn touched(
+    kind: &'static str,
+    name: &str,
+    project: Option<&str>,
+    path: &Path,
+) -> Touched {
     Touched {
         kind,
         name: name.to_owned(),
@@ -177,7 +182,7 @@ fn touched(kind: &'static str, name: &str, project: Option<&str>, path: &Path) -
 }
 
 /// Runs blocking file work off the async runtime.
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     state: &AppState,
     f: impl FnOnce(&Core) -> ApiResult<T> + Send + 'static,
 ) -> ApiResult<T> {
@@ -191,7 +196,7 @@ async fn blocking<T: Send + 'static>(
 // JSON shapes and errors
 // ---------------------------------------------------------------------------
 
-fn locale(lang: Option<&str>) -> String {
+pub(super) fn locale(lang: Option<&str>) -> String {
     lang.and_then(honeypot_i18n::normalize_locale)
         .unwrap_or_else(|| honeypot_i18n::DEFAULT_LOCALE.to_owned())
 }
@@ -218,7 +223,7 @@ fn diagnostics_json(items: &[Located], locale: &str) -> Value {
     Value::Array(items.iter().map(|d| diagnostic_json(d, locale)).collect())
 }
 
-fn saved_json(saved: &Saved, locale: &str) -> Value {
+pub(super) fn saved_json(saved: &Saved, locale: &str) -> Value {
     json!({
         "path": saved.path,
         "hash": saved.hash,
@@ -246,7 +251,7 @@ fn usage_json(users: &[Usage]) -> Value {
     )
 }
 
-fn write_error(e: WriteError, locale: &str) -> ApiError {
+pub(super) fn write_error(e: WriteError, locale: &str) -> ApiError {
     let message = e.to_string();
     match e {
         WriteError::Conflict { current, .. } => {
@@ -278,7 +283,7 @@ fn check_project(catalog: &Catalog, project: Option<&str>) -> ApiResult<()> {
     }
 }
 
-fn bad_request(message: &str) -> ApiError {
+pub(super) fn bad_request(message: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "bad_request", message)
 }
 
@@ -321,7 +326,7 @@ fn not_found(kind: &str, name: &str) -> ApiError {
 
 #[derive(Deserialize)]
 pub struct LangQuery {
-    lang: Option<String>,
+    pub(super) lang: Option<String>,
 }
 
 /// Creates a project (`POST /projects` with a `config`), then adds it.

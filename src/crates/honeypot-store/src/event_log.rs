@@ -103,10 +103,16 @@ impl<E: EventPayload> EventLog<E> {
 
     /// Appends a durable event and waits until it is on disk.
     pub fn append(&mut self, event: E) -> Result<EventEnvelope<E>, StoreError> {
+        self.append_at(event, Timestamp::now())
+    }
+
+    /// [EventLog::append] with the time of the event given by the caller (a journal
+    /// whose rules read a clock of their own).
+    pub fn append_at(&mut self, event: E, ts: Timestamp) -> Result<EventEnvelope<E>, StoreError> {
         let envelope = EventEnvelope {
             v: E::SCHEMA_VERSION,
             seq: self.next_seq,
-            ts: Timestamp::now(),
+            ts,
             event,
         };
         let mut line = serde_json::to_vec(&envelope)?;

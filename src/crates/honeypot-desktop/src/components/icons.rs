@@ -157,6 +157,10 @@ app_icons! {
     ImageUpload => ImageUp,
     ImageMissing => ImageOff,
     Unlinked => Unlink,
+    // Concierge (spec §17): its settings page and the Home panel.
+    Concierge => ConciergeBell,
+    ChevronUp => ChevronUp,
+    Spinner => LoaderCircle,
 }
 
 /// The app's asset source: the selected Lucide icons, then the default component icons.

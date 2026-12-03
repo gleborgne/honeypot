@@ -89,6 +89,8 @@ pub struct ServiceConfig {
     pub root_source: RootSource,
     /// The time the time-based rules (stall alerts, overdue decisions) read.
     pub clock: Clock,
+    /// The local time zone of the concierge's digest time (spec §17): the system's.
+    pub time_zone: jiff::tz::TimeZone,
 }
 
 /// A source of the current time. The system clock, except in tests that need time to
@@ -150,6 +152,7 @@ impl ServiceConfig {
             watch_root: true,
             root_source: RootSource::Override,
             clock: Clock::system(),
+            time_zone: jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC),
         }
     }
 }

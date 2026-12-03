@@ -207,6 +207,9 @@ pub enum Frame {
         /// Requests of the overdue decisions.
         overdue: Vec<String>,
     },
+    /// The concierge's status, today's wake-ups or its last digest changed (spec §17):
+    /// read `GET /concierge` again.
+    ConciergeChanged,
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
         skipped: u64,
@@ -265,6 +268,8 @@ pub struct Core {
     clock: Clock,
     /// Stall alert thresholds of the machine settings, updated by `PUT /settings`.
     stall_settings: RwLock<StallAlertSettings>,
+    /// The concierge (spec §17): its journal, its wake-up, its settings.
+    pub(crate) concierge: crate::concierge::ConciergeRuntime,
 }
 
 fn load_catalog(root: &Path) -> Catalog {
@@ -282,6 +287,7 @@ impl Core {
         harnesses: HarnessRegistry,
         policy: SnapshotPolicy,
         clock: Clock,
+        time_zone: jiff::tz::TimeZone,
     ) -> anyhow::Result<Arc<Self>> {
         use anyhow::Context;
         std::fs::create_dir_all(layout.root()).context("creating the data folder")?;
@@ -302,6 +308,8 @@ impl Core {
         let engine =
             Engine::try_new(EngineConfig::new(layout.clone(), harnesses).with_mcp(mcp_addr))
                 .context("starting the engine and its MCP server")?;
+        let concierge = crate::concierge::ConciergeRuntime::open(&layout, clock.now(), time_zone)
+            .context("reading the concierge journal")?;
         let (frames, _) = broadcast::channel(FRAME_CHANNEL_CAPACITY);
         let (shutdown, _) = watch::channel(false);
 
@@ -326,6 +334,7 @@ impl Core {
             workstream_changes: watch::channel(0).0,
             clock,
             stall_settings: RwLock::new(StallAlertSettings::default()),
+            concierge,
         };
 
         let added: Vec<ProjectId> = lock(&core.global)

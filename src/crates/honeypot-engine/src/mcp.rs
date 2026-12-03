@@ -227,6 +227,13 @@ impl ToolBackend for McpBackend {
         caller: &CallerIdentity,
         req: PermissionRequest,
     ) -> ToolResult<McpDecision> {
+        if caller.role == McpRole::Concierge {
+            // The concierge needs no permission (spec §17): denied, never shown to the human.
+            return Ok(McpDecision::Deny {
+                message: PERMISSION_DENIED_MESSAGE.to_owned(),
+                interrupt: None,
+            });
+        }
         if caller.role == McpRole::Chat {
             // Free chats (§9) have no execution: their own runtime decides.
             let services = self.services()?;
@@ -539,6 +546,30 @@ impl ToolBackend for McpBackend {
             }
             other => Err(unexpected(&other)),
         }
+    }
+
+    async fn concierge_tool(
+        &self,
+        caller: &CallerIdentity,
+        name: &str,
+        args: serde_json::Value,
+    ) -> ToolResult<serde_json::Value> {
+        if caller.role != McpRole::Concierge {
+            return Err(McpToolError::Forbidden(format!(
+                "{name} is for the concierge"
+            )));
+        }
+        let host = self
+            .services()?
+            .concierge_host()
+            .ok_or_else(|| McpToolError::Failed("the concierge is not available".to_owned()))?;
+        host.tool(&caller.execution, name, args)
+            .await
+            .map_err(|e| match e {
+                crate::concierge::ConciergeToolError::Invalid(m) => McpToolError::Invalid(m),
+                crate::concierge::ConciergeToolError::NotFound(m) => McpToolError::NotFound(m),
+                crate::concierge::ConciergeToolError::Failed(m) => McpToolError::Failed(m),
+            })
     }
 }
 

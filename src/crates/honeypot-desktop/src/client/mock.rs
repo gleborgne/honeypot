@@ -53,6 +53,8 @@ struct State {
     routed: Vec<RoutedQuestion>,
     /// The images of the task descriptions, by task.
     task_files: Vec<(TaskId, task_attachments::MockFile)>,
+    /// The concierge: its digest, its agent file and its settings.
+    concierge: super::concierge::MockState,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -172,6 +174,12 @@ impl MockClient {
         self
     }
 
+    /// A demo with the concierge in a given state (the digest on the Home, its settings page).
+    pub fn with_concierge(self, case: super::concierge::MockCase) -> Self {
+        self.lock().concierge = super::concierge::MockState::new(case, mock_ago);
+        self
+    }
+
     /// A demo whose reviews carry no verdict of an agent.
     pub fn without_verdict(self) -> Self {
         self.lock().with_verdict = false;
@@ -197,6 +205,10 @@ impl MockClient {
             workstreams: workstreams::sample_workstreams(),
             routed: workstreams::sample_routed(),
             task_files: task_attachments::sample_files(),
+            concierge: super::concierge::MockState::new(
+                super::concierge::MockCase::Digest,
+                mock_ago,
+            ),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -1332,6 +1344,135 @@ impl ServiceClient for MockClient {
 
     fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
         Ok(super::settings::mock_health())
+    }
+
+    fn concierge(&self) -> ClientResult<Option<super::concierge::ConciergeView>> {
+        Ok(Some(self.lock().concierge.view.clone()))
+    }
+
+    fn request_digest(&self) -> ClientResult<()> {
+        use super::concierge::{ConciergeStatus, Digest, MOCK_DIGEST_FRESH};
+        let mut s = self.lock();
+        let api = |code: &str| ClientError::Api {
+            code: code.into(),
+            message: code.into(),
+        };
+        let view = &mut s.concierge.view;
+        match view.status {
+            _ if !view.enabled || view.status == ConciergeStatus::Disabled => {
+                return Err(api("concierge_disabled"));
+            }
+            ConciergeStatus::Running => return Err(api("concierge_busy")),
+            ConciergeStatus::BudgetExhausted => return Err(api("concierge_budget_exhausted")),
+            _ => {}
+        }
+        view.status = ConciergeStatus::Running;
+        view.status_reason = None;
+        view.wakeups_today += 1;
+        s.changed();
+        // The "model" answers a few seconds later.
+        let state = Arc::clone(&self.state);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(4));
+            let mut s = state.lock().expect("mock state");
+            let view = &mut s.concierge.view;
+            view.status = ConciergeStatus::Idle;
+            view.last_digest = Some(Digest {
+                text: MOCK_DIGEST_FRESH.to_owned(),
+                published_at: Timestamp::now(),
+                covers_since: view.last_digest.as_ref().map(|d| d.published_at),
+                harness: view.agent.as_ref().map(|a| a.harness.clone()),
+                model: view.agent.as_ref().and_then(|a| a.model.clone()),
+            });
+            s.changed();
+        });
+        Ok(())
+    }
+
+    fn create_concierge_agent(
+        &self,
+        draft: super::concierge::AgentDraft,
+    ) -> ClientResult<super::concierge::ConciergeWrite> {
+        use super::concierge::{ConciergeAgent, ConciergeStatus, ConciergeWrite, MOCK_AGENT_PATH};
+        let mut s = self.lock();
+        let view = &mut s.concierge.view;
+        if view.agent_exists {
+            return Err(ClientError::Api {
+                code: "concierge_exists".into(),
+                message: "exists".into(),
+            });
+        }
+        view.agent_exists = true;
+        view.agent_path = Some(MOCK_AGENT_PATH.into());
+        view.agent = Some(ConciergeAgent {
+            harness: draft.harness,
+            model: draft.model.filter(|m| !m.trim().is_empty()),
+            effort: draft.effort,
+            fallback: None,
+        });
+        view.status = ConciergeStatus::Idle;
+        s.concierge.settings.enabled = true;
+        s.changed();
+        Ok(ConciergeWrite::Saved)
+    }
+
+    fn update_concierge_agent(
+        &self,
+        patch: super::concierge::AgentPatch,
+    ) -> ClientResult<super::concierge::ConciergeWrite> {
+        let mut s = self.lock();
+        let Some(agent) = s.concierge.view.agent.as_mut() else {
+            return Err(ClientError::Api {
+                code: "concierge_missing".into(),
+                message: "missing".into(),
+            });
+        };
+        if let Some(harness) = patch.harness {
+            agent.harness = harness;
+        }
+        if let Some(model) = patch.model {
+            agent.model = model;
+        }
+        if let Some(effort) = patch.effort {
+            agent.effort = effort;
+        }
+        if let Some(fallback) = patch.fallback {
+            agent.fallback = fallback;
+        }
+        s.changed();
+        Ok(super::concierge::ConciergeWrite::Saved)
+    }
+
+    fn concierge_settings(&self) -> ClientResult<super::concierge::ConciergeSettings> {
+        Ok(self.lock().concierge.settings.clone())
+    }
+
+    fn save_concierge_settings(
+        &self,
+        settings: super::concierge::ConciergeSettings,
+    ) -> ClientResult<super::concierge::ConciergeSettings> {
+        use super::concierge::ConciergeStatus;
+        if let Err(code) = settings.validate() {
+            return Err(ClientError::Api {
+                code: code.into(),
+                message: code.into(),
+            });
+        }
+        let mut s = self.lock();
+        let view = &mut s.concierge.view;
+        view.enabled = settings.enabled;
+        view.max_wakeups_per_day = settings.max_wakeups_per_day;
+        view.status = match (settings.enabled, view.status) {
+            (false, _) => ConciergeStatus::Disabled,
+            (true, ConciergeStatus::Disabled) => ConciergeStatus::Idle,
+            (true, other) => other,
+        };
+        let mut saved = settings;
+        saved.digest_time = super::concierge::normalize_digest_time(&saved.digest_time)
+            .unwrap_or(saved.digest_time);
+        s.concierge.settings = saved.clone();
+        s.changed();
+        Ok(saved)
     }
 
     fn chats(&self, _project: &ProjectId) -> ClientResult<Vec<ChatSummary>> {

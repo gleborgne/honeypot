@@ -71,6 +71,9 @@ pub struct AgentRequest {
     pub execution: Option<ExecutionId>,
     pub task: Option<TaskId>,
     pub step: Option<StepId>,
+    /// Lowest priority (the concierge, spec §17): granted only when no other queued
+    /// request waits for a slot it would take.
+    pub background: bool,
 }
 
 impl AgentRequest {
@@ -82,7 +85,14 @@ impl AgentRequest {
             execution: None,
             task: None,
             step: None,
+            background: false,
         }
+    }
+
+    /// Marks the request as background work (see [`AgentRequest::background`]).
+    pub fn with_background(mut self) -> Self {
+        self.background = true;
+        self
     }
 
     pub fn with_priority(mut self, priority: i32) -> Self {
@@ -471,6 +481,7 @@ impl Scheduler {
                 resumed: false,
                 ..
             } = run.state
+                && !run.request.background
             {
                 by_project
                     .entry(run.request.project.clone())
@@ -513,7 +524,48 @@ impl Scheduler {
             }
         }
 
+        // Phase 3: background requests, oldest first, only when no foreground request
+        // still waits for a slot they would compete for.
+        let mut background: Vec<(u64, AgentRunId)> = self
+            .runs
+            .iter()
+            .filter_map(|(id, run)| match run.state {
+                RunState::Queued {
+                    seq,
+                    resumed: false,
+                    ..
+                } if run.request.background => Some((seq, *id)),
+                _ => None,
+            })
+            .collect();
+        background.sort_unstable();
+        for (_, id) in background {
+            let request = &self.runs[&id].request;
+            if usage.blocker(request, &self.limits, &self.paused).is_some()
+                || self.foreground_waits_for(request)
+            {
+                continue;
+            }
+            usage.add(request);
+            self.start(id, now);
+            granted.push(id);
+        }
+
         granted
+    }
+
+    /// Whether a queued foreground request could use the slot `background` would take:
+    /// one whose quota is not paused and that shares a limit with it (the total, or the
+    /// limit of the same quota).
+    fn foreground_waits_for(&self, background: &AgentRequest) -> bool {
+        self.runs.values().any(|run| {
+            matches!(run.state, RunState::Queued { .. })
+                && !run.request.background
+                && !self.paused.contains(&run.request.quota)
+                && (self.limits.total.is_some()
+                    || (run.request.quota == background.quota
+                        && self.limits.quota_limit(&background.quota).is_some()))
+        })
     }
 
     pub fn state(&self, id: AgentRunId) -> Option<AgentState> {
@@ -710,6 +762,58 @@ mod tests {
         assert!(codex_use.paused);
         s.release(first).unwrap();
         assert_eq!(s.quota_usage()[0].running, 0);
+    }
+
+    #[test]
+    fn background_requests_go_after_every_waiting_foreground_one() {
+        let t = Instant::now();
+        let mut s = Scheduler::new(SchedulerLimits::default().with_quota(claude(), 1));
+        let running = s.submit(req("a", claude()), t);
+        assert_eq!(s.schedule(t), vec![running]);
+        // The concierge asks first, a coding agent after it: the coding agent goes first.
+        let concierge = s.submit(req("@concierge", claude()).with_background(), t);
+        let coder = s.submit(req("b", claude()).with_priority(-10), t);
+        assert!(s.schedule(t).is_empty());
+        s.release(running).unwrap();
+        assert_eq!(s.schedule(t), vec![coder]);
+        s.release(coder).unwrap();
+        assert_eq!(s.schedule(t), vec![concierge]);
+    }
+
+    #[test]
+    fn background_requests_use_free_slots_nobody_waits_for() {
+        let t = Instant::now();
+        // No limit at all: granted at once, even with others queued behind a paused quota.
+        let mut s = Scheduler::new(SchedulerLimits::default());
+        s.pause_quota(codex());
+        s.submit(req("a", codex()), t);
+        let concierge = s.submit(req("@concierge", claude()).with_background(), t);
+        assert_eq!(s.schedule(t), vec![concierge]);
+
+        // A per-harness limit: a request waiting on another harness does not compete.
+        let mut s = Scheduler::new(
+            SchedulerLimits::default()
+                .with_quota(codex(), 1)
+                .with_quota(claude(), 2),
+        );
+        let busy = s.submit(req("a", codex()), t);
+        s.submit(req("a", codex()), t);
+        assert_eq!(s.schedule(t), vec![busy]);
+        let concierge = s.submit(req("@concierge", claude()).with_background(), t);
+        assert_eq!(s.schedule(t), vec![concierge]);
+
+        // A total limit: any waiting request competes.
+        let mut s = Scheduler::new(SchedulerLimits::default().with_total(2));
+        let a = s.submit(req("a", codex()), t);
+        let b = s.submit(req("a", codex()), t);
+        let waiting = s.submit(req("a", codex()), t);
+        assert_eq!(s.schedule(t), vec![a, b]);
+        let concierge = s.submit(req("@concierge", claude()).with_background(), t);
+        assert!(s.schedule(t).is_empty());
+        s.release(a).unwrap();
+        assert_eq!(s.schedule(t), vec![waiting]);
+        s.release(b).unwrap();
+        assert_eq!(s.schedule(t), vec![concierge]);
     }
 
     #[test]
