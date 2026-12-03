@@ -1159,6 +1159,16 @@ impl ServiceClient for MockClient {
             }
             _ => card.status = Some(ExecutionStatus::Running),
         }
+        // A workstream with nothing left to answer goes back to running (its pill follows).
+        let task = decision.task.clone();
+        let waits = s.decisions.iter().any(|d| d.task == task);
+        if !waits
+            && let Ok(ws) = s.workstream_mut(&task)
+            && ws.end.is_none()
+            && !ws.launch_pending
+        {
+            ws.family = honeypot_core::StateFamily::Runs;
+        }
         s.changed();
         Ok(())
     }

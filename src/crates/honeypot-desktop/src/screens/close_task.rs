@@ -22,6 +22,8 @@ pub struct CloseTaskDialog {
     pub busy: bool,
     /// What the service freed and kept; `None` while confirming.
     pub report: Option<Vec<ReleasedLine>>,
+    /// Why the service refused the close; shown in the dialog.
+    pub error: Option<String>,
 }
 
 /// The "Closed" section under the task list.
@@ -59,6 +61,7 @@ pub fn close_button(
                 title: title.clone(),
                 busy: false,
                 report: None,
+                error: None,
             });
             cx.notify();
         })),
@@ -73,6 +76,7 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     }
     dialog.busy = true;
+    dialog.error = None;
     let (project, task) = (dialog.project.clone(), dialog.task.clone());
     // The result is handled here: a refused close (an execution started meanwhile) closes the
     // dialog and shows the service's message in the banner.
@@ -89,9 +93,13 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                         dialog.report = Some(report);
                     }
                 }
+                Err(ClientError::Loading) => shell.close_task = None,
                 Err(error) => {
-                    shell.close_task = None;
-                    shell.store.keep::<()>(Err(error));
+                    // The refusal stays in the dialog: the banner is cleared by the reload.
+                    if let Some(dialog) = shell.close_task.as_mut() {
+                        dialog.busy = false;
+                        dialog.error = Some(error.to_string());
+                    }
                 }
             }
             cx.notify();
@@ -280,6 +288,17 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
             panel = panel
                 .child(div().child(tr("ui.close_task.explain")))
                 .child(div().child(tr("ui.close_task.keeps")));
+            if let Some(error) = &dialog.error {
+                panel = panel.child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .bg(c(theme::DANGER_BG))
+                        .text_color(c(theme::DANGER))
+                        .child(error.clone()),
+                );
+            }
             let confirm = button_with_icon(
                 "close-task-go",
                 AppIcon::Archive,

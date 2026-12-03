@@ -30,7 +30,8 @@ pub fn button(
     label: impl Into<SharedString>,
     kind: BtnKind,
 ) -> Stateful<Div> {
-    button_base(id, kind).child(label.into())
+    let label = label.into();
+    button_base(id, kind).aria_label(label.clone()).child(label)
 }
 
 /// A text button with a leading icon: the main action of a view or of a dialog.
@@ -40,10 +41,12 @@ pub fn button_with_icon(
     label: impl Into<SharedString>,
     kind: BtnKind,
 ) -> Stateful<Div> {
+    let label = label.into();
     button_base(id, kind)
+        .aria_label(label.clone())
         .gap_1p5()
         .child(icon(name, ICON_SMALL))
-        .child(label.into())
+        .child(label)
 }
 
 /// A text button that shows its keyboard key (`1`, `2`…) after the label, as a small key cap.
@@ -53,7 +56,11 @@ pub fn button_with_key(
     kind: BtnKind,
     key: Option<impl Into<SharedString>>,
 ) -> Stateful<Div> {
-    let base = button_base(id, kind).gap_2().child(label.into());
+    let label = label.into();
+    let base = button_base(id, kind)
+        .aria_label(label.clone())
+        .gap_2()
+        .child(label);
     let Some(key) = key else {
         return base;
     };
@@ -209,6 +216,7 @@ pub fn tab(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Stateful<Div> {
+    let label = label.into();
     let base = focusable(
         div()
             .id(id)
@@ -218,6 +226,7 @@ pub fn tab(
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .role(Role::Tab)
+            .aria_label(label.clone())
             .border_b_2(),
     );
     // Selected: `text` underline and 600 weight (DESIGN.md "Tabs"); the accent is not a
@@ -231,7 +240,7 @@ pub fn tab(
             .border_color(c(theme::SURFACE))
             .hover(|s| s.text_color(c(theme::TEXT)))
     };
-    base.child(label.into())
+    base.child(label)
 }
 
 /// A selectable option (orchestration, mode, repo checkbox). The caller adds `.on_click(..)`.
@@ -240,6 +249,7 @@ pub fn choice(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Stateful<Div> {
+    let label = label.into();
     let base = focusable(
         div()
             .id(id)
@@ -248,6 +258,8 @@ pub fn choice(
             .rounded(theme::radius_small())
             .text_size(px(theme::TEXT_SECONDARY))
             .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(label.clone())
             .border_1(),
     );
     // Selected: neutral, like the selected task (`text` border on `surface-muted`).
@@ -262,7 +274,7 @@ pub fn choice(
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
     };
-    base.child(label.into())
+    base.child(label)
 }
 
 /// White panel with a border.

@@ -580,7 +580,16 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
     if let Some(child) = shell.workstreams.shown(&card.id).cloned() {
         let mine: Vec<Decision> = waiting.into_iter().filter(|d| d.task == child).collect();
         // A lower band, so the workstream's detail starts above the fold.
-        let band_max = px(layout::viewport_height(window) * 0.3);
+        // A launch approval has no detail below it, so its buttons must stay in view.
+        let share = if mine
+            .iter()
+            .any(|d| matches!(d.body, DecisionBody::LaunchApproval { .. }))
+        {
+            0.6
+        } else {
+            0.3
+        };
+        let band_max = px(layout::viewport_height(window) * share);
         let decisions =
             decision_cards(shell, &mine, breakpoint, window, cx).map(|d| d.max_h(band_max));
         let has_chat = false;
