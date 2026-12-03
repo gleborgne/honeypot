@@ -12,7 +12,8 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 # Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
-gpui-kit = "=0.12.0"
+# `tree-sitter-markdown`: highlighting of the task description editor (Markdown).
+gpui-kit = { version = "=0.12.0", features = ["tree-sitter-markdown"] }
 tray-icon = "=0.27.0"
 # OS notifications (WinRT toasts on Windows, Notification Center, D-Bus). See src/notify.rs.
 notify-rust = "=4.19.0"
@@ -47,7 +48,8 @@ jiff = "=1.0.3"
 # Images of human messages travel in base64 (same version as `src/Cargo.lock`).
 base64 = "=0.22.1"
 # Decodes the embedded logo PNG for the tray icon (already in the lock through GPUI).
-image = { version = "=0.25.10", default-features = false, features = ["png"] }
+# Also turns a pasted Windows screenshot (BMP) into a PNG before it is uploaded.
+image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }
 
 [build-dependencies]
 # Windows icon resource (window, taskbar, .exe). See build.rs.

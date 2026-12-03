@@ -146,6 +146,13 @@ app_icons! {
     Checked => SquareCheck,
     Workstreams => GitFork,
     Summary => FileText,
+    // Task description.
+    Preview => Eye,
+    Discard => Undo,
+    Image => Image,
+    ImageUpload => ImageUp,
+    ImageMissing => ImageOff,
+    Unlinked => Unlink,
 }
 
 /// The app's asset source: the selected Lucide icons, then the default component icons.

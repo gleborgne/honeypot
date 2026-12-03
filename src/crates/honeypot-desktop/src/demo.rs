@@ -130,6 +130,12 @@ const OWN: &[(&str, &str)] = &[
     ("task-child", "cockpit"),
     ("inbox-launch-approval", "inbox"),
     ("dialog-add-workstream", "cockpit"),
+    // Task description: the page with its images, the editor with the image strip, the
+    // empty invitation, and a screenshot pasted in the new-task form.
+    ("task-description", "cockpit"),
+    ("task-description-edit", "cockpit"),
+    ("task-description-empty", "cockpit"),
+    ("dialog-new-task-paste", "new-task"),
 ];
 
 /// `dialog-` names of the dialogs a screen demo already opens.
@@ -255,6 +261,22 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 window,
                 cx,
             );
+        }
+        "task-description" => {
+            shell.open_task(&TaskId::from(RUNNING), window, cx);
+            shell.cockpit.tab = Tab::Description;
+        }
+        "task-description-edit" => {
+            let task = TaskId::from(RUNNING);
+            shell.open_task(&task, window, cx);
+            shell.cockpit.tab = Tab::Description;
+            crate::screens::description::demo_write(shell, &task, window, cx);
+        }
+        // A task never started, with no description: the invitation sits in its sheet.
+        "task-description-empty" => shell.open_task(&TaskId::from("t-trans"), window, cx),
+        "dialog-new-task-paste" => {
+            let shot = crate::client::mock::task_attachments::screenshot([217, 119, 6], 2);
+            crate::screens::new_task::demo_paste(shell, shot, window, cx);
         }
         "tooltips" => shell.tooltip_gallery = true,
         _ => return,

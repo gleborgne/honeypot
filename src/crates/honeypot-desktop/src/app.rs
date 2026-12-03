@@ -75,6 +75,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(crate::screens::cockpit::key_bindings());
     cx.bind_keys(crate::screens::inbox::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
+    cx.bind_keys(crate::screens::description::key_bindings());
 }
 
 /// Logical window width under which the header is compact: tighter sections and the live
@@ -244,6 +245,8 @@ pub struct Shell {
     pub global: global_settings::GlobalSettingsState,
     /// An image of a conversation shown large, over the screen.
     pub lightbox: Option<Arc<Image>>,
+    /// The Description tab of the task screen: its drafts and uploads.
+    pub description: crate::screens::description::DescriptionState,
     events: Receiver<ServiceEvent>,
     tick: u32,
 }
@@ -287,6 +290,7 @@ impl Shell {
             startup: onboarding::StartupState::new(window, cx),
             global: global_settings::GlobalSettingsState::default(),
             lightbox: None,
+            description: crate::screens::description::DescriptionState::new(window, cx),
             events,
             tick: 0,
             store,
@@ -597,6 +601,9 @@ impl Shell {
         }
         if self.project_menu {
             self.project_menu = false;
+            return true;
+        }
+        if crate::screens::description::close_dialog(self) {
             return true;
         }
         if self.close_task.as_ref().is_some_and(|d| !d.busy) {
@@ -1203,6 +1210,9 @@ impl Render for Shell {
         }
         if self.close_task.is_some() {
             root = root.child(close_task::render(self, cx));
+        }
+        if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
+            root = root.child(dialog);
         }
         if let Some(guard) = settings::guard_overlay(self, cx) {
             root = root.child(guard);

@@ -245,6 +245,48 @@ impl HttpClient {
         })
     }
 
+    /// One request with a raw body (an image upload) whatever its status: `(status, body)`.
+    /// Transport errors and a refused token are still errors (the token is reloaded once).
+    pub(super) fn send_bytes(
+        &self,
+        method: Method,
+        path: &str,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> ClientResult<(u16, String)> {
+        let once = || {
+            let request = self
+                .http
+                .request(method.clone(), self.url(path))
+                .bearer_auth(self.token())
+                .header(reqwest::header::CONTENT_TYPE, content_type)
+                .body(bytes.to_vec());
+            self.runtime.block_on(async {
+                let response = request.send().await.map_err(|e| {
+                    if e.is_connect() || e.is_timeout() {
+                        ClientError::Unavailable(self.base_url.clone())
+                    } else {
+                        ClientError::BadResponse(e.to_string())
+                    }
+                })?;
+                let status = response.status().as_u16();
+                let text = response
+                    .text()
+                    .await
+                    .map_err(|e| ClientError::BadResponse(e.to_string()))?;
+                if status == 401 {
+                    return Err(ClientError::Unauthorized);
+                }
+                Ok((status, text))
+            })
+        };
+        let result = once();
+        if result == Err(ClientError::Unauthorized) && self.reload_token() {
+            return once();
+        }
+        result
+    }
+
     pub(super) fn get<T: DeserializeOwned>(&self, path: &str) -> ClientResult<T> {
         let text = self.send(Method::GET, path, None)?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
@@ -484,6 +526,14 @@ fn attachment_path(source: &AttachmentSource, file: &str) -> String {
             format!(
                 "/chats/{}/attachments/{}",
                 segment(id.as_str()),
+                segment(file)
+            )
+        }
+        AttachmentSource::Task(project, task) => {
+            format!(
+                "/projects/{}/tasks/{}/attachments/{}",
+                segment(project.as_str()),
+                segment(task.as_str()),
                 segment(file)
             )
         }
