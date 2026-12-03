@@ -4,7 +4,7 @@
 //! The module has three parts:
 //!
 //! - [`Tracker`]: pure logic. It diffs the inbox and the task cards between two polls and says
-//!   which [`Toast`]s to show (dedupe, the four switches of the machine settings, texts).
+//!   which [`Toast`]s to show (dedupe, the switches of the machine settings, texts).
 //!   Unit-tested, no I/O.
 //! - [`Notifier`]: the one-method seam over the OS. [`OsNotifier`] is the real one.
 //! - [`spawn`]: a background thread that feeds the tracker from a [`ServiceClient`]. It lives
@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 
 use crate::client::{Decision, DecisionBody, NotificationSettings, ServiceClient, TaskCard};
+use crate::viewmodel;
 
 /// Longest detail text in a toast body (Windows truncates anyway; keep it readable).
 const DETAIL_MAX_CHARS: usize = 120;
@@ -44,7 +45,7 @@ pub trait Notifier: Send + 'static {
     fn show(&self, toast: &Toast) -> Result<(), String>;
 }
 
-/// The four switches of the machine settings (approval, question, review, finished). While
+/// The switches of the machine settings (approval, question, review, finished, stalled). While
 /// the settings are not known yet, all are on (`Default`).
 pub type NotifyPrefs = NotificationSettings;
 
@@ -57,6 +58,7 @@ fn wants(prefs: &NotifyPrefs, body: &DecisionBody) -> bool {
         | DecisionBody::DiffReview { .. }
         | DecisionBody::TaskProposal { .. }
         | DecisionBody::LaunchApproval { .. } => prefs.review,
+        DecisionBody::StuckAlert { .. } => prefs.stalled,
     }
 }
 
@@ -64,6 +66,8 @@ fn wants(prefs: &NotifyPrefs, body: &DecisionBody) -> bool {
 #[derive(Debug, Default)]
 pub struct Tracker {
     inbox: Option<HashSet<RequestId>>,
+    /// The items already overdue at the last poll: each gets ONE reminder, when it enters.
+    overdue: HashSet<RequestId>,
     /// Latest execution status per task; `None` once the first read recorded the baseline.
     tasks: Option<HashMap<TaskId, Option<ExecutionStatus>>>,
 }
@@ -82,15 +86,34 @@ impl Tracker {
         prefs: &NotifyPrefs,
     ) -> Vec<Toast> {
         let current: HashSet<RequestId> = items.iter().map(|d| d.id.clone()).collect();
-        // Answered items leave the set, so it never grows without bound.
+        let now_overdue: HashSet<RequestId> = items
+            .iter()
+            .filter(|d| d.overdue)
+            .map(|d| d.id.clone())
+            .collect();
+        // Answered items leave the sets, so they never grow without bound.
+        let was_overdue = std::mem::replace(&mut self.overdue, now_overdue);
         let Some(previous) = self.inbox.replace(current) else {
             return Vec::new();
         };
-        items
+        let mut toasts: Vec<Toast> = items
             .iter()
             .filter(|d| !previous.contains(&d.id) && wants(prefs, &d.body))
             .map(|d| decision_toast(lang, d))
-            .collect()
+            .collect();
+        // The reminder of a long human wait: once, for an item that was already there (a new
+        // item got its own toast), when it becomes overdue.
+        if prefs.stalled {
+            toasts.extend(
+                items
+                    .iter()
+                    .filter(|d| {
+                        d.overdue && previous.contains(&d.id) && !was_overdue.contains(&d.id)
+                    })
+                    .map(|d| overdue_toast(lang, d)),
+            );
+        }
+        toasts
     }
 
     /// Toasts for the executions that ended (succeeded or failed) since the last call. The
@@ -168,7 +191,8 @@ fn shorten(text: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn decision_toast(lang: &str, d: &Decision) -> Toast {
+/// What the decision is about, as a toast title key and a detail line.
+fn decision_summary(lang: &str, d: &Decision) -> (&'static str, String) {
     let (key, detail) = match &d.body {
         DecisionBody::Permission { command, .. } => ("ui.notify.permission", command.as_str()),
         DecisionBody::Question { text, .. } => ("ui.notify.question", text.as_str()),
@@ -177,10 +201,28 @@ fn decision_toast(lang: &str, d: &Decision) -> Toast {
         DecisionBody::StepFailure { error, .. } => ("ui.notify.step_failure", error.as_str()),
         DecisionBody::TaskProposal { title, .. } => ("ui.notify.proposal", title.as_str()),
         DecisionBody::LaunchApproval { title, .. } => ("ui.notify.launch", title.as_str()),
+        DecisionBody::StuckAlert { rule, details, .. } => {
+            let sentence = viewmodel::stall_sentence_with(&|k, a| tr(lang, k, a), *rule, details);
+            return ("ui.notify.stalled", sentence);
+        }
     };
+    (key, detail.to_owned())
+}
+
+fn decision_toast(lang: &str, d: &Decision) -> Toast {
+    let (key, detail) = decision_summary(lang, d);
     Toast {
         title: title(lang, key),
-        body: body(lang, &d.project, &d.task_title, detail),
+        body: body(lang, &d.project, &d.task_title, &detail),
+    }
+}
+
+/// The one reminder of a decision that waits for too long.
+fn overdue_toast(lang: &str, d: &Decision) -> Toast {
+    let (_, detail) = decision_summary(lang, d);
+    Toast {
+        title: title(lang, "ui.notify.overdue"),
+        body: body(lang, &d.project, &d.task_title, &detail),
     }
 }
 
@@ -298,6 +340,7 @@ mod tests {
             minutes_ago: 0,
             body,
             link: None,
+            overdue: false,
         }
     }
 
@@ -509,6 +552,103 @@ mod tests {
             ..all_on()
         };
         assert!(tracker.observe_tasks("en", &done, &off).is_empty());
+    }
+
+    fn alert(id: &str) -> Decision {
+        decision(
+            id,
+            "demo",
+            DecisionBody::StuckAlert {
+                rule: crate::client::StallRule::RepeatedError,
+                agent: Some("dev".into()),
+                details: crate::client::StallDetails {
+                    count: Some(4),
+                    error: Some("test x failed".into()),
+                    ..Default::default()
+                },
+            },
+        )
+    }
+
+    #[test]
+    fn a_new_alert_notifies_once_with_its_reason_and_follows_the_stalled_switch() {
+        let mut tracker = Tracker::new();
+        // Alerts present at start-up are the baseline.
+        assert!(
+            tracker
+                .observe_inbox("en", &[alert("a0")], &all_on())
+                .is_empty()
+        );
+        let list = [alert("a0"), alert("a1")];
+        let toasts = tracker.observe_inbox("en", &list, &all_on());
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].title, "HoneyPot — A task looks stuck");
+        assert_eq!(
+            toasts[0].body,
+            "demo · Add login — Same error 4 times: test x failed"
+        );
+        assert!(tracker.observe_inbox("en", &list, &all_on()).is_empty());
+        // Switched off: no toast.
+        let off = NotifyPrefs {
+            stalled: false,
+            ..all_on()
+        };
+        let more = [alert("a0"), alert("a1"), alert("a2")];
+        assert!(tracker.observe_inbox("en", &more, &off).is_empty());
+    }
+
+    #[test]
+    fn an_item_that_becomes_overdue_gets_one_reminder() {
+        let late = |overdue: bool| {
+            let mut d = permission("r1");
+            d.overdue = overdue;
+            d
+        };
+        let mut tracker = Tracker::new();
+        tracker.observe_inbox("en", &[late(false)], &all_on());
+        let toasts = tracker.observe_inbox("en", &[late(true)], &all_on());
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(
+            toasts[0].title,
+            "HoneyPot — A decision has been waiting for a long time"
+        );
+        assert!(toasts[0].body.contains("cargo test"));
+        // Still overdue at the next polls: nothing more.
+        assert!(
+            tracker
+                .observe_inbox("en", &[late(true)], &all_on())
+                .is_empty()
+        );
+        assert!(
+            tracker
+                .observe_inbox("en", &[late(true)], &all_on())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn overdue_items_at_start_up_or_with_the_switch_off_stay_quiet() {
+        let mut late = permission("r1");
+        late.overdue = true;
+        let mut tracker = Tracker::new();
+        assert!(
+            tracker
+                .observe_inbox("en", &[late.clone()], &all_on())
+                .is_empty()
+        );
+        assert!(
+            tracker
+                .observe_inbox("en", &[late.clone()], &all_on())
+                .is_empty()
+        );
+
+        let off = NotifyPrefs {
+            stalled: false,
+            ..all_on()
+        };
+        let mut tracker = Tracker::new();
+        tracker.observe_inbox("en", &[permission("r1")], &off);
+        assert!(tracker.observe_inbox("en", &[late], &off).is_empty());
     }
 
     struct Recorder(Arc<Mutex<Vec<Toast>>>);

@@ -904,7 +904,26 @@ impl ServiceClient for HttpClient {
                 .iter()
                 .map(|item| api::launch_decision(item, now)),
         );
+        // Stuck tasks are urgent: they come first (the screen groups them anyway).
+        let alerts = inbox
+            .alerts
+            .iter()
+            .filter_map(|item| api::alert_decision(item, now));
+        decisions.splice(0..0, alerts);
         Ok(decisions)
+    }
+
+    fn dismiss_alert(&self, alert: &RequestId) -> ClientResult<()> {
+        match self.send(
+            Method::POST,
+            &format!("/alerts/{}/dismiss", segment(alert.as_str())),
+            Some(&json!({})),
+        ) {
+            // Already gone (the cause went away, or dismissed elsewhere): nothing to do.
+            Ok(_) | Err(ClientError::NotFound(_)) => Ok(()),
+            Err(ClientError::Api { code, .. }) if code == "unknown_alert" => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {

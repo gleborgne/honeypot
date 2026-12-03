@@ -359,6 +359,17 @@ pub fn run_choice(
             return;
         }
         Choice::DismissProposal => Answer::DismissProposal,
+        Choice::DismissAlert => {
+            advance_past(shell, id);
+            let alert = id.clone();
+            shell.call(
+                window,
+                cx,
+                move |client| client.dismiss_alert(&alert),
+                |_, _, _, _| {},
+            );
+            return;
+        }
         Choice::Launch => {
             // The launch dialog, prefilled from the request; its button approves.
             shell.launch = Some(crate::screens::launch::LaunchDialog::for_approval(
@@ -647,6 +658,16 @@ fn list_row(decision: &Decision, selected: bool, cx: &mut Context<Shell>) -> imp
                         .child(meta),
                 ),
         )
+        .children(decision.overdue.then(|| {
+            with_tooltip(
+                div()
+                    .id(format!("inbox-overdue-{}", decision.id))
+                    .flex_none()
+                    .text_color(c(theme::DANGER))
+                    .child(icon(AppIcon::Overdue, ICON_SMALL)),
+                tr("ui.inbox.overdue_tip"),
+            )
+        }))
         .child(
             div()
                 .flex_none()
@@ -706,6 +727,7 @@ fn kind_icon(kind: DecisionKind) -> AppIcon {
         DecisionKind::Failure => AppIcon::Failure,
         DecisionKind::Proposal => AppIcon::Proposal,
         DecisionKind::Launch => AppIcon::AddWorkstream,
+        DecisionKind::Stuck => AppIcon::Stuck,
     }
 }
 
@@ -725,6 +747,7 @@ fn kind_colors(kind: DecisionKind) -> (u32, u32) {
         DecisionKind::Failure => (theme::DANGER_BG, theme::DANGER),
         DecisionKind::Proposal => (theme::SUCCESS_BG, theme::SUCCESS_TEXT),
         DecisionKind::Launch => (theme::KIND_REVIEW_BG, theme::LINK),
+        DecisionKind::Stuck => (theme::DANGER_BG, theme::DANGER),
     }
 }
 
@@ -734,6 +757,7 @@ pub fn agent_of(decision: &Decision) -> Option<String> {
         DecisionBody::Permission { agent, .. } => Some(agent.clone()),
         DecisionBody::StepFailure { agent, .. } => agent.clone(),
         DecisionBody::TaskProposal { proposed_by, .. } => Some(proposed_by.clone()),
+        DecisionBody::StuckAlert { agent, .. } => agent.clone(),
         _ => None,
     }
     .filter(|a| !a.is_empty())
@@ -810,16 +834,19 @@ pub fn decision_card(
                         .child(meta.join(" · ")),
                 ),
         )
+        .children(decision.overdue.then(|| overdue_marker(decision)))
         .child(div().flex_none().child(muted(trf(
-            // A failed step did not ask anything: it failed.
-            if matches!(decision.body, DecisionBody::StepFailure { .. }) {
-                "ui.inbox.failed_ago"
-            } else {
-                "ui.inbox.since"
+            // A failed step did not ask anything: it failed. An alert is raised, not asked.
+            match decision.body {
+                DecisionBody::StepFailure { .. } => "ui.inbox.failed_ago",
+                DecisionBody::StuckAlert { .. } => "ui.stall.since",
+                _ => "ui.inbox.since",
             },
             &[("age", viewmodel::format_age(decision.minutes_ago))],
         ))));
-    let head = if options.links && !decision.task.as_str().is_empty() {
+    // A stuck-task card has its own icon buttons (open, message the agent, dismiss).
+    let stuck = matches!(decision.body, DecisionBody::StuckAlert { .. });
+    let head = if options.links && !stuck && !decision.task.as_str().is_empty() {
         head.child(links(decision, cx))
     } else {
         head
@@ -1055,6 +1082,11 @@ pub fn decision_card(
             body.child(choice_row(decision, &[], numbered, cx))
                 .child(div().flex().flex_col().gap_1().child(Input::new(&input)))
         }
+        DecisionBody::StuckAlert {
+            rule,
+            agent,
+            details,
+        } => stuck_body(decision, *rule, agent.as_deref(), details, numbered, cx),
     };
 
     let card = card().gap_3().p_4().child(head).child(body);
@@ -1063,6 +1095,85 @@ pub fn decision_card(
     } else {
         card
     }
+}
+
+/// "overdue": the decision waits longer than the delay of the stall settings.
+fn overdue_marker(decision: &Decision) -> Stateful<Div> {
+    alert_pill(
+        format!("overdue-{}", decision.id),
+        AppIcon::Overdue,
+        tr("ui.inbox.overdue"),
+        tr("ui.inbox.overdue_tip"),
+    )
+}
+
+/// A stuck task: why in one sentence, then compact actions. Opening the execution and messaging
+/// the agent are the same destinations as elsewhere in the app; nothing here cancels the run.
+fn stuck_body(
+    decision: &Decision,
+    rule: StallRule,
+    agent: Option<&str>,
+    details: &StallDetails,
+    numbered: bool,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let key = decision.id.to_string();
+    let mut body = div().flex().flex_col().gap_2().child(
+        div()
+            .font_weight(FontWeight::MEDIUM)
+            .child(viewmodel::stall_sentence(rule, details)),
+    );
+    // The excerpt in the sentence is cut: the whole error is one click away, in full.
+    if let Some(error) = details
+        .error
+        .as_ref()
+        .filter(|e| rule == StallRule::RepeatedError && e.trim().lines().count() > 1)
+    {
+        body = body.child(mono_block(error.clone()));
+    }
+    let task = decision.task.clone();
+    let open = icon_button(
+        format!("stuck-open-{key}"),
+        AppIcon::OpenTask,
+        tr("ui.stall.open"),
+        IconBtnKind::Ghost,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        this.open_task(&task, window, cx);
+        this.cockpit.tab = Tab::Activity;
+    }));
+    let mut actions = div().flex().items_center().gap_0p5().child(open);
+    if let Some(agent) = agent.filter(|a| !a.is_empty()) {
+        let (task, agent_name) = (decision.task.clone(), agent.to_owned());
+        actions = actions.child(
+            icon_button(
+                format!("stuck-chat-{key}"),
+                AppIcon::Chat,
+                trf("ui.stall.message", &[("agent", agent.to_owned())]),
+                IconBtnKind::Ghost,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_task(&task, window, cx);
+                this.cockpit.open_chat(&agent_name, &mut this.store);
+            })),
+        );
+    }
+    let digit = viewmodel::choice_digit(0).filter(|_| numbered);
+    let mut lines = vec![tr("ui.stall.dismiss")];
+    lines.extend(choice_tips(decision, Choice::DismissAlert, &[], digit));
+    let target = decision.clone();
+    actions = actions.child(
+        icon_button_lines(
+            format!("stuck-dismiss-{key}"),
+            AppIcon::DismissAlert,
+            lines,
+            IconBtnKind::Ghost,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            run_choice(this, &target, Choice::DismissAlert, window, cx)
+        })),
+    );
+    body.child(actions)
 }
 
 /// The folder the agent of a decision works in: the first working folder of its run, when the
@@ -1125,6 +1236,7 @@ fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
         Choice::DismissProposal => tr("ui.inbox.proposal.dismiss"),
         Choice::Launch => tr("ui.inbox.launch.go"),
         Choice::RefuseLaunch => tr("ui.inbox.launch.refuse"),
+        Choice::DismissAlert => tr("ui.stall.dismiss"),
     }
 }
 
@@ -1179,6 +1291,7 @@ fn choice_tips(
         Choice::DismissProposal => (vec![tr("ui.inbox.tip.dismiss")], None),
         Choice::Launch => (vec![tr("ui.inbox.tip.launch")], None),
         Choice::RefuseLaunch => (vec![tr("ui.inbox.tip.refuse_launch")], None),
+        Choice::DismissAlert => (vec![tr("ui.stall.dismiss_tip")], None),
         Choice::Option(_) | Choice::PauseTask | Choice::EditProposal => (vec![], None),
     };
     let keys: Vec<String> = digit
@@ -1457,6 +1570,7 @@ mod tests {
             minutes_ago: 3,
             body,
             link: None,
+            overdue: false,
         }
     }
 

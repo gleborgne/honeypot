@@ -30,6 +30,9 @@ pub struct ProjectState {
     /// Task proposals from agents that wait for the human, by proposal id.
     #[serde(default)]
     pub proposals: BTreeMap<String, ProposalRecord>,
+    /// Stall alerts the human dismissed, by execution (alert ids).
+    #[serde(default)]
+    pub dismissed_alerts: BTreeMap<ExecutionId, BTreeSet<String>>,
 }
 
 /// A task proposed by an agent, not yet accepted or dismissed.
@@ -183,6 +186,13 @@ impl TaskRecord {
 }
 
 impl ProjectState {
+    /// The human dismissed the stall alert `alert` of `execution`.
+    pub fn alert_dismissed(&self, execution: &ExecutionId, alert: &str) -> bool {
+        self.dismissed_alerts
+            .get(execution)
+            .is_some_and(|ids| ids.contains(alert))
+    }
+
     /// Kanban column of `task` (`None` if the task does not exist).
     ///
     /// `status_of` gives the current status of an execution (from its
@@ -494,6 +504,12 @@ impl Projection for ProjectState {
             }
             // A message is delivered to the running agents; it changes no task state.
             ProjectEvent::WorkstreamMessageSent { .. } => {}
+            ProjectEvent::StallAlertDismissed { execution, alert } => {
+                self.dismissed_alerts
+                    .entry(execution.clone())
+                    .or_default()
+                    .insert(alert.clone());
+            }
             ProjectEvent::WorkstreamQuestionAsked {
                 task,
                 execution,

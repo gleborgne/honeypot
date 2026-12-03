@@ -55,6 +55,10 @@ app_icons! {
     Diff => FileDiff,
     Failure => TriangleAlert,
     Proposal => Lightbulb,
+    // Stall alerts: the stuck-task card and badge, the overdue marker, "dismiss".
+    Stuck => OctagonAlert,
+    Overdue => ClockAlert,
+    DismissAlert => EyeOff,
     // States.
     Check => Check,
     CircleCheck => CircleCheck,
@@ -268,7 +272,12 @@ pub fn with_tooltip_lines(element: Stateful<Div>, lines: Vec<SharedString>) -> S
     })
 }
 
-fn icon_button_base(id: impl Into<ElementId>, name: AppIcon, label: SharedString) -> Stateful<Div> {
+fn icon_button_base(
+    id: impl Into<ElementId>,
+    name: AppIcon,
+    lines: Vec<SharedString>,
+) -> Stateful<Div> {
+    let label = lines.first().cloned().unwrap_or_default();
     let base = div()
         .id(id)
         .flex()
@@ -278,9 +287,10 @@ fn icon_button_base(id: impl Into<ElementId>, name: AppIcon, label: SharedString
         .size(px(ICON_BUTTON))
         .rounded(theme::radius_small())
         .role(Role::Button)
-        .aria_label(label.clone())
+        .aria_label(label)
         .child(icon(name, ICON));
-    with_tooltip(super::focusable(base), label)
+    // GPUI allows one tooltip per element: the lines are the only tooltip of the button.
+    with_tooltip_lines(super::focusable(base), lines)
 }
 
 /// A square button that only shows an icon. `label` is its tooltip and its accessible name
@@ -291,7 +301,18 @@ pub fn icon_button(
     label: impl Into<SharedString>,
     kind: IconBtnKind,
 ) -> Stateful<Div> {
-    let base = icon_button_base(id, name, label.into())
+    icon_button_lines(id, name, vec![label.into()], kind)
+}
+
+/// An [`icon_button`] whose tooltip has several lines: the first is its label and accessible
+/// name, the others give details (shortcut, effect).
+pub fn icon_button_lines(
+    id: impl Into<ElementId>,
+    name: AppIcon,
+    lines: Vec<SharedString>,
+    kind: IconBtnKind,
+) -> Stateful<Div> {
+    let base = icon_button_base(id, name, lines)
         .text_color(c(theme::TEXT_SUBTLE))
         .cursor_pointer();
     match kind {
@@ -310,7 +331,7 @@ pub fn icon_button_disabled(
     name: AppIcon,
     label: impl Into<SharedString>,
 ) -> Stateful<Div> {
-    icon_button_base(id, name, label.into())
+    icon_button_base(id, name, vec![label.into()])
         .text_color(c(theme::BORDER_STRONG))
         .cursor_default()
         .tab_stop(false)

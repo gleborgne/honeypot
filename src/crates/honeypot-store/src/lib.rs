@@ -18,7 +18,8 @@ mod snapshot;
 pub use event_log::{EventLog, StoreError, read_from};
 pub use layout::DataLayout;
 pub use settings::{
-    HarnessLimits, LANGUAGES, MAX_LONG_WAIT_MINUTES, MachineSettings, NotificationSettings,
-    SETTINGS_VERSION, SettingsError, parse_quota_key,
+    HarnessLimits, LANGUAGES, MAX_HUMAN_WAIT_HOURS, MAX_LONG_WAIT_MINUTES, MAX_NO_PROGRESS_MINUTES,
+    MAX_REPEATED_ERROR_COUNT, MachineSettings, NotificationSettings, SETTINGS_VERSION,
+    SettingsError, StallAlertSettings, parse_quota_key,
 };
 pub use snapshot::{Restored, SNAPSHOT_FORMAT_VERSION, SnapshotStore};

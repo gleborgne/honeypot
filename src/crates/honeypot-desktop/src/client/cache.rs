@@ -541,6 +541,10 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.answer(request, answer))
     }
 
+    fn dismiss_alert(&self, alert: &RequestId) -> ClientResult<()> {
+        self.wrote(self.inner.dismiss_alert(alert))
+    }
+
     fn review(&self, task: &TaskId) -> ClientResult<ReviewView> {
         self.read(Key::Review(task.clone()), |v| match v {
             Value::Review(x) => Some(x.as_ref().clone()),

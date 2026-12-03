@@ -23,7 +23,8 @@ use serde_json::json;
 use tokio::task::JoinHandle;
 
 pub use crate::config::{
-    DEFAULT_PORT, FakeSetup, HarnessSetup, RootSource, ServiceConfig, SnapshotPolicy, resolve_root,
+    Clock, DEFAULT_PORT, FakeSetup, HarnessSetup, RootSource, ServiceConfig, SnapshotPolicy,
+    resolve_root,
 };
 pub use crate::core::Core;
 
@@ -98,6 +99,7 @@ impl Service {
             snapshots,
             watch_root,
             root_source,
+            clock,
         } = config;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
@@ -109,14 +111,17 @@ impl Service {
 
         let core = {
             let layout = layout.clone();
-            tokio::task::spawn_blocking(move || Core::open(layout, root, registry, snapshots))
-                .await
-                .context("startup task")??
+            tokio::task::spawn_blocking(move || {
+                Core::open(layout, root, registry, snapshots, clock)
+            })
+            .await
+            .context("startup task")??
         };
         api::install_workstream_host(&core);
         core.spawn_engine_listener();
         api::apply_machine_settings(&core);
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
+        tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
         let warnings = tokio::task::spawn_blocking(platform::warnings)
             .await
             .context("platform checks")?;

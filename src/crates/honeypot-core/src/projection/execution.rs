@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Projection;
 use crate::event::{EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo};
-use crate::{ExecutionStatus, RequestId, StepId, StepState, TaskId};
+use crate::{AgentRunStatus, ExecutionStatus, RequestId, StepId, StepState, TaskId};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExecutionState {
@@ -31,7 +31,69 @@ pub struct ExecutionState {
     #[serde(default)]
     pub rewinds: Vec<RewindRecord>,
     pub started_at: Option<Timestamp>,
+    /// Time of the last journal event (every journaled event is durable).
     pub updated_at: Option<Timestamp>,
+    /// Sequence number of the last journal event.
+    #[serde(default)]
+    pub last_seq: u64,
+    /// Agents of the execution by running id (`dev-1`), as last journaled.
+    #[serde(default)]
+    pub agents: BTreeMap<String, AgentTrack>,
+    /// What the stall rules need about the **current run** of each active step (spec §17,
+    /// "Règles de blocage"): reset when the step starts again, dropped when it ends.
+    #[serde(default)]
+    pub step_runs: BTreeMap<StepId, StepRun>,
+    /// Sequence number of the last `submit_verdict` call with the verdict `approved`.
+    #[serde(default)]
+    pub last_approved_seq: Option<u64>,
+}
+
+/// An agent of the execution: its step, definition name and scheduler status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentTrack {
+    pub step: StepId,
+    /// Agent definition name (`dev`).
+    pub name: String,
+    pub status: AgentRunStatus,
+}
+
+/// Most tool calls waiting for their result kept per step run (a result usually follows
+/// its call at once).
+const MAX_OPEN_CALLS: usize = 64;
+/// Most distinct error signatures kept per step run.
+const MAX_ERROR_GROUPS: usize = 32;
+
+/// The current run of a step, for the stall rules.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepRun {
+    /// Tool calls without a result yet: `(call id, tool name)`, oldest first.
+    #[serde(default)]
+    pub open_calls: Vec<(String, String)>,
+    /// Failed tool results, grouped by signature (see [`crate::stall::error_signature`]).
+    #[serde(default)]
+    pub errors: Vec<ErrorGroup>,
+    /// Loop steps: the iteration that runs (`iteration N` of the engine).
+    #[serde(default)]
+    pub iteration: Option<u32>,
+    /// Sequence number and time of the event that started that iteration.
+    #[serde(default)]
+    pub iteration_seq: u64,
+    #[serde(default)]
+    pub iteration_at: Option<Timestamp>,
+}
+
+/// One kind of tool error seen in a step run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorGroup {
+    pub signature: String,
+    pub tool: String,
+    /// Running id of the agent that got it first.
+    pub agent: String,
+    pub count: u32,
+    pub first_seq: u64,
+    pub first_at: Timestamp,
+    /// The first error text, shortened (not normalized).
+    pub excerpt: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -138,6 +200,10 @@ impl Default for ExecutionState {
             rewinds: Vec::new(),
             started_at: None,
             updated_at: None,
+            last_seq: 0,
+            agents: BTreeMap::new(),
+            step_runs: BTreeMap::new(),
+            last_approved_seq: None,
         }
     }
 }
@@ -174,7 +240,13 @@ impl ExecutionState {
         )
     }
 
-    fn set_step(&mut self, step: &StepId, state: StepState, reason: Option<String>, ts: Timestamp) {
+    fn set_step(
+        &mut self,
+        step: &StepId,
+        state: StepState,
+        reason: Option<String>,
+        (seq, ts): (u64, Timestamp),
+    ) {
         let active = |s: StepState| matches!(s, StepState::Running | StepState::WaitingHuman);
         let previous = self.steps.get(step);
         // The start of the current run: kept while the step stays active (running <->
@@ -195,6 +267,24 @@ impl ExecutionState {
                 (started, Some(ts))
             }
         };
+        match state {
+            StepState::Running | StepState::WaitingHuman => {
+                if running_since.is_none() {
+                    self.step_runs.insert(step.clone(), StepRun::default());
+                }
+            }
+            StepState::Queued | StepState::Succeeded | StepState::Failed | StepState::Skipped => {
+                self.step_runs.remove(step);
+            }
+        }
+        if state == StepState::Running
+            && let Some(n) = reason.as_deref().and_then(loop_iteration)
+        {
+            let run = self.step_runs.entry(step.clone()).or_default();
+            run.iteration = Some(n);
+            run.iteration_seq = seq;
+            run.iteration_at = Some(ts);
+        }
         self.steps.insert(
             step.clone(),
             StepRecord {
@@ -206,16 +296,98 @@ impl ExecutionState {
             },
         );
     }
+
+    fn tool_called(
+        &mut self,
+        step: &StepId,
+        call_id: Option<&str>,
+        tool: &str,
+        input: &serde_json::Value,
+        seq: u64,
+    ) {
+        if is_approval(tool, input) {
+            self.last_approved_seq = Some(seq);
+        }
+        let (Some(call_id), Some(run)) = (call_id, self.step_runs.get_mut(step)) else {
+            return;
+        };
+        if run.open_calls.len() >= MAX_OPEN_CALLS {
+            run.open_calls.remove(0);
+        }
+        run.open_calls.push((call_id.to_owned(), tool.to_owned()));
+    }
+
+    fn tool_result(
+        &mut self,
+        step: &StepId,
+        agent: &str,
+        call_id: &str,
+        failure: Option<&serde_json::Value>,
+        at: (u64, Timestamp),
+    ) {
+        let (seq, ts) = at;
+        let Some(run) = self.step_runs.get_mut(step) else {
+            return;
+        };
+        let tool = run
+            .open_calls
+            .iter()
+            .position(|(id, _)| id == call_id)
+            .map(|at| run.open_calls.remove(at).1);
+        let Some(output) = failure else {
+            return;
+        };
+        let tool = tool.unwrap_or_default();
+        let signature = crate::stall::error_signature(&tool, output);
+        if let Some(group) = run.errors.iter_mut().find(|g| g.signature == signature) {
+            group.count += 1;
+            return;
+        }
+        if run.errors.len() >= MAX_ERROR_GROUPS {
+            // Forget the rarest (then oldest) kind of error.
+            if let Some(at) = run
+                .errors
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, g)| (g.count, g.first_seq))
+                .map(|(at, _)| at)
+            {
+                run.errors.remove(at);
+            }
+        }
+        run.errors.push(ErrorGroup {
+            signature,
+            tool,
+            agent: agent.to_owned(),
+            count: 1,
+            first_seq: seq,
+            first_at: ts,
+            excerpt: crate::stall::error_excerpt(output),
+        });
+    }
+}
+
+/// `iteration 3` (the reason the engine gives a loop step at each turn) → 3.
+fn loop_iteration(reason: &str) -> Option<u32> {
+    reason.strip_prefix("iteration ")?.trim().parse().ok()
+}
+
+/// A `submit_verdict` call (bare or MCP-prefixed name) with the verdict `approved`.
+fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
+    tool.ends_with("submit_verdict")
+        && input.get("verdict").and_then(serde_json::Value::as_str) == Some("approved")
 }
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    const STATE_VERSION: u32 = 3;
+    /// Version 4: what the stall rules need (agents, step runs, last event).
+    const STATE_VERSION: u32 = 4;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
         let seq = envelope.seq;
         self.updated_at = Some(ts);
+        self.last_seq = seq;
         match &envelope.event {
             ExecutionEvent::Started {
                 task,
@@ -229,16 +401,43 @@ impl Projection for ExecutionState {
                 step,
                 state,
                 reason,
-            } => self.set_step(step, *state, reason.clone(), ts),
+            } => self.set_step(step, *state, reason.clone(), (seq, ts)),
+            ExecutionEvent::ToolCall {
+                step,
+                tool,
+                input,
+                call_id,
+                ..
+            } => self.tool_called(step, call_id.as_deref(), tool, input, seq),
+            ExecutionEvent::ToolResult {
+                step,
+                agent,
+                call_id,
+                output,
+                is_error,
+            } => self.tool_result(step, agent, call_id, is_error.then_some(output), (seq, ts)),
+            ExecutionEvent::AgentRegistered {
+                step, agent, name, ..
+            } => {
+                self.agents.insert(
+                    agent.clone(),
+                    AgentTrack {
+                        step: step.clone(),
+                        name: name.clone(),
+                        status: AgentRunStatus::Queued,
+                    },
+                );
+            }
+            ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
+                if let Some(track) = self.agents.get_mut(agent) {
+                    track.status = *status;
+                }
+            }
             ExecutionEvent::AgentMessage { .. }
-            | ExecutionEvent::ToolCall { .. }
-            | ExecutionEvent::AgentRegistered { .. }
-            | ExecutionEvent::AgentStatusChanged { .. }
             | ExecutionEvent::AgentSessionStarted { .. }
             | ExecutionEvent::HarnessSessionId { .. }
             | ExecutionEvent::HumanMessage { .. }
             | ExecutionEvent::HumanMessageDelivered { .. }
-            | ExecutionEvent::ToolResult { .. }
             | ExecutionEvent::AgentTurnCompleted { .. }
             | ExecutionEvent::AgentError { .. } => {
                 // Timeline only: read from the journal, not kept in the state.

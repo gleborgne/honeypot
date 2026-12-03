@@ -563,6 +563,35 @@ pub enum DecisionBody {
         /// The parent's new instructions on a relaunch.
         feedback: Option<String>,
     },
+    /// A stall rule fired on a running execution (`alerts` of the inbox, spec §17). Its id is
+    /// the alert id; the human reads it, acts elsewhere, or dismisses it.
+    StuckAlert {
+        rule: StallRule,
+        /// The agent the human can message, when the service knows which one.
+        agent: Option<String>,
+        details: StallDetails,
+    },
+}
+
+/// The stall rules without an LLM (spec §17, "Règles de blocage").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StallRule {
+    /// No durable event for a while on a running execution.
+    NoProgress,
+    /// The same tool or command error again and again in one step.
+    RepeatedError,
+    /// A loop starts its last allowed turn without an `approved` verdict.
+    LoopNearMax,
+}
+
+/// What the rule saw; only the keys of the rule are set.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StallDetails {
+    pub minutes: Option<u32>,
+    pub count: Option<u32>,
+    pub error: Option<String>,
+    pub iteration: Option<u32>,
+    pub max_iterations: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -580,6 +609,8 @@ pub struct Decision {
     pub body: DecisionBody,
     /// Set on the decisions of a workstream: shown under its parent task.
     pub link: Option<DecisionLink>,
+    /// The decision waits for longer than the human-wait threshold (`stall_alerts`).
+    pub overdue: bool,
 }
 
 impl Decision {
@@ -1032,6 +1063,12 @@ pub trait ServiceClient:
 
     fn inbox(&self) -> ClientResult<Vec<Decision>>;
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()>;
+    /// Dismisses a stall alert (`POST /alerts/{id}/dismiss`). An alert already gone is not an
+    /// error: the caller only refreshes.
+    fn dismiss_alert(&self, alert: &RequestId) -> ClientResult<()> {
+        let _ = alert;
+        Err(ClientError::NotFound("alerts".into()))
+    }
     fn review(&self, task: &TaskId) -> ClientResult<ReviewView>;
 
     fn orchestrations(&self) -> ClientResult<Vec<OrchestrationSummary>>;

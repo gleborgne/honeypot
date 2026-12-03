@@ -3,12 +3,19 @@
 //! Questions, review gates, loops at their maximum, step failures and permission
 //! requests come from the live executions; task proposals from the agents
 //! (`propose_task`) are journaled in their project until accepted or dismissed.
+//!
+//! Stall alerts (spec §17, "Règles de blocage") are computed from the live executions at
+//! each read (`honeypot_core::stall`); a dismissal is journaled in the execution's project.
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use std::sync::Arc;
+use std::time::Duration;
+
 use honeypot_core::projection::{ExecutionState, PendingKind};
+use honeypot_core::stall::{StallDetails, StallRule, is_overdue, stall_alerts};
 use honeypot_core::{
     ExecutionId, HumanAnswer, PermissionDecision, ProjectEvent, ProjectId, RequestId, StepId,
     TaskId,
@@ -20,7 +27,7 @@ use serde_json::{Value, json};
 use super::workstreams::ParentLink;
 use super::{ApiJson, execution_id};
 use crate::AppState;
-use crate::core::{Core, StoredProposal};
+use crate::core::{Core, Frame, StoredProposal};
 use crate::error::{ApiError, ApiResult};
 
 #[derive(Serialize)]
@@ -91,6 +98,76 @@ struct InboxItem {
     /// it, labelled with its origin (`project_name` · `agent`).
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<ParentLink>,
+    /// Waits for longer than `stall_alerts.human_wait_hours` ("attente humaine longue").
+    overdue: bool,
+}
+
+/// A stall alert as the inbox shows it.
+#[derive(Serialize)]
+pub struct AlertItem {
+    id: String,
+    rule: StallRule,
+    execution: ExecutionId,
+    project: ProjectId,
+    task: TaskId,
+    task_title: Option<String>,
+    project_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent: Option<ParentLink>,
+    step: Option<StepId>,
+    agent: Option<String>,
+    since: Timestamp,
+    details: StallDetails,
+}
+
+/// The stall alerts of the live executions that the human did not dismiss; none when the
+/// alerts are turned off.
+pub fn alert_items(core: &Core) -> Vec<AlertItem> {
+    let Some(thresholds) = core.stall_settings().thresholds() else {
+        return Vec::new();
+    };
+    let now = core.now();
+    let mut out = Vec::new();
+    for id in core.engine.live_executions() {
+        let (Some(exec), Some(st)) = (core.exec_ref(&id), core.engine.state(&id)) else {
+            continue;
+        };
+        let alerts = stall_alerts(&id, &st, now, &thresholds);
+        if alerts.is_empty() {
+            continue;
+        }
+        let project = core.project_state(&exec.project).ok();
+        let task_title = project
+            .as_ref()
+            .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
+        let parent = core
+            .parent_of(&exec.project, &exec.task)
+            .map(|p| super::workstreams::parent_link(core, &p));
+        for alert in alerts {
+            if project
+                .as_ref()
+                .is_some_and(|p| p.alert_dismissed(&id, &alert.id))
+            {
+                continue;
+            }
+            out.push(AlertItem {
+                id: alert.id,
+                rule: alert.rule,
+                execution: id.clone(),
+                project: exec.project.clone(),
+                task: exec.task.clone(),
+                task_title: task_title.clone(),
+                project_name: core.project_name(&exec.project),
+                parent: parent.clone(),
+                step: alert.step,
+                agent: alert.agent,
+                since: alert.since,
+                details: alert.details,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.since.cmp(&b.since).then_with(|| a.id.cmp(&b.id)));
+    out
 }
 
 /// Blocked agents come first (a permission or a question holds a live agent), then the
@@ -139,6 +216,17 @@ fn proposal_items(core: &Core) -> Vec<ProposalItem> {
 
 pub async fn list(State(state): State<AppState>) -> Json<Value> {
     let core = &state.core;
+    Json(json!({
+        "items": inbox_items(core),
+        "alerts": alert_items(core),
+        "proposals": proposal_items(core),
+        "launches": super::workstreams::launch_items(core),
+    }))
+}
+
+fn inbox_items(core: &Core) -> Vec<InboxItem> {
+    let stall = core.stall_settings();
+    let now = core.now();
     let mut items = Vec::new();
     for id in core.engine.live_executions() {
         let (Some(exec), Some(st)) = (core.exec_ref(&id), core.engine.state(&id)) else {
@@ -164,7 +252,10 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
                         .and_then(|s| s.question(&pending.request).map(|(_, q)| q.agent.clone()));
                 }
             }
+            let overdue =
+                stall.enabled && is_overdue(pending.requested_at, now, stall.human_wait_hours);
             items.push(InboxItem {
+                overdue,
                 parent: parent.clone(),
                 pending,
                 execution: id.clone(),
@@ -180,11 +271,61 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
         }
     }
     items.sort_by_key(|i| (priority(&i.pending.kind), i.pending.requested_at));
-    Json(json!({
-        "items": items,
-        "proposals": proposal_items(core),
-        "launches": super::workstreams::launch_items(core),
-    }))
+    items
+}
+
+/// Hides a stall alert until its situation starts again (the dismissal is journaled in the
+/// execution's project).
+pub async fn dismiss_alert(
+    State(state): State<AppState>,
+    Path(alert): Path<String>,
+) -> ApiResult<StatusCode> {
+    let core = &state.core;
+    let found = alert_items(core)
+        .into_iter()
+        .find(|a| a.id == alert)
+        .ok_or_else(|| ApiError::not_found("unknown_alert", format!("no alert {alert}")))?;
+    core.append_project(
+        &found.project,
+        ProjectEvent::StallAlertDismissed {
+            execution: found.execution,
+            alert: found.id,
+        },
+    )?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// How often the time-based inbox state (stall alerts, overdue decisions) is checked.
+const STALL_CHECK_EVERY: Duration = Duration::from_secs(30);
+
+/// Publishes [`Frame::StallAlertsChanged`] when the alerts or the overdue decisions of the
+/// inbox change, so clients refresh even though no journal event came.
+pub async fn watch_stall_alerts(core: Arc<Core>) {
+    let mut stop = core.subscribe_shutdown();
+    let mut tick = tokio::time::interval(STALL_CHECK_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last: Option<(Vec<String>, Vec<String>)> = None;
+    loop {
+        tokio::select! {
+            _ = stop.changed() => break,
+            _ = tick.tick() => {}
+        }
+        let alerts: Vec<String> = alert_items(&core).into_iter().map(|a| a.id).collect();
+        let overdue: Vec<String> = inbox_items(&core)
+            .into_iter()
+            .filter(|i| i.overdue)
+            .map(|i| i.pending.request.to_string())
+            .collect();
+        let current = (alerts, overdue);
+        // The first check only takes the starting point: clients read the inbox anyway.
+        if last.as_ref().is_some_and(|l| *l != current) {
+            core.publish(Frame::StallAlertsChanged {
+                alerts: current.0.clone(),
+                overdue: current.1.clone(),
+            });
+        }
+        last = Some(current);
+    }
 }
 
 /// Answer to a human request (`{"kind": "approve" | "reject" | ...}`) or to a

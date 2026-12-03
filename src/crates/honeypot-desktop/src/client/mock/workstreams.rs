@@ -189,6 +189,7 @@ pub(super) fn sample_decisions() -> Vec<Decision> {
                     note: Some("C'est un choix produit : je ne peux pas trancher.".into()),
                 }),
             }),
+            overdue: false,
         },
         launch_decision(EVENTS, "Webhook des nouvelles inscriptions", 12),
     ]
@@ -217,6 +218,7 @@ fn launch_decision(task: &str, title: &str, minutes_ago: u32) -> Decision {
             agent: Some("superviseur".into()),
             escalation: None,
         }),
+        overdue: false,
     }
 }
 

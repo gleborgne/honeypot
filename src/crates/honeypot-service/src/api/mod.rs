@@ -15,6 +15,7 @@ mod tasks;
 mod workstreams;
 mod ws;
 
+pub(crate) use inbox::watch_stall_alerts;
 pub(crate) use planning::run_due_launches;
 pub(crate) use settings::apply_machine_settings;
 pub(crate) use workstreams::{install as install_workstream_host, on_execution_event};
@@ -134,6 +135,7 @@ pub fn routes() -> Router<AppState> {
         .route("/chats/{chat}/attachments/{file}", get(chats::attachment))
         // Inbox
         .route("/inbox", get(inbox::list))
+        .route("/alerts/{id}/dismiss", post(inbox::dismiss_alert))
         .route("/inbox/{request}/answer", post(inbox::answer))
         .route("/proposals/{proposal}/accept", post(inbox::accept_proposal))
         .route(

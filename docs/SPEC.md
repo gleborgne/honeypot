@@ -19,6 +19,12 @@ HoneyPot :
 - laisse le choix **worktree ou branche courante** à chaque exécution ;
 - fait abstraction du fournisseur de LLM, en utilisant les **abonnements existants** de l'utilisateur via leurs CLI officielles.
 
+
+
+HoneyPot met les tâches comme élément principal de travail et de suivi, pas les agents ou les repo git.
+
+&nbsp;
+
 **Public** : d'abord l'auteur, mais publié en open source sur GitHub dès le départ (installation simple, doc, config propre).
 
 **Licence** : MIT OR Apache-2.0 (double licence standard Rust).
@@ -740,12 +746,14 @@ Garde-fous de coût :
 ### Règles de blocage (sans LLM)
 Le service détecte lui-même les signes de blocage, avec des règles simples et des seuils réglables :
 - **pas de progrès** : aucun événement durable depuis N minutes sur une exécution en cours (défaut 20) ;
-- **erreur répétée** : la même erreur d'outil ou de commande N fois de suite (défaut 3) ;
-- **boucle presque au maximum** : avant-dernier tour d'une boucle, sans verdict `approved` ;
-- **consommation anormale** : une étape dépasse N fois la consommation moyenne de cette étape dans ce projet (défaut 3) ;
-- **attente humaine longue** : une décision attend depuis plus de N heures (défaut 4).
+- **erreur répétée** : la même erreur d'outil ou de commande N fois dans la même étape (défaut 3), même si d'autres actions réussissent entre deux (cas typique : l'agent corrige, relance les tests, et le même test échoue encore) ;
+- **boucle presque au maximum** : une boucle (`max_iterations` ≥ 2) commence son **dernier tour** autorisé sans verdict `approved` ;
+- **consommation anormale** : une étape dépasse N fois la consommation moyenne de cette étape dans ce projet (défaut 3). *Attend l'enregistrement des jetons consommés dans le journal (§14) : pas dans la première version.* ;
+- **attente humaine longue** : une décision attend depuis plus de N heures (défaut 4). Elle ne crée pas de deuxième carte : l'élément de la boîte de réception passe « en retard » et une notification de rappel part **une fois**.
 
-Une règle qui se déclenche crée une **alerte**. Si le concierge est actif, il la lit avec la fiche et ajoute une explication ; il peut aussi la classer « pas d'inquiétude » (ex. une longue compilation normale) : l'alerte reste visible, mais sans notification.
+Une règle qui se déclenche crée une **alerte** : une carte « Tâche coincée » dans la boîte de réception, avec une notification. L'humain peut la **classer** : elle disparaît jusqu'à ce que la situation change (ex. l'exécution progresse, puis se bloque à nouveau). Le classement est journalisé dans le journal du projet. Une alerte disparaît d'elle-même quand sa cause disparaît (l'agent reprend, l'exécution se termine).
+
+Les seuils se règlent dans `settings.json`, bloc `stall_alerts` (`enabled`, `no_progress_minutes`, `repeated_error_count`, `loop_near_max`, `human_wait_hours`), **indépendant du concierge** : les règles marchent sans lui. Si le concierge est actif, il la lit avec la fiche et ajoute une explication ; il peut aussi la classer « pas d'inquiétude » (ex. une longue compilation normale) : l'alerte reste visible, mais sans notification.
 
 ### Ce qu'il produit
 1. **Le point du jour** : un texte court en tête de l'Accueil, chaque jour à l'heure choisie (défaut 9 h) et sur le bouton « Faire le point ». Exemple : « Depuis hier soir : 3 tâches finies (2 PR prêtes). 2 décisions t'attendent, dont une depuis 6 h. *Export PDF* tourne en rond : même erreur de test 4 fois. Codex est en pause jusqu'à 14 h. » Chaque phrase renvoie à la tâche concernée.
@@ -782,7 +790,7 @@ Règles du mode `act` :
 - Quand l'humain répond à une décision qui avait une note, l'événement de réponse dit si la réponse **suit** la recommandation. Cela donne le **taux d'accord** par type de décision et par modèle (§14, statistiques).
 
 ### Réglages
-- Machine (`settings.json`, bloc `concierge`) : `autonomy`, `act_actions`, `digest_time`, `daily_token_budget`, seuils des règles de blocage.
+- Machine (`settings.json`, bloc `concierge`) : `autonomy`, `act_actions`, `digest_time`, `daily_token_budget`. Les seuils des règles de blocage sont dans le bloc `stall_alerts` (voir « Règles de blocage »).
 - Projet (`projet.yaml`, bloc `concierge`) : peut seulement **restreindre** (ex. `autonomy: inform` sur un projet sensible, ou `enabled: false`). Jamais élargir.
 - L'agent lui-même (harnais, modèle, effort, remplaçant, consignes) : `agents/concierge.yaml`, modifiable à la main ou depuis la page Réglages › Concierge. Un seul concierge pour toute l'installation : un projet ne peut pas changer son harnais ni son modèle.
 
