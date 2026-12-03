@@ -119,10 +119,9 @@ fn extension(media_type: &str) -> &'static str {
 
 /// Media type of an attachment file name (for serving it back).
 pub fn media_type_of(file: &str) -> Option<&'static str> {
-    let ext = Path::new(file).extension()?.to_str()?;
-    IMAGE_MEDIA_TYPES
-        .into_iter()
-        .find(|t| extension(t) == ext.to_ascii_lowercase())
+    let ext = Path::new(file).extension()?.to_str()?.to_ascii_lowercase();
+    let ext = if ext == "jpeg" { "jpg" } else { ext.as_str() };
+    IMAGE_MEDIA_TYPES.into_iter().find(|t| extension(t) == ext)
 }
 
 /// Whether `file` is a plain attachment file name (no path separators, no `..`).
@@ -130,7 +129,7 @@ pub fn is_attachment_name(file: &str) -> bool {
     !file.is_empty()
         && file
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
         && !file.starts_with('.')
         && !file.contains("..")
 }

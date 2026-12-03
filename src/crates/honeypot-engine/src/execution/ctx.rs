@@ -714,6 +714,15 @@ impl ExecutionCtx {
         names: impl IntoIterator<Item = &'a str>,
     ) -> Result<(), EngineError> {
         let names: Vec<&str> = names.into_iter().collect();
+        // Images uploaded to the task since the launch are copied next to `task.md`.
+        crate::artifacts::sync_task_attachments(
+            &self
+                .services
+                .layout
+                .task_attachments(&self.project, &self.task.id),
+            &self.root_scope.artifacts,
+            &self.task,
+        )?;
         for name in names {
             if name == EXECUTION_DIFF {
                 let diff = self.execution_diff()?;

@@ -720,6 +720,12 @@ async fn task(client: &Client, action: TaskAction, style: Style) -> anyhow::Resu
             for line in task_show::render(&view, style) {
                 println!("{line}");
             }
+            let attachments = client
+                .get(&format!("/projects/{project}/tasks/{id}/attachments"))
+                .await?;
+            for line in task_show::render_attachments(&attachments, style) {
+                println!("{line}");
+            }
             if view.get("workstreams").is_some_and(|w| !w.is_null()) {
                 let list = client
                     .get(&format!("/projects/{project}/tasks/{id}/workstreams"))

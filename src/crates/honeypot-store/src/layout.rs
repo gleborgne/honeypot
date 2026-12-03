@@ -18,7 +18,7 @@
 
 use std::path::{Path, PathBuf};
 
-use honeypot_core::{ChatId, ExecutionId, ProjectId};
+use honeypot_core::{ChatId, ExecutionId, ProjectId, TaskId};
 
 /// Environment variable that overrides the default data folder.
 pub const DATA_DIR_ENV: &str = "HONEYPOT_DATA_DIR";
@@ -111,6 +111,14 @@ impl DataLayout {
     /// Images attached to the human messages of an execution (§6 "Mode chat").
     pub fn execution_attachments(&self, project: &ProjectId, execution: &ExecutionId) -> PathBuf {
         self.execution_dir(project, execution).join(ATTACHMENTS_DIR)
+    }
+
+    /// Images pasted into the description of a task (`projects/<p>/tasks/<t>/attachments/`).
+    pub fn task_attachments(&self, project: &ProjectId, task: &TaskId) -> PathBuf {
+        self.project_dir(project)
+            .join("tasks")
+            .join(task.as_str())
+            .join(ATTACHMENTS_DIR)
     }
 
     /// Images attached to the human messages of a free chat.

@@ -10,6 +10,7 @@ mod planning;
 mod projects;
 mod sessions;
 mod settings;
+mod task_attachments;
 mod tasks;
 mod workstreams;
 mod ws;
@@ -62,6 +63,16 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/projects/{project}/tasks/{task}/dependencies/{dependency}",
             put(tasks::add_dependency).delete(tasks::remove_dependency),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}/attachments",
+            get(task_attachments::list)
+                .post(task_attachments::upload)
+                .layer(DefaultBodyLimit::max(task_attachments::BODY_LIMIT)),
+        )
+        .route(
+            "/projects/{project}/tasks/{task}/attachments/{file}",
+            get(task_attachments::get).delete(task_attachments::remove),
         )
         .route("/projects/{project}/tasks/{task}/close", post(tasks::close))
         .route(

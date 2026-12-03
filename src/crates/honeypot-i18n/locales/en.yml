@@ -63,6 +63,7 @@ cli:
     none: "none"
     executions: "runs (%{count}):"
     no_executions: "no run yet"
+    attachments: "attachments (%{count}):"
     execution_line: "%{id}  %{orchestration}  %{status}  %{started}"
     parent: "workstream of: %{title} (%{project} · %{task})"
     parent_key: "workstream key: %{key}"
@@ -144,6 +145,11 @@ cli:
 api:
   error:
     task_closed: "the task is closed: reopen it first"
+    unsupported_media_type: "the image must be a PNG, JPEG, GIF or WebP file"
+    invalid_attachment_name: "this attachment name is not valid"
+    attachment_too_large: "the image is too large (20 MiB at most)"
+    empty_attachment: "the image is empty"
+    attachment_exists: "the task already has an attachment with this name"
     bad_request: "invalid request"
     empty_title: "the title is empty"
     forbidden_origin: "the Origin header is not a local address"

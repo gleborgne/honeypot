@@ -113,6 +113,25 @@ pub fn render(task: &Value, style: Style) -> Vec<String> {
     lines
 }
 
+/// Lines for the images pasted into the description (`GET .../tasks/{id}/attachments`),
+/// printed after the task itself; nothing when it has none.
+pub fn render_attachments(view: &Value, style: Style) -> Vec<String> {
+    let attachments = items(view, "attachments");
+    if attachments.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![t!("cli.task.attachments", count = attachments.len())];
+    for attachment in attachments {
+        let size = attachment.get("size").and_then(Value::as_u64).unwrap_or(0);
+        lines.push(format!(
+            "  - {} {}",
+            text(attachment, "path"),
+            style.dim(&format!("({} KiB)", size.div_ceil(1024)))
+        ));
+    }
+    lines
+}
+
 /// Lines for the workstreams of a task (`GET .../tasks/{id}/workstreams`), printed after
 /// the task itself; nothing when the task has none.
 pub fn render_workstreams(view: &Value, style: Style) -> Vec<String> {

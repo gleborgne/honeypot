@@ -646,6 +646,16 @@ fn build_prompt(
         "Task statement: {}\n\n",
         scope.artifacts.path(TASK_MD).display()
     ));
+    let images = scope
+        .artifacts
+        .root_dir()
+        .join(crate::artifacts::TASK_ATTACHMENTS_DIR);
+    if images.is_dir() {
+        out.push_str(&format!(
+            "Images referenced in the description are files in {}\n\n",
+            images.display()
+        ));
+    }
     if !inputs.is_empty() {
         out.push_str("## Inputs\n\n");
         for name in inputs {

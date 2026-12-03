@@ -24,7 +24,7 @@ use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
 use crate::actions::{GitHost, UnconfiguredGitHost};
-use crate::artifacts::{ArtifactScope, TASK_MD};
+use crate::artifacts::ArtifactScope;
 use crate::error::EngineError;
 use crate::events::{EVENT_CHANNEL_CAPACITY, EngineEvent};
 use crate::journal::Journal;
@@ -121,10 +121,21 @@ impl TaskSpec {
 
     /// Content of the `task.md` virtual artifact.
     pub fn to_markdown(&self) -> String {
+        self.to_markdown_with(false)
+    }
+
+    /// Like [`Self::to_markdown`]; `with_attachments` adds the line telling the agent
+    /// that the images of the description are files in the `attachments/` folder.
+    pub fn to_markdown_with(&self, with_attachments: bool) -> String {
         let mut out = format!("# {}\n", self.title);
         if !self.description.trim().is_empty() {
             out.push('\n');
             out.push_str(self.description.trim_end());
+            out.push('\n');
+        }
+        if with_attachments {
+            out.push('\n');
+            out.push_str(crate::artifacts::TASK_ATTACHMENTS_NOTE);
             out.push('\n');
         }
         if !self.success_criteria.is_empty() {
@@ -481,16 +492,19 @@ impl Engine {
         )
         .and_then(|workspace| {
             let root = ArtifactScope::root(&artifacts_dir);
-            let written = root
-                .write(TASK_MD, task.to_markdown().as_bytes())
-                .and_then(|_| {
-                    for input in &task.inputs {
-                        let bytes = std::fs::read(&input.path)
-                            .map_err(|e| EngineError::io(&input.path, e))?;
-                        root.write(&input.name, &bytes)?;
-                    }
-                    Ok(())
-                });
+            let written = crate::artifacts::sync_task_attachments(
+                &layout.task_attachments(&project, &task.id),
+                &root,
+                &task,
+            )
+            .and_then(|_| {
+                for input in &task.inputs {
+                    let bytes =
+                        std::fs::read(&input.path).map_err(|e| EngineError::io(&input.path, e))?;
+                    root.write(&input.name, &bytes)?;
+                }
+                Ok(())
+            });
             match written {
                 Ok(_) => Ok(workspace),
                 Err(e) => {
