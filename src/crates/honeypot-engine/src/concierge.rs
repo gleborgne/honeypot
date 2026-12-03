@@ -1,0 +1,416 @@
+//! The concierge's sessions (spec §17).
+//!
+//! Each wake-up is one short agent session, run by [`Engine::run_concierge`]:
+//! - it waits for a slot of its harness in the global scheduler, with the lowest priority
+//!   (any coding agent waiting goes first, see `AgentRequest::background`);
+//! - it runs in `<data>/concierge/sessions/<wake>/`, removed afterwards;
+//! - it gets no built-in tool, no extra MCP server and not the user's personal settings,
+//!   whatever its definition says; only HoneyPot's MCP server, with the `concierge` role,
+//!   whose tools are served by the [`ConciergeHost`] the service injects;
+//! - every permission it asks for is denied, and never reaches the inbox;
+//! - past its maximum duration it is stopped.
+//!
+//! The service owns the concierge journal: it records the wake-up and its outcome.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::concierge::CONCIERGE_AGENT;
+use honeypot_core::{HarnessKind, ToolSelection};
+use honeypot_harness::{
+    HarnessEvent, HarnessSession, PermissionDecision, SessionSpec, UserMessage,
+};
+use honeypot_mcp::{
+    CONCIERGE_TOOLS, CallerIdentity, Role as McpRole, TOKEN_ENV_VAR, acp_mcp_server,
+    claude_long_wait_env, claude_mcp_config,
+};
+use serde_json::Value;
+
+use crate::execution::Engine;
+use crate::execution::agent::{TokenGuard, effort_name};
+use crate::scheduler::{AgentRequest, QuotaKey};
+use crate::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP};
+
+/// Pseudo project of the concierge's scheduler requests: not a valid project name, so it
+/// never collides with a real project.
+pub const CONCIERGE_PROJECT: &str = "@concierge";
+
+/// Why a concierge tool call failed (shown to the concierge as a tool error).
+#[derive(Debug, thiserror::Error)]
+pub enum ConciergeToolError {
+    #[error("invalid request: {0}")]
+    Invalid(String),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// The service side of the concierge tools (`overview`, `post_note`…): the engine only
+/// routes the calls of the `concierge` role to it.
+#[async_trait]
+pub trait ConciergeHost: Send + Sync + 'static {
+    /// Runs the tool `name` for the wake-up `wake`, its arguments already checked against
+    /// the tool's request type.
+    async fn tool(&self, wake: &str, name: &str, args: Value) -> Result<Value, ConciergeToolError>;
+}
+
+/// One wake-up to run.
+#[derive(Debug, Clone)]
+pub struct ConciergeRun {
+    /// Id of the wake-up (the session token's `execution`).
+    pub wake: String,
+    /// The concierge agent (or its fallback); its tools and MCP servers are ignored.
+    pub agent: ResolvedAgent,
+    /// The wake-up message.
+    pub prompt: String,
+    /// Past this, the session is stopped.
+    pub max_duration: Duration,
+}
+
+/// How a wake-up session ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConciergeOutcome {
+    /// The turn completed (the service checks whether a digest was published).
+    Finished,
+    /// Stopped after its maximum duration.
+    Timeout,
+    /// The harness quota is exhausted (it is now paused in the scheduler).
+    Quota,
+    /// The harness could not start, failed or exited.
+    HarnessError(String),
+}
+
+impl Engine {
+    /// Injects the host of the concierge tools. Without one, they are refused.
+    pub fn set_concierge_host(&self, host: Arc<dyn ConciergeHost>) {
+        *self
+            .services
+            .concierge
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host);
+    }
+
+    /// Whether the scheduler holds the quota of `harness` as exhausted.
+    pub fn quota_paused(&self, harness: HarnessKind) -> bool {
+        self.services
+            .scheduler
+            .inspect(|s| s.is_paused(&QuotaKey::harness(harness)))
+    }
+
+    /// Runs one concierge wake-up to its end (see the module documentation).
+    pub async fn run_concierge(&self, run: ConciergeRun) -> ConciergeOutcome {
+        let services = Arc::clone(&self.services);
+        let kind = run.agent.harness;
+        let Some(harness) = services.harnesses.get(kind) else {
+            return ConciergeOutcome::HarnessError(format!("no harness registered for {kind}"));
+        };
+        let permit = services
+            .scheduler
+            .acquire(
+                AgentRequest::new(CONCIERGE_PROJECT, QuotaKey::harness(kind)).with_background(),
+            )
+            .await;
+        let dir = services.layout.concierge_sessions().join(&run.wake);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return ConciergeOutcome::HarnessError(format!("cannot create {}: {e}", dir.display()));
+        }
+
+        let mut env = BTreeMap::from([
+            (ENV_EXECUTION.to_owned(), run.wake.clone()),
+            (ENV_AGENT_ID.to_owned(), CONCIERGE_AGENT.to_owned()),
+            (ENV_AGENT.to_owned(), run.agent.name.clone()),
+            (ENV_STEP.to_owned(), CONCIERGE_AGENT.to_owned()),
+            (ENV_ROLE.to_owned(), CONCIERGE_AGENT.to_owned()),
+        ]);
+        let mut mcp_config = None;
+        let mut _token = None;
+        if let Some(link) = services
+            .mcp
+            .as_ref()
+            .filter(|_| !services.harnesses.bridges_tools(kind))
+        {
+            let t = link.registry.register(CallerIdentity {
+                project: CONCIERGE_PROJECT.to_owned(),
+                execution: run.wake.clone(),
+                step: None,
+                agent: CONCIERGE_AGENT.to_owned(),
+                role: McpRole::Concierge,
+            });
+            env.insert(TOKEN_ENV_VAR.to_owned(), t.expose().to_owned());
+            env.insert(ENV_MCP_URL.to_owned(), link.url.clone());
+            mcp_config = Some(match kind {
+                HarnessKind::Codex => {
+                    serde_json::json!({ "mcpServers": [acp_mcp_server(&link.url, &t)] })
+                }
+                _ => claude_mcp_config(&link.url, &t),
+            });
+            if kind == HarnessKind::Claude {
+                for (key, value) in claude_long_wait_env() {
+                    env.insert(key.to_owned(), value);
+                }
+            }
+            _token = Some(TokenGuard {
+                registry: link.registry.clone(),
+                token: t,
+            });
+        }
+        crate::git_env::add_platform_git_config(&mut env);
+
+        let spec = SessionSpec {
+            workdir: dir.clone(),
+            additional_dirs: Vec::new(),
+            model: run.agent.model.clone(),
+            effort: effort_name(&run.agent),
+            system_prompt: run.agent.instructions.clone(),
+            mcp_config,
+            resume: None,
+            env,
+            user_settings: false,
+            session_dir: Some(dir.join("session")),
+            skills: Vec::new(),
+            mcp_servers: Vec::new(),
+            tools: ToolSelection {
+                allow: Some(Vec::new()),
+                deny: None,
+            },
+        };
+
+        // A bridged harness (the fake one) asks for its tools in its event stream.
+        let host = services
+            .harnesses
+            .bridges_tools(kind)
+            .then(|| services.concierge_host())
+            .flatten();
+        let deadline = tokio::time::Instant::now() + run.max_duration;
+        let outcome = match tokio::time::timeout_at(deadline, harness.start(spec)).await {
+            Err(_) => ConciergeOutcome::Timeout,
+            Ok(Err(e)) => ConciergeOutcome::HarnessError(format!("cannot start the session: {e}")),
+            Ok(Ok(mut session)) => {
+                let outcome = match tokio::time::timeout_at(
+                    deadline,
+                    drive(session.as_mut(), &run, host.as_deref()),
+                )
+                .await
+                {
+                    Ok(outcome) => outcome,
+                    Err(_) => ConciergeOutcome::Timeout,
+                };
+                if let Err(e) = session.stop().await {
+                    tracing::debug!(wake = %run.wake, error = %e, "stopping the concierge session");
+                }
+                outcome
+            }
+        };
+        drop(permit);
+        if outcome == ConciergeOutcome::Quota {
+            services.quota.pause(kind);
+            services.scheduler.pause_quota(QuotaKey::harness(kind));
+        }
+        if let Err(e) = std::fs::remove_dir_all(&dir) {
+            tracing::debug!(path = %dir.display(), error = %e, "removing the concierge session folder");
+        }
+        outcome
+    }
+}
+
+/// Sends the wake-up message and follows the turn to its end.
+async fn drive(
+    session: &mut dyn HarnessSession,
+    run: &ConciergeRun,
+    host: Option<&dyn ConciergeHost>,
+) -> ConciergeOutcome {
+    if let Err(e) = session.send(UserMessage::text(&run.prompt)).await {
+        return ConciergeOutcome::HarnessError(format!("cannot send the wake-up message: {e}"));
+    }
+    loop {
+        let Some(event) = session.next_event().await else {
+            return ConciergeOutcome::HarnessError("the session ended during the turn".to_owned());
+        };
+        match event {
+            HarnessEvent::PermissionRequested { request_id, .. } => {
+                // The concierge needs no permission: denied, never shown to the human.
+                if let Err(e) = session
+                    .answer_permission(&request_id, PermissionDecision::Deny)
+                    .await
+                {
+                    return ConciergeOutcome::HarnessError(format!(
+                        "cannot answer a permission: {e}"
+                    ));
+                }
+            }
+            HarnessEvent::ToolCall { name, input, .. } => {
+                let bare = name
+                    .strip_prefix("mcp__honeypot__")
+                    .or_else(|| name.strip_prefix("honeypot__"))
+                    .unwrap_or(&name);
+                if let Some(host) = host.filter(|_| CONCIERGE_TOOLS.contains(&bare))
+                    && let Err(e) = host.tool(&run.wake, bare, input).await
+                {
+                    tracing::debug!(wake = %run.wake, tool = bare, error = %e, "concierge tool failed");
+                }
+            }
+            HarnessEvent::TurnCompleted { .. } => return ConciergeOutcome::Finished,
+            HarnessEvent::QuotaExhausted { .. } => return ConciergeOutcome::Quota,
+            HarnessEvent::Error { message } => return ConciergeOutcome::HarnessError(message),
+            HarnessEvent::Exited { code } => {
+                return ConciergeOutcome::HarnessError(format!(
+                    "the harness exited during the turn (code {code:?})"
+                ));
+            }
+            HarnessEvent::SessionStarted { .. }
+            | HarnessEvent::MessageDelta { .. }
+            | HarnessEvent::Message { .. }
+            | HarnessEvent::ToolResult { .. } => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Mutex;
+
+    use honeypot_harness::HarnessError;
+    use honeypot_harness::fake::{FakeHarness, FakeScript};
+    use honeypot_store::DataLayout;
+
+    use super::*;
+    use crate::{EngineConfig, HarnessRegistry};
+
+    fn agent() -> ResolvedAgent {
+        ResolvedAgent {
+            name: CONCIERGE_AGENT.to_owned(),
+            harness: HarnessKind::Fake,
+            model: None,
+            effort: None,
+            instructions: Some("digest".to_owned()),
+            skills: Vec::new(),
+            skill_dirs: BTreeMap::new(),
+            tools: ToolSelection::default(),
+            permissions: Default::default(),
+            mcp_servers: Vec::new(),
+            user_settings: true,
+            fallback: None,
+        }
+    }
+
+    fn run(max_duration: Duration) -> ConciergeRun {
+        ConciergeRun {
+            wake: "w1".to_owned(),
+            agent: agent(),
+            prompt: "Wake-up".to_owned(),
+            max_duration,
+        }
+    }
+
+    #[derive(Default)]
+    struct Recorder(Mutex<Vec<(String, String, Value)>>);
+
+    #[async_trait]
+    impl ConciergeHost for Recorder {
+        async fn tool(
+            &self,
+            wake: &str,
+            name: &str,
+            args: Value,
+        ) -> Result<Value, ConciergeToolError> {
+            self.0
+                .lock()
+                .unwrap()
+                .push((wake.to_owned(), name.to_owned(), args));
+            Ok(Value::Null)
+        }
+    }
+
+    /// A session that never answers.
+    struct Hang;
+
+    struct HangSession;
+
+    #[async_trait]
+    impl honeypot_harness::Harness for Hang {
+        fn kind(&self) -> HarnessKind {
+            HarnessKind::Fake
+        }
+
+        async fn start(&self, _spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
+            Ok(Box::new(HangSession))
+        }
+    }
+
+    #[async_trait]
+    impl HarnessSession for HangSession {
+        fn session_id(&self) -> Option<&str> {
+            None
+        }
+
+        async fn send(&mut self, _message: UserMessage) -> Result<(), HarnessError> {
+            Ok(())
+        }
+
+        async fn next_event(&mut self) -> Option<HarnessEvent> {
+            std::future::pending().await
+        }
+
+        async fn answer_permission(
+            &mut self,
+            _request_id: &str,
+            _decision: PermissionDecision,
+        ) -> Result<(), HarnessError> {
+            Ok(())
+        }
+
+        async fn stop(&mut self) -> Result<(), HarnessError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_past_its_duration_times_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let layout = DataLayout::new(tmp.path());
+        let mut harnesses = HarnessRegistry::new();
+        harnesses.register(HarnessKind::Fake, Arc::new(Hang));
+        let engine = Engine::try_new(EngineConfig::new(layout.clone(), harnesses)).unwrap();
+        let outcome = engine.run_concierge(run(Duration::from_millis(200))).await;
+        assert_eq!(outcome, ConciergeOutcome::Timeout);
+        assert!(!layout.concierge_sessions().join("w1").exists());
+    }
+
+    #[tokio::test]
+    async fn bridged_tools_reach_the_host_and_permissions_are_denied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = FakeScript::from_yaml(
+            r#"
+turns:
+  - events:
+      - { type: permission_requested, request_id: p1, tool: Bash, input: { command: "ls" } }
+      - { type: tool_call, id: t1, name: overview, input: {} }
+      - { type: tool_call, id: t2, name: mcp__honeypot__post_note, input: { kind: digest, text: "All good." } }
+      - { type: tool_call, id: t3, name: write_artifact, input: { name: x.md, content: "x" } }
+"#,
+        )
+        .unwrap();
+        let fake = FakeHarness::new(script);
+        let mut harnesses = HarnessRegistry::new();
+        harnesses.register_bridged(HarnessKind::Fake, Arc::new(fake.clone()));
+        let engine =
+            Engine::try_new(EngineConfig::new(DataLayout::new(tmp.path()), harnesses)).unwrap();
+        let host = Arc::new(Recorder::default());
+        engine.set_concierge_host(host.clone());
+        let outcome = engine.run_concierge(run(Duration::from_secs(10))).await;
+        assert_eq!(outcome, ConciergeOutcome::Finished);
+        let calls = host.0.lock().unwrap().clone();
+        let names: Vec<&str> = calls.iter().map(|c| c.1.as_str()).collect();
+        // Only the concierge tools, never the tools of the execution agents.
+        assert_eq!(names, ["overview", "post_note"]);
+        assert!(calls.iter().all(|c| c.0 == "w1"));
+        assert_eq!(calls[1].2["text"], "All good.");
+        assert_eq!(fake.sent()[0].text, "Wake-up");
+    }
+}

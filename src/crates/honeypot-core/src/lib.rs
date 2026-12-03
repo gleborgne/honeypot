@@ -4,6 +4,7 @@
 //! All other crates build on it (spec §3: "UI-independent core").
 
 pub mod capabilities;
+pub mod concierge;
 pub mod event;
 pub mod harness;
 pub mod ids;
@@ -13,6 +14,9 @@ pub mod status;
 pub mod workstream;
 
 pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
+pub use concierge::{
+    ConciergeEvent, DigestTime, ScheduleState, SkipReason, WakeFailure, WakeTrigger,
+};
 pub use event::{
     Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer,
     HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent,

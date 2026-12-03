@@ -831,6 +831,13 @@ pub enum NewAgent {
     Template { template: String, name: String },
     /// A copy of another agent file, renamed (comments kept).
     Duplicate { from: PathBuf, name: String },
+    /// The concierge (spec §17), from [`templates::concierge_agent`]: always named
+    /// `concierge`, at the root level.
+    Concierge {
+        harness: honeypot_core::HarnessKind,
+        model: Option<String>,
+        effort: Option<crate::model::Effort>,
+    },
 }
 
 /// How a new orchestration is made.
@@ -1176,6 +1183,15 @@ impl<'a> RootWriter<'a> {
                     .ok_or_else(|| WriteError::UnknownTemplate(template.clone()))?;
                 (name, None, text)
             }
+            NewAgent::Concierge {
+                harness,
+                model,
+                effort,
+            } => (
+                honeypot_core::concierge::CONCIERGE_AGENT.to_owned(),
+                None,
+                templates::concierge_agent(harness, model.as_deref(), effort),
+            ),
             NewAgent::Duplicate { from, name } => {
                 let source = read_text(&from)?.ok_or_else(|| WriteError::NotFound(from.clone()))?;
                 let mut def: AgentDef =

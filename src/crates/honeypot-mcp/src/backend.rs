@@ -408,6 +408,65 @@ pub const WORKSTREAM_TOOLS: &[&str] = &[
     "escalate_question",
 ];
 
+// --- concierge (spec §17) -------------------------------------------------
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct OverviewRequest {}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TaskDigestRequest {
+    /// Project id, as given by `overview`.
+    pub project: String,
+    /// Task id, as given by `overview`.
+    pub task: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReadArtifactRequest {
+    /// Execution id, as given by `overview` or `task_digest`.
+    pub execution: String,
+    /// Artifact name, e.g. `summary.md`.
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReadLogExcerptRequest {
+    /// Execution id, as given by `overview` or `task_digest`.
+    pub execution: String,
+    /// How many of the last journal entries to return (capped).
+    #[serde(default)]
+    pub last_n: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct NotebookReadRequest {}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct NotebookWriteRequest {
+    /// The whole new notebook (Markdown, about 8 KB at most). Replaces the old one.
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PostNoteRequest {
+    /// Kind of note. Only `digest` is accepted.
+    pub kind: String,
+    /// The note, in Markdown (about 4 KB at most).
+    pub text: String,
+}
+
+/// Tools of the concierge role only: refused for every other role, and the concierge sees
+/// nothing else (except the permission prompt, always denied).
+pub const CONCIERGE_TOOLS: &[&str] = &[
+    "overview",
+    "task_digest",
+    "read_artifact",
+    "read_log_excerpt",
+    "notebook_read",
+    "notebook_write",
+    "post_note",
+];
+
 /// Generic acknowledgement for tools with no payload to return.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Ack {
@@ -511,6 +570,18 @@ pub trait ToolBackend: Send + Sync + 'static {
     /// A workstream tool ([`WORKSTREAM_TOOLS`]), with its arguments already checked
     /// against the request type. Returns its JSON result.
     async fn workstream_tool(
+        &self,
+        caller: &CallerIdentity,
+        name: &str,
+        args: Value,
+    ) -> ToolResult<Value> {
+        let _ = (caller, args);
+        Err(ToolError::NotFound(format!("{name} is not available")))
+    }
+
+    /// A concierge tool ([`CONCIERGE_TOOLS`]), with its arguments already checked against
+    /// the request type. Only called for [`crate::Role::Concierge`].
+    async fn concierge_tool(
         &self,
         caller: &CallerIdentity,
         name: &str,

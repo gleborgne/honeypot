@@ -17,6 +17,9 @@ pub enum Role {
     Supervisor,
     /// The conversational agent (chat) attached to a project.
     Chat,
+    /// The concierge (spec §17): a short read-only session that writes the daily digest. It
+    /// only sees the concierge tools ([`crate::CONCIERGE_TOOLS`]).
+    Concierge,
 }
 
 /// Who is behind a session token. Identifiers are opaque strings owned by the engine.

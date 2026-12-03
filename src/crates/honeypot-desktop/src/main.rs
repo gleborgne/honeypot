@@ -24,6 +24,10 @@
 //!   `dialog-unsaved-guard-orch`, `dialog-catalog-new`, `dialog-catalog-new-agent`,
 //!   `dialog-catalog-delete`, `dialog-catalog-delete-agent`.
 //! - Home: `home` (the sample tasks), `home-empty` (nothing waits for the user).
+//! - Concierge (§17): `home-digest` (the digest on the Home), `home-digest-running`,
+//!   `home-digest-none`, `home-digest-exhausted`, `home-digest-failed`, `home-digest-off`
+//!   (nothing shown), `concierge-settings`, `concierge-settings-new` (no agent file yet),
+//!   `concierge-settings-error` (an agent file that does not read).
 //! - Menus: `menu-project` (the project switcher, open).
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
@@ -45,6 +49,7 @@ mod app;
 mod catalog_draft;
 mod client;
 mod components;
+mod concierge;
 mod demo;
 mod description;
 mod editor;
@@ -56,6 +61,7 @@ mod layout;
 mod logo;
 mod notify;
 mod opener;
+mod prefs;
 mod screens;
 mod service_process;
 mod setup;
@@ -220,11 +226,16 @@ fn main() {
         args.screen = args.screen.map(|s| demo::canonical(&s).to_owned());
         screens::catalog_kit::set_demo(args.screen.clone());
         let mock = MockClient::new();
+        prefs::keep_in_memory();
         let mock = match args.screen.as_deref() {
             Some("inbox-empty") => mock.without_decisions(),
             Some("home-empty") => mock.without_waiting(),
             Some("review-bare") => mock.without_verdict(),
             Some("project-empty" | "onboarding-project") => mock.without_projects(),
+            Some(name) => match client::concierge::MockCase::of_screen(name) {
+                Some(case) => mock.with_concierge(case),
+                None => mock,
+            },
             _ => mock,
         };
         (Arc::new(mock), Supervisor::fixed(state), ready)

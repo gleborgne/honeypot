@@ -355,6 +355,49 @@ async fn notifications_get_202() {
 }
 
 #[tokio::test]
+async fn the_concierge_sees_only_its_tools_and_nobody_else_sees_them() {
+    let h = start().await;
+    let concierge = h.registry.register(identity(Role::Concierge));
+    let agent = h.registry.register(identity(Role::Agent));
+    let sup = h.registry.register(identity(Role::Supervisor));
+
+    let mut tools = tool_names(&h.rpc(concierge.expose(), "tools/list", json!({})).await);
+    tools.sort();
+    let mut expected: Vec<String> = CONCIERGE_TOOLS.iter().map(|t| (*t).to_owned()).collect();
+    expected.push("request_permission".to_owned());
+    expected.sort();
+    assert_eq!(tools, expected);
+    for token in [&agent, &sup] {
+        let others = tool_names(&h.rpc(token.expose(), "tools/list", json!({})).await);
+        assert!(
+            others
+                .iter()
+                .all(|t| !CONCIERGE_TOOLS.contains(&t.as_str()))
+        );
+        // Refused at call time too, like an unknown tool.
+        let r = h.call(token.expose(), "overview", json!({})).await;
+        assert_eq!(r["error"]["code"], -32602);
+    }
+    // The concierge cannot call the other roles' tools.
+    for (name, args) in [
+        ("ask_human", json!({"question": "q"})),
+        ("scratchpad_read", json!({})),
+        ("spawn_agent", json!({"profile": "x", "task": "y"})),
+    ] {
+        let r = h.call(concierge.expose(), name, args).await;
+        assert_eq!(r["error"]["code"], -32602, "{name}");
+    }
+    // Its own tools reach the backend (this fake one has none: a tool error).
+    let r = h.call(concierge.expose(), "overview", json!({})).await;
+    assert_eq!(r["result"]["isError"], true);
+    // Arguments are checked before the backend.
+    let r = h
+        .call(concierge.expose(), "post_note", json!({"kind": "digest"}))
+        .await;
+    assert_eq!(r["error"]["code"], -32602);
+}
+
+#[tokio::test]
 async fn tools_receive_caller_identity_and_errors_are_tool_errors() {
     let h = start().await;
     let t = h.registry.register(identity(Role::Agent));

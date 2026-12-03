@@ -8,6 +8,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod concierge;
 pub mod config;
 pub mod core;
 pub mod error;
@@ -100,6 +101,7 @@ impl Service {
             watch_root,
             root_source,
             clock,
+            time_zone,
         } = config;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
@@ -112,16 +114,18 @@ impl Service {
         let core = {
             let layout = layout.clone();
             tokio::task::spawn_blocking(move || {
-                Core::open(layout, root, registry, snapshots, clock)
+                Core::open(layout, root, registry, snapshots, clock, time_zone)
             })
             .await
             .context("startup task")??
         };
         api::install_workstream_host(&core);
         core.spawn_engine_listener();
+        concierge::install(&core);
         api::apply_machine_settings(&core);
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
+        tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
         let warnings = tokio::task::spawn_blocking(platform::warnings)
             .await
             .context("platform checks")?;

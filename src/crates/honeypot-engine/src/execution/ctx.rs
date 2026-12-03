@@ -54,11 +54,20 @@ pub(crate) struct Services {
     pub chats: crate::chat::Chats,
     /// The host of workstreams (§8), injected by the service once it exists.
     pub workstreams: std::sync::RwLock<Option<Arc<dyn crate::workstreams::WorkstreamHost>>>,
+    /// The host of the concierge's tools (§17), injected by the service.
+    pub concierge: std::sync::RwLock<Option<Arc<dyn crate::concierge::ConciergeHost>>>,
 }
 
 impl Services {
     pub fn workstream_host(&self) -> Option<Arc<dyn crate::workstreams::WorkstreamHost>> {
         self.workstreams
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn concierge_host(&self) -> Option<Arc<dyn crate::concierge::ConciergeHost>> {
+        self.concierge
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()

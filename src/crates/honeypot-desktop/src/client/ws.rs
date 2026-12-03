@@ -197,6 +197,11 @@ mod tests {
             frame_event(r#"{"type":"stall_alerts_changed","alerts":["a1"],"overdue":[]}"#),
             Some(ServiceEvent::Changed)
         );
+        // The concierge published a digest or changed state: its panel is read again.
+        assert_eq!(
+            frame_event(r#"{"type":"concierge_changed"}"#),
+            Some(ServiceEvent::Changed)
+        );
         assert_eq!(frame_event(r#"{"type":"hello","version":"0.1.0"}"#), None);
         assert_eq!(
             frame_event(r#"{"type":"delta","execution":"e1","step":"s","agent":"a","text":"x"}"#),

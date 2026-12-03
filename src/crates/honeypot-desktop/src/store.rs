@@ -20,6 +20,8 @@ pub struct Store {
     pub connection: Option<String>,
     /// Images of the conversations (thumbnails).
     pub thumbs: Thumbs,
+    /// The concierge (spec §17); `None` when this service has none.
+    pub concierge: Option<crate::client::concierge::ConciergeView>,
 }
 
 impl Store {
@@ -33,6 +35,7 @@ impl Store {
             inbox: vec![],
             error: None,
             connection: None,
+            concierge: None,
         };
         store.refresh();
         store
@@ -52,6 +55,9 @@ impl Store {
         }
         if let Some(v) = self.keep(self.client.inbox()) {
             self.inbox = v;
+        }
+        if let Some(v) = self.keep(self.client.concierge()) {
+            self.concierge = v;
         }
     }
 

@@ -2,6 +2,7 @@
 
 mod catalog;
 mod chats;
+mod concierge;
 mod config;
 mod control;
 mod executions;
@@ -18,7 +19,10 @@ mod ws;
 pub(crate) use inbox::watch_stall_alerts;
 pub(crate) use planning::run_due_launches;
 pub(crate) use settings::apply_machine_settings;
-pub(crate) use workstreams::{install as install_workstream_host, on_execution_event};
+pub(crate) use workstreams::{
+    brief as workstreams_brief, install as install_workstream_host, on_execution_event,
+    summaries as workstream_summaries, summary as workstream_summary,
+};
 
 use axum::extract::{DefaultBodyLimit, FromRequest, FromRequestParts, State};
 use axum::routing::{delete, get, post, put};
@@ -178,6 +182,13 @@ fn settings_routes() -> Router<AppState> {
     Router::new()
         .route("/settings", get(settings::get).put(settings::put))
         .route("/shutdown", post(settings::shutdown))
+        // The concierge (spec §17)
+        .route("/concierge", get(concierge::get))
+        .route("/concierge/digest", post(concierge::digest))
+        .route(
+            "/concierge/agent",
+            post(concierge::create_agent).put(concierge::put_agent),
+        )
 }
 
 /// Editing the root folder (`config.rs`): projects, prompts, agents, orchestrations.

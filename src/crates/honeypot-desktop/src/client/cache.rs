@@ -29,6 +29,7 @@ pub(super) enum Key {
     Kanban,
     ClosedTasks,
     Inbox,
+    Concierge,
     Execution(TaskId),
     Log(ExecutionId),
     Diff(ExecutionId),
@@ -56,6 +57,7 @@ pub(super) enum Value {
     Kanban(Vec<TaskCard>),
     ClosedTasks(Vec<ClosedTask>),
     Inbox(Vec<Decision>),
+    Concierge(Option<Box<concierge::ConciergeView>>),
     Execution(Option<Box<ExecutionView>>),
     Log(Vec<LogEntry>),
     Diff(DiffData),
@@ -81,6 +83,7 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Kanban => Value::Kanban(client.kanban()?),
         Key::ClosedTasks => Value::ClosedTasks(client.closed_tasks()?),
         Key::Inbox => Value::Inbox(client.inbox()?),
+        Key::Concierge => Value::Concierge(client.concierge()?.map(Box::new)),
         Key::Execution(task) => Value::Execution(client.execution(task)?.map(Box::new)),
         Key::Log(execution) => Value::Log(client.log(execution)?),
         Key::Diff(execution) => Value::Diff(client.diff(execution)?),
@@ -591,6 +594,44 @@ impl ServiceClient for CachedClient {
 
     fn harness_health(&self) -> ClientResult<Vec<HarnessHealth>> {
         self.inner.harness_health()
+    }
+
+    // The concierge: the view is cached (the Home shows it); a write invalidates it, and the
+    // service's `concierge_changed` frame (any event) reads it again.
+    fn concierge(&self) -> ClientResult<Option<concierge::ConciergeView>> {
+        self.read(Key::Concierge, |v| match v {
+            Value::Concierge(x) => Some(x.as_deref().cloned()),
+            _ => None,
+        })
+    }
+
+    fn request_digest(&self) -> ClientResult<()> {
+        self.wrote(self.inner.request_digest())
+    }
+
+    fn create_concierge_agent(
+        &self,
+        draft: concierge::AgentDraft,
+    ) -> ClientResult<concierge::ConciergeWrite> {
+        self.wrote(self.inner.create_concierge_agent(draft))
+    }
+
+    fn update_concierge_agent(
+        &self,
+        patch: concierge::AgentPatch,
+    ) -> ClientResult<concierge::ConciergeWrite> {
+        self.wrote(self.inner.update_concierge_agent(patch))
+    }
+
+    fn concierge_settings(&self) -> ClientResult<concierge::ConciergeSettings> {
+        self.inner.concierge_settings()
+    }
+
+    fn save_concierge_settings(
+        &self,
+        settings: concierge::ConciergeSettings,
+    ) -> ClientResult<concierge::ConciergeSettings> {
+        self.wrote(self.inner.save_concierge_settings(settings))
     }
 
     fn project_settings(&self, project: &ProjectId) -> ClientResult<ProjectSettings> {

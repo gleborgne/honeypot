@@ -5,6 +5,7 @@ pub mod catalog_kit;
 pub mod chats;
 pub mod close_task;
 pub mod cockpit;
+pub mod concierge;
 pub mod config;
 pub mod conversation;
 pub mod description;

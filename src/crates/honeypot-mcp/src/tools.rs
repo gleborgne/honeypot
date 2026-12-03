@@ -22,7 +22,17 @@ pub struct ToolSpec {
 
 impl ToolSpec {
     pub fn visible_to(&self, role: Role) -> bool {
-        !self.supervisor_only || role == Role::Supervisor
+        visible(self.name, self.supervisor_only, role)
+    }
+}
+
+/// Role gating: the concierge sees only its own tools (plus the permission prompt, which
+/// the engine always denies for it); no other role sees them.
+fn visible(name: &str, supervisor_only: bool, role: Role) -> bool {
+    let concierge_tool = CONCIERGE_TOOLS.contains(&name);
+    match role {
+        Role::Concierge => concierge_tool || name == "request_permission",
+        _ => !concierge_tool && (!supervisor_only || role == Role::Supervisor),
     }
 }
 
@@ -204,6 +214,48 @@ pub fn catalogue() -> Vec<ToolSpec> {
              decision or you do not know.",
             true,
         ),
+        spec::<OverviewRequest>(
+            "overview",
+            "Concierge only. The open tasks of every project, most urgent first (pending \
+             decisions, stall alerts, failures, progress), the executions that ended since the \
+             last digest, and the harness quotas. Start here.",
+            false,
+        ),
+        spec::<TaskDigestRequest>(
+            "task_digest",
+            "Concierge only. More detail on one task: its executions, steps and last events. \
+             Use it only when the overview is not enough.",
+            false,
+        ),
+        spec::<ReadArtifactRequest>(
+            "read_artifact",
+            "Concierge only. Read an artifact of an execution (e.g. summary.md), truncated. \
+             Use it only when needed.",
+            false,
+        ),
+        spec::<ReadLogExcerptRequest>(
+            "read_log_excerpt",
+            "Concierge only. The last entries of an execution journal, shortened. Use it only \
+             when needed.",
+            false,
+        ),
+        spec::<NotebookReadRequest>(
+            "notebook_read",
+            "Concierge only. Read your notebook: what you wrote at your previous wake-ups.",
+            false,
+        ),
+        spec::<NotebookWriteRequest>(
+            "notebook_write",
+            "Concierge only. Replace your notebook with a short Markdown text (8 KB at most) to \
+             remember what matters at the next wake-up.",
+            false,
+        ),
+        spec::<PostNoteRequest>(
+            "post_note",
+            "Concierge only. Publish the digest for the human (kind `digest`, Markdown, short). \
+             Call it once, then stop.",
+            false,
+        ),
     ]
 }
 
@@ -257,8 +309,25 @@ pub async fn dispatch(
             | "answer_question"
             | "escalate_question"
     );
-    if supervisor_only && caller.role != Role::Supervisor {
+    if !visible(name, supervisor_only, caller.role) {
         return Err(DispatchError::UnknownTool);
+    }
+    if CONCIERGE_TOOLS.contains(&name) {
+        let args = if args.is_null() { json!({}) } else { args };
+        let checked = match name {
+            "overview" => check::<OverviewRequest>(&args),
+            "task_digest" => check::<TaskDigestRequest>(&args),
+            "read_artifact" => check::<ReadArtifactRequest>(&args),
+            "read_log_excerpt" => check::<ReadLogExcerptRequest>(&args),
+            "notebook_read" => check::<NotebookReadRequest>(&args),
+            "notebook_write" => check::<NotebookWriteRequest>(&args),
+            _ => check::<PostNoteRequest>(&args),
+        };
+        checked?;
+        return backend
+            .concierge_tool(caller, name, args)
+            .await
+            .map_err(DispatchError::Tool);
     }
     if WORKSTREAM_TOOLS.contains(&name) {
         let args = if args.is_null() { json!({}) } else { args };
