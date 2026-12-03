@@ -584,7 +584,10 @@ pub fn add_dialog(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
         .child(dialog_title(tr("ui.workstream.add.title"), close))
         .child(muted(tr("ui.workstream.add.hint")))
         .child(field(tr("ui.workstream.add.project"), projects))
-        .child(field(tr("ui.new_task.title"), Input::new(&dialog.title)))
+        .child(field(
+            tr("ui.workstream.add.task_title"),
+            Input::new(&dialog.title),
+        ))
         .child(field(
             tr("ui.new_task.description"),
             Textarea::new(&dialog.description),

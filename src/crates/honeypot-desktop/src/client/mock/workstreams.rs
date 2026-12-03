@@ -294,7 +294,7 @@ impl State {
         ws
     }
 
-    fn workstream_mut(&mut self, task: &TaskId) -> ClientResult<&mut Workstream> {
+    pub(super) fn workstream_mut(&mut self, task: &TaskId) -> ClientResult<&mut Workstream> {
         self.workstreams
             .iter_mut()
             .map(|(_, ws)| ws)
@@ -348,6 +348,15 @@ impl WorkstreamClient for MockClient {
         let make = super::task;
         if parent.live_parent().is_some() {
             return Err(conflict("nested_workstream"));
+        }
+        // The service derives the workstream's key from its title: a title already used by
+        // a workstream of this task is a 409.
+        let wanted = workstream.title.trim().to_lowercase();
+        if s.workstreams
+            .iter()
+            .any(|(p, ws)| p == &parent.id && ws.title.trim().to_lowercase() == wanted)
+        {
+            return Err(conflict("workstream_key_used"));
         }
         let id = TaskId::from(format!("t-ws-{}", s.next_id));
         s.next_id += 1;
@@ -431,7 +440,7 @@ impl WorkstreamClient for MockClient {
         let ws = s.workstream_mut(task)?;
         ws.launch_pending = false;
         ws.end = Some(WorkstreamEnd::Refused);
-        ws.family = StateFamily::Done;
+        ws.family = StateFamily::Waiting;
         s.decisions
             .retain(|d| !matches!(d.body, DecisionBody::LaunchApproval { .. }) || &d.task != task);
         s.changed();
@@ -462,7 +471,7 @@ impl WorkstreamClient for MockClient {
                 let ws = s.workstream_mut(child)?;
                 ws.end = Some(WorkstreamEnd::Cancelled);
                 ws.launch_pending = false;
-                ws.family = StateFamily::Done;
+                ws.family = StateFamily::Waiting;
             }
             s.decisions.retain(|d| !children.contains(&d.task));
             s.changed();

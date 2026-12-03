@@ -192,6 +192,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 title,
                 busy: false,
                 report: (name == "dialog-close-task-report").then(report),
+                error: None,
             });
         }
         "dialog-launch" => {
