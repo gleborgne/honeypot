@@ -78,6 +78,11 @@ impl Thumbs {
         Thumb::Loading
     }
 
+    /// Drops a kept image (a task image deleted: its name may come back with other bytes).
+    pub fn forget(&self, source: &AttachmentSource, file: &str) {
+        self.slots().remove(&(source.clone(), file.to_owned()));
+    }
+
     /// `true` once after images arrived.
     pub fn take_arrived(&self) -> bool {
         self.arrived.swap(false, Ordering::AcqRel)

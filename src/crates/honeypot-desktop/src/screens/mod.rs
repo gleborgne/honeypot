@@ -7,6 +7,7 @@ pub mod close_task;
 pub mod cockpit;
 pub mod config;
 pub mod conversation;
+pub mod description;
 pub mod diff_split;
 pub mod global_settings;
 pub mod home;

@@ -662,7 +662,8 @@ pub fn task_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     } else {
         div()
             .text_size(px(theme::TEXT_SECONDARY))
-            .child(info.description.clone())
+            // The images show in the Description tab; a summary keeps the words.
+            .child(crate::description::without_images(&info.description))
     });
     if !info.criteria.is_empty() {
         section = section.child(

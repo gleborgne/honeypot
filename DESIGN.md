@@ -103,6 +103,33 @@ are reached from Home; they are not header entries.
   create one: project, title, description, success criteria.
 - A child task's own screen shows a "fait partie de <tâche mère>" link at the top.
 
+## Task description
+
+- The description is Markdown. A **Description** tab comes first on the task screen. It opens
+  on **Preview** (rendered Markdown, inline images, readable width ~760 px, one scroll).
+  A not-started task shows the same panel inside its sheet.
+- The default tab stays **Activity** for a running task, because that is what you watch. A task
+  with no execution has no tabs: its sheet embeds the description.
+- Toolbar: two icon buttons, `pencil` (Write) and `eye` (Preview). In Write mode they are
+  followed by a hint, an unsaved dot with its label, then `undo` (discard the changes) and
+  `save` (Ctrl+S), which is disabled while nothing has changed.
+- Empty: a short invitation and a "Write the description" button.
+- Write mode is a Markdown editor with syntax highlighting. **Ctrl+V of an image** or a drop of
+  png/jpg/gif/webp files inserts `![capture N](attachments/capture-N.png)` on its own line at
+  the cursor. The upload runs in the background and shows "Uploading…" under the editor. A
+  taken name retries with the next N. On failure the line is removed and an error stays until
+  dismissed. Text paste is unchanged.
+- No autosave. Agents read the description when a step launches, so half-typed text must not
+  leak into a run. Each task keeps an in-memory draft instead. Switching tabs or tasks keeps it,
+  and the tab shows an unsaved dot (aria "Description, unsaved changes").
+- Images strip: "Images · N" thumbnails. An image that the text does not use shows `unlink` and
+  "unlinked". A click enlarges the image, or inserts its link in Write mode. A `trash` overlay
+  asks for confirmation before deleting.
+- A closed task is read-only: Preview only, no delete.
+- New task dialog: a pasted image inserts its link right away and is held in memory ("Images to
+  upload · N", removable). The images upload after the task is created. A failure is reported
+  and the task is kept, with the broken link removed.
+
 ## Screens
 
 | # | File | Screen | Purpose |

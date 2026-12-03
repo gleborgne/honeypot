@@ -16,6 +16,7 @@ use honeypot_core::{
 
 use super::*;
 
+pub(crate) mod task_attachments;
 mod workstreams;
 
 pub struct MockClient {
@@ -50,6 +51,8 @@ struct State {
     workstreams: Vec<(TaskId, Workstream)>,
     /// The questions the workstream agents routed to their parent.
     routed: Vec<RoutedQuestion>,
+    /// The images of the task descriptions, by task.
+    task_files: Vec<(TaskId, task_attachments::MockFile)>,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -189,10 +192,11 @@ impl MockClient {
             added: Vec::new(),
             removed: Vec::new(),
             closed: Vec::new(),
-            details: Default::default(),
+            details: task_attachments::sample_details(),
             claude_paused: true,
             workstreams: workstreams::sample_workstreams(),
             routed: workstreams::sample_routed(),
+            task_files: task_attachments::sample_files(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -1438,7 +1442,12 @@ impl ServiceClient for MockClient {
     }
 
     /// The demo serves the same gradient for every image.
-    fn attachment(&self, _source: &AttachmentSource, _file: &str) -> ClientResult<Vec<u8>> {
+    fn attachment(&self, source: &AttachmentSource, file: &str) -> ClientResult<Vec<u8>> {
+        if let AttachmentSource::Task(_, task) = source {
+            return self
+                .task_file(task, file)
+                .ok_or_else(|| ClientError::NotFound(file.into()));
+        }
         Ok(sample_png())
     }
 

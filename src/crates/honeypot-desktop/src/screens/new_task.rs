@@ -1,5 +1,7 @@
 //! New task (NouvelleTache.dc.html): what to do, and how to launch it.
 
+use std::sync::Arc;
+
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
@@ -7,7 +9,9 @@ use honeypot_core::{ProjectId, TaskId};
 use crate::app::{Route, Shell};
 use crate::client::*;
 use crate::components::*;
+use crate::description as model;
 use crate::i18n::{tr, trf, trn};
+use crate::screens::description;
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel;
@@ -37,6 +41,18 @@ pub struct NewTaskState {
     notice: Option<String>,
     /// The task being edited: the form saves it instead of creating a new one.
     editing: Option<TaskId>,
+    /// Images pasted in the description, uploaded once the task exists. Their links are
+    /// already in the text.
+    pub pending: Vec<PendingImage>,
+}
+
+/// An image pasted before the task exists.
+pub struct PendingImage {
+    /// `capture-<n>.<ext>`, the name its link uses.
+    pub name: String,
+    pub image: description::Incoming,
+    /// Drawn in the form (clipboard bytes only).
+    pub preview: Option<Arc<Image>>,
 }
 
 impl NewTaskState {
@@ -82,6 +98,7 @@ impl NewTaskState {
             orchestrations: vec![],
             notice: None,
             editing: None,
+            pending: Vec::new(),
         }
     }
 
@@ -198,7 +215,8 @@ pub fn open_edit(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &mut
     );
 }
 
-fn clear(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) {
+fn clear(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.new_task.pending.clear();
     let st = &shell.new_task;
     for input in [&st.title, &st.ticket, &st.when_at] {
         input.update(cx, |i, cx| i.set_value("", window, cx));
@@ -206,6 +224,218 @@ fn clear(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) {
     for area in [&st.description, &st.criteria] {
         area.update(cx, |i, cx| i.set_value("", window, cx));
     }
+}
+
+/// Pasted images in the description: their links go in at the cursor, the images wait for
+/// the task to exist.
+fn paste_images(
+    shell: &mut Shell,
+    images: Vec<description::Incoming>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let st = &mut shell.new_task;
+    for image in images {
+        let Some(ext) = image.extension() else {
+            st.notice = Some(
+                trf(
+                    "ui.description.upload_failed",
+                    &[
+                        ("file", String::from("?")),
+                        ("reason", tr("ui.description.error.type").to_string()),
+                    ],
+                )
+                .to_string(),
+            );
+            continue;
+        };
+        let text = st.description.read(cx).value().to_string();
+        let referenced = model::referenced_files(&text);
+        let name = model::next_capture_name(
+            st.pending
+                .iter()
+                .map(|p| p.name.as_str())
+                .chain(referenced.iter().map(String::as_str)),
+            ext,
+        );
+        let cursor = st.description.read(cx).cursor();
+        let insert = model::line_insertion(&text, cursor, &model::image_link(&name));
+        st.description
+            .update(cx, |e, cx| e.insert(insert, window, cx));
+        st.pending.push(PendingImage {
+            name,
+            preview: image.preview_image(),
+            image,
+        });
+    }
+    cx.notify();
+}
+
+/// Demo: a title, a line of text and a pasted screenshot.
+pub fn demo_paste(shell: &mut Shell, png: Vec<u8>, window: &mut Window, cx: &mut Context<Shell>) {
+    // Demo data, like the mock's tasks (not UI text).
+    let st = &shell.new_task;
+    st.title.update(cx, |i, cx| {
+        i.set_value("Menu mobile : le panneau déborde", window, cx)
+    });
+    st.description.update(cx, |i, cx| {
+        let text = "Sur un écran de 360 px, le panneau du menu sort de l'écran :\n";
+        i.set_value(text, window, cx);
+        i.set_selected_range(text.len()..text.len(), cx);
+    });
+    paste_images(
+        shell,
+        vec![description::Incoming::Bytes {
+            media_type: "image/png".into(),
+            bytes: png,
+        }],
+        window,
+        cx,
+    );
+}
+
+/// Removes a pasted image and its link.
+fn remove_pending(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
+    let st = &mut shell.new_task;
+    st.pending.retain(|p| p.name != name);
+    let text = st.description.read(cx).value().to_string();
+    let changed = model::remove_link_lines(&text, name);
+    if changed != text {
+        st.description
+            .update(cx, |e, cx| e.replace_all(changed, window, cx));
+    }
+    cx.notify();
+}
+
+/// Uploads the images pasted before the task existed. A failed one loses its link (the task
+/// keeps the rest) and the banner names it; the task itself is never undone.
+fn upload_pending(
+    shell: &mut Shell,
+    project: ProjectId,
+    task: TaskId,
+    text: String,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let pending = std::mem::take(&mut shell.new_task.pending);
+    // Only the images the text still shows.
+    let pending: Vec<PendingImage> = pending
+        .into_iter()
+        .filter(|p| model::is_referenced(&text, &p.name))
+        .collect();
+    if pending.is_empty() {
+        return;
+    }
+    for image in &pending {
+        if let Some(preview) = &image.preview {
+            description::remember(shell, &task, &image.name, Arc::clone(preview));
+        }
+    }
+    let jobs: Vec<(String, description::Incoming)> =
+        pending.into_iter().map(|p| (p.name, p.image)).collect();
+    description::spawn(
+        shell,
+        window,
+        cx,
+        {
+            let task = task.clone();
+            move |client| {
+                let mut fixed = text.clone();
+                let mut failed = Vec::new();
+                for (name, image) in jobs {
+                    match description::upload(client, &project, &task, &name, image) {
+                        Ok(stored) if stored == name => {}
+                        Ok(stored) => fixed = model::rename_link(&fixed, &name, &stored),
+                        Err(_) => {
+                            fixed = model::remove_link_lines(&fixed, &name);
+                            failed.push(name);
+                        }
+                    }
+                }
+                if fixed != text {
+                    // Best effort: a link left behind shows an empty image, nothing worse.
+                    let _ = client.set_task_description(&project, &task, &fixed);
+                }
+                failed
+            }
+        },
+        move |shell, failed, _, cx| {
+            if !failed.is_empty() {
+                shell.store.error = Some(
+                    trf("ui.new_task.images_failed", &[("files", failed.join(", "))]).to_string(),
+                );
+            }
+            cx.notify();
+        },
+    );
+}
+
+/// The images waiting for the task, under the description.
+fn pending_strip(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    let st = &shell.new_task;
+    if st.pending.is_empty() {
+        return None;
+    }
+    let mut tiles = div().flex().flex_wrap().gap_2();
+    for image in &st.pending {
+        let name = image.name.clone();
+        let picture = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(56.))
+            .overflow_hidden()
+            .rounded(theme::radius_small())
+            .border_1()
+            .border_color(c(theme::BORDER))
+            .bg(c(theme::SURFACE_MUTED))
+            .child(match &image.preview {
+                Some(preview) => img(Arc::clone(preview))
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .into_any_element(),
+                None => icon_colored(AppIcon::Image, ICON, theme::TEXT_SUBTLE).into_any_element(),
+            });
+        tiles = tiles.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .pr_1()
+                .rounded(theme::radius_small())
+                .border_1()
+                .border_color(c(theme::BORDER))
+                .child(picture)
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(image.name.clone()),
+                )
+                .child(
+                    icon_button(
+                        SharedString::from(format!("nt-remove-{}", image.name)),
+                        AppIcon::Close,
+                        trf("ui.new_task.remove_image", &[("file", image.name.clone())]),
+                        IconBtnKind::Danger,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        remove_pending(this, &name, window, cx)
+                    })),
+                ),
+        );
+    }
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(muted(trf(
+                "ui.new_task.images_pending",
+                &[("count", st.pending.len().to_string())],
+            )))
+            .child(tiles),
+    )
 }
 
 fn save_edit(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mut Context<Shell>) {
@@ -223,11 +453,16 @@ fn save_edit(shell: &mut Shell, task: TaskId, window: &mut Window, cx: &mut Cont
         depends_on: st.depends_on.clone(),
     };
     let id = task.clone();
+    let text = edit.description.clone();
+    let project = st.project.clone();
     shell.call(
         window,
         cx,
         move |client| client.update_task(&task, edit),
         move |shell, (), window, cx| {
+            if let Some(project) = project {
+                upload_pending(shell, project, id.clone(), text, window, cx);
+            }
             clear(shell, window, cx);
             shell.new_task.editing = None;
             shell.open_task(&id, window, cx);
@@ -275,11 +510,14 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         },
     };
     // The form is cleared only once the service accepted the task (it stays filled on error).
+    // Pasted images go up once the task exists.
+    let (project, text) = (request.project.clone(), request.description.clone());
     shell.call(
         window,
         cx,
         move |client| client.create_task(request),
         move |shell, id, window, cx| {
+            upload_pending(shell, project, id.clone(), text, window, cx);
             clear(shell, window, cx);
             match launch {
                 LaunchWhen::Todo => shell.go(Route::Kanban, window, cx),
@@ -598,10 +836,31 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             Input::new(&st.ticket).into_any_element(),
         ));
     }
+    let weak = cx.weak_entity();
+    let description_area = Textarea::new(&st.description).on_paste(move |item, window, app| {
+        let images = description::incoming_images(item);
+        if images.is_empty() {
+            return false;
+        }
+        // After the paste action: the text area is still busy with it.
+        let weak = weak.clone();
+        window.defer(app, move |window, app| {
+            let _ = weak.update(app, |shell, cx| paste_images(shell, images, window, cx));
+        });
+        true
+    });
+    let description_field = div()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .child(description_area)
+        .child(muted(tr("ui.new_task.description_hint")))
+        .children(pending_strip(shell, cx));
+    let st = &shell.new_task;
     form = form
         .child(field(
             tr("ui.new_task.description"),
-            Textarea::new(&st.description).into_any_element(),
+            description_field.into_any_element(),
         ))
         .child(field(
             tr("ui.new_task.criteria"),

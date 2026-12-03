@@ -46,6 +46,7 @@ mod catalog_draft;
 mod client;
 mod components;
 mod demo;
+mod description;
 mod editor;
 mod fonts;
 mod harness_check;

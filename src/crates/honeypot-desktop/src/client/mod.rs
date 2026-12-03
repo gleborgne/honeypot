@@ -17,6 +17,7 @@ pub mod http;
 pub mod lifecycle;
 pub mod mock;
 pub mod settings;
+pub mod task_attachments;
 pub mod workstreams;
 pub mod ws;
 
@@ -827,6 +828,8 @@ pub struct NewChat {
 pub enum AttachmentSource {
     Execution(ExecutionId),
     Chat(ChatId),
+    /// The images of a task's description (`attachments/` next to the task).
+    Task(ProjectId, TaskId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -857,6 +860,7 @@ pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
     TaskInfo,
 };
+pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};
 pub use workstreams::{
     DecisionLink, Escalation, NewWorkstream, OpenQuestion, ParentRef, ProgressNote, RoutedQuestion,
     TaskWorkstreams, Workstream, WorkstreamClient,
@@ -969,7 +973,13 @@ pub struct ReleasedLine {
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
 pub trait ServiceClient:
-    config::ConfigClient + LifecycleClient + WorkstreamClient + Send + Sync + 'static
+    config::ConfigClient
+    + LifecycleClient
+    + WorkstreamClient
+    + TaskAttachmentClient
+    + Send
+    + Sync
+    + 'static
 {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
     /// Projects of the root folder not added yet: they can be added from the app.

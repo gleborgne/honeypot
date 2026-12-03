@@ -24,6 +24,8 @@ use crate::viewmodel::{self, LogRow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
+    /// The description of the task, in Markdown, with its pasted images.
+    Description,
     /// The activity summary: a few facts per step (the default tab).
     Activity,
     /// The raw log, filtered.
@@ -543,7 +545,7 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .flex()
             .flex_col()
             .children(workstreams::parent_link(&card, cx))
-            .child(not_started_sheet(shell, &card, cx))
+            .child(not_started_sheet(shell, &card, window, cx))
             .into_any_element();
     };
 
@@ -1397,12 +1399,29 @@ fn tabs_panel(
             cx.notify();
         }))
     };
+    // Description first: what the task is about, then what it did. A dot marks a draft.
+    let dirty = super::description::is_dirty(shell, &exec.task, cx);
+    let mut description_tab = self::tab(
+        "tab-description",
+        tr("ui.cockpit.tab.description"),
+        current == Tab::Description,
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.cockpit.tab = Tab::Description;
+        cx.notify();
+    }));
+    if dirty {
+        description_tab = description_tab
+            .aria_label(tr("ui.description.tab_unsaved"))
+            .child(div().ml_1p5().child(super::description::unsaved_dot()));
+    }
     let mut tabs = div()
         .flex()
         .flex_none()
         .px_3()
         .border_b_1()
         .border_color(c(theme::BORDER))
+        .child(description_tab)
         .child(tab_button(
             Tab::Activity,
             "tab-activity",
@@ -1437,6 +1456,10 @@ fn tabs_panel(
         );
     }
     let content = match current {
+        Tab::Description => match shell.store.task(&exec.task).cloned() {
+            Some(card) => super::description::panel(shell, &card, false, window, cx),
+            None => div().into_any_element(),
+        },
         Tab::Activity => activity_tab(shell, exec, cx).into_any_element(),
         Tab::Log => log_tab(shell, cx).into_any_element(),
         Tab::Diff => diff_tab(shell, exec, cx).into_any_element(),
@@ -1452,7 +1475,8 @@ fn tabs_panel(
         .bg(c(theme::SURFACE))
         .child(tabs)
         .child(div().flex_1().min_h_0().flex().flex_col().child(content))
-        .child(message_bar(shell, exec, window, cx))
+        // Writing to the agents has no place beside the task's own text.
+        .children((current != Tab::Description).then(|| message_bar(shell, exec, window, cx)))
 }
 
 /// The activity summary: a few facts per step, newest step first, and the step's past
@@ -2281,7 +2305,15 @@ fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div
 
 /// A task never started: its whole sheet (description, success criteria, orchestration,
 /// repositories, what it waits for), with "Launch" and "Edit".
-fn not_started_sheet(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) -> AnyElement {
+fn not_started_sheet(
+    shell: &mut Shell,
+    card: &TaskCard,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    // The description is written before the first launch: it is what the agents read.
+    let description = super::description::panel(shell, card, true, window, cx);
+    let shell: &Shell = shell;
     let launch_task = card.id.clone();
     let edit_task = card.id.clone();
     let label = |key: &str| {
@@ -2391,20 +2423,15 @@ fn not_started_sheet(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) ->
                 .child(trf(key, &[("task", dependency.clone())])),
         );
     }
-    // Description and success criteria.
-    let mut about = div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .child(label("ui.lifecycle.task.title"));
-    about = about.child(match info.map(|i| i.description.trim()) {
-        Some(text) if !text.is_empty() => {
-            div().text_size(px(theme::TEXT_BODY)).child(text.to_owned())
-        }
-        Some(_) => muted(tr("ui.lifecycle.task.no_description")),
-        None => muted(tr("ui.catalog.loading")),
-    });
-    sheet = sheet.child(about);
+    // Description (written and previewed in place) and success criteria.
+    sheet = sheet.child(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(label("ui.lifecycle.task.title"))
+            .child(description),
+    );
     if let Some(info) = info.filter(|i| !i.criteria.is_empty()) {
         let mut criteria = div()
             .flex()
