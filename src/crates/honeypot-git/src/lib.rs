@@ -68,6 +68,17 @@ pub struct Worktree {
     pub bare: bool,
 }
 
+/// What [`Repo::merge`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Merge {
+    /// The current branch already had every commit.
+    UpToDate,
+    /// The commit the current branch is on now.
+    Merged { commit: String },
+    /// Both sides changed these files: nothing was merged.
+    Conflict { files: Vec<String> },
+}
+
 /// A git repository (or worktree) driven through the git CLI.
 #[derive(Debug, Clone)]
 pub struct Repo {
@@ -501,6 +512,59 @@ impl Repo {
                 stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
             }),
         }
+    }
+
+    /// Merges `rev` into the current branch. The merge is complete or not done at all: on a
+    /// conflict it is aborted, and the working tree is as before. The caller checks first
+    /// that everything is committed.
+    pub fn merge(&self, rev: &str) -> Result<Merge> {
+        if self.is_ancestor(rev, "HEAD")? {
+            return Ok(Merge::UpToDate);
+        }
+        let out = self
+            .git()
+            .args(["merge", "--no-edit", "--quiet"])
+            .arg(rev)
+            .output()?;
+        if out.status.success() {
+            let commit = self.head()?.unwrap_or_default();
+            return Ok(Merge::Merged { commit });
+        }
+        let raw = self
+            .git()
+            .args(["diff", "--name-only", "--diff-filter=U", "-z"])
+            .run()?
+            .stdout;
+        let files: Vec<String> = raw
+            .split(|b| *b == 0)
+            .filter(|f| !f.is_empty())
+            .map(|f| String::from_utf8_lossy(f).into_owned())
+            .collect();
+        // Fails when the merge never began, and there is nothing to undo then.
+        let aborted = self.git().args(["merge", "--abort"]).run();
+        if files.is_empty() {
+            return Err(GitError::CommandFailed {
+                args: format!("merge {rev}"),
+                code: out.status.code(),
+                stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+            });
+        }
+        aborted?;
+        Ok(Merge::Conflict { files })
+    }
+
+    /// Commits of `rev` that the current branch does not have.
+    pub fn missing_commits(&self, rev: &str) -> Result<usize> {
+        if rev.starts_with('-') {
+            return Err(GitError::InvalidName(rev.to_string()));
+        }
+        let text = self
+            .git()
+            .args(["rev-list", "--count"])
+            .arg(format!("HEAD..{rev}"))
+            .text()?;
+        text.parse()
+            .map_err(|_| GitError::Parse(format!("rev-list --count: {text}")))
     }
 
     /// True when the working tree has uncommitted changes: modified, staged or

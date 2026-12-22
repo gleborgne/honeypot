@@ -232,6 +232,15 @@ async fn run(
                 existing: spawned.existing,
                 worktree: spawned.worktree,
                 branch: spawned.branch,
+                warning: spawned.warning,
+            })
+        }
+        ToolRequest::IntegrateWorktree { name } => {
+            let done = worktrees::integrate(ctx, &me.id, name.trim()).await?;
+            Ok(ToolResponse::Integrated {
+                integrated: done.integrated,
+                branch: done.branch,
+                repos: done.repos,
             })
         }
         ToolRequest::CreateWorktree { name, repos, base } => {

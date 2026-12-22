@@ -51,6 +51,25 @@ impl CreatedWorktree {
     /// Best effort: removes the worktree directory, prunes git's record of it,
     /// deletes the branch, then removes the worktree folders left empty.
     fn undo(&self) {
+        self.remove_dir();
+        let Ok(git) = Repo::open(&self.source) else {
+            return;
+        };
+        if let Some(branch) = &self.branch
+            && git
+                .resolve(&format!("refs/heads/{branch}"))
+                .ok()
+                .flatten()
+                .is_some()
+            && let Err(e) = git.delete_branch(branch)
+        {
+            tracing::warn!(%branch, error = %e, "cannot delete the branch of a failed start");
+        }
+    }
+
+    /// Best effort: removes the worktree directory and the folders left empty. The branch
+    /// stays.
+    fn remove_dir(&self) {
         let Ok(git) = Repo::open(&self.source) else {
             return;
         };
@@ -66,16 +85,6 @@ impl CreatedWorktree {
         }
         if let Err(e) = git.prune_worktrees() {
             tracing::debug!(error = %e, "pruning worktrees");
-        }
-        if let Some(branch) = &self.branch
-            && git
-                .resolve(&format!("refs/heads/{branch}"))
-                .ok()
-                .flatten()
-                .is_some()
-            && let Err(e) = git.delete_branch(branch)
-        {
-            tracing::warn!(%branch, error = %e, "cannot delete the branch of a failed start");
         }
         if let Some(set) = self.dir.parent() {
             remove_empty_worktree_dirs(set);
@@ -260,17 +269,25 @@ impl Workspace {
     /// Removes the worktrees and `hp/` branches of a workspace whose execution never
     /// started (a later start step failed). Best effort: errors are only traced.
     pub fn discard(&self) {
-        if self.mode != WorkspaceMode::Worktree {
-            return;
-        }
-        for repo in self.repos.iter().rev() {
-            CreatedWorktree {
+        self.created().for_each(|created| created.undo());
+    }
+
+    /// Removes the worktree folders and keeps their branches. Best effort.
+    pub(crate) fn remove_dirs(&self) {
+        self.created().for_each(|created| created.remove_dir());
+    }
+
+    /// The worktrees of this workspace; none when it works in the repositories themselves.
+    fn created(&self) -> impl Iterator<Item = CreatedWorktree> + '_ {
+        self.repos
+            .iter()
+            .rev()
+            .filter(|_| self.mode == WorkspaceMode::Worktree)
+            .map(|repo| CreatedWorktree {
                 source: repo.source.clone(),
                 dir: repo.workdir.clone(),
                 branch: repo.branch.clone(),
-            }
-            .undo();
-        }
+            })
     }
 
     pub fn mode(&self) -> WorkspaceMode {

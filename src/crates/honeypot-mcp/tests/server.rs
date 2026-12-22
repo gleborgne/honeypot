@@ -141,6 +141,7 @@ impl ToolBackend for Fake {
             existing: false,
             worktree: None,
             branch: None,
+            warning: None,
         })
     }
     async fn create_worktree(
@@ -152,6 +153,17 @@ impl ToolBackend for Fake {
             branch: format!("hp/t/{}", req.name),
             name: req.name,
             existing: false,
+            repos: Default::default(),
+        })
+    }
+    async fn integrate_worktree(
+        &self,
+        _: &CallerIdentity,
+        _: IntegrateWorktreeRequest,
+    ) -> ToolResult<IntegrateWorktreeResponse> {
+        Ok(IntegrateWorktreeResponse {
+            integrated: true,
+            next: None,
             repos: Default::default(),
         })
     }
@@ -324,12 +336,13 @@ async fn initialize_and_role_filtering() {
 
     let agent_tools = tool_names(&h.rpc(agent.expose(), "tools/list", json!({})).await);
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
-    assert_eq!(sup_tools.len(), 24);
-    assert_eq!(agent_tools.len(), 22);
+    assert_eq!(sup_tools.len(), 25);
+    assert_eq!(agent_tools.len(), 23);
     // Every agent may create agents.
     for t in [
         "spawn_agent",
         "create_worktree",
+        "integrate_worktree",
         "wait_agent",
         "read_result",
         "stop_agent",

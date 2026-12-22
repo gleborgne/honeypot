@@ -608,7 +608,7 @@ async fn play_turn(
                     None
                 };
                 if held.is_empty() && news.is_none() && !run.reminder.is_sent() {
-                    news = reminder_of(ctx, run);
+                    news = reminder_of(ctx, run).await;
                     if news.is_some() {
                         run.reminder.sent(last_message.take());
                     }
@@ -700,7 +700,7 @@ async fn sleep_until_news(
 }
 
 /// What the agent forgot, if anything.
-fn reminder_of(ctx: &ExecutionCtx, run: &AgentRun) -> Option<String> {
+async fn reminder_of(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Option<String> {
     let missing = ctx
         .with_agent(&run.id, |e| e.scope.clone())
         .map(|scope| {
@@ -711,7 +711,8 @@ fn reminder_of(ctx: &ExecutionCtx, run: &AgentRun) -> Option<String> {
         })
         .unwrap_or_default();
     let step_open = run.role == Role::Supervisor && !run.team.is_completed();
-    ctx.reminder(&run.id, &missing, step_open)
+    let loose = super::worktrees::loose_ends(ctx, &run.id).await;
+    ctx.reminder(&run.id, &missing, loose, step_open)
 }
 
 fn log_tool_error(run: &AgentRun, tool: &str, error: &ToolError) {

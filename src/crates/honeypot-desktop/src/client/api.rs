@@ -1530,6 +1530,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::WorkspacePrepared { .. }
         | ExecutionEvent::WorktreeCreated { .. }
         | ExecutionEvent::WorktreeRemoved { .. }
+        | ExecutionEvent::WorktreeIntegrated { .. }
         | ExecutionEvent::AgentRegistered { .. }
         | ExecutionEvent::AgentStatusChanged { .. }
         | ExecutionEvent::AgentProgress { .. }

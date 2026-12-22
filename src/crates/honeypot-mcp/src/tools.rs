@@ -31,6 +31,7 @@ const SUPERVISOR_TOOLS: &[&str] = &["complete_step", "start_run"];
 const TEAM_TOOLS: &[&str] = &[
     "spawn_agent",
     "create_worktree",
+    "integrate_worktree",
     "wait_agent",
     "read_result",
     "stop_agent",
@@ -166,7 +167,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
              creates a duplicate. Then either go on, or simply end your turn: you are woken up \
              with the results once your agents have finished. It works in the same files as you \
              unless you give it a `worktree`: do so when several agents write at the same \
-             time, then merge their branches. It never has more permissions than you. Use it \
+             time, then merge each one with `integrate_worktree`. It never has more permissions than you. Use it \
              for independent work worth a separate context, not for small things you can do \
              yourself.",
         ),
@@ -176,6 +177,12 @@ pub fn catalogue() -> Vec<ToolSpec> {
              your last commit, for agents you will create with `spawn_agent`. For one agent \
              alone, `worktree: new` in `spawn_agent` is enough. Never run `git worktree add` \
              yourself: HoneyPot would not know about it.",
+        ),
+        spec::<IntegrateWorktreeRequest>(
+            "integrate_worktree",
+            "Merge the work of a worktree into your own files, once the agents working in it have \
+             finished, then remove it. Commit your own changes first. On a conflict nothing \
+             changes in that repository, and the answer lists the files to resolve.",
         ),
         spec::<WaitAgentRequest>(
             "wait_agent",
@@ -334,6 +341,7 @@ pub async fn dispatch(
         "release_file" => run(args, |r| backend.release_file(caller, r)).await,
         "spawn_agent" => run(args, |r| backend.spawn_agent(caller, r)).await,
         "create_worktree" => run(args, |r| backend.create_worktree(caller, r)).await,
+        "integrate_worktree" => run(args, |r| backend.integrate_worktree(caller, r)).await,
         "wait_agent" => run(args, |r| backend.wait_agent(caller, r)).await,
         "read_result" => run(args, |r| backend.read_result(caller, r)).await,
         "stop_agent" => run(args, |r| backend.stop_agent(caller, r)).await,

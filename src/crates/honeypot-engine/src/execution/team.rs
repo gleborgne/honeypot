@@ -312,6 +312,8 @@ pub(crate) struct Spawned {
     /// The named worktree it works in, and its branch.
     pub worktree: Option<String>,
     pub branch: Option<String>,
+    /// What the caller should know about the place it chose.
+    pub warning: Option<String>,
 }
 
 fn non_empty(text: Option<String>) -> Option<String> {
@@ -406,6 +408,7 @@ fn admit(ctx: &ExecutionCtx, parent: &AgentId, spec: &SpawnSpec) -> Result<Admis
             existing: true,
             branch: place.as_ref().and_then(Place::branch),
             worktree: place.and_then(|p| p.worktree),
+            warning: None,
         }));
     }
     let mut agent = crew
@@ -492,6 +495,10 @@ fn start(
         Admission::Existing(spawned) => return Ok(spawned),
         Admission::New(admitted) => *admitted,
     };
+    if let Some(name) = place.as_ref().and_then(|p| p.worktree.as_deref()) {
+        // It may have been merged since.
+        ctx.named_place(name)?;
+    }
     let mut prompt = spec.prompt;
     let assignment = if spec.items.is_empty() {
         None
@@ -514,6 +521,7 @@ fn start(
         ));
     }
     let place = place.unwrap_or(parent_place);
+    let warning = ctx.shared_files_warning(parent, &place);
     let (worktree, branch) = (place.worktree.clone(), place.branch());
     // The worktree may not have the repository of the parent.
     let repo = spec
@@ -566,10 +574,36 @@ fn start(
         existing: false,
         worktree,
         branch,
+        warning,
     })
 }
 
 impl ExecutionCtx {
+    /// Two agents that write the same files at once walk on each other: says who already
+    /// works in `place`, the caller excepted.
+    fn shared_files_warning(&self, caller: &AgentId, place: &Place) -> Option<String> {
+        let others: Vec<String> = self
+            .live_agents(|_| true)
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .filter(|id| id != caller)
+            .filter(|id| {
+                self.with_agent(id, |e| {
+                    e.info.status != AgentStatus::Asleep && e.place.worktree == place.worktree
+                })
+                .unwrap_or(false)
+            })
+            .map(|id| id.to_string())
+            .collect();
+        (!others.is_empty()).then(|| {
+            format!(
+                "{} already work(s) in the same files. If both change code, stop this agent and \
+                 create it again with `worktree: new`",
+                others.join(", ")
+            )
+        })
+    }
+
     /// The first agent above `id` (itself when nobody created it).
     fn root_of(&self, id: &AgentId) -> AgentId {
         let mut current = id.clone();

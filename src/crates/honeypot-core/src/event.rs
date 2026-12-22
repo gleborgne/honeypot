@@ -482,6 +482,14 @@ pub enum ExecutionEvent {
     WorktreeRemoved {
         name: String,
     },
+    /// Everything the worktree holds is merged into the files of another agent. Its folder
+    /// is gone, its branch stays until the task is deleted.
+    WorktreeIntegrated {
+        name: String,
+        /// Running id of the agent that merged it.
+        #[serde(default)]
+        agent: Option<String>,
+    },
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {
         requests: Vec<RequestId>,

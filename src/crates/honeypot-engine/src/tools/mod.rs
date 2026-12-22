@@ -302,6 +302,10 @@ pub enum ToolRequest {
         #[serde(default)]
         base: Option<String>,
     },
+    /// Merges a worktree into the files of the caller, then removes it.
+    IntegrateWorktree {
+        name: String,
+    },
     WaitAgent {
         /// Empty: every agent the caller created and every run it started.
         #[serde(default)]
@@ -383,6 +387,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "release_file",
     "spawn_agent",
     "create_worktree",
+    "integrate_worktree",
     "wait_agent",
     "read_result",
     "stop_agent",
@@ -420,6 +425,27 @@ impl ToolRequest {
         object.insert("tool".into(), serde_json::Value::String(tool.to_owned()));
         serde_json::from_value(serde_json::Value::Object(object))
             .map_err(|e| ToolError::invalid(e.to_string()))
+    }
+}
+
+/// What `integrate_worktree` did in one repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum RepoMerge {
+    Merged {
+        commit: String,
+    },
+    /// There was nothing to merge.
+    UpToDate,
+    /// Nothing changed in this repository: these files need a human or an agent.
+    Conflict {
+        files: Vec<String>,
+    },
+}
+
+impl RepoMerge {
+    pub fn is_done(&self) -> bool {
+        !matches!(self, Self::Conflict { .. })
     }
 }
 
@@ -469,6 +495,15 @@ pub enum ToolResponse {
         worktree: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         branch: Option<String>,
+        /// Other agents work in the same files.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
+    },
+    Integrated {
+        /// Everything is merged and the worktree is gone.
+        integrated: bool,
+        branch: String,
+        repos: BTreeMap<String, RepoMerge>,
     },
     Worktree {
         name: String,
@@ -783,6 +818,7 @@ mod tests {
             existing: false,
             worktree: None,
             branch: None,
+            warning: None,
         })
         .unwrap();
         assert_eq!(

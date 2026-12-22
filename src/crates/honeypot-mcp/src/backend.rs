@@ -353,9 +353,12 @@ pub struct SpawnAgentResponse {
     /// Named worktree it works in, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
-    /// Branch holding its commits: `git merge` it once the agent has finished.
+    /// Branch holding its commits: `integrate_worktree` merges it once the agent has finished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// Set when other agents already work in the same files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -381,6 +384,35 @@ pub struct CreateWorktreeResponse {
     pub existing: bool,
     /// Folder of each repository, by repository name.
     pub repos: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct IntegrateWorktreeRequest {
+    /// Name of the worktree (`worktree` in the result of `spawn_agent`).
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct IntegrateWorktreeResponse {
+    /// True: everything is merged and the worktree is gone.
+    pub integrated: bool,
+    /// What to do when it is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    /// By repository name.
+    pub repos: std::collections::BTreeMap<String, MergedRepo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MergedRepo {
+    /// `merged`, `up_to_date` or `conflict` (nothing changed in this repository).
+    pub outcome: String,
+    /// The commit you are on now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// Files changed on both sides.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -672,6 +704,11 @@ pub trait ToolBackend: Send + Sync + 'static {
         caller: &CallerIdentity,
         req: CreateWorktreeRequest,
     ) -> ToolResult<CreateWorktreeResponse>;
+    async fn integrate_worktree(
+        &self,
+        caller: &CallerIdentity,
+        req: IntegrateWorktreeRequest,
+    ) -> ToolResult<IntegrateWorktreeResponse>;
     async fn wait_agent(
         &self,
         caller: &CallerIdentity,

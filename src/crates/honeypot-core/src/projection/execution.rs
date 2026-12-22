@@ -120,6 +120,9 @@ pub struct WorktreeRecord {
     /// Running id of the agent that asked for it.
     pub agent: Option<String>,
     pub repos: Vec<WorktreeRepo>,
+    /// Everything it holds is merged: its folder is gone, its branch is still there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub integrated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -575,7 +578,13 @@ impl Projection for ExecutionState {
                     name: name.clone(),
                     agent: agent.clone(),
                     repos: repos.clone(),
+                    integrated: false,
                 });
+            }
+            ExecutionEvent::WorktreeIntegrated { name, .. } => {
+                if let Some(tree) = self.worktrees.iter_mut().find(|w| w.name == *name) {
+                    tree.integrated = true;
+                }
             }
             ExecutionEvent::WorktreeRemoved { name } => {
                 self.worktrees.retain(|w| w.name != *name);

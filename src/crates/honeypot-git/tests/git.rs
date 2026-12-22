@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use honeypot_git::{GitError, Repo};
+use honeypot_git::{GitError, Merge, Repo};
 use tempfile::TempDir;
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -282,6 +282,48 @@ fn ancestry_and_uncommitted_changes() {
     assert!(repo.is_ancestor("HEAD~1", "side").expect("ancestor"));
     assert!(!repo.is_ancestor("side", "HEAD~1").expect("ancestor"));
     assert!(repo.is_ancestor("nope", "side").is_err());
+}
+
+#[test]
+fn a_merge_is_complete_or_not_done() {
+    let dir = committed_repo();
+    let p = dir.path();
+    let repo = Repo::open(p).expect("open");
+    let commit = |file: &str, text: &str| {
+        write(p, file, text);
+        git(p, &["add", "-A"]);
+        git(p, &["commit", "-q", "-m", file]);
+    };
+    git(p, &["checkout", "-q", "-b", "side"]);
+    commit("side.txt", "side\n");
+    git(p, &["checkout", "-q", "-"]);
+    commit("main.txt", "main\n");
+    assert_eq!(repo.missing_commits("side").unwrap(), 1);
+    let merged = repo.merge("side").unwrap();
+    let head = repo.head().unwrap().unwrap();
+    assert_eq!(
+        merged,
+        Merge::Merged {
+            commit: head.clone()
+        }
+    );
+    assert_eq!(read(p, "side.txt"), "side\n");
+    assert_eq!(repo.missing_commits("side").unwrap(), 0);
+    assert_eq!(repo.merge("side").unwrap(), Merge::UpToDate);
+
+    git(p, &["checkout", "-q", "side"]);
+    commit("a.txt", "theirs\n");
+    git(p, &["checkout", "-q", "-"]);
+    commit("a.txt", "ours\n");
+    let head = repo.head().unwrap();
+    let conflict = Merge::Conflict {
+        files: vec!["a.txt".into()],
+    };
+    assert_eq!(repo.merge("side").unwrap(), conflict);
+    assert_eq!(repo.head().unwrap(), head);
+    assert_eq!(read(p, "a.txt"), "ours\n");
+    assert!(!repo.has_uncommitted_changes().unwrap());
+    assert!(repo.merge("nowhere").is_err());
 }
 
 #[test]

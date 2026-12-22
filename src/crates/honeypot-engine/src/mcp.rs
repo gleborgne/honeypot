@@ -26,11 +26,12 @@ use honeypot_core::{ExecutionId, HumanAnswer, ItemSpec, PermissionDecision, Prog
 use honeypot_mcp::{
     Ack, AgentInfo as McpAgentInfo, AgentMessage, AskHumanRequest, AskHumanResponse,
     CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest,
-    CreateWorktreeRequest, CreateWorktreeResponse, ListAgentsRequest, ListAgentsResponse,
-    McpServerHandle, NoteScope as McpNoteScope, PermissionDecision as McpDecision,
-    PermissionRequest, ProposeTaskRequest, ProposeTaskResponse, PublishDocumentRequest,
-    PublishedDocument, ReadDocumentRequest, ReadMessagesRequest, ReadMessagesResponse,
-    ReadNotesRequest, ReadNotesResponse, ReadResultRequest, ReadResultResponse, ReleaseFileRequest,
+    CreateWorktreeRequest, CreateWorktreeResponse, IntegrateWorktreeRequest,
+    IntegrateWorktreeResponse, ListAgentsRequest, ListAgentsResponse, McpServerHandle, MergedRepo,
+    NoteScope as McpNoteScope, PermissionDecision as McpDecision, PermissionRequest,
+    ProposeTaskRequest, ProposeTaskResponse, PublishDocumentRequest, PublishedDocument,
+    ReadDocumentRequest, ReadMessagesRequest, ReadMessagesResponse, ReadNotesRequest,
+    ReadNotesResponse, ReadResultRequest, ReadResultResponse, ReleaseFileRequest,
     ReportProgressRequest, Role as McpRole, RunCheckRequest, RunCheckResponse, SendMessageRequest,
     SessionRegistry, SpawnAgentRequest, SpawnAgentResponse, StartRunRequest, StartRunResponse,
     StopAgentRequest, StopAgentResponse, SubmitVerdictRequest, ToolBackend,
@@ -42,8 +43,8 @@ use crate::documents::Published;
 use crate::execution::ctx::Services;
 use crate::notes::NoteScope;
 use crate::tools::{
-    AgentId, AgentStatus, Caller, EngineTools, Role, ToolError, ToolErrorCode, ToolRequest,
-    ToolResponse, Verdict,
+    AgentId, AgentStatus, Caller, EngineTools, RepoMerge, Role, ToolError, ToolErrorCode,
+    ToolRequest, ToolResponse, Verdict,
 };
 
 /// Message given to an agent whose permission request is denied.
@@ -536,11 +537,13 @@ impl ToolBackend for McpBackend {
                 existing,
                 worktree,
                 branch,
+                warning,
             } => Ok(SpawnAgentResponse {
                 agent_id: agent.to_string(),
                 existing,
                 worktree,
                 branch,
+                warning,
             }),
             other => Err(unexpected(&other)),
         }
@@ -569,6 +572,53 @@ impl ToolBackend for McpBackend {
                 repos: repos
                     .into_iter()
                     .map(|(repo, dir)| (repo, dir.display().to_string()))
+                    .collect(),
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    async fn integrate_worktree(
+        &self,
+        caller: &CallerIdentity,
+        req: IntegrateWorktreeRequest,
+    ) -> ToolResult<IntegrateWorktreeResponse> {
+        let request = ToolRequest::IntegrateWorktree { name: req.name };
+        match self.call(caller, request).await? {
+            ToolResponse::Integrated {
+                integrated,
+                branch,
+                repos,
+            } => Ok(IntegrateWorktreeResponse {
+                integrated,
+                next: (!integrated).then(|| {
+                    format!(
+                        "In each repository in conflict, run `git merge {branch}`, resolve the \
+                         conflicts, commit, then call `integrate_worktree` again."
+                    )
+                }),
+                repos: repos
+                    .into_iter()
+                    .map(|(repo, merge)| {
+                        let merged = match merge {
+                            RepoMerge::Merged { commit } => MergedRepo {
+                                outcome: "merged".into(),
+                                commit: Some(commit),
+                                conflicts: Vec::new(),
+                            },
+                            RepoMerge::UpToDate => MergedRepo {
+                                outcome: "up_to_date".into(),
+                                commit: None,
+                                conflicts: Vec::new(),
+                            },
+                            RepoMerge::Conflict { files } => MergedRepo {
+                                outcome: "conflict".into(),
+                                commit: None,
+                                conflicts: files,
+                            },
+                        };
+                        (repo, merged)
+                    })
                     .collect(),
             }),
             other => Err(unexpected(&other)),

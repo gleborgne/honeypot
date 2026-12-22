@@ -11,10 +11,11 @@ use std::sync::Arc;
 
 use honeypot_core::projection::{WorkspaceRecord, WorktreeRecord};
 use honeypot_core::{ExecutionEvent, WorkMode, WorktreeRepo};
-use honeypot_git::Repo;
+use honeypot_git::{Merge, Repo};
 
+use crate::permissions::PolicyVerdict;
 use crate::sync::lock;
-use crate::tools::{AgentId, ToolError, ToolErrorCode};
+use crate::tools::{AgentId, RepoMerge, ToolError, ToolErrorCode};
 use crate::workspace::{Workspace, WorkspaceMode, WorktreeSet};
 
 use super::ctx::ExecutionCtx;
@@ -40,6 +41,24 @@ impl Place {
         self.worktree.as_ref()?;
         self.workspace.repos().first()?.branch.clone()
     }
+}
+
+/// A worktree agents asked for.
+#[derive(Debug)]
+pub(crate) struct NamedWorktree {
+    /// Running id of the agent that asked for it.
+    creator: Option<AgentId>,
+    state: State,
+}
+
+#[derive(Debug, Clone)]
+enum State {
+    Creating,
+    Ready(Arc<Workspace>),
+    /// Being merged: nobody starts working in it.
+    Merging,
+    /// Merged: only its branch is left.
+    Integrated,
 }
 
 /// How to call a new worktree.
@@ -142,7 +161,7 @@ fn create_blocking(
         .iter()
         .map(|name| from.repo(name).map(|r| r.source.clone()))
         .collect::<Result<_, _>>()?;
-    let name = reserve(ctx, &new.naming, &sources)?;
+    let name = reserve(ctx, caller, &new.naming, &sources)?;
 
     let dir = ctx.folder.worktree(&name);
     let branch = Repo::task_branch(ctx.folder.name(), &name);
@@ -176,7 +195,7 @@ fn create_blocking(
     match result {
         Ok(workspace) => {
             let workspace = Arc::new(workspace);
-            lock(&ctx.worktrees).insert(name.clone(), Some(Arc::clone(&workspace)));
+            ctx.set_worktree(&name, State::Ready(Arc::clone(&workspace)));
             let place = Place {
                 workspace,
                 worktree: Some(name),
@@ -229,11 +248,21 @@ fn bases(from: &Workspace, new: &NewWorktree) -> Result<BTreeMap<String, String>
 
 /// Takes a name nobody uses: neither this run, nor another run of the task, nor a branch
 /// left in one of the repositories.
-fn reserve(ctx: &ExecutionCtx, naming: &Naming, sources: &[PathBuf]) -> Result<String, ToolError> {
+fn reserve(
+    ctx: &ExecutionCtx,
+    caller: &AgentId,
+    naming: &Naming,
+    sources: &[PathBuf],
+) -> Result<String, ToolError> {
     let mut worktrees = lock(&ctx.worktrees);
-    if worktrees.len() >= MAX_WORKTREES {
+    let on_disk = worktrees
+        .values()
+        .filter(|w| !matches!(w.state, State::Integrated))
+        .count();
+    if on_disk >= MAX_WORKTREES {
         return Err(ToolError::refused(format!(
-            "this run already has {MAX_WORKTREES} worktrees, the maximum: use one of them"
+            "this run already has {MAX_WORKTREES} worktrees, the maximum: use one of them, or \
+             merge one with `integrate_worktree`"
         )));
     }
     let taken = |name: &str| -> Result<bool, ToolError> {
@@ -269,7 +298,11 @@ fn reserve(ctx: &ExecutionCtx, naming: &Naming, sources: &[PathBuf]) -> Result<S
             name
         }
     };
-    worktrees.insert(name.clone(), None);
+    let reserved = NamedWorktree {
+        creator: Some(caller.clone()),
+        state: State::Creating,
+    };
+    worktrees.insert(name.clone(), reserved);
     Ok(name)
 }
 
@@ -280,6 +313,129 @@ fn forget(ctx: &ExecutionCtx, name: &str) {
     }) {
         tracing::warn!(worktree = name, error = %e, "journaling a removed worktree");
     }
+}
+
+/// What [`integrate`] did in each repository.
+pub(crate) struct Integration {
+    pub branch: String,
+    pub repos: BTreeMap<String, RepoMerge>,
+    /// Everything is merged and the worktree is gone.
+    pub integrated: bool,
+}
+
+/// Merges the worktree `name` into the files of `caller`, then removes it. A conflict leaves
+/// its repository as it was; calling again goes on with what is left.
+///
+/// Like [`create`], it goes on to its end even if the caller stops waiting.
+pub(crate) async fn integrate(
+    ctx: &Arc<ExecutionCtx>,
+    caller: &AgentId,
+    name: &str,
+) -> Result<Integration, ToolError> {
+    let (ctx, caller, name) = (Arc::clone(ctx), caller.clone(), name.to_owned());
+    tokio::task::spawn_blocking(move || integrate_blocking(&ctx, &caller, &name))
+        .await
+        .map_err(internal)?
+}
+
+fn integrate_blocking(
+    ctx: &ExecutionCtx,
+    caller: &AgentId,
+    name: &str,
+) -> Result<Integration, ToolError> {
+    let into = ctx
+        .with_agent(caller, |e| e.place.clone())
+        .ok_or_else(|| ToolError::not_found(format!("agent {caller}")))?;
+    let from = ctx.reserve_merge(caller, &into, name)?;
+    let result = merge_all(ctx, caller, &from.workspace, &into.workspace, name);
+    let integrated = matches!(&result, Ok(repos) if repos.values().all(RepoMerge::is_done));
+    if !integrated {
+        ctx.set_worktree(name, State::Ready(Arc::clone(&from.workspace)));
+    }
+    let repos = result?;
+    if integrated {
+        // Journaled first: a folder left by a crash goes with the task.
+        let journaled = ctx.append(ExecutionEvent::WorktreeIntegrated {
+            name: name.to_owned(),
+            agent: Some(caller.to_string()),
+        });
+        ctx.set_worktree(name, State::Integrated);
+        journaled?;
+        from.workspace.remove_dirs();
+    }
+    Ok(Integration {
+        branch: from.branch().unwrap_or_default(),
+        repos,
+        integrated,
+    })
+}
+
+fn merge_all(
+    ctx: &ExecutionCtx,
+    caller: &AgentId,
+    from: &Workspace,
+    into: &Workspace,
+    name: &str,
+) -> Result<BTreeMap<String, RepoMerge>, ToolError> {
+    // Everything is checked before the first merge.
+    let mut todo = Vec::new();
+    for repo in from.repos() {
+        let Ok(target) = into.repo(&repo.name) else {
+            return Err(ToolError::refused(format!(
+                "you do not work on the repository {:?}: an agent that does has to merge \
+                 the worktree {name:?}",
+                repo.name
+            )));
+        };
+        let probe = target.workdir.join("file").display().to_string();
+        let verdict = ctx.policy_verdict(
+            caller,
+            "Write",
+            &serde_json::json!({ "file_path": probe, "content": "" }),
+        );
+        if verdict == PolicyVerdict::Deny {
+            return Err(ToolError::forbidden(
+                "your permissions do not let you change files: an agent that may write has to \
+                 merge this worktree",
+            ));
+        }
+        let source = Repo::open(&repo.workdir).map_err(internal)?;
+        let target = Repo::open(&target.workdir).map_err(internal)?;
+        if source.has_uncommitted_changes().map_err(internal)? {
+            return Err(ToolError::refused(format!(
+                "the worktree {name:?} has changes that are not committed in {:?}: have them \
+                 committed first, by an agent created with `worktree: {name}`",
+                repo.name
+            )));
+        }
+        if target.has_uncommitted_changes().map_err(internal)? {
+            return Err(ToolError::refused(format!(
+                "you have changes that are not committed in {:?}: commit them first",
+                repo.name
+            )));
+        }
+        let branch = repo.branch.clone().unwrap_or_default();
+        todo.push((repo.name.clone(), target, format!("refs/heads/{branch}")));
+    }
+    todo.into_iter()
+        .map(|(repo, target, branch)| {
+            let merge = match target.merge(&branch).map_err(internal)? {
+                Merge::UpToDate => RepoMerge::UpToDate,
+                Merge::Merged { commit } => RepoMerge::Merged { commit },
+                Merge::Conflict { files } => RepoMerge::Conflict { files },
+            };
+            Ok((repo, merge))
+        })
+        .collect()
+}
+
+/// Work of `agent` nobody would find: the worktrees it asked for that hold commits it did
+/// not merge, and its own copy of the code when it is not committed. One sentence each.
+pub(crate) async fn loose_ends(ctx: &Arc<ExecutionCtx>, agent: &AgentId) -> Vec<String> {
+    let (ctx, agent) = (Arc::clone(ctx), agent.clone());
+    tokio::task::spawn_blocking(move || ctx.loose_ends(&agent))
+        .await
+        .unwrap_or_default()
 }
 
 /// Removes a worktree nobody worked in.
@@ -308,13 +464,20 @@ impl ExecutionCtx {
 
     /// The worktree `name` of this run.
     pub fn named_place(&self, name: &str) -> Result<Place, ToolError> {
-        match lock(&self.worktrees).get(name) {
-            Some(Some(workspace)) => Ok(Place {
+        match lock(&self.worktrees).get(name).map(|w| &w.state) {
+            Some(State::Ready(workspace)) => Ok(Place {
                 workspace: Arc::clone(workspace),
                 worktree: Some(name.to_owned()),
             }),
-            Some(None) => Err(ToolError::refused(format!(
+            Some(State::Creating) => Err(ToolError::refused(format!(
                 "the worktree {name:?} is still being created: try again in a moment"
+            ))),
+            Some(State::Merging) => Err(ToolError::refused(format!(
+                "the worktree {name:?} is being merged"
+            ))),
+            Some(State::Integrated) => Err(ToolError::refused(format!(
+                "the worktree {name:?} is already merged and no longer exists: create another \
+                 one, with another name"
             ))),
             None => Err(ToolError::not_found(format!(
                 "worktree {name:?}: create it with `create_worktree`, or ask for `new`"
@@ -322,10 +485,126 @@ impl ExecutionCtx {
         }
     }
 
+    fn set_worktree(&self, name: &str, state: State) {
+        if let Some(worktree) = lock(&self.worktrees).get_mut(name) {
+            worktree.state = state;
+        }
+    }
+
+    /// Checks that `caller`, who works in `into`, may merge the worktree `name` now, and keeps
+    /// other agents out of it.
+    fn reserve_merge(
+        &self,
+        caller: &AgentId,
+        into: &Place,
+        name: &str,
+    ) -> Result<Place, ToolError> {
+        if into.worktree.as_deref() == Some(name) {
+            return Err(ToolError::refused(
+                "you work in this worktree yourself: the agent that created you merges it once \
+                 you have finished",
+            ));
+        }
+        // No agent starts in it between the checks and the reservation.
+        let _guard = lock(&self.spawn_lock);
+        let place = self.named_place(name)?;
+        let mut inside: Vec<AgentId> = Vec::new();
+        for agent in self.agents() {
+            if agent.status.is_live() && agent.worktree.as_deref() == Some(name) {
+                inside.push(agent.id);
+            }
+        }
+        if !inside.is_empty() {
+            let names: Vec<&str> = inside.iter().map(AgentId::as_str).collect();
+            return Err(ToolError::refused(format!(
+                "still at work in the worktree {name:?}: {}. Merge it once they have finished",
+                names.join(", ")
+            )));
+        }
+        let creator = lock(&self.worktrees)
+            .get(name)
+            .and_then(|w| w.creator.clone());
+        if let Some(creator) = creator
+            && creator != *caller
+            && !self.descendants(caller).contains(&creator)
+            && self
+                .with_agent(&creator, |e| e.info.status.is_live())
+                .unwrap_or(false)
+        {
+            return Err(ToolError::forbidden(format!(
+                "the worktree {name:?} belongs to {creator}, who is still at work and merges it"
+            )));
+        }
+        self.set_worktree(name, State::Merging);
+        Ok(place)
+    }
+
+    fn loose_ends(&self, agent: &AgentId) -> Vec<String> {
+        let Some((place, parent)) =
+            self.with_agent(agent, |e| (e.place.clone(), e.info.parent.clone()))
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let above = parent.and_then(|p| self.with_agent(&p, |e| e.place.worktree.clone()));
+        if place.worktree.is_some() && above != Some(place.worktree.clone()) {
+            let dirty = place.workspace.repos().iter().any(|repo| {
+                Repo::open(&repo.workdir)
+                    .and_then(|git| git.has_uncommitted_changes())
+                    .unwrap_or(false)
+            });
+            if dirty {
+                out.push(
+                    "your worktree has changes that are not committed: commit those worth \
+                     keeping, the others will be lost"
+                        .to_owned(),
+                );
+            }
+        }
+        let mine: Vec<(String, Arc<Workspace>)> = lock(&self.worktrees)
+            .iter()
+            .filter(|(_, w)| w.creator.as_ref() == Some(agent))
+            .filter_map(|(name, w)| match &w.state {
+                State::Ready(workspace) => Some((name.clone(), Arc::clone(workspace))),
+                _ => None,
+            })
+            .collect();
+        for (name, workspace) in mine {
+            let missing: usize = workspace
+                .repos()
+                .iter()
+                .filter_map(|repo| {
+                    let target = place.workspace.repo(&repo.name).ok()?;
+                    let branch = format!("refs/heads/{}", repo.branch.as_deref()?);
+                    Repo::open(&target.workdir)
+                        .and_then(|git| git.missing_commits(&branch))
+                        .inspect_err(|e| tracing::debug!(error = %e, "counting commits"))
+                        .ok()
+                })
+                .sum();
+            if missing > 0 {
+                out.push(format!(
+                    "the worktree `{name}` holds {missing} commit(s) you did not merge: merge \
+                     them with `integrate_worktree`, or say in your report why you leave them"
+                ));
+            }
+        }
+        out
+    }
+
     /// Takes back the worktrees of an interrupted run. One that is gone is left out: only
     /// the agents that ask for it are concerned.
     pub fn reopen_worktrees(&self, records: &[WorktreeRecord]) {
         for record in records {
+            let creator = record.agent.as_deref().map(AgentId::from);
+            if record.integrated {
+                let integrated = NamedWorktree {
+                    creator,
+                    state: State::Integrated,
+                };
+                lock(&self.worktrees).insert(record.name.clone(), integrated);
+                continue;
+            }
             let as_workspace = WorkspaceRecord {
                 mode: WorkMode::Worktree,
                 repos: record.repos.iter().map(Into::into).collect(),
@@ -336,7 +615,11 @@ impl ExecutionCtx {
                 &self.folder.run_dir(&self.id),
             ) {
                 Ok(workspace) => {
-                    lock(&self.worktrees).insert(record.name.clone(), Some(Arc::new(workspace)));
+                    let ready = NamedWorktree {
+                        creator,
+                        state: State::Ready(Arc::new(workspace)),
+                    };
+                    lock(&self.worktrees).insert(record.name.clone(), ready);
                 }
                 Err(e) => {
                     tracing::warn!(worktree = %record.name, error = %e, "cannot reopen a worktree");

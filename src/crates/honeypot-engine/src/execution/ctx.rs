@@ -35,7 +35,7 @@ use crate::workspace::{Workspace, WorkspaceMode};
 
 use super::TaskSpec;
 use super::team::{Crew, Grant, Team};
-use super::worktrees::Place;
+use super::worktrees::{NamedWorktree, Place};
 
 /// Engine-wide services shared by every execution.
 pub(crate) struct Services {
@@ -243,8 +243,8 @@ pub(crate) struct ExecutionCtx {
     pub journal: Journal,
     /// Where the steps of the run work.
     pub workspace: Arc<Workspace>,
-    /// The worktrees agents asked for; `None` while one is being created.
-    pub worktrees: Mutex<BTreeMap<String, Option<Arc<Workspace>>>>,
+    /// The worktrees agents asked for.
+    pub worktrees: Mutex<BTreeMap<String, NamedWorktree>>,
     pub root_scope: Scope,
     /// The folder of the task: this run, its worktrees and its sessions live in it.
     pub folder: TaskLayout,

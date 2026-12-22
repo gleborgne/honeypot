@@ -9,7 +9,7 @@ use std::path::Path;
 use common::*;
 use honeypot_core::{ExecutionEvent, ExecutionId, ExecutionStatus, PermissionDecision, RequestId};
 use honeypot_engine::release::{ReleaseOutcome, ReleaseRepo, ReleaseTarget, RiskKind};
-use honeypot_engine::tools::{AgentId, ToolError, ToolErrorCode, ToolResponse};
+use honeypot_engine::tools::{AgentId, RepoMerge, ToolError, ToolErrorCode, ToolResponse};
 use honeypot_engine::{Caller, EngineEvent, ToolRequest, WorkspaceMode};
 use tokio::sync::broadcast;
 
@@ -113,6 +113,7 @@ async fn agents_get_their_own_copy_of_the_code() {
         existing: false,
         worktree: Some(name),
         branch: Some(branch),
+        warning: None,
     } = spawned
     else {
         panic!("unexpected {spawned:?}");
@@ -246,4 +247,145 @@ async fn agents_get_their_own_copy_of_the_code() {
     honeypot_engine::release::purge_execution(&target);
     let left = git(&f.repo, &["branch", "--list", "hp/*"]);
     assert_eq!(left.trim(), taken);
+}
+
+/// Waits until `agent` is over.
+async fn ended(f: &Fixture, id: &ExecutionId, agent: &AgentId) {
+    for _ in 0..500 {
+        let agents = f.engine.agents(id);
+        if !agents.iter().any(|a| a.id == *agent && a.status.is_live()) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{agent} is still at work");
+}
+
+fn integrate(name: &str) -> ToolRequest {
+    ToolRequest::IntegrateWorktree { name: name.into() }
+}
+
+fn merged(response: ToolResponse) -> (bool, RepoMerge) {
+    let ToolResponse::Integrated {
+        integrated,
+        mut repos,
+        ..
+    } = response
+    else {
+        panic!("unexpected {response:?}");
+    };
+    (integrated, repos.remove("app").unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_worktree_is_merged_then_removed() {
+    let f = Fixture::new(&[("dev", ""), ("helper", "")], &[("solo", SOLO)], None);
+    f.router.script("dev", ASKS);
+    f.router.script("helper", ASKS);
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("solo", WorkspaceMode::Worktree);
+    let id = handle.id().clone();
+    let tools = f.engine.tools();
+    let (dev_request, dev) = next_permission(&mut rx, &id).await;
+    let me = Caller {
+        execution: id.clone(),
+        agent: dev,
+    };
+    let folder = f.folder_of(&id);
+    let main = f.worktree(&id);
+    let allow = |request: &RequestId| {
+        f.engine
+            .answer_permission(&id, request, PermissionDecision::AllowOnce)
+            .unwrap();
+    };
+
+    let spawned = tools.call(&me, spawn_in(Some("new"), "a")).await.unwrap();
+    let ToolResponse::Spawned {
+        agent: helper,
+        branch: Some(branch),
+        warning: None,
+        ..
+    } = spawned
+    else {
+        panic!("unexpected {spawned:?}");
+    };
+    let (request, _) = next_permission(&mut rx, &id).await;
+    let copy = folder.worktree("a").join("app");
+    commit(&copy, "side.txt");
+    // Somebody still works in it; and it is not merged from the inside.
+    assert_eq!(
+        code(tools.call(&me, integrate("a")).await),
+        ToolErrorCode::Refused
+    );
+    let inside = Caller {
+        execution: id.clone(),
+        agent: helper.clone(),
+    };
+    assert_eq!(
+        code(tools.call(&inside, integrate("a")).await),
+        ToolErrorCode::Refused
+    );
+    allow(&request);
+    ended(&f, &id, &helper).await;
+
+    // Nothing that is not committed gets lost, on either side.
+    for dir in [&copy, &main] {
+        std::fs::write(dir.join("draft.txt"), "draft").unwrap();
+        assert_eq!(
+            code(tools.call(&me, integrate("a")).await),
+            ToolErrorCode::Refused
+        );
+        std::fs::remove_file(dir.join("draft.txt")).unwrap();
+    }
+
+    // Both sides wrote the same file: nothing changes, the caller resolves it.
+    std::fs::write(main.join("side.txt"), "mine\n").unwrap();
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "mine"]);
+    let (done, conflict) = merged(tools.call(&me, integrate("a")).await.unwrap());
+    assert!(!done);
+    assert_eq!(
+        conflict,
+        RepoMerge::Conflict {
+            files: vec!["side.txt".into()]
+        }
+    );
+    assert!(copy.is_dir());
+    assert_eq!(git(&main, &["status", "--porcelain"]), "");
+    git(&main, &["merge", "-q", "-X", "ours", "--no-edit", &branch]);
+    let (done, repo) = merged(tools.call(&me, integrate("a")).await.unwrap());
+    assert!(done);
+    assert_eq!(repo, RepoMerge::UpToDate);
+    assert!(!copy.exists());
+    assert!(handle.state().worktrees[0].integrated);
+    // The branch goes with the task; the name is not used twice.
+    assert!(git(&f.repo, &["branch", "--list", &branch]).contains(&branch));
+    for call in [integrate("a"), create("a"), spawn_in(Some("a"), "z")] {
+        assert_eq!(code(tools.call(&me, call).await), ToolErrorCode::Refused);
+    }
+
+    // In the same files as another agent: allowed, with a warning.
+    tools.call(&me, spawn_in(None, "b")).await.unwrap();
+    let (first, _) = next_permission(&mut rx, &id).await;
+    let spawned = tools.call(&me, spawn_in(None, "c")).await.unwrap();
+    assert!(
+        matches!(&spawned, ToolResponse::Spawned { warning: Some(w), .. } if w.contains("helper-3")),
+        "{spawned:?}"
+    );
+    let (second, _) = next_permission(&mut rx, &id).await;
+
+    // Commits left in a worktree: the agent is reminded of them before it finishes.
+    tools.call(&me, create("late")).await.unwrap();
+    commit(&folder.worktree("late").join("app"), "late.txt");
+    for request in [first, second, dev_request] {
+        allow(&request);
+    }
+    let state = finish(handle).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+    assert_eq!(f.replay(&id), state);
+    let prompts = &f.router.sessions_of("dev")[0].prompts;
+    assert!(
+        prompts.last().unwrap().contains("`late` holds 1 commit"),
+        "{prompts:?}"
+    );
 }

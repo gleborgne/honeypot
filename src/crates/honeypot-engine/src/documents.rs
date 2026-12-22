@@ -469,6 +469,7 @@ impl ExecutionCtx {
         &self,
         agent: &AgentId,
         missing: &[String],
+        loose_ends: Vec<String>,
         step_open: bool,
     ) -> Option<String> {
         let mut points = Vec::new();
@@ -486,6 +487,7 @@ impl ExecutionCtx {
                 ));
             }
         }
+        points.extend(loose_ends);
         if step_open {
             points.push(
                 "you did not call `complete_step`: call it if the work of the step is finished, \
