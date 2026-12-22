@@ -1,0 +1,215 @@
+//! Permission requests: the verdict of the policy, the human's decision, what is learned.
+
+use std::collections::HashSet;
+
+use honeypot_config::model::PermissionPolicy;
+use honeypot_core::{ExecutionEvent, LearnScope, PermissionDecision, RequestId, StepId};
+use tokio::sync::oneshot;
+
+use crate::error::EngineError;
+use crate::events::EngineEvent;
+use crate::permissions::{self, PolicyVerdict};
+use crate::scheduler::WaitReason;
+use crate::slot::AgentSlot;
+use crate::sync::lock;
+use crate::tools::AgentId;
+
+use super::{ExecutionCtx, Pending, PendingTx};
+
+/// Key of `ExecutionCtx::learned` for the rules learned for the whole project (every agent).
+/// Agent names are file-name-like and never empty, so it cannot collide.
+const PROJECT_LEARNED: &str = "";
+
+/// Permissions learned during the execution ("allow always"), per agent name.
+#[derive(Default, Clone)]
+pub(super) struct Learned {
+    policy: PermissionPolicy,
+    /// Tools fitting no policy category, allowed by name.
+    tools: HashSet<String>,
+}
+
+impl ExecutionCtx {
+    /// Judges a permission request against the policy of the agent run `agent`
+    /// and what it learned during this execution. Deny wins. An agent created by another
+    /// one never gets more than its parent: the strictest policy of the chain counts.
+    pub fn policy_verdict(
+        &self,
+        agent: &AgentId,
+        tool: &str,
+        input: &serde_json::Value,
+    ) -> PolicyVerdict {
+        let Some((name, policy)) =
+            self.with_agent(agent, |e| (e.info.name.clone(), e.permissions.clone()))
+        else {
+            return PolicyVerdict::Ask;
+        };
+        let (workspace, artifacts) = self.dirs_of(agent).unwrap_or_default();
+        let dirs = permissions::Dirs {
+            workspace: &workspace,
+            artifacts: &artifacts,
+        };
+        let verdicts: Vec<PolicyVerdict> = std::iter::once(policy)
+            .chain(self.bounding_policies(agent))
+            .map(|policy| permissions::evaluate(&policy, tool, input, &dirs))
+            .collect();
+        if verdicts.contains(&PolicyVerdict::Deny) {
+            return PolicyVerdict::Deny;
+        }
+        if !verdicts.contains(&PolicyVerdict::Ask) {
+            return PolicyVerdict::Allow;
+        }
+        let learned = {
+            let all = lock(&self.learned);
+            let mut learned = all.get(&name).cloned().unwrap_or_default();
+            if let Some(project) = all.get(PROJECT_LEARNED) {
+                learned.policy = learned.policy.with_learned(&project.policy);
+                learned.tools.extend(project.tools.iter().cloned());
+            }
+            learned
+        };
+        let by_name =
+            learned.tools.contains(tool) && permissions::categorize(tool, input).is_empty();
+        if by_name || permissions::allowed_by(&learned.policy, tool, input, &dirs) {
+            PolicyVerdict::Allow
+        } else {
+            PolicyVerdict::Ask
+        }
+    }
+
+    /// The policies of the agents that cap `agent`, nearest first.
+    fn bounding_policies(&self, agent: &AgentId) -> Vec<PermissionPolicy> {
+        let agents = lock(&self.agents);
+        let mut out = Vec::new();
+        let mut current = agents.get(agent).and_then(|e| e.bounded_by.as_ref());
+        while let Some(entry) = current.and_then(|id| agents.get(id)) {
+            out.push(entry.permissions.clone());
+            current = entry.bounded_by.as_ref();
+        }
+        out
+    }
+
+    /// Decides a permission request: by policy when it covers the request
+    /// (not journaled, only traced), otherwise journals a `PermissionRequested`
+    /// and waits for the human (slot given back).
+    pub async fn ask_permission(
+        &self,
+        step: &StepId,
+        agent: &str,
+        tool: &str,
+        input: serde_json::Value,
+        slot: Option<&AgentSlot>,
+    ) -> Result<PermissionDecision, EngineError> {
+        let agent_id = AgentId::from(agent);
+        match self.policy_verdict(&agent_id, tool, &input) {
+            PolicyVerdict::Allow => {
+                tracing::debug!(%agent, tool, "permission allowed by policy");
+                return Ok(PermissionDecision::AllowOnce);
+            }
+            PolicyVerdict::Deny => {
+                tracing::debug!(%agent, tool, "permission denied by policy");
+                return Ok(PermissionDecision::Deny);
+            }
+            PolicyVerdict::Ask => {}
+        }
+        let request = RequestId::new();
+        let (tx, rx) = oneshot::channel();
+        lock(&self.pending).insert(
+            request.clone(),
+            Pending {
+                tx: PendingTx::Permission(tx),
+                step: step.clone(),
+                agent: Some(agent_id),
+                prompt: format!("{tool}: {input}"),
+                permission: Some((tool.to_owned(), input.clone())),
+            },
+        );
+        if let Err(e) = self.append(ExecutionEvent::PermissionRequested {
+            request: request.clone(),
+            step: step.clone(),
+            agent: agent.to_owned(),
+            tool: tool.to_owned(),
+            input,
+        }) {
+            lock(&self.pending).remove(&request);
+            return Err(e);
+        }
+        let decision = match slot {
+            Some(slot) => slot.wait(WaitReason::Permission, rx).await,
+            None => rx.await,
+        };
+        decision.map_err(|_| EngineError::Invalid(format!("request {request} was dropped")))
+    }
+
+    pub fn answer_permission(
+        &self,
+        request: &RequestId,
+        decision: PermissionDecision,
+    ) -> Result<(), EngineError> {
+        let mut pending = lock(&self.pending);
+        match pending.get(request).map(|p| &p.tx) {
+            None => return Err(EngineError::UnknownRequest(request.clone())),
+            Some(PendingTx::Human(_)) => {
+                return Err(EngineError::WrongAnswerKind(request.clone()));
+            }
+            Some(PendingTx::Permission(_)) => {}
+        }
+        self.append(ExecutionEvent::PermissionAnswered {
+            request: request.clone(),
+            decision,
+        })?;
+        let Some(entry) = pending.remove(request) else {
+            return Ok(());
+        };
+        drop(pending);
+        if let Some(scope) = decision.learn_scope()
+            && let (Some(agent), Some((tool, input))) = (&entry.agent, &entry.permission)
+        {
+            self.learn(&entry.step, agent, tool, input, scope);
+        }
+        if let PendingTx::Permission(tx) = entry.tx {
+            let _ = tx.send(decision);
+        }
+        Ok(())
+    }
+
+    /// "Allow always": the agent (by name), or every agent of the execution for the
+    /// project scope, keeps the rule for the rest of the execution, and
+    /// [`EngineEvent::PermissionLearned`] lets the service persist it.
+    fn learn(
+        &self,
+        step: &StepId,
+        agent: &AgentId,
+        tool: &str,
+        input: &serde_json::Value,
+        scope: LearnScope,
+    ) {
+        let Some(name) = self.with_agent(agent, |e| e.info.name.clone()) else {
+            return;
+        };
+        let rule = permissions::learned_rules(tool, input)
+            .into_iter()
+            .fold(PermissionPolicy::default(), |policy, (category, rule)| {
+                policy.with_learned(&category.policy_with(rule))
+            });
+        {
+            let mut learned = lock(&self.learned);
+            let key = match scope {
+                LearnScope::Agent => name.clone(),
+                LearnScope::Project => PROJECT_LEARNED.to_owned(),
+            };
+            let entry = learned.entry(key).or_default();
+            entry.policy = entry.policy.with_learned(&rule);
+            if rule.is_empty() {
+                entry.tools.insert(tool.to_owned());
+            }
+        }
+        self.emit(EngineEvent::PermissionLearned {
+            execution: self.id.clone(),
+            step: step.clone(),
+            agent: name,
+            tool: tool.to_owned(),
+            rule,
+            scope,
+        });
+    }
+}

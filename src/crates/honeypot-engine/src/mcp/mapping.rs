@@ -1,0 +1,107 @@
+//! Conversions between the types of the engine and those of the MCP server.
+
+use honeypot_core::{ExecutionId, HumanAnswer, Progress};
+use honeypot_mcp::{
+    CallerIdentity, NoteScope as McpNoteScope, PublishedDocument, Role as McpRole,
+    ToolError as McpToolError,
+};
+
+use crate::documents::Published;
+use crate::notes::NoteScope;
+use crate::tools::{AgentId, AgentStatus, Caller, Role, ToolError, ToolErrorCode, ToolResponse};
+
+/// The engine role, as the MCP server sees it (supervisor-only tools).
+pub fn mcp_role(role: Role) -> McpRole {
+    match role {
+        Role::Supervisor => McpRole::Supervisor,
+        Role::StepAgent | Role::SubAgent => McpRole::Agent,
+    }
+}
+
+/// The engine caller behind an MCP identity.
+pub fn caller_of(identity: &CallerIdentity) -> Caller {
+    Caller {
+        execution: ExecutionId::from(identity.execution.clone()),
+        agent: AgentId::from(identity.agent.clone()),
+    }
+}
+
+pub fn to_mcp_error(e: ToolError) -> McpToolError {
+    match e.code {
+        ToolErrorCode::NotFound => McpToolError::NotFound(e.message),
+        ToolErrorCode::Forbidden => McpToolError::Forbidden(e.message),
+        ToolErrorCode::InvalidInput => McpToolError::Invalid(e.message),
+        ToolErrorCode::Refused => McpToolError::Failed(format!("refused: {}", e.message)),
+        ToolErrorCode::Internal => McpToolError::Failed(e.message),
+    }
+}
+
+pub fn from_mcp_error(e: &McpToolError) -> ToolError {
+    match e {
+        McpToolError::NotFound(m) => ToolError::new(ToolErrorCode::NotFound, m.clone()),
+        McpToolError::Forbidden(m) => ToolError::new(ToolErrorCode::Forbidden, m.clone()),
+        McpToolError::Invalid(m) => ToolError::new(ToolErrorCode::InvalidInput, m.clone()),
+        McpToolError::Failed(m) => ToolError::new(ToolErrorCode::Internal, m.clone()),
+    }
+}
+
+/// A human answer as the text an agent reads.
+pub fn answer_text(answer: &HumanAnswer) -> String {
+    match answer {
+        HumanAnswer::Reply { text } => text.clone(),
+        HumanAnswer::Approve { comment: None } => "approved".to_owned(),
+        HumanAnswer::Approve { comment: Some(c) } => format!("approved: {c}"),
+        HumanAnswer::Reject { feedback } => format!("rejected: {feedback}"),
+        HumanAnswer::Retry => "retry".to_owned(),
+        HumanAnswer::Skip => "skip".to_owned(),
+        HumanAnswer::Abort => "abort".to_owned(),
+    }
+}
+
+pub(super) fn unexpected(response: &ToolResponse) -> McpToolError {
+    McpToolError::Failed(format!("unexpected engine response: {response:?}"))
+}
+
+pub(super) fn status_name(status: AgentStatus) -> &'static str {
+    match status {
+        AgentStatus::Queued => "queued",
+        AgentStatus::Running => "running",
+        AgentStatus::Asleep => "asleep",
+        AgentStatus::Succeeded => "succeeded",
+        AgentStatus::Failed => "failed",
+    }
+}
+
+pub(super) fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::StepAgent => "step_agent",
+        Role::Supervisor => "supervisor",
+        Role::SubAgent => "sub_agent",
+    }
+}
+
+pub(super) fn published(document: Published) -> PublishedDocument {
+    PublishedDocument {
+        name: document.name,
+        version: document.version,
+    }
+}
+
+pub(super) fn note_scope(scope: McpNoteScope) -> NoteScope {
+    match scope {
+        McpNoteScope::Task => NoteScope::Task,
+        McpNoteScope::Project => NoteScope::Project,
+    }
+}
+
+/// `2/5: fix the cache`.
+pub(super) fn progress_line(progress: &Progress) -> String {
+    let mut out = progress.current.to_string();
+    if let Some(total) = progress.total {
+        out.push_str(&format!("/{total}"));
+    }
+    if let Some(step) = &progress.step {
+        out.push_str(&format!(": {step}"));
+    }
+    out
+}

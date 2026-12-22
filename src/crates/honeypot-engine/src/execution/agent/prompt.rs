@@ -1,0 +1,77 @@
+//! The prompt of an agent.
+
+use crate::artifacts::{HUMAN_FEEDBACK_MD, TASK_MD};
+
+use crate::execution::ctx::{ExecutionCtx, Scope};
+
+/// The prompt of an agent: the task, its inputs and the outputs it must write.
+pub(super) fn build_prompt(
+    ctx: &ExecutionCtx,
+    scope: &Scope,
+    inputs: &[String],
+    outputs: &[String],
+    extra: Option<&str>,
+) -> String {
+    let task = &ctx.task;
+    let mut out = format!("# Task: {}\n\n", task.title);
+    if !task.description.trim().is_empty() {
+        out.push_str(task.description.trim_end());
+        out.push_str("\n\n");
+    }
+    if !task.success_criteria.is_empty() {
+        out.push_str("## Success criteria\n\n");
+        for c in &task.success_criteria {
+            out.push_str(&format!("- {c}\n"));
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "Task statement: {}\n\n",
+        scope.artifacts.path(TASK_MD).display()
+    ));
+    let images = scope
+        .artifacts
+        .root_dir()
+        .join(crate::artifacts::TASK_ATTACHMENTS_DIR);
+    if images.is_dir() {
+        out.push_str(&format!(
+            "Images referenced in the description are files in {}\n\n",
+            images.display()
+        ));
+    }
+    if !inputs.is_empty() {
+        out.push_str("## Inputs\n\n");
+        for name in inputs {
+            if scope.artifacts.exists(name) {
+                out.push_str(&format!(
+                    "- {name}: {}\n",
+                    scope.artifacts.path(name).display()
+                ));
+            } else {
+                out.push_str(&format!("- {name}: (not available)\n"));
+            }
+        }
+        out.push('\n');
+    }
+    if inputs.iter().any(|i| i == HUMAN_FEEDBACK_MD) && scope.artifacts.exists(HUMAN_FEEDBACK_MD) {
+        out.push_str(
+            "A human reviewed the previous attempt: address the feedback in human_feedback.md.\n\n",
+        );
+    }
+    if !outputs.is_empty() {
+        out.push_str(
+            "## Outputs\n\nWrite each of these artifacts with the `write_artifact` tool. \
+             Pass the name exactly as written here, extension included:\n\n",
+        );
+        for name in outputs {
+            out.push_str(&format!("- `{name}`\n"));
+        }
+        out.push('\n');
+    }
+    out.push_str(&ctx.documents_prompt());
+    if let Some(extra) = extra {
+        out.push_str(extra.trim_end());
+        out.push('\n');
+    }
+    out
+}

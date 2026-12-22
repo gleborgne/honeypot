@@ -1,0 +1,108 @@
+//! When a turn is over: sleeping until there is news, waking up, the reminder.
+
+use std::sync::Arc;
+
+use honeypot_harness::UserMessage;
+
+use crate::scheduler::WaitReason;
+use crate::tools::{AgentStatus, Role};
+
+use crate::execution::ctx::ExecutionCtx;
+
+use super::AgentRun;
+use super::opening::Inbox;
+use super::outputs::{bare_output, missing_outputs};
+
+/// The message of the next turn: `news`, what the human wrote meanwhile, or a reminder of
+/// what is left to do (once). `None`: the agent is finished.
+pub(super) async fn next_turn(
+    ctx: &Arc<ExecutionCtx>,
+    run: &AgentRun,
+    inbox: &mut Inbox,
+    mut news: Option<String>,
+    last_message: &mut Option<String>,
+) -> Option<(UserMessage, Vec<String>)> {
+    if inbox.held.is_empty() && news.is_none() && !run.reminder.is_sent() {
+        news = reminder_of(ctx, run).await;
+        if news.is_some() {
+            run.reminder.sent(last_message.take());
+        }
+    }
+    (news.is_some() || !inbox.held.is_empty()).then(|| inbox.take_with(news))
+}
+
+pub(super) enum Sleep {
+    /// What to tell it; human messages are in the inbox. `None` and no message: finished.
+    News(Option<String>),
+    /// It sleeps for so long that its process can stop.
+    Long,
+}
+
+/// Until the agents it created have all finished, or somebody writes to it.
+pub(super) async fn nap(ctx: &ExecutionCtx, run: &AgentRun, inbox: &mut Inbox) {
+    while !run.team.running().is_empty() && inbox.held.is_empty() && !ctx.has_mail(&run.id) {
+        tokio::select! {
+            Some(message) = inbox.rx.recv() => inbox.held.push(message),
+            () = run.team.wake.notified() => {}
+        }
+    }
+    ctx.wait_resumed().await;
+}
+
+/// The turn is over. An agent is finished when its whole branch is: while agents it created
+/// still work, it sleeps (its slot goes to another agent). `can_stop`: its session can be
+/// resumed, so its process need not wait with it.
+pub(super) async fn sleep_until_news(
+    ctx: &ExecutionCtx,
+    run: &AgentRun,
+    inbox: &mut Inbox,
+    can_stop: bool,
+) -> Sleep {
+    if run.team.is_completed() {
+        return Sleep::News(None);
+    }
+    if !run.team.running().is_empty() {
+        ctx.set_agent_status(&run.id, AgentStatus::Asleep);
+        let limit = ctx
+            .services
+            .scheduler
+            .inspect(|s| s.limits().long_wait_after)
+            .filter(|_| can_stop);
+        let long = async {
+            match limit {
+                Some(limit) => tokio::time::sleep(limit).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = run.slot.wait(WaitReason::SubAgents, nap(ctx, run, inbox)) => {}
+            () = long => return Sleep::Long,
+        }
+        ctx.set_agent_status(&run.id, AgentStatus::Running);
+        inbox.pull();
+        return Sleep::News(ctx.wake_prompt(&run.id, &run.team));
+    }
+    // Results it never asked for; a message it never read does not hold it back.
+    Sleep::News(
+        run.team
+            .has_untold()
+            .then(|| ctx.wake_prompt(&run.id, &run.team))
+            .flatten(),
+    )
+}
+
+/// What the agent forgot, if anything.
+async fn reminder_of(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Option<String> {
+    let missing = ctx
+        .with_agent(&run.id, |e| e.scope.clone())
+        .map(|scope| {
+            missing_outputs(&scope, &run.outputs)
+                .into_iter()
+                .filter(|output| bare_output(&scope, output).is_none())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let step_open = run.role == Role::Supervisor && !run.team.is_completed();
+    let loose = crate::execution::worktrees::loose_ends(ctx, &run.id).await;
+    ctx.reminder(&run.id, &missing, loose, step_open)
+}

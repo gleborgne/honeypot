@@ -4,7 +4,7 @@
 //!   project's repositories as additional directories (current branch, no worktree).
 //! - It stays alive between turns; a message sent while idle starts a turn, one sent
 //!   during a turn is delivered at once or held for the turn end, like for the agents of
-//!   an execution (see `execution::agent::play_turn`).
+//!   an execution (see `execution::agent::turn::play_turn`).
 //! - Its journal is `chats/<id>/events.jsonl` in the data folder, with the same events as
 //!   the agents of an execution (step and agent `chat`), so the transcript projection
 //!   reads both. Every durable event is broadcast as a [`ChatEvent`].

@@ -1,0 +1,347 @@
+//! Launching an execution: what to launch, starting it, resuming it, its handle.
+
+use std::sync::Arc;
+
+use honeypot_config::ResolvedOrchestration;
+use honeypot_core::{
+    ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, ProjectId, StepId, StepState,
+    WorkMode, WorkspaceRepo,
+};
+use honeypot_git::Repo;
+use honeypot_store::TaskLayout;
+use serde::{Deserialize, Serialize};
+use tokio::task::JoinHandle;
+
+use crate::artifacts::ArtifactScope;
+use crate::error::EngineError;
+use crate::journal::Journal;
+use crate::runs::StartPoint;
+use crate::sync::lock;
+use crate::workspace::{Workspace, WorkspaceMode, WorktreeSet};
+
+use super::ctx::ExecutionCtx;
+
+use super::{Engine, TaskSpec};
+
+/// Every event of an execution journal, from the start.
+fn journal_events(
+    path: &std::path::Path,
+) -> Result<Vec<honeypot_core::EventEnvelope<ExecutionEvent>>, EngineError> {
+    Ok(honeypot_store::read_from::<ExecutionEvent>(path, 1)?)
+}
+
+/// What to launch.
+#[derive(Debug, Clone)]
+pub struct StartRequest {
+    pub task: TaskSpec,
+    /// Frozen configuration (journaled in `Started`).
+    pub resolved: ResolvedOrchestration,
+    pub mode: WorkspaceMode,
+    /// Selected repositories (names from `project.yaml`); `None` = all of them.
+    pub repos: Option<Vec<String>>,
+    /// The folder of the task: the run, its worktrees and its sessions go in it.
+    pub folder: TaskLayout,
+    /// Worktree mode: where the repositories found here start, instead of their `HEAD`.
+    pub start_from: Vec<StartPoint>,
+}
+
+/// How an execution ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExecutionOutcome {
+    pub status: ExecutionStatus,
+    pub reason: Option<String>,
+}
+
+/// A started execution.
+pub struct ExecutionHandle {
+    id: ExecutionId,
+    project: ProjectId,
+    ctx: Arc<ExecutionCtx>,
+    join: JoinHandle<ExecutionOutcome>,
+}
+
+impl std::fmt::Debug for ExecutionHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecutionHandle")
+            .field("id", &self.id)
+            .field("project", &self.project)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ExecutionHandle {
+    pub fn id(&self) -> &ExecutionId {
+        &self.id
+    }
+
+    pub fn project(&self) -> &ProjectId {
+        &self.project
+    }
+
+    /// State projected from the journal so far.
+    pub fn state(&self) -> ExecutionState {
+        self.ctx.journal.state()
+    }
+
+    /// Waits for the end of the execution (or its cancellation).
+    pub async fn wait(self) -> ExecutionOutcome {
+        self.finish().await.0
+    }
+
+    /// Waits for the end, and returns the final state the engine holds in memory.
+    pub async fn finish(self) -> (ExecutionOutcome, ExecutionState) {
+        let outcome = match self.join.await {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                let state = self.ctx.journal.state();
+                ExecutionOutcome {
+                    status: state.lifecycle,
+                    reason: state.status_reason,
+                }
+            }
+        };
+        (outcome, self.ctx.journal.state())
+    }
+}
+
+impl Engine {
+    /// Starts an execution: journals `Started` (with the frozen configuration),
+    /// prepares the workspace (worktrees), writes `task.md`, then runs the steps
+    /// on a tokio task. Must be called from a tokio runtime.
+    pub fn start(&self, request: StartRequest) -> Result<ExecutionHandle, EngineError> {
+        let StartRequest {
+            task,
+            resolved,
+            mode,
+            repos,
+            folder,
+            start_from,
+        } = request;
+        // Refused before anything exists on disk.
+        let bases = crate::runs::bases(&resolved.project.repos, repos.as_deref(), &start_from)?;
+        let id = ExecutionId::new();
+        let project = ProjectId::from(resolved.project.key.clone());
+        if let Some(max) = resolved.project.max_agents {
+            self.services
+                .scheduler
+                .set_project_limit(project.clone(), Some(max as usize));
+        }
+        let run_dir = folder.run_dir(&id);
+        std::fs::create_dir_all(&run_dir).map_err(|e| EngineError::io(&run_dir, e))?;
+        let journal = Journal::open(
+            &folder.run_events(&id),
+            id.clone(),
+            self.services.events.clone(),
+        )?;
+        journal.append(ExecutionEvent::Started {
+            task: task.id.clone(),
+            resolved_config: serde_json::to_value(&resolved)?,
+        })?;
+
+        let worktrees = TaskLayout::run_worktree_name(&id);
+        let prepared = Workspace::prepare(
+            mode,
+            &resolved.project.repos,
+            repos.as_deref(),
+            &WorktreeSet {
+                dir: &folder.worktree(&worktrees),
+                branch: &Repo::task_branch(folder.name(), &worktrees),
+                bases,
+            },
+            &run_dir,
+        )
+        .map_err(EngineError::from)
+        .and_then(|workspace| {
+            let root = ArtifactScope::root(folder.run_artifacts(&id));
+            let written = crate::artifacts::sync_task_attachments(&folder.files(), &root, &task)
+                .and_then(|_| {
+                    for input in &task.inputs {
+                        let bytes = std::fs::read(&input.path)
+                            .map_err(|e| EngineError::io(&input.path, e))?;
+                        root.write(&input.name, &bytes)?;
+                    }
+                    Ok(())
+                });
+            match written {
+                Ok(_) => Ok(workspace),
+                Err(e) => {
+                    workspace.discard();
+                    Err(e)
+                }
+            }
+        });
+        let workspace = match prepared {
+            Ok(workspace) => workspace,
+            Err(e) => {
+                journal.append(ExecutionEvent::StatusChanged {
+                    status: ExecutionStatus::Failed,
+                    reason: Some(e.to_string()),
+                })?;
+                return Err(e);
+            }
+        };
+
+        let ctx = Arc::new(ExecutionCtx::new(
+            id.clone(),
+            project.clone(),
+            task,
+            resolved,
+            Arc::clone(&self.services),
+            journal,
+            workspace,
+            folder,
+        ));
+        lock(&self.services.executions).insert(id.clone(), Arc::clone(&ctx));
+        ctx.append(ExecutionEvent::WorkspacePrepared {
+            mode: match mode {
+                WorkspaceMode::Worktree => WorkMode::Worktree,
+                WorkspaceMode::CurrentBranch => WorkMode::CurrentBranch,
+            },
+            repos: ctx
+                .workspace
+                .repos()
+                .iter()
+                .map(|r| WorkspaceRepo {
+                    name: r.name.clone(),
+                    branch: r.branch.clone().or_else(|| {
+                        Repo::open(&r.source)
+                            .ok()
+                            .and_then(|g| g.current_branch().ok().flatten())
+                    }),
+                    workdir: r.workdir.clone(),
+                })
+                .collect(),
+        })?;
+        ctx.set_status(ExecutionStatus::Running, None)?;
+
+        let driver = Arc::clone(&ctx);
+        let join = tokio::spawn(async move { super::flow::drive(driver).await });
+        *lock(&ctx.abort) = Some(join.abort_handle());
+        Ok(ExecutionHandle {
+            id,
+            project,
+            ctx,
+            join,
+        })
+    }
+
+    /// Resumes an execution the service left `Interrupted` (a crash or a stop while it
+    /// ran, §8). Its frozen configuration and workspace are reused; the requests nobody
+    /// will answer are withdrawn and the run starts again at the first top-level step that
+    /// did not succeed.
+    ///
+    /// When this step is one of agents and its first agent was at work, the step goes on in
+    /// place: same agents, same sessions, same files (see `restart`). Otherwise the steps
+    /// that were running fail ("interrupted"), and the checkpoint taken before the step is
+    /// restored (unless other executions share the branch). Journals `Running`. Must be
+    /// called from a tokio runtime.
+    pub fn resume_interrupted(
+        &self,
+        project: &ProjectId,
+        execution: &ExecutionId,
+        folder: &TaskLayout,
+        task: TaskSpec,
+    ) -> Result<ExecutionHandle, EngineError> {
+        if self.services.execution(execution).is_some() {
+            return Err(EngineError::NotInterrupted(execution.clone()));
+        }
+        let events = folder.run_events(execution);
+        if !events.exists() {
+            return Err(EngineError::UnknownExecution(execution.clone()));
+        }
+        let journal = Journal::open(&events, execution.clone(), self.services.events.clone())?;
+        let state = journal.state();
+        if state.lifecycle != ExecutionStatus::Interrupted {
+            return Err(EngineError::NotInterrupted(execution.clone()));
+        }
+        let resolved: ResolvedOrchestration =
+            serde_json::from_value(state.resolved_config.clone())?;
+        if let Some(max) = resolved.project.max_agents {
+            self.services
+                .scheduler
+                .set_project_limit(project.clone(), Some(max as usize));
+        }
+        let record = state.workspace.clone().ok_or_else(|| {
+            EngineError::Invalid("the execution never prepared its workspace".to_owned())
+        })?;
+        let run_dir = folder.run_dir(execution);
+        let workspace = Workspace::reopen(&record, &resolved.project.repos, &run_dir)?;
+
+        let reason = crate::recovery::INTERRUPTED_REASON.to_owned();
+        if !state.pending.is_empty() {
+            journal.append(ExecutionEvent::RequestsWithdrawn {
+                requests: state.pending.keys().cloned().collect(),
+                reason: Some(reason.clone()),
+            })?;
+        }
+        let start = resolved
+            .root
+            .steps
+            .iter()
+            .position(|s| {
+                !state
+                    .steps
+                    .get(&StepId::from(s.id()))
+                    .is_some_and(|r| matches!(r.state, StepState::Succeeded | StepState::Skipped))
+            })
+            .unwrap_or(resolved.root.steps.len());
+        let past = journal_events(&events)?;
+        let in_place = resolved
+            .root
+            .steps
+            .get(start)
+            .and_then(|step| super::restart::find(&past, step));
+        for (step, record) in &state.steps {
+            if in_place.as_ref().is_some_and(|i| i.step == *step) {
+                continue;
+            }
+            if matches!(
+                record.state,
+                StepState::Queued | StepState::Running | StepState::WaitingHuman
+            ) {
+                journal.append(ExecutionEvent::StepStateChanged {
+                    step: step.clone(),
+                    state: StepState::Failed,
+                    reason: Some(reason.clone()),
+                })?;
+            }
+        }
+        let used_agents = honeypot_core::projection::lanes(&past).len() as u64;
+
+        let ctx = Arc::new(ExecutionCtx::new(
+            execution.clone(),
+            project.clone(),
+            task,
+            resolved,
+            Arc::clone(&self.services),
+            journal,
+            workspace,
+            folder.clone(),
+        ));
+        ctx.skip_agent_ids(used_agents);
+        ctx.reopen_worktrees(&state.worktrees);
+        if let Some(interrupted) = in_place {
+            ctx.set_restart(interrupted);
+        } else if let Some(step) = ctx.resolved.root.steps.get(start) {
+            let step = StepId::from(step.id());
+            let has_checkpoint = state.checkpoints.iter().any(|c| c.step == step);
+            if has_checkpoint && !ctx.rollback_blocked() {
+                ctx.restore(&step)?;
+            }
+        }
+        lock(&self.services.executions).insert(execution.clone(), Arc::clone(&ctx));
+        if let Err(e) = ctx.set_status(ExecutionStatus::Running, None) {
+            lock(&self.services.executions).remove(execution);
+            return Err(e);
+        }
+        let driver = Arc::clone(&ctx);
+        let join = tokio::spawn(async move { super::flow::drive_from(driver, start).await });
+        *lock(&ctx.abort) = Some(join.abort_handle());
+        Ok(ExecutionHandle {
+            id: execution.clone(),
+            project: project.clone(),
+            ctx,
+            join,
+        })
+    }
+}

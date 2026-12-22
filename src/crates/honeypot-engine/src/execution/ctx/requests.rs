@@ -1,0 +1,182 @@
+//! Questions to the human: ask, answer, withdraw, park.
+
+use honeypot_core::{
+    Actor, AnswerSource, ExecutionEvent, HumanAnswer, HumanRequestKind, RequestId, StepId,
+};
+use tokio::sync::oneshot;
+
+use crate::error::EngineError;
+use crate::messages;
+use crate::scheduler::WaitReason;
+use crate::slot::AgentSlot;
+use crate::sync::lock;
+use crate::tools::AgentId;
+
+use super::{ExecutionCtx, Pending, PendingTx};
+
+/// What a human is asked.
+pub(crate) struct Question {
+    pub kind: HumanRequestKind,
+    pub prompt: String,
+    /// Suggested answers.
+    pub options: Vec<String>,
+}
+
+/// An `ask_human` of a parked agent: the agent process was stopped while it
+/// waited; the answer is delivered here and the session resumed with it.
+pub(crate) struct ParkedRequest {
+    pub request: RequestId,
+    pub prompt: String,
+    pub answer: oneshot::Receiver<HumanAnswer>,
+}
+
+impl ExecutionCtx {
+    // -----------------------------------------------------------------------
+    // Human requests
+    // -----------------------------------------------------------------------
+
+    /// Journals a `HumanRequested` and waits for the answer. With `slot`, the
+    /// calling agent gives its scheduler slot back meanwhile.
+    pub async fn ask_human(
+        &self,
+        step: &StepId,
+        kind: HumanRequestKind,
+        prompt: String,
+        slot: Option<&AgentSlot>,
+    ) -> Result<HumanAnswer, EngineError> {
+        let question = Question {
+            kind,
+            prompt,
+            options: Vec::new(),
+        };
+        self.ask_human_as(step, None, question, slot).await
+    }
+
+    /// [`Self::ask_human`] on behalf of the agent run `agent`: such a request can
+    /// be parked while the agent is stopped ([`Self::park_human_requests`]).
+    pub async fn ask_human_as(
+        &self,
+        step: &StepId,
+        agent: Option<&AgentId>,
+        question: Question,
+        slot: Option<&AgentSlot>,
+    ) -> Result<HumanAnswer, EngineError> {
+        let Question {
+            kind,
+            prompt,
+            options,
+        } = question;
+        let request = RequestId::new();
+        let (tx, rx) = oneshot::channel();
+        lock(&self.pending).insert(
+            request.clone(),
+            Pending {
+                tx: PendingTx::Human(tx),
+                step: step.clone(),
+                agent: agent.cloned(),
+                prompt: prompt.clone(),
+                permission: None,
+            },
+        );
+        if let Err(e) = self.append(ExecutionEvent::HumanRequested {
+            request: request.clone(),
+            step: step.clone(),
+            kind,
+            prompt,
+            agent: agent.map(ToString::to_string),
+            options,
+        }) {
+            lock(&self.pending).remove(&request);
+            return Err(e);
+        }
+        let answer = match slot {
+            Some(slot) => slot.wait(WaitReason::Human, rx).await,
+            None => rx.await,
+        };
+        answer.map_err(|_| EngineError::Invalid(format!("request {request} was dropped")))
+    }
+
+    pub fn answer_human(
+        &self,
+        request: &RequestId,
+        answer: HumanAnswer,
+        by: Actor,
+        source: Option<AnswerSource>,
+    ) -> Result<(), EngineError> {
+        let mut pending = lock(&self.pending);
+        match pending.get(request).map(|p| &p.tx) {
+            None => return Err(EngineError::UnknownRequest(request.clone())),
+            Some(PendingTx::Permission(_)) => {
+                return Err(EngineError::WrongAnswerKind(request.clone()));
+            }
+            Some(PendingTx::Human(_)) => {}
+        }
+        // Journal first: the answer is durable before anything reacts to it.
+        self.append(ExecutionEvent::HumanAnswered {
+            request: request.clone(),
+            answer: answer.clone(),
+            by: by.clone(),
+            source: source.clone(),
+        })?;
+        if let Some(Pending {
+            tx: PendingTx::Human(tx),
+            ..
+        }) = pending.remove(request)
+        {
+            let _ = tx.send(messages::answer_for_agent(&by, source.as_ref(), answer));
+        }
+        Ok(())
+    }
+
+    /// Removes the pending requests `of` accepts, given their step and the agent that
+    /// asked (nobody will answer them any more) and returns their ids. Their waiters see the request dropped.
+    pub fn withdraw_requests(
+        &self,
+        of: impl Fn(&StepId, Option<&AgentId>) -> bool,
+    ) -> Vec<RequestId> {
+        let mut pending = lock(&self.pending);
+        let ids: Vec<RequestId> = pending
+            .iter()
+            .filter(|(_, p)| of(&p.step, p.agent.as_ref()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &ids {
+            pending.remove(id);
+        }
+        ids
+    }
+
+    /// True when the agent run `agent` waits on an `ask_human` of its own.
+    pub fn has_human_requests(&self, agent: &AgentId) -> bool {
+        lock(&self.pending)
+            .values()
+            .any(|p| p.agent.as_ref() == Some(agent) && matches!(p.tx, PendingTx::Human(_)))
+    }
+
+    /// Parks the `ask_human` requests of `agent` before its process is stopped:
+    /// their answers now go to the returned [`ParkedRequest`]s. The previous
+    /// senders are returned too: keep them alive until the process is stopped, so
+    /// the agent never sees its pending call fail.
+    pub fn park_human_requests(
+        &self,
+        agent: &AgentId,
+    ) -> (Vec<ParkedRequest>, Vec<oneshot::Sender<HumanAnswer>>) {
+        let mut parked = Vec::new();
+        let mut previous = Vec::new();
+        for (request, p) in lock(&self.pending).iter_mut() {
+            if p.agent.as_ref() != Some(agent) || !matches!(p.tx, PendingTx::Human(_)) {
+                continue;
+            }
+            let (tx, rx) = oneshot::channel();
+            if let PendingTx::Human(old) = std::mem::replace(&mut p.tx, PendingTx::Human(tx)) {
+                previous.push(old);
+            }
+            parked.push(ParkedRequest {
+                request: request.clone(),
+                prompt: p.prompt.clone(),
+                answer: rx,
+            });
+        }
+        (parked, previous)
+    }
+}

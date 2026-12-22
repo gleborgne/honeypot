@@ -7,13 +7,18 @@ mod chat;
 mod common;
 mod control;
 mod engine;
+mod gates_loops;
 mod lanes;
 #[cfg(windows)]
 mod long_paths;
 mod mcp_e2e;
 mod messages;
+mod on_error;
+mod permissions;
+mod quota;
 mod run_checks;
 mod runs;
+mod supervised;
 mod task_attachments;
 mod team;
 mod workspace;

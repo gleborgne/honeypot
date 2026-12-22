@@ -1,0 +1,164 @@
+//! The data the tools read and write: agents, mail, verdicts, results.
+
+use std::fmt;
+
+use honeypot_core::{ExecutionId, Progress, StepId};
+use serde::{Deserialize, Serialize};
+
+use super::{AgentStatus, Role};
+
+/// Identifier of one agent run inside an execution (`dev-3`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AgentId(String);
+
+impl AgentId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for AgentId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<String> for AgentId {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl From<&str> for AgentId {
+    fn from(value: &str) -> Self {
+        Self(value.to_owned())
+    }
+}
+
+/// Who calls a tool.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Caller {
+    pub execution: ExecutionId,
+    pub agent: AgentId,
+}
+
+/// What `list_agents` shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInfo {
+    pub id: AgentId,
+    pub name: String,
+    pub step: StepId,
+    pub role: Role,
+    pub status: AgentStatus,
+    pub repo: Option<String>,
+    /// The agent that created it.
+    pub parent: Option<AgentId>,
+    /// Short name its parent gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Named worktree it works in. Absent: the workspace of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    /// Where it is in its work, when it says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
+}
+
+/// A direct message between agents of one execution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentMail {
+    pub from: AgentId,
+    pub from_name: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Approved,
+    ChangesRequested,
+}
+
+impl Verdict {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::ChangesRequested => "changes_requested",
+        }
+    }
+}
+
+/// Verdict on one success criterion of the task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CriterionVerdict {
+    pub criterion: String,
+    pub met: bool,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// Content of the `verdict` artifact written by `submit_verdict`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerdictRecord {
+    pub verdict: Verdict,
+    #[serde(default)]
+    pub points: Vec<String>,
+    #[serde(default)]
+    pub criteria: Vec<CriterionVerdict>,
+    /// Name of the agent that gave it.
+    pub agent: String,
+    /// Step (journal id) and local id of the step, as written in its YAML.
+    pub step: StepId,
+    pub step_local: String,
+}
+
+/// Result of an agent, or of a run (whose id stands for the agent id), returned by
+/// `wait_agent`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubAgentResult {
+    pub agent: AgentId,
+    pub name: String,
+    pub succeeded: bool,
+    /// Last complete message of the agent.
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+impl SubAgentResult {
+    pub(crate) fn failed(agent: AgentId, name: String, error: String) -> Self {
+        Self {
+            agent,
+            name,
+            succeeded: false,
+            message: None,
+            error: Some(error),
+        }
+    }
+}
+
+/// Result of `run_check`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckResult {
+    pub repo: String,
+    pub check: String,
+    pub command: String,
+    pub exit_code: Option<i32>,
+    pub success: bool,
+    /// Last lines of stdout + stderr.
+    pub output: String,
+}
+
+/// A task proposed by an agent (`propose_task`), for the inbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskProposal {
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub success_criteria: Vec<String>,
+    pub proposed_by: String,
+    pub step: StepId,
+}

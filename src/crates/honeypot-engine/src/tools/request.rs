@@ -1,0 +1,249 @@
+//! What a tool call asks for, and the names of the tools.
+
+use honeypot_core::{DocumentKind, ItemSpec, ItemStatus};
+use serde::{Deserialize, Serialize};
+
+use crate::notes::NoteScope;
+
+use super::{AgentId, CriterionVerdict, ToolError, Verdict};
+
+/// One tool call. The JSON shape is `{"tool": "<name>", ...arguments}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum ToolRequest {
+    AskHuman {
+        question: String,
+        #[serde(default)]
+        options: Vec<String>,
+    },
+    RequestPermission {
+        #[serde(rename = "tool_name")]
+        tool: String,
+        #[serde(default)]
+        input: serde_json::Value,
+    },
+    RunCheck {
+        #[serde(default)]
+        repo: Option<String>,
+        check: String,
+    },
+    /// Publishes a document of the task, or a new version of it (see [`crate::documents`]).
+    PublishDocument {
+        name: String,
+        #[serde(default)]
+        kind: DocumentKind,
+        title: String,
+        summary: String,
+        #[serde(default)]
+        content: Option<String>,
+        /// File to publish, absolute or relative to the agent's working directory.
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        items: Vec<ItemSpec>,
+        /// Version it replaces. Needed when the human wrote the last one.
+        #[serde(default)]
+        based_on: Option<u32>,
+    },
+    ReadDocument {
+        /// Absent: the list of the documents.
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        section: Option<String>,
+        #[serde(default)]
+        item: Option<String>,
+    },
+    UpdateItem {
+        /// `<document>#<item>`.
+        item: String,
+        status: ItemStatus,
+        #[serde(default)]
+        note: Option<String>,
+    },
+    WriteNote {
+        topic: String,
+        text: String,
+        #[serde(default)]
+        scope: NoteScope,
+    },
+    ReadNotes {
+        #[serde(default)]
+        topic: Option<String>,
+        #[serde(default)]
+        scope: NoteScope,
+    },
+    ReportProgress {
+        current: u32,
+        #[serde(default)]
+        step: Option<String>,
+        #[serde(default)]
+        total: Option<u32>,
+    },
+    SendMessage {
+        /// Agent id, agent name, or the id of a run of the task.
+        to: String,
+        text: String,
+    },
+    ReadMessages,
+    ListAgents,
+    ClaimFile {
+        path: String,
+    },
+    ReleaseFile {
+        path: String,
+    },
+    /// Creates an agent below the caller. Returns at once.
+    SpawnAgent {
+        agent: String,
+        prompt: String,
+        /// Absent: the repository of the caller.
+        #[serde(default)]
+        repo: Option<String>,
+        /// Calling again with the same key returns the existing agent.
+        #[serde(default)]
+        key: Option<String>,
+        #[serde(default)]
+        label: Option<String>,
+        /// `same` (or absent), `new`, or the name of a worktree of the run.
+        #[serde(default)]
+        worktree: Option<String>,
+        /// Items (`<document>#<item>`) it is put in charge of.
+        #[serde(default)]
+        items: Vec<String>,
+    },
+    /// Creates a named worktree, starting from the last commit of the caller.
+    CreateWorktree {
+        name: String,
+        /// Empty: every repository of the caller.
+        #[serde(default)]
+        repos: Vec<String>,
+        /// Revision to start from instead.
+        #[serde(default)]
+        base: Option<String>,
+    },
+    /// Merges a worktree into the files of the caller, then removes it.
+    IntegrateWorktree {
+        name: String,
+    },
+    WaitAgent {
+        /// Empty: every agent the caller created and every run it started.
+        #[serde(default)]
+        agents: Vec<AgentId>,
+    },
+    /// Status of an agent (or a run) below the caller, with its result once it ended.
+    ReadResult {
+        agent: AgentId,
+    },
+    /// Stops an agent (or a run) below the caller, and everything below it.
+    StopAgent {
+        agent: AgentId,
+    },
+    CompleteStep {
+        #[serde(default)]
+        summary: Option<String>,
+    },
+    WriteArtifact {
+        name: String,
+        #[serde(default)]
+        content: Option<String>,
+        /// File to copy, absolute or relative to the agent's working directory.
+        #[serde(default)]
+        path: Option<String>,
+    },
+    SubmitVerdict {
+        verdict: Verdict,
+        #[serde(default)]
+        points: Vec<String>,
+        #[serde(default)]
+        criteria: Vec<CriterionVerdict>,
+    },
+    ProposeTask {
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        success_criteria: Vec<String>,
+    },
+    /// Starts a whole recipe inside the task, in its own worktree (see [`crate::runs`]).
+    /// Returns at once. Supervisors only.
+    StartRun {
+        /// Unique in the caller's run: the same key gives the same run back.
+        key: String,
+        prompt: String,
+        /// Absent: the key.
+        #[serde(default)]
+        title: Option<String>,
+        /// Absent: the default one of the project.
+        #[serde(default)]
+        orchestration: Option<String>,
+        /// A project linked to the task. Absent: the project of the caller.
+        #[serde(default)]
+        project: Option<String>,
+        /// Empty: every repository of the caller, or of the other project.
+        #[serde(default)]
+        repos: Vec<String>,
+        /// Artifacts of the caller copied into the run.
+        #[serde(default)]
+        inputs: Vec<String>,
+    },
+}
+
+/// Names of the tools, as the MCP server exposes them.
+pub const TOOL_NAMES: &[&str] = &[
+    "ask_human",
+    "request_permission",
+    "run_check",
+    "publish_document",
+    "read_document",
+    "update_item",
+    "write_note",
+    "read_notes",
+    "report_progress",
+    "send_message",
+    "read_messages",
+    "list_agents",
+    "claim_file",
+    "release_file",
+    "spawn_agent",
+    "create_worktree",
+    "integrate_worktree",
+    "wait_agent",
+    "read_result",
+    "stop_agent",
+    "complete_step",
+    "write_artifact",
+    "submit_verdict",
+    "propose_task",
+    "start_run",
+];
+
+/// The HoneyPot tool called by `name`, if any: accepts the bare name and the
+/// `mcp__honeypot__` / `honeypot__` prefixed forms used by harnesses.
+pub fn engine_tool_name(name: &str) -> Option<&str> {
+    let bare = name
+        .strip_prefix("mcp__honeypot__")
+        .or_else(|| name.strip_prefix("honeypot__"))
+        .unwrap_or(name);
+    TOOL_NAMES.contains(&bare).then_some(bare)
+}
+
+impl ToolRequest {
+    /// Builds a request from a tool name and its JSON arguments.
+    pub fn from_call(name: &str, input: serde_json::Value) -> Result<Self, ToolError> {
+        let tool = engine_tool_name(name)
+            .ok_or_else(|| ToolError::invalid(format!("unknown tool {name:?}")))?;
+        let mut object = match input {
+            serde_json::Value::Object(map) => map,
+            serde_json::Value::Null => serde_json::Map::new(),
+            other => {
+                return Err(ToolError::invalid(format!(
+                    "arguments must be an object, got {other}"
+                )));
+            }
+        };
+        object.insert("tool".into(), serde_json::Value::String(tool.to_owned()));
+        serde_json::from_value(serde_json::Value::Object(object))
+            .map_err(|e| ToolError::invalid(e.to_string()))
+    }
+}

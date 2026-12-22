@@ -1,0 +1,209 @@
+//! What the UI does with live executions: answers, pause, rewind, cancel, reading.
+
+use std::sync::Arc;
+
+use honeypot_core::{
+    Actor, AnswerSource, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
+    PermissionDecision, RequestId, StepId,
+};
+use honeypot_store::TaskLayout;
+
+use crate::error::EngineError;
+use crate::scheduler::QuotaKey;
+use crate::sync::lock;
+use crate::tools::{AgentId, AgentInfo};
+
+use super::ctx::ExecutionCtx;
+
+use super::Engine;
+
+impl Engine {
+    pub(super) fn live(&self, execution: &ExecutionId) -> Result<Arc<ExecutionCtx>, EngineError> {
+        self.services
+            .execution(execution)
+            .ok_or_else(|| EngineError::UnknownExecution(execution.clone()))
+    }
+
+    /// Answers a pending `HumanRequested` (journaled before the step resumes).
+    pub fn answer_human(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        answer: HumanAnswer,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?
+            .answer_human(request, answer, Actor::Human, None)
+    }
+
+    /// Answers the question of an agent for the human, from something already written.
+    pub fn answer_for_human(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        text: String,
+        source: AnswerSource,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?.answer_human(
+            request,
+            HumanAnswer::Reply { text },
+            Actor::Concierge,
+            Some(source),
+        )
+    }
+
+    /// Answers a pending `PermissionRequested`.
+    pub fn answer_permission(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        decision: PermissionDecision,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?.answer_permission(request, decision)
+    }
+
+    /// The human asks a loop to stop after its current step (`until: human`).
+    pub fn request_loop_exit(
+        &self,
+        execution: &ExecutionId,
+        step: &StepId,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?.request_loop_exit(step.clone());
+        Ok(())
+    }
+
+    /// The human pauses a live execution (§8): no new step, agent turn or sub-agent
+    /// starts until [`Engine::resume`]; a turn already running ends first (its session is
+    /// kept, so the work resumes where it stopped). Journals `Paused`. Idempotent.
+    pub fn pause(&self, execution: &ExecutionId) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        if ctx.control.set_paused(true) {
+            ctx.set_status(
+                ExecutionStatus::Paused,
+                Some("paused by the human".to_owned()),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Resumes a paused execution. Journals `Running`. Idempotent.
+    pub fn resume(&self, execution: &ExecutionId) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        if ctx.control.set_paused(false) {
+            ctx.set_status(ExecutionStatus::Running, None)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the human paused this live execution.
+    pub fn is_paused(&self, execution: &ExecutionId) -> bool {
+        self.services
+            .execution(execution)
+            .is_some_and(|ctx| ctx.control.is_paused())
+    }
+
+    /// Journal ids of the steps running now, outermost first (loops and
+    /// sub-orchestrations hold the steps they run).
+    pub fn running_steps(&self, execution: &ExecutionId) -> Vec<StepId> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.control.running_steps())
+            .unwrap_or_default()
+    }
+
+    /// "Cancel this step" (§8): `step`, or the innermost running step, stops; its agents
+    /// are stopped, its pending requests withdrawn, and it fails with the usual
+    /// `on_error` semantics (§7). Returns the cancelled step.
+    pub fn cancel_step(
+        &self,
+        execution: &ExecutionId,
+        step: Option<&StepId>,
+    ) -> Result<StepId, EngineError> {
+        self.live(execution)?.control.cancel_step(step)
+    }
+
+    /// "Go back before step `to`" (§8): restores the checkpoint taken before `to` (with a
+    /// safety snapshot first) and runs again from there; journals `Rewound`. `to` must have
+    /// a checkpoint and belong to the step list of a running step. In current-branch mode,
+    /// when other executions share the branch, `force` is needed.
+    pub fn rewind(
+        &self,
+        execution: &ExecutionId,
+        to: &StepId,
+        force: bool,
+    ) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        let has_checkpoint = ctx
+            .journal
+            .with_state(|s| s.checkpoints.iter().any(|c| &c.step == to));
+        if !has_checkpoint {
+            return Err(EngineError::NoCheckpoint(to.clone()));
+        }
+        let blocked = ctx.rollback_blocked();
+        if blocked && !force {
+            return Err(EngineError::RollbackBlocked);
+        }
+        ctx.control.rewind(to, blocked)
+    }
+
+    /// The quota of `harness` is back: paused executions resume.
+    pub fn restore_quota(&self, harness: HarnessKind) {
+        self.services
+            .scheduler
+            .restore_quota(&QuotaKey::harness(harness));
+        self.services.quota.restore(harness);
+    }
+
+    /// State of a live execution.
+    pub fn state(&self, execution: &ExecutionId) -> Option<ExecutionState> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.journal.state())
+    }
+
+    /// Agents of a live execution (what `list_agents` shows).
+    pub fn agents(&self, execution: &ExecutionId) -> Vec<AgentInfo> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.agents())
+            .unwrap_or_default()
+    }
+
+    /// Files announced by the agents of a live execution (`claim_file`), by path.
+    pub fn claims(
+        &self,
+        execution: &ExecutionId,
+    ) -> std::collections::BTreeMap<String, Vec<AgentId>> {
+        self.services
+            .execution(execution)
+            .map(|ctx| ctx.claims())
+            .unwrap_or_default()
+    }
+
+    pub fn live_executions(&self) -> Vec<ExecutionId> {
+        lock(&self.services.executions).keys().cloned().collect()
+    }
+
+    /// Cancels a live execution: its task stops, its agents are released, and
+    /// `Cancelled` is journaled.
+    pub async fn cancel(&self, execution: &ExecutionId) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        if let Some(abort) = lock(&ctx.abort).take() {
+            abort.abort();
+        }
+        ctx.shutdown_agents().await;
+        lock(&self.services.executions).remove(execution);
+        let journaled = ctx.set_status(ExecutionStatus::Cancelled, None);
+        ctx.done.send_replace(true);
+        journaled
+    }
+
+    /// At service start: marks the unfinished executions of the task in `folder` as
+    /// `Interrupted` (live ones excepted). Returns their ids.
+    pub fn recover_interrupted(
+        &self,
+        folder: &TaskLayout,
+    ) -> Result<Vec<ExecutionId>, EngineError> {
+        let live: Vec<ExecutionId> = self.live_executions();
+        crate::recovery::mark_interrupted(folder, &live)
+    }
+}

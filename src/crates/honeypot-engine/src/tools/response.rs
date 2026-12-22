@@ -1,0 +1,128 @@
+//! What a tool call returns.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use honeypot_core::{HumanAnswer, PermissionDecision};
+use serde::{Deserialize, Serialize};
+
+use crate::documents::{DocumentBrief, DocumentExcerpt, Published};
+
+use super::{AgentId, AgentInfo, AgentMail, AgentStatus, CheckResult, SubAgentResult};
+
+/// What `integrate_worktree` did in one repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum RepoMerge {
+    Merged {
+        commit: String,
+    },
+    /// There was nothing to merge.
+    UpToDate,
+    /// Nothing changed in this repository: these files need a human or an agent.
+    Conflict {
+        files: Vec<String>,
+    },
+}
+
+impl RepoMerge {
+    pub fn is_done(&self) -> bool {
+        !matches!(self, Self::Conflict { .. })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ToolResponse {
+    /// Nothing to return.
+    Ok,
+    HumanAnswer {
+        answer: HumanAnswer,
+    },
+    Permission {
+        decision: PermissionDecision,
+    },
+    Check(CheckResult),
+    Published(Published),
+    Documents {
+        documents: Vec<DocumentBrief>,
+    },
+    Document(DocumentExcerpt),
+    Notes {
+        content: String,
+    },
+    Messages {
+        messages: Vec<AgentMail>,
+    },
+    MessageSent {
+        recipients: Vec<AgentId>,
+    },
+    Agents {
+        agents: Vec<AgentInfo>,
+        /// Profiles the caller can create agents from.
+        #[serde(default)]
+        available: Vec<String>,
+    },
+    Claimed {
+        /// Other agents that announced the same file (indicative, not a lock).
+        also_claimed_by: Vec<AgentId>,
+    },
+    Spawned {
+        agent: AgentId,
+        /// The agent already existed (same `key`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        existing: bool,
+        /// Named worktree it works in, and its branch.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+        /// Other agents work in the same files.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
+    },
+    Integrated {
+        /// Everything is merged and the worktree is gone.
+        integrated: bool,
+        branch: String,
+        repos: BTreeMap<String, RepoMerge>,
+    },
+    Worktree {
+        name: String,
+        branch: String,
+        /// The run already had it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        existing: bool,
+        /// Folder of each repository.
+        repos: BTreeMap<String, PathBuf>,
+    },
+    AgentResult {
+        status: AgentStatus,
+        result: Option<SubAgentResult>,
+    },
+    Stopped {
+        agents: Vec<AgentId>,
+    },
+    Waited {
+        results: Vec<SubAgentResult>,
+    },
+    ArtifactWritten {
+        name: String,
+        path: String,
+        /// The document of the task it became (Markdown artifacts).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        document: Option<Published>,
+        /// Why it did not become one. The artifact itself is written.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
+    },
+    RunStarted {
+        run: AgentId,
+        orchestration: String,
+        /// The same in every repository of the run.
+        branch: String,
+        /// The caller's run already had it (same `key`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        existing: bool,
+    },
+}
