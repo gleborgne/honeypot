@@ -485,13 +485,7 @@ fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl 
         .flex()
         .flex_col()
         // The Tasks section: this list or the kanban.
-        .child(
-            div()
-                .flex_none()
-                .px_3()
-                .pt_3()
-                .child(super::tasks::view_toggle(super::tasks::TasksView::List, cx)),
-        )
+        .child(div().flex_none().px_3().pt_3())
         .child(list)
 }
 

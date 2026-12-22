@@ -55,6 +55,8 @@ pub struct ApiExecutionSummary {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiTask {
     pub id: TaskId,
+    /// [`NO_PROJECT`] when the task has none.
+    #[serde(default = "no_project", deserialize_with = "project_or_none")]
     pub project: ProjectId,
     /// Human name of the project; `None` for an older service or a project gone from the root.
     #[serde(default)]
@@ -82,6 +84,17 @@ pub struct ApiTask {
     /// When the task was closed; `None` while it is open.
     #[serde(default)]
     pub closed_at: Option<Timestamp>,
+}
+
+/// Stands for the project of a task that has none, as in the links (`task:-/<task>`).
+pub const NO_PROJECT: &str = "-";
+
+fn no_project() -> ProjectId {
+    ProjectId::from(NO_PROJECT)
+}
+
+fn project_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ProjectId, D::Error> {
+    Ok(Option::<ProjectId>::deserialize(d)?.unwrap_or_else(no_project))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -322,6 +335,9 @@ pub struct ApiInboxItem {
     /// The decision waits longer than the human-wait threshold (older services: never).
     #[serde(default)]
     pub overdue: bool,
+    /// The concierge looks at it until then.
+    #[serde(default)]
+    pub concierge_until: Option<Timestamp>,
 }
 
 /// A stall alert (`alerts` of `GET /inbox`, spec §17).
@@ -989,7 +1005,7 @@ pub fn task_card(
     }
 }
 
-/// Times and reasons of an execution for the Home dashboard. `steps` are its step views.
+/// Times and reasons of an execution for the Board. `steps` are its step views.
 fn task_activity(exec: &ApiExecution, steps: &[StepView]) -> TaskActivity {
     let current = steps
         .iter()
@@ -1148,6 +1164,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
         minutes_ago: minutes_between(p.requested_at, now),
         body,
         overdue: item.overdue,
+        concierge_until: item.concierge_until,
     }
 }
 
@@ -1181,6 +1198,7 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
             },
         },
         overdue: false,
+        concierge_until: None,
     })
 }
 
@@ -1202,6 +1220,7 @@ pub fn proposal_decision(item: &ApiProposalItem, now: Timestamp) -> Decision {
             proposed_by: item.proposal.proposed_by.clone(),
         },
         overdue: false,
+        concierge_until: None,
     }
 }
 

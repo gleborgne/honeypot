@@ -13,8 +13,6 @@ pub const BG: u32 = 0xF6F5F1;
 pub const SURFACE: u32 = 0xFFFFFF;
 pub const SURFACE_SOFT: u32 = 0xFCFBF8;
 pub const SURFACE_MUTED: u32 = 0xF1EFE9;
-/// Kanban column background and lane track.
-pub const COLUMN: u32 = 0xEFEDE7;
 pub const TEXT: u32 = 0x1C1B19;
 pub const TEXT_STRONG_MUTED: u32 = 0x3D3A34;
 pub const TEXT_SUBTLE: u32 = 0x6A665E;
@@ -46,7 +44,8 @@ pub const DIFF_DEL_FG: u32 = DANGER;
 /// Decision inbox: question and review icon backgrounds.
 pub const KIND_QUESTION_BG: u32 = 0xE3ECFF;
 pub const KIND_REVIEW_BG: u32 = 0xEDE6FF;
-pub const KANBAN_DROP_BG: u32 = 0xE6E3DA;
+/// Card of a task that waits for the human ("your-turn").
+pub const YOUR_TURN_BG: u32 = 0xFDF1DB;
 
 /// Accent with the 0x33 alpha of the "accent-soft" token.
 pub fn accent_soft() -> Hsla {

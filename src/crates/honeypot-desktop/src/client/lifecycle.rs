@@ -127,7 +127,7 @@ impl LifecycleClient for HttpClient {
         task: &TaskId,
         execution: &ExecutionId,
     ) -> ClientResult<ExecutionView> {
-        let project = self.project_of(task)?;
+        let project = self.task_detail(task)?.project;
         self.view_of(&project, execution)
     }
 

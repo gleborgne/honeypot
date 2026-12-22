@@ -557,7 +557,7 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             );
             clear(shell, window, cx);
             match launch {
-                LaunchWhen::Todo if !opens_task => shell.go(Route::Kanban, window, cx),
+                LaunchWhen::Todo if !opens_task => shell.go(Route::Board, window, cx),
                 _ => shell.open_task(&id, window, cx),
             }
         },
@@ -976,7 +976,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             button("nt-cancel", tr("ui.common.cancel"), BtnKind::Secondary).on_click(cx.listener(
                 |this, _, window, cx| match this.new_task.editing.take() {
                     Some(task) => this.open_task(&task, window, cx),
-                    None => this.go(Route::Kanban, window, cx),
+                    None => this.go(Route::Board, window, cx),
                 },
             )),
         )

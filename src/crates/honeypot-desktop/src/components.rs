@@ -88,6 +88,80 @@ pub fn button_with_key(
     )
 }
 
+/// How a [`square_button`] looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SquareKind {
+    Primary,
+    /// White with a border.
+    Outline,
+    Ghost,
+}
+
+/// A 40 px icon button: the actions of the header, of the cards and of the rows. The first of
+/// `lines` is its tooltip and its accessible name.
+pub fn square_button(
+    id: impl Into<ElementId>,
+    name: AppIcon,
+    lines: Vec<SharedString>,
+    kind: SquareKind,
+) -> Stateful<Div> {
+    let base = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(TALL))
+        .rounded(theme::radius_small())
+        .cursor_pointer()
+        .role(Role::Button)
+        .aria_label(lines.first().cloned().unwrap_or_default())
+        .child(icon(name, ICON));
+    let base = match kind {
+        SquareKind::Primary => base
+            .bg(c(theme::TEXT))
+            .text_color(c(theme::SURFACE))
+            .hover(|s| s.bg(c(theme::PRIMARY_HOVER))),
+        SquareKind::Outline => base
+            .bg(c(theme::SURFACE))
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
+        SquareKind::Ghost => base
+            .text_color(c(theme::TEXT_SUBTLE))
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))),
+    };
+    with_tooltip_lines(focusable(base), lines)
+}
+
+/// Height of the buttons that answer or launch, on the cards and the rows.
+pub const TALL: f32 = 40.;
+
+/// Makes a button as high as a [`square_button`].
+pub fn tall(button: Stateful<Div>) -> Stateful<Div> {
+    button
+        .h(px(TALL))
+        .px_4()
+        .text_size(px(theme::TEXT_BODY))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// A thin bar filled up to `done` (0 to 1).
+pub fn progress_bar(done: f32, color: u32) -> Div {
+    div()
+        .h(px(6.))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(c(theme::BORDER))
+        .child(
+            div()
+                .h_full()
+                .rounded_full()
+                .w(relative(done.clamp(0., 1.)))
+                .bg(c(color)),
+        )
+}
+
 /// A button shown but not usable now (an action in progress, or not possible yet). It leaves
 /// the keyboard tab order.
 pub fn disabled(button: Stateful<Div>) -> Stateful<Div> {
@@ -444,18 +518,4 @@ pub fn mono_block(text: impl Into<SharedString>) -> Div {
         .text_size(px(theme::TEXT_LOG))
         .text_color(c(theme::TEXT))
         .child(text.into())
-}
-
-/// A segmented progress bar (kanban card).
-pub fn segment_bar(segments: &[crate::viewmodel::Segment]) -> Div {
-    use crate::viewmodel::Segment;
-    div().flex().gap(px(3.)).children(segments.iter().map(|s| {
-        let color = match s {
-            Segment::Done => c(theme::SUCCESS),
-            Segment::Running => c(theme::RUNNING),
-            Segment::Human => c(theme::ACCENT),
-            Segment::Todo => c(theme::BORDER),
-        };
-        div().flex_1().h(px(5.)).rounded(px(3.)).bg(color)
-    }))
 }

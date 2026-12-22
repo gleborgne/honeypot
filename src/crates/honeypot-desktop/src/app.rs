@@ -12,8 +12,8 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::{
-    agents, chats, close_task, cockpit, concierge, config, global_settings, home, inbox, kanban,
-    launch, lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings,
+    agents, board, chats, close_task, cockpit, concierge, config, global_settings, inbox, launch,
+    lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -27,10 +27,9 @@ actions!(
     [
         /// Ctrl+N: the "New task" screen.
         NewTask,
-        /// Ctrl+1 … Ctrl+4: the sections of the header, in order.
-        GoHome,
-        GoTasks,
-        GoChats,
+        /// Ctrl+1, Ctrl+2: the two views of the tasks; Ctrl+3: the settings.
+        GoBoard,
+        GoThread,
         GoConfig,
         /// Esc: closes the menu or dialog on top.
         CloseDialog,
@@ -65,72 +64,43 @@ pub fn bind_keys(cx: &mut App) {
     let ctx = Some(KEY_CONTEXT);
     cx.bind_keys([
         KeyBinding::new(primary!("n"), NewTask, ctx),
-        KeyBinding::new(primary!("1"), GoHome, ctx),
-        KeyBinding::new(primary!("2"), GoTasks, ctx),
-        KeyBinding::new(primary!("3"), GoChats, ctx),
-        KeyBinding::new(primary!("4"), GoConfig, ctx),
+        KeyBinding::new(primary!("1"), GoBoard, ctx),
+        KeyBinding::new(primary!("2"), GoThread, ctx),
+        KeyBinding::new(primary!("3"), GoConfig, ctx),
         KeyBinding::new("escape", CloseDialog, ctx),
     ]);
-    cx.bind_keys(crate::screens::home::key_bindings());
     cx.bind_keys(crate::screens::cockpit::key_bindings());
     cx.bind_keys(crate::screens::inbox::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
     cx.bind_keys(crate::screens::description::key_bindings());
 }
 
-/// Logical window width under which the header is compact: tighter sections and the live
-/// counters folded into one chip. The section labels show at every width.
-const HEADER_COMPACT_BELOW: f32 = 1560.;
-/// Logical window width from which the live counters are spelled out in the header.
-const HEADER_WIDE_FROM: f32 = 1900.;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HeaderSize {
-    Compact,
-    Regular,
-    Wide,
-}
-
-impl HeaderSize {
-    fn of(width: f32) -> Self {
-        if width < HEADER_COMPACT_BELOW {
-            Self::Compact
-        } else if width < HEADER_WIDE_FROM {
-            Self::Regular
-        } else {
-            Self::Wide
-        }
-    }
-}
-
-/// The header sections, in order: `(element id, label key, icon, section)`. Ctrl+1 … Ctrl+4
-/// follow this order (DESIGN.md "Navigation").
-const NAV: [(&str, &str, AppIcon, NavTarget); 4] = [
-    ("nav-home", "ui.nav.home", AppIcon::Home, NavTarget::Home),
+/// The two views of the tasks, in the header: `(element id, label key, icon, section, shortcut)`.
+const NAV: [(&str, &str, AppIcon, NavTarget, &str); 2] = [
     (
-        "nav-tasks",
-        "ui.nav.tasks",
-        AppIcon::NavTasks,
-        NavTarget::Tasks,
+        "nav-board",
+        "ui.nav.board",
+        AppIcon::NavBoard,
+        NavTarget::Board,
+        "1",
     ),
-    ("nav-chats", "ui.nav.chats", AppIcon::Chat, NavTarget::Chats),
     (
-        "nav-config",
-        "ui.nav.config",
-        AppIcon::Settings,
-        NavTarget::Config,
+        "nav-thread",
+        "ui.nav.thread",
+        AppIcon::NavThread,
+        NavTarget::Thread,
+        "2",
     ),
 ];
 
 /// A header section. Several routes belong to one section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavTarget {
-    /// The dashboard, with the decision series and the review it opens.
-    Home,
-    /// The task list (with the task screen) or the kanban.
-    Tasks,
-    Chats,
-    /// Projects, agents, orchestrations and this machine.
+    /// Every task at a glance.
+    Board,
+    /// One task: its thread, its agents, its documents.
+    Thread,
+    /// Projects, agents, orchestrations, chats and this machine.
     Config,
 }
 
@@ -138,13 +108,13 @@ impl NavTarget {
     /// The section a route belongs to (`None` for "New task", reached from its button).
     pub fn of(route: &Route) -> Option<Self> {
         match route {
-            Route::Home | Route::Inbox | Route::Review(_) => Some(Self::Home),
-            Route::Cockpit | Route::Kanban => Some(Self::Tasks),
-            Route::Chats => Some(Self::Chats),
+            Route::Board | Route::Inbox => Some(Self::Board),
+            Route::Cockpit | Route::Review(_) => Some(Self::Thread),
             Route::Settings
             | Route::GlobalSettings
             | Route::Agents
             | Route::Orchestrations
+            | Route::Chats
             | Route::Concierge => Some(Self::Config),
             Route::NewTask => None,
         }
@@ -156,17 +126,14 @@ pub fn shortcut_text(key: &str) -> SharedString {
     trf("ui.header.shortcut", &[("key", key.to_string())])
 }
 
-/// The screens. The header has four sections ([`NavTarget`]); the routes keep their older names
-/// (`Cockpit` is the task list with the task screen, `Settings` the projects page of the
-/// configuration) so every `--screen` name still opens the same screen.
+/// The screens. The header has two views of the tasks and the settings ([`NavTarget`]); some
+/// `--screen` names are older than the screens and open the one that took their place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
-    /// The dashboard (default).
-    Home,
+    /// Every task at a glance (default).
+    Board,
     Cockpit,
-    /// The decision series ("À ton tour"), opened from the Home.
     Inbox,
-    Kanban,
     NewTask,
     Review(TaskId),
     Orchestrations,
@@ -183,18 +150,17 @@ impl Route {
     /// Name used by `--screen` on the command line.
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
-            "home" | "home-empty" => Self::Home,
+            "board" | "home" | "home-empty" | "kanban" => Self::Board,
             name if crate::client::concierge::MockCase::of_screen(name)
                 .is_some_and(|_| name.starts_with("home-")) =>
             {
-                Self::Home
+                Self::Board
             }
             "cockpit" | "tasks" => Self::Cockpit,
             "config" => Self::Settings,
             "inbox" | "inbox-empty" => Self::Inbox,
             // The mock demo has one review waiting (`t-theme`).
             "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
-            "kanban" => Self::Kanban,
             "new-task" => Self::NewTask,
             // Editor demos (batch F): the screen and a state of it.
             "orchestrations" | "orch-yaml" | "orch-invalid" | "orch-form-error" | "orch-new"
@@ -220,6 +186,9 @@ pub struct Shell {
     pub route: Route,
     /// Project filter of the header (`None` = all projects).
     pub project: Option<ProjectId>,
+    /// The filter of the tasks, put back when the human leaves the Configuration (whose pages
+    /// use `project` for the project they edit).
+    task_filter: Option<ProjectId>,
     pub project_menu: bool,
     /// Projects of the root folder that can be added (read when the project menu opens).
     pub addable_projects: Vec<ProjectId>,
@@ -231,15 +200,12 @@ pub struct Shell {
     /// The "Closed" section of the task list.
     pub closed_tasks: close_task::ClosedTasksState,
     pub cockpit: cockpit::CockpitState,
-    pub home: home::HomeState,
-    /// The view of the Tasks section the user left: the list (`Cockpit`) or the kanban.
-    pub last_tasks: Route,
+    pub board: board::BoardState,
     /// The page of the Configuration section the user left.
     pub last_config: Route,
     /// `--screen tooltips` (mock): the tooltips drawn side by side, to review them.
     pub tooltip_gallery: bool,
     pub inbox: inbox::InboxState,
-    pub kanban: kanban::KanbanState,
     pub new_task: new_task::NewTaskState,
     pub review: review::ReviewState,
     pub orchestrations: orchestrations::OrchState,
@@ -276,6 +242,7 @@ impl Shell {
             focus: cx.focus_handle(),
             route,
             project: None,
+            task_filter: None,
             project_menu: false,
             addable_projects: Vec::new(),
             launch: None,
@@ -283,12 +250,10 @@ impl Shell {
             close_task: None,
             closed_tasks: close_task::ClosedTasksState::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
-            home: home::HomeState::new(cx),
-            last_tasks: Route::Cockpit,
+            board: board::BoardState::default(),
             last_config: Route::Settings,
             tooltip_gallery: false,
             inbox: inbox::InboxState::default(),
-            kanban: kanban::KanbanState::new(window, cx),
             new_task: new_task::NewTaskState::new(window, cx),
             review: review::ReviewState::new(window, cx),
             orchestrations: orchestrations::OrchState::default(),
@@ -394,7 +359,7 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => self.new_task.fill(&self.store),
-            Route::Home | Route::Inbox | Route::Kanban | Route::GlobalSettings => {}
+            Route::Board | Route::Inbox | Route::GlobalSettings => {}
         }
         cx.notify();
     }
@@ -431,10 +396,14 @@ impl Shell {
             self.project_menu = false;
             return;
         }
-        match NavTarget::of(&route) {
-            Some(NavTarget::Tasks) => self.last_tasks = route.clone(),
-            Some(NavTarget::Config) => self.last_config = route.clone(),
+        let in_config = |route: &Route| NavTarget::of(route) == Some(NavTarget::Config);
+        match (in_config(&self.route), in_config(&route)) {
+            (false, true) => self.task_filter = self.project.clone(),
+            (true, false) => self.project = self.task_filter.take(),
             _ => {}
+        }
+        if in_config(&route) {
+            self.last_config = route.clone();
         }
         self.route = route;
         self.project_menu = false;
@@ -442,12 +411,11 @@ impl Shell {
         cx.notify();
     }
 
-    /// Opens a header section: Tasks and Configuration come back to the view the user left.
+    /// Opens a header section; the Configuration comes back to the page the user left.
     pub fn go_section(&mut self, target: NavTarget, window: &mut Window, cx: &mut Context<Self>) {
         let route = match target {
-            NavTarget::Home => Route::Home,
-            NavTarget::Tasks => self.last_tasks.clone(),
-            NavTarget::Chats => Route::Chats,
+            NavTarget::Board => Route::Board,
+            NavTarget::Thread => Route::Cockpit,
             NavTarget::Config => self.last_config.clone(),
         };
         self.go(route, window, cx);
@@ -481,7 +449,7 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => self.new_task.prepare(self.project.clone(), &self.store),
-            Route::Home | Route::Inbox | Route::Kanban => {}
+            Route::Board | Route::Inbox => {}
         }
     }
 
@@ -496,22 +464,12 @@ impl Shell {
             .map(|t| t.id)
     }
 
-    /// Opens the header section `index` (Ctrl+1 to Ctrl+4). Not while the service is down: the
-    /// start-up screens have no sections.
-    fn go_nav(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens a header section from the keyboard. Not while the service is down: the start-up
+    /// screens have no sections.
+    fn go_nav(&mut self, target: NavTarget, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.service.state(), ServiceState::Running { .. }) {
-            self.go_section(NAV[index].3, window, cx);
+            self.go_section(target, window, cx);
         }
-    }
-
-    /// What waits for the human in the filtered project: the header badge, the Home and the
-    /// task list read this one count.
-    pub fn your_turn(&self) -> viewmodel::YourTurnCount {
-        viewmodel::your_turn_count(
-            &self.store.tasks,
-            &self.store.inbox,
-            self.project.as_ref().map(|p| p.as_str()),
-        )
     }
 
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
@@ -592,7 +550,6 @@ impl Shell {
     pub fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         honeypot_i18n::set_locale(code);
         self.cockpit = self.cockpit.rebuilt(&mut self.store, window, cx);
-        self.kanban = kanban::KanbanState::new(window, cx);
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.review = review::ReviewState::new(window, cx);
         self.chats = chats::ChatsState::new(window, cx);
@@ -654,141 +611,52 @@ impl Shell {
         }
     }
 
-    fn nav_item(
-        &self,
-        index: usize,
-        badge: Option<viewmodel::YourTurnCount>,
-        size: HeaderSize,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let (id, key, name, target) = NAV[index];
-        let selected = NavTarget::of(&self.route) == Some(target);
-        let label = tr(key);
-        let mut item = div()
-            .id(id)
+    /// The "Board / Thread" switch.
+    fn nav(&self, cx: &mut Context<Self>) -> Div {
+        let mut nav = div()
             .flex()
             .flex_none()
             .items_center()
-            .gap_1p5()
-            .h(px(32.))
-            .px(px(if size == HeaderSize::Compact { 8. } else { 10. }))
-            .rounded(theme::radius_small())
-            .text_size(px(theme::TEXT_SECONDARY))
-            .font_weight(FontWeight::MEDIUM)
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .role(Role::Tab)
-            .aria_label(label.clone())
-            .on_click(cx.listener(move |this, _, window, cx| this.go_section(target, window, cx)))
-            .child(icon(name, ICON))
-            .child(label.clone());
-        item = if selected {
-            item.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT))
-        } else {
-            item.text_color(c(theme::TEXT_SUBTLE))
-                .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
-        };
-        let count = badge.filter(|n| n.decisions + n.tasks > 0);
-        if let Some(n) = count {
-            // The one accent of the header: what waits for the user. It counts decisions; the
-            // tooltip says on how many tasks, in the words of the Home and the task list.
-            let shown = if n.decisions > 0 {
-                n.decisions
-            } else {
-                n.tasks
-            };
-            item = item.child(
-                div()
-                    .min_w(px(18.))
-                    .px(px(5.))
-                    .rounded_full()
-                    .bg(c(theme::ACCENT))
-                    .text_color(c(theme::TEXT))
-                    .text_size(px(theme::TEXT_META))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_center()
-                    .child(shown.to_string()),
-            );
-        }
-        let mut tooltip = vec![label, shortcut_text(&(index + 1).to_string())];
-        if let Some(n) = count {
-            tooltip.insert(
-                1,
-                trf(
-                    "ui.header.your_turn",
-                    &[("count", viewmodel::your_turn_text(n))],
-                ),
-            );
-        }
-        with_tooltip_lines(focusable(item), tooltip)
-    }
-
-    /// Live counters: "2 actifs · 2 en attente", counted by the same function as the Home
-    /// groups (in the filtered project). From 1900 px the harness slots follow inline; below,
-    /// they are in the tooltip.
-    fn counters(&self, size: HeaderSize) -> AnyElement {
-        let project = self.project.as_ref().map(|p| p.as_str());
-        let live = viewmodel::live_counts(&self.store.tasks, project);
-        let (active, waiting) = viewmodel::live_counts_texts(live);
-        let harnesses = viewmodel::harness_usage_text(&self.store.counters);
-        let running_color = if live.running > 0 {
-            viewmodel::StateFamily::Runs.color()
-        } else {
-            theme::TEXT_SUBTLE
-        };
-        let part = |name: AppIcon, color: u32, text: String| {
-            div()
+            .gap_0p5()
+            .p(px(3.))
+            .rounded(theme::radius())
+            .bg(c(theme::SURFACE_MUTED));
+        for (id, key, name, target, shortcut) in NAV {
+            let label = tr(key);
+            let mut item = div()
+                .id(id)
                 .flex()
                 .items_center()
-                .gap_1()
-                .child(icon_colored(name, ICON_SMALL, color))
-                .child(text)
-        };
-        let mut chip = div()
-            .id("header-counters")
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .h(px(28.))
-            .px_2()
-            .rounded(theme::radius_small())
-            .whitespace_nowrap()
-            .text_size(px(theme::TEXT_META))
-            .text_color(c(theme::TEXT_SUBTLE))
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .child(part(
-                viewmodel::TaskState::Running.icon(),
-                running_color,
-                active,
-            ))
-            .child("·")
-            .child(part(
-                viewmodel::TaskState::WaitingSlot.icon(),
-                theme::TEXT_SUBTLE,
-                waiting,
+                .gap_2()
+                .h(px(34.))
+                .px(px(14.))
+                .rounded(theme::radius_small())
+                .border_1()
+                .text_size(px(theme::TEXT_BODY))
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .role(Role::Tab)
+                .aria_label(label.clone())
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.go_section(target, window, cx)),
+                )
+                .child(icon(name, ICON))
+                .child(label.clone());
+            item = if NavTarget::of(&self.route) == Some(target) {
+                item.bg(c(theme::SURFACE))
+                    .border_color(c(theme::BORDER_STRONG))
+                    .font_weight(FontWeight::SEMIBOLD)
+            } else {
+                item.border_color(gpui_kit::transparent_black())
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .hover(|s| s.text_color(c(theme::TEXT)))
+            };
+            nav = nav.child(with_tooltip_lines(
+                focusable(item),
+                vec![label, shortcut_text(shortcut)],
             ));
-        if size == HeaderSize::Wide && !harnesses.is_empty() {
-            chip = chip
-                .child("·")
-                .child(div().font_family(theme::MONO).child(harnesses));
         }
-        let mut lines = vec![
-            tr("ui.header.counters_title"),
-            trn("ui.home.calm.running", live.running),
-            trn("ui.home.calm.waiting", live.waiting_slot),
-        ];
-        if !self.store.counters.harnesses.is_empty() {
-            lines.push(tr("ui.header.counters_slots"));
-            lines.extend(
-                self.store
-                    .counters
-                    .harnesses
-                    .iter()
-                    .map(|h| SharedString::from(format!("{} {}/{}", h.name, h.used, h.total))),
-            );
-        }
-        with_tooltip_lines(focusable(chip), lines).into_any_element()
+        nav
     }
 
     /// The service chip, only when the service has a problem (DESIGN.md "Navigation"): its state
@@ -854,73 +722,27 @@ impl Shell {
         Some(with_tooltip_lines(focusable(chip), lines))
     }
 
-    fn header(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = HeaderSize::of(f32::from(window.viewport_size().width));
-        let project_label: SharedString = match &self.project {
-            Some(p) => settings::project_name(self, p).into(),
-            None => tr("ui.header.all_projects"),
-        };
-        // The count of the Home and the task list, in the filtered project.
-        let waiting = self.your_turn();
-        let switcher = div()
-            .id("project-switcher")
-            .flex()
-            .flex_shrink(1.)
-            .min_w_0()
-            .max_w(px(if size == HeaderSize::Compact {
-                180.
-            } else {
-                240.
-            }))
-            .items_center()
-            .gap_1p5()
-            .px(px(10.))
-            .h(px(32.))
-            .rounded(theme::radius_small())
-            .border_1()
-            .border_color(c(theme::BORDER_STRONG))
-            .text_size(px(theme::TEXT_SECONDARY))
-            .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
-            .role(Role::Button)
-            .aria_label(project_label.clone())
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.project_menu {
-                    this.project_menu = false;
-                    cx.notify();
-                } else {
-                    this.open_project_menu(window, cx);
-                }
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(project_label.clone()),
-            )
-            .child(icon_colored(
-                AppIcon::ChevronDown,
-                ICON_SMALL,
-                theme::TEXT_SUBTLE,
-            ));
-        let switcher = with_tooltip(focusable(switcher), project_label);
-        let mut nav = div().flex().flex_none().items_center().gap_0p5();
-        for (index, entry) in NAV.iter().enumerate() {
-            let badge = (entry.3 == NavTarget::Home).then_some(waiting);
-            nav = nav.child(self.nav_item(index, badge, size, cx));
+    fn header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let in_config = NavTarget::of(&self.route) == Some(NavTarget::Config);
+        let mut settings = square_button(
+            "nav-config",
+            AppIcon::Tune,
+            vec![tr("ui.nav.config"), shortcut_text("3")],
+            SquareKind::Ghost,
+        )
+        .on_click(
+            cx.listener(|this, _, window, cx| this.go_section(NavTarget::Config, window, cx)),
+        );
+        if in_config {
+            settings = settings
+                .bg(c(theme::SURFACE_MUTED))
+                .text_color(c(theme::TEXT));
         }
-        let new_task = with_tooltip(
-            button_with_icon(
-                "new-task",
-                AppIcon::Plus,
-                tr("ui.header.new_task"),
-                BtnKind::Primary,
-            ),
-            shortcut_text("N"),
+        let new_task = square_button(
+            "new-task",
+            AppIcon::Plus,
+            vec![tr("ui.header.new_task"), shortcut_text("N")],
+            SquareKind::Primary,
         )
         .on_click(cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx)));
         div()
@@ -928,8 +750,8 @@ impl Shell {
             .flex_none()
             .items_center()
             .gap_3()
-            .h(px(52.))
-            .px_4()
+            .h(px(64.))
+            .px(px(32.))
             .bg(c(theme::SURFACE))
             .border_b_1()
             .border_color(c(theme::BORDER))
@@ -938,33 +760,80 @@ impl Shell {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap_2()
-                    .child(img(crate::logo::header_logo()).size(px(24.)))
+                    .gap_2p5()
+                    .mr_3()
+                    .child(img(crate::logo::header_logo()).size(px(26.)))
                     .child(
-                        // Wordmark: "Pot" in the brand gold. A logo, so the accent rule
-                        // ("accent = your turn") does not apply here.
                         div()
-                            .flex()
-                            .text_size(px(16.))
+                            .text_size(px(17.))
                             .font_weight(FontWeight::BOLD)
-                            .child("Honey")
-                            .child(div().text_color(c(theme::ACCENT)).child("Pot")),
+                            .child("HoneyPot"),
                     ),
             )
-            .child(switcher)
-            .child(nav)
+            .child(self.nav(cx))
             .child(div().flex_1())
-            .child(self.counters(size))
             .children(self.service_chip(cx))
+            .child(settings)
             .child(new_task)
+    }
+
+    /// The project filter, with its menu under it when open. `right`: the menu keeps to the
+    /// right edge of the button.
+    pub fn project_filter(&mut self, right: bool, cx: &mut Context<Self>) -> Div {
+        let label: SharedString = match &self.project {
+            Some(p) => self.store.project_name(p).into(),
+            None => tr("ui.header.all_projects"),
+        };
+        let button = div()
+            .id("project-switcher")
+            .flex()
+            .max_w(px(260.))
+            .h(px(40.))
+            .px(px(13.))
+            .items_center()
+            .gap_2()
+            .rounded(theme::radius_small())
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .bg(c(theme::SURFACE))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.project_menu {
+                    this.project_menu = false;
+                    cx.notify();
+                } else {
+                    this.open_project_menu(window, cx);
+                }
+            }))
+            .child(icon(AppIcon::Filter, ICON_SMALL))
+            .child(div().min_w_0().truncate().child(label.clone()))
+            .child(icon(AppIcon::ChevronDown, ICON_SMALL));
+        let menu = self.project_menu.then(|| {
+            let place = div().absolute().top(px(46.));
+            let place = if right {
+                place.right_0()
+            } else {
+                place.left_0()
+            };
+            deferred(place.child(self.project_menu_view(cx)))
+        });
+        div()
+            .relative()
+            .flex_none()
+            .child(with_tooltip(focusable(button), label))
+            .children(menu)
     }
 
     fn project_menu_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut menu = div()
-            .absolute()
-            .top(px(46.))
-            .left(px(120.))
-            .w(px(240.))
+            .id("project-menu")
+            .occlude()
+            .w(px(280.))
+            .max_h(px(480.))
+            .overflow_y_scroll()
             .p_1()
             .flex()
             .flex_col()
@@ -1079,10 +948,15 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|this, _: &NewTask, window, cx| this.go(Route::NewTask, window, cx)),
             )
-            .on_action(cx.listener(|this, _: &GoHome, window, cx| this.go_nav(0, window, cx)))
-            .on_action(cx.listener(|this, _: &GoTasks, window, cx| this.go_nav(1, window, cx)))
-            .on_action(cx.listener(|this, _: &GoChats, window, cx| this.go_nav(2, window, cx)))
-            .on_action(cx.listener(|this, _: &GoConfig, window, cx| this.go_nav(3, window, cx)))
+            .on_action(cx.listener(|this, _: &GoBoard, window, cx| {
+                this.go_nav(NavTarget::Board, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GoThread, window, cx| {
+                this.go_nav(NavTarget::Thread, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GoConfig, window, cx| {
+                this.go_nav(NavTarget::Config, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &CloseDialog, _, cx| {
                 if this.close_top_dialog() {
                     cx.notify();
@@ -1109,10 +983,9 @@ impl Render for Shell {
             onboarding::render_ready(self, cx)
         } else {
             match self.route.clone() {
-                Route::Home => home::render(self, window, cx),
+                Route::Board => board::render(self, window, cx),
                 Route::Cockpit => cockpit::render(self, window, cx),
                 Route::Inbox => inbox::render(self, window, cx),
-                Route::Kanban => kanban::render(self, window, cx),
                 Route::NewTask => new_task::render(self, window, cx),
                 Route::Review(_) => review::render(self, window, cx),
                 // The Configuration section: its sub-navigation, then the page.
@@ -1136,10 +1009,13 @@ impl Render for Shell {
                     let page = concierge::render(self, window, cx);
                     config::render(self, page, window, cx)
                 }
-                Route::Chats => chats::render(self, window, cx),
+                Route::Chats => {
+                    let page = chats::render(self, window, cx);
+                    config::render(self, page, window, cx)
+                }
             }
         };
-        root = root.child(self.header(window, cx));
+        root = root.child(self.header(cx));
         // A lost connection explains the other errors: it is shown alone.
         let banner = match (&self.store.connection, &self.store.error) {
             (Some(reason), _) => Some(format!("{} {reason}", tr("ui.app.connection_lost"))),
@@ -1159,18 +1035,17 @@ impl Render for Shell {
         }
         root = root.child(div().flex_1().min_h_0().child(body));
         if self.project_menu {
-            root = root
-                .child(
-                    div()
-                        .id("project-menu-scrim")
-                        .absolute()
-                        .size_full()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.project_menu = false;
-                            cx.notify();
-                        })),
-                )
-                .child(self.project_menu_view(cx));
+            // The menu itself is drawn by the filter button, above this.
+            root = root.child(
+                div()
+                    .id("project-menu-scrim")
+                    .absolute()
+                    .size_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.project_menu = false;
+                        cx.notify();
+                    })),
+            );
         }
         if self.launch.is_some() {
             root = root.child(launch::render(self, cx));

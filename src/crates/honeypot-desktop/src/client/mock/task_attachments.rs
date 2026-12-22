@@ -49,6 +49,23 @@ pub(super) fn sample_details() -> std::collections::HashMap<TaskId, (String, Vec
         ),
     );
     details.insert(TaskId::from(UNDESCRIBED), (String::new(), vec![]));
+    let mut describe = |task: &str, text: &str| {
+        details.insert(TaskId::from(task), (text.to_owned(), vec![]));
+    };
+    describe(
+        super::board::BIG_TASK,
+        "Rendre le site plus rapide, en partant de l'audit d'Antigravity.\nLes points de l'audit \
+         sont répartis en 7 lots. Chaque lot est relu par un autre agent avant la fusion.",
+    );
+    describe(
+        "t-csv",
+        "L'export des inscrits perd l'heure d'arrivée. Il faut la remettre dans le fichier.",
+    );
+    describe(
+        "t-idee",
+        "Lire la documentation des deux outils, puis faire un tableau : prix, installation, \
+         alertes.",
+    );
     details
 }
 

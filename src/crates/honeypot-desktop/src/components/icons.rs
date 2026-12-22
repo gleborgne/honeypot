@@ -132,9 +132,20 @@ app_icons! {
     MoveDown => ArrowDown,
     Info => Info,
     // Header navigation (one icon per section).
-    NavTasks => ListChecks,
-    NavKanban => Columns3,
-    NavList => List,
+    NavBoard => List,
+    NavThread => MessageCircle,
+    Tune => SlidersHorizontal,
+    Filter => Funnel,
+    // Agents column of the thread.
+    ViewTree => ListTree,
+    PanelFold => PanelLeftClose,
+    PanelShow => PanelLeftOpen,
+    PanelDetails => PanelRight,
+    Later => Bookmark,
+    Asking => CircleQuestionMark,
+    Verified => BadgeCheck,
+    Doing => CircleDashed,
+    Note => StickyNote,
     // Configuration sub-navigation.
     Folder => Folder,
     Machine => Monitor,
@@ -148,7 +159,7 @@ app_icons! {
     ImageUpload => ImageUp,
     ImageMissing => ImageOff,
     Unlinked => Unlink,
-    // Concierge (spec §17): its settings page and the Home panel.
+    // Concierge (spec §17): its settings page and the Board panel.
     Concierge => ConciergeBell,
     ChevronUp => ChevronUp,
     Spinner => LoaderCircle,

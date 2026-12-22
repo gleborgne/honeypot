@@ -1,4 +1,4 @@
-//! The concierge (spec §17): the "Point du concierge" panel at the top of the Home, and its
+//! The concierge (spec §17): the "Point du concierge" panel at the top of the Board, and its
 //! page in the Configuration section (agent file, on/off, schedule, budget, state).
 //!
 //! The logic (when the panel shows, what the refresh button can do) is in `crate::concierge`.
@@ -312,9 +312,9 @@ fn open_agent_file(shell: &mut Shell) {
     }
 }
 
-// ------------------------------------------------------------------ the Home panel
+// ------------------------------------------------------------------ the Board panel
 
-/// The task a digest link opens: only tasks the Home knows (a closed task is not a link).
+/// The task a digest link opens: only tasks the Board knows (a closed task is not a link).
 fn open_digest_link(
     weak: WeakEntity<Shell>,
     known: Vec<(String, String)>,
@@ -334,7 +334,7 @@ fn open_digest_link(
     }
 }
 
-/// The panel above the Home's calculated summary: the digest, or why there is none. `None`
+/// The panel above the Board's calculated summary: the digest, or why there is none. `None`
 /// when the concierge shows nothing (off, no agent, not on this service).
 pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let view = shell.store.concierge.as_ref()?;

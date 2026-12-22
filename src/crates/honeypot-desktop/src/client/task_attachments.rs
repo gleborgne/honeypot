@@ -100,12 +100,8 @@ struct ApiAttachments {
     attachments: Vec<TaskAttachment>,
 }
 
-fn attachments_path(project: &ProjectId, task: &TaskId) -> String {
-    format!(
-        "/projects/{}/tasks/{}/attachments",
-        segment(project.as_str()),
-        segment(task.as_str())
-    )
+fn attachments_path(task: &TaskId) -> String {
+    format!("/tasks/{}/attachments", segment(task.as_str()))
 }
 
 /// The error of a refused upload. `413` and `415` may come without a JSON body (a limit of the
@@ -127,22 +123,22 @@ pub fn upload_error(status: u16, body: &str) -> ClientError {
 impl TaskAttachmentClient for HttpClient {
     fn task_attachments(
         &self,
-        project: &ProjectId,
+        _project: &ProjectId,
         task: &TaskId,
     ) -> ClientResult<Vec<TaskAttachment>> {
-        let list: ApiAttachments = self.get(&attachments_path(project, task))?;
+        let list: ApiAttachments = self.get(&attachments_path(task))?;
         Ok(list.attachments)
     }
 
     fn upload_task_attachment(
         &self,
-        project: &ProjectId,
+        _project: &ProjectId,
         task: &TaskId,
         name: &str,
         media_type: &str,
         bytes: Vec<u8>,
     ) -> ClientResult<UploadedAttachment> {
-        let path = format!("{}?name={}", attachments_path(project, task), segment(name));
+        let path = format!("{}?name={}", attachments_path(task), segment(name));
         let (status, text) = self.send_bytes(Method::POST, &path, media_type, &bytes)?;
         if !(200..300).contains(&status) {
             return Err(upload_error(status, &text));
@@ -152,13 +148,13 @@ impl TaskAttachmentClient for HttpClient {
 
     fn delete_task_attachment(
         &self,
-        project: &ProjectId,
+        _project: &ProjectId,
         task: &TaskId,
         file: &str,
     ) -> ClientResult<()> {
         self.send(
             Method::DELETE,
-            &format!("{}/{}", attachments_path(project, task), segment(file)),
+            &format!("{}/{}", attachments_path(task), segment(file)),
             None,
         )?;
         Ok(())
@@ -166,17 +162,13 @@ impl TaskAttachmentClient for HttpClient {
 
     fn set_task_description(
         &self,
-        project: &ProjectId,
+        _project: &ProjectId,
         task: &TaskId,
         description: &str,
     ) -> ClientResult<()> {
         self.send(
             Method::PATCH,
-            &format!(
-                "/projects/{}/tasks/{}",
-                segment(project.as_str()),
-                segment(task.as_str())
-            ),
+            &format!("/tasks/{}", segment(task.as_str())),
             Some(&json!({ "description": description })),
         )?;
         Ok(())

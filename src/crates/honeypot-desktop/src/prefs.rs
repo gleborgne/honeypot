@@ -1,5 +1,5 @@
-//! Small per-machine choices of the window, kept between runs: the digest the user folded on the
-//! Home. A JSON file in the data folder (live state never goes in the root folder, spec §14).
+//! Small per-machine choices of the window, kept between runs: the folded digest, the last recipe
+//! launched, the view of the agents. A JSON file in the data folder (live state never goes in the root folder, spec §14).
 //!
 //! Never an error for the user: when the file cannot be read or written the choice only lasts
 //! until the app closes. In `--mock` mode nothing is written ([`keep_in_memory`]).
@@ -14,6 +14,10 @@ use serde::{Deserialize, Serialize};
 struct Prefs {
     /// The `published_at` (RFC 3339) of the digest the user folded: a newer digest opens again.
     folded_digest: Option<String>,
+    /// The orchestration launched last: the first choice of the next launch.
+    last_recipe: Option<String>,
+    /// The Agents column shows its inbox view, not the tree.
+    agents_inbox: bool,
 }
 
 struct State {
@@ -70,9 +74,39 @@ pub fn set_digest_folded(published_at: &str, folded: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.folded_digest = folded.then(|| published_at.to_owned());
+    save(&st);
+}
+
+fn save(st: &State) {
     if let (Some(path), Ok(text)) = (&st.path, serde_json::to_string(&st.prefs)) {
         let _ = std::fs::write(path, text);
     }
+}
+
+pub fn last_recipe() -> Option<String> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.last_recipe.clone()
+}
+
+pub fn set_last_recipe(name: &str) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.last_recipe = Some(name.to_owned());
+    save(&st);
+}
+
+pub fn agents_inbox() -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.agents_inbox
+}
+
+pub fn set_agents_inbox(inbox: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.agents_inbox = inbox;
+    save(&st);
 }
 
 #[cfg(test)]

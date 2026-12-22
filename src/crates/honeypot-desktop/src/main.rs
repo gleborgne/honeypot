@@ -23,8 +23,9 @@
 //!   `dialog-revoke-permission`, `dialog-unsaved-guard`, `dialog-unsaved-guard-agent`,
 //!   `dialog-unsaved-guard-orch`, `dialog-catalog-new`, `dialog-catalog-new-agent`,
 //!   `dialog-catalog-delete`, `dialog-catalog-delete-agent`.
-//! - Home: `home` (the sample tasks), `home-empty` (nothing waits for the user).
-//! - Concierge (§17): `home-digest` (the digest on the Home), `home-digest-running`,
+//! - Board: `board` (the sample tasks; `home` and `kanban` are accepted too), `home-empty`
+//!   (nothing waits for the user).
+//! - Concierge (§17): `home-digest` (the digest on the Board), `home-digest-running`,
 //!   `home-digest-none`, `home-digest-exhausted`, `home-digest-failed`, `home-digest-off`
 //!   (nothing shown), `concierge-settings`, `concierge-settings-new` (no agent file yet),
 //!   `concierge-settings-error` (an agent file that does not read).
@@ -44,6 +45,7 @@
 //! screens at several sizes). Without it the window opens at 1360x860.
 
 mod app;
+mod board;
 mod catalog_draft;
 mod client;
 mod components;
@@ -254,7 +256,7 @@ fn main() {
         .screen
         .as_deref()
         .and_then(Route::from_name)
-        .unwrap_or(Route::Home);
+        .unwrap_or(Route::Board);
     let task = args.task.as_deref().map(|task| {
         (
             honeypot_core::TaskId::from(task),

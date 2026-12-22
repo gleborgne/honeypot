@@ -101,13 +101,13 @@ fn startup_step(name: &str) -> Option<Step> {
 const OWN: &[(&str, &str)] = &[
     ("dialog-close-task", "cockpit"),
     ("dialog-close-task-report", "cockpit"),
-    ("dialog-launch", "kanban"),
+    ("dialog-launch", "board"),
     ("dialog-cancel-step", "cockpit"),
     ("dialog-cancel-execution", "cockpit"),
     ("dialog-rewind", "cockpit"),
     ("dialog-force-rewind", "cockpit"),
     ("dialog-review-rollback", "review"),
-    ("menu-project", "cockpit"),
+    ("menu-project", "board"),
     ("tooltips", "cockpit"),
     // Decide fast and safely: the decision card on the task screen, the review asking for
     // changes, a permission and a failure chosen in the inbox.

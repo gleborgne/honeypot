@@ -46,6 +46,13 @@ pub(super) enum Key {
     ExecutionById(TaskId, ExecutionId),
     Quotas,
     TaskAttachments(ProjectId, TaskId),
+    Board,
+    BoardTask(TaskId),
+    Thread(TaskId),
+    TaskAgents(TaskId),
+    Documents(TaskId),
+    Document(TaskId, String),
+    Notes(TaskId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +77,13 @@ pub(super) enum Value {
     TaskInfo(Box<TaskInfo>),
     Quotas(Vec<QuotaState>),
     TaskAttachments(Vec<TaskAttachment>),
+    Board(Vec<board::BoardTask>),
+    BoardTask(Box<board::BoardTask>),
+    Thread(Box<board::TaskThread>),
+    TaskAgents(Vec<board::RunAgents>),
+    Documents(Vec<board::DocumentSummary>),
+    Document(Box<board::DocumentDetail>),
+    Notes(Vec<board::TaskNote>),
 }
 
 fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
@@ -104,6 +118,13 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::TaskAttachments(project, task) => {
             Value::TaskAttachments(client.task_attachments(project, task)?)
         }
+        Key::Board => Value::Board(client.board()?),
+        Key::BoardTask(task) => Value::BoardTask(Box::new(client.board_task(task)?)),
+        Key::Thread(task) => Value::Thread(Box::new(client.thread(task)?)),
+        Key::TaskAgents(task) => Value::TaskAgents(client.task_agents(task)?),
+        Key::Documents(task) => Value::Documents(client.documents(task)?),
+        Key::Document(task, name) => Value::Document(Box::new(client.document(task, name)?)),
+        Key::Notes(task) => Value::Notes(client.notes(task)?),
     })
 }
 
@@ -458,10 +479,6 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.start_execution(task, options))
     }
 
-    fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
-        self.wrote(self.inner.reorder_todo(project, order))
-    }
-
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
         self.read(Key::Execution(task.clone()), |v| match v {
             Value::Execution(x) => Some(x.as_deref().cloned()),
@@ -581,7 +598,7 @@ impl ServiceClient for CachedClient {
         self.inner.harness_health()
     }
 
-    // The concierge: the view is cached (the Home shows it); a write invalidates it, and the
+    // The concierge: the view is cached (the Board shows it); a write invalidates it, and the
     // service's `concierge_changed` frame (any event) reads it again.
     fn concierge(&self) -> ClientResult<Option<concierge::ConciergeView>> {
         self.read(Key::Concierge, |v| match v {
@@ -761,6 +778,7 @@ mod tests {
             }
         }
         impl TaskAttachmentClient for MockDown {}
+        impl super::super::board::BoardClient for MockDown {}
         impl ServiceClient for MockDown {
             fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
                 Err(ClientError::Unavailable("down".into()))
@@ -799,9 +817,6 @@ mod tests {
                 unimplemented!()
             }
             fn start_execution(&self, _: &TaskId, _: LaunchOptions) -> ClientResult<ExecutionId> {
-                unimplemented!()
-            }
-            fn reorder_todo(&self, _: &ProjectId, _: Vec<TaskId>) -> ClientResult<()> {
                 unimplemented!()
             }
             fn execution(&self, _: &TaskId) -> ClientResult<Option<ExecutionView>> {

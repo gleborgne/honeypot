@@ -117,7 +117,7 @@ fn use_root(shell: &mut Shell, target: Target, window: &mut Window, cx: &mut Con
             st.ready = true;
             st.step = Step::Project;
             shell.service.start();
-            shell.go(Route::Cockpit, window, cx);
+            shell.go(Route::Board, window, cx);
         }
         Err(e) => {
             let message = Some(e.message());
@@ -896,7 +896,7 @@ fn first_project(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                     button("ready-later", tr("ui.onboarding.later"), BtnKind::Secondary).on_click(
                         cx.listener(|shell, _, window, cx| {
                             shell.startup.ready = false;
-                            shell.go(Route::Cockpit, window, cx);
+                            shell.go(Route::Board, window, cx);
                         }),
                     ),
                 ),
@@ -965,7 +965,7 @@ fn done(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                 button("done-later", tr("ui.onboarding.later"), BtnKind::Secondary).on_click(
                     cx.listener(|shell, _, window, cx| {
                         shell.startup.ready = false;
-                        shell.go(Route::Cockpit, window, cx);
+                        shell.go(Route::Board, window, cx);
                     }),
                 ),
             ),

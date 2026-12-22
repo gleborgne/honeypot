@@ -37,7 +37,7 @@
 //!   `config.diag.unknown_agent`. A diagnostic stores its key and arguments, and is rendered
 //!   at display time so that any front end (CLI, desktop UI) shows it in the user's language.
 //! - `config.severity.<level>`: severity labels.
-//! - `ui.<screen>.<element>`: desktop UI labels (later), e.g. `ui.kanban.column.todo`.
+//! - `ui.<screen>.<element>`: desktop UI labels (later), e.g. `ui.nav.agents`.
 //!
 //! Argument names are `snake_case` and describe the value (`path`, `name`, `id`), not its type.
 //!

@@ -338,6 +338,7 @@ mod tests {
             minutes_ago: 0,
             body,
             overdue: false,
+            concierge_until: None,
         }
     }
 

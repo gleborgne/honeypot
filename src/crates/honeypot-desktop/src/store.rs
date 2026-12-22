@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use honeypot_core::ProjectId;
 
+use crate::client::board::BoardTask;
 use crate::client::*;
 use crate::images::Thumbs;
 
@@ -13,6 +14,8 @@ pub struct Store {
     pub projects: Vec<ProjectSummary>,
     pub counters: Counters,
     pub tasks: Vec<TaskCard>,
+    /// The same tasks as the board sees them, the closed ones included.
+    pub board: Vec<BoardTask>,
     pub inbox: Vec<Decision>,
     /// Last client error, shown in a banner until the next successful refresh.
     pub error: Option<String>,
@@ -32,6 +35,7 @@ impl Store {
             projects: vec![],
             counters: Counters::default(),
             tasks: vec![],
+            board: vec![],
             inbox: vec![],
             error: None,
             connection: None,
@@ -52,6 +56,9 @@ impl Store {
         }
         if let Some(v) = self.keep(self.client.kanban()) {
             self.tasks = v;
+        }
+        if let Some(v) = self.keep(self.client.board()) {
+            self.board = v;
         }
         if let Some(v) = self.keep(self.client.inbox()) {
             self.inbox = v;
@@ -76,6 +83,18 @@ impl Store {
 
     pub fn task(&self, id: &honeypot_core::TaskId) -> Option<&TaskCard> {
         self.tasks.iter().find(|t| &t.id == id)
+    }
+
+    pub fn board_task(&self, id: &honeypot_core::TaskId) -> Option<&BoardTask> {
+        self.board.iter().find(|t| &t.id == id)
+    }
+
+    /// Name of a project, its id when it has none.
+    pub fn project_name(&self, id: &ProjectId) -> String {
+        self.projects
+            .iter()
+            .find(|p| &p.id == id)
+            .map_or_else(|| id.to_string(), ProjectSummary::label)
     }
 
     /// Decisions of the project filter (`None` = all projects).

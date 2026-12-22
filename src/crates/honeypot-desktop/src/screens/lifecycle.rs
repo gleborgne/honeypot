@@ -851,25 +851,3 @@ pub fn confirm_overlay(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElem
 }
 
 // ---------------------------------------------------------------- kanban
-
-/// "Relaunch" on an ended card of the kanban.
-pub fn kanban_relaunch(card: &TaskCard, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
-    let status = card.status?;
-    if viewmodel::primary_action(status, 0) != Some(PrimaryAction::Relaunch) {
-        return None;
-    }
-    let task = card.id.clone();
-    Some(
-        icon_button(
-            SharedString::from(format!("relaunch-{}", card.id)),
-            AppIcon::Relaunch,
-            tr("ui.lifecycle.action.relaunch"),
-            IconBtnKind::Ghost,
-        )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
-            this.launch = Some(LaunchDialog::for_task(&task, &this.store));
-            cx.notify();
-        })),
-    )
-}

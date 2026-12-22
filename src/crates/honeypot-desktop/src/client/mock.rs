@@ -16,6 +16,7 @@ use honeypot_core::{
 
 use super::*;
 
+mod board;
 pub(crate) mod task_attachments;
 
 pub struct MockClient {
@@ -50,6 +51,8 @@ struct State {
     task_files: Vec<(TaskId, task_attachments::MockFile)>,
     /// The concierge: its digest, its agent file and its settings.
     concierge: super::concierge::MockState,
+    /// Threads, agents and documents of the tasks.
+    board: board::Demo,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -128,7 +131,7 @@ impl MockClient {
         self
     }
 
-    /// A demo where nothing waits for the human at all (the calm Home): no decision, the tasks
+    /// A demo where nothing waits for the human at all (the calm Board): no decision, the tasks
     /// that waited for an answer run again, the failed and stopped ones are gone.
     pub fn without_waiting(self) -> Self {
         let this = self.without_decisions();
@@ -169,7 +172,7 @@ impl MockClient {
         self
     }
 
-    /// A demo with the concierge in a given state (the digest on the Home, its settings page).
+    /// A demo with the concierge in a given state (the digest on the Board, its settings page).
     pub fn with_concierge(self, case: super::concierge::MockCase) -> Self {
         self.lock().concierge = super::concierge::MockState::new(case, mock_ago);
         self
@@ -189,7 +192,7 @@ impl MockClient {
             orchestrations: sample_orchestrations(),
             log: sample_log(),
             chats: sample_chats(),
-            agent_chats: sample_agent_chats(),
+            agent_chats: [sample_agent_chats(), board::sample_agent_chats()].concat(),
             subscribers: Vec::new(),
             next_id: 1,
             added: Vec::new(),
@@ -202,6 +205,7 @@ impl MockClient {
                 super::concierge::MockCase::Digest,
                 mock_ago,
             ),
+            board: board::Demo::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);
@@ -904,26 +908,6 @@ impl ServiceClient for MockClient {
         Ok(())
     }
 
-    fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
-        let mut s = self.lock();
-        let slots: Vec<usize> = s
-            .tasks
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| &t.project == project && t.status.is_none())
-            .map(|(i, _)| i)
-            .collect();
-        let sorted: Vec<TaskCard> = order
-            .iter()
-            .filter_map(|id| s.tasks.iter().find(|t| &t.id == id).cloned())
-            .collect();
-        for (slot, card) in slots.into_iter().zip(sorted) {
-            s.tasks[slot] = card;
-        }
-        s.changed();
-        Ok(())
-    }
-
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
         let s = self.lock();
         let card = s
@@ -1005,10 +989,14 @@ impl ServiceClient for MockClient {
     }
 
     fn sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
-        if task_of_exec(execution).as_str() != LIVE_TASK {
+        let task = task_of_exec(execution);
+        let s = self.lock();
+        if task.as_str() == board::BIG_TASK {
+            return Ok(board::sessions(&s));
+        }
+        if task.as_str() != LIVE_TASK {
             return Ok(Vec::new());
         }
-        let s = self.lock();
         Ok(azure_lanes()
             .into_iter()
             .map(|lane| {
@@ -1111,6 +1099,7 @@ impl ServiceClient for MockClient {
             .position(|d| &d.id == request)
             .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
         let decision = s.decisions.remove(pos);
+        s.board.answered(&decision, &answer);
         if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
             if let Answer::AcceptProposal(edits) = answer.answer {
                 let id = TaskId::from(format!("t-new-{}", s.next_id));
@@ -1774,8 +1763,40 @@ fn sample_tasks() -> Vec<TaskCard> {
     );
     i18n.current_step = Some("corriger".into());
     i18n.activity.waiting_slot = Some("codex".into());
+    let mut wave = task(
+        board::BIG_TASK,
+        "inwink-front",
+        "Refacto perf, vague 2",
+        "feature-standard",
+        Some(WaitingAnswer),
+        3,
+        None,
+        vec![Badge::Question, Badge::Agents(4)],
+    );
+    wave.current_step = Some("implementation".into());
     let mut tasks = vec![
+        wave,
         codex,
+        task(
+            "t-rapports",
+            "inwink-front",
+            "Ranger les anciens rapports",
+            "bugfix",
+            None,
+            0,
+            None,
+            vec![],
+        ),
+        task(
+            "t-idee",
+            api::NO_PROJECT,
+            "Comparer deux outils de suivi des erreurs",
+            "feature-standard",
+            None,
+            0,
+            None,
+            vec![],
+        ),
         task(
             "t-trans",
             "honeypot",
@@ -1842,8 +1863,9 @@ fn sample_tasks() -> Vec<TaskCard> {
     for card in &mut tasks {
         let slot = card.activity.waiting_slot.take();
         card.activity = match card.id.as_str() {
+            board::BIG_TASK => activity(5, 126, 6 * 60, 23 * 60),
             "t-azure" => activity(3, 18, 20, 41),
-            // Quiet for 9 minutes: the Home says so.
+            // Quiet for 9 minutes: the Board says so.
             "t-quota" => activity(4, 12, 9 * 60, 35),
             "t-lint" => activity(1, 3, 3 * 60, 3),
             "t-mails" => activity(2, 6, 6 * 60, 15),
@@ -1893,6 +1915,7 @@ fn sample_decisions() -> Vec<Decision> {
         minutes_ago,
         body,
         overdue: false,
+        concierge_until: None,
     };
     let mut decisions = vec![
         d(
@@ -1923,6 +1946,32 @@ fn sample_decisions() -> Vec<Decision> {
             DecisionBody::Question {
                 text: "L'export CSV doit-il garder les dates en heure de Paris, ou passer en UTC (l'heure universelle, sans décalage) ? Les deux formats existent déjà dans le code.".into(),
                 options: vec!["Heure de Paris".into(), "UTC".into()],
+            },
+        ),
+        d(
+            "req-lot6",
+            board::BIG_TASK,
+            "Refacto perf, vague 2",
+            "inwink-front",
+            "chantier",
+            6,
+            DecisionBody::Question {
+                text: "Lot 6 : le cache des sessions peut-il garder les données 5 minutes ?".into(),
+                options: vec!["Oui, 5 minutes".into(), "Non, 1 minute".into()],
+            },
+        ),
+        d(
+            "prop-search",
+            board::BIG_TASK,
+            "Refacto perf, vague 2",
+            "inwink-front",
+            "chantier",
+            70,
+            DecisionBody::TaskProposal {
+                title: "La recherche recharge toute la page".into(),
+                description: "Je l'ai vu en travaillant sur le lot 4. Ce n'est pas dans l'audit : je n'y touche pas.".into(),
+                criteria: vec![],
+                proposed_by: "lot-4".into(),
             },
         ),
         d(
@@ -2038,6 +2087,7 @@ fn sample_decisions() -> Vec<Decision> {
             details,
         },
         overdue: false,
+        concierge_until: None,
     };
     let mut alerts = vec![
         stuck(
@@ -3139,26 +3189,6 @@ mod tests {
         let detail = client.chat(&chat).unwrap();
         assert_eq!(detail.summary.title, "Use the tokens");
         assert_eq!(detail.entries.len(), 3);
-    }
-
-    #[test]
-    fn reorder_only_touches_the_project_todo_slots() {
-        let client = MockClient::new();
-        let project = ProjectId::from("honeypot");
-        client
-            .reorder_todo(
-                &project,
-                vec![TaskId::from("t-trans"), TaskId::from("t-codex")],
-            )
-            .unwrap();
-        let order: Vec<String> = client
-            .kanban()
-            .unwrap()
-            .into_iter()
-            .filter(|t| t.status.is_none() && t.project == project)
-            .map(|t| t.id.to_string())
-            .collect();
-        assert_eq!(order, ["t-trans", "t-codex"]);
     }
 
     #[test]

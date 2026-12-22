@@ -11,6 +11,7 @@
 //! The DTOs below are what the screens need; `api.rs` maps the service's JSON onto them.
 
 pub mod api;
+pub mod board;
 pub mod cache;
 pub mod concierge;
 pub mod config;
@@ -177,11 +178,11 @@ pub struct TaskCard {
     pub depends_on: Vec<TaskId>,
     /// Name of the task it waits for (display only).
     pub depends_on_title: Option<String>,
-    /// Times and reasons of the latest execution (Home dashboard).
+    /// Times and reasons of the latest execution (the Board).
     pub activity: TaskActivity,
 }
 
-/// What the Home dashboard tells about a task's latest execution, besides its status.
+/// What the Board tells about a task's latest execution, besides its status.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TaskActivity {
     /// The latest execution, when the task has run (resume it from a list).
@@ -583,6 +584,8 @@ pub struct Decision {
     pub body: DecisionBody,
     /// The decision waits for longer than the human-wait threshold (`stall_alerts`).
     pub overdue: bool,
+    /// The concierge tries to answer it until then; the human may answer anyway.
+    pub concierge_until: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -833,6 +836,7 @@ pub struct ChatDetail {
 
 // ---------------------------------------------------------------- agent sessions and messages
 
+pub use board::BoardClient;
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
 pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
@@ -911,7 +915,7 @@ pub enum ServiceEvent {
 
 // ---------------------------------------------------------------- closed tasks
 
-/// A closed task (§8): out of the kanban and the task lists, it can be reopened.
+/// A closed task (§8): out of the Board and the task lists, it can be reopened.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClosedTask {
     pub id: TaskId,
@@ -949,7 +953,13 @@ pub struct ReleasedLine {
 /// Everything the UI needs from the service. Methods may block on the network: the UI reads
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
 pub trait ServiceClient:
-    config::ConfigClient + LifecycleClient + TaskAttachmentClient + Send + Sync + 'static
+    config::ConfigClient
+    + board::BoardClient
+    + LifecycleClient
+    + TaskAttachmentClient
+    + Send
+    + Sync
+    + 'static
 {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>>;
     /// Projects of the root folder not added yet: they can be added from the app.
@@ -970,14 +980,12 @@ pub trait ServiceClient:
     fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()>;
     /// Opens the launch of an execution for an existing task.
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId>;
-    /// Sorts the priorities of the "To do" column.
-    fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()>;
     /// Closed tasks of all projects, most recently closed first.
     fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>>;
     /// Closes a finished task and frees its worktrees, checkpoints and merged branches; returns
     /// what was freed and what was kept. The service refuses while an execution is live.
     fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>>;
-    /// Puts a closed task back in the kanban.
+    /// Puts a closed task back on the Board.
     fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()>;
 
     /// Latest execution of a task, `None` if it never started.

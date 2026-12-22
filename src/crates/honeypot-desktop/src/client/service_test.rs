@@ -321,19 +321,14 @@ fn lists_projects_and_follows_events_of_the_real_service() {
             },
         })
     };
-    let first = todo("First", LaunchWhen::Todo).unwrap();
+    todo("First", LaunchWhen::Todo).unwrap();
     let later = todo("Later", LaunchWhen::At("2099-01-01 08:00".into())).unwrap();
     assert_eq!(
         todo("Bad", LaunchWhen::At("someday".into())),
         Err(ClientError::BadDate("someday".into()))
     );
-    client
-        .reorder_todo(&projects[0].id, vec![later.clone(), first.clone()])
-        .unwrap();
     let cards = client.kanban().unwrap();
-    let at = |id: &TaskId| cards.iter().position(|c| &c.id == id).unwrap();
-    assert!(at(&later) < at(&first), "{cards:?}");
-    let planned = &cards[at(&later)];
+    let planned = cards.iter().find(|c| c.id == later).unwrap();
     assert!(
         planned
             .badges

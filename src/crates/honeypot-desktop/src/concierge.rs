@@ -1,6 +1,6 @@
-//! What the Home shows of the concierge (spec §17): when its panel is there, what the refresh
+//! What the Board shows of the concierge (spec §17): when its panel is there, what the refresh
 //! button can do, and the task links of the digest. Pure logic over the client's view; the
-//! drawing is in `screens/home.rs`, the settings page in `screens/concierge.rs`.
+//! drawing is in `screens/board.rs`, the settings page in `screens/concierge.rs`.
 
 use jiff::Timestamp;
 
@@ -29,7 +29,7 @@ pub struct Failure<'a> {
     pub reason: Option<&'a str>,
 }
 
-/// The panel at the top of the Home.
+/// The panel at the top of the Board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Panel<'a> {
     pub digest: Option<&'a Digest>,
@@ -38,7 +38,7 @@ pub struct Panel<'a> {
     pub failure: Option<Failure<'a>>,
 }
 
-/// The panel to draw, or `None` when the Home keeps only its calculated summary line: no
+/// The panel to draw, or `None` when the Board keeps only its calculated summary line: no
 /// concierge on this service, switched off, no agent file, or an agent file that does not read.
 pub fn panel(view: &ConciergeView) -> Option<Panel<'_>> {
     let on = view.enabled
@@ -178,7 +178,7 @@ mod tests {
         let panel = panel(&digest).expect("panel");
         assert!(panel.digest.is_some() && panel.failure.is_none());
         assert_eq!(panel.refresh, Refresh::Ready);
-        // Nothing on the Home: no agent file, a broken one, switched off.
+        // Nothing on the Board: no agent file, a broken one, switched off.
         assert!(super::panel(&view(MockCase::NoAgent)).is_none());
         assert!(super::panel(&view(MockCase::BadAgent)).is_none());
         let mut off = view(MockCase::Digest);

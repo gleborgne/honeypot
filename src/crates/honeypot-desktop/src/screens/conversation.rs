@@ -449,7 +449,7 @@ pub fn bubbles_with_status(
             }
             ChatMessage::Agent { text, tools } => {
                 // The tool chips sit above the words of the agent, as in the mockup.
-                let mut group = div().flex().flex_col().gap_2().max_w(px(720.));
+                let mut group = div().flex().flex_col().gap_2().min_w_0().max_w(px(720.));
                 if !tools.is_empty() {
                     let mut chips = div().flex().flex_wrap().gap_1p5();
                     for tool in tools {

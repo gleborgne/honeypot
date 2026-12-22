@@ -1,7 +1,7 @@
 //! The Configuration section (DESIGN.md "Navigation"): a sub-navigation on the left, then one of
-//! four existing pages: projects (`settings.rs`), agents (`agents.rs`), orchestrations
-//! (`orchestrations.rs`) and this machine (`global_settings.rs`). This module only draws the
-//! sub-navigation around the page.
+//! the pages: projects (`settings.rs`), agents (`agents.rs`), orchestrations
+//! (`orchestrations.rs`), free chats (`chats.rs`), this machine (`global_settings.rs`) and the
+//! concierge (`concierge.rs`). This module only draws the sub-navigation around the page.
 
 use gpui_kit::*;
 
@@ -12,7 +12,7 @@ use crate::layout::Breakpoint;
 use crate::theme::{self, c};
 
 /// A page of the section: `(element id, label key, icon, route)`.
-const PAGES: [(&str, &str, AppIcon, ConfigPage); 5] = [
+const PAGES: [(&str, &str, AppIcon, ConfigPage); 6] = [
     (
         "config-projects",
         "ui.settings.tab.projects",
@@ -30,6 +30,12 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 5] = [
         "ui.nav.orchestrations",
         AppIcon::Workflow,
         ConfigPage::Orchestrations,
+    ),
+    (
+        "config-chats",
+        "ui.nav.chats",
+        AppIcon::Chat,
+        ConfigPage::Chats,
     ),
     (
         "config-machine",
@@ -50,6 +56,7 @@ enum ConfigPage {
     Projects,
     Agents,
     Orchestrations,
+    Chats,
     Machine,
     Concierge,
 }
@@ -60,6 +67,7 @@ impl ConfigPage {
             Self::Projects => Route::Settings,
             Self::Agents => Route::Agents,
             Self::Orchestrations => Route::Orchestrations,
+            Self::Chats => Route::Chats,
             Self::Machine => Route::GlobalSettings,
             Self::Concierge => Route::Concierge,
         }
@@ -136,6 +144,13 @@ pub fn render(
                 .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
         };
         nav = nav.child(focusable(item));
+    }
+    // These pages show what one project sees; the others choose their project themselves.
+    if matches!(
+        shell.route,
+        Route::Agents | Route::Orchestrations | Route::Chats
+    ) {
+        nav = nav.child(div().pt_4().child(shell.project_filter(false, cx)));
     }
     div()
         .size_full()

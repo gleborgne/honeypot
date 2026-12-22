@@ -1,4 +1,4 @@
-//! The concierge (spec §17): the daily digest shown on the Home, its agent file
+//! The concierge (spec §17): the daily digest shown on the Board, its agent file
 //! (`agents/concierge.yaml`) and its machine settings (`settings.json`, block `concierge`).
 //!
 //! Routes: `GET /concierge` (an older service answers 404: the concierge is unavailable and the

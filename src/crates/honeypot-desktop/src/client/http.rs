@@ -82,8 +82,6 @@ pub struct HttpClient {
     file_token: Mutex<String>,
     http: reqwest::Client,
     runtime: tokio::runtime::Runtime,
-    /// Project of each task seen (the task routes are under `/projects/{p}`).
-    task_projects: Mutex<HashMap<TaskId, ProjectId>>,
     /// Ended executions do not change: fetched once.
     finished: Mutex<HashMap<ExecutionId, ApiExecution>>,
     /// Log of each execution, read incrementally from its journal.
@@ -121,7 +119,6 @@ impl HttpClient {
             file_token: Mutex::new(String::new()),
             http,
             runtime,
-            task_projects: Mutex::new(HashMap::new()),
             finished: Mutex::new(HashMap::new()),
             logs: Mutex::new(HashMap::new()),
         }
@@ -344,22 +341,12 @@ impl HttpClient {
     }
 
     /// Plans the launch of a task at a time typed by the user.
-    fn schedule(
-        &self,
-        project: &ProjectId,
-        task: &TaskId,
-        at: &str,
-        options: &LaunchOptions,
-    ) -> ClientResult<()> {
+    fn schedule(&self, task: &TaskId, at: &str, options: &LaunchOptions) -> ClientResult<()> {
         let at = api::parse_local_time(at, Timestamp::now())?;
         let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
         self.send(
             Method::PUT,
-            &format!(
-                "/projects/{}/tasks/{}/schedule",
-                segment(project.as_str()),
-                segment(task.as_str())
-            ),
+            &format!("/tasks/{}/schedule", segment(task.as_str())),
             Some(&json!({
                 "at": at.to_string(),
                 "orchestration": options.orchestration,
@@ -384,32 +371,11 @@ impl HttpClient {
     // ------------------------------------------------------------ helpers
 
     fn all_tasks(&self) -> ClientResult<Vec<ApiTask>> {
-        let tasks = self.get::<api::ApiKanban>("/kanban")?.tasks();
-        let mut map = lock(&self.task_projects);
-        for task in &tasks {
-            map.insert(task.id.clone(), task.project.clone());
-        }
-        Ok(tasks)
-    }
-
-    pub(super) fn project_of(&self, task: &TaskId) -> ClientResult<ProjectId> {
-        if let Some(project) = lock(&self.task_projects).get(task) {
-            return Ok(project.clone());
-        }
-        self.all_tasks()?;
-        lock(&self.task_projects)
-            .get(task)
-            .cloned()
-            .ok_or_else(|| ClientError::NotFound(task.to_string()))
+        Ok(self.get::<api::ApiKanban>("/kanban")?.tasks())
     }
 
     pub(super) fn task_detail(&self, task: &TaskId) -> ClientResult<ApiTask> {
-        let project = self.project_of(task)?;
-        self.get(&format!(
-            "/projects/{}/tasks/{}",
-            segment(project.as_str()),
-            segment(task.as_str())
-        ))
+        self.get(&format!("/tasks/{}", segment(task.as_str())))
     }
 
     /// The execution changed: read it again next time.
@@ -472,21 +438,12 @@ impl HttpClient {
             .collect()
     }
 
-    fn start_in(
-        &self,
-        project: &ProjectId,
-        task: &TaskId,
-        options: &LaunchOptions,
-    ) -> ClientResult<ExecutionId> {
+    fn start_in(&self, task: &TaskId, options: &LaunchOptions) -> ClientResult<ExecutionId> {
         let mode = mode_name(options.mode);
         // No repo listed means "all of them" for the service.
         let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
         let exec: ApiExecution = self.post(
-            &format!(
-                "/projects/{}/tasks/{}/executions",
-                segment(project.as_str()),
-                segment(task.as_str())
-            ),
+            &format!("/tasks/{}/executions", segment(task.as_str())),
             &json!({ "orchestration": options.orchestration, "mode": mode, "repos": repos }),
         )?;
         Ok(exec.id)
@@ -529,10 +486,9 @@ fn attachment_path(source: &AttachmentSource, file: &str) -> String {
                 segment(file)
             )
         }
-        AttachmentSource::Task(project, task) => {
+        AttachmentSource::Task(_, task) => {
             format!(
-                "/projects/{}/tasks/{}/attachments/{}",
-                segment(project.as_str()),
+                "/tasks/{}/attachments/{}",
                 segment(task.as_str()),
                 segment(file)
             )
@@ -637,7 +593,6 @@ impl ServiceClient for HttpClient {
                 "ticket_url": request.ticket,
             }),
         )?;
-        lock(&self.task_projects).insert(task.id.clone(), project.clone());
         if let Some(dependency) = &request.depends_on {
             self.send(
                 Method::PUT,
@@ -651,10 +606,10 @@ impl ServiceClient for HttpClient {
         }
         match &request.launch {
             LaunchWhen::Now => {
-                self.start_in(&project, &task.id, &request.options)?;
+                self.start_in(&task.id, &request.options)?;
             }
             // The service starts it at that time; the task waits in "To do".
-            LaunchWhen::At(at) => self.schedule(&project, &task.id, at, &request.options)?,
+            LaunchWhen::At(at) => self.schedule(&task.id, at, &request.options)?,
             LaunchWhen::Todo => {}
         }
         Ok(task.id)
@@ -674,11 +629,7 @@ impl ServiceClient for HttpClient {
 
     fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
         let detail = self.task_detail(task)?;
-        let base = format!(
-            "/projects/{}/tasks/{}",
-            segment(detail.project.as_str()),
-            segment(task.as_str())
-        );
+        let base = format!("/tasks/{}", segment(task.as_str()));
         self.send(
             Method::PATCH,
             &base,
@@ -715,8 +666,7 @@ impl ServiceClient for HttpClient {
     }
 
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
-        let project = self.project_of(task)?;
-        self.start_in(&project, task, &options)
+        self.start_in(task, &options)
     }
 
     fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {
@@ -724,36 +674,19 @@ impl ServiceClient for HttpClient {
         Ok(kanban.closed.iter().map(api::closed_task).collect())
     }
 
-    fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
+    fn close_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
         let report: api::ApiCloseReport = self.post(
-            &format!(
-                "/projects/{}/tasks/{}/close",
-                segment(project.as_str()),
-                segment(task.as_str())
-            ),
+            &format!("/tasks/{}/close", segment(task.as_str())),
             &json!({}),
         )?;
         Ok(report.resources)
     }
 
-    fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()> {
+    fn reopen_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<()> {
         self.send(
             Method::POST,
-            &format!(
-                "/projects/{}/tasks/{}/reopen",
-                segment(project.as_str()),
-                segment(task.as_str())
-            ),
+            &format!("/tasks/{}/reopen", segment(task.as_str())),
             Some(&json!({})),
-        )?;
-        Ok(())
-    }
-
-    fn reorder_todo(&self, project: &ProjectId, order: Vec<TaskId>) -> ClientResult<()> {
-        self.send(
-            Method::PUT,
-            &format!("/projects/{}/todo-order", segment(project.as_str())),
-            Some(&json!({ "tasks": order })),
         )?;
         Ok(())
     }
