@@ -13,6 +13,7 @@ pub mod config;
 pub mod core;
 pub mod error;
 pub mod platform;
+pub mod task_concierge;
 mod watch;
 
 use std::net::SocketAddr;
@@ -102,6 +103,7 @@ impl Service {
             root_source,
             clock,
             time_zone,
+            concierge_timings,
         } = config;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
@@ -114,7 +116,15 @@ impl Service {
         let core = {
             let layout = layout.clone();
             tokio::task::spawn_blocking(move || {
-                Core::open(layout, root, registry, snapshots, clock, time_zone)
+                Core::open(
+                    layout,
+                    root,
+                    registry,
+                    snapshots,
+                    clock,
+                    time_zone,
+                    concierge_timings,
+                )
             })
             .await
             .context("startup task")??

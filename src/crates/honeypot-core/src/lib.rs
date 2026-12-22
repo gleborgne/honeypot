@@ -24,9 +24,9 @@ pub use document::{
     ItemStatus, Progress,
 };
 pub use event::{
-    Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer,
-    HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent, RunOrigin,
-    TaskEvent, WorkMode, WorkspaceRepo, WorktreeRepo,
+    AnswerSource, Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent,
+    HumanAnswer, HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent,
+    RunOrigin, SourceKind, TaskEvent, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use harness::HarnessKind;

@@ -588,6 +588,65 @@ pub struct PostNoteRequest {
     pub text: String,
 }
 
+/// `message_agent`, for the concierge of a task.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MessageAgentRequest {
+    /// The agent, as the state of the task names it (`r1/dev-2`).
+    pub agent: String,
+    /// What to tell it. It reads this and nothing else: make it complete.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AnswerQuestionRequest {
+    /// The question, as the state of the task names it (`Q1`).
+    pub question: String,
+    /// The answer the agent receives.
+    pub text: String,
+    /// Where the answer is written: `description` (description or success criteria),
+    /// `document`, or `human` (a message or an answer of the human).
+    pub source: String,
+    /// Name of the document, for the source `document`.
+    #[serde(default)]
+    pub document: Option<String>,
+    /// The passage of the source that gives the answer, copied word for word. HoneyPot
+    /// refuses the answer when it does not find it there.
+    pub quote: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LeaveToHumanRequest {
+    /// The question, as the state of the task names it (`Q1`).
+    pub question: String,
+}
+
+/// `reply`, for the concierge of a task.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReplyRequest {
+    /// What the human reads in the thread of the task (short Markdown).
+    pub text: String,
+}
+
+/// Every tool of the concierge of a task ([`crate::Role::TaskConcierge`]). It shares the
+/// first three names with other roles; the others are its own ([`TASK_CONCIERGE_ONLY`]).
+pub const TASK_CONCIERGE_TOOLS: &[&str] = &[
+    "read_document",
+    "read_result",
+    "notebook_write",
+    "message_agent",
+    "answer_question",
+    "leave_to_human",
+    "reply",
+];
+
+/// Tools no other role sees.
+pub const TASK_CONCIERGE_ONLY: &[&str] = &[
+    "message_agent",
+    "answer_question",
+    "leave_to_human",
+    "reply",
+];
+
 /// Tools of the concierge role only: refused for every other role, and the concierge sees
 /// nothing else (except the permission prompt, always denied).
 pub const CONCIERGE_TOOLS: &[&str] = &[
@@ -752,7 +811,8 @@ pub trait ToolBackend: Send + Sync + 'static {
     ) -> ToolResult<StartRunResponse>;
 
     /// A concierge tool ([`CONCIERGE_TOOLS`]), with its arguments already checked against
-    /// the request type. Only called for [`crate::Role::Concierge`].
+    /// the request type. Also every tool of [`crate::Role::TaskConcierge`]
+    /// ([`TASK_CONCIERGE_TOOLS`]).
     async fn concierge_tool(
         &self,
         caller: &CallerIdentity,

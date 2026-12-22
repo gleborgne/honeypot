@@ -11,8 +11,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::event::{
-    Attachment, EventEnvelope, ExecutionEvent, HumanAnswer, HumanRequestKind, MessageDelivery,
-    RunOrigin, TaskEvent,
+    AnswerSource, Attachment, EventEnvelope, ExecutionEvent, HumanAnswer, HumanRequestKind,
+    MessageDelivery, RunOrigin, TaskEvent,
 };
 use crate::{
     Actor, AgentRef, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus, RequestId, StepId,
@@ -114,7 +114,7 @@ pub struct QuestionAnswer {
     pub answer: HumanAnswer,
     pub by: Actor,
     #[serde(default)]
-    pub source: Option<String>,
+    pub source: Option<AnswerSource>,
     pub at: Timestamp,
 }
 
@@ -143,6 +143,13 @@ pub fn task_thread(events: &[EventEnvelope<TaskEvent>]) -> Vec<ThreadEntry> {
                 execution: execution.clone(),
                 orchestration: orchestration.clone(),
                 origin: origin.clone(),
+            },
+            TaskEvent::MessagePosted { by, text, .. } => ThreadItem::Message {
+                from: by.clone(),
+                to: None,
+                text: text.clone(),
+                attachments: Vec::new(),
+                delivered: true,
             },
             TaskEvent::DocumentPublished {
                 document,
@@ -269,11 +276,12 @@ pub fn run_thread(
                 text,
                 attachments,
                 delivery,
+                by,
                 ..
             } => {
                 let delivered = *delivery == MessageDelivery::Immediate;
                 let entry = entry(ThreadItem::Message {
-                    from: Actor::Human,
+                    from: by.clone(),
                     to: Some(at(agent)),
                     text: text.clone(),
                     attachments: attachments.clone(),
@@ -448,6 +456,7 @@ mod tests {
             text: "How far are you?".to_owned(),
             attachments: Vec::new(),
             delivery,
+            by: Actor::Human,
         }
     }
 

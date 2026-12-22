@@ -45,7 +45,7 @@ HoneyPot makes tasks the main unit of work and tracking, not agents or git repos
 | **Note** | Working fact agents leave for each other, by topic (per task or per project). |
 | **Memory** | **[Later]** Facts validated by the human, given to every agent of the project. |
 | **Inbox** | Everything that waits for a human action (questions, approvals, proposed memory facts…). |
-| **Concierge** | **[Later]** A single small agent that sees all tasks of all projects: it gives status updates, flags stuck tasks and prepares the human's decisions (§17). |
+| **Concierge** | A small agent definition with two jobs: sorting the messages and questions of one task, and the daily digest over all tasks (§17). |
 
 ## 3. Architecture
 
@@ -709,7 +709,27 @@ Milestone 1: throwaway GPUI prototype on Windows, to validate the framework choi
 - **Translation of skills/prompts** per harness: check the locations expected by Antigravity.
 - **Concierge**: a small model can be confidently wrong. Measure the human / suggestion agreement rate before opening the `act` mode (§17).
 
-## 17. Concierge **[Later]**
+## 17. Concierge
+
+### One concierge per task
+A task with several agents has its own concierge. It uses the definition `agents/concierge.yaml`, wakes for a few seconds, and remembers through a notebook in the task folder (`concierge.md`). It **sorts**, it does not work:
+
+| Event | What it does |
+|---|---|
+| The human writes to the task, not to a named agent | Answers from the state of the task, or hands the message to the agent it concerns. A message it does nothing with goes to the agent in charge. |
+| An agent asks the human a question (`ask_human`) | Answers **only with a source**, or leaves the question to the human. |
+| A blocking rule triggers | Explains the blockage in the thread of the task. |
+
+- **Source.** The description or success criteria, a document of the task, or something the human wrote. The concierge gives the passage word for word; the **service** checks that it exists, and refuses the answer otherwise. The thread shows the answer, its author and the passage.
+- **The human is never blocked.** The question is visible at once, marked as being read by the concierge, and the human can answer it first. It is fully theirs after 2 minutes, or as soon as the concierge fails or passes.
+- **It does not read conversations.** It gets a state computed by the service, and may read documents and results of agents. A stuck agent is the exception: the service adds a short excerpt of its log.
+- **Never**: permissions, reviews, merges, deletions, new agents or runs. It is off on a task marked "external content".
+- **Cost guards**: events grouped over 30 s (a human message and a question wake it at once), one wake-up at a time per task, 3 minutes and 10 messages per wake-up, `max_task_wakeups_per_day` for all tasks (200 by default, 0 = off).
+- **Optional.** Without the definition, with the setting at 0, or on a task with one agent, messages go straight to the agent in charge and questions to the human.
+
+The rest of this section describes the concierge of the whole installation: daily digest and alerts are done, the other parts are **[Later]**.
+
+### The concierge of the whole installation
 
 **Problem**: the human follows tasks, not agents (§8). But with 10 tasks in 4 projects, they still have to open each task to know where it stands, spot alone the one going in circles, and re-read the whole context before each answer. The reporter (§7) only sees one run; a supervisor only sees its task. Nobody sees **everything**.
 
@@ -784,7 +804,7 @@ Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_prog
 
   The list only grows through a new version of this spec.
 
-**Never**, in any mode: answer a permission, approve a review (`human_gate` of type `review`), answer an agent question (`ask_human`), push code, create a PR, cancel, roll back, close a task, launch a task. These are human decisions.
+**Never**, in any mode: answer a permission, approve a review (`human_gate` of type `review`), answer an agent question (`ask_human`; only the concierge of the task may, with a source), push code, create a PR, cancel, roll back, close a task, launch a task. These are human decisions.
 
 Rules of the `act` mode:
 - each action is journaled with the actor `concierge` and its reason, visible in the task's activity with a dedicated icon;
@@ -802,7 +822,7 @@ Rules of the `act` mode:
 - When the human answers a decision that had a note, the answer event says whether the answer **follows** the recommendation. This gives the **agreement rate** per decision type and per model (§14, statistics).
 
 ### Settings
-- Machine (`settings.json`, `concierge` block): `autonomy`, `act_actions`, `digest_time`, `daily_token_budget`. The thresholds of the blocking rules are in the `stall_alerts` block (see "Blocking rules").
+- Machine (`settings.json`, `concierge` block): `max_task_wakeups_per_day` (concierge of a task), `autonomy`, `act_actions`, `digest_time`, `daily_token_budget`. The thresholds of the blocking rules are in the `stall_alerts` block (see "Blocking rules").
 - Project (`project.yaml`, `concierge` block): can only **restrict** (e.g. `autonomy: inform` on a sensitive project, or `enabled: false`). Never widen.
 - The agent itself (harness, model, effort, replacement, instructions): `agents/concierge.yaml`, editable by hand or from the Settings › Concierge page. A single concierge for the whole installation: a project cannot change its harness or model.
 

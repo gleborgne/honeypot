@@ -190,6 +190,7 @@ mod tests {
                 text: "hi".into(),
                 attachments: Vec::new(),
                 delivery: crate::event::MessageDelivery::Immediate,
+                by: crate::Actor::Human,
             },
         ]);
         let last = last_activity(&events);

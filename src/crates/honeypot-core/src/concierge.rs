@@ -12,8 +12,8 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::HarnessKind;
 use crate::event::{EventEnvelope, EventPayload};
+use crate::{HarnessKind, TaskId};
 
 /// Name of the concierge's agent definition (`agents/concierge.yaml` of the root folder).
 pub const CONCIERGE_AGENT: &str = "concierge";
@@ -96,6 +96,15 @@ pub enum ConciergeEvent {
     WakeSkipped {
         trigger: WakeTrigger,
         reason: SkipReason,
+    },
+    /// The concierge of a task woke up. What it did is in the journals of the task; this line
+    /// only counts for the daily budget of these wake-ups.
+    TaskWake {
+        wake: String,
+        task: TaskId,
+        harness: HarnessKind,
+        #[serde(default)]
+        model: Option<String>,
     },
 }
 
@@ -258,7 +267,7 @@ pub fn next_digest_at(
     }
 }
 
-/// Wake-ups started on the local day of `now` (every trigger): the daily budget.
+/// Digest wake-ups started on the local day of `now` (every trigger): their daily budget.
 pub fn wakeups_on_day(
     events: &[EventEnvelope<ConciergeEvent>],
     now: Timestamp,

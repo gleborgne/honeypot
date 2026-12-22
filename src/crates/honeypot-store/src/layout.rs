@@ -242,6 +242,11 @@ impl TaskLayout {
         self.dir.join("notes")
     }
 
+    /// What the concierge of the task wants to remember.
+    pub fn concierge_notebook(&self) -> PathBuf {
+        self.dir.join("concierge.md")
+    }
+
     pub fn runs(&self) -> PathBuf {
         self.dir.join("runs")
     }

@@ -22,6 +22,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::config::{Clock, SnapshotPolicy};
 use crate::error::{ApiError, ApiResult};
+use crate::task_concierge::{Desks, Timings};
 
 /// Locks a std mutex, ignoring poisoning (critical sections keep the data consistent
 /// and are never held across an `.await`).
@@ -214,6 +215,10 @@ pub enum Frame {
     /// The concierge's status, today's wake-ups or its last digest changed (spec §17):
     /// read `GET /concierge` again.
     ConciergeChanged,
+    /// The human now has questions the concierge of the task was looking at.
+    QuestionsReleased {
+        task: TaskId,
+    },
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
         skipped: u64,
@@ -285,6 +290,8 @@ pub struct Core {
     stall_settings: RwLock<StallAlertSettings>,
     /// The concierge (spec §17): its journal, its wake-up, its settings.
     pub(crate) concierge: crate::concierge::ConciergeRuntime,
+    /// What the concierge of each task looks at.
+    pub(crate) desks: Desks,
 }
 
 fn load_catalog(root: &Path) -> Catalog {
@@ -303,6 +310,7 @@ impl Core {
         policy: SnapshotPolicy,
         clock: Clock,
         time_zone: jiff::tz::TimeZone,
+        concierge_timings: Timings,
     ) -> anyhow::Result<Arc<Self>> {
         use anyhow::Context;
         std::fs::create_dir_all(layout.root()).context("creating the data folder")?;
@@ -357,6 +365,7 @@ impl Core {
             clock,
             stall_settings: RwLock::new(StallAlertSettings::default()),
             concierge,
+            desks: Desks::new(concierge_timings),
         };
 
         let added: Vec<ProjectId> = lock(&core.global)
@@ -759,6 +768,7 @@ impl Core {
             keep
         });
         drop((execs, cache));
+        self.desks.forget(id);
         self.refresh_board();
         self.publish(Frame::TaskDeleted {
             task: id.clone(),

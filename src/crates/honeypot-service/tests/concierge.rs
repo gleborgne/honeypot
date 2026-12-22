@@ -213,7 +213,7 @@ async fn settings_round_trip_validate_and_apply_at_once() {
     let settings = service.get("/settings").await["settings"].clone();
     assert_eq!(
         settings["concierge"],
-        json!({ "enabled": true, "digest_time": "09:00", "max_wakeups_per_day": 20, "max_wake_minutes": 5 })
+        json!({ "enabled": true, "digest_time": "09:00", "max_wakeups_per_day": 20, "max_task_wakeups_per_day": 200, "max_wake_minutes": 5 })
     );
 
     for bad in [

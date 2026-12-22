@@ -5,7 +5,7 @@
 //! through its inbox (see `agent::play_turn`, which delivers it mid-turn or at the turn
 //! end depending on the harness).
 
-use honeypot_core::{ExecutionEvent, ExecutionId};
+use honeypot_core::{Actor, ExecutionEvent, ExecutionId};
 use honeypot_harness::UserMessage;
 
 use super::Engine;
@@ -23,7 +23,19 @@ impl Engine {
         agent: &str,
         message: UserMessage,
     ) -> Result<SentMessage, EngineError> {
-        self.live(execution)?.send_human_message(agent, message)
+        self.live(execution)?
+            .send_human_message(agent, message, Actor::Human)
+    }
+
+    /// The same, from the concierge of the task. The agent is told who writes.
+    pub fn send_concierge_message(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        text: String,
+    ) -> Result<SentMessage, EngineError> {
+        self.live(execution)?
+            .send_human_message(agent, text.into(), Actor::Concierge)
     }
 
     /// The live session of `agent`, if it runs one now.
@@ -40,7 +52,8 @@ impl ExecutionCtx {
     pub fn send_human_message(
         &self,
         agent: &str,
-        message: UserMessage,
+        mut message: UserMessage,
+        by: Actor,
     ) -> Result<SentMessage, EngineError> {
         let id = AgentId::from(agent.to_owned());
         let (step, live) = self
@@ -59,7 +72,9 @@ impl ExecutionCtx {
             text: message.text.clone(),
             attachments: attachments.clone(),
             delivery,
+            by: by.clone(),
         })?;
+        message.text = messages::for_agent(&by, message.text);
         let sent = InboxMessage {
             id: message_id.clone(),
             message,

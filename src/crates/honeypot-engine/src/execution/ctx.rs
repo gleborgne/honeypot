@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use honeypot_config::ResolvedOrchestration;
 use honeypot_config::model::PermissionPolicy;
 use honeypot_core::{
-    Actor, ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer,
+    Actor, AnswerSource, ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer,
     HumanRequestKind, LearnScope, PermissionDecision, ProjectId, RequestId, StepId, StepState,
 };
 use honeypot_store::{DataLayout, TaskLayout};
@@ -25,6 +25,7 @@ use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::journal::Journal;
 use crate::mcp::McpLink;
+use crate::messages;
 use crate::permissions::{self, PolicyVerdict};
 use crate::registry::HarnessRegistry;
 use crate::scheduler::{CheckLocks, SchedulerHandle, WaitReason};
@@ -554,7 +555,7 @@ impl ExecutionCtx {
         request: &RequestId,
         answer: HumanAnswer,
         by: Actor,
-        source: Option<String>,
+        source: Option<AnswerSource>,
     ) -> Result<(), EngineError> {
         let mut pending = lock(&self.pending);
         match pending.get(request).map(|p| &p.tx) {
@@ -568,15 +569,15 @@ impl ExecutionCtx {
         self.append(ExecutionEvent::HumanAnswered {
             request: request.clone(),
             answer: answer.clone(),
-            by,
-            source,
+            by: by.clone(),
+            source: source.clone(),
         })?;
         if let Some(Pending {
             tx: PendingTx::Human(tx),
             ..
         }) = pending.remove(request)
         {
-            let _ = tx.send(answer);
+            let _ = tx.send(messages::answer_for_agent(&by, source.as_ref(), answer));
         }
         Ok(())
     }

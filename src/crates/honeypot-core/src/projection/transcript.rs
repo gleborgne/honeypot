@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::event::{
     Attachment, EventEnvelope, ExecutionEvent, MessageDelivery, PermissionDecision,
 };
-use crate::{HarnessKind, RequestId, StepId};
+use crate::{Actor, HarnessKind, RequestId, StepId};
 
 /// One entry of a transcript.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -69,6 +69,8 @@ pub enum TranscriptItem {
         delivery: MessageDelivery,
         /// False while a [`MessageDelivery::NextTurn`] message waits for the turn end.
         delivered: bool,
+        #[serde(default, skip_serializing_if = "Actor::is_human")]
+        from: Actor,
     },
     TurnCompleted,
     Error {
@@ -210,6 +212,7 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                 text,
                 attachments,
                 delivery,
+                by,
                 ..
             } => {
                 let i = push(
@@ -220,6 +223,7 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                         attachments: attachments.clone(),
                         delivery: *delivery,
                         delivered: *delivery == MessageDelivery::Immediate,
+                        from: by.clone(),
                     },
                 );
                 held.insert(id.clone(), i);
@@ -361,6 +365,7 @@ mod tests {
                 text: "also add tests".into(),
                 attachments: Vec::new(),
                 delivery: MessageDelivery::NextTurn,
+                by: Actor::Human,
             },
             ExecutionEvent::AgentTurnCompleted {
                 step: step(),

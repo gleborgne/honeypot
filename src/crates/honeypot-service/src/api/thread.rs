@@ -1,6 +1,7 @@
 //! The thread of a task (spec §8): what was said, asked and published in it, over all its
 //! runs, and where a message of the human goes. No model decides here, only rules.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Json;
@@ -15,6 +16,7 @@ use honeypot_core::{
 };
 use honeypot_engine::tools::AgentInfo;
 use honeypot_harness::UserMessage;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::control::{AgentsView, agents_view};
@@ -24,6 +26,7 @@ use super::{ApiJson, ApiQuery, task_id};
 use crate::AppState;
 use crate::core::{Core, lock};
 use crate::error::{ApiError, ApiResult};
+use crate::task_concierge;
 
 // ---------------------------------------------------------------------------
 // Reading
@@ -49,6 +52,21 @@ fn run_entries(core: &Core, execution: &ExecutionId) -> ApiResult<Arc<Vec<Thread
     Ok(entries)
 }
 
+/// The whole thread, oldest first.
+pub(crate) fn thread_of(
+    core: &Core,
+    task: &TaskId,
+    record: &TaskRecord,
+) -> ApiResult<Vec<ThreadEntry>> {
+    let events = core.task(task)?.folder.events();
+    let mut entries = task_thread(&honeypot_store::read_from::<TaskEvent>(events, 1)?);
+    for run in &record.executions {
+        entries.extend(run_entries(core, &run.execution)?.iter().cloned());
+    }
+    entries.sort_by_key(|e| e.ts);
+    Ok(entries)
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct ThreadQuery {
     /// Only the last entries.
@@ -64,6 +82,10 @@ pub struct ThreadView {
     total: usize,
     /// The agent that gets a message written to the task now; `null` when nobody works.
     recipient: Option<AgentRef>,
+    /// The concierge reads the messages written to the task, and the questions first.
+    concierge: bool,
+    /// The questions it looks at now, and until when; the human may answer anyway.
+    held: BTreeMap<RequestId, Timestamp>,
 }
 
 /// `GET /tasks/{t}/thread[?limit=]`.
@@ -76,12 +98,7 @@ pub async fn get(
     let task = task_id(task);
     let board = core.board();
     let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
-    let folder = &core.task(&task)?.folder;
-    let mut entries = task_thread(&honeypot_store::read_from::<TaskEvent>(folder.events(), 1)?);
-    for run in &record.executions {
-        entries.extend(run_entries(core, &run.execution)?.iter().cloned());
-    }
-    entries.sort_by_key(|e| e.ts);
+    let mut entries = thread_of(core, &task, record)?;
     let total = entries.len();
     if let Some(limit) = query.limit {
         // What waits for the human shows whatever its age.
@@ -96,6 +113,8 @@ pub async fn get(
         entries,
         total,
         recipient: recipient(core, record),
+        concierge: task_concierge::attends(core, record),
+        held: task_concierge::held(core, &task),
     }))
 }
 
@@ -158,7 +177,7 @@ fn reachable(core: &Core, record: &TaskRecord) -> Vec<(bool, AgentRef, AgentInfo
 }
 
 /// Who answers for the task: its only agent, or the one in charge.
-fn recipient(core: &Core, record: &TaskRecord) -> Option<AgentRef> {
+pub(crate) fn recipient(core: &Core, record: &TaskRecord) -> Option<AgentRef> {
     let agents = reachable(core, record);
     let in_charge = agents
         .iter()
@@ -181,8 +200,8 @@ pub struct WriteBody {
 
 #[derive(Serialize)]
 pub struct Written {
-    /// The agent that gets it.
-    to: AgentRef,
+    /// The agent that gets it; `null`: the concierge reads it first.
+    to: Option<AgentRef>,
     /// The message answered this question of the agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     answered: Option<RequestId>,
@@ -200,6 +219,22 @@ pub async fn write(
     let task = task_id(task);
     let board = core.board();
     let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
+    let message: UserMessage = body.message.into();
+    // The concierge only reads text.
+    if body.to.is_none()
+        && message.images.is_empty()
+        && !message.text.trim().is_empty()
+        && task_concierge::attends(core, record)
+    {
+        task_concierge::message(core, &task, message.text)?;
+        let written = Written {
+            to: None,
+            answered: None,
+            delivery: MessageDelivery::Immediate,
+            attachments: Vec::new(),
+        };
+        return Ok((StatusCode::CREATED, Json(written)));
+    }
     let to = match body.to {
         Some(to) => {
             belongs(record, &task, &to)?;
@@ -209,10 +244,7 @@ pub async fn write(
             ApiError::conflict("nobody_to_write_to", "no agent works on the task now")
         })?,
     };
-    Ok((
-        StatusCode::CREATED,
-        Json(deliver(core, to, body.message.into())?),
-    ))
+    Ok((StatusCode::CREATED, Json(deliver(core, to, message)?)))
 }
 
 fn belongs(record: &TaskRecord, task: &TaskId, agent: &AgentRef) -> ApiResult<()> {
@@ -242,6 +274,19 @@ fn open_question(core: &Core, agent: &AgentRef) -> Option<RequestId> {
         .map(|(request, _)| request.clone())
 }
 
+/// Hands to an agent what the human wrote to the task, when the concierge did not do it.
+pub(crate) fn hand_over(core: &Core, to: &AgentRef, text: String) -> ApiResult<()> {
+    if let Some(request) = open_question(core, to) {
+        let answer = HumanAnswer::Reply { text };
+        core.engine.answer_human(&to.execution, &request, answer)?;
+    } else {
+        let text = format!("The human wrote to the task:\n\n{text}");
+        core.engine
+            .send_concierge_message(&to.execution, &to.agent, text)?;
+    }
+    Ok(())
+}
+
 /// Hands a message to an agent. An agent that waits on its question reads nothing else, so
 /// the text answers it.
 fn deliver(core: &Core, to: AgentRef, message: UserMessage) -> ApiResult<Written> {
@@ -251,14 +296,14 @@ fn deliver(core: &Core, to: AgentRef, message: UserMessage) -> ApiResult<Written
             .engine
             .send_message(&to.execution, &to.agent, message)?;
         return Ok(Written {
-            to,
+            to: Some(to),
             answered: None,
             delivery: sent.delivery,
             attachments: sent.attachments,
         });
     };
     let mut written = Written {
-        to: to.clone(),
+        to: Some(to.clone()),
         answered: Some(request.clone()),
         delivery: MessageDelivery::Immediate,
         attachments: Vec::new(),

@@ -20,6 +20,9 @@ pub enum Role {
     /// The concierge (spec §17): a short read-only session that writes the daily digest. It
     /// only sees the concierge tools ([`crate::CONCIERGE_TOOLS`]).
     Concierge,
+    /// The concierge of one task: a short session that answers the human and the questions
+    /// of the agents. It only sees [`crate::TASK_CONCIERGE_TOOLS`].
+    TaskConcierge,
 }
 
 /// Who is behind a session token. Identifiers are opaque strings owned by the engine.
@@ -27,7 +30,7 @@ pub enum Role {
 pub struct CallerIdentity {
     pub project: String,
     pub execution: String,
-    /// Task the session works for; `None` for chats and the concierge.
+    /// Task the session works for; `None` for chats and the daily digest.
     pub task: Option<String>,
     /// `None` for chat sessions that are not tied to a step.
     pub step: Option<String>,

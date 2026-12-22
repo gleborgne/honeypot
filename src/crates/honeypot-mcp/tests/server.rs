@@ -483,6 +483,51 @@ async fn the_concierge_sees_only_its_tools_and_nobody_else_sees_them() {
 }
 
 #[tokio::test]
+async fn the_concierge_of_a_task_has_its_own_tools() {
+    let h = start().await;
+    let concierge = h.registry.register(identity(Role::TaskConcierge));
+    let mut tools = tool_names(&h.rpc(concierge.expose(), "tools/list", json!({})).await);
+    tools.sort();
+    let mut expected: Vec<String> = TASK_CONCIERGE_TOOLS
+        .iter()
+        .map(|t| (*t).to_owned())
+        .collect();
+    expected.push("request_permission".to_owned());
+    expected.sort();
+    assert_eq!(tools, expected);
+
+    for role in [Role::Agent, Role::Supervisor, Role::Chat, Role::Concierge] {
+        let token = h.registry.register(identity(role));
+        let tools = tool_names(&h.rpc(token.expose(), "tools/list", json!({})).await);
+        assert!(
+            tools
+                .iter()
+                .all(|t| !TASK_CONCIERGE_ONLY.contains(&t.as_str())),
+            "{role:?}: {tools:?}"
+        );
+        let r = h.call(token.expose(), "reply", json!({"text": "x"})).await;
+        assert_eq!(r["error"]["code"], -32602, "{role:?}");
+    }
+    // A tool it shares with the agents goes to its own host, after the same check.
+    let r = h
+        .call(
+            concierge.expose(),
+            "read_document",
+            json!({"name": "audit"}),
+        )
+        .await;
+    assert_eq!(r["result"]["isError"], true);
+    let r = h
+        .call(
+            concierge.expose(),
+            "message_agent",
+            json!({"agent": "r1/dev-1"}),
+        )
+        .await;
+    assert_eq!(r["error"]["code"], -32602);
+}
+
+#[tokio::test]
 async fn tools_receive_caller_identity_and_errors_are_tool_errors() {
     let h = start().await;
     let t = h.registry.register(identity(Role::Agent));

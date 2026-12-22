@@ -117,6 +117,8 @@ impl StallAlertSettings {
 
 /// Largest daily wake-up budget of the concierge.
 pub const MAX_CONCIERGE_WAKEUPS_PER_DAY: u32 = 500;
+/// Largest daily budget of the concierges of the tasks.
+pub const MAX_CONCIERGE_TASK_WAKEUPS_PER_DAY: u32 = 5000;
 /// Longest concierge wake-up, in minutes.
 pub const MAX_CONCIERGE_WAKE_MINUTES: u32 = 60;
 
@@ -128,7 +130,10 @@ pub struct ConciergeSettings {
     pub enabled: bool,
     /// Local time of the daily digest, `HH:MM`.
     pub digest_time: String,
+    /// Digest wake-ups.
     pub max_wakeups_per_day: u32,
+    /// Wake-ups of the concierges of the tasks, all tasks together. 0: tasks have none.
+    pub max_task_wakeups_per_day: u32,
     /// A wake-up longer than this is stopped and recorded as failed.
     pub max_wake_minutes: u32,
 }
@@ -139,6 +144,7 @@ impl Default for ConciergeSettings {
             enabled: true,
             digest_time: "09:00".to_owned(),
             max_wakeups_per_day: 20,
+            max_task_wakeups_per_day: 200,
             max_wake_minutes: 5,
         }
     }
@@ -157,6 +163,9 @@ impl ConciergeSettings {
         }
         if !(1..=MAX_CONCIERGE_WAKEUPS_PER_DAY).contains(&self.max_wakeups_per_day) {
             return field("max_wakeups_per_day");
+        }
+        if self.max_task_wakeups_per_day > MAX_CONCIERGE_TASK_WAKEUPS_PER_DAY {
+            return field("max_task_wakeups_per_day");
         }
         if !(1..=MAX_CONCIERGE_WAKE_MINUTES).contains(&self.max_wake_minutes) {
             return field("max_wake_minutes");

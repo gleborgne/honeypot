@@ -4112,6 +4112,7 @@ mod tests {
                 .collect(),
             delivery: MessageDelivery::NextTurn,
             delivered,
+            from: honeypot_core::Actor::Human,
         }
     }
 

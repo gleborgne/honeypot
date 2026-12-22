@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, Weak};
 use honeypot_config::model::PermissionPolicy;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::{
-    ChatId, EventEnvelope, ExecutionEvent, HarnessKind, MessageDelivery, PermissionDecision,
+    Actor, ChatId, EventEnvelope, ExecutionEvent, HarnessKind, MessageDelivery, PermissionDecision,
     ProjectId, RequestId, StepId,
 };
 use honeypot_harness::{HarnessEvent, HarnessSession, MidTurn, SessionSpec, UserMessage};
@@ -182,6 +182,7 @@ impl ChatCtx {
             text: message.text.clone(),
             attachments: attachments.clone(),
             delivery,
+            by: Actor::Human,
         })?;
         let sent = InboxMessage {
             id: id.clone(),

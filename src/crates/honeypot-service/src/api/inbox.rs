@@ -28,6 +28,7 @@ use super::{ApiJson, execution_id};
 use crate::AppState;
 use crate::core::{Core, Frame, NewTask, StoredProposal};
 use crate::error::{ApiError, ApiResult};
+use crate::task_concierge;
 
 #[derive(Serialize)]
 pub struct PendingView {
@@ -109,6 +110,10 @@ struct InboxItem {
     origin: Option<OriginView>,
     /// Waits for longer than `stall_alerts.human_wait_hours` ("attente humaine longue").
     overdue: bool,
+    /// The concierge of the task looks at this question until then. The human may answer
+    /// anyway; no need to disturb them before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    concierge_until: Option<Timestamp>,
 }
 
 /// A stall alert as the inbox shows it.
@@ -233,7 +238,7 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
-fn inbox_items(core: &Core) -> Vec<InboxItem> {
+fn inbox_items(core: &Arc<Core>) -> Vec<InboxItem> {
     let stall = core.stall_settings();
     let now = core.now();
     let mut items = Vec::new();
@@ -249,8 +254,12 @@ fn inbox_items(core: &Core) -> Vec<InboxItem> {
         for pending in pending_views(&st) {
             let overdue =
                 stall.enabled && is_overdue(pending.requested_at, now, stall.human_wait_hours);
+            let concierge_until = (pending.kind == "ask_human" && pending.agent.is_some())
+                .then(|| task_concierge::consider(core, &exec.task, &id, &pending.request))
+                .flatten();
             items.push(InboxItem {
                 overdue,
+                concierge_until,
                 origin: origin.clone(),
                 pending,
                 execution: id.clone(),
@@ -305,7 +314,8 @@ pub async fn watch_stall_alerts(core: Arc<Core>) {
             _ = stop.changed() => break,
             _ = tick.tick() => {}
         }
-        let alerts: Vec<String> = alert_items(&core).into_iter().map(|a| a.id).collect();
+        let items = alert_items(&core);
+        let alerts: Vec<String> = items.iter().map(|a| a.id.clone()).collect();
         let overdue: Vec<String> = inbox_items(&core)
             .into_iter()
             .filter(|i| i.overdue)
@@ -313,6 +323,13 @@ pub async fn watch_stall_alerts(core: Arc<Core>) {
             .collect();
         let current = (alerts, overdue);
         // The first check only takes the starting point: clients read the inbox anyway.
+        if let Some((known, _)) = &last {
+            for alert in items.iter().filter(|a| !known.contains(&a.id)) {
+                if let Ok(view) = serde_json::to_value(alert) {
+                    task_concierge::stuck(&core, &alert.task, &alert.execution, view);
+                }
+            }
+        }
         if last.as_ref().is_some_and(|l| *l != current) {
             core.publish(Frame::StallAlertsChanged {
                 alerts: current.0.clone(),

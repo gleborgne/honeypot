@@ -11,6 +11,10 @@
 //! - past its maximum duration it is stopped.
 //!
 //! The service owns the concierge journal: it records the wake-up and its outcome.
+//!
+//! The concierge of a task ([`ConciergeRun::task`]) runs the same way, with the
+//! `task_concierge` role and its tools. Somebody waits for it: it takes its turn like any
+//! agent, and gives up when no slot is free in time ([`ConciergeRun::max_wait`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -24,8 +28,8 @@ use honeypot_harness::{
     HarnessEvent, HarnessSession, PermissionDecision, SessionSpec, UserMessage,
 };
 use honeypot_mcp::{
-    CONCIERGE_TOOLS, CallerIdentity, Role as McpRole, TOKEN_ENV_VAR, acp_mcp_server,
-    claude_long_wait_env, claude_mcp_config,
+    CONCIERGE_TOOLS, CallerIdentity, Role as McpRole, TASK_CONCIERGE_TOOLS, TOKEN_ENV_VAR,
+    acp_mcp_server, claude_long_wait_env, claude_mcp_config,
 };
 use serde_json::Value;
 
@@ -69,6 +73,26 @@ pub struct ConciergeRun {
     pub prompt: String,
     /// Past this, the session is stopped.
     pub max_duration: Duration,
+    /// Longest wait for a slot of the harness; `None`: as long as it takes.
+    pub max_wait: Option<Duration>,
+    /// The task it takes care of; `None` for the daily digest.
+    pub task: Option<String>,
+}
+
+impl ConciergeRun {
+    fn role(&self) -> McpRole {
+        match self.task {
+            Some(_) => McpRole::TaskConcierge,
+            None => McpRole::Concierge,
+        }
+    }
+
+    fn tools(&self) -> &'static [&'static str] {
+        match self.task {
+            Some(_) => TASK_CONCIERGE_TOOLS,
+            None => CONCIERGE_TOOLS,
+        }
+    }
 }
 
 /// How a wake-up session ended.
@@ -76,6 +100,8 @@ pub struct ConciergeRun {
 pub enum ConciergeOutcome {
     /// The turn completed (the service checks whether a digest was published).
     Finished,
+    /// No slot was free in time: nothing ran.
+    Busy,
     /// Stopped after its maximum duration.
     Timeout,
     /// The harness quota is exhausted (it is now paused in the scheduler).
@@ -108,12 +134,18 @@ impl Engine {
         let Some(harness) = services.harnesses.get(kind) else {
             return ConciergeOutcome::HarnessError(format!("no harness registered for {kind}"));
         };
-        let permit = services
-            .scheduler
-            .acquire(
-                AgentRequest::new(CONCIERGE_PROJECT, QuotaKey::harness(kind)).with_background(),
-            )
-            .await;
+        let mut request = AgentRequest::new(CONCIERGE_PROJECT, QuotaKey::harness(kind));
+        if run.task.is_none() {
+            request = request.with_background();
+        }
+        let slot = services.scheduler.acquire(request);
+        let permit = match run.max_wait {
+            None => slot.await,
+            Some(limit) => match tokio::time::timeout(limit, slot).await {
+                Ok(permit) => permit,
+                Err(_) => return ConciergeOutcome::Busy,
+            },
+        };
         let dir = services.layout.concierge_sessions().join(&run.wake);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             return ConciergeOutcome::HarnessError(format!("cannot create {}: {e}", dir.display()));
@@ -136,10 +168,10 @@ impl Engine {
             let t = link.registry.register(CallerIdentity {
                 project: CONCIERGE_PROJECT.to_owned(),
                 execution: run.wake.clone(),
-                task: None,
+                task: run.task.clone(),
                 step: None,
                 agent: CONCIERGE_AGENT.to_owned(),
-                role: McpRole::Concierge,
+                role: run.role(),
             });
             env.insert(TOKEN_ENV_VAR.to_owned(), t.expose().to_owned());
             env.insert(ENV_MCP_URL.to_owned(), link.url.clone());
@@ -248,7 +280,7 @@ async fn drive(
                     .strip_prefix("mcp__honeypot__")
                     .or_else(|| name.strip_prefix("honeypot__"))
                     .unwrap_or(&name);
-                if let Some(host) = host.filter(|_| CONCIERGE_TOOLS.contains(&bare))
+                if let Some(host) = host.filter(|_| run.tools().contains(&bare))
                     && let Err(e) = host.tool(&run.wake, bare, input).await
                 {
                     tracing::debug!(wake = %run.wake, tool = bare, error = %e, "concierge tool failed");
@@ -307,6 +339,8 @@ mod tests {
             agent: agent(),
             prompt: "Wake-up".to_owned(),
             max_duration,
+            max_wait: None,
+            task: None,
         }
     }
 

@@ -18,7 +18,7 @@ use honeypot_core::{
     Actor, AgentRef, DocumentKind, DocumentRecord, ExecutionId, ItemCounts, ItemEntry, ItemRecord,
     ItemSpec, ItemStatus, TaskEvent, TaskId,
 };
-use honeypot_engine::documents::{MAX_DOCUMENT_BYTES, document_name, item_section};
+use honeypot_engine::documents::{MAX_DOCUMENT_BYTES, document_name, excerpt, item_section};
 use honeypot_engine::notes;
 use honeypot_engine::tools::ToolError;
 use honeypot_engine::{
@@ -437,23 +437,58 @@ fn with_documents<T>(
     f(&runtime, &state)
 }
 
+/// What the concierge of the task reads: one document or a part of it; the list without a name.
+pub(crate) fn part(
+    core: &Core,
+    task: &TaskId,
+    name: Option<&str>,
+    section: Option<&str>,
+    item: Option<&str>,
+) -> ApiResult<serde_json::Value> {
+    with_documents(core, task, |runtime, state| {
+        let view = match name {
+            None => serde_json::to_value(briefs(state)),
+            Some(name) => {
+                let name = name_of(name)?;
+                let record = document(state, &name)?;
+                let text = text_of(runtime, &name, record.version)?;
+                let found = excerpt(name, record, &text, section, item)
+                    .map_err(|e| ApiError::invalid("invalid_document", e.message))?;
+                serde_json::to_value(found)
+            }
+        };
+        view.map_err(ApiError::internal)
+    })
+}
+
+/// The stored name and the current text of a document.
+pub(crate) fn text(core: &Core, task: &TaskId, name: &str) -> ApiResult<(String, String)> {
+    with_documents(core, task, |runtime, state| {
+        let name = name_of(name)?;
+        let version = document(state, &name)?.version;
+        let text = text_of(runtime, &name, version)?;
+        Ok((name, text))
+    })
+}
+
+fn briefs(state: &TaskState) -> Vec<DocumentBrief> {
+    let documents = state.documents.iter();
+    documents
+        .map(|(name, d)| DocumentBrief {
+            name: name.clone(),
+            kind: d.kind,
+            title: d.title.clone(),
+            summary: d.summary.clone(),
+            version: d.version,
+            items: d.counts(),
+        })
+        .collect()
+}
+
 impl DocumentHost for Host {
     fn list(&self, task: &TaskId) -> Vec<DocumentBrief> {
-        self.with(task, |_, _, state| {
-            Ok(state
-                .documents
-                .iter()
-                .map(|(name, d)| DocumentBrief {
-                    name: name.clone(),
-                    kind: d.kind,
-                    title: d.title.clone(),
-                    summary: d.summary.clone(),
-                    version: d.version,
-                    items: d.counts(),
-                })
-                .collect())
-        })
-        .unwrap_or_default()
+        self.with(task, |_, _, state| Ok(briefs(state)))
+            .unwrap_or_default()
     }
 
     fn read(&self, task: &TaskId, name: &str) -> Result<(DocumentRecord, String), ToolError> {

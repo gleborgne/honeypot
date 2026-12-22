@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
-    Actor, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
-    PermissionDecision, ProjectId, RequestId, RunOrigin, StepId, StepState, TaskId, WorkMode,
-    WorkspaceRepo,
+    Actor, AnswerSource, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind,
+    HumanAnswer, PermissionDecision, ProjectId, RequestId, RunOrigin, StepId, StepState, TaskId,
+    WorkMode, WorkspaceRepo,
 };
 use honeypot_git::Repo;
 use honeypot_mcp::{McpServer, SessionRegistry};
@@ -698,6 +698,22 @@ impl Engine {
     ) -> Result<(), EngineError> {
         self.live(execution)?
             .answer_human(request, answer, Actor::Human, None)
+    }
+
+    /// Answers the question of an agent for the human, from something already written.
+    pub fn answer_for_human(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        text: String,
+        source: AnswerSource,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?.answer_human(
+            request,
+            HumanAnswer::Reply { text },
+            Actor::Concierge,
+            Some(source),
+        )
     }
 
     /// Answers a pending `PermissionRequested`.

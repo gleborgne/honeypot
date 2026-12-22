@@ -13,6 +13,8 @@ use honeypot_harness::codex::CodexHarness;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_store::{DataLayout, MachineSettings};
 
+use crate::task_concierge::Timings;
+
 /// Default port of the local API.
 pub const DEFAULT_PORT: u16 = 7420;
 
@@ -96,6 +98,8 @@ pub struct ServiceConfig {
     pub clock: Clock,
     /// The local time zone of the concierge's digest time (spec §17): the system's.
     pub time_zone: jiff::tz::TimeZone,
+    /// How long the concierge of a task holds a question.
+    pub concierge_timings: Timings,
 }
 
 /// A source of the current time. The system clock, except in tests that need time to
@@ -158,6 +162,7 @@ impl ServiceConfig {
             root_source: RootSource::Override,
             clock: Clock::system(),
             time_zone: jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC),
+            concierge_timings: Timings::default(),
         }
     }
 }

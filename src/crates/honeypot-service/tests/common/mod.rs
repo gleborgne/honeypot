@@ -305,11 +305,18 @@ impl Running {
     }
 
     pub async fn wait_for_status(&self, execution: &str, status: &str) -> Value {
-        wait_for(&format!("status {status}"), || async {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        loop {
             let view = self.get(&format!("/executions/{execution}")).await;
-            (view["status"] == status).then_some(view)
-        })
-        .await
+            if view["status"] == status {
+                return view;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                let events = self.get(&format!("/executions/{execution}/events")).await;
+                panic!("timed out waiting for {status}: {view:#}\n{events:#}");
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 }
 

@@ -248,7 +248,7 @@ impl ToolBackend for McpBackend {
         caller: &CallerIdentity,
         req: PermissionRequest,
     ) -> ToolResult<McpDecision> {
-        if caller.role == McpRole::Concierge {
+        if matches!(caller.role, McpRole::Concierge | McpRole::TaskConcierge) {
             // The concierge needs no permission (spec §17): denied, never shown to the human.
             return Ok(McpDecision::Deny {
                 message: PERMISSION_DENIED_MESSAGE.to_owned(),
@@ -792,7 +792,7 @@ impl ToolBackend for McpBackend {
         name: &str,
         args: serde_json::Value,
     ) -> ToolResult<serde_json::Value> {
-        if caller.role != McpRole::Concierge {
+        if !matches!(caller.role, McpRole::Concierge | McpRole::TaskConcierge) {
             return Err(McpToolError::Forbidden(format!(
                 "{name} is for the concierge"
             )));

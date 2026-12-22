@@ -19,6 +19,7 @@ use super::{ClientError, ClientResult, api};
 
 /// Highest number of wake-ups per day the service accepts.
 pub const MAX_WAKEUPS_PER_DAY: u32 = 500;
+pub const MAX_TASK_WAKEUPS_PER_DAY: u32 = 5000;
 /// Highest length of a wake-up, in minutes.
 pub const MAX_WAKE_MINUTES: u32 = 60;
 
@@ -184,6 +185,7 @@ pub struct ConciergeSettings {
     /// `HH:MM`, local time.
     pub digest_time: String,
     pub max_wakeups_per_day: u32,
+    pub max_task_wakeups_per_day: u32,
     pub max_wake_minutes: u32,
 }
 
@@ -193,6 +195,7 @@ impl Default for ConciergeSettings {
             enabled: true,
             digest_time: "09:00".into(),
             max_wakeups_per_day: 20,
+            max_task_wakeups_per_day: 200,
             max_wake_minutes: 5,
         }
     }
@@ -204,6 +207,7 @@ impl ConciergeSettings {
     pub fn validate(&self) -> Result<(), &'static str> {
         let ok = normalize_digest_time(&self.digest_time).is_some()
             && (1..=MAX_WAKEUPS_PER_DAY).contains(&self.max_wakeups_per_day)
+            && self.max_task_wakeups_per_day <= MAX_TASK_WAKEUPS_PER_DAY
             && (1..=MAX_WAKE_MINUTES).contains(&self.max_wake_minutes);
         if ok {
             Ok(())

@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use honeypot_core::{Attachment, MessageDelivery};
+use honeypot_core::{Actor, AnswerSource, Attachment, HumanAnswer, MessageDelivery, SourceKind};
 use honeypot_harness::{IMAGE_MEDIA_TYPES, ImageInput, MidTurn, UserMessage};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -71,6 +71,46 @@ pub struct SessionInfo {
     pub accepts_images: bool,
     /// A message written during a turn waits for the turn end.
     pub queues_mid_turn: bool,
+}
+
+/// The text of a message as its agent reads it: a message of the concierge says so.
+pub(crate) fn for_agent(by: &Actor, text: String) -> String {
+    match by {
+        Actor::Human | Actor::Agent(_) => text,
+        Actor::Concierge => format!(
+            "Message from the concierge of the task, which speaks for the human (they can read \
+             it too):\n\n{text}"
+        ),
+    }
+}
+
+/// An answer as the agent that asked reads it.
+pub(crate) fn answer_for_agent(
+    by: &Actor,
+    source: Option<&AnswerSource>,
+    answer: HumanAnswer,
+) -> HumanAnswer {
+    match (answer, by) {
+        (HumanAnswer::Reply { text }, Actor::Concierge) => {
+            let origin = source.map_or_else(String::new, |s| {
+                let place = match s.from {
+                    SourceKind::Description => "the task".to_owned(),
+                    SourceKind::Document => {
+                        format!("the document `{}`", s.document.as_deref().unwrap_or("?"))
+                    }
+                    SourceKind::Human => "what the human wrote".to_owned(),
+                };
+                format!(", from {place}: \"{}\"", s.quote)
+            });
+            HumanAnswer::Reply {
+                text: format!(
+                    "{text}\n\n(Answered by the concierge of the task{origin}. The human can \
+                     read this answer and may correct it.)"
+                ),
+            }
+        }
+        (answer, _) => answer,
+    }
 }
 
 /// Checks a message against the limits (text or images, image count, size and type, and

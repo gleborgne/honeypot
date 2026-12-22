@@ -22,9 +22,9 @@ use honeypot_config::resolve::ResolvedAgent;
 use honeypot_config::{Catalog, Severity};
 use honeypot_core::concierge::{
     CONCIERGE_AGENT, ConciergeEvent, ScheduleState, SkipReason, WakeFailure, WakeTrigger,
-    covers_since, digest_due, next_digest_at, wakeups_on_day,
+    covers_since, digest_due, local_date, next_digest_at, wakeups_on_day,
 };
-use honeypot_core::projection::{ExecutionState, PendingKind};
+use honeypot_core::projection::{ExecutionState, PendingKind, TaskRecord};
 use honeypot_core::stall::{is_overdue, stall_alerts};
 use honeypot_core::{
     EventEnvelope, ExecutionId, ExecutionStatus, HarnessKind, ProjectId, StateFamily, TaskId,
@@ -38,6 +38,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::core::{Core, Frame, lock};
+use crate::task_concierge;
 
 /// Largest notebook the concierge may write.
 pub const NOTEBOOK_MAX_BYTES: usize = 8 * 1024;
@@ -89,6 +90,9 @@ struct Fingerprint {
 /// The concierge's state in the service.
 pub struct ConciergeRuntime {
     journal: Mutex<ConciergeJournal>,
+    /// When the concierge of a task woke up (`crate::task_concierge`). Kept apart: the rules
+    /// of the digest read every other event again and again.
+    task_wakes: Mutex<Vec<Timestamp>>,
     live: Mutex<Option<LiveWake>>,
     tz: TimeZone,
     started_at: Timestamp,
@@ -102,7 +106,10 @@ impl ConciergeRuntime {
     /// Opens the journal. A wake-up the previous run left unfinished is marked failed
     /// (`interrupted`), and the leftover session folders are removed.
     pub fn open(layout: &DataLayout, now: Timestamp, tz: TimeZone) -> Result<Self, StoreError> {
-        let (mut log, mut events) = EventLog::<ConciergeEvent>::open(layout.concierge_events())?;
+        let (mut log, events) = EventLog::<ConciergeEvent>::open(layout.concierge_events())?;
+        let (of_tasks, mut events): (Vec<_>, Vec<_>) = events
+            .into_iter()
+            .partition(|e| matches!(e.event, ConciergeEvent::TaskWake { .. }));
         for wake in unfinished(&events) {
             events.push(log.append_at(
                 ConciergeEvent::WakeFailed {
@@ -120,6 +127,7 @@ impl ConciergeRuntime {
         }
         Ok(Self {
             journal: Mutex::new(ConciergeJournal { log, events }),
+            task_wakes: Mutex::new(of_tasks.iter().map(|e| e.ts).collect()),
             live: Mutex::new(None),
             tz,
             started_at: now,
@@ -151,7 +159,7 @@ impl ConciergeRuntime {
     }
 
     /// The language of the digest: the one of the settings, else the system's.
-    fn language(&self) -> String {
+    pub fn language(&self) -> String {
         self.language
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -175,6 +183,25 @@ impl ConciergeRuntime {
         Ok(envelope)
     }
 
+    /// Journals a wake-up of the concierge of a task.
+    pub fn append_task_wake(
+        &self,
+        event: ConciergeEvent,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        lock(&self.journal).log.append_at(event, now)?;
+        lock(&self.task_wakes).push(now);
+        Ok(())
+    }
+
+    /// How many times the concierge of a task woke up today, all tasks together.
+    pub fn task_wakeups_today(&self, now: Timestamp) -> u32 {
+        let today = local_date(now, &self.tz);
+        let mut wakes = lock(&self.task_wakes);
+        wakes.retain(|at| local_date(*at, &self.tz) >= today);
+        u32::try_from(wakes.len()).unwrap_or(u32::MAX)
+    }
+
     fn live(&self) -> Option<LiveWake> {
         lock(&self.live).clone()
     }
@@ -193,7 +220,7 @@ fn unfinished(events: &[EventEnvelope<ConciergeEvent>]) -> Vec<String> {
             ConciergeEvent::WakeStarted { wake, .. } => open.push(wake.clone()),
             ConciergeEvent::DigestPublished { wake, .. }
             | ConciergeEvent::WakeFailed { wake, .. } => open.retain(|w| w != wake),
-            ConciergeEvent::WakeSkipped { .. } => {}
+            ConciergeEvent::WakeSkipped { .. } | ConciergeEvent::TaskWake { .. } => {}
         }
     }
     open
@@ -300,6 +327,13 @@ fn usable(core: &Core, agent: ResolvedAgent) -> Option<ResolvedAgent> {
         .fallback
         .map(|f| *f)
         .filter(|f| !core.engine.quota_paused(f.harness))
+}
+
+/// The concierge or its fallback, whichever can run now.
+pub(crate) fn agent_now(core: &Core) -> Option<ResolvedAgent> {
+    let file = agent_file(core);
+    let def = file.def.as_ref().filter(|_| enabled(core, &file))?;
+    usable(core, resolved(&core.catalog(), def))
 }
 
 // ---------------------------------------------------------------------------
@@ -414,6 +448,8 @@ pub fn view(core: &Core, locale: &str) -> Value {
         "status_reason": st.reason,
         "wakeups_today": st.wakeups_today,
         "max_wakeups_per_day": core.concierge.settings().max_wakeups_per_day,
+        "task_wakeups_today": core.concierge.task_wakeups_today(core.now()),
+        "max_task_wakeups_per_day": core.concierge.settings().max_task_wakeups_per_day,
         "next_digest_at": st.next_digest_at,
         "last_digest": st.last_digest.map(|(_, d)| d),
     })
@@ -517,7 +553,7 @@ pub fn wake(core: &Arc<Core>, trigger: WakeTrigger) -> Result<String, WakeRefusa
     Ok(wake)
 }
 
-fn language_name(locale: &str) -> &str {
+pub(crate) fn language_name(locale: &str) -> &str {
     match locale {
         "fr" => "French",
         "en" => "English",
@@ -560,6 +596,8 @@ async fn run_wake(
             agent,
             prompt: prompt.clone(),
             max_duration,
+            max_wait: None,
+            task: None,
         };
         let outcome = core.engine.run_concierge(run).await;
         let done = published(&core.concierge.events(), &wake);
@@ -578,7 +616,7 @@ async fn run_wake(
     if !published(&core.concierge.events(), &wake) {
         let reason = match &outcome {
             ConciergeOutcome::Finished => WakeFailure::NoDigest,
-            ConciergeOutcome::Timeout => WakeFailure::Timeout,
+            ConciergeOutcome::Timeout | ConciergeOutcome::Busy => WakeFailure::Timeout,
             ConciergeOutcome::Quota => WakeFailure::Quota,
             ConciergeOutcome::HarnessError(message) => {
                 tracing::warn!(%wake, error = %message, "concierge wake-up failed");
@@ -646,7 +684,7 @@ pub async fn run_schedule(core: Arc<Core>) {
 // ---------------------------------------------------------------------------
 
 /// The first `max` characters of `text`, with `…` when cut.
-fn excerpt(text: &str, max: usize) -> String {
+pub(crate) fn excerpt(text: &str, max: usize) -> String {
     let text = text.trim();
     match text.char_indices().nth(max) {
         Some((ix, _)) => format!("{}…", &text[..ix]),
@@ -687,12 +725,20 @@ fn family_rank(family: StateFamily) -> u8 {
     }
 }
 
+/// What stands for the project of a task that has none.
+const NO_PROJECT: &str = "-";
+
+fn project_key(record: &TaskRecord) -> &str {
+    record.main_project().map_or(NO_PROJECT, |p| p.as_str())
+}
+
 /// The card of one task: where it stands, what waits, what is stuck.
-fn task_card(core: &Core, project: &ProjectId, task: &TaskId, now: Timestamp) -> Value {
+fn task_card(core: &Core, task: &TaskId, now: Timestamp) -> Value {
     let board = core.board();
     let Some(record) = board.tasks.get(task) else {
         return Value::Null;
     };
+    let project = project_key(record);
     let latest = record.latest_execution();
     let state = latest.and_then(|e| core.exec_state(e));
     let runs = latest.map_or_else(Vec::new, |e| record.runs_below(e));
@@ -749,7 +795,7 @@ fn task_card(core: &Core, project: &ProjectId, task: &TaskId, now: Timestamp) ->
     let (loop_turns, last_error) = state.as_ref().map_or((None, None), loop_and_error);
     json!({
         "project": project,
-        "project_name": core.project_name(project),
+        "project_name": record.main_project().and_then(|p| core.project_name(p)),
         "task": task,
         "title": excerpt(&record.title, 120),
         "link": format!("task:{project}/{task}"),
@@ -757,6 +803,11 @@ fn task_card(core: &Core, project: &ProjectId, task: &TaskId, now: Timestamp) ->
         "status": status,
         "execution": latest,
         "step": state.as_ref().map(crate::api::steps_brief),
+        "progress": crate::api::task_progress(core, task, record),
+        "documents": core.task(task).ok().map(|t| {
+            let (count, items, _) = t.documents_summary();
+            json!({ "count": count, "items": items })
+        }),
         "minutes_since_activity": last_activity.map(|t| minutes_between(t, now)),
         "pending_decisions": pending,
         "stall_alerts": alerts,
@@ -797,9 +848,7 @@ fn overview(core: &Core, since: Timestamp) -> Value {
     let board = core.board();
     {
         for (task, record) in &board.tasks {
-            let Some(project) = record.main_project() else {
-                continue;
-            };
+            let project = project_key(record);
             // The latest execution of the task, finished since the last digest.
             if let Some(exec) = record.latest_execution()
                 && let Some(st) = core.exec_state(exec)
@@ -822,7 +871,7 @@ fn overview(core: &Core, since: Timestamp) -> Value {
             if record.is_closed() {
                 continue;
             }
-            let card = task_card(core, project, task, now);
+            let card = task_card(core, task, now);
             let family: StateFamily =
                 serde_json::from_value(card["family"].clone()).unwrap_or(StateFamily::Waiting);
             if family == StateFamily::Done {
@@ -869,17 +918,19 @@ fn overview(core: &Core, since: Timestamp) -> Value {
 /// `task_digest`: the card of one task, with its description, its recent executions, its
 /// artifacts and the runs its agents started.
 fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, ConciergeToolError> {
-    let project = ProjectId::from(project);
     let task = TaskId::from(task);
-    let pstate = core
-        .project_board(&project)
-        .map_err(|_| ConciergeToolError::NotFound(format!("project {project}")))?;
-    let record = pstate
+    let board = if project == NO_PROJECT {
+        core.board()
+    } else {
+        core.project_board(&ProjectId::from(project))
+            .map_err(|_| ConciergeToolError::NotFound(format!("project {project}")))?
+    };
+    let record = board
         .tasks
         .get(&task)
         .ok_or_else(|| ConciergeToolError::NotFound(format!("task {project}/{task}")))?;
     let now = core.now();
-    let mut card = task_card(core, &project, &task, now);
+    let mut card = task_card(core, &task, now);
     let executions: Vec<Value> = record
         .executions
         .iter()
@@ -969,7 +1020,7 @@ fn read_artifact(core: &Core, execution: &str, name: &str) -> Result<Value, Conc
     }))
 }
 
-fn read_log_excerpt(
+pub(crate) fn read_log_excerpt(
     core: &Core,
     execution: &str,
     last_n: Option<u32>,
@@ -1009,21 +1060,20 @@ fn notebook_read(core: &Core) -> Value {
     json!({ "content": text })
 }
 
-fn notebook_write(core: &Core, content: &str) -> Result<Value, ConciergeToolError> {
+pub(crate) fn write_notebook(path: &Path, content: &str) -> Result<Value, ConciergeToolError> {
     if content.len() > NOTEBOOK_MAX_BYTES {
         return Err(ConciergeToolError::Invalid(format!(
             "the notebook is limited to {NOTEBOOK_MAX_BYTES} bytes ({} given): keep it short",
             content.len()
         )));
     }
-    let path = core.layout.concierge_notebook();
     let tmp = path.with_extension("md.tmp");
     let write = || -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         std::fs::write(&tmp, content)?;
-        std::fs::rename(&tmp, &path)
+        std::fs::rename(&tmp, path)
     };
     write().map_err(|e| ConciergeToolError::Failed(format!("cannot write the notebook: {e}")))?;
     Ok(json!({ "ok": true, "size": content.len() }))
@@ -1100,6 +1150,9 @@ impl ConciergeHost for Host {
         let name = name.to_owned();
         tokio::task::spawn_blocking(move || {
             let core = core.as_ref();
+            if task_concierge::is_wake(&wake) {
+                return task_concierge::tool(core, &wake, &name, &args);
+            }
             match name.as_str() {
                 "overview" => {
                     let since = core
@@ -1120,7 +1173,9 @@ impl ConciergeHost for Host {
                     read_log_excerpt(core, arg(&args, "execution")?, last_n)
                 }
                 "notebook_read" => Ok(notebook_read(core)),
-                "notebook_write" => notebook_write(core, arg(&args, "content")?),
+                "notebook_write" => {
+                    write_notebook(&core.layout.concierge_notebook(), arg(&args, "content")?)
+                }
                 "post_note" => post_note(core, &wake, arg(&args, "kind")?, arg(&args, "text")?),
                 other => Err(ConciergeToolError::NotFound(format!("tool {other}"))),
             }

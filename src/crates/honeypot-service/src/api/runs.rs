@@ -387,6 +387,7 @@ pub(crate) fn on_execution_event(
     execution: &ExecutionId,
     event: &ExecutionEvent,
 ) {
+    crate::task_concierge::on_execution_event(core, execution, event);
     let over = matches!(
         event,
         ExecutionEvent::StatusChanged {

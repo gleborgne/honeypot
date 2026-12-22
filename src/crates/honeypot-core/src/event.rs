@@ -212,6 +212,13 @@ pub enum TaskEvent {
         execution: ExecutionId,
         alert: String,
     },
+    /// The human wrote to the task, or its concierge wrote to the human. A message for one
+    /// agent is in the journal of its run ([`ExecutionEvent::HumanMessage`]).
+    MessagePosted {
+        id: String,
+        by: Actor,
+        text: String,
+    },
     /// A new version of a document. Its text was written before this line.
     DocumentPublished {
         /// Name of the document, unique in the task (`audit`).
@@ -374,7 +381,7 @@ pub enum ExecutionEvent {
         by: Actor,
         /// Where the concierge read the answer.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        source: Option<String>,
+        source: Option<AnswerSource>,
     },
     /// The code of `repo` was restored to a checkpoint ("undo this step").
     CheckpointRestored {
@@ -443,7 +450,8 @@ pub enum ExecutionEvent {
         agent: String,
         progress: Progress,
     },
-    /// A human wrote to a running agent (text, plus images stored in the data folder).
+    /// The human, or the concierge for them, wrote to a running agent (text, plus images
+    /// stored in the data folder).
     HumanMessage {
         step: StepId,
         agent: String,
@@ -453,6 +461,8 @@ pub enum ExecutionEvent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
         delivery: MessageDelivery,
+        #[serde(default, skip_serializing_if = "Actor::is_human")]
+        by: Actor,
     },
     /// A message held for the next turn ([`MessageDelivery::NextTurn`]) was sent.
     HumanMessageDelivered {
@@ -683,6 +693,27 @@ impl HumanRequestKind {
             | Self::StepFailure => ExecutionStatus::WaitingAnswer,
         }
     }
+}
+
+/// Where the concierge read an answer it gave for the human. HoneyPot checked that `quote`
+/// is really there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnswerSource {
+    pub from: SourceKind,
+    /// The document, for [`SourceKind::Document`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
+    pub quote: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    /// The description of the task or its success criteria.
+    Description,
+    Document,
+    /// What the human wrote before: messages and answers.
+    Human,
 }
 
 /// Human answer to a [`ExecutionEvent::HumanRequested`].

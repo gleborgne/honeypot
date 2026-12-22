@@ -112,6 +112,13 @@ fn progress(
     (brief.total > 0).then_some(brief)
 }
 
+/// Where the task stands: the items of its plans, else the steps of its running recipe.
+pub(crate) fn task_progress(core: &Core, id: &TaskId, record: &TaskRecord) -> Option<StepsBrief> {
+    let status = record.current_status(|e| core.exec_status(e));
+    let (_, _, plans) = core.task(id).ok()?.documents_summary();
+    progress(core, record, status, plans)
+}
+
 pub fn task_view(
     core: &Core,
     board: &TaskBoard,

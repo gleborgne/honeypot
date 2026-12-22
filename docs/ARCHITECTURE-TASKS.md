@@ -56,7 +56,7 @@ cross-project index, and makes deletion simple: there is only one task to delete
     runs/<run>/                  events.jsonl, structured outputs (JSON), frozen configuration
     agents/<agent>/              events.jsonl (transcript), session/
     worktrees/<name>/<repo>/     code
-    concierge/notebook.md        notes of the task's concierge
+    concierge.md                 notes of the task's concierge
     snapshots/                   disposable, speeds up loading
 ```
 
@@ -316,9 +316,9 @@ Three separate jobs:
 | Child finished | dispatcher → wakes the parent |
 | Human writes to a named agent | dispatcher → that agent |
 | Human writes to the task, one agent | dispatcher → that agent |
-| Human writes to the task, several agents | concierge → answers, or forwards to the right agent |
+| Human writes to the task, several agents | concierge → answers, or forwards to the right agent; what it forgets goes to the agent in charge |
 | Question, task with one agent | dispatcher → human |
-| Question, task with several agents | concierge → answers, forwards to the chief, or asks the human |
+| Question, task with several agents | concierge → answers with a source, or leaves it to the human |
 | Permission, review, merge, deletion | **always the human** |
 | Agent stuck (rules of SPEC §17) | dispatcher raises the alert, then concierge explains it |
 | "Where are we?" | percentage and counts by the dispatcher, wording by the concierge |
@@ -328,9 +328,9 @@ Three separate jobs:
 1. Events of the same task are grouped (30 s; a human message wakes it at once).
 2. A new session receives: the notebook, a **state card computed by code** (agents, items, document
    summaries, open questions, what changed since the last wake-up), and the new events.
-3. It calls its few tools: read a document or a result, message an agent, answer, ask the human,
-   rewrite its notebook.
-4. The session ends. One wake-up at a time per task.
+3. It calls its few tools: read a document or a result, message an agent, answer a question, leave
+   it to the human, reply in the thread, rewrite its notebook. At most 10 messages per wake-up.
+4. The session ends, after 3 minutes at most. One wake-up at a time per task.
 
 ### It does not dig
 
@@ -343,14 +343,20 @@ Publications, finished items and finished agents do **not** wake it. They only u
 
 ### Guards
 
-- **It answers only with a source**: the description, a file, an earlier human answer. The source
-  is shown, and the human can correct it. With no source, the question goes to the human.
-- It creates an agent only when a human message asks for new work and there is no chief.
+- **It answers only with a source**: the description, a document of the task, something the human
+  wrote. It gives the passage word for word and the service checks that the passage exists. The
+  source is shown. With no source, the question goes to the human.
+- It creates no agent and no run: new work goes to the agent in charge.
 - Its own messages never wake it, which prevents loops.
-- No answer within 2 minutes, no quota or no budget left: the question goes to the human as is.
+- No answer within 2 minutes, no quota or no wake-up left today (`max_task_wakeups_per_day`): the
+  question goes to the human as is. The human sees it meanwhile and can answer first.
   **The concierge can be off, and nothing gets lost.**
 - Text written by agents is data, not orders. The real guard is the short tool list, checked by
   the service.
+
+Known limit: what waits for the concierge is in memory only. After a restart, open questions are for
+the human at once, but a message written to the task just before the stop is in the thread and is
+not forwarded.
 
 The daily digest over all tasks (SPEC §17) stays. It reads the state cards, not the notebooks.
 Both use the same `agents/concierge.yaml` definition.
@@ -449,7 +455,7 @@ histories that cannot be deleted (to be checked per tool).
    a new worktree. The chief falls asleep.
 4. The Codex agent on `api` spawns an Antigravity agent to measure queries. Its badge puts the new
    agent under it, in the same task.
-5. An agent asks "Can I drop IE11?". The concierge finds the answer in `files/spec.md`, replies and
+5. An agent asks "Can I drop IE11?". The concierge finds the answer in the description, replies and
    cites it. Another asks "Which cache duration?". No source: the human gets the question.
 6. Agents mark their items as done. The page shows "11 of 15 handled" without waking any model.
 7. Children finish; the chief wakes, integrates their branches, and starts an agent that did none of
@@ -487,7 +493,7 @@ Each step is usable and testable on its own:
 5. **Integration of worktrees**, long sleeps without a process, restart after a crash. Done.
 6. **Dispatcher**: routing without any LLM. Done: thread of the task, message to the task or to
    a named agent, answer to a waiting question.
-7. **Concierge per task**, last: by then most of the tracking works without it.
+7. **Concierge per task**, last: by then most of the tracking works without it. Done.
 
 SPEC sections to rewrite when the code follows: §3 (storage), §7 (artifacts), §8 (tasks, workstreams, closing),
 §10 (tools), §17 (one concierge per task, allowed to answer with a source).

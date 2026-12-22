@@ -10,7 +10,7 @@ use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_core::{Attachment, EventEnvelope, ExecutionEvent, MessageDelivery, Progress, StepId};
 use honeypot_harness::{ImageInput, UserMessage};
 
-use crate::messages::InboxMessage;
+use crate::messages::{self, InboxMessage};
 use crate::tools::{AgentId, AgentStatus, Role, SubAgentResult};
 
 use super::StartedRun;
@@ -53,6 +53,7 @@ pub(crate) struct Saved {
     session: Option<String>,
     last_message: Option<String>,
     last_error: Option<String>,
+    /// Id, text as the agent reads it, images.
     unread: Vec<(String, String, Vec<Attachment>)>,
 }
 
@@ -148,10 +149,11 @@ fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                 text,
                 attachments,
                 delivery: MessageDelivery::NextTurn,
+                by,
                 ..
             } => find(&mut out, agent, &mut |s| {
-                s.unread
-                    .push((id.clone(), text.clone(), attachments.clone()));
+                let text = messages::for_agent(by, text.clone());
+                s.unread.push((id.clone(), text, attachments.clone()));
             }),
             ExecutionEvent::HumanMessageDelivered { agent, message, .. } => {
                 find(&mut out, agent, &mut |s| {

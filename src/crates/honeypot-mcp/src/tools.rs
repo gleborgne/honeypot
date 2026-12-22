@@ -50,11 +50,15 @@ const SHARING_TOOLS: &[&str] = &[
 /// Role gating: the concierge sees only its own tools (plus the permission prompt, which
 /// the engine always denies for it); no other role sees them.
 fn visible(name: &str, role: Role) -> bool {
+    if role == Role::TaskConcierge {
+        return name == "request_permission" || TASK_CONCIERGE_TOOLS.contains(&name);
+    }
     if CONCIERGE_TOOLS.contains(&name) {
         return role == Role::Concierge;
     }
     match role {
-        Role::Concierge => name == "request_permission",
+        _ if TASK_CONCIERGE_ONLY.contains(&name) => false,
+        Role::Concierge | Role::TaskConcierge => name == "request_permission",
         Role::Supervisor => true,
         Role::Agent => !SUPERVISOR_TOOLS.contains(&name),
         Role::Chat => ![SUPERVISOR_TOOLS, TEAM_TOOLS, SHARING_TOOLS]
@@ -263,6 +267,27 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Concierge only. Publish the digest for the human (kind `digest`, Markdown, short). \
              Call it once, then stop.",
         ),
+        spec::<MessageAgentRequest>(
+            "message_agent",
+            "Concierge only. Write to an agent of the task for the human: pass on what they \
+             said, or ask for what they need. Not for an agent that waits for an answer: use \
+             `answer_question`.",
+        ),
+        spec::<AnswerQuestionRequest>(
+            "answer_question",
+            "Concierge only. Answer the question of an agent when the answer is already \
+             written in the description, a document or a message of the human. Copy the \
+             passage in `quote`. Never guess, never decide: use `leave_to_human` instead.",
+        ),
+        spec::<LeaveToHumanRequest>(
+            "leave_to_human",
+            "Concierge only. Show a question to the human now, because its answer is written \
+             nowhere.",
+        ),
+        spec::<ReplyRequest>(
+            "reply",
+            "Concierge only. Write to the human in the thread of the task: a few sentences.",
+        ),
     ]
 }
 
@@ -307,7 +332,8 @@ pub async fn dispatch(
     if !visible(name, caller.role) {
         return Err(DispatchError::UnknownTool);
     }
-    if CONCIERGE_TOOLS.contains(&name) {
+    let task_concierge = caller.role == Role::TaskConcierge && name != "request_permission";
+    if task_concierge || CONCIERGE_TOOLS.contains(&name) {
         let args = if args.is_null() { json!({}) } else { args };
         let checked = match name {
             "overview" => check::<OverviewRequest>(&args),
@@ -316,6 +342,12 @@ pub async fn dispatch(
             "read_log_excerpt" => check::<ReadLogExcerptRequest>(&args),
             "notebook_read" => check::<NotebookReadRequest>(&args),
             "notebook_write" => check::<NotebookWriteRequest>(&args),
+            "read_document" => check::<ReadDocumentRequest>(&args),
+            "read_result" => check::<ReadResultRequest>(&args),
+            "message_agent" => check::<MessageAgentRequest>(&args),
+            "answer_question" => check::<AnswerQuestionRequest>(&args),
+            "leave_to_human" => check::<LeaveToHumanRequest>(&args),
+            "reply" => check::<ReplyRequest>(&args),
             _ => check::<PostNoteRequest>(&args),
         };
         checked?;

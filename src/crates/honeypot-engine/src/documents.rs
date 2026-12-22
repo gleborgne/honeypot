@@ -270,7 +270,7 @@ fn head(text: &str, chars: usize) -> &str {
 }
 
 /// The part of a document an agent asked for.
-pub(crate) fn excerpt(
+pub fn excerpt(
     name: String,
     record: &DocumentRecord,
     text: &str,

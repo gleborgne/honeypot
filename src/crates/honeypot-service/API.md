@@ -98,7 +98,7 @@ linked to `p`.
 | POST | `/tasks/{t}/documents/{name}/items/{item}/comments` | `{text}` -> `{delivered_to, document}`; `delivered_to`: the agent in charge, else the nearest one above it that still works, else the author; `null` when nobody works any more |
 | GET | `/tasks/{t}/thread?limit=n` | the conversation of the task over all its runs, oldest first: `{entries, total, recipient}`; `recipient`: the agent `{execution, agent}` that gets a message written to the task now, `null` when nobody works. `limit` keeps the last entries, and always what waits for the human |
 | GET | `/tasks/{t}/agents` | the agents of every run, oldest run first: a list of what `/executions/{e}/agents` answers |
-| POST | `/tasks/{t}/messages` | message body (as for agent sessions) plus `to?: {execution, agent}` -> 201 `{to, answered?, delivery, attachments}`. Without `to`, the message goes to the agent in charge (the root agent of the latest run of the human that still works); 409 `nobody_to_write_to`. When that agent waits on its own question, the text is the answer, and `answered` is the request |
+| POST | `/tasks/{t}/messages` | message body (as for agent sessions) plus `to?: {execution, agent}` -> 201 `{to, answered?, delivery, attachments}`. Without `to`, the concierge of the task sorts it when it attends (`concierge: true` in the thread, no images): `to` is `null` in the response. Otherwise it goes to the agent in charge (the root agent of the latest run of the human that still works); 409 `nobody_to_write_to`. When that agent waits on its own question, the text is the answer, and `answered` is the request |
 | GET | `/tasks/{t}/notes` | notes of the agents: `[{topic, updated_at, text}]` |
 | GET | `/projects/{p}/tasks` | list of task views (`id, project, project_name, title, ...`; `project_name` is the `name` of `project.yaml`, `null` when the project left the root folder; `documents: {count, items}` counts them; `progress: {done, total, current}` comes from the items of the plans, else from the steps of the active run, else `null`) |
 | POST | `/projects/{p}/tasks` | `{title, description?, success_criteria?, ticket_url?}` -> 201 task view |
@@ -121,11 +121,14 @@ creation date. A paused execution (`status: paused`) stays in `in_progress`.
 Thread entries: `{id, ts, kind, ...}` with `kind` one of `task_created`, `task_closed`,
 `task_reopened`, `run_started {execution, orchestration, origin}`, `run_ended {execution, status,
 reason}`, `message {from, to, text, attachments, delivered}` (`from`: `{by: human}` or `{by:
-concierge}`), `agent_message {from, text}` (its answer to the human, or the last word of an agent
+concierge}`; `to`: `null` when it is written to the task or by the concierge to the human), `agent_message {from, text}` (its answer to the human, or the last word of an agent
 in charge), `question {execution, request, step, agent, ask, prompt, options, answer: {answer, by,
 source, at}, withdrawn}`, `permission {execution, request, agent, tool, input}` (only while it
 waits), `document {name, document_kind, title, summary, version, by}` (latest version only),
 `proposal {proposal, from, title, description, resolution: open|accepted|dismissed, accepted_as}`.
+The `source` of an answer of the concierge is `{from: description|document|human, document?, quote}`.
+The thread also has `concierge` (a concierge sorts the messages of this task) and `held`
+(`{request: until}`: questions it reads now; the human may answer them all the same).
 Tool calls and what agents say while they work are in the transcripts only. A message is journaled
 once, in the run of the agent that gets it.
 
@@ -234,7 +237,7 @@ step and agent `chat`).
 ### Inbox (decisions waiting for a human)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/inbox` | `{items: [{request, kind, prompt, options, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `options`: the answers an agent suggests, often empty; `agent`: who asks, absent when the run itself asks. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started |
+| GET | `/inbox` | `{items: [{request, kind, prompt, options, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `options`: the answers an agent suggests, often empty; `agent`: who asks, absent when the run itself asks. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started. `concierge_until`: the concierge of the task reads the question until then at the latest; absent once it is for the human only (notify then, not before) |
 | POST | `/inbox/{request}/answer` | the execution is found from the request |
 | POST | `/executions/{e}/requests/{request}/answer` | same, execution known |
 | POST | `/proposals/{id}/accept` / `dismiss` | tasks proposed by agents (kept in memory only) |
@@ -243,6 +246,14 @@ Answer bodies: human requests take `{"kind": "approve", "comment"?}`, `{"kind": 
 `{"kind": "reply", "text"}`, `{"kind": "retry"}`, `{"kind": "skip"}`, `{"kind": "abort"}`;
 permission requests take `{"decision": "allow_once"|"allow_always_project"|"allow_always_agent"|"deny"}`. A mismatch is 422
 `wrong_answer_kind`.
+
+### Concierge (§17)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/concierge` | `{enabled, agent_exists, agent_path, agent, agent_error, status, status_reason, wakeups_today, max_wakeups_per_day, task_wakeups_today, max_task_wakeups_per_day, next_digest_at, last_digest}`; the `task_` ones count the concierges of the tasks, the others the daily digest. The limits are in `settings.concierge` (`max_task_wakeups_per_day`: 0 to 5000, 0 = no concierge in the tasks) |
+| POST | `/concierge/digest` | writes a digest now |
+
+In a digest, a task is linked by `task:{project}/{task}`; the project is `-` for a task without project.
 
 ## WebSocket `GET /api/v1/events`
 
@@ -261,7 +272,9 @@ Text frames, tagged by `type`:
   `chat_event` (`project`, `chat`, `envelope`: a durable event of a chat journal),
   `catalog_reloaded` (`errors`, `warnings`), `config_changed` (`kind, name, project, path,
   exists`: the app wrote a root folder file), `lagged` (`skipped`): the client was too slow and
-  deltas were dropped; durable events can be re-read with the catch-up parameters.
+  deltas were dropped; durable events can be re-read with the catch-up parameters;
+  `concierge_changed` (`GET /concierge` changed), `questions_released` (`task`: its concierge leaves
+  its questions to the human, read `/inbox` again).
 
 ## Journals
 

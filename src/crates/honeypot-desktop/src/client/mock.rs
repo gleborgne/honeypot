@@ -2706,6 +2706,7 @@ fn converse(entries: &mut Vec<TranscriptEntry>, message: &OutgoingMessage, answe
             attachments,
             delivery: MessageDelivery::Immediate,
             delivered: true,
+            from: honeypot_core::Actor::Human,
         },
     );
     say(
@@ -2742,6 +2743,7 @@ fn human_with_images(entries: &mut Vec<TranscriptEntry>, text: &str, files: &[&s
             attachments,
             delivery: MessageDelivery::Immediate,
             delivered: true,
+            from: honeypot_core::Actor::Human,
         },
     );
 }

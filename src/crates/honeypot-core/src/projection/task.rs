@@ -313,7 +313,7 @@ impl Projection for TaskState {
                     record.updated_at = ts;
                 }
             }
-            TaskEvent::Retired {} => {}
+            TaskEvent::Retired {} | TaskEvent::MessagePosted { .. } => {}
             TaskEvent::StallAlertDismissed { execution, alert } => {
                 self.dismissed_alerts
                     .entry(execution.clone())
