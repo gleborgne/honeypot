@@ -28,8 +28,8 @@ use std::path::PathBuf;
 
 use crate::loader::{Catalog, ConfigFile, Diagnostic, PROJECT_FILE, ProjectEntry, Skill};
 use crate::model::{
-    ActionStep, AgentDef, AgentOverride, Effort, HumanGateStep, McpServer, OnError, OneOrMany,
-    Orchestration, PermissionPolicy, RepoConfig, Step, ToolSelection,
+    ActionStep, AgentDef, AgentOverride, AgentStep, Effort, GateKind, HumanGateStep, McpServer,
+    OnError, OnReject, OneOrMany, Orchestration, PermissionPolicy, RepoConfig, Step, ToolSelection,
 };
 use crate::validate::DEFAULT_MAX_DEPTH;
 use honeypot_core::HarnessKind;
@@ -297,7 +297,49 @@ impl Default for ResolveOptions {
 // Resolution
 // ---------------------------------------------------------------------------
 
+/// Prefix of a launch without a recipe: `agent:<name>` runs that agent alone on the task.
+pub const SINGLE_AGENT_PREFIX: &str = "agent:";
+
+/// The agent named by `agent:<name>`; `None` for the name of an orchestration.
+pub fn single_agent(orchestration: &str) -> Option<&str> {
+    orchestration.strip_prefix(SINGLE_AGENT_PREFIX)
+}
+
+/// The orchestration behind `agent:<name>`: the agent works on the task, then the human
+/// reviews. It may create other agents, like any agent.
+fn single_agent_orchestration(agent: &str) -> Orchestration {
+    Orchestration {
+        name: format!("{SINGLE_AGENT_PREFIX}{agent}"),
+        description: None,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        max_agents: None,
+        overrides: BTreeMap::new(),
+        steps: vec![
+            Step::Agent(AgentStep {
+                id: "work".to_owned(),
+                agent: agent.to_owned(),
+                override_: None,
+                input: OneOrMany(vec!["task.md".to_owned()]),
+                // Nothing required: a forgotten file must not fail a long piece of work.
+                output: OneOrMany::default(),
+                workdir: None,
+                on_error: OnError::default(),
+            }),
+            Step::HumanGate(HumanGateStep {
+                id: "review".to_owned(),
+                kind: GateKind::Review,
+                show: OneOrMany(vec!["execution.diff".to_owned()]),
+                on_reject: OnReject::Goto("work".to_owned()),
+                rollback: false,
+                on_error: OnError::default(),
+            }),
+        ],
+    }
+}
+
 /// Resolves `orchestration` for the project `project` (folder name) with default options.
+/// `agent:<name>` stands for that agent alone (see [`SINGLE_AGENT_PREFIX`]).
 pub fn resolve(
     catalog: &Catalog,
     project: &str,
@@ -317,16 +359,24 @@ pub fn resolve_with(
         .projects
         .get(project)
         .ok_or_else(|| ResolveError::UnknownProject(project.to_owned()))?;
+    let agents = catalog.agents_for(Some(project));
     let orchestrations = catalog.orchestrations_for(Some(project));
-    let root_file = orchestrations.get(orchestration).copied().ok_or_else(|| {
-        ResolveError::UnknownOrchestration {
+    let single = single_agent(orchestration)
+        .and_then(|name| agents.get(name))
+        .map(|file| ConfigFile {
+            path: file.path.clone(),
+            value: single_agent_orchestration(&file.value.name),
+        });
+    let root_file = single
+        .as_ref()
+        .or_else(|| orchestrations.get(orchestration).copied())
+        .ok_or_else(|| ResolveError::UnknownOrchestration {
             project: project.to_owned(),
             name: orchestration.to_owned(),
-        }
-    })?;
+        })?;
 
     let mut resolver = Resolver {
-        agents: catalog.agents_for(Some(project)),
+        agents,
         skills: catalog.skills_for(Some(project)),
         orchestrations,
         project: entry,
@@ -1166,6 +1216,28 @@ learned_permissions:
         let err = resolve(&catalog, "demo", "nope").unwrap_err();
         assert!(matches!(err, ResolveError::UnknownOrchestration { .. }));
         assert!(err.message_in("en").contains("nope"));
+    }
+
+    #[test]
+    fn one_agent_runs_without_a_recipe() {
+        let catalog = layered("permissions: { network: allow }", "", "");
+        let resolved = resolve(&catalog, "p", "agent:a").unwrap();
+        assert_eq!(resolved.root.name, "agent:a");
+        assert_eq!(resolved.root.steps.len(), 2);
+        let agent = &agent_step(&resolved.root.steps, "work").agent;
+        assert_eq!(agent.name, "a");
+        // The rules of the project apply as in a recipe.
+        assert_eq!(agent.permissions.network, mode(PermissionMode::Allow));
+        let ResolvedStep::HumanGate(gate) = &resolved.root.steps[1] else {
+            panic!("a review expected")
+        };
+        assert_eq!(gate.on_reject, OnReject::Goto("work".into()));
+        assert!(resolved.verify_hash());
+
+        assert!(matches!(
+            resolve(&catalog, "p", "agent:nope").unwrap_err(),
+            ResolveError::UnknownOrchestration { .. }
+        ));
     }
 
     #[test]

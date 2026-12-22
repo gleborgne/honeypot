@@ -1,4 +1,4 @@
-//! Images pasted into a task description reach the agents next to `task.md` (§8).
+//! The files attached to a task reach the agents next to `task.md` (§8).
 
 #![allow(clippy::unwrap_used)]
 
@@ -23,7 +23,7 @@ turns:
       - { type: message, text: "Done." }
 "#;
 
-const NOTE: &str = "Images referenced above are files in the `attachments/` folder next to this file; open them to see them.";
+const NOTE: &str = "The files given with this task are in the `attachments/` folder next to this file; open those that matter.";
 
 fn task(description: &str) -> TaskSpec {
     TaskSpec::new("Fix the header").with_description(description)
@@ -38,6 +38,8 @@ async fn attachments_are_copied_next_to_task_md() {
     let dir = folder.files();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("capture-1.png"), b"png-bytes").unwrap();
+    std::fs::write(dir.join("spec.md"), b"# Spec").unwrap();
+    std::fs::write(dir.join("data"), b"no extension").unwrap();
 
     let handle = f
         .engine
@@ -59,6 +61,12 @@ async fn attachments_are_copied_next_to_task_md() {
         std::fs::read(artifacts.join("attachments").join("capture-1.png")).unwrap(),
         b"png-bytes"
     );
+    for (file, bytes) in [("spec.md", &b"# Spec"[..]), ("data", b"no extension")] {
+        assert_eq!(
+            std::fs::read(artifacts.join("attachments").join(file)).unwrap(),
+            bytes
+        );
+    }
     let task_md = std::fs::read_to_string(artifacts.join("task.md")).unwrap();
     assert!(task_md.contains("attachments/capture-1.png"), "{task_md}");
     assert!(task_md.contains(NOTE), "{task_md}");

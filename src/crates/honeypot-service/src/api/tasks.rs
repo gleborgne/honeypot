@@ -154,7 +154,13 @@ fn progress(
     }
     // Only a running recipe is worth reading its state for.
     status.filter(|s| is_active(*s))?;
-    let brief = steps_brief(&core.exec_state(record.latest_execution()?)?);
+    let state = core.exec_state(record.latest_execution()?)?;
+    // One agent alone has no recipe: "step 1 of 2" would say nothing about its work.
+    let recipe = state.resolved_config["root"]["name"].as_str();
+    if recipe.and_then(honeypot_config::single_agent).is_some() {
+        return None;
+    }
+    let brief = steps_brief(&state);
     (brief.total > 0).then_some(brief)
 }
 

@@ -149,7 +149,7 @@ impl TaskSpec {
     }
 
     /// Like [`Self::to_markdown`]; `with_attachments` adds the line telling the agent
-    /// that the images of the description are files in the `attachments/` folder.
+    /// that the files given with the task are in the `attachments/` folder.
     pub fn to_markdown_with(&self, with_attachments: bool) -> String {
         let mut out = format!("# {}\n", self.title);
         if !self.description.trim().is_empty() {

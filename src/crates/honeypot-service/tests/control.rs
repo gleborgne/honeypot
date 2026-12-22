@@ -37,6 +37,41 @@ async fn next_request(service: &Running, other_than: &str) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_agent_runs_a_task_without_a_recipe() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Free-form").await;
+    let path = format!("/projects/{PROJECT}/tasks/{task}/executions");
+    let (status, error) = service
+        .call(
+            Method::POST,
+            &path,
+            Some(json!({ "orchestration": "agent:nope" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+    assert_eq!(error["error"]["code"], "unknown_orchestration");
+
+    let run = service
+        .post(&path, json!({ "orchestration": "agent:fake-analyst" }))
+        .await;
+    let review = service.wait_for_inbox().await;
+    assert_eq!(review["kind"], "review", "{review}");
+    let detail = service.get(&format!("/tasks/{task}")).await;
+    // The two built-in steps are not a progress worth showing.
+    assert!(detail["progress"].is_null(), "{detail}");
+    service
+        .post(
+            &format!("/inbox/{}/answer", review["request"].as_str().unwrap()),
+            json!({ "kind": "approve" }),
+        )
+        .await;
+    service
+        .wait_for_status(run["id"].as_str().unwrap(), "succeeded")
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pause_resume_rewind_and_cancel_a_step() {
     let env = Env::new();
     let service = env.start();

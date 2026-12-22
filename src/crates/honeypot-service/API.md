@@ -107,9 +107,9 @@ the project of the path, else of the main project: without any, 422 `project_req
 | GET | `/projects/{p}/tasks/{t}` | task view with `executions` |
 | PATCH | `/projects/{p}/tasks/{t}` | `{title?, description?, success_criteria?}` |
 | DELETE | `/projects/{p}/tasks/{t}` | as `DELETE /tasks/{t}`: the whole task goes, not only its link to `p` |
-| POST | `/projects/{p}/tasks/{t}/attachments?name=` | image pasted into the description: body = raw bytes, `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp` (else 415), max 20 MiB (413 `attachment_too_large`). `name` optional: base name, anything outside `[A-Za-z0-9._-]` becomes `-`, the extension must match the type (else 400 `invalid_attachment_name`); default `capture-<n>.<ext>`, smallest free `n`. Existing name -> 409 `attachment_exists`; closed task -> 409 `task_closed`. 201 `{id, file, media_type, size, path}` where `path` is `attachments/<file>`, the link to put in the Markdown |
-| GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description contains `path` |
-| GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the image, with its content type |
+| POST | `/projects/{p}/tasks/{t}/attachments?name=` | a file attached to the task (pasted image, spec, `.pdf`, `.docx`...): body = raw bytes, max 20 MiB (413 `attachment_too_large`), empty body -> 400 `empty_attachment`. `name` is cleaned: base name, anything outside `[A-Za-z0-9._-]` becomes `-`; leading or final dot, `..`, over 200 characters or a Windows device name (`con`, `nul.txt`, `com1`...) -> 400 `invalid_attachment_name`. With `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp`: the extension must match the type (same 400); `name` optional, default `capture-<n>.<ext>`, smallest free `n`. With any other `Content-Type` or none: `name` required, no extension needed, image extensions (`png, jpg, jpeg, gif, webp`) refused (same 400); `media_type` comes from the extension: `text/markdown` (md), `text/plain` (txt), `text/csv` (csv), `application/json` (json), `application/pdf` (pdf), else `application/octet-stream`. Existing name -> 409 `attachment_exists`; closed task -> 409 `task_closed`. 201 `{id, file, media_type, size, path}` where `path` is `attachments/<file>`, the link to put in the Markdown |
+| GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description contains `path`. Every regular file of the folder whose name does not start with a dot |
+| GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the file, with its media type; anything but an image also gets `X-Content-Type-Options: nosniff` and `Content-Disposition: attachment`; 404 `unknown_attachment` (also for a name with a path separator, `..` or a leading dot) |
 | DELETE | `/projects/{p}/tasks/{t}/attachments/{file}` | 204; 404 `unknown_attachment`; 409 `task_closed` |
 | PUT / DELETE | `/projects/{p}/tasks/{t}/dependencies/{d}` | "t waits for d"; cycles refused |
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
@@ -164,7 +164,7 @@ task by hand also drops its plan.
 ### Executions
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/projects/{p}/tasks/{t}/executions` | `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names]}`; freezes the configuration; 201 execution view |
+| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names]}`; freezes the configuration; 201 execution view |
 | GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
 | GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
 | POST | `/executions/{e}/cancel` | cancels the run and those its agents started; 409 `not_running` when it already ended |

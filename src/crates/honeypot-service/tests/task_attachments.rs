@@ -1,4 +1,4 @@
-//! Images pasted into a task description (spec §8): upload, list, download, delete.
+//! Files attached to a task (spec §8): upload, list, download, delete.
 
 #![allow(clippy::unwrap_used)]
 
@@ -20,17 +20,17 @@ async fn upload(
     let url = service.url(&format!(
         "/projects/{PROJECT}/tasks/{task}/attachments{query}"
     ));
-    let response = reqwest::Client::builder()
+    let mut request = reqwest::Client::builder()
         .no_proxy()
         .build()
         .unwrap()
         .post(url)
         .bearer_auth(&service.token)
-        .header("content-type", content_type)
-        .body(body)
-        .send()
-        .await
-        .unwrap();
+        .body(body);
+    if !content_type.is_empty() {
+        request = request.header("content-type", content_type);
+    }
+    let response = request.send().await.unwrap();
     let status = response.status();
     let text = response.text().await.unwrap();
     (status, serde_json::from_str(&text).unwrap_or(Value::Null))
@@ -38,6 +38,18 @@ async fn upload(
 
 fn base(task: &str) -> String {
     format!("/projects/{PROJECT}/tasks/{task}/attachments")
+}
+
+async fn download(service: &Running, task: &str, file: &str) -> reqwest::Response {
+    reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .get(service.url(&format!("{}/{file}", base(task))))
+        .bearer_auth(&service.token)
+        .send()
+        .await
+        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -99,17 +111,10 @@ async fn upload_list_get_delete() {
     );
 
     // The bytes come back with their content type.
-    let response = reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .unwrap()
-        .get(service.url(&format!("{}/capture-1.png", base(&task))))
-        .bearer_auth(&service.token)
-        .send()
-        .await
-        .unwrap();
+    let response = download(&service, &task, "capture-1.png").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["content-type"], "image/png");
+    assert!(!response.headers().contains_key("content-disposition"));
     assert_eq!(response.bytes().await.unwrap().as_ref(), PNG);
 
     // Delete.
@@ -143,8 +148,52 @@ async fn refusals() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(error["error"]["code"], "attachment_exists");
 
-    let (status, error) = upload(&service, &task, "", "image/svg+xml", vec![1]).await;
-    assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{error}");
+    // Without an image content type, a name is required, and it cannot be an image's.
+    for (query, content_type) in [
+        ("", "image/svg+xml"),
+        ("", ""),
+        ("?name=%20", "text/plain"),
+        ("?name=a.png", "application/octet-stream"),
+        ("?name=a.JPG", ""),
+        ("?name=a.jpeg", "text/plain"),
+        ("?name=a.gif", "text/plain"),
+        ("?name=a.webp", "text/plain"),
+        ("?name=.env", "text/plain"),
+        ("?name=a..md", "text/plain"),
+        ("?name=notes.", "text/plain"),
+        ("?name=con", "text/plain"),
+        ("?name=NUL.txt", "text/plain"),
+        ("?name=prn.tar.gz", "text/plain"),
+        ("?name=aux.md", "text/plain"),
+        ("?name=com1", "text/plain"),
+        ("?name=Lpt9.csv", "text/plain"),
+        ("?name=con.png", "image/png"),
+    ] {
+        let (status, error) = upload(&service, &task, query, content_type, vec![1]).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {error}");
+        assert_eq!(
+            error["error"]["code"], "invalid_attachment_name",
+            "{query} {content_type}"
+        );
+    }
+    // Not device names.
+    for name in ["console.md", "com0", "lpt10.txt"] {
+        let query = format!("?name={name}");
+        let (status, error) = upload(&service, &task, &query, "", vec![1]).await;
+        assert_eq!(status, StatusCode::CREATED, "{name}: {error}");
+    }
+    // The same limits for any file.
+    let (status, error) = upload(&service, &task, "?name=e.md", "text/markdown", vec![]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "empty_attachment");
+    let too_big = vec![0u8; 20 * 1024 * 1024 + 1];
+    let (status, error) = upload(&service, &task, "?name=big.pdf", "", too_big).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{error}");
+    let (status, _) = upload(&service, &task, "?name=b.md", "", vec![1]).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, error) = upload(&service, &task, "?name=b.md", "", vec![2]).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "attachment_exists");
     let (status, error) = upload(&service, &task, "?name=a.gif", "image/png", vec![1]).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
     assert_eq!(error["error"]["code"], "invalid_attachment_name");
@@ -161,14 +210,100 @@ async fn refusals() {
         .call(reqwest::Method::GET, &base("nope"), None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _) = service
-        .call(
-            reqwest::Method::GET,
-            &format!("{}/..%2Fsecret.png", base(&task)),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    for file in [
+        "..%2Fsecret.png",
+        "..%5Csecret",
+        "sub%2Fb.md",
+        "a..b",
+        ".hidden",
+        "nul",
+        "C%3Ab.md",
+        "missing.md",
+    ] {
+        for method in [reqwest::Method::GET, reqwest::Method::DELETE] {
+            let (status, error) = service
+                .call(method.clone(), &format!("{}/{file}", base(&task)), None)
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {file}: {error}");
+            assert_eq!(error["error"]["code"], "unknown_attachment", "{file}");
+        }
+    }
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn any_file_can_be_attached() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Specs").await;
+
+    let cases = [
+        ("spec.md", "text/markdown", "text/markdown"),
+        ("notes.TXT", "text/plain", "text/plain"),
+        ("data.csv", "", "text/csv"),
+        ("conf.json", "application/json", "application/json"),
+        ("doc.pdf", "application/pdf", "application/pdf"),
+        (
+            "brief.docx",
+            "application/x-word",
+            "application/octet-stream",
+        ),
+        ("page.html", "text/html", "application/octet-stream"),
+        ("LICENSE", "", "application/octet-stream"),
+    ];
+    for (name, content_type, media_type) in cases {
+        let query = format!("?name={name}");
+        let (status, view) = upload(&service, &task, &query, content_type, b"<b>x".to_vec()).await;
+        assert_eq!(status, StatusCode::CREATED, "{name}: {view}");
+        assert_eq!(view["file"], name);
+        assert_eq!(view["path"], format!("attachments/{name}"));
+        assert_eq!(view["media_type"], media_type, "{name}");
+
+        let response = download(&service, &task, name).await;
+        assert_eq!(response.status(), StatusCode::OK, "{name}");
+        assert_eq!(response.headers()["content-type"], media_type, "{name}");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(response.headers()["content-disposition"], "attachment");
+        assert_eq!(response.bytes().await.unwrap().as_ref(), b"<b>x");
+    }
+    // The name is cleaned as for images.
+    let (status, view) = upload(
+        &service,
+        &task,
+        "?name=..%2Fsub%2Fmy%20spec.md",
+        "",
+        vec![1],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{view}");
+    assert_eq!(view["file"], "my-spec.md");
+
+    let list = service.get(&base(&task)).await;
+    let listed = list["attachments"].as_array().unwrap();
+    assert_eq!(listed.len(), cases.len() + 1, "{list}");
+    for (name, _, media_type) in cases {
+        assert!(
+            listed
+                .iter()
+                .any(|a| a["file"] == name && a["media_type"] == media_type),
+            "{name}: {list}"
+        );
+    }
+
+    // Every listed file can be deleted.
+    for attachment in listed {
+        let file = attachment["file"].as_str().unwrap();
+        let (status, error) = service
+            .call(
+                reqwest::Method::DELETE,
+                &format!("{}/{file}", base(&task)),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{file}: {error}");
+    }
+    let list = service.get(&base(&task)).await;
+    assert!(list["attachments"].as_array().unwrap().is_empty(), "{list}");
     service.shutdown();
 }
 

@@ -31,6 +31,7 @@ pub mod writer;
 pub use loader::{Catalog, ConfigFile, Diagnostic, Severity, Skill, load_root};
 pub use model::{AgentDef, Orchestration, ProjectConfig, Step};
 pub use resolve::{
-    ResolveError, ResolveOptions, ResolvedOrchestration, resolve, resolve_agent, resolve_with,
+    ResolveError, ResolveOptions, ResolvedOrchestration, SINGLE_AGENT_PREFIX, resolve,
+    resolve_agent, resolve_with, single_agent,
 };
 pub use scaffold::{ScaffoldError, scaffold_root};

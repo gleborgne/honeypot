@@ -1,4 +1,5 @@
-//! Images pasted into the Markdown description of a task (spec §8, "Contenu d'une tâche").
+//! Files attached to a task (spec §8, "Contenu d'une tâche"): images pasted into the
+//! Markdown description, specs and any other file.
 //!
 //! The bytes live in the task's `attachments/` folder of the data folder (never in a
 //! journal); the folder is the list. The description refers to them as
@@ -6,24 +7,24 @@
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
+use std::path::{Path as FsPath, PathBuf};
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::Response;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse as _, Response};
 use honeypot_engine::messages;
 use serde::{Deserialize, Serialize};
 
-use super::sessions::attachment_response;
 use super::tasks::TaskPath;
 use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
 
-/// Largest image of a task, in bytes.
+/// Largest attachment of a task, in bytes.
 pub const MAX_TASK_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
-/// Request body limit: the image plus some slack, so an oversized image gets a JSON 413.
+/// Request body limit: the file plus some slack, so an oversized file gets a JSON 413.
 pub const BODY_LIMIT: usize = MAX_TASK_ATTACHMENT_BYTES + 64 * 1024;
 
 const MEDIA_TYPES: [(&str, &[&str]); 4] = [
@@ -32,6 +33,16 @@ const MEDIA_TYPES: [(&str, &[&str]); 4] = [
     ("image/gif", &["gif"]),
     ("image/webp", &["webp"]),
 ];
+
+/// Media types of the other files, by extension; anything else is [`OCTET_STREAM`].
+const FILE_MEDIA_TYPES: [(&str, &str); 5] = [
+    ("md", "text/markdown"),
+    ("txt", "text/plain"),
+    ("csv", "text/csv"),
+    ("json", "application/json"),
+    ("pdf", "application/pdf"),
+];
+const OCTET_STREAM: &str = "application/octet-stream";
 
 #[derive(Serialize)]
 pub struct AttachmentView {
@@ -82,11 +93,46 @@ fn view(file: &str, media_type: &str, size: u64, referenced: Option<bool>) -> At
     }
 }
 
+/// The extension of a name, lowercased; empty without one.
+fn extension(name: &str) -> String {
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+fn is_image_extension(ext: &str) -> bool {
+    MEDIA_TYPES.iter().any(|(_, list)| list.contains(&ext))
+}
+
+/// Media type of a stored file, from its name.
+fn media_type_of(file: &str) -> &'static str {
+    messages::media_type_of(file).unwrap_or_else(|| {
+        let ext = extension(file);
+        FILE_MEDIA_TYPES
+            .iter()
+            .find(|(e, _)| *e == ext)
+            .map_or(OCTET_STREAM, |(_, media_type)| media_type)
+    })
+}
+
+/// A Windows device name (`con`, `nul.txt`, `COM1`...): never a file there.
+fn is_reserved_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || stem
+            .strip_prefix("com")
+            .or_else(|| stem.strip_prefix("lpt"))
+            .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+}
+
+fn invalid_name(why: &str) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, "invalid_attachment_name", why)
+}
+
 /// A name from the client: its base name, with anything outside `[A-Za-z0-9._-]` turned
-/// into `-`, whose extension must match the media type.
-fn clean_name(raw: &str, extensions: &[&str]) -> ApiResult<String> {
-    let invalid =
-        |why: &str| ApiError::new(StatusCode::BAD_REQUEST, "invalid_attachment_name", why);
+/// into `-`.
+fn clean_name(raw: &str) -> ApiResult<String> {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
     let name: String = base
         .chars()
@@ -98,21 +144,48 @@ fn clean_name(raw: &str, extensions: &[&str]) -> ApiResult<String> {
             }
         })
         .collect();
-    if name.is_empty() || name.starts_with('.') || name.contains("..") || name.len() > 200 {
-        return Err(invalid("the attachment name is not valid"));
-    }
-    let ext = name
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    if !extensions.contains(&ext.as_str()) {
-        return Err(invalid("the extension does not match the media type"));
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || name.contains("..")
+        || name.len() > 200
+        || is_reserved_name(&name)
+    {
+        return Err(invalid_name("the attachment name is not valid"));
     }
     Ok(name)
 }
 
+/// The regular files of the folder whose name does not start with a dot, with their size.
+/// This is the list of attachments.
+fn stored_files(dir: &FsPath) -> BTreeMap<String, u64> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let file = entry.file_name().into_string().ok()?;
+            let meta = entry.metadata().ok()?;
+            (meta.is_file() && !file.starts_with('.')).then_some((file, meta.len()))
+        })
+        .collect()
+}
+
+fn unknown(file: &str) -> ApiError {
+    ApiError::not_found("unknown_attachment", format!("no attachment {file}"))
+}
+
+/// The path of `file` when it is exactly one of the listed files: a name from the URL
+/// never reaches the file system otherwise.
+fn stored_path(dir: &FsPath, file: &str) -> ApiResult<PathBuf> {
+    if file.contains(['/', '\\']) || file.contains("..") || !stored_files(dir).contains_key(file) {
+        return Err(unknown(file));
+    }
+    Ok(dir.join(file))
+}
+
 /// `capture-<n>.<ext>` with the smallest free `n`.
-fn default_name(dir: &std::path::Path, ext: &str) -> String {
+fn default_name(dir: &FsPath, ext: &str) -> String {
     let taken: Vec<String> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -141,7 +214,8 @@ fn ensure_open(core: &Core, path: &TaskPath) -> ApiResult<()> {
     Ok(())
 }
 
-/// `POST /tasks/{t}/attachments[?name=...]`: the body is the image.
+/// `POST /tasks/{t}/attachments[?name=...]`: the body is the file. An image content type
+/// may come without a name; any other file needs one.
 pub async fn upload(
     State(state): State<AppState>,
     Path(path): Path<TaskPath>,
@@ -157,19 +231,12 @@ pub async fn upload(
         .and_then(|v| v.split(';').next())
         .map(|v| v.trim().to_ascii_lowercase())
         .unwrap_or_default();
-    let Some((media_type, extensions)) = MEDIA_TYPES.iter().find(|(t, _)| *t == content_type)
-    else {
-        return Err(ApiError::new(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "unsupported_media_type",
-            "the image must be image/png, image/jpeg, image/gif or image/webp",
-        ));
-    };
+    let image = MEDIA_TYPES.iter().find(|(t, _)| *t == content_type);
     if body.len() > MAX_TASK_ATTACHMENT_BYTES {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "attachment_too_large",
-            format!("the image exceeds {MAX_TASK_ATTACHMENT_BYTES} bytes"),
+            format!("the attachment exceeds {MAX_TASK_ATTACHMENT_BYTES} bytes"),
         )
         .with("max", MAX_TASK_ATTACHMENT_BYTES as u64));
     }
@@ -177,14 +244,30 @@ pub async fn upload(
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "empty_attachment",
-            "the image is empty",
+            "the attachment is empty",
         ));
     }
     let dir = core.task(&path.task)?.folder.files();
     std::fs::create_dir_all(&dir).map_err(ApiError::internal)?;
-    let file = match query.name.as_deref().filter(|n| !n.trim().is_empty()) {
-        Some(name) => clean_name(name, extensions)?,
-        None => default_name(&dir, extensions[0]),
+    let name = query.name.as_deref().filter(|n| !n.trim().is_empty());
+    let (file, media_type) = match (image, name) {
+        (Some((media_type, extensions)), Some(name)) => {
+            let file = clean_name(name)?;
+            if !extensions.contains(&extension(&file).as_str()) {
+                return Err(invalid_name("the extension does not match the media type"));
+            }
+            (file, *media_type)
+        }
+        (Some((media_type, extensions)), None) => (default_name(&dir, extensions[0]), *media_type),
+        (None, Some(name)) => {
+            let file = clean_name(name)?;
+            if is_image_extension(&extension(&file)) {
+                return Err(invalid_name("an image needs its image content type"));
+            }
+            let media_type = media_type_of(&file);
+            (file, media_type)
+        }
+        (None, None) => return Err(invalid_name("a file that is not an image needs a name")),
     };
     let path = dir.join(&file);
     // `create_new`: two uploads of the same name never overwrite each other.
@@ -218,32 +301,18 @@ pub async fn list(
     let core = &state.core;
     let (description, _) = task_state(core, &path)?;
     let dir = core.task(&path.task)?.folder.files();
-    let mut found = BTreeMap::new();
-    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let Ok(file) = entry.file_name().into_string() else {
-            continue;
-        };
-        let Some(media_type) = messages::media_type_of(&file) else {
-            continue;
-        };
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        if meta.is_file() {
-            found.insert(file, (media_type, meta.len()));
-        }
-    }
-    let attachments = found
+    let attachments = stored_files(&dir)
         .into_iter()
-        .map(|(file, (media_type, size))| {
+        .map(|(file, size)| {
             let referenced = description.contains(&format!("attachments/{file}"));
-            view(&file, media_type, size, Some(referenced))
+            view(&file, media_type_of(&file), size, Some(referenced))
         })
         .collect();
     Ok(Json(AttachmentList { attachments }))
 }
 
-/// `GET /tasks/{t}/attachments/{file}`: the image.
+/// `GET /tasks/{t}/attachments/{file}`: the bytes. Anything but an image is sent as a
+/// download that browsers neither sniff nor render.
 pub async fn get(
     State(state): State<AppState>,
     Path(path): Path<TaskPath>,
@@ -251,7 +320,26 @@ pub async fn get(
 ) -> ApiResult<Response> {
     let core = &state.core;
     task_state(core, &path)?;
-    attachment_response(&core.task(&path.task)?.folder.files(), &file)
+    let stored = stored_path(&core.task(&path.task)?.folder.files(), &file)?;
+    let bytes = std::fs::read(stored).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => unknown(&file),
+        _ => ApiError::internal(e),
+    })?;
+    let media_type = media_type_of(&file);
+    let mut response = bytes.into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(media_type));
+    if messages::media_type_of(&file).is_none() {
+        headers.insert(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        );
+        headers.insert(
+            header::CONTENT_DISPOSITION,
+            HeaderValue::from_static("attachment"),
+        );
+    }
+    Ok(response)
 }
 
 /// `DELETE /tasks/{t}/attachments/{file}`.
@@ -262,13 +350,9 @@ pub async fn remove(
 ) -> ApiResult<StatusCode> {
     let core = &state.core;
     ensure_open(core, &path)?;
-    let unknown = || ApiError::not_found("unknown_attachment", format!("no attachment {file}"));
-    if !messages::is_attachment_name(&file) {
-        return Err(unknown());
-    }
-    let stored = core.task(&path.task)?.folder.files().join(&file);
+    let stored = stored_path(&core.task(&path.task)?.folder.files(), &file)?;
     std::fs::remove_file(stored).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => unknown(),
+        std::io::ErrorKind::NotFound => unknown(&file),
         _ => ApiError::internal(e),
     })?;
     Ok(StatusCode::NO_CONTENT)

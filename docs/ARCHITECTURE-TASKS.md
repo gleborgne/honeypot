@@ -35,6 +35,11 @@
 The linked projects give the task its **scope**: the folders and repositories its agents can use.
 An agent that needs another project asks for it, and the human decides.
 
+**Free-form task.** Launching `agent:<name>` instead of a recipe starts that agent alone, the chief.
+It creates the agents it needs. When it is done, the human reviews; a refusal sends it back to work.
+Inside, it is a run of two built-in steps (`work`, `review`), so pause, restart and history behave as
+in any run.
+
 **Workstreams disappear as child tasks.** Work in another project becomes a run or an agent of the
 same task, in that project's repositories. This removes the one-level limit and the
 cross-project index, and makes deletion simple: there is only one task to delete.

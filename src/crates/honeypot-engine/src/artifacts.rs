@@ -19,10 +19,10 @@ pub const TASK_MD: &str = "task.md";
 pub const EXECUTION_DIFF: &str = "execution.diff";
 pub const HUMAN_FEEDBACK_MD: &str = "human_feedback.md";
 pub const SUMMARY_MD: &str = "summary.md";
-/// Folder of the artifacts root holding the images pasted into the task description.
+/// Folder of the artifacts root holding the files attached to the task.
 pub const TASK_ATTACHMENTS_DIR: &str = "attachments";
 /// Line added to `task.md` when the task has attachments.
-pub const TASK_ATTACHMENTS_NOTE: &str = "Images referenced above are files in the `attachments/` folder next to this file; open them to see them.";
+pub const TASK_ATTACHMENTS_NOTE: &str = "The files given with this task are in the `attachments/` folder next to this file; open those that matter.";
 /// Artifact written by `submit_verdict`.
 pub const VERDICT: &str = "verdict";
 
