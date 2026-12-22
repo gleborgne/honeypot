@@ -487,6 +487,7 @@ impl Shell {
     ) {
         self.cockpit.select(task, &mut self.store, window, cx);
         self.cockpit.tab = tab;
+        self.cockpit.reveal_tabs = true;
         self.go(Route::Cockpit, window, cx);
     }
 

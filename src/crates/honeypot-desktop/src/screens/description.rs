@@ -1270,12 +1270,10 @@ fn strip(
     Some(column)
 }
 
-/// The Description panel of a task. `embedded`: inside the sheet of a task never started
-/// (the sheet scrolls); otherwise it fills the tab and scrolls itself.
+/// The Description panel of a task, as tall as its text: the page around it scrolls.
 pub fn panel(
     shell: &mut Shell,
     card: &TaskCard,
-    embedded: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -1313,24 +1311,18 @@ pub fn panel(
                     });
                     true
                 });
-            let editor = if embedded {
-                editor.h(px(340.))
-            } else {
-                editor.h(relative(1.))
-            };
             div()
                 .flex_1()
                 .min_h(px(96.))
                 .flex()
                 .flex_col()
-                .child(editor)
+                .child(editor.h(px(340.)))
                 .into_any_element()
         }
         (_, None) => muted(tr("ui.catalog.loading")).into_any_element(),
         (_, Some(text)) if text.trim().is_empty() => empty(&task, read_only, cx).into_any_element(),
         (_, Some(text)) => preview(shell, &project, &task, text),
     };
-    let writing = st.mode == Mode::Write && st.editing;
     let strip = strip(shell, &project, &task, read_only, cx);
     let toolbar = toolbar(shell, &task, read_only, dirty, cx);
     let mut root = div()
@@ -1351,47 +1343,7 @@ pub fn panel(
                 }
             }));
     }
-    if embedded {
-        // The sheet scrolls: everything follows on.
-        root = root.child(toolbar).child(body).children(strip);
-    } else if writing {
-        // The editor takes the height; the images stay in a short band under it.
-        root = root
-            .flex_1()
-            .px_4()
-            .pb_3()
-            .child(toolbar)
-            .child(div().flex_1().min_h(px(96.)).flex().flex_col().child(body))
-            .children(strip.map(|s| {
-                div()
-                    .id("description-strip")
-                    .flex_none()
-                    .max_h(px(124.))
-                    .overflow_y_scroll()
-                    .child(s)
-            }));
-    } else {
-        // Read as a page: the text then its images, in one scroll, at a readable width.
-        root = root.flex_1().child(div().px_4().child(toolbar)).child(
-            div()
-                .id("description-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .px_6()
-                .pb_4()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_5()
-                        .w_full()
-                        .max_w(px(760.))
-                        .child(body)
-                        .children(strip),
-                ),
-        );
-    }
+    root = root.child(toolbar).child(body).children(strip);
     root.into_any_element()
 }
 

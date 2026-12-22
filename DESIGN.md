@@ -130,6 +130,10 @@ The page behind a task (`Cockpit`), with a back button to the thread: decision c
 and agent lanes, tabs (Description, Activity by default, Raw log, Diff, Artifacts, one agent's
 chat), message bar, side panel (task, run history, next decision, checkpoints, artifacts).
 
+Under the task header, the page scrolls as a whole; the message bar stays in view and the side panel
+scrolls on its own. The raw log and the diff keep a fixed height and their own scroll: at their end,
+the wheel moves the page.
+
 ## Task description
 
 - The description is Markdown. It is the **Description** tab of the Thread, and the first tab of

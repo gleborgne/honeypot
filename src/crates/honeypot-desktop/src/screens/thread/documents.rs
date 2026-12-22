@@ -49,7 +49,7 @@ pub fn description(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let text = match shell.store.task(&row.task.id).cloned() {
-        Some(card) => description::panel(shell, &card, true, window, cx),
+        Some(card) => description::panel(shell, &card, window, cx),
         // A closed task: nothing to write any more.
         None => TextView::markdown("closed-description", row.task.description.clone())
             .selectable(true)

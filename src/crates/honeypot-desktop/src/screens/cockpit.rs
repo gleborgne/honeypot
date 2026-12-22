@@ -66,6 +66,11 @@ pub struct CockpitState {
     /// History, confirmations and the "why" of the execution (`screens/lifecycle.rs`).
     pub life: LifecycleState,
     pub focus: FocusHandle,
+    /// The page: decisions, steps, tabs, one under the other.
+    page_scroll: ScrollHandle,
+    /// Bring the tabs to the top of the page at the next render (one was opened from elsewhere).
+    pub(crate) reveal_tabs: bool,
+    /// Compact windows: the horizontal strip of steps.
     steps_scroll: ScrollHandle,
     /// Scroll the current step into view at the next render (a task was opened).
     reveal_step: bool,
@@ -117,6 +122,8 @@ impl CockpitState {
             copied: false,
             life: LifecycleState::default(),
             focus: cx.focus_handle(),
+            page_scroll: ScrollHandle::new(),
+            reveal_tabs: false,
             steps_scroll: ScrollHandle::new(),
             reveal_step: true,
             side_open: false,
@@ -153,6 +160,7 @@ impl CockpitState {
             self.life.reset();
             self.target = 0;
             self.target_menu = false;
+            self.page_scroll.set_offset(Point::default());
             self.chat_agent = None;
             if self.tab == Tab::Chat {
                 self.tab = Tab::Activity;
@@ -228,6 +236,7 @@ impl CockpitState {
         }
         self.chat_agent = Some(agent.to_owned());
         self.tab = Tab::Chat;
+        self.reveal_tabs = true;
         self.reload(store);
     }
 
@@ -376,8 +385,6 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
     let breakpoint = Breakpoint::of(window);
     let compact = breakpoint == Breakpoint::Compact;
     let panel_width = layout::side_panel(window);
-    // The step rail never takes more than ~45% of the work area: the log stays the largest
-    // block whatever the number of steps.
     // What waits for the human on this run, on top: the decision card with its buttons, the
     // same as in the inbox.
     let waiting: Vec<Decision> = if older {
@@ -391,24 +398,36 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .cloned()
             .collect()
     };
-    let rail_share = if waiting.is_empty() { 0.45 } else { 0.25 };
-    let rail_max = ((layout::viewport_height(window) - 150.) * rail_share).max(120.);
     let decisions = decision_cards(shell, &waiting, breakpoint, window, cx);
+    if std::mem::take(&mut shell.cockpit.reveal_tabs) {
+        // The tabs come after the steps, and after the decisions when there are some.
+        let tabs = 1 + usize::from(decisions.is_some());
+        shell.cockpit.page_scroll.scroll_to_top_of_item(tabs);
+    }
+    // One page that scrolls as a whole: a long decision never squeezes what follows it. The
+    // message field stays in view under it.
+    let page = div()
+        .id("cockpit-page")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .overflow_y_scroll()
+        .track_scroll(&shell.cockpit.page_scroll)
+        .children(decisions)
+        .child(lanes_and_steps(shell, &exec, waiting.len(), breakpoint, cx))
+        .child(tabs_panel(shell, &exec, window, cx));
+    // Writing to the agents has no place beside the task's own text.
+    let message =
+        (shell.cockpit.tab != Tab::Description).then(|| message_bar(shell, &exec, window, cx));
     let mut work = div().relative().flex_1().min_h_0().flex().child(
         div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
-            .child(lanes_and_steps(
-                shell,
-                &exec,
-                rail_max,
-                waiting.len(),
-                breakpoint,
-                cx,
-            ))
-            .child(tabs_panel(shell, &exec, window, cx)),
+            .child(page)
+            .children(message),
     );
     if !compact {
         work = work.child(side_panel(shell, &exec, panel_width, cx));
@@ -436,33 +455,28 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
         .children(older.then(|| lifecycle::older_banner(cx)))
         .children(lifecycle::error_line(shell, cx))
         .children(lifecycle::reason_panel(shell, &exec, cx))
-        .children(decisions)
         .child(work)
         .into_any_element()
 }
 
-/// The decisions of the run, each as its inbox card, in a band above the work area. It
-/// scrolls past half the window so the log stays visible.
+/// The decisions of the run, each as its card, in a band at the top of the page.
 fn decision_cards(
     shell: &mut Shell,
     waiting: &[Decision],
     breakpoint: Breakpoint,
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Option<Stateful<Div>> {
+) -> Option<Div> {
     if waiting.is_empty() {
         return None;
     }
     let band = div()
-        .id("cockpit-decisions")
         .flex()
         .flex_col()
         .flex_none()
         .gap_2()
         .px_5()
         .py_3()
-        .max_h(px(layout::viewport_height(window) * 0.5))
-        .overflow_y_scroll()
         .border_b_1()
         .border_color(c(theme::BORDER))
         .bg(theme::accent_soft())
@@ -1042,7 +1056,6 @@ fn agent_row(
 fn lanes_and_steps(
     shell: &mut Shell,
     exec: &ExecutionView,
-    max_height: f32,
     decisions: usize,
     breakpoint: Breakpoint,
     cx: &mut Context<Shell>,
@@ -1051,14 +1064,7 @@ fn lanes_and_steps(
     // Agents: one row each. When none works, one line says why (or nothing once it ended).
     let rows = viewmodel::agent_rows(exec, &shell.cockpit.entries, now);
     let idle = viewmodel::idle_reason(exec, decisions);
-    let mut agents = div()
-        .id("lanes")
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .gap_0p5()
-        .overflow_y_scroll();
+    let mut agents = div().flex().flex_col().flex_1().min_w_0().gap_0p5();
     let show_agents = !rows.is_empty() || idle.is_some();
     if show_agents {
         agents = agents.child(div().pb_1().child(section_label(tr("ui.cockpit.lanes"))));
@@ -1097,7 +1103,6 @@ fn lanes_and_steps(
                 div()
                     .flex()
                     .flex_none()
-                    .max_h(px(max_height))
                     .px_5()
                     .py_2()
                     .border_b_1()
@@ -1108,9 +1113,7 @@ fn lanes_and_steps(
         return column.into_any_element();
     }
 
-    // Step timeline, with its own scroll: the current step is brought into view.
     let mut steps = div()
-        .id("steps")
         .flex()
         .flex_col()
         .gap(px(2.))
@@ -1119,22 +1122,14 @@ fn lanes_and_steps(
         } else {
             250.
         }))
-        .flex_none()
-        .overflow_y_scroll()
-        .track_scroll(&shell.cockpit.steps_scroll);
+        .flex_none();
     steps = steps.child(div().pb_1().child(section_label(tr("ui.cockpit.steps"))));
     for (ix, step) in exec.steps.iter().enumerate() {
         steps = steps.child(step_row(exec, ix, step, now));
     }
-    if std::mem::take(&mut shell.cockpit.reveal_step) && !exec.steps.is_empty() {
-        // Child 0 is the heading.
-        let current = exec.current_step.min(exec.steps.len() - 1);
-        shell.cockpit.steps_scroll.scroll_to_item(current + 1);
-    }
     div()
         .flex()
         .flex_none()
-        .max_h(px(max_height))
         .gap_6()
         .px_5()
         .py_3()
@@ -1212,25 +1207,50 @@ fn tabs_panel(
     }
     let content = match current {
         Tab::Description => match shell.store.task(&exec.task).cloned() {
-            Some(card) => super::description::panel(shell, &card, false, window, cx),
+            Some(card) => div()
+                .px_5()
+                .py_4()
+                .child(
+                    div()
+                        .max_w(px(760.))
+                        .child(super::description::panel(shell, &card, window, cx)),
+                )
+                .into_any_element(),
             None => div().into_any_element(),
         },
         Tab::Activity => activity_tab(shell, exec, cx).into_any_element(),
-        Tab::Log => log_tab(shell, cx).into_any_element(),
-        Tab::Diff => diff_tab(shell, exec, cx).into_any_element(),
+        // Long lists draw only their visible lines: they keep a height and their own scroll.
+        Tab::Log => list_frame(window)
+            .child(log_tab(shell, cx))
+            .into_any_element(),
+        Tab::Diff if shell.cockpit.diff_lines.is_empty() => {
+            empty_state(tr("ui.diff.empty")).into_any_element()
+        }
+        Tab::Diff => list_frame(window)
+            .child(diff_tab(shell, exec, cx))
+            .into_any_element(),
         Tab::Artifacts => artifacts_tab(shell, exec, cx).into_any_element(),
         Tab::Chat => chat_tab(shell, cx).into_any_element(),
     };
+    // As tall as its content, and at least the rest of the page.
     div()
-        .flex_1()
+        .flex_auto()
+        .flex_shrink_0()
         .min_h(px(240.))
         .flex()
         .flex_col()
         .bg(c(theme::SURFACE))
         .child(tabs)
-        .child(div().flex_1().min_h_0().flex().flex_col().child(content))
-        // Writing to the agents has no place beside the task's own text.
-        .children((current != Tab::Description).then(|| message_bar(shell, exec, window, cx)))
+        .child(content)
+}
+
+/// The box of a long list (log, diff) inside the page: most of the window height.
+fn list_frame(window: &Window) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .h(px((layout::viewport_height(window) * 0.6).max(280.)))
 }
 
 /// The activity summary: a few facts per step, newest step first, and the step's past
@@ -1241,16 +1261,7 @@ fn activity_tab(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let summary = viewmodel::activity_summary(&shell.cockpit.entries, &exec.steps);
-    let mut column = div()
-        .id("activity")
-        .flex_1()
-        .min_h_0()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .px_5()
-        .py_4()
-        .overflow_y_scroll();
+    let mut column = div().flex().flex_col().gap_4().px_5().py_4();
     if summary.is_empty() {
         return column.child(muted(tr("ui.calm.activity.empty")));
     }
@@ -1393,6 +1404,7 @@ fn log_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             } else if scroll.is_scrolled_to_end() == Some(true) {
                 this.cockpit.follow = true;
             }
+            layout::hold_page_scroll(&scroll, cx);
             cx.notify();
         }))
         .child(list);
@@ -1570,9 +1582,6 @@ fn log_row_element(ix: usize, row: &LogRow) -> Div {
 fn diff_tab(shell: &mut Shell, exec: &ExecutionView, cx: &mut Context<Shell>) -> impl IntoElement {
     let state = &shell.cockpit;
     let count = state.diff_lines.len();
-    if count == 0 {
-        return empty_state(tr("ui.diff.empty")).into_any_element();
-    }
     let view = cx.entity();
     let list = uniform_list("diff-rows", count, move |range, _, cx| {
         let lines = &view.read(cx).cockpit.diff_lines;
@@ -1585,7 +1594,9 @@ fn diff_tab(shell: &mut Shell, exec: &ExecutionView, cx: &mut Context<Shell>) ->
     .font_family(theme::MONO)
     .text_size(px(theme::TEXT_LOG));
     let stats = &exec.diff_stats;
+    let scroll = state.diff_scroll.clone();
     div()
+        .on_scroll(move |_, _, cx| layout::hold_page_scroll(&scroll, cx))
         .flex_1()
         .min_h_0()
         .flex()
@@ -1599,7 +1610,6 @@ fn diff_tab(shell: &mut Shell, exec: &ExecutionView, cx: &mut Context<Shell>) ->
             ],
         ))))
         .child(list)
-        .into_any_element()
 }
 
 pub fn diff_row_element(line: &DiffLine) -> Div {
@@ -1710,17 +1720,13 @@ fn artifacts_tab(
     }
     let body = match &shell.cockpit.artifact {
         Some((_, text)) => div()
-            .id("artifact-body")
-            .flex_1()
             .p_4()
-            .overflow_y_scroll()
             .child(mono_block(text.clone()))
             .into_any_element(),
         None => empty_state(tr("ui.artifact.pick")).into_any_element(),
     };
     div()
-        .flex_1()
-        .min_h_0()
+        .flex_auto()
         .flex()
         .child(list)
         .child(div().flex_1().min_w_0().flex().flex_col().child(body))
@@ -1745,6 +1751,8 @@ fn chat_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         answer_permission,
         cx,
     )
+    // As tall as the conversation: the page scrolls.
+    .flex_auto()
     .into_any_element()
 }
 
