@@ -5,9 +5,9 @@
 
 use gpui_kit::*;
 
-use crate::client::{DiffData, DiffKind, DiffLine};
-use crate::theme::{self, c};
-use crate::viewmodel;
+use honeypot_client::{DiffData, DiffKind, DiffLine};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel;
 
 /// One cell of a side: its line number, kind (context, removed or added) and text.
 #[derive(Debug, Clone, PartialEq)]
@@ -174,7 +174,7 @@ fn side(cell: Option<&SplitCell>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{SplitRow, split_rows, unified_starts};
-    use crate::client::{DiffData, DiffFile, DiffKind, DiffLine};
+    use honeypot_client::{DiffData, DiffFile, DiffKind, DiffLine};
 
     fn line(kind: DiffKind, old: Option<u32>, new: Option<u32>, text: &str) -> DiffLine {
         DiffLine {

@@ -8,10 +8,10 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionStatus, ProjectId, TaskId};
 
 use crate::app::Shell;
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf};
-use crate::theme::{self, c};
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
 
 /// The dialog: a confirmation, then the report once the service answered.
 pub struct CloseTaskDialog {

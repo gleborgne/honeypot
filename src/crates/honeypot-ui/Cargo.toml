@@ -1,0 +1,18 @@
+# The visual toolbox of the desktop app. Member of the desktop workspace (GPUI), not of `src/`.
+[package]
+name = "honeypot-ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The look of HoneyPot: theme, icons, buttons, fonts, layout helpers (GPUI)"
+license = "MIT OR Apache-2.0"
+workspace = "../honeypot-desktop"
+
+[dependencies]
+gpui-kit.workspace = true
+honeypot-client = { path = "../honeypot-client" }
+honeypot-i18n = { path = "../honeypot-i18n" }
+honeypot-view = { path = "../honeypot-view" }
+
+[dev-dependencies]
+honeypot-core = { path = "../honeypot-core" }

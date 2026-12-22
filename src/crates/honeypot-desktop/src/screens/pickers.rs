@@ -7,12 +7,12 @@ use honeypot_config::{SINGLE_AGENT_PREFIX, single_agent};
 use honeypot_core::ProjectId;
 
 use crate::app::Shell;
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trn};
 use crate::store::Store;
-use crate::theme::{self, c};
-use crate::thread::harness_title;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::thread::harness_title;
 
 /// Where a picker stands: two pickers on screen never open together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,11 +42,6 @@ pub struct Launcher {
     pub id: String,
     pub name: String,
     pub hint: String,
-}
-
-/// The name to show for what a run follows: an agent alone reads as its name.
-pub fn launcher_name(orchestration: &str) -> &str {
-    single_agent(orchestration).unwrap_or(orchestration)
 }
 
 /// The agents, then the recipes a task of `project` can use.
@@ -198,7 +193,7 @@ pub fn launcher_picker(
 ) -> Div {
     let menu = Menu::Launcher(place);
     let label: SharedString = match selected {
-        Some(id) => launcher_name(id).to_owned().into(),
+        Some(id) => honeypot_view::board::launcher_name(id).to_owned().into(),
         None => tr("ui.pick.nobody"),
     };
     let mark = match selected.map(single_agent) {
@@ -348,12 +343,12 @@ pub fn project_chips(
 
 #[cfg(test)]
 mod tests {
-    use super::{Launcher, default_launcher, launcher_name};
+    use super::{Launcher, default_launcher};
 
     fn launcher(id: &str) -> Launcher {
         Launcher {
             id: id.into(),
-            name: launcher_name(id).into(),
+            name: honeypot_view::board::launcher_name(id).into(),
             hint: String::new(),
         }
     }
@@ -377,7 +372,7 @@ mod tests {
             "agent:opus"
         );
         assert_eq!(default_launcher(&(vec![], vec![]), Some("x"), None), None);
-        assert_eq!(launcher_name("agent:opus"), "opus");
-        assert_eq!(launcher_name("feature"), "feature");
+        assert_eq!(honeypot_view::board::launcher_name("agent:opus"), "opus");
+        assert_eq!(honeypot_view::board::launcher_name("feature"), "feature");
     }
 }

@@ -20,14 +20,14 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::*;
 
 use crate::app::{Route, Shell};
-use crate::client::HarnessHealth;
-use crate::client::http::DEFAULT_PORT;
-use crate::components::*;
 use crate::harness_check;
-use crate::i18n::{tr, trf};
 use crate::service_process::{self, Cause, Failure, ServiceState};
 use crate::setup::{self, SetupError};
-use crate::theme::{self, c};
+use honeypot_client::HarnessHealth;
+use honeypot_client::http::DEFAULT_PORT;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
 
 /// The steps of the first run, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1006,7 +1006,7 @@ pub fn logo() -> Div {
         .flex_none()
         .items_center()
         .gap_2()
-        .child(img(crate::logo::header_logo()).size(px(24.)))
+        .child(img(honeypot_ui::logo::header_logo()).size(px(24.)))
         .child(
             // "Pot" in the brand gold: a logo, the accent rule does not apply.
             div()

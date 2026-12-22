@@ -21,7 +21,7 @@ use honeypot_process::{SpawnSpec, SupervisedChild, find_program};
 use honeypot_store::{DataLayout, MachineSettings};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
-use crate::client::http::{DEFAULT_PORT, ServiceAddress};
+use honeypot_client::http::{DEFAULT_PORT, ServiceAddress};
 
 /// Longest wait for a started service to answer.
 const START_TIMEOUT: Duration = Duration::from_secs(30);

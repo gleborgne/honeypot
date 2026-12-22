@@ -19,8 +19,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use gpui_kit::SharedString;
 use honeypot_core::HarnessKind;
 
-use crate::client::HarnessHealth;
-use crate::i18n::{tr, trf};
+use honeypot_client::HarnessHealth;
+use honeypot_ui::i18n::{tr, trf};
 
 /// The harnesses HoneyPot has a connector for, in display order.
 pub const KNOWN: [&str; 3] = ["claude", "codex", "antigravity"];

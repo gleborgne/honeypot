@@ -12,16 +12,16 @@ use honeypot_core::{HarnessKind, ProjectId};
 
 use super::catalog_kit::*;
 use crate::app::Shell;
-use crate::catalog_draft::{self as draft, PermissionChoice};
-use crate::client::Scope;
-use crate::client::config::{
+use honeypot_client::Scope;
+use honeypot_client::config::{
     AGENT_TEMPLATES, AgentFile, DeleteOutcome, NewAgentSource, PERMISSION_CATEGORIES, WriteOutcome,
 };
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
-use crate::theme::{self, c};
-use crate::viewmodel::TagKind;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::catalog_draft::{self as draft, PermissionChoice};
+use honeypot_view::viewmodel::TagKind;
 
 #[derive(Default)]
 pub struct AgentsState {
@@ -526,7 +526,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 
 fn saved(
     shell: &mut Shell,
-    outcome: Option<WriteOutcome<crate::client::config::Saved>>,
+    outcome: Option<WriteOutcome<honeypot_client::config::Saved>>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {

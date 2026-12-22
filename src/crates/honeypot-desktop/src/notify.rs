@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 
-use crate::client::{Decision, DecisionBody, NotificationSettings, ServiceClient, TaskCard};
-use crate::viewmodel;
+use honeypot_client::{Decision, DecisionBody, NotificationSettings, ServiceClient, TaskCard};
+use honeypot_view::viewmodel;
 
 /// Longest detail text in a toast body (Windows truncates anyway; keep it readable).
 const DETAIL_MAX_CHARS: usize = 120;
@@ -578,9 +578,9 @@ mod tests {
             id,
             "demo",
             DecisionBody::StuckAlert {
-                rule: crate::client::StallRule::RepeatedError,
+                rule: honeypot_client::StallRule::RepeatedError,
                 agent: Some("dev".into()),
-                details: crate::client::StallDetails {
+                details: honeypot_client::StallDetails {
                     count: Some(4),
                     error: Some("test x failed".into()),
                     ..Default::default()
@@ -734,7 +734,7 @@ mod tests {
     /// The whole loop against the mock client: nothing at start-up, so no toast is shown.
     #[test]
     fn poll_once_stays_quiet_on_the_first_read() {
-        let client = crate::client::mock::MockClient::new();
+        let client = honeypot_client::mock::MockClient::new();
         let shown = Arc::new(Mutex::new(Vec::new()));
         let notifier = Recorder(shown.clone());
         let mut tracker = Tracker::new();

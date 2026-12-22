@@ -10,16 +10,16 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionStatus, ProjectId, TaskId};
 
 use crate::app::{Route, Shell};
-use crate::client::board::{BoardTask, TaskChange};
-use crate::client::*;
-use crate::components::*;
-use crate::description::is_dirty;
-use crate::i18n::{tr, trf, trn};
 use crate::screens::delete_task;
 use crate::screens::description::{self, Incoming};
 use crate::screens::pickers::{self, Menu, Place};
-use crate::theme::{self, c};
-use crate::viewmodel;
+use honeypot_client::board::{BoardTask, TaskChange};
+use honeypot_client::description::is_dirty;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel;
 
 /// Pause in the typing before it is saved.
 const SAVE_AFTER: Duration = Duration::from_millis(700);

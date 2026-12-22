@@ -11,13 +11,13 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 
 use crate::app::Shell;
-use crate::client::{AttachmentSource, ImageAttachment, OutgoingMessage};
-use crate::components::*;
-use crate::i18n::{tr, trf};
-use crate::images::{self, Thumb, Thumbs};
-use crate::theme::{self, c};
-use crate::viewmodel::{self, ChatMessage, TagKind};
+use honeypot_client::{AttachmentSource, ImageAttachment, OutgoingMessage};
 use honeypot_core::RequestId;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::images::{self, Thumb, Thumbs};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel::{self, ChatMessage, TagKind};
 
 /// Finds a composer in the shell (the chats screen's or the cockpit's).
 pub type Pick = fn(&mut Shell) -> &mut Composer;

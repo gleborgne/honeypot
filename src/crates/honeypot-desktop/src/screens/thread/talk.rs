@@ -10,17 +10,17 @@ use jiff::Timestamp;
 
 use super::{Panel, SIDE, agent_chip, follow, older, open_panel, task_header};
 use crate::app::Shell;
-use crate::board::Row;
-use crate::client::{Answer, AttachmentSource, Decision, DecisionBody};
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
 use crate::screens::board::proposal_view;
 use crate::screens::conversation::{self, Composer};
 use crate::screens::decisions;
 use crate::screens::lifecycle;
-use crate::theme::{self, c};
-use crate::thread::{self as model, Block};
-use crate::viewmodel::{Choice, ImageRef};
+use honeypot_client::{Answer, AttachmentSource, Decision, DecisionBody};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Row;
+use honeypot_view::thread::{self as model, Block};
+use honeypot_view::viewmodel::{Choice, ImageRef};
 
 /// Widest line of text.
 const TEXT_WIDTH: f32 = 660.;

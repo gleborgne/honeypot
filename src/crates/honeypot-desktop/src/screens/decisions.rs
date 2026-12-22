@@ -11,14 +11,14 @@ use gpui_kit::*;
 use honeypot_core::{AgentRef, RequestId};
 
 use crate::app::{Route, Shell};
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
 use crate::screens::board::proposal_view;
 use crate::screens::cockpit::Tab;
 use crate::screens::thread::{self, Panel};
-use crate::theme::{self, c};
-use crate::viewmodel::{self, Choice, DecisionKind, TagKind};
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel::{self, Choice, DecisionKind, TagKind};
 
 #[derive(Default)]
 pub struct DecisionsState {
@@ -638,7 +638,7 @@ fn choice_row(decision: &Decision, rules: &[String], cx: &mut Context<Shell>) ->
 mod tests {
     // Explicit imports: the glob of gpui_kit would shadow the std test attribute.
     use super::{agent_of, project_label};
-    use crate::client::{Decision, DecisionBody};
+    use honeypot_client::{Decision, DecisionBody};
 
     fn decision(body: DecisionBody) -> Decision {
         Decision {

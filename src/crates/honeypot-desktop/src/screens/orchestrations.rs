@@ -14,17 +14,17 @@ use honeypot_core::ProjectId;
 use super::agents::{name_problem, source_choice};
 use super::catalog_kit::*;
 use crate::app::Shell;
-use crate::catalog_draft::{self as draft, ErrorChoice, StepDraft, StepType};
-use crate::client::Scope;
-use crate::client::config::{
+use honeypot_client::Scope;
+use honeypot_client::config::{
     DeleteOutcome, NewOrchestrationSource, ORCHESTRATION_TEMPLATES, OrchestrationFile, Saved,
     WriteOutcome,
 };
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
-use crate::theme::{self, c};
-use crate::viewmodel::TagKind;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::catalog_draft::{self as draft, ErrorChoice, StepDraft, StepType};
+use honeypot_view::viewmodel::TagKind;
 
 #[derive(Default)]
 pub struct OrchState {

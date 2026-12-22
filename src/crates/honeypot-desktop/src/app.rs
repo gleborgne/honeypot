@@ -8,9 +8,6 @@ use std::time::Duration;
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
 use crate::screens::{
     agents, board, chats, close_task, cockpit, concierge, config, decisions, delete_task,
     global_settings, launch, lifecycle, new_task, onboarding, orchestrations, pickers, prepare,
@@ -18,7 +15,10 @@ use crate::screens::{
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
-use crate::theme::{self, c};
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
 
 // App-wide keyboard shortcuts (DESIGN.md "Keyboard"). Bound in `bind_keys`, handled on the
 // shell root, so they work from every screen.
@@ -151,7 +151,7 @@ impl Route {
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "board" | "home" | "home-empty" | "kanban" | "inbox" => Self::Board,
-            name if crate::client::concierge::MockCase::of_screen(name)
+            name if honeypot_client::concierge::MockCase::of_screen(name)
                 .is_some_and(|_| name.starts_with("home-")) =>
             {
                 Self::Board
@@ -785,7 +785,7 @@ impl Shell {
                     .items_center()
                     .gap_2p5()
                     .mr_3()
-                    .child(img(crate::logo::header_logo()).size(px(26.)))
+                    .child(img(honeypot_ui::logo::header_logo()).size(px(26.)))
                     .child(
                         div()
                             .text_size(px(17.))

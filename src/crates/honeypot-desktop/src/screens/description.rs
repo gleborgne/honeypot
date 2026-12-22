@@ -11,7 +11,7 @@
 //!   description at launch, a half-written one must not reach them.
 //! - A **closed** task shows its description read-only.
 //!
-//! The pure logic (names, links, references) lives in `crate::description`.
+//! The pure logic (names, links, references) lives in `honeypot_client::description`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -23,13 +23,13 @@ use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Shell, primary};
-use crate::client::*;
-use crate::components::*;
-use crate::description as model;
-use crate::i18n::{tr, trf};
-use crate::images::Thumb;
-use crate::theme::{self, c};
-use crate::viewmodel;
+use honeypot_client::description as model;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::images::Thumb;
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel;
 
 actions!(description, [SaveDescription]);
 

@@ -15,16 +15,16 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionStatus, ProjectId};
 
 use crate::app::{Route, Shell};
-use crate::client::config::{
-    ConfigDiagnostic, ProjectConfigDraft, ProjectConfigFile, RepoStatus, Saved, WriteOutcome,
-};
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
 use crate::screens::project_form::{self, FormTarget, ProjectForm, field_error, labelled};
 use crate::screens::{project_learned, remove_project};
-use crate::theme::{self, c};
-use crate::view_switch::{self, ViewMode};
+use honeypot_client::config::{
+    ConfigDiagnostic, ProjectConfigDraft, ProjectConfigFile, RepoStatus, Saved, WriteOutcome,
+};
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_ui::view_switch::{self, ViewMode};
 
 /// How long "Saved" stays next to the button.
 const SAVED_FOR: Duration = Duration::from_secs(4);
@@ -1120,7 +1120,7 @@ fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
             if running > 0 {
                 row = row.child(tag(
                     trn("ui.project.running", running),
-                    crate::viewmodel::TagKind::Run,
+                    honeypot_view::viewmodel::TagKind::Run,
                 ));
             }
             if ix > 0 {
@@ -1531,8 +1531,8 @@ fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                         .child(model),
                 )
                 .child(tag(
-                    tr(crate::viewmodel::scope_key(agent.scope)),
-                    crate::viewmodel::TagKind::Run,
+                    tr(honeypot_view::viewmodel::scope_key(agent.scope)),
+                    honeypot_view::viewmodel::TagKind::Run,
                 )),
         );
     }

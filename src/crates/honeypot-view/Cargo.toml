@@ -1,0 +1,32 @@
+[package]
+name = "honeypot-view"
+description = "What the screens show, worked out without drawing: rows, sentences, icons, colors."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+honeypot-client.workspace = true
+honeypot-config.workspace = true
+honeypot-core.workspace = true
+honeypot-i18n.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+# The client against the real service, in-process, with the fake harness only.
+honeypot-engine.workspace = true
+honeypot-harness.workspace = true
+honeypot-permissions.workspace = true
+honeypot-service.workspace = true
+honeypot-store.workspace = true
+reqwest.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -6,10 +6,10 @@
 use gpui_kit::*;
 
 use crate::app::{Route, Shell};
-use crate::components::*;
-use crate::i18n::tr;
-use crate::layout::Breakpoint;
-use crate::theme::{self, c};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_ui::layout::Breakpoint;
+use honeypot_ui::theme::{self, c};
 
 /// A page of the section: `(element id, label key, icon, route)`.
 const PAGES: [(&str, &str, AppIcon, ConfigPage); 6] = [

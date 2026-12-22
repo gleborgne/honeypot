@@ -9,15 +9,15 @@ use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Route, Shell};
-use crate::client::board::NewTask;
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::tr;
 use crate::screens::description::{self, Incoming};
 use crate::screens::pickers::{self, Menu, Place};
 use crate::store::Store;
-use crate::theme::{self, c};
-use crate::viewmodel;
+use honeypot_client::board::NewTask;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel;
 
 /// Longest name taken from the text, in characters.
 const TITLE_CHARS: usize = 80;
@@ -515,7 +515,7 @@ pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> Any
 #[cfg(test)]
 mod tests {
     use super::{Incoming, LaunchOptions, NewTask, ProjectId, TITLE_CHARS, create, mock, title_of};
-    use crate::client::task_attachments::TaskAttachmentClient;
+    use honeypot_client::task_attachments::TaskAttachmentClient;
 
     #[test]
     fn the_first_line_names_the_task() {

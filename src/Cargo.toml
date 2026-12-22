@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 # The GPUI desktop app has its own workspace while the framework is being evaluated
 # (milestone 1): its heavy build stays separate from the core crates.
-exclude = ["crates/honeypot-desktop"]
+exclude = ["crates/honeypot-desktop", "crates/honeypot-ui"]
 
 [workspace.package]
 version = "0.1.0"
@@ -25,6 +25,7 @@ honeypot-harness = { path = "crates/honeypot-harness" }
 honeypot-scheduler = { path = "crates/honeypot-scheduler" }
 honeypot-permissions = { path = "crates/honeypot-permissions" }
 honeypot-workspace = { path = "crates/honeypot-workspace" }
+honeypot-client = { path = "crates/honeypot-client" }
 honeypot-engine = { path = "crates/honeypot-engine" }
 honeypot-service = { path = "crates/honeypot-service" }
 
@@ -36,10 +37,11 @@ base64 = "0.22.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 dirs = "7.0.0"
 futures-util = { version = "0.3.31", default-features = false, features = ["std", "sink"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "bmp"] }
 libc = "0.2.178"
 notify = "8.2.0"
 jiff = { version = "1.0.3", features = ["serde"] }
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
 schemars = "1.2.3"
 sha2 = "0.10.9"
 serde = { version = "1.0.229", features = ["derive"] }

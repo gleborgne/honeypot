@@ -5,11 +5,11 @@ use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf};
 use crate::screens::pickers::{self, Place};
 use crate::store::Store;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
 
 pub struct LaunchDialog {
     pub task: TaskId,

@@ -117,6 +117,21 @@ pub fn translate(key: &str, args: &[(&str, String)]) -> String {
     translate_in(&current_locale(), key, args)
 }
 
+/// Translates `key` in the current locale.
+pub fn tr(key: &str) -> String {
+    translate(key, &[])
+}
+
+/// Translates `key` with `%{name}` arguments.
+pub fn trf(key: &str, args: &[(&str, String)]) -> String {
+    translate(key, args)
+}
+
+/// Same as [`trf`] for a single numeric argument named `n`.
+pub fn trn(key: &str, n: impl ToString) -> String {
+    translate(key, &[("n", n.to_string())])
+}
+
 /// Plural category of `count` in `locale`: `"one"` or `"other"`.
 ///
 /// French uses the singular for 0 and 1 ("0 fichier", "1 fichier"), English only for 1

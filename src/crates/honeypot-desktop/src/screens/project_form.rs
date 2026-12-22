@@ -11,10 +11,10 @@ use gpui_kit::*;
 use serde_json::{Map, Value};
 
 use crate::app::Shell;
-use crate::client::config::{ConfigDiagnostic, ProjectConfigDraft, RepoDraft, RepoStatus};
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
-use crate::theme::{self, c};
+use honeypot_client::config::{ConfigDiagnostic, ProjectConfigDraft, RepoDraft, RepoStatus};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
 
 /// One repository line of the form.
 pub struct RepoRow {

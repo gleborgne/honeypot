@@ -9,13 +9,13 @@ use std::path::PathBuf;
 use gpui_kit::*;
 
 use crate::app::Shell;
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{LANGUAGES, tr, trf, trn};
 use crate::screens::onboarding;
 use crate::service_process::ServiceState;
 use crate::setup::{self, SetupError};
-use crate::theme::{self, c};
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{LANGUAGES, tr, trf, trn};
+use honeypot_ui::theme::{self, c};
 
 /// Highest limit the steppers offer.
 const MAX_LIMIT: u32 = 32;

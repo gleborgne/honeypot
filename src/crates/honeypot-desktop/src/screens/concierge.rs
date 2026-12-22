@@ -1,7 +1,7 @@
 //! The concierge (spec §17): the "Point du concierge" panel at the top of the Board, and its
 //! page in the Configuration section (agent file, on/off, schedule, budget, state).
 //!
-//! The logic (when the panel shows, what the refresh button can do) is in `crate::concierge`.
+//! The logic (when the panel shows, what the refresh button can do) is in `honeypot_view::concierge`.
 //! Settings are saved at once, like the machine page; the agent file is written by the service
 //! (`POST` / `PUT /concierge/agent`), never by the app.
 
@@ -12,17 +12,17 @@ use honeypot_core::TaskId;
 use jiff::Timestamp;
 
 use crate::app::Shell;
-use crate::client::ClientResult;
-use crate::client::concierge::*;
-use crate::components::*;
-use crate::concierge as vm;
 use crate::harness_check;
-use crate::i18n::{tr, trf, trn};
 use crate::screens::global_settings::{
     harness_label, mono, page_card, run, stepper, stepper_row, switch_row, toggle,
 };
-use crate::theme::{self, c};
-use crate::viewmodel;
+use honeypot_client::ClientResult;
+use honeypot_client::concierge::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{shared, tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::concierge as vm;
+use honeypot_view::viewmodel;
 
 /// One press on the budget of the concierges of the tasks.
 const TASK_WAKEUPS_STEP: u32 = 50;
@@ -362,7 +362,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                 .text_size(px(theme::TEXT_META))
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(vm::published_text(digest, now)),
-            vm::published_tooltip(digest, now, &tz),
+            shared(vm::published_tooltip(digest, now, &tz)),
         ));
         if let Some(author) = vm::author_text(digest) {
             head = head.child(
@@ -380,7 +380,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
     head = head.child(div().flex_1());
 
     // Refresh: a spinner while the digest is written, grey with the reason when unusable.
-    let tooltip = vm::refresh_tooltip(panel.refresh);
+    let tooltip = shared(vm::refresh_tooltip(panel.refresh));
     head = head.child(match panel.refresh {
         vm::Refresh::Ready => icon_button_lines(
             "digest-refresh",

@@ -6,13 +6,13 @@ use gpui_kit::*;
 use honeypot_core::{ChatId, ProjectId, RequestId};
 
 use crate::app::Shell;
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf};
 use crate::screens::conversation::{self, Composer};
 use crate::store::Store;
-use crate::theme::{self, c};
-use crate::viewmodel::{self, TagKind};
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel::{self, TagKind};
 
 pub struct ChatsState {
     project: Option<ProjectId>,

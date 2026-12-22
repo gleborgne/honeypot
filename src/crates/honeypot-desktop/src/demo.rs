@@ -9,15 +9,15 @@ use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Route, Shell};
-use crate::client::{HarnessHealth, ReleaseOutcome, ReleasedLine};
-use crate::components::tooltip_body;
-use crate::i18n::{tr, trf};
 use crate::screens::close_task::CloseTaskDialog;
 use crate::screens::cockpit::Tab;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
 use crate::screens::onboarding::Step;
 use crate::service_process::{Failure, ServiceState};
+use honeypot_client::{HarnessHealth, ReleaseOutcome, ReleasedLine};
+use honeypot_ui::components::tooltip_body;
+use honeypot_ui::i18n::{tr, trf};
 
 /// Start-up demos (first run, connection failed): the service is not running, or the first
 /// run is not over. Shown before any route.
@@ -252,7 +252,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             crate::screens::prepare::demo_options(shell, &task, window, cx);
         }
         "dialog-delete-task" => {
-            let task = TaskId::from(crate::client::mock::board::BIG_TASK);
+            let task = TaskId::from(honeypot_client::mock::board::BIG_TASK);
             shell.open_task(&task, window, cx);
             let title = shell.store.board_task(&task).map(|t| t.title.clone());
             crate::screens::delete_task::ask(shell, &task, &title.unwrap_or_default(), window, cx);
@@ -265,7 +265,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         "task-description-empty" => shell.open_task(&TaskId::from("t-trans"), window, cx),
         "dialog-new-task-paste" => {
-            let shot = crate::client::mock::task_attachments::screenshot([217, 119, 6], 2);
+            let shot = honeypot_client::mock::task_attachments::screenshot([217, 119, 6], 2);
             crate::screens::new_task::demo_paste(shell, shot, window, cx);
         }
         "tooltips" => shell.tooltip_gallery = true,

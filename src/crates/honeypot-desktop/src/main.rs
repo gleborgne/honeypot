@@ -44,20 +44,10 @@
 //! screens at several sizes). Without it the window opens at 1360x860.
 
 mod app;
-mod board;
-mod catalog_draft;
-mod client;
-mod components;
-mod concierge;
 mod demo;
-mod description;
 mod editor;
-mod fonts;
+mod focus;
 mod harness_check;
-mod i18n;
-mod images;
-mod layout;
-mod logo;
 mod notify;
 mod opener;
 mod prefs;
@@ -65,10 +55,6 @@ mod screens;
 mod service_process;
 mod setup;
 mod store;
-mod theme;
-mod thread;
-mod view_switch;
-mod viewmodel;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -78,11 +64,11 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
 use app::{Route, Shell};
-use client::ServiceClient;
-use client::cache::CachedClient;
-use client::http::{HttpClient, ServiceAddress};
-use client::mock::MockClient;
-use i18n::tr;
+use honeypot_client::ServiceClient;
+use honeypot_client::cache::CachedClient;
+use honeypot_client::http::{HttpClient, ServiceAddress};
+use honeypot_client::mock::MockClient;
+use honeypot_ui::i18n::tr;
 use service_process::Supervisor;
 
 /// What the windows need to build a shell. Lives as long as the process (the tray keeps it alive).
@@ -198,9 +184,10 @@ fn show_window(cx: &mut App) {
 
 /// The tray icon: the HoneyPot logo, decoded from the embedded 32 px PNG.
 fn tray_icon_image() -> Icon {
-    let rgba = image::load_from_memory_with_format(logo::PNG_32, image::ImageFormat::Png)
-        .expect("the embedded logo is a valid PNG")
-        .into_rgba8();
+    let rgba =
+        image::load_from_memory_with_format(honeypot_ui::logo::PNG_32, image::ImageFormat::Png)
+            .expect("the embedded logo is a valid PNG")
+            .into_rgba8();
     let (w, h) = rgba.dimensions();
     Icon::from_rgba(rgba.into_raw(), w, h).expect("valid icon buffer")
 }
@@ -233,7 +220,7 @@ fn main() {
             Some("home-empty") => mock.without_waiting(),
             Some("review-bare") => mock.without_verdict(),
             Some("project-empty" | "onboarding-project") => mock.without_projects(),
-            Some(name) => match client::concierge::MockCase::of_screen(name) {
+            Some(name) => match honeypot_client::concierge::MockCase::of_screen(name) {
                 Some(case) => mock.with_concierge(case),
                 None => mock,
             },
@@ -274,11 +261,11 @@ fn main() {
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
     gpui_kit::application()
         // The default component icons plus the Lucide icons the screens draw.
-        .with_assets(components::AppAssets)
+        .with_assets(honeypot_ui::components::AppAssets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             gpui_kit::init(cx);
-            fonts::register(cx);
+            honeypot_ui::fonts::register(cx);
             // Ctrl+N, Ctrl+1 … Ctrl+4, Esc, and the shortcuts of each screen.
             app::bind_keys(cx);
             cx.set_global(Config {

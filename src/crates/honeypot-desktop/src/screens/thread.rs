@@ -1,6 +1,6 @@
 //! The thread of a task ("Fil"): the tasks on the left, the agents of the open one next to them,
 //! then what the human reads: the conversation of the task, its description and documents, or the
-//! work of one agent. What the blocks say comes from `crate::thread`.
+//! work of one agent. What the blocks say comes from `honeypot_view::thread`.
 //!
 //! The open task is `shell.cockpit.selected`: the technical details of its run (`cockpit`) and
 //! this screen always show the same one.
@@ -12,18 +12,20 @@ use honeypot_core::{AgentRef, TaskId};
 use jiff::Timestamp;
 
 use crate::app::{Route, Shell};
-use crate::board::{Board, Group, Row, Tone};
-use crate::client::AgentTranscript;
-use crate::client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
-use crate::components::*;
-use crate::i18n::{tr, trn};
-use crate::layout::{self, viewport_width};
 use crate::prefs;
 use crate::screens::board::{counts, group_color, mono_label, projects_text};
 use crate::screens::conversation::Composer;
 use crate::screens::{lifecycle, prepare};
-use crate::theme::{self, c};
-use crate::thread::{self as model, AgentGroup, AgentRow, AgentState, ItemFilter, Place, Segment};
+use honeypot_client::AgentTranscript;
+use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::layout::viewport_width;
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::{Board, Group, Row, Tone};
+use honeypot_view::thread::{
+    self as model, AgentGroup, AgentRow, AgentState, ItemFilter, Place, Segment,
+};
 
 mod agent;
 mod documents;
@@ -202,7 +204,7 @@ pub fn open_panel(shell: &mut Shell, panel: Panel, cx: &mut Context<Shell>) {
 /// `--screen thread-…` (mock): a part of the large task.
 pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
     shell.open_task(
-        &TaskId::from(crate::client::mock::board::BIG_TASK),
+        &TaskId::from(honeypot_client::mock::board::BIG_TASK),
         window,
         cx,
     );
@@ -242,7 +244,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
 
 /// Everything, filtered by project for the list or not.
 fn board(shell: &Shell, filtered: bool) -> Board {
-    crate::board::board(
+    honeypot_view::board::board(
         &shell.store.board,
         &shell.store.tasks,
         &shell.store.inbox,
@@ -267,7 +269,7 @@ pub fn default_task(shell: &Shell) -> Option<TaskId> {
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    layout::claim_focus(shell, &shell.thread.focus, window, cx);
+    crate::focus::claim_focus(shell, &shell.thread.focus, window, cx);
     let width = viewport_width(window);
     // Narrow windows keep room for the conversation.
     let (list, agents) = if width < 1300. {
@@ -1047,7 +1049,7 @@ fn actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
             row.task
                 .project()
                 .cloned()
-                .unwrap_or_else(|| crate::client::api::NO_PROJECT.into()),
+                .unwrap_or_else(|| honeypot_client::api::NO_PROJECT.into()),
             row.task.id.clone(),
         );
         return Some(

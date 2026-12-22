@@ -10,14 +10,14 @@ use super::{
     INDENT, Panel, SIDE, agent_chip, breadcrumb, open_panel, panel_tab, segment_line, task_header,
 };
 use crate::app::Shell;
-use crate::board::Row;
-use crate::client::board::{DocumentDetail, DocumentItem, DocumentSummary};
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
 use crate::screens::pickers::{self, Place};
 use crate::screens::{description, lifecycle, prepare};
-use crate::theme::{self, c};
-use crate::thread::{self as model, ItemFilter};
+use honeypot_client::board::{DocumentDetail, DocumentItem, DocumentSummary};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Row;
+use honeypot_view::thread::{self as model, ItemFilter};
 
 /// "Audit, yesterday at 16:05".
 fn signature(document: &DocumentSummary) -> String {

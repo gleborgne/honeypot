@@ -1,22 +1,22 @@
 //! The Board ("Tableau"): every task at a glance. What waits for the human comes first, as cards
 //! that take the answer on the spot; the other tasks are rows, grouped by what happens to them.
-//! The groups, sentences and numbers come from `crate::board`.
+//! The groups, sentences and numbers come from `honeypot_view::board`.
 
 use gpui_kit::*;
 use honeypot_core::ProjectId;
 use jiff::Timestamp;
 
 use crate::app::{Route, Shell};
-use crate::board::{Board, Group, Row, Tone};
-use crate::client::board::BoardTask;
-use crate::client::{ControlAction, Decision, DecisionBody, TaskCard};
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
-use crate::layout::viewport_width;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::{concierge, decisions, lifecycle};
-use crate::theme::{self, c};
-use crate::viewmodel::{Choice, TaskState};
+use honeypot_client::board::BoardTask;
+use honeypot_client::{ControlAction, Decision, DecisionBody, TaskCard};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::layout::viewport_width;
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::{Board, Group, Row, Tone};
+use honeypot_view::viewmodel::{Choice, TaskState};
 
 #[derive(Default)]
 pub struct BoardState {
@@ -29,7 +29,7 @@ pub struct BoardState {
 const SHORT_OPTION: usize = 28;
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    let board = crate::board::board(
+    let board = honeypot_view::board::board(
         &shell.store.board,
         &shell.store.tasks,
         &shell.store.inbox,
@@ -785,7 +785,7 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
 
 /// The project of a proposal as the list the launch dialog takes: empty without a project.
 fn linked(project: &ProjectId) -> Vec<ProjectId> {
-    (project.as_str() != crate::client::api::NO_PROJECT)
+    (project.as_str() != honeypot_client::api::NO_PROJECT)
         .then(|| project.clone())
         .into_iter()
         .collect()

@@ -1,6 +1,12 @@
 # HoneyPot desktop app (GPUI). Standalone workspace: excluded from src/Cargo.toml,
 # built from this directory with `cargo build`.
 [workspace]
+members = ["../honeypot-ui"]
+
+[workspace.dependencies]
+# Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
+# `tree-sitter-markdown`: highlighting of the task description editor (Markdown).
+gpui-kit = { version = "=0.12.0", features = ["tree-sitter-markdown"] }
 
 [package]
 name = "honeypot-desktop"
@@ -11,9 +17,11 @@ description = "HoneyPot desktop app: a thin GPUI layer over the HoneyPot service
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-# Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
-# `tree-sitter-markdown`: highlighting of the task description editor (Markdown).
-gpui-kit = { version = "=0.12.0", features = ["tree-sitter-markdown"] }
+gpui-kit.workspace = true
+# The data and the service client, what the screens show, and the visual toolbox.
+honeypot-client = { path = "../honeypot-client" }
+honeypot-view = { path = "../honeypot-view" }
+honeypot-ui = { path = "../honeypot-ui" }
 tray-icon = "=0.27.0"
 # OS notifications (WinRT toasts on Windows, Notification Center, D-Bus). See src/notify.rs.
 notify-rust = "=4.19.0"
@@ -29,24 +37,19 @@ honeypot-config = { path = "../honeypot-config" }
 # The service started by the app: a supervised child that dies with the app (spec §14).
 honeypot-process = { path = "../honeypot-process" }
 # First launch and missing-harness notices: is Claude Code / Codex installed on this machine
-# (`doctor`: PATH lookup and `--version` only, never an LLM call). Also the fake harness of the
-# integration test.
+# (`doctor`: PATH lookup and `--version` only, never an LLM call).
 honeypot-harness = { path = "../honeypot-harness" }
-# HTTP + WebSocket client of the local service. Same crates as `honeypot-cli`, pinned to the
+# Health probe of the local service. Same crates as `honeypot-cli`, pinned to the
 # versions of `src/Cargo.lock` (this workspace has its own lock file). Plain HTTP on 127.0.0.1:
 # no TLS feature.
 reqwest = { version = "=0.13.5", default-features = false, features = ["json"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
-tokio-tungstenite = "=0.28.0"
-futures-util = { version = "=0.3.34", default-features = false, features = ["std", "sink"] }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 # The YAML views (projects, agents, orchestrations): the draft is serialized and parsed (same
 # version as `src/Cargo.lock`).
 serde_yaml_ng = "=0.10.0"
 jiff = "=1.0.3"
-# Images of human messages travel in base64 (same version as `src/Cargo.lock`).
-base64 = "=0.22.1"
 # Decodes the embedded logo PNG for the tray icon (already in the lock through GPUI).
 # Also turns a pasted Windows screenshot (BMP) into a PNG before it is uploaded.
 image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }
@@ -56,9 +59,6 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "bm
 embed-resource = "=3.0.12"
 
 [dev-dependencies]
-# Integration test: the real service in-process, with the fake harness only.
-honeypot-service = { path = "../honeypot-service" }
-honeypot-engine = { path = "../honeypot-engine" }
 tempfile = "=3.27.0"
 
 [profile.dev]

@@ -9,14 +9,14 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionId, ExecutionStatus};
 
 use crate::app::{Route, Shell};
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf};
 use crate::screens::launch::LaunchDialog;
-use crate::screens::{pickers, thread};
+use crate::screens::thread;
 use crate::store::Store;
-use crate::theme::{self, c};
-use crate::viewmodel::{self, PrimaryAction};
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel::{self, PrimaryAction};
 
 /// A destructive action waiting for its confirmation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -571,7 +571,9 @@ pub fn task_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         div()
             .text_size(px(theme::TEXT_SECONDARY))
             // The images show in the Description tab; a summary keeps the words.
-            .child(crate::description::without_images(&info.description))
+            .child(honeypot_client::description::without_images(
+                &info.description,
+            ))
     });
     if !info.criteria.is_empty() {
         section = section.child(
@@ -679,7 +681,7 @@ pub fn history_section(shell: &Shell, current: &ExecutionId, cx: &mut Context<Sh
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child(viewmodel::join_meta([
                                 status,
-                                pickers::launcher_name(&run.orchestration).to_owned(),
+                                honeypot_view::board::launcher_name(&run.orchestration).to_owned(),
                                 viewmodel::format_age(run.minutes_ago),
                             ])),
                     ),

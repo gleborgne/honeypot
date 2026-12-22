@@ -6,12 +6,12 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use crate::app::{Route, Shell};
-use crate::client::ClientError;
-use crate::client::board::{DeletionPreview, RiskKind, WorkAtRisk};
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
 use crate::screens::description;
-use crate::theme::{self, c};
+use honeypot_client::ClientError;
+use honeypot_client::board::{DeletionPreview, RiskKind, WorkAtRisk};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
 
 /// Lines of work at risk shown before "and N more".
 const RISKS_SHOWN: usize = 8;

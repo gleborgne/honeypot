@@ -12,16 +12,16 @@ use gpui_kit::*;
 use honeypot_core::ProjectId;
 
 use crate::app::Shell;
-use crate::catalog_draft::LocalProblem;
-use crate::client::config::{
+use honeypot_client::config::{
     ConfigDiagnostic, ConfigScope, DiagnosticSeverity, TaskUse, UsedBy, UsedByKind,
 };
-use crate::components::*;
-use crate::i18n::{tr, trf};
-use crate::theme::{self, c};
-pub use crate::view_switch::{ViewMode, view_switch};
-use crate::view_switch::{show_diagnostics, yaml_editor};
-use crate::viewmodel::TagKind;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+pub use honeypot_ui::view_switch::{ViewMode, view_switch};
+use honeypot_ui::view_switch::{show_diagnostics, yaml_editor};
+use honeypot_view::catalog_draft::LocalProblem;
+use honeypot_view::viewmodel::TagKind;
 
 // ---------------------------------------------------------------- demo states
 
@@ -361,7 +361,7 @@ impl NewDialog {
         if name.is_empty() {
             return Some(tr("ui.catalog.new.name_required").to_string());
         }
-        if !crate::catalog_draft::is_valid_name(&name) {
+        if !honeypot_view::catalog_draft::is_valid_name(&name) {
             return Some(tr("ui.catalog.new.name_invalid").to_string());
         }
         if taken
@@ -609,7 +609,7 @@ pub fn call_soft<T: Send + 'static>(
     shell: &mut Shell,
     window: &mut Window,
     cx: &mut Context<Shell>,
-    job: impl FnOnce(&dyn crate::client::ServiceClient) -> crate::client::ClientResult<T>
+    job: impl FnOnce(&dyn honeypot_client::ServiceClient) -> honeypot_client::ClientResult<T>
     + Send
     + 'static,
     done: impl FnOnce(&mut Shell, Option<T>, &mut Window, &mut Context<Shell>) + 'static,
@@ -638,7 +638,7 @@ pub fn harness_label(harness: &str) -> SharedString {
 }
 
 /// Whether the harness can run on this machine, as a tag (`None`: not checked).
-pub fn harness_health_tag(harness: &str, health: &[crate::client::HarnessHealth]) -> Option<Div> {
+pub fn harness_health_tag(harness: &str, health: &[honeypot_client::HarnessHealth]) -> Option<Div> {
     let h = health.iter().find(|h| h.harness == harness)?;
     let (text, kind) = if !h.installed {
         (

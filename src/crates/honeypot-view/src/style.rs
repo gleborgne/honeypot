@@ -1,0 +1,140 @@
+//! What a view may say about looks without drawing anything: which icon, which kind of button,
+//! which color. `honeypot-ui` draws them.
+
+/// A button by its role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BtnKind {
+    /// Dark (`text`) with a white label: the one main action of a screen or a dialog, and the
+    /// user's answer to what waits for them (Approve, Allow, Have the agents fix it). Amber stays
+    /// on the "your turn" marks, never on a button.
+    Primary,
+    /// White with a border.
+    Secondary,
+    /// White with a red border and text (reject, abort).
+    Danger,
+    /// No border, for toolbars and "Copy all".
+    Ghost,
+}
+
+macro_rules! app_icons {
+    ($($variant:ident),* $(,)?) => {
+        /// An icon of the app, named by what it means here.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum AppIcon {
+            $($variant),*
+        }
+
+        impl AppIcon {
+            /// Every icon, to check that each one is embedded.
+            pub const ALL: &'static [AppIcon] = &[$(AppIcon::$variant),*];
+        }
+    };
+}
+
+app_icons! {
+    // Decision kinds (inbox).
+    Permission,
+    Question,
+    Plan,
+    Diff,
+    Failure,
+    Proposal,
+    // Stall alerts: the stuck-task card and badge, the overdue marker, "dismiss".
+    Stuck,
+    Overdue,
+    DismissAlert,
+    // States.
+    Check,
+    CircleCheck,
+    CircleX,
+    CircleTodo,
+    CircleAlert,
+    Kept,
+    StateWaitingSlot,
+    Quiet,
+    // Row actions.
+    OpenTask,
+    Ide,
+    Terminal,
+    FolderOpen,
+    Copy,
+    Refresh,
+    Close,
+    Reopen,
+    Archive,
+    Rollback,
+    Relaunch,
+    Pause,
+    CancelStep,
+    Edit,
+    FollowLive,
+    Stop,
+    ToTask,
+    Attach,
+    Send,
+    Play,
+    Schedule,
+    Plus,
+    Trash,
+    ChevronDown,
+    ChevronRight,
+    // Things.
+    Chat,
+    Agent,
+    Supervised,
+    HumanGate,
+    Action,
+    Loop,
+    FileRead,
+    FileWrite,
+    FileNew,
+    Web,
+    Tool,
+    Home,
+    Worktree,
+    Shield,
+    Inbox,
+    Search,
+    Workflow,
+    // Project page.
+    Branch,
+    FormView,
+    YamlView,
+    Save,
+    Back,
+    External,
+    // Agent and orchestration editors.
+    Duplicate,
+    MoveUp,
+    MoveDown,
+    Info,
+    // Header navigation (one icon per section).
+    NavBoard,
+    NavThread,
+    Tune,
+    Filter,
+    // Agents column of the thread.
+    ViewTree,
+    PanelFold,
+    PanelShow,
+    PanelDetails,
+    Later,
+    Asking,
+    Verified,
+    Doing,
+    // Configuration sub-navigation.
+    Folder,
+    Machine,
+    // Diff layouts (review).
+    DiffUnified,
+    DiffSplit,
+    // Task description.
+    Preview,
+    Discard,
+    ImageUpload,
+    ImageMissing,
+    // Concierge (spec §17): its settings page and the Board panel.
+    Concierge,
+    ChevronUp,
+    Spinner,
+}

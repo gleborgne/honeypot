@@ -9,17 +9,17 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionId, RequestId, StepState, TaskId};
 
 use crate::app::{Route, Shell};
-use crate::client::*;
-use crate::components::*;
-use crate::i18n::{tr, trf, trn};
-use crate::layout::{self, Breakpoint};
 use crate::screens::conversation::{self, Composer};
 use crate::screens::decisions;
 use crate::screens::lifecycle::{self, LifecycleState};
-use crate::screens::{pickers, prepare};
+use crate::screens::prepare;
 use crate::store::Store;
-use crate::theme::{self, c};
-use crate::viewmodel::{self, LogRow};
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::layout::{self, Breakpoint};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel::{self, LogRow};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -305,7 +305,7 @@ fn answer_permission(
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    layout::claim_focus(shell, &shell.cockpit.focus, window, cx);
+    crate::focus::claim_focus(shell, &shell.cockpit.focus, window, cx);
     div()
         .size_full()
         .flex()
@@ -552,7 +552,7 @@ fn header(
     };
     let meta = viewmodel::join_meta([
         card.project_label(),
-        pickers::launcher_name(&exec.orchestration).to_owned(),
+        honeypot_view::board::launcher_name(&exec.orchestration).to_owned(),
         mode.to_string(),
         branch,
         lifecycle::header_meta(exec),

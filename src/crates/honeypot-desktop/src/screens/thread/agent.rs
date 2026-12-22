@@ -8,16 +8,16 @@ use jiff::Timestamp;
 
 use super::{INDENT, Panel, SIDE, breadcrumb, follow, older, segment_line, talk};
 use crate::app::Shell;
-use crate::board::Row;
-use crate::client::AttachmentSource;
-use crate::client::board::TaskAgent;
-use crate::components::*;
-use crate::i18n::{tr, trf};
 use crate::screens::board::mono_label;
 use crate::screens::conversation::{self, Composer};
-use crate::theme::{self, c};
-use crate::thread::{self as model, AgentState, Work};
-use crate::viewmodel;
+use honeypot_client::AttachmentSource;
+use honeypot_client::board::TaskAgent;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Row;
+use honeypot_view::thread::{self as model, AgentState, Work};
+use honeypot_view::viewmodel;
 
 fn composer(shell: &mut Shell) -> &mut Composer {
     &mut shell.thread.agent_message
