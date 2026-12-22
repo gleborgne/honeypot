@@ -146,7 +146,7 @@ A "gate" limits the number of agents active at the same time, on **two levels**:
   - build/test guard on the current branch (§8).
 - An agent only starts when **both levels** agree: the project chooses which step goes first, the global one says whether a slot is free.
 - **No deadlock**: a slot is only held by an agent that is *working*. An agent that waits (supervisor in `wait_agent`, agent in `ask_human` or a permission request) **gives up its slot**, and takes it back with priority when the wait ends. The same goes for an agent that sleeps while the agents it created work (§10). Without this rule, supervisors waiting for their sub-agents could hold all the slots: the sub-agents would never start and everything would stay blocked.
-- **Long human wait**: past a configurable delay (e.g. 15 min), the process of the waiting agent is stopped to free RAM. It is restarted with the harness's session resume when the human answers.
+- **Long human wait**: past a configurable delay (e.g. 15 min), the process of the waiting agent is stopped to free RAM. It is restarted with the harness's session resume when the human answers. The same goes for an agent that sleeps for as long while the agents it created work: its session is resumed with their results, or with a message of the human.
 - Extra steps wait their turn (visible state: "queued", with the reason: project limit or global quota);
 - the scheduler is also the main lever on RAM use: each agent process weighs ~150–400 MB (order of magnitude), far more than the interface.
 
@@ -505,7 +505,7 @@ Problem: a task often needs a second piece of work done with a full recipe (a pl
 - **Decisions** (question, permission, review, failure) of such a run go to the inbox of the human under the same task, with the title of the run and the agent that started it. A task whose main run works while a run below waits for the human is shown as waiting.
 - **Stopping**: cancelling a run cancels those its agents started. Closing or deleting the task covers them too.
 - **Going back** before a step ends the agents of the steps undone, and the runs they started.
-- **Restart**: every run is `interrupted`. When the human resumes the main one, its supervisor gets in its prompt the list of the runs it had started, with their keys and states; calling `start_run` with the same key goes on with them.
+- **Restart**: every run is `interrupted`. When the human resumes the main one, its supervisor is told the list of the runs it had started, with their keys and states; calling `start_run` with the same key goes on with them.
 - **Journal**: the link is written only once, in the task's journal (`origin` of `execution_created`: run, agent, key, title and prompt).
 
 ### Documents, items and notes **[V1]**
@@ -581,6 +581,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion. |
 | `propose_task` | Propose a new task (→ inbox). |
 | `create_worktree` | For **every agent**: a named copy of the code, one git worktree per repository, on its own branch. Parameters: `name`, `repos` (default: all), `base` (default: the caller's last commit). An existing name is returned as it is. Limit: 20 per run. They are freed or deleted with the task, like the run's own worktrees. |
+| `integrate_worktree` | For **every agent**: merges a named worktree into the caller's files, once the agents working in it have finished, then removes its folder. Refused while the caller has uncommitted changes. On a conflict nothing changes in that repository and the files to resolve are listed. |
 | `start_run` | Reserved for supervisors: starts a recipe inside the task (§8, "Runs started by agents"). Parameters: `key` (mandatory), `prompt`, `title`, `orchestration` (default: the project's), `project` (default: the caller's; must be linked to the task), `repos` (default: the caller's), `inputs` (artifacts to copy). Returns `run_id`, `orchestration`, `branch` and `existing`. The run is a member of the caller's team: it sleeps, waits for it, reads its result and stops it like an agent. |
 | `propose_memory` | **[Later]** Propose a memory fact (→ inbox). |
 | `search_memory` | **[Later]** Search the project's memory. |
@@ -613,7 +614,7 @@ Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run 
 
 - Display of consumption (tokens) per run and per agent.
 - **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` and resumes automatically when the quota comes back. Detection strategy for the return: read the reset time if the harness gives it in the error, otherwise periodic polling with exponential backoff + manual **"Retry now"** button.
-- **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume.
+- **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume. The interrupted step **goes on in place**: its agents come back with the same ids and files, those that worked resume their session, those that slept keep sleeping, finished results are kept. When the session of the step's first agent is unknown, the step restarts from its checkpoint.
 - **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
 
 ### Statistics **[Later]**

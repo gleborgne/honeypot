@@ -236,7 +236,8 @@ async fn run_step(
             .map(|s| (s.id().to_owned(), scope.step_id(s.id())))
             .collect(),
     );
-    let mut checkpoint = may_write(step);
+    // A step that goes on after a restart keeps the checkpoint it already has.
+    let mut checkpoint = may_write(step) && !ctx.restarts_in_place(&id);
     let mut retries = 0u32;
     loop {
         let take_checkpoint = std::mem::take(&mut checkpoint);
@@ -251,7 +252,9 @@ async fn run_step(
                 .map_err(|e| StepFail::Halt(Halt::Fatal(e)))?;
             run_once(ctx, scope, step, &id).await
         };
-        let outcome = match frame.guard(attempt).await {
+        let guarded = frame.guard(attempt).await;
+        ctx.take_restart(&id); // Interrupted before it could go on.
+        let outcome = match guarded {
             Ok(outcome) => outcome,
             Err(interrupt) => match settle(ctx, &id, interrupt).await? {
                 Settled::Goto(target) => return Ok(Flow::Goto(target)),

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,6 +35,7 @@ use crate::tools::{
 
 use super::ctx::{ExecutionCtx, NewAgent, ParkedRequest, Registered, Scope, min_limit};
 use super::flow::{StepFail, StepOutcome, StepResult};
+use super::restart::{self, Restart};
 use super::team::{Crew, Ending, Grant, Team};
 use super::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP};
 
@@ -51,6 +53,10 @@ pub(crate) struct AgentRun {
     /// Artifacts the step expects.
     pub outputs: Vec<String>,
     pub reminder: Reminder,
+    /// It goes on after a restart of the service (taken by its first session).
+    pub restart: Option<Restart>,
+    /// It said or did something since this service runs it.
+    pub heard: AtomicBool,
 }
 
 /// The one reminder an agent gets when it stops before the end of its work.
@@ -117,10 +123,25 @@ pub(crate) async fn run_with_fallback(
     run: &mut AgentRun,
     restore: Option<&StepId>,
 ) -> Result<AgentOutcome, EngineError> {
+    let mut restart = run.restart.take();
     loop {
-        match attempt(ctx, run).await? {
+        let resumed = restart.clone().filter(|r| r.session.is_some());
+        match attempt(ctx, run, restart.take()).await? {
             Attempt::Completed(message) => return Ok(AgentOutcome::Completed(message)),
-            Attempt::Failed(reason) => return Ok(AgentOutcome::Failed(reason)),
+            Attempt::Failed(reason) => match resumed {
+                // The harness does not find the session any more: start the work again,
+                // knowing that a part of it is done.
+                Some(lost) if !run.heard.load(Ordering::SeqCst) => {
+                    tracing::warn!(agent = %run.id, reason, "cannot resume the session");
+                    restart = Some(Restart {
+                        session: None,
+                        asleep: false,
+                        ..lost
+                    });
+                    continue;
+                }
+                _ => return Ok(AgentOutcome::Failed(reason)),
+            },
             Attempt::Quota => {}
         }
         let kind = run.agent.harness;
@@ -165,9 +186,107 @@ pub(crate) async fn run_with_fallback(
     }
 }
 
+/// The human messages of an agent, whether a session runs or not.
+struct Inbox {
+    rx: mpsc::UnboundedReceiver<InboxMessage>,
+    /// Waiting for the next turn.
+    held: Vec<InboxMessage>,
+}
+
+impl Inbox {
+    fn pull(&mut self) {
+        while let Ok(message) = self.rx.try_recv() {
+            self.held.push(message);
+        }
+    }
+
+    /// `text` and what is held, as one message, with the ids of the human messages in it.
+    fn take_with(&mut self, text: Option<String>) -> (UserMessage, Vec<String>) {
+        let ids = self.held.iter().map(|m| m.id.clone()).collect();
+        let messages = self.held.drain(..).map(|m| m.message);
+        let merged = UserMessage::merge(text.map(UserMessage::text).into_iter().chain(messages));
+        (merged, ids)
+    }
+}
+
+/// The first message of a session.
+struct Opening {
+    /// Session to go on with. `None`: a new one.
+    resume: Option<String>,
+    message: UserMessage,
+    /// The human messages in it.
+    delivers: Vec<String>,
+    /// Last message of the agent in its previous sessions.
+    last_message: Option<String>,
+}
+
+/// What an agent does next.
+enum Next {
+    Open(Opening),
+    /// It sleeps without a process until its agents have finished.
+    Doze {
+        session: String,
+        /// To tell it when it wakes up.
+        note: Option<String>,
+        last_message: Option<String>,
+    },
+}
+
+/// What an agent reads first after a restart of the service.
+fn after_restart(run: &AgentRun, restart: Restart, inbox: &mut Inbox) -> Next {
+    inbox.held = restart.messages;
+    let Some(session) = restart.session else {
+        let note = format!(
+            "{}\n\n## After a restart\n\nYou had started this work when the HoneyPot service \
+             restarted, and your conversation is lost. Look first at what is already done: \
+             files, documents, artifacts.\n{}",
+            run.prompt.trim_end(),
+            restart.facts
+        );
+        let (message, delivers) = inbox.take_with(Some(note));
+        return Next::Open(Opening {
+            resume: None,
+            message,
+            delivers,
+            last_message: None,
+        });
+    };
+    if restart.asleep {
+        return Next::Doze {
+            session,
+            note: Some(
+                "The HoneyPot service restarted while you were waiting. Claim again the files \
+                 you were working on, if any."
+                    .to_owned(),
+            ),
+            last_message: None,
+        };
+    }
+    let note = format!(
+        "The HoneyPot service stopped and has just restarted. Your conversation goes on where \
+         it stopped, and the files are as they were. What you were doing may be half done: \
+         check before you do it again. A question you had asked was withdrawn: ask it again if \
+         you still need the answer. Claim again the files you were working on, if any.\n{}",
+        restart.facts
+    );
+    let (message, delivers) = inbox.take_with(Some(note));
+    Next::Open(Opening {
+        resume: Some(session),
+        message,
+        delivers,
+        last_message: None,
+    })
+}
+
 /// How one session ended.
 enum Turn {
     End(Attempt),
+    /// Its agents work for longer than the scheduler's long-wait delay: its process is
+    /// stopped, and its session resumed when there is something to tell it.
+    Asleep {
+        session: String,
+        last_message: Option<String>,
+    },
     /// The agent waited on the human for longer than the scheduler's long-wait
     /// delay: its process is stopped and its session resumed once answered.
     Parked {
@@ -176,6 +295,7 @@ enum Turn {
         /// Senders of the agent's pending calls, kept alive until the process
         /// is stopped (see [`ExecutionCtx::park_human_requests`]).
         previous: Vec<oneshot::Sender<HumanAnswer>>,
+        last_message: Option<String>,
     },
 }
 
@@ -280,7 +400,63 @@ fn resume_prompt(answers: &[(String, HumanAnswer)]) -> String {
     out
 }
 
-async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, EngineError> {
+/// While no process runs, human messages wait for the next session.
+fn hold_messages(ctx: &ExecutionCtx, run: &AgentRun, tx: &mpsc::UnboundedSender<InboxMessage>) {
+    ctx.with_agent(&run.id, |e| match &mut e.live {
+        Some(live) => live.mid_turn = MidTurn::Queue,
+        None => {
+            e.live = Some(LiveSession {
+                inbox: tx.clone(),
+                mid_turn: MidTurn::Queue,
+                accepts_images: true,
+            });
+        }
+    });
+}
+
+async fn attempt(
+    ctx: &Arc<ExecutionCtx>,
+    run: &AgentRun,
+    restart: Option<Restart>,
+) -> Result<Attempt, EngineError> {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let mut inbox = Inbox {
+        rx,
+        held: Vec::new(),
+    };
+    let first = match restart {
+        Some(restart) => after_restart(run, restart, &mut inbox),
+        None => Next::Open(Opening {
+            resume: None,
+            message: UserMessage::text(run.prompt.clone()),
+            delivers: Vec::new(),
+            last_message: None,
+        }),
+    };
+    let result = play_sessions(ctx, run, first, &tx, &mut inbox).await;
+    ctx.with_agent(&run.id, |e| e.live = None);
+    inbox.rx.close();
+    inbox.pull();
+    for late in inbox.held {
+        ctx.append(ExecutionEvent::AgentError {
+            step: run.step.clone(),
+            agent: run.id.to_string(),
+            message: format!(
+                "message {} was not delivered: the agent finished its turn",
+                late.id
+            ),
+        })?;
+    }
+    result.map(|attempt| run.reminder.settle(attempt))
+}
+
+async fn play_sessions(
+    ctx: &Arc<ExecutionCtx>,
+    run: &AgentRun,
+    first: Next,
+    tx: &mpsc::UnboundedSender<InboxMessage>,
+    inbox: &mut Inbox,
+) -> Result<Attempt, EngineError> {
     let kind = run.agent.harness;
     let Some(harness) = ctx.services.harnesses.get(kind) else {
         return Ok(Attempt::Failed(format!("no harness registered for {kind}")));
@@ -290,9 +466,32 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
         e.permissions = run.agent.permissions.clone();
         e.grant = Some(Grant::of(&run.agent));
     });
-    // Session to resume (after a long human wait) and the prompt to send to it.
-    let mut resume: Option<(String, String)> = None;
+    let mut next = first;
     loop {
+        let opening = match next {
+            Next::Open(opening) => opening,
+            Next::Doze {
+                session,
+                note,
+                mut last_message,
+            } => {
+                hold_messages(ctx, run, tx);
+                nap(ctx, run, inbox).await;
+                inbox.pull();
+                let news = ctx.wake_prompt(&run.id, &run.team);
+                match next_turn(ctx, run, inbox, news, &mut last_message).await {
+                    None => return Ok(Attempt::Completed(last_message)),
+                    Some((message, delivers)) => Opening {
+                        resume: Some(session),
+                        message: UserMessage::merge(
+                            note.map(UserMessage::text).into_iter().chain([message]),
+                        ),
+                        delivers,
+                        last_message,
+                    },
+                }
+            }
+        };
         ctx.set_agent_status(&run.id, AgentStatus::Queued);
         let request = AgentRequest::new(ctx.project.clone(), QuotaKey::harness(kind))
             .with_execution(ctx.id.clone())
@@ -329,10 +528,6 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
             .filter(|d| *d != run.workdir)
             .chain(read.into_iter().filter(|d| d.is_dir()))
             .collect();
-        let (resume_id, prompt) = match resume.take() {
-            Some((session, prompt)) => (Some(session), prompt),
-            None => (None, run.prompt.clone()),
-        };
         let session_dir = session_dir(ctx, run);
         let spec = SessionSpec {
             workdir: run.workdir.clone(),
@@ -341,7 +536,7 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
             effort: effort_name(&run.agent),
             system_prompt: run.agent.instructions.clone(),
             mcp_config,
-            resume: resume_id,
+            resume: opening.resume.clone(),
             env,
             user_settings: run.agent.user_settings,
             session_dir: Some(session_dir.clone()),
@@ -351,10 +546,9 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
         };
         let result = match harness.start(spec).await {
             Ok(mut session) => {
-                let (tx, mut inbox) = mpsc::unbounded_channel();
                 ctx.with_agent(&run.id, |e| {
                     e.live = Some(LiveSession {
-                        inbox: tx,
+                        inbox: tx.clone(),
                         mid_turn: session.mid_turn(),
                         accepts_images: session.accepts_images(),
                     });
@@ -366,22 +560,15 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
                     harness: kind,
                     model: run.agent.model.clone(),
                 }) {
-                    Ok(()) => {
-                        play_turn(ctx, run, session.as_mut(), bridged, prompt, &mut inbox).await
-                    }
+                    Ok(()) => play_turn(ctx, run, session.as_mut(), bridged, opening, inbox).await,
                     Err(e) => Err(e),
                 };
-                ctx.with_agent(&run.id, |e| e.live = None);
-                inbox.close();
-                while let Ok(late) = inbox.try_recv() {
-                    ctx.append(ExecutionEvent::AgentError {
-                        step: run.step.clone(),
-                        agent: run.id.to_string(),
-                        message: format!(
-                            "message {} was not delivered: the agent finished its turn",
-                            late.id
-                        ),
-                    })?;
+                match &result {
+                    Ok(Turn::Asleep { .. } | Turn::Parked { .. }) => hold_messages(ctx, run, tx),
+                    // Over: a message written from now on is refused.
+                    _ => {
+                        ctx.with_agent(&run.id, |e| e.live = None);
+                    }
                 }
                 if let Err(e) = session.stop().await {
                     tracing::debug!(agent = %run.id, error = %e, "stopping the session");
@@ -397,13 +584,26 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
         drop(token);
         remove_session_dir(&session_dir);
         run.slot.release().await;
-        let (session, parked, previous) = match result? {
-            Turn::End(attempt) => return Ok(run.reminder.settle(attempt)),
+        let (session, parked, previous, last_message) = match result? {
+            Turn::End(attempt) => return Ok(attempt),
+            Turn::Asleep {
+                session,
+                last_message,
+            } => {
+                tracing::info!(agent = %run.id, "process stopped until its agents have finished");
+                next = Next::Doze {
+                    session,
+                    note: None,
+                    last_message,
+                };
+                continue;
+            }
             Turn::Parked {
                 session,
                 parked,
                 previous,
-            } => (session, parked, previous),
+                last_message,
+            } => (session, parked, previous, last_message),
         };
         // The process is stopped: its pending calls are gone with it.
         drop(previous);
@@ -420,7 +620,14 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
                 }
             }
         }
-        resume = Some((session, resume_prompt(&answers)));
+        inbox.pull();
+        let (message, delivers) = inbox.take_with(Some(resume_prompt(&answers)));
+        next = Next::Open(Opening {
+            resume: Some(session),
+            message,
+            delivers,
+            last_message,
+        });
     }
 }
 
@@ -483,19 +690,19 @@ async fn play_turn(
     run: &AgentRun,
     session: &mut dyn HarnessSession,
     bridged: bool,
-    prompt: String,
-    inbox: &mut mpsc::UnboundedReceiver<InboxMessage>,
+    opening: Opening,
+    inbox: &mut Inbox,
 ) -> Result<Turn, EngineError> {
-    if let Err(e) = session.send(UserMessage::text(prompt)).await {
+    if let Err(e) = session.send(opening.message).await {
         return Ok(Turn::End(Attempt::Failed(format!(
             "cannot send the prompt: {e}"
         ))));
     }
+    delivered(ctx, run, opening.delivers)?;
     let agent = run.id.to_string();
-    let mut last_message = None;
+    let mut last_message = opening.last_message;
+    // Known by the harness of this session, once it told it.
     let mut session_id: Option<String> = None;
-    // Human messages waiting for the turn end (harness without mid-turn input).
-    let mut held: Vec<InboxMessage> = Vec::new();
     loop {
         // Only MCP sessions with a known id can be parked: their tool calls run
         // outside the event stream, and resuming needs the id.
@@ -504,15 +711,15 @@ async fn play_turn(
         // a harness that takes input mid-turn reads it in the running turn.
         let event = tokio::select! {
             biased;
-            Some(message) = inbox.recv() => {
-                take_human_message(ctx, run, session, message, &mut held).await?;
+            Some(message) = inbox.rx.recv() => {
+                take_human_message(ctx, run, session, message, &mut inbox.held).await?;
                 continue;
             }
             event = session.next_event() => event,
             () = long_human_wait(ctx, run), if parkable => {
                 let (parked, previous) = ctx.park_human_requests(&run.id);
                 if let (false, Some(session)) = (parked.is_empty(), session_id.clone()) {
-                    return Ok(Turn::Parked { session, parked, previous });
+                    return Ok(Turn::Parked { session, parked, previous, last_message });
                 }
                 continue;
             }
@@ -522,8 +729,27 @@ async fn play_turn(
                 "the session ended before completing its turn".to_owned(),
             )));
         };
+        if matches!(
+            event,
+            HarnessEvent::Message { .. }
+                | HarnessEvent::ToolCall { .. }
+                | HarnessEvent::TurnCompleted { .. }
+        ) {
+            run.heard.store(true, Ordering::SeqCst);
+        }
         match event {
-            HarnessEvent::SessionStarted { session_id: id } => session_id = Some(id),
+            HarnessEvent::SessionStarted { session_id: id } => {
+                if session_id.as_ref() != Some(&id) {
+                    if opening.resume.as_ref() != Some(&id) {
+                        ctx.append(ExecutionEvent::HarnessSessionId {
+                            step: run.step.clone(),
+                            agent: agent.clone(),
+                            session_id: id.clone(),
+                        })?;
+                    }
+                    session_id = Some(id);
+                }
+            }
             HarnessEvent::Plan { steps } => {
                 if let Some(progress) = Progress::of_steps(steps) {
                     ctx.set_agent_progress(&run.id, progress)?;
@@ -599,42 +825,32 @@ async fn play_turn(
                     step: run.step.clone(),
                     agent: agent.clone(),
                 })?;
-                while let Ok(message) = inbox.try_recv() {
-                    held.push(message);
-                }
-                let mut news = if held.is_empty() {
-                    sleep_until_news(ctx, run, inbox, &mut held).await
+                inbox.pull();
+                let news = if inbox.held.is_empty() {
+                    match sleep_until_news(ctx, run, inbox, parkable).await {
+                        Sleep::News(news) => news,
+                        Sleep::Long => {
+                            let session = session_id.unwrap_or_default();
+                            return Ok(Turn::Asleep {
+                                session,
+                                last_message,
+                            });
+                        }
+                    }
                 } else {
                     None
                 };
-                if held.is_empty() && news.is_none() && !run.reminder.is_sent() {
-                    news = reminder_of(ctx, run).await;
-                    if news.is_some() {
-                        run.reminder.sent(last_message.take());
-                    }
-                }
-                if held.is_empty() && news.is_none() {
+                let Some((message, delivers)) =
+                    next_turn(ctx, run, inbox, news, &mut last_message).await
+                else {
                     return Ok(Turn::End(Attempt::Completed(last_message)));
-                }
-                // One more turn: messages written meanwhile, results of its own agents.
-                let ids: Vec<String> = held.iter().map(|m| m.id.clone()).collect();
-                let merged = UserMessage::merge(
-                    news.map(UserMessage::text)
-                        .into_iter()
-                        .chain(held.drain(..).map(|m| m.message)),
-                );
-                if let Err(e) = session.send(merged).await {
+                };
+                if let Err(e) = session.send(message).await {
                     return Ok(Turn::End(Attempt::Failed(format!(
                         "cannot start another turn: {e}"
                     ))));
                 }
-                for message in ids {
-                    ctx.append(ExecutionEvent::HumanMessageDelivered {
-                        step: run.step.clone(),
-                        agent: agent.clone(),
-                        message,
-                    })?;
-                }
+                delivered(ctx, run, delivers)?;
             }
             HarnessEvent::QuotaExhausted { .. } => return Ok(Turn::End(Attempt::Quota)),
             HarnessEvent::Error { message } => {
@@ -658,45 +874,94 @@ async fn play_turn(
     }
 }
 
+/// Journals that the agent received these human messages.
+fn delivered(ctx: &ExecutionCtx, run: &AgentRun, messages: Vec<String>) -> Result<(), EngineError> {
+    for message in messages {
+        ctx.append(ExecutionEvent::HumanMessageDelivered {
+            step: run.step.clone(),
+            agent: run.id.to_string(),
+            message,
+        })?;
+    }
+    Ok(())
+}
+
+/// The message of the next turn: `news`, what the human wrote meanwhile, or a reminder of
+/// what is left to do (once). `None`: the agent is finished.
+async fn next_turn(
+    ctx: &Arc<ExecutionCtx>,
+    run: &AgentRun,
+    inbox: &mut Inbox,
+    mut news: Option<String>,
+    last_message: &mut Option<String>,
+) -> Option<(UserMessage, Vec<String>)> {
+    if inbox.held.is_empty() && news.is_none() && !run.reminder.is_sent() {
+        news = reminder_of(ctx, run).await;
+        if news.is_some() {
+            run.reminder.sent(last_message.take());
+        }
+    }
+    (news.is_some() || !inbox.held.is_empty()).then(|| inbox.take_with(news))
+}
+
+enum Sleep {
+    /// What to tell it; human messages are in the inbox. `None` and no message: finished.
+    News(Option<String>),
+    /// It sleeps for so long that its process can stop.
+    Long,
+}
+
+/// Until the agents it created have all finished, or somebody writes to it.
+async fn nap(ctx: &ExecutionCtx, run: &AgentRun, inbox: &mut Inbox) {
+    while !run.team.running().is_empty() && inbox.held.is_empty() && !ctx.has_mail(&run.id) {
+        tokio::select! {
+            Some(message) = inbox.rx.recv() => inbox.held.push(message),
+            () = run.team.wake.notified() => {}
+        }
+    }
+    ctx.wait_resumed().await;
+}
+
 /// The turn is over. An agent is finished when its whole branch is: while agents it created
-/// still work, it sleeps (its slot goes to another agent), until they have all finished or
-/// somebody writes to it. Returns what to tell it; human messages go to `held`. `None` and
-/// nothing held: it is finished.
+/// still work, it sleeps (its slot goes to another agent). `can_stop`: its session can be
+/// resumed, so its process need not wait with it.
 async fn sleep_until_news(
     ctx: &ExecutionCtx,
     run: &AgentRun,
-    inbox: &mut mpsc::UnboundedReceiver<InboxMessage>,
-    held: &mut Vec<InboxMessage>,
-) -> Option<String> {
+    inbox: &mut Inbox,
+    can_stop: bool,
+) -> Sleep {
     if run.team.is_completed() {
-        return None;
+        return Sleep::News(None);
     }
     if !run.team.running().is_empty() {
         ctx.set_agent_status(&run.id, AgentStatus::Asleep);
-        let nap = async {
-            while !run.team.running().is_empty() && !ctx.has_mail(&run.id) {
-                tokio::select! {
-                    Some(message) = inbox.recv() => {
-                        held.push(message);
-                        break;
-                    }
-                    () = run.team.wake.notified() => {}
-                }
+        let limit = ctx
+            .services
+            .scheduler
+            .inspect(|s| s.limits().long_wait_after)
+            .filter(|_| can_stop);
+        let long = async {
+            match limit {
+                Some(limit) => tokio::time::sleep(limit).await,
+                None => std::future::pending().await,
             }
-            ctx.wait_resumed().await;
         };
-        run.slot.wait(WaitReason::SubAgents, nap).await;
-        ctx.set_agent_status(&run.id, AgentStatus::Running);
-        while let Ok(message) = inbox.try_recv() {
-            held.push(message);
+        tokio::select! {
+            () = run.slot.wait(WaitReason::SubAgents, nap(ctx, run, inbox)) => {}
+            () = long => return Sleep::Long,
         }
-        return ctx.wake_prompt(&run.id, &run.team);
+        ctx.set_agent_status(&run.id, AgentStatus::Running);
+        inbox.pull();
+        return Sleep::News(ctx.wake_prompt(&run.id, &run.team));
     }
     // Results it never asked for; a message it never read does not hold it back.
-    run.team
-        .has_untold()
-        .then(|| ctx.wake_prompt(&run.id, &run.team))
-        .flatten()
+    Sleep::News(
+        run.team
+            .has_untold()
+            .then(|| ctx.wake_prompt(&run.id, &run.team))
+            .flatten(),
+    )
 }
 
 /// What the agent forgot, if anything.
@@ -859,6 +1124,12 @@ pub(crate) async fn agent_step(
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
     ctx.materialize(scope, inputs.iter().map(String::as_str))?;
     let prompt = build_prompt(ctx, scope, &inputs, &outputs, None);
+    let crew = Arc::new(Crew {
+        allowed: ctx.resolved.agents.clone(),
+        recipe: false,
+        max_agents: scope.max_agents,
+    });
+    let interrupted = ctx.take_restart(id);
     let Registered {
         id: agent_id,
         slot,
@@ -874,12 +1145,11 @@ pub(crate) async fn agent_step(
         parent: None,
         label: None,
         depth: 0,
-        crew: Arc::new(Crew {
-            allowed: ctx.resolved.agents.clone(),
-            recipe: false,
-            max_agents: scope.max_agents,
-        }),
+        crew: Arc::clone(&crew),
         bounded_by: None,
+        key: None,
+        prompt: None,
+        saved: interrupted.as_ref().map(|i| &i.root),
     })?;
     let mut run = AgentRun {
         workdir,
@@ -892,7 +1162,12 @@ pub(crate) async fn agent_step(
         prompt,
         outputs: outputs.clone(),
         reminder: Reminder::default(),
+        restart: None,
+        heard: AtomicBool::new(false),
     };
+    if let Some(interrupted) = &interrupted {
+        restart::go_on(ctx, scope, &mut run, &crew, interrupted);
+    }
     let outcome = run_with_fallback(ctx, &mut run, Some(id)).await;
     ctx.stop_descendants(&agent_id, PARENT_ENDED).await;
     ctx.release_all_claims(&agent_id);
@@ -951,12 +1226,20 @@ pub(crate) async fn supervised_step(
     ctx.materialize(scope, inputs.iter().map(String::as_str))?;
     let mut instructions =
         supervisor_instructions(step, min_limit(step.max_agents, scope.max_agents));
-    if let Some(notice) = &ctx.task.restart_notice {
+    let interrupted = ctx.take_restart(id);
+    if interrupted.is_none()
+        && let Some(notice) = restart::runs_note(ctx.task.started_runs.iter())
+    {
         instructions.push('\n');
         instructions.push_str(notice.trim_end());
         instructions.push('\n');
     }
     let prompt = build_prompt(ctx, scope, &inputs, &outputs, Some(&instructions));
+    let crew = Arc::new(Crew {
+        allowed: step.allowed_agents.clone(),
+        recipe: true,
+        max_agents: min_limit(step.max_agents, scope.max_agents),
+    });
     let Registered {
         id: agent_id,
         slot,
@@ -972,12 +1255,11 @@ pub(crate) async fn supervised_step(
         parent: None,
         label: None,
         depth: 0,
-        crew: Arc::new(Crew {
-            allowed: step.allowed_agents.clone(),
-            recipe: true,
-            max_agents: min_limit(step.max_agents, scope.max_agents),
-        }),
+        crew: Arc::clone(&crew),
         bounded_by: None,
+        key: None,
+        prompt: None,
+        saved: interrupted.as_ref().map(|i| &i.root),
     })?;
     let mut run = AgentRun {
         workdir,
@@ -990,7 +1272,12 @@ pub(crate) async fn supervised_step(
         prompt,
         outputs: outputs.clone(),
         reminder: Reminder::default(),
+        restart: None,
+        heard: AtomicBool::new(false),
     };
+    if let Some(interrupted) = &interrupted {
+        restart::go_on(ctx, scope, &mut run, &crew, interrupted);
+    }
     let outcome = run_with_fallback(ctx, &mut run, Some(id)).await;
     ctx.stop_descendants(&agent_id, PARENT_ENDED).await;
     ctx.release_all_claims(&agent_id);
@@ -1033,6 +1320,7 @@ pub(crate) fn run_sub_agent(
     prompt: &str,
     ending: Arc<Ending>,
     parent: Arc<Team>,
+    restart: Option<Restart>,
 ) -> AbortHandle {
     let mut run = AgentRun {
         workdir: registered.workdir,
@@ -1045,6 +1333,8 @@ pub(crate) fn run_sub_agent(
         prompt: build_prompt(&ctx, scope, &[], &[], Some(prompt)),
         outputs: Vec::new(),
         reminder: Reminder::default(),
+        restart,
+        heard: AtomicBool::new(false),
     };
     tokio::spawn(async move {
         let outcome = run_with_fallback(&ctx, &mut run, None).await;

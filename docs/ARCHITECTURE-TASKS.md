@@ -143,8 +143,9 @@ A parent does not hold a call open while its children work:
    A message from the human or from another agent wakes it up earlier.
 
 The same applies to `ask`. This only needs "send a message to a session", which all targeted
-harnesses offer, and avoids their different tool timeouts. After a long sleep the process can be
-stopped and the session resumed later. `wait_agent` may remain as a shortcut for harnesses that
+harnesses offer, and avoids their different tool timeouts. After a long sleep (the same delay as a
+long human wait) the process is stopped; the session is resumed when there is something to tell
+it. The human can still write to it meanwhile. `wait_agent` may remain as a shortcut for harnesses that
 accept long calls.
 
 ### Rules
@@ -156,17 +157,20 @@ accept long calls.
   resumed. The concierge is told.
 - **Processes**: each agent keeps its own Windows Job Object (a group Windows closes as a whole).
   Stopping a task closes all the groups of its agents.
-- **Restart**: agents marked working become `interrupted` and can be resumed with their harness
-  session id. A `requested` line with no follow-up is retried or cancelled.
+- **Restart**: the run becomes `interrupted`. When the human resumes it, the step **goes on in
+  place**: every agent comes back with the same id, parent and worktree, and the files are not
+  touched. A working agent resumes its harness session and is told what happened; a sleeping one
+  keeps sleeping; the results of the finished ones are still there. An agent whose conversation is
+  lost starts again with its whole prompt and the state of its agents. If the first agent of the
+  step has no known session, the step restarts from its checkpoint as before. Kept in memory only,
+  so lost: file claims, unread messages between agents, permissions learned for the run.
 
 ## 6. Worktrees
 
 - Location `tasks/<task>/worktrees/<name>/<repo>`, branch `hp/<task>/<name>`, base commit
   recorded. The project's `setup` command runs as today, and a failed creation is undone.
-- **Default for a child**: read-only profile → parent's worktree; profile that writes → `new`,
-  based on the parent's current commit. `same` is allowed for a writer, with a warning if another
-  writer is active there. *Until `integrate_worktree` exists (step 5), the default stays the
-  parent's worktree for everyone: a branch nobody can bring back would be lost work.*
+- **Default for a child**: the parent's worktree, with a warning advising `new` when another
+  writer is active there. `new` starts from the parent's current commit.
 - **Names** are short (24 characters: lowercase letters, digits, `-`), so paths stay short.
   Limit: 20 named worktrees per run. Asking for an existing name returns it.
 - **A new worktree does not contain uncommitted work of the parent.** The service refuses `new`
@@ -480,7 +484,7 @@ Each step is usable and testable on its own:
    the agent tree, its limits, sleep and wake, named worktrees, `start_run`.
 3. **Documents and items**: publication, tracking, injected rules, end-of-turn check. Done.
 4. **Antigravity connector.** Done.
-5. **Integration of worktrees**, long sleeps without a process, restart after a crash.
+5. **Integration of worktrees**, long sleeps without a process, restart after a crash. Done.
 6. **Dispatcher**: routing without any LLM.
 7. **Concierge per task**, last: by then most of the tracking works without it.
 

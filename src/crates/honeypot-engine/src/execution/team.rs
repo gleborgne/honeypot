@@ -60,7 +60,7 @@ impl Grant {
 
     /// Narrows a child and its fallbacks. Tool names belong to a harness: the selection
     /// only applies to the same one.
-    fn restrict(&self, child: &mut ResolvedAgent) {
+    pub fn restrict(&self, child: &mut ResolvedAgent) {
         let mut next = Some(child);
         while let Some(agent) = next {
             agent.user_settings &= self.user_settings;
@@ -213,6 +213,24 @@ impl Team {
             .iter()
             .find(|(_, c)| c.key.as_deref() == Some(key))
             .map(|(id, _)| id.clone())
+    }
+
+    pub fn add(
+        &self,
+        id: AgentId,
+        key: Option<String>,
+        ending: Arc<Ending>,
+        task: AbortHandle,
+        told: bool,
+    ) {
+        let child = Child {
+            key,
+            ending,
+            task,
+            told,
+            run: false,
+        };
+        lock(&self.children).insert(id, child);
     }
 
     pub fn is_closed(&self) -> bool {
@@ -523,6 +541,7 @@ fn start(
     let place = place.unwrap_or(parent_place);
     let warning = ctx.shared_files_warning(parent, &place);
     let (worktree, branch) = (place.worktree.clone(), place.branch());
+    let key = non_empty(spec.key);
     // The worktree may not have the repository of the parent.
     let repo = spec
         .repo
@@ -539,6 +558,9 @@ fn start(
         depth: depth + 1,
         crew,
         bounded_by: (!free).then(|| parent.clone()),
+        key: key.clone(),
+        prompt: Some(prompt.clone()),
+        saved: None,
     })?;
     let id = registered.id.clone();
     // Before it runs: it may be done with an item at once.
@@ -558,17 +580,9 @@ fn start(
         &prompt,
         Arc::clone(&ending),
         Arc::clone(&team),
+        None,
     );
-    lock(&team.children).insert(
-        id.clone(),
-        Child {
-            key: non_empty(spec.key),
-            ending,
-            task,
-            told: false,
-            run: false,
-        },
-    );
+    team.add(id.clone(), key, ending, task, false);
     Ok(Spawned {
         agent: id,
         existing: false,

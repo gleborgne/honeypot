@@ -386,7 +386,7 @@ pub enum ExecutionEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
     },
-    /// The harness told the id of its session (to resume it later: free chats).
+    /// The harness told the id of its session, to resume it later.
     HarnessSessionId {
         step: StepId,
         agent: String,
@@ -412,6 +412,12 @@ pub enum ExecutionEvent {
         /// Named worktree it works in. Absent: the workspace of the run.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         worktree: Option<String>,
+        /// The key its parent gave it: asking twice never creates two agents.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+        /// What its parent asked for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<String>,
     },
     /// An agent went queued, running, asleep, succeeded or failed.
     AgentStatusChanged {

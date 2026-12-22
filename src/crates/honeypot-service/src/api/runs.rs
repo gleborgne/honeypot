@@ -17,7 +17,9 @@ use honeypot_core::{
 use honeypot_engine::artifacts::SUMMARY_MD;
 use honeypot_engine::runs::{MAX_RUN_DEPTH, MAX_RUNS};
 use honeypot_engine::tools::{ToolError, ToolErrorCode};
-use honeypot_engine::{EngineError, RunHost, RunRequest, RunStarted, TaskSpec, WorkspaceMode};
+use honeypot_engine::{
+    EngineError, RunHost, RunRequest, RunStarted, StartedRun, TaskSpec, WorkspaceMode,
+};
 use serde::Serialize;
 use serde_json::json;
 
@@ -67,33 +69,23 @@ pub(crate) fn task_spec(
     }
 }
 
-/// What a supervisor is told when its execution is resumed after a restart: where the runs it
-/// started stand. `None` when it started none.
-pub(crate) fn restart_notice(
+/// The runs the agents of `execution` had started, for when it is resumed after a restart.
+pub(crate) fn started_runs(
     core: &Core,
     record: &TaskRecord,
     execution: &ExecutionId,
-) -> Option<String> {
-    let runs: Vec<serde_json::Value> = started_by(record, execution)
-        .map(|(run, origin)| {
-            json!({
+) -> Vec<StartedRun> {
+    started_by(record, execution)
+        .map(|(run, origin)| StartedRun {
+            agent: origin.agent.clone(),
+            run: json!({
                 "key": origin.key,
                 "title": origin.title,
                 "orchestration": run.orchestration,
                 "status": core.exec_status(&run.execution),
-            })
+            }),
         })
-        .collect();
-    if runs.is_empty() {
-        return None;
-    }
-    let json = serde_json::to_string_pretty(&runs).ok()?;
-    Some(format!(
-        "## Runs after the restart\n\nThe service restarted while you were working. Here are \
-         the runs you had started. Call `start_run` again with the same `key` to get back the \
-         result of one that succeeded, or to go on with one that was interrupted: nothing is \
-         done twice.\n\n```json\n{json}\n```\n"
-    ))
+        .collect()
 }
 
 /// The runs that the agents of `execution` started themselves, oldest first.

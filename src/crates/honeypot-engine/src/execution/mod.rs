@@ -7,6 +7,7 @@ mod control;
 pub(crate) mod ctx;
 mod flow;
 mod inbox;
+mod restart;
 pub(crate) mod team;
 pub(crate) mod worktrees;
 
@@ -78,10 +79,18 @@ pub struct TaskSpec {
     /// Files copied into the execution's artifacts at start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<RunInput>,
-    /// Set when the execution is resumed after a restart of the service: where the runs
-    /// its agents started stand, given to the supervisors it starts.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restart_notice: Option<String>,
+    /// Set when the execution is resumed after a restart of the service: the runs its agents
+    /// had started, to tell them where these stand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub started_runs: Vec<StartedRun>,
+}
+
+/// A run started by an agent, as described to this agent after a restart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartedRun {
+    /// The agent that started it (`lead-1`).
+    pub agent: String,
+    pub run: serde_json::Value,
 }
 
 impl TaskSpec {
@@ -93,7 +102,7 @@ impl TaskSpec {
             success_criteria: Vec::new(),
             context: None,
             inputs: Vec::new(),
-            restart_notice: None,
+            started_runs: Vec::new(),
         }
     }
 
@@ -556,10 +565,14 @@ impl Engine {
 
     /// Resumes an execution the service left `Interrupted` (a crash or a stop while it
     /// ran, §8). Its frozen configuration and workspace are reused; the requests nobody
-    /// will answer are withdrawn, the steps that were running fail ("interrupted"), and
-    /// the run starts again at the first top-level step that did not succeed, after
-    /// restoring the checkpoint taken before it (unless other executions share the
-    /// branch). Journals `Running`. Must be called from a tokio runtime.
+    /// will answer are withdrawn and the run starts again at the first top-level step that
+    /// did not succeed.
+    ///
+    /// When this step is one of agents and its first agent was at work, the step goes on in
+    /// place: same agents, same sessions, same files (see `restart`). Otherwise the steps
+    /// that were running fail ("interrupted"), and the checkpoint taken before the step is
+    /// restored (unless other executions share the branch). Journals `Running`. Must be
+    /// called from a tokio runtime.
     pub fn resume_interrupted(
         &self,
         project: &ProjectId,
@@ -599,18 +612,6 @@ impl Engine {
                 reason: Some(reason.clone()),
             })?;
         }
-        for (step, record) in &state.steps {
-            if matches!(
-                record.state,
-                StepState::Queued | StepState::Running | StepState::WaitingHuman
-            ) {
-                journal.append(ExecutionEvent::StepStateChanged {
-                    step: step.clone(),
-                    state: StepState::Failed,
-                    reason: Some(reason.clone()),
-                })?;
-            }
-        }
         let start = resolved
             .root
             .steps
@@ -622,7 +623,28 @@ impl Engine {
                     .is_some_and(|r| matches!(r.state, StepState::Succeeded | StepState::Skipped))
             })
             .unwrap_or(resolved.root.steps.len());
-        let used_agents = honeypot_core::projection::lanes(&journal_events(&events)?).len() as u64;
+        let past = journal_events(&events)?;
+        let in_place = resolved
+            .root
+            .steps
+            .get(start)
+            .and_then(|step| restart::find(&past, step));
+        for (step, record) in &state.steps {
+            if in_place.as_ref().is_some_and(|i| i.step == *step) {
+                continue;
+            }
+            if matches!(
+                record.state,
+                StepState::Queued | StepState::Running | StepState::WaitingHuman
+            ) {
+                journal.append(ExecutionEvent::StepStateChanged {
+                    step: step.clone(),
+                    state: StepState::Failed,
+                    reason: Some(reason.clone()),
+                })?;
+            }
+        }
+        let used_agents = honeypot_core::projection::lanes(&past).len() as u64;
 
         let ctx = Arc::new(ExecutionCtx::new(
             execution.clone(),
@@ -636,7 +658,9 @@ impl Engine {
         ));
         ctx.skip_agent_ids(used_agents);
         ctx.reopen_worktrees(&state.worktrees);
-        if let Some(step) = ctx.resolved.root.steps.get(start) {
+        if let Some(interrupted) = in_place {
+            ctx.set_restart(interrupted);
+        } else if let Some(step) = ctx.resolved.root.steps.get(start) {
             let step = StepId::from(step.id());
             let has_checkpoint = state.checkpoints.iter().any(|c| c.step == step);
             if has_checkpoint && !ctx.rollback_blocked() {

@@ -506,6 +506,8 @@ mod tests {
             parent: None,
             label: None,
             worktree: None,
+            key: None,
+            prompt: None,
         }
     }
 

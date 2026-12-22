@@ -1,0 +1,482 @@
+//! Going on in place after the service stopped in the middle of a step.
+//!
+//! The first agent of the step and the agents below it come back with the same ids, the
+//! same parents and the same files. Those that had not finished resume their harness
+//! session; the results of the others are still there to read. Nothing is rolled back.
+
+use std::sync::Arc;
+
+use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
+use honeypot_core::{Attachment, EventEnvelope, ExecutionEvent, MessageDelivery, Progress, StepId};
+use honeypot_harness::{ImageInput, UserMessage};
+
+use crate::messages::InboxMessage;
+use crate::tools::{AgentId, AgentStatus, Role, SubAgentResult};
+
+use super::StartedRun;
+use super::agent::{AgentRun, run_sub_agent};
+use super::ctx::{ExecutionCtx, NewAgent, Scope};
+use super::team::{Crew, Ending, Grant, Team};
+
+/// How an agent takes its work up again.
+#[derive(Debug, Clone)]
+pub(crate) struct Restart {
+    /// Harness session to go on with. `None`: it is lost.
+    pub session: Option<String>,
+    /// Where its agents and its runs stand.
+    pub facts: String,
+    /// It was waiting for its agents: nothing to tell it before they finish.
+    pub asleep: bool,
+    /// Human messages it never read.
+    pub messages: Vec<InboxMessage>,
+}
+
+/// One agent as the journal left it.
+#[derive(Debug, Clone)]
+pub(crate) struct Saved {
+    pub id: AgentId,
+    name: String,
+    step: StepId,
+    role: Role,
+    pub repo: Option<String>,
+    parent: Option<AgentId>,
+    label: Option<String>,
+    pub worktree: Option<String>,
+    key: Option<String>,
+    prompt: Option<String>,
+    pub status: AgentStatus,
+    /// Sequence number of the last change of `status`.
+    status_seq: u64,
+    pub progress: Option<Progress>,
+    /// Definition its last session ran: its own, or a quota fallback.
+    pub running_as: Option<String>,
+    session: Option<String>,
+    last_message: Option<String>,
+    last_error: Option<String>,
+    unread: Vec<(String, String, Vec<Attachment>)>,
+}
+
+/// The step that was cut, with its agents.
+#[derive(Debug)]
+pub(crate) struct Interrupted {
+    pub step: StepId,
+    pub root: Saved,
+    agents: Vec<Saved>,
+}
+
+fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
+    let mut out: Vec<Saved> = Vec::new();
+    let find = |out: &mut Vec<Saved>, id: &str, f: &mut dyn FnMut(&mut Saved)| {
+        if let Some(saved) = out.iter_mut().find(|s| s.id.as_str() == id) {
+            f(saved);
+        }
+    };
+    for env in events {
+        match &env.event {
+            ExecutionEvent::AgentRegistered {
+                step,
+                agent,
+                name,
+                role,
+                repo,
+                parent,
+                label,
+                worktree,
+                key,
+                prompt,
+            } => {
+                out.retain(|s| s.id.as_str() != agent);
+                out.push(Saved {
+                    id: AgentId::from(agent.as_str()),
+                    name: name.clone(),
+                    step: step.clone(),
+                    role: *role,
+                    repo: repo.clone(),
+                    parent: parent.as_deref().map(AgentId::from),
+                    label: label.clone(),
+                    worktree: worktree.clone(),
+                    key: key.clone(),
+                    prompt: prompt.clone(),
+                    status: AgentStatus::Queued,
+                    status_seq: env.seq,
+                    progress: None,
+                    running_as: None,
+                    session: None,
+                    last_message: None,
+                    last_error: None,
+                    unread: Vec::new(),
+                });
+            }
+            ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
+                find(&mut out, agent, &mut |s| {
+                    s.status = *status;
+                    s.status_seq = env.seq;
+                });
+            }
+            ExecutionEvent::AgentProgress {
+                agent, progress, ..
+            } => find(&mut out, agent, &mut |s| {
+                s.progress = Some(progress.clone());
+            }),
+            ExecutionEvent::AgentSessionStarted { agent, name, .. } => {
+                find(&mut out, agent, &mut |s| {
+                    if s.running_as.as_ref() != Some(name) {
+                        // The session of another harness means nothing to this one.
+                        s.session = None;
+                        s.running_as = Some(name.clone());
+                    }
+                });
+            }
+            ExecutionEvent::HarnessSessionId {
+                agent, session_id, ..
+            } => find(&mut out, agent, &mut |s| {
+                s.session = Some(session_id.clone());
+            }),
+            ExecutionEvent::AgentMessage { agent, text, .. } => {
+                find(&mut out, agent, &mut |s| {
+                    s.last_message = Some(text.clone())
+                });
+            }
+            ExecutionEvent::AgentError { agent, message, .. } => {
+                find(&mut out, agent, &mut |s| {
+                    s.last_error = Some(message.clone())
+                });
+            }
+            ExecutionEvent::HumanMessage {
+                agent,
+                id,
+                text,
+                attachments,
+                delivery: MessageDelivery::NextTurn,
+                ..
+            } => find(&mut out, agent, &mut |s| {
+                s.unread
+                    .push((id.clone(), text.clone(), attachments.clone()));
+            }),
+            ExecutionEvent::HumanMessageDelivered { agent, message, .. } => {
+                find(&mut out, agent, &mut |s| {
+                    s.unread.retain(|(id, _, _)| id != message);
+                });
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What was running in `step` when the service stopped, when its agents can go on: the first
+/// one had not finished, and its session is known.
+pub(crate) fn find(
+    events: &[EventEnvelope<ExecutionEvent>],
+    step: &ResolvedStep,
+) -> Option<Interrupted> {
+    if !matches!(step, ResolvedStep::Agent(_) | ResolvedStep::Supervised(_)) {
+        return None;
+    }
+    let agents = fold(events);
+    let root = agents
+        .iter()
+        .rev()
+        .find(|s| s.step.as_str() == step.id() && s.parent.is_none())
+        .filter(|s| s.status.is_live() && s.session.is_some())?
+        .clone();
+    Some(Interrupted {
+        step: root.step.clone(),
+        root,
+        agents,
+    })
+}
+
+/// `agent`, or the fallback of it named `name`.
+fn running_as(agent: &ResolvedAgent, name: &str) -> Option<ResolvedAgent> {
+    let mut next = Some(agent);
+    while let Some(candidate) = next {
+        if candidate.name == name {
+            return Some(candidate.clone());
+        }
+        next = candidate.fallback.as_deref();
+    }
+    None
+}
+
+/// Where the runs that agents started stand after a restart. `None` when there are none.
+pub(crate) fn runs_note<'a>(runs: impl Iterator<Item = &'a StartedRun>) -> Option<String> {
+    let runs: Vec<&serde_json::Value> = runs.map(|r| &r.run).collect();
+    if runs.is_empty() {
+        return None;
+    }
+    let json = serde_json::to_string_pretty(&runs).ok()?;
+    Some(format!(
+        "## Runs after the restart\n\nThe service restarted while you were working. Here are \
+         the runs you had started. Call `start_run` again with the same `key` to get back the \
+         result of one that succeeded, or to go on with one that was interrupted: nothing is \
+         done twice.\n\n```json\n{json}\n```\n"
+    ))
+}
+
+/// An agent whose children come back.
+struct Parent<'a> {
+    saved: &'a Saved,
+    team: &'a Arc<Team>,
+    crew: &'a Arc<Crew>,
+    depth: u32,
+    /// Its definition, as it runs now.
+    agent: &'a ResolvedAgent,
+}
+
+/// Puts the first agent of the step back to work, with every agent below it.
+pub(crate) fn go_on(
+    ctx: &Arc<ExecutionCtx>,
+    scope: &Scope,
+    run: &mut AgentRun,
+    crew: &Arc<Crew>,
+    interrupted: &Interrupted,
+) {
+    let root = &interrupted.root;
+    let mut known = true;
+    match running_as(&run.agent, root.running_as.as_deref().unwrap_or(&root.name)) {
+        Some(agent) => run.agent = agent,
+        None => known = false,
+    }
+    let agents = restore_team(
+        ctx,
+        scope,
+        &interrupted.agents,
+        &Parent {
+            saved: root,
+            team: &run.team,
+            crew,
+            depth: 0,
+            agent: &run.agent,
+        },
+    );
+    let mut restart = restart_of(ctx, root, &agents);
+    if !known {
+        restart.session = None;
+        restart.asleep = false;
+    }
+    run.restart = Some(restart);
+}
+
+fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
+    let runs = runs_note(
+        ctx.task
+            .started_runs
+            .iter()
+            .filter(|r| r.agent == saved.id.as_str()),
+    );
+    let mut facts = String::new();
+    if !agents.is_empty() {
+        facts.push_str(&format!("\nYour agents:\n\n{agents}"));
+    }
+    if let Some(runs) = &runs {
+        facts.push_str(&format!("\n{runs}"));
+    }
+    let dir = ctx.folder.run_attachments(&ctx.id);
+    let messages = saved
+        .unread
+        .iter()
+        .map(|(id, text, attachments)| InboxMessage {
+            id: id.clone(),
+            message: UserMessage {
+                text: text.clone(),
+                images: attachments
+                    .iter()
+                    .filter_map(|a| {
+                        Some(ImageInput {
+                            media_type: a.media_type.clone(),
+                            data: std::fs::read(dir.join(&a.file)).ok()?,
+                        })
+                    })
+                    .collect(),
+            },
+        })
+        .collect();
+    Restart {
+        session: saved.session.clone(),
+        facts,
+        // The runs it waited for stopped: it has to start them again.
+        asleep: saved.status == AgentStatus::Asleep && saved.session.is_some() && runs.is_none(),
+        messages,
+    }
+}
+
+/// Brings back the agents `parent` had created. Returns where each one stands, in words.
+fn restore_team(
+    ctx: &Arc<ExecutionCtx>,
+    scope: &Scope,
+    agents: &[Saved],
+    parent: &Parent<'_>,
+) -> String {
+    let mut lines = String::new();
+    for saved in agents
+        .iter()
+        .filter(|s| s.parent.as_ref() == Some(&parent.saved.id))
+    {
+        match restore_child(ctx, scope, agents, parent, saved) {
+            Ok(state) => {
+                let label = saved.label.as_ref().map(|l| format!(" ({l})"));
+                lines.push_str(&format!(
+                    "- {}{}: {state}\n",
+                    saved.id,
+                    label.unwrap_or_default()
+                ));
+            }
+            Err(e) => tracing::warn!(agent = %saved.id, error = %e, "cannot bring an agent back"),
+        }
+    }
+    lines
+}
+
+fn restore_child(
+    ctx: &Arc<ExecutionCtx>,
+    scope: &Scope,
+    agents: &[Saved],
+    parent: &Parent<'_>,
+    saved: &Saved,
+) -> Result<&'static str, crate::error::EngineError> {
+    let free = parent.crew.recipe && parent.saved.role == Role::Supervisor;
+    // What it needs to work again.
+    let ready = || -> Result<_, String> {
+        if !parent.saved.status.is_live() {
+            return Err("stopped: the agent that created it is over".to_owned());
+        }
+        let mut agent = parent
+            .crew
+            .allowed
+            .iter()
+            .find(|a| a.name == saved.name)
+            .cloned()
+            .ok_or_else(|| format!("profile {:?} no longer exists", saved.name))?;
+        if !free {
+            Grant::of(parent.agent).restrict(&mut agent);
+        }
+        if let Some(name) = &saved.running_as {
+            agent = running_as(&agent, name)
+                .ok_or_else(|| format!("profile {name:?} no longer exists"))?;
+        }
+        let place = match &saved.worktree {
+            Some(name) => ctx.named_place(name).map_err(|e| e.to_string())?,
+            None => ctx.run_place(),
+        };
+        let prompt = saved
+            .prompt
+            .clone()
+            .ok_or_else(|| "its instructions are not in the journal".to_owned())?;
+        Ok((agent, place, prompt))
+    };
+    let ready = saved.status.is_live().then(ready);
+    let place = match &ready {
+        Some(Ok((_, place, _))) => place.clone(),
+        _ => ctx.run_place(),
+    };
+    let depth = parent.depth + 1;
+    let registered = ctx.register_agent(NewAgent {
+        name: &saved.name,
+        step: &saved.step,
+        role: saved.role,
+        scope,
+        place,
+        repo: saved.repo.clone(),
+        parent: Some(parent.saved.id.clone()),
+        label: saved.label.clone(),
+        depth,
+        crew: Arc::clone(parent.crew),
+        bounded_by: (!free).then(|| parent.saved.id.clone()),
+        key: saved.key.clone(),
+        prompt: None,
+        saved: Some(saved),
+    })?;
+
+    let ending = Arc::new(Ending::new());
+    let over = |result: SubAgentResult| {
+        ending.claim();
+        ending.publish(result);
+        tokio::spawn(async {}).abort_handle()
+    };
+    // Its own agents first: it sleeps or not depending on them.
+    let definition = match &ready {
+        Some(Ok((agent, _, _))) => agent.clone(),
+        _ => parent.agent.clone(),
+    };
+    let own_status = match &ready {
+        Some(Ok(_)) => saved.status,
+        Some(Err(_)) => AgentStatus::Failed,
+        None => saved.status,
+    };
+    let as_parent = Saved {
+        status: own_status,
+        ..saved.clone()
+    };
+    let below = restore_team(
+        ctx,
+        scope,
+        agents,
+        &Parent {
+            saved: &as_parent,
+            team: &registered.team,
+            crew: parent.crew,
+            depth,
+            agent: &definition,
+        },
+    );
+    let (task, told, state) = match ready {
+        None => {
+            let succeeded = saved.status == AgentStatus::Succeeded;
+            let result = SubAgentResult {
+                agent: saved.id.clone(),
+                name: saved.name.clone(),
+                succeeded,
+                message: saved.last_message.clone().filter(|_| succeeded),
+                error: (!succeeded).then(|| {
+                    saved
+                        .last_error
+                        .clone()
+                        .unwrap_or_else(|| "it failed or was stopped".to_owned())
+                }),
+            };
+            // A sleeping parent has not read what ended since.
+            let told = !(parent.saved.status == AgentStatus::Asleep
+                && saved.status_seq > parent.saved.status_seq);
+            let state = if succeeded {
+                "finished; `read_result` gives its report"
+            } else {
+                "failed; `read_result` says why"
+            };
+            (over(result), told, state)
+        }
+        Some(Err(reason)) => {
+            ctx.set_agent_status(&saved.id, AgentStatus::Failed);
+            let error = format!("it could not go on after the service restarted: {reason}");
+            let result = SubAgentResult::failed(saved.id.clone(), saved.name.clone(), error);
+            (
+                over(result),
+                false,
+                "could not go on; `read_result` says why",
+            )
+        }
+        Some(Ok((agent, _, prompt))) => {
+            // Never started: nothing to go on with, it simply starts.
+            let restart = saved
+                .running_as
+                .is_some()
+                .then(|| restart_of(ctx, saved, &below));
+            let task = run_sub_agent(
+                Arc::clone(ctx),
+                registered,
+                agent,
+                scope,
+                saved.step.clone(),
+                &prompt,
+                Arc::clone(&ending),
+                Arc::clone(parent.team),
+                restart,
+            );
+            (task, false, "goes on with its work")
+        }
+    };
+    parent
+        .team
+        .add(saved.id.clone(), saved.key.clone(), ending, task, told);
+    Ok(state)
+}

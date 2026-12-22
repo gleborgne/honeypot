@@ -295,10 +295,102 @@ async fn after_a_restart_the_same_key_goes_on_with_the_interrupted_run() {
     assert_eq!(again["existing"], true);
     assert_eq!(run_id(&again), child);
     let dev = puppets.wait("fake-analyst", 1).await;
+    assert_eq!(dev.resume.as_deref(), Some("puppet-fake-analyst"));
     let prompt = wait_for("the prompt", || async { dev.prompts().first().cloned() }).await;
-    assert!(prompt.contains("Add the /auth route."), "{prompt}");
+    assert!(prompt.contains("just restarted"), "{prompt}");
     write_plan(&dev).await;
     approve(&service, &child).await;
     service.wait_for_status(&child, "succeeded").await;
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_restart_the_agents_of_a_step_go_on_in_place() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let spawn =
+        |key: &str, task: &str| json!({ "profile": "fake-analyst", "key": key, "task": task });
+    let first = lead.ok("spawn_agent", spawn("audit", "Audit it.")).await;
+    let audit = s.puppets.wait("fake-analyst", 0).await;
+    audit.end_turn();
+    lead.ok("wait_agent", json!({ "agent_id": first["agent_id"] }))
+        .await;
+    let second = lead.ok("spawn_agent", spawn("fix", "Fix it.")).await;
+    s.puppets.wait("fake-analyst", 1).await;
+    // Work that nobody committed yet, and a parent that waits for its agent.
+    let draft = env.worktree_of(&s.run).join("draft.txt");
+    std::fs::write(&draft, "half done").unwrap();
+    lead.end_turn();
+    let agents = format!("/executions/{}/agents", s.run);
+    wait_for("the lead sleeps", || async {
+        let rows = s.service.get(&agents).await;
+        rows.to_string().contains("asleep").then_some(())
+    })
+    .await;
+    let (puppets, run) = (s.puppets, s.run);
+    s.service.crash();
+
+    let service = Running::start(config(&env, &puppets));
+    service.wait_for_status(&run, "interrupted").await;
+    service
+        .post(&format!("/executions/{run}/resume"), json!({}))
+        .await;
+    // Only the agent that had work left opens its session again.
+    let fix = puppets.wait("fake-analyst", 2).await;
+    assert_eq!(fix.resume.as_deref(), Some("puppet-fake-analyst"));
+    let prompt = wait_for("the prompt", || async { fix.prompts().first().cloned() }).await;
+    assert!(prompt.contains("just restarted"), "{prompt}");
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), "half done");
+    assert_eq!(puppets.count("lead"), 1, "the lead still sleeps");
+    fix.end_turn();
+
+    // Its parent wakes up in its own session, and finds the same agents.
+    let lead = puppets.wait("lead", 1).await;
+    assert_eq!(lead.resume.as_deref(), Some("puppet-lead"));
+    let prompt = wait_for("the wake-up", || async { lead.prompts().first().cloned() }).await;
+    let id = second["agent_id"].as_str().unwrap();
+    assert!(prompt.contains(id), "{prompt}");
+    for (key, spawned) in [("audit", &first), ("fix", &second)] {
+        let again = lead.ok("spawn_agent", spawn(key, "Again.")).await;
+        assert_eq!(again["existing"], true, "{again}");
+        assert_eq!(again["agent_id"], spawned["agent_id"]);
+    }
+    let report = lead
+        .ok("read_result", json!({ "agent_id": first["agent_id"] }))
+        .await;
+    assert!(report.to_string().contains("Done."), "{report}");
+    assert_eq!(puppets.count("fake-analyst"), 3, "nothing is done twice");
+    lead.ok("complete_step", json!({ "summary": "All good." }))
+        .await;
+    lead.end_turn();
+    service.wait_for_status(&run, "succeeded").await;
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), "half done");
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_restart_an_agent_whose_conversation_is_lost_starts_again_from_the_files() {
+    let env = Env::new();
+    let s = start(&env).await;
+    s.puppets.wait("lead", 0).await;
+    let (puppets, run) = (s.puppets, s.run);
+    s.service.crash();
+    puppets.lose_sessions();
+
+    let service = Running::start(config(&env, &puppets));
+    service.wait_for_status(&run, "interrupted").await;
+    service
+        .post(&format!("/executions/{run}/resume"), json!({}))
+        .await;
+    let lead = puppets.wait("lead", 1).await;
+    assert_eq!(lead.resume, None);
+    let prompt = wait_for("the prompt", || async { lead.prompts().first().cloned() }).await;
+    assert!(prompt.contains("# Task: Ship the login"), "{prompt}");
+    assert!(prompt.contains("your conversation is lost"), "{prompt}");
+    lead.ok("complete_step", json!({ "summary": "All good." }))
+        .await;
+    lead.end_turn();
+    service.wait_for_status(&run, "succeeded").await;
     service.shutdown();
 }

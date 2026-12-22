@@ -1,6 +1,7 @@
 //! Agents played by the test: sessions that hold their turn open while the test calls the
 //! engine's MCP server with their token, as a real harness would. Never a real LLM.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -24,6 +25,9 @@ pub struct Puppet {
     agent: String,
     url: String,
     token: String,
+    /// Harness session it goes on with.
+    #[allow(dead_code)] // not every test binary restarts the service
+    pub resume: Option<String>,
     prompts: Arc<Mutex<Vec<String>>>,
     events: mpsc::UnboundedSender<HarnessEvent>,
     http: reqwest::Client,
@@ -85,6 +89,8 @@ impl Puppet {
 #[derive(Clone, Default)]
 pub struct Puppets {
     started: Arc<Mutex<Vec<Puppet>>>,
+    /// The harness forgot its sessions: none can be resumed.
+    lost: Arc<AtomicBool>,
 }
 
 impl Puppets {
@@ -100,6 +106,18 @@ impl Puppets {
                 .cloned()
         })
         .await
+    }
+
+    #[allow(dead_code)] // not every test binary loses them
+    pub fn lose_sessions(&self) {
+        self.lost.store(true, Ordering::SeqCst);
+    }
+
+    /// How many sessions `agent` opened so far.
+    #[allow(dead_code)] // not every test binary counts
+    pub fn count(&self, agent: &str) -> usize {
+        let started = self.started.lock().unwrap();
+        started.iter().filter(|p| p.agent == agent).count()
     }
 }
 
@@ -123,12 +141,16 @@ impl Harness for Puppets {
                 .cloned()
                 .ok_or_else(|| HarnessError::Script(format!("no {name} in the env")))
         };
+        if spec.resume.is_some() && self.lost.load(Ordering::SeqCst) {
+            return Err(HarnessError::Script("no such conversation".into()));
+        }
         let (tx, rx) = mpsc::unbounded_channel();
         Ok(Box::new(PuppetSession {
             puppet: Puppet {
                 agent: env(ENV_AGENT)?,
                 url: env(ENV_MCP_URL)?,
                 token: env(TOKEN_ENV_VAR)?,
+                resume: spec.resume.clone(),
                 prompts: Arc::default(),
                 events: tx,
                 http: reqwest::Client::builder().no_proxy().build().unwrap(),

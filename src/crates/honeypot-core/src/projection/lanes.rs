@@ -51,6 +51,7 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                 parent,
                 label,
                 worktree,
+                ..
             } => {
                 let lane = AgentLane {
                     id: agent.clone(),
@@ -124,6 +125,8 @@ mod tests {
             parent: parent.map(str::to_owned),
             label: None,
             worktree: None,
+            key: None,
+            prompt: None,
         }
     }
 

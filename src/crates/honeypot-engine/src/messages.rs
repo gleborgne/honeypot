@@ -31,7 +31,7 @@ pub struct SentMessage {
 }
 
 /// A message on its way to a running session.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct InboxMessage {
     pub id: String,
     pub message: UserMessage,

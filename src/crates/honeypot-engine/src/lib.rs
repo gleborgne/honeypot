@@ -43,7 +43,7 @@ pub use error::EngineError;
 pub use events::EngineEvent;
 pub use execution::{
     ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP, Engine, EngineConfig,
-    ExecutionHandle, ExecutionOutcome, StartRequest, TaskSpec,
+    ExecutionHandle, ExecutionOutcome, StartRequest, StartedRun, TaskSpec,
 };
 pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;

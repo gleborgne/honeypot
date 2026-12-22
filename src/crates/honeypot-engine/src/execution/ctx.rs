@@ -34,6 +34,7 @@ use crate::tools::{AgentId, AgentInfo, AgentMail, AgentStatus, Role, VerdictReco
 use crate::workspace::{Workspace, WorkspaceMode};
 
 use super::TaskSpec;
+use super::restart::{Interrupted, Saved};
 use super::team::{Crew, Grant, Team};
 use super::worktrees::{NamedWorktree, Place};
 
@@ -200,6 +201,12 @@ pub(crate) struct NewAgent<'a> {
     pub depth: u32,
     pub crew: Arc<Crew>,
     pub bounded_by: Option<AgentId>,
+    pub key: Option<String>,
+    /// What its parent asked for.
+    pub prompt: Option<String>,
+    /// The agent it was before the service restarted: it keeps its id, and is already in
+    /// the journal.
+    pub saved: Option<&'a Saved>,
 }
 
 /// What the driver of a registered agent needs.
@@ -257,6 +264,8 @@ pub(crate) struct ExecutionCtx {
     claims: Mutex<BTreeMap<String, BTreeSet<AgentId>>>,
     loop_exits: Mutex<HashSet<StepId>>,
     feedback_target: Mutex<Option<StepId>>,
+    /// The step the service was cut in, until it goes on (see `restart`).
+    restart: Mutex<Option<Interrupted>>,
     /// Held while the agent tree changes shape (see `team`).
     pub spawn_lock: Mutex<()>,
     pub abort: Mutex<Option<AbortHandle>>,
@@ -304,6 +313,7 @@ impl ExecutionCtx {
             claims: Mutex::new(BTreeMap::new()),
             loop_exits: Mutex::new(HashSet::new()),
             feedback_target: Mutex::new(None),
+            restart: Mutex::new(None),
             spawn_lock: Mutex::new(()),
             abort: Mutex::new(None),
             done: watch::Sender::new(false),
@@ -794,6 +804,22 @@ impl ExecutionCtx {
         }
     }
 
+    pub fn set_restart(&self, interrupted: Interrupted) {
+        *lock(&self.restart) = Some(interrupted);
+    }
+
+    /// `step` goes on where the service stopped: its files are the ones to keep.
+    pub fn restarts_in_place(&self, step: &StepId) -> bool {
+        lock(&self.restart)
+            .as_ref()
+            .is_some_and(|r| r.step == *step)
+    }
+
+    /// The agents to bring back in `step` (once).
+    pub fn take_restart(&self, step: &StepId) -> Option<Interrupted> {
+        lock(&self.restart).take_if(|r| r.step == *step)
+    }
+
     // -----------------------------------------------------------------------
     // Agents
     // -----------------------------------------------------------------------
@@ -811,37 +837,54 @@ impl ExecutionCtx {
             depth,
             crew,
             bounded_by,
+            key,
+            prompt,
+            saved,
         } = new;
         let workdir = place.workspace.dir_for(repo.as_deref())?;
-        let n = self.next_agent.fetch_add(1, Ordering::SeqCst);
-        let id = AgentId::from(format!("{name}-{n}"));
+        let id = match saved {
+            Some(saved) => saved.id.clone(),
+            None => {
+                let n = self.next_agent.fetch_add(1, Ordering::SeqCst);
+                AgentId::from(format!("{name}-{n}"))
+            }
+        };
         let slot = Arc::new(AgentSlot::new());
         let team = Arc::new(Team::default());
         // Journaled so the lanes of an ended execution can be rebuilt (`projection::lanes`).
-        self.append(ExecutionEvent::AgentRegistered {
-            step: step.clone(),
-            agent: id.to_string(),
-            name: name.to_owned(),
-            role,
-            repo: repo.clone(),
-            parent: parent.as_ref().map(ToString::to_string),
-            label: label.clone(),
-            worktree: place.worktree.clone(),
-        })?;
+        if saved.is_none() {
+            self.append(ExecutionEvent::AgentRegistered {
+                step: step.clone(),
+                agent: id.to_string(),
+                name: name.to_owned(),
+                role,
+                repo: repo.clone(),
+                parent: parent.as_ref().map(ToString::to_string),
+                label: label.clone(),
+                worktree: place.worktree.clone(),
+                key,
+                prompt,
+            })?;
+        }
         lock(&self.agents).insert(
             id.clone(),
             AgentEntry {
                 info: AgentInfo {
                     id: id.clone(),
-                    name: name.to_owned(),
+                    name: saved
+                        .and_then(|s| s.running_as.clone())
+                        .unwrap_or_else(|| name.to_owned()),
                     step: step.clone(),
                     role,
-                    status: AgentStatus::Queued,
+                    status: saved.map_or(AgentStatus::Queued, |s| s.status),
                     repo,
                     parent,
                     label,
-                    worktree: place.worktree.clone(),
-                    progress: None,
+                    worktree: match saved {
+                        Some(saved) => saved.worktree.clone(),
+                        None => place.worktree.clone(),
+                    },
+                    progress: saved.and_then(|s| s.progress.clone()),
                 },
                 slot: Arc::clone(&slot),
                 scope: scope.clone(),

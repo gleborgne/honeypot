@@ -552,3 +552,89 @@ async fn a_long_human_wait_parks_the_agent_and_resumes_its_session() {
     );
     assert_eq!(registry.len(), 0);
 }
+
+const LEAD_ONLY: &str = r#"
+name: lead-only
+steps:
+  - id: work
+    type: supervised
+    supervisor: boss
+    allowed_agents: [helper]
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_long_sleep_stops_the_process_and_the_session_goes_on_with_the_news() {
+    let http = HttpHarness::default();
+    let release = Arc::new(tokio::sync::Notify::new());
+    http.script("boss", |a: Agent| async move {
+        if a.resume.is_none() {
+            a.ok("spawn_agent", json!({"profile": "helper", "task": "Dig."}))
+                .await;
+            return "waiting".to_owned();
+        }
+        if a.prompt.contains("found gold") {
+            a.ok("complete_step", json!({"summary": "gold"})).await;
+        }
+        "noted".to_owned()
+    });
+    let gate = Arc::clone(&release);
+    http.script("helper", move |_| {
+        let gate = Arc::clone(&gate);
+        async move {
+            gate.notified().await;
+            "found gold".to_owned()
+        }
+    });
+    let limits = SchedulerLimits::default().with_long_wait_after(Duration::from_millis(100));
+    let f = fixture(
+        &http,
+        &[("boss", ""), ("helper", "")],
+        &[("lead-only", LEAD_ONLY)],
+        limits,
+    );
+    let registry = f.engine.mcp_sessions().unwrap();
+    let handle = f.start("lead-only", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let stopped = |n: usize| {
+        let http = http.clone();
+        async move {
+            tokio::time::timeout(TIMEOUT, async {
+                loop {
+                    let sessions = http.sessions();
+                    let boss = |s: &&SessionLog| !s.prompts.iter().any(|p| p.contains("Dig."));
+                    if sessions.iter().filter(boss).filter(|s| s.stopped).count() == n {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("process stopped in time");
+        }
+    };
+    stopped(1).await;
+    assert_eq!(registry.len(), 1, "only the helper has a live token");
+
+    // Without a process, it still reads what the human writes.
+    let sent = f
+        .engine
+        .send_message(&id, "boss-1", UserMessage::text("Hurry up.".to_owned()))
+        .unwrap();
+    assert_eq!(sent.delivery, honeypot_core::MessageDelivery::NextTurn);
+    stopped(2).await;
+    release.notify_one();
+    let state = finish(handle).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+
+    let sessions = http.sessions();
+    let resumed: Vec<&SessionLog> = sessions.iter().filter(|s| s.resume.is_some()).collect();
+    assert_eq!(resumed.len(), 2, "{sessions:?}");
+    assert_eq!(resumed[0].resume.as_deref(), Some(sessions[0].id.as_str()));
+    assert!(resumed[0].prompts[0].contains("Hurry up."));
+    assert!(resumed[1].prompts[0].contains("found gold"));
+    assert!(f.journal(&id).iter().any(|e| matches!(
+        &e.event,
+        ExecutionEvent::HumanMessageDelivered { message, .. } if *message == sent.id
+    )));
+    assert_eq!(registry.len(), 0);
+}
