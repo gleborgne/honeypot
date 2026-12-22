@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use honeypot_config::ResolveError;
 use honeypot_core::{GlobalEvent, ProjectId, TaskBoard, TaskEvent, TaskId, WorkMode};
 use honeypot_engine::WorkspaceMode;
@@ -13,8 +14,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::executions::{StartBody, launch};
-use super::tasks::{TaskView, find_task, is_active, view_of};
-use super::{ApiJson, project_id, task_id};
+use super::tasks::{TaskPath, TaskView, find_task, is_active, unknown_task, view_of};
+use super::{ApiJson, project_id};
 use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -33,6 +34,20 @@ pub struct TodoOrderBody {
 pub struct TodoOrder {
     project: ProjectId,
     tasks: Vec<TaskId>,
+}
+
+/// `PUT /todo-order`: the order over every project.
+pub async fn set_global_order(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<TodoOrderBody>,
+) -> ApiResult<StatusCode> {
+    let core = &state.core;
+    let board = core.board();
+    if let Some(unknown) = body.tasks.iter().find(|t| !board.tasks.contains_key(*t)) {
+        return Err(unknown_task(unknown));
+    }
+    core.append_global(GlobalEvent::TodoReordered { order: body.tasks })?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Sets the order of the `To do` column of a project.
@@ -107,13 +122,14 @@ pub struct ScheduleBody {
 /// Plans the launch of a task (replaces a previous plan).
 pub async fn schedule(
     State(state): State<AppState>,
-    Path((project, task)): Path<(String, String)>,
+    Path(path): Path<TaskPath>,
     ApiJson(body): ApiJson<ScheduleBody>,
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_board(&project)?;
-    let record = find_task(&pstate, &project, &task)?;
+    let pstate = path.board(core)?;
+    let record = path.find(&pstate)?;
+    let project = path.run_project(record)?;
+    let task = path.task;
     if record.is_closed() {
         return Err(ApiError::conflict(
             "task_closed",
@@ -163,12 +179,12 @@ pub async fn schedule(
 /// Cancels the planned launch of a task (no-op when there is none).
 pub async fn unschedule(
     State(state): State<AppState>,
-    Path((project, task)): Path<(String, String)>,
+    Path(path): Path<TaskPath>,
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_board(&project)?;
-    find_task(&pstate, &project, &task)?;
+    let pstate = path.board(core)?;
+    path.find(&pstate)?;
+    let task = path.task;
     if pstate.scheduled.contains_key(&task) {
         core.append_task(
             &task,

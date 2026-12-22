@@ -1,6 +1,7 @@
 //! Tasks, dependencies and the kanban (spec §8).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -8,7 +9,8 @@ use axum::http::StatusCode;
 use honeypot_config::model::RepoConfig;
 use honeypot_core::projection::{ExecutionRef, ScheduledLaunch, TaskRecord};
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, ItemCounts, KanbanColumn, ProjectId, TaskBoard, TaskEvent, TaskId,
+    ExecutionId, ExecutionStatus, ItemCounts, KanbanColumn, ProjectId, TaskBoard, TaskEvent,
+    TaskId, WorkMode,
 };
 use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
 use jiff::Timestamp;
@@ -82,6 +84,12 @@ pub struct TaskView {
     /// How far the work is: the items of the plans, or else the steps of the running recipe.
     /// `null` when nothing says it.
     progress: Option<StepsBrief>,
+    /// Agents at work, over all the runs; those waiting for an answer count.
+    agents: usize,
+    /// Worktrees the task still holds; the merged ones are gone.
+    worktrees: usize,
+    /// What an agent says it does now, the one in charge first; `null` when none says it.
+    doing: Option<Doing>,
     #[serde(skip_serializing_if = "Option::is_none")]
     executions: Option<Vec<ExecutionSummary>>,
 }
@@ -91,6 +99,44 @@ pub struct DocumentsBrief {
     count: usize,
     /// The items of all of them.
     items: ItemCounts,
+}
+
+#[derive(Serialize)]
+pub struct Doing {
+    execution: ExecutionId,
+    agent: String,
+    text: String,
+}
+
+/// The live part of a task view, read from memory: agents, worktrees, what is being done.
+fn activity(core: &Core, record: &TaskRecord) -> (usize, usize, Option<Doing>) {
+    let (mut agents, mut worktrees, mut doing) = (0, 0, None);
+    for run in &record.executions {
+        if !record.is_closed()
+            && let Some(state) = core.exec_state(&run.execution)
+        {
+            let own = state
+                .workspace
+                .is_some_and(|w| w.mode == WorkMode::Worktree && !w.repos.is_empty());
+            // A run started by an agent works in the worktree of that agent.
+            worktrees += usize::from(own && run.origin.is_none());
+            worktrees += state.worktrees.iter().filter(|w| !w.integrated).count();
+        }
+        let mut live = core.engine.agents(&run.execution);
+        live.retain(|a| a.status.is_live());
+        agents += live.len();
+        live.sort_by_key(|a| a.parent.is_some());
+        if doing.is_none() {
+            doing = live.into_iter().find_map(|a| {
+                Some(Doing {
+                    execution: run.execution.clone(),
+                    text: a.progress?.step?,
+                    agent: a.id.to_string(),
+                })
+            });
+        }
+    }
+    (agents, worktrees, doing)
 }
 
 fn progress(
@@ -133,6 +179,7 @@ pub fn task_view(
         .task(id)
         .map(|t| t.documents_summary())
         .unwrap_or_default();
+    let (agents, worktrees, doing) = activity(core, record);
     TaskView {
         id: id.clone(),
         project: project.cloned(),
@@ -155,6 +202,9 @@ pub fn task_view(
         closed_at: record.closed_at,
         documents: DocumentsBrief { count, items },
         progress: progress(core, record, status, plans),
+        agents,
+        worktrees,
+        doing,
         executions: detail.then(|| {
             record
                 .executions
@@ -175,6 +225,49 @@ impl ExecutionSummary {
             project: e.project.clone(),
             origin: e.origin.as_ref().map(OriginView::from),
         }
+    }
+}
+
+/// `/tasks/{task}/…`, or `/projects/{project}/tasks/{task}/…`: the same task, which must then
+/// be linked to that project.
+#[derive(Debug, Deserialize)]
+pub struct TaskPath {
+    #[serde(default)]
+    project: Option<ProjectId>,
+    pub task: TaskId,
+}
+
+impl TaskPath {
+    pub fn board(&self, core: &Core) -> ApiResult<Arc<TaskBoard>> {
+        match &self.project {
+            Some(project) => core.project_board(project),
+            None => Ok(core.board()),
+        }
+    }
+
+    pub fn find<'a>(&self, board: &'a TaskBoard) -> ApiResult<&'a TaskRecord> {
+        match &self.project {
+            Some(project) => find_task(board, project, &self.task),
+            None => board
+                .tasks
+                .get(&self.task)
+                .ok_or_else(|| unknown_task(&self.task)),
+        }
+    }
+
+    /// The project a run of the task takes its configuration from: the one of the path, else
+    /// the main one.
+    pub fn run_project(&self, record: &TaskRecord) -> ApiResult<ProjectId> {
+        self.project
+            .as_ref()
+            .or(record.main_project())
+            .cloned()
+            .ok_or_else(|| {
+                ApiError::invalid(
+                    "project_required",
+                    "link a project to the task before starting it",
+                )
+            })
     }
 }
 
@@ -403,16 +496,24 @@ fn update_in(core: &Core, task: &TaskId, body: UpdateTask) -> ApiResult<Json<Tas
     Ok(Json(view_of(core, task)?))
 }
 
-/// "`task` waits for `dependency`". Refuses cycles.
+#[derive(Deserialize)]
+pub struct Dependency {
+    dependency: TaskId,
+}
+
+/// "`task` waits for `dependency`", of any project. Refuses cycles.
 pub async fn add_dependency(
     State(state): State<AppState>,
-    Path((project, task, dependency)): Path<(String, String, String)>,
+    Path(path): Path<TaskPath>,
+    Path(Dependency { dependency }): Path<Dependency>,
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
-    let (project, task, dependency) = (project_id(project), task_id(task), task_id(dependency));
-    let pstate = core.project_board(&project)?;
-    find_task(&pstate, &project, &task)?;
-    find_task(&pstate, &project, &dependency)?;
+    let pstate = path.board(core)?;
+    path.find(&pstate)?;
+    let task = path.task;
+    if !pstate.tasks.contains_key(&dependency) {
+        return Err(unknown_task(&dependency));
+    }
     if reaches(&pstate, &dependency, &task) {
         return Err(ApiError::invalid(
             "dependency_cycle",
@@ -430,11 +531,12 @@ pub async fn add_dependency(
 
 pub async fn remove_dependency(
     State(state): State<AppState>,
-    Path((project, task, dependency)): Path<(String, String, String)>,
+    Path(path): Path<TaskPath>,
+    Path(Dependency { dependency }): Path<Dependency>,
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
-    let (project, task, dependency) = (project_id(project), task_id(task), task_id(dependency));
-    find_task(&*core.project_board(&project)?, &project, &task)?;
+    path.find(&*path.board(core)?)?;
+    let task = path.task;
     core.append_task(
         &task,
         TaskEvent::TaskDependencyRemoved {
@@ -549,17 +651,17 @@ pub struct CloseReport {
     resources: Vec<ReleasedResource>,
 }
 
-/// `POST /projects/{p}/tasks/{t}/close` (§8): only when every execution of the task is
+/// `POST /tasks/{t}/close` (§8): only when every execution of the task is
 /// finished. Journals `TaskClosed`, then frees the resources of each execution, best
 /// effort. Closing a closed task again retries the freeing.
 pub async fn close(
     State(state): State<AppState>,
-    Path((project, task)): Path<(String, String)>,
+    Path(path): Path<TaskPath>,
 ) -> ApiResult<Json<CloseReport>> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_board(&project)?;
-    let record = find_task(&pstate, &project, &task)?;
+    let pstate = path.board(core)?;
+    let record = path.find(&pstate)?;
+    let task = path.task;
     let live = record
         .executions
         .iter()
@@ -624,16 +726,16 @@ pub(super) fn release_target(core: &Core, execution: &ExecutionId) -> Option<Rel
     })
 }
 
-/// `POST /projects/{p}/tasks/{t}/reopen`: the task is back in the kanban. Worktrees
+/// `POST /tasks/{t}/reopen`: the task is back in the kanban. Worktrees
 /// are not recreated: the next launch prepares a new workspace.
 pub async fn reopen(
     State(state): State<AppState>,
-    Path((project, task)): Path<(String, String)>,
+    Path(path): Path<TaskPath>,
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_board(&project)?;
-    if find_task(&pstate, &project, &task)?.is_closed() {
+    let closed = path.find(&*path.board(core)?)?.is_closed();
+    let task = path.task;
+    if closed {
         core.append_task(&task, TaskEvent::TaskReopened)?;
     }
     Ok(Json(view_of(core, &task)?))

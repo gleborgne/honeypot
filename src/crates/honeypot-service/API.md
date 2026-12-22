@@ -81,7 +81,9 @@ file the same way.
 ### Tasks and kanban
 A task stands on its own: it is linked to zero, one or several projects, the first one being its
 main project. The `/tasks` routes reach any task; the `/projects/{p}/tasks` routes only the tasks
-linked to `p`.
+linked to `p`. Every `/projects/{p}/tasks/{t}/…` route below (`dependencies`, `attachments`, `close`,
+`reopen`, `executions`, `schedule`) also exists as `/tasks/{t}/…`. A run takes the configuration of
+the project of the path, else of the main project: without any, 422 `project_required`.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -115,7 +117,9 @@ linked to `p`.
 
 Task view: `id, project` (the main one, `null` without project), `projects` (all of them, main one first), `title, description, success_criteria, ticket_url, external_content,
 depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
-scheduled`. In each column, tasks with a `todo_rank` come first (in that order), then the others by
+scheduled, closed_at, documents, progress, agents, worktrees, doing`. `agents`: how many work now (those
+waiting for an answer count); `worktrees`: how many the task still holds; `doing`: `{execution, agent,
+text}`, the current step told by an agent, the one in charge first, else `null`. In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
 
 Thread entries: `{id, ts, kind, ...}` with `kind` one of `task_created`, `task_closed`,
@@ -146,6 +150,7 @@ started carries `origin: {execution, agent, key, title}` (§8 "Runs started by a
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/projects/{p}/todo-order` | `{project, tasks}`: the order set by the human (drag and drop) |
+| PUT | `/todo-order` | `{tasks: [ids]}` over every project -> 204 |
 | PUT | `/projects/{p}/todo-order` | `{tasks: [ids]}`, first = highest priority; tasks left out go after them; 404 `unknown_task` |
 | PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`, 409 `execution_active`; task view |
 | DELETE | `/projects/{p}/tasks/{t}/schedule` | cancels the plan (no-op without one); task view |

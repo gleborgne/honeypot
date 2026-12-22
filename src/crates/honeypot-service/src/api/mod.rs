@@ -108,32 +108,11 @@ pub fn routes() -> Router<AppState> {
                 .patch(tasks::update)
                 .delete(deletion::remove_project_task),
         )
-        .route(
-            "/projects/{project}/tasks/{task}/dependencies/{dependency}",
-            put(tasks::add_dependency).delete(tasks::remove_dependency),
-        )
-        .route(
-            "/projects/{project}/tasks/{task}/attachments",
-            get(task_attachments::list)
-                .post(task_attachments::upload)
-                .layer(DefaultBodyLimit::max(task_attachments::BODY_LIMIT)),
-        )
-        .route(
-            "/projects/{project}/tasks/{task}/attachments/{file}",
-            get(task_attachments::get).delete(task_attachments::remove),
-        )
-        .route("/projects/{project}/tasks/{task}/close", post(tasks::close))
-        .route(
-            "/projects/{project}/tasks/{task}/reopen",
-            post(tasks::reopen),
-        )
+        .nest("/tasks/{task}", task_actions())
+        .nest("/projects/{project}/tasks/{task}", task_actions())
         .route("/projects/{project}/kanban", get(tasks::project_kanban))
         .route("/kanban", get(tasks::global_kanban))
         // Executions
-        .route(
-            "/projects/{project}/tasks/{task}/executions",
-            get(executions::list_for_task).post(executions::start),
-        )
         .route("/executions/{execution}", get(executions::get))
         .route("/executions/{execution}/cancel", post(executions::cancel))
         .route("/executions/{execution}/events", get(executions::events))
@@ -193,6 +172,36 @@ pub fn routes() -> Router<AppState> {
         .route("/events", get(ws::events))
         .merge(control_and_planning_routes())
         .merge(settings_routes())
+}
+
+/// What can be done on a task, the same under `/tasks/{task}` and under
+/// `/projects/{project}/tasks/{task}` (`tasks::TaskPath`).
+fn task_actions() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/dependencies/{dependency}",
+            put(tasks::add_dependency).delete(tasks::remove_dependency),
+        )
+        .route(
+            "/attachments",
+            get(task_attachments::list)
+                .post(task_attachments::upload)
+                .layer(DefaultBodyLimit::max(task_attachments::BODY_LIMIT)),
+        )
+        .route(
+            "/attachments/{file}",
+            get(task_attachments::get).delete(task_attachments::remove),
+        )
+        .route("/close", post(tasks::close))
+        .route("/reopen", post(tasks::reopen))
+        .route(
+            "/executions",
+            get(executions::list_for_task).post(executions::start),
+        )
+        .route(
+            "/schedule",
+            put(planning::schedule).delete(planning::unschedule),
+        )
 }
 
 /// Machine settings and a clean stop (first launch, global settings).
@@ -275,10 +284,7 @@ fn control_and_planning_routes() -> Router<AppState> {
             "/projects/{project}/todo-order",
             get(planning::todo_order).put(planning::set_todo_order),
         )
-        .route(
-            "/projects/{project}/tasks/{task}/schedule",
-            put(planning::schedule).delete(planning::unschedule),
-        )
+        .route("/todo-order", put(planning::set_global_order))
 }
 
 async fn info(State(state): State<AppState>) -> Json<serde_json::Value> {

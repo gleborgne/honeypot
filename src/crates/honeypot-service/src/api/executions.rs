@@ -29,8 +29,8 @@ use serde::{Deserialize, Serialize};
 
 use super::inbox::{PendingView, pending_views};
 use super::runs::{OriginView, started_by, task_spec};
-use super::tasks::{ExecutionSummary, find_task, is_active};
-use super::{ApiJson, ApiQuery, execution_id, project_id, task_id};
+use super::tasks::{ExecutionSummary, TaskPath, find_task, is_active};
+use super::{ApiJson, ApiQuery, execution_id};
 use crate::AppState;
 use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
@@ -234,11 +234,12 @@ impl StartBody {
 
 pub async fn start(
     State(state): State<AppState>,
-    axum::extract::Path((project, task)): axum::extract::Path<(String, String)>,
+    Path(path): Path<TaskPath>,
     ApiJson(body): ApiJson<StartBody>,
 ) -> ApiResult<(StatusCode, Json<ExecutionView>)> {
     let core = Arc::clone(&state.core);
-    let (project, task) = (project_id(project), task_id(task));
+    let project = path.run_project(path.find(&*path.board(&core)?)?)?;
+    let task = path.task;
     let (id, exec, state_now) = launch(Arc::clone(&core), project, task, body).await?;
     Ok((
         StatusCode::CREATED,
@@ -428,12 +429,11 @@ pub(crate) fn add_linked_repos(
 
 pub async fn list_for_task(
     State(state): State<AppState>,
-    Path((project, task)): Path<(String, String)>,
+    Path(path): Path<TaskPath>,
 ) -> ApiResult<Json<Vec<ExecutionSummary>>> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_board(&project)?;
-    let record = find_task(&pstate, &project, &task)?;
+    let pstate = path.board(core)?;
+    let record = path.find(&pstate)?;
     Ok(Json(
         record
             .executions

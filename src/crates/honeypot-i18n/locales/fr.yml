@@ -133,6 +133,7 @@ cli:
 api:
   error:
     task_closed: "la tâche est fermée : rouvre-la d'abord"
+    project_required: "lie un projet à la tâche avant de la lancer"
     unsupported_media_type: "l'image doit être un fichier PNG, JPEG, GIF ou WebP"
     invalid_attachment_name: "le nom de cette pièce jointe n'est pas valide"
     attachment_too_large: "l'image est trop grande (20 Mio au maximum)"

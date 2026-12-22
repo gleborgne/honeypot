@@ -133,6 +133,7 @@ cli:
 api:
   error:
     task_closed: "the task is closed: reopen it first"
+    project_required: "link a project to the task before starting it"
     unsupported_media_type: "the image must be a PNG, JPEG, GIF or WebP file"
     invalid_attachment_name: "this attachment name is not valid"
     attachment_too_large: "the image is too large (20 MiB at most)"

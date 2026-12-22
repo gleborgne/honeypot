@@ -12,13 +12,11 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
-use honeypot_core::{ProjectId, TaskId};
 use honeypot_engine::messages;
 use serde::{Deserialize, Serialize};
 
 use super::sessions::attachment_response;
-use super::tasks::find_task;
-use super::{project_id, task_id};
+use super::tasks::TaskPath;
 use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -54,14 +52,19 @@ pub struct AttachmentList {
 }
 
 #[derive(Deserialize)]
+pub struct FileName {
+    file: String,
+}
+
+#[derive(Deserialize)]
 pub struct UploadQuery {
     name: Option<String>,
 }
 
-/// Checks the project and the task, returns the description and the closed flag.
-fn task_state(core: &Core, project: &ProjectId, task: &TaskId) -> ApiResult<(String, bool)> {
-    let state = core.project_board(project)?;
-    let record = find_task(&state, project, task)?;
+/// Checks the task, returns the description and the closed flag.
+fn task_state(core: &Core, path: &TaskPath) -> ApiResult<(String, bool)> {
+    let state = path.board(core)?;
+    let record = path.find(&state)?;
     Ok((record.description.clone(), record.is_closed()))
 }
 
@@ -127,8 +130,8 @@ fn default_name(dir: &std::path::Path, ext: &str) -> String {
         .unwrap_or_default()
 }
 
-fn ensure_open(core: &Core, project: &ProjectId, task: &TaskId) -> ApiResult<()> {
-    let (_, closed) = task_state(core, project, task)?;
+fn ensure_open(core: &Core, path: &TaskPath) -> ApiResult<()> {
+    let (_, closed) = task_state(core, path)?;
     if closed {
         return Err(ApiError::conflict(
             "task_closed",
@@ -138,17 +141,16 @@ fn ensure_open(core: &Core, project: &ProjectId, task: &TaskId) -> ApiResult<()>
     Ok(())
 }
 
-/// `POST /projects/{p}/tasks/{t}/attachments[?name=...]`: the body is the image.
+/// `POST /tasks/{t}/attachments[?name=...]`: the body is the image.
 pub async fn upload(
     State(state): State<AppState>,
-    Path((project, task)): Path<(String, String)>,
+    Path(path): Path<TaskPath>,
     Query(query): Query<UploadQuery>,
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<AttachmentView>)> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    ensure_open(core, &project, &task)?;
+    ensure_open(core, &path)?;
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -178,7 +180,7 @@ pub async fn upload(
             "the image is empty",
         ));
     }
-    let dir = core.task(&task)?.folder.files();
+    let dir = core.task(&path.task)?.folder.files();
     std::fs::create_dir_all(&dir).map_err(ApiError::internal)?;
     let file = match query.name.as_deref().filter(|n| !n.trim().is_empty()) {
         Some(name) => clean_name(name, extensions)?,
@@ -208,15 +210,14 @@ pub async fn upload(
     ))
 }
 
-/// `GET /projects/{p}/tasks/{t}/attachments`.
+/// `GET /tasks/{t}/attachments`.
 pub async fn list(
     State(state): State<AppState>,
-    Path((project, task)): Path<(String, String)>,
+    Path(path): Path<TaskPath>,
 ) -> ApiResult<Json<AttachmentList>> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    let (description, _) = task_state(core, &project, &task)?;
-    let dir = core.task(&task)?.folder.files();
+    let (description, _) = task_state(core, &path)?;
+    let dir = core.task(&path.task)?.folder.files();
     let mut found = BTreeMap::new();
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let Ok(file) = entry.file_name().into_string() else {
@@ -242,34 +243,33 @@ pub async fn list(
     Ok(Json(AttachmentList { attachments }))
 }
 
-/// `GET /projects/{p}/tasks/{t}/attachments/{file}`: the image.
+/// `GET /tasks/{t}/attachments/{file}`: the image.
 pub async fn get(
     State(state): State<AppState>,
-    Path((project, task, file)): Path<(String, String, String)>,
+    Path(path): Path<TaskPath>,
+    Path(FileName { file }): Path<FileName>,
 ) -> ApiResult<Response> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    task_state(core, &project, &task)?;
-    attachment_response(&core.task(&task)?.folder.files(), &file)
+    task_state(core, &path)?;
+    attachment_response(&core.task(&path.task)?.folder.files(), &file)
 }
 
-/// `DELETE /projects/{p}/tasks/{t}/attachments/{file}`.
+/// `DELETE /tasks/{t}/attachments/{file}`.
 pub async fn remove(
     State(state): State<AppState>,
-    Path((project, task, file)): Path<(String, String, String)>,
+    Path(path): Path<TaskPath>,
+    Path(FileName { file }): Path<FileName>,
 ) -> ApiResult<StatusCode> {
     let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    ensure_open(core, &project, &task)?;
+    ensure_open(core, &path)?;
     let unknown = || ApiError::not_found("unknown_attachment", format!("no attachment {file}"));
     if !messages::is_attachment_name(&file) {
         return Err(unknown());
     }
-    std::fs::remove_file(core.task(&task)?.folder.files().join(&file)).map_err(|e| {
-        match e.kind() {
-            std::io::ErrorKind::NotFound => unknown(),
-            _ => ApiError::internal(e),
-        }
+    let stored = core.task(&path.task)?.folder.files().join(&file);
+    std::fs::remove_file(stored).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => unknown(),
+        _ => ApiError::internal(e),
     })?;
     Ok(StatusCode::NO_CONTENT)
 }
