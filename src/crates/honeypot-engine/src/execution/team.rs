@@ -15,10 +15,11 @@ use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 
 use crate::sync::lock;
-use crate::tools::{AgentId, AgentMail, AgentStatus, Role, SubAgentResult, ToolError};
+use crate::tools::{AgentId, AgentInfo, AgentMail, AgentStatus, Role, SubAgentResult, ToolError};
 
 use super::agent::run_sub_agent;
-use super::ctx::{ExecutionCtx, NewAgent};
+use super::ctx::{ExecutionCtx, NewAgent, Scope};
+use super::worktrees::{self, Naming, NewWorktree, Place};
 
 /// Levels of agents below the first agent of a step.
 pub(crate) const MAX_DEPTH: u32 = 3;
@@ -252,25 +253,93 @@ pub(crate) struct SpawnSpec {
     pub repo: Option<String>,
     pub key: Option<String>,
     pub label: Option<String>,
+    /// Absent or `same`: the files of the caller. `new`: its own worktree. Otherwise the
+    /// name of a worktree of the run.
+    pub worktree: Option<String>,
+}
+
+/// What `spawn` did.
+#[derive(Debug)]
+pub(crate) struct Spawned {
+    pub agent: AgentId,
+    /// An agent with the same `key` was already there.
+    pub existing: bool,
+    /// The named worktree it works in, and its branch.
+    pub worktree: Option<String>,
+    pub branch: Option<String>,
 }
 
 fn non_empty(text: Option<String>) -> Option<String> {
     text.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
-/// Creates an agent below `parent` and returns at once. The boolean is true when an agent
-/// with the same `key` already existed.
-pub(crate) fn spawn(
+/// Creates an agent below `parent`, and its worktree when it asks for a new one, without
+/// waiting for the work of the agent.
+pub(crate) async fn spawn(
     ctx: &Arc<ExecutionCtx>,
     parent: &AgentId,
     spec: SpawnSpec,
-) -> Result<(AgentId, bool), ToolError> {
-    // Held to the end: the limits are checked and the child added in one go.
-    let _guard = lock(&ctx.spawn_lock);
-    let Some((info, scope, team, crew, depth, grant)) = ctx.with_agent(parent, |e| {
+) -> Result<Spawned, ToolError> {
+    let place = match spec.worktree.as_deref().map(str::trim) {
+        None | Some("" | "same") => return start(ctx, parent, spec, None),
+        Some("new") => {
+            {
+                // No worktree for an agent that cannot start, or that exists already.
+                let _guard = lock(&ctx.spawn_lock);
+                if let Admission::Existing(spawned) = admit(ctx, parent, &spec)? {
+                    return Ok(spawned);
+                }
+            }
+            let name = [&spec.key, &spec.label]
+                .into_iter()
+                .find_map(|t| non_empty(t.clone()))
+                .unwrap_or_else(|| spec.profile.clone());
+            // The repository it works in when there is one, otherwise all of them.
+            let repo = spec
+                .repo
+                .clone()
+                .or_else(|| ctx.with_agent(parent, |e| e.info.repo.clone()).flatten());
+            let new = NewWorktree {
+                naming: Naming::Like(name),
+                repos: repo.into_iter().collect(),
+                base: None,
+            };
+            worktrees::create(ctx, parent, new).await?.0
+        }
+        Some(name) => return start(ctx, parent, spec.clone(), Some(ctx.named_place(name)?)),
+    };
+    let result = start(ctx, parent, spec, Some(place.clone()));
+    if !matches!(&result, Ok(spawned) if !spawned.existing) {
+        worktrees::discard(ctx, place).await;
+    }
+    result
+}
+
+/// What the parent hands to an agent it may create.
+struct Admitted {
+    info: AgentInfo,
+    scope: Scope,
+    place: Place,
+    team: Arc<Team>,
+    crew: Arc<Crew>,
+    depth: u32,
+    agent: ResolvedAgent,
+    /// The parent's rights do not cap those of the agent.
+    free: bool,
+}
+
+enum Admission {
+    Existing(Spawned),
+    New(Box<Admitted>),
+}
+
+/// Checks the rights and the limits. The caller holds `spawn_lock`.
+fn admit(ctx: &ExecutionCtx, parent: &AgentId, spec: &SpawnSpec) -> Result<Admission, ToolError> {
+    let Some((info, scope, place, team, crew, depth, grant)) = ctx.with_agent(parent, |e| {
         (
             e.info.clone(),
             e.scope.clone(),
+            e.place.clone(),
             Arc::clone(&e.team),
             Arc::clone(&e.crew),
             e.depth,
@@ -285,9 +354,14 @@ pub(crate) fn spawn(
     if team.closed.load(Ordering::SeqCst) {
         return Err(ToolError::refused("this agent is over"));
     }
-    let key = non_empty(spec.key);
-    if let Some(existing) = key.as_deref().and_then(|k| team.by_key(k)) {
-        return Ok((existing, true));
+    if let Some(agent) = non_empty(spec.key.clone()).and_then(|k| team.by_key(&k)) {
+        let place = ctx.with_agent(&agent, |e| e.place.clone());
+        return Ok(Admission::Existing(Spawned {
+            agent,
+            existing: true,
+            branch: place.as_ref().and_then(Place::branch),
+            worktree: place.and_then(|p| p.worktree),
+        }));
     }
     let mut agent = crew
         .allowed
@@ -339,12 +413,63 @@ pub(crate) fn spawn(
     if !free && let Some(grant) = &grant {
         grant.restrict(&mut agent);
     }
+    Ok(Admission::New(Box::new(Admitted {
+        info,
+        scope,
+        place,
+        team,
+        crew,
+        depth,
+        agent,
+        free,
+    })))
+}
+
+/// Starts the agent in `place`, or where its parent works.
+fn start(
+    ctx: &Arc<ExecutionCtx>,
+    parent: &AgentId,
+    spec: SpawnSpec,
+    place: Option<Place>,
+) -> Result<Spawned, ToolError> {
+    // Held to the end: the limits are checked and the child added in one go.
+    let _guard = lock(&ctx.spawn_lock);
+    let Admitted {
+        info,
+        scope,
+        place: parent_place,
+        team,
+        crew,
+        depth,
+        agent,
+        free,
+    } = match admit(ctx, parent, &spec)? {
+        Admission::Existing(spawned) => return Ok(spawned),
+        Admission::New(admitted) => *admitted,
+    };
+    let mut prompt = spec.prompt;
+    if let Some(place) = &place
+        && let (Some(name), Some(branch)) = (&place.worktree, place.branch())
+    {
+        prompt.push_str(&format!(
+            "\n\nYou work in your own copy of the code: the git worktree `{name}`, on the \
+             branch `{branch}`. Commit your work on this branch before you finish: the agent \
+             that created you merges the commits, and does not see the rest."
+        ));
+    }
+    let place = place.unwrap_or(parent_place);
+    let (worktree, branch) = (place.worktree.clone(), place.branch());
+    // The worktree may not have the repository of the parent.
+    let repo = spec
+        .repo
+        .or_else(|| info.repo.filter(|name| place.workspace.repo(name).is_ok()));
     let registered = ctx.register_agent(NewAgent {
         name: &agent.name,
         step: &info.step,
         role: Role::SubAgent,
         scope: &scope,
-        repo: spec.repo.or(info.repo),
+        place,
+        repo,
         parent: Some(parent.clone()),
         label: non_empty(spec.label),
         depth: depth + 1,
@@ -359,20 +484,25 @@ pub(crate) fn spawn(
         agent,
         &scope,
         info.step,
-        &spec.prompt,
+        &prompt,
         Arc::clone(&ending),
         Arc::clone(&team),
     );
     lock(&team.children).insert(
         id.clone(),
         Child {
-            key,
+            key: non_empty(spec.key),
             ending,
             task,
             told: false,
         },
     );
-    Ok((id, false))
+    Ok(Spawned {
+        agent: id,
+        existing: false,
+        worktree,
+        branch,
+    })
 }
 
 impl ExecutionCtx {

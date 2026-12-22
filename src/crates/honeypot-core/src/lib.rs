@@ -21,6 +21,7 @@ pub use event::{
     Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer,
     HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent,
     QuestionEscalation, TaskEvent, TaskParent, WorkMode, WorkspaceRepo, WorkstreamStart,
+    WorktreeRepo,
 };
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};

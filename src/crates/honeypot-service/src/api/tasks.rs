@@ -591,6 +591,10 @@ pub(super) fn release_target(core: &Core, execution: &ExecutionId) -> Option<Rel
     Some(ReleaseTarget {
         execution: execution.clone(),
         folder: core.exec_ref(execution)?.folder,
+        worktrees: state
+            .iter()
+            .flat_map(|st| st.worktrees.iter().map(|w| w.name.clone()))
+            .collect(),
         repos: repos
             .into_iter()
             .map(|r| ReleaseRepo {

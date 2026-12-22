@@ -165,7 +165,10 @@ accept long calls.
   recorded. The project's `setup` command runs as today, and a failed creation is undone.
 - **Default for a child**: read-only profile → parent's worktree; profile that writes → `new`,
   based on the parent's current commit. `same` is allowed for a writer, with a warning if another
-  writer is active there.
+  writer is active there. *Until `integrate_worktree` exists (step 5), the default stays the
+  parent's worktree for everyone: a branch nobody can bring back would be lost work.*
+- **Names** are short (24 characters: lowercase letters, digits, `-`), so paths stay short.
+  Limit: 20 named worktrees per run. Asking for an existing name returns it.
 - **A new worktree does not contain uncommitted work of the parent.** The service refuses `new`
   while the parent's worktree is dirty and asks the parent to commit first.
 - **Integration goes up the tree**: a child's branch is merged into its parent's worktree. The
@@ -472,7 +475,7 @@ Each step is usable and testable on its own:
 
 1. **Task folder**: storage, linked projects, complete deletion.
 2. **Badge and tree**: every agent can create agents and worktrees, with limits. The agent tree,
-   its limits, and sleep and wake are done; named worktrees and `start_run` are not.
+   its limits, sleep and wake, and named worktrees are done; `start_run` is not.
 3. **Documents and items**: publication, tracking, injected rules, end-of-turn check.
 4. **Antigravity connector.** Can be done in parallel with steps 2 and 3.
 5. **Integration of worktrees**, long sleeps without a process, restart after a crash.

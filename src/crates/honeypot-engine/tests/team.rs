@@ -63,6 +63,7 @@ fn spawn(profile: &str, key: Option<&str>) -> ToolRequest {
         repo: None,
         key: key.map(str::to_owned),
         label: Some("Helping".into()),
+        worktree: None,
     }
 }
 

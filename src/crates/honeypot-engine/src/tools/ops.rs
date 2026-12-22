@@ -10,9 +10,11 @@ use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Scope};
 use crate::execution::team::{Crew, SpawnSpec, Team, spawn};
+use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::scheduler::WaitReason;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
+use crate::workspace::Workspace;
 
 use super::{
     AgentId, AgentInfo, CheckResult, Role, ScratchpadScope, SubAgentResult, TaskProposal,
@@ -27,6 +29,7 @@ pub(super) struct CallerView {
     pub slot: Arc<AgentSlot>,
     scope: Scope,
     workdir: PathBuf,
+    workspace: Arc<Workspace>,
     team: Arc<Team>,
     crew: Arc<Crew>,
 }
@@ -48,6 +51,7 @@ pub(crate) fn dispatch<'a>(
                 slot: Arc::clone(&e.slot),
                 scope: e.scope.clone(),
                 workdir: e.workdir.clone(),
+                workspace: Arc::clone(&e.place.workspace),
                 team: Arc::clone(&e.team),
                 crew: Arc::clone(&e.crew),
             })
@@ -131,6 +135,7 @@ async fn run(
             repo,
             key,
             label,
+            worktree,
         } => {
             let spec = SpawnSpec {
                 profile: agent,
@@ -138,9 +143,34 @@ async fn run(
                 repo,
                 key,
                 label,
+                worktree,
             };
-            let (agent, existing) = spawn(ctx, &me.id, spec)?;
-            Ok(ToolResponse::Spawned { agent, existing })
+            let spawned = spawn(ctx, &me.id, spec).await?;
+            Ok(ToolResponse::Spawned {
+                agent: spawned.agent,
+                existing: spawned.existing,
+                worktree: spawned.worktree,
+                branch: spawned.branch,
+            })
+        }
+        ToolRequest::CreateWorktree { name, repos, base } => {
+            let new = NewWorktree {
+                naming: Naming::Exact(name.trim().to_owned()),
+                repos,
+                base: base.filter(|b| !b.trim().is_empty()),
+            };
+            let (place, existing) = worktrees::create(ctx, &me.id, new).await?;
+            Ok(ToolResponse::Worktree {
+                name: place.worktree.clone().unwrap_or_default(),
+                branch: place.branch().unwrap_or_default(),
+                existing,
+                repos: place
+                    .workspace
+                    .repos()
+                    .iter()
+                    .map(|r| (r.name.clone(), r.workdir.clone()))
+                    .collect(),
+            })
         }
         ToolRequest::WaitAgent { agents } => {
             let results = wait_agents(caller, agents).await?;
@@ -293,9 +323,9 @@ async fn run_check(
 ) -> Result<ToolResponse, ToolError> {
     let repo_name = repo
         .or_else(|| caller.info.repo.clone())
-        .or_else(|| ctx.workspace.repos().first().map(|r| r.name.clone()))
+        .or_else(|| caller.workspace.repos().first().map(|r| r.name.clone()))
         .ok_or_else(|| ToolError::invalid("no repository is selected"))?;
-    let ws = ctx.workspace.repo(&repo_name)?;
+    let ws = caller.workspace.repo(&repo_name)?;
     let command = ws.checks.get(check).cloned().ok_or_else(|| {
         ToolError::invalid(format!(
             "repository {repo_name:?} declares no check {check:?}"

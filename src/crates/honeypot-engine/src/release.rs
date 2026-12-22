@@ -25,6 +25,8 @@ pub struct ReleaseTarget {
     /// The folder of the execution's task: the run's worktrees, their branch and its
     /// agents' session directories are derived from it.
     pub folder: TaskLayout,
+    /// The named worktrees its agents asked for.
+    pub worktrees: Vec<String>,
     /// The repositories the execution may have touched.
     pub repos: Vec<ReleaseRepo>,
 }
@@ -116,13 +118,14 @@ impl ReleasedResource {
 /// the report. Resources already gone are not reported.
 pub fn release_execution(target: &ReleaseTarget) -> Vec<ReleasedResource> {
     let mut report = Vec::new();
-    let Names { worktrees, branch } = Names::of(target);
+    let sets = Names::all(target);
     for repo in &target.repos {
-        let worktree = worktrees.join(&repo.name);
-        release_repo(target, repo, &worktree, &branch, &mut report);
+        release_repo(target, repo, &sets, &mut report);
     }
     // Only removed when empty: a kept worktree stays where it is.
-    remove_empty_worktree_dirs(&worktrees);
+    for set in &sets {
+        remove_empty_worktree_dirs(&set.worktrees);
+    }
     let session_dir = target.folder.run_sessions(&target.execution);
     if session_dir.exists() {
         let line = ReleasedResource::new(
@@ -142,59 +145,35 @@ pub fn release_execution(target: &ReleaseTarget) -> Vec<ReleasedResource> {
 fn release_repo(
     target: &ReleaseTarget,
     repo: &ReleaseRepo,
-    worktree: &Path,
-    branch: &str,
+    sets: &[Names],
     report: &mut Vec<ReleasedResource>,
 ) {
-    let name = Some(repo.name.as_str());
+    let line = |kind, what| ReleasedResource::new(target, Some(&repo.name), kind, what);
     let source = match Repo::open(&repo.source) {
         Ok(source) => source,
         Err(e) => {
-            if worktree.exists() {
-                let line = ReleasedResource::new(
-                    target,
-                    name,
-                    ResourceKind::Worktree,
-                    worktree.display().to_string(),
-                );
-                report.push(line.failed(e));
+            for set in sets {
+                let worktree = set.worktrees.join(&repo.name);
+                if worktree.exists() {
+                    let line = line(ResourceKind::Worktree, worktree.display().to_string());
+                    report.push(line.failed(&e));
+                }
             }
             return;
         }
     };
 
-    // 1. The worktree, unless it holds uncommitted work.
-    let mut worktree_kept = false;
-    if worktree.exists() {
-        let line = ReleasedResource::new(
-            target,
-            name,
-            ResourceKind::Worktree,
-            worktree.display().to_string(),
-        );
-        let dirty = Repo::open(worktree)
-            .ok()
-            // A worktree git cannot read any more holds nothing git could keep.
-            .is_some_and(|wt| wt.has_uncommitted_changes().unwrap_or(true));
-        if dirty {
-            worktree_kept = true;
-            report.push(line.kept(KeepReason::UncommittedChanges));
-        } else {
-            if let Err(e) = source.remove_worktree(worktree, true) {
-                tracing::debug!(dir = %worktree.display(), error = %e, "git worktree remove");
+    // 1. The worktrees, unless they hold uncommitted work.
+    let mut kept = Vec::new();
+    for set in sets {
+        let worktree = set.worktrees.join(&repo.name);
+        if worktree.exists() {
+            let line = line(ResourceKind::Worktree, worktree.display().to_string());
+            let line = release_worktree(&source, &worktree, line);
+            if line.outcome != ReleaseOutcome::Freed {
+                kept.push(&set.branch);
             }
-            let removed = if worktree.exists() {
-                std::fs::remove_dir_all(worktree)
-            } else {
-                Ok(())
-            };
-            report.push(match removed {
-                Ok(()) => line,
-                Err(e) => {
-                    worktree_kept = true;
-                    line.failed(e)
-                }
-            });
+            report.push(line);
         }
     }
     if let Err(e) = source.prune_worktrees() {
@@ -203,57 +182,101 @@ fn release_repo(
 
     // 2. The hidden checkpoint refs (shared by the repository and its worktrees).
     let prefix = format!("{CHECKPOINT_NAMESPACE}/{}/", target.execution);
-    let line = ReleasedResource::new(target, name, ResourceKind::CheckpointRefs, prefix);
+    let refs = line(ResourceKind::CheckpointRefs, prefix);
     match source.delete_checkpoints(target.execution.as_str()) {
         Ok(0) => {}
-        Ok(_) => report.push(line),
-        Err(e) => report.push(line.failed(e)),
+        Ok(_) => report.push(refs),
+        Err(e) => report.push(refs.failed(e)),
     }
 
-    // 3. The `hp/<task>/<run>` branch, only when its work is merged.
-    if !matches!(source.resolve(&format!("refs/heads/{branch}")), Ok(Some(_))) {
-        return;
-    }
-    let line = ReleasedResource::new(target, name, ResourceKind::Branch, branch.to_owned());
-    if worktree_kept {
-        report.push(line.kept(KeepReason::WorktreeKept));
-        return;
-    }
-    if source.current_branch().ok().flatten().as_deref() == Some(branch) {
-        report.push(line.kept(KeepReason::CheckedOut));
-        return;
-    }
-    let merged = match is_merged(&source, branch) {
-        Ok(merged) => merged,
-        Err(e) => {
-            report.push(line.failed(e));
-            return;
+    // 3. The `hp/<task>/<worktree>` branches, only when their work is merged. The branch of
+    // the run comes last: work merged into it is safe as long as it is there.
+    let run = sets.first().map(|set| &set.branch);
+    for set in sets.iter().skip(1).chain(sets.first()) {
+        let branch = &set.branch;
+        if !matches!(source.resolve(&format!("refs/heads/{branch}")), Ok(Some(_))) {
+            continue;
         }
-    };
-    if !merged {
-        report.push(line.kept(KeepReason::Unmerged));
-        return;
+        let line = line(ResourceKind::Branch, branch.clone());
+        let into = run.filter(|run| *run != branch);
+        report.push(release_branch(
+            &source,
+            branch,
+            into,
+            kept.contains(&branch),
+            line,
+        ));
     }
-    report.push(match source.delete_branch(branch) {
+}
+
+fn release_worktree(source: &Repo, worktree: &Path, line: ReleasedResource) -> ReleasedResource {
+    let dirty = Repo::open(worktree)
+        .ok()
+        // A worktree git cannot read any more holds nothing git could keep.
+        .is_some_and(|wt| wt.has_uncommitted_changes().unwrap_or(true));
+    if dirty {
+        return line.kept(KeepReason::UncommittedChanges);
+    }
+    if let Err(e) = source.remove_worktree(worktree, true) {
+        tracing::debug!(dir = %worktree.display(), error = %e, "git worktree remove");
+    }
+    if !worktree.exists() {
+        return line;
+    }
+    match std::fs::remove_dir_all(worktree) {
         Ok(()) => line,
         Err(e) => line.failed(e),
-    });
+    }
+}
+
+fn release_branch(
+    source: &Repo,
+    branch: &str,
+    into: Option<&String>,
+    worktree_kept: bool,
+    line: ReleasedResource,
+) -> ReleasedResource {
+    if worktree_kept {
+        return line.kept(KeepReason::WorktreeKept);
+    }
+    if source.current_branch().ok().flatten().as_deref() == Some(branch) {
+        return line.kept(KeepReason::CheckedOut);
+    }
+    match is_merged(source, branch, into) {
+        Ok(true) => {}
+        Ok(false) => return line.kept(KeepReason::Unmerged),
+        Err(e) => return line.failed(e),
+    }
+    match source.delete_branch(branch) {
+        Ok(()) => line,
+        Err(e) => line.failed(e),
+    }
 }
 
 /// Is every commit of `branch` already in the repository's base branch: the branch
 /// checked out in the repository (`HEAD`), or the remote default branch
-/// (`origin/HEAD`, a pull request merged upstream)?
-fn is_merged(source: &Repo, branch: &str) -> Result<bool, honeypot_git::GitError> {
+/// (`origin/HEAD`, a pull request merged upstream)? The local branch `into` counts too.
+fn is_merged(
+    source: &Repo,
+    branch: &str,
+    into: Option<&String>,
+) -> Result<bool, honeypot_git::GitError> {
     let tip = format!("refs/heads/{branch}");
     let mut bases = Vec::new();
     if source.head()?.is_some() {
-        bases.push("HEAD");
+        bases.push("HEAD".to_owned());
     }
-    if source.resolve("refs/remotes/origin/HEAD")?.is_some() {
-        bases.push("refs/remotes/origin/HEAD");
+    let others = into.map(|into| format!("refs/heads/{into}"));
+    for name in others
+        .into_iter()
+        .chain(["refs/remotes/origin/HEAD".to_owned()])
+    {
+        if source.resolve(&name)?.is_some() {
+            bases.push(name);
+        }
     }
     for base in bases {
-        if source.is_ancestor(&tip, base)? {
+        if source.is_ancestor(&tip, &base)? {
             return Ok(true);
         }
     }
@@ -286,29 +309,37 @@ pub struct WorkAtRisk {
     pub state: String,
 }
 
-/// The names shared by [`release_execution`], [`work_at_risk`] and [`purge_execution`].
+/// A worktree set: the names shared by [`release_execution`], [`work_at_risk`] and
+/// [`purge_execution`].
 struct Names {
     worktrees: PathBuf,
     branch: String,
 }
 
 impl Names {
-    fn of(target: &ReleaseTarget) -> Self {
-        let name = TaskLayout::run_worktree_name(&target.execution);
-        Self {
-            worktrees: target.folder.worktree(&name),
-            branch: Repo::task_branch(target.folder.name(), &name),
-        }
+    /// The set of the run itself, then those its agents asked for.
+    fn all(target: &ReleaseTarget) -> Vec<Self> {
+        std::iter::once(TaskLayout::run_worktree_name(&target.execution))
+            .chain(target.worktrees.iter().cloned())
+            .map(|name| Self {
+                worktrees: target.folder.worktree(&name),
+                branch: Repo::task_branch(target.folder.name(), &name),
+            })
+            .collect()
     }
 }
 
 /// What would be lost with an execution. Read-only.
 pub fn work_at_risk(target: &ReleaseTarget) -> Vec<WorkAtRisk> {
-    let names = Names::of(target);
+    let sets = Names::all(target);
     let siblings = Repo::task_branch(target.folder.name(), "x");
     let siblings = format!("{}*", siblings.trim_end_matches('x'));
     let mut found = Vec::new();
-    for repo in &target.repos {
+    let pairs = target
+        .repos
+        .iter()
+        .flat_map(|repo| sets.iter().map(move |names| (repo, names)));
+    for (repo, names) in pairs {
         let line = |kind, what: String, count, state| WorkAtRisk {
             execution: target.execution.clone(),
             repo: repo.name.clone(),
@@ -369,12 +400,14 @@ pub fn work_at_risk(target: &ReleaseTarget) -> Vec<WorkAtRisk> {
 /// is deleted and the human confirmed. Best effort, like [`release_execution`]. The
 /// repositories themselves, their remotes and the branch they have checked out stay.
 pub fn purge_execution(target: &ReleaseTarget) -> Vec<ReleasedResource> {
-    let names = Names::of(target);
+    let sets = Names::all(target);
     let mut report = Vec::new();
-    for repo in &target.repos {
-        purge_repo(target, repo, &names, &mut report);
+    for names in &sets {
+        for repo in &target.repos {
+            purge_repo(target, repo, names, &mut report);
+        }
+        remove_empty_worktree_dirs(&names.worktrees);
     }
-    remove_empty_worktree_dirs(&names.worktrees);
     report
 }
 

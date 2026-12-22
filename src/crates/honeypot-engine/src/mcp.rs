@@ -25,15 +25,16 @@ use async_trait::async_trait;
 use honeypot_core::{ExecutionId, HumanAnswer, PermissionDecision};
 use honeypot_mcp::{
     Ack, AgentInfo as McpAgentInfo, AgentMessage, AskHumanRequest, AskHumanResponse,
-    CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest, ListAgentsRequest,
-    ListAgentsResponse, McpServerHandle, PermissionDecision as McpDecision, PermissionRequest,
-    ProposeTaskRequest, ProposeTaskResponse, ReadMessagesRequest, ReadMessagesResponse,
-    ReadResultRequest, ReadResultResponse, ReleaseFileRequest, Role as McpRole, RunCheckRequest,
-    RunCheckResponse, ScratchpadReadRequest, ScratchpadReadResponse,
-    ScratchpadScope as McpScratchpadScope, ScratchpadWriteRequest, SendMessageRequest,
-    SessionRegistry, SpawnAgentRequest, SpawnAgentResponse, StopAgentRequest, StopAgentResponse,
-    SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult, VerdictKind,
-    WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest,
+    CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest,
+    CreateWorktreeRequest, CreateWorktreeResponse, ListAgentsRequest, ListAgentsResponse,
+    McpServerHandle, PermissionDecision as McpDecision, PermissionRequest, ProposeTaskRequest,
+    ProposeTaskResponse, ReadMessagesRequest, ReadMessagesResponse, ReadResultRequest,
+    ReadResultResponse, ReleaseFileRequest, Role as McpRole, RunCheckRequest, RunCheckResponse,
+    ScratchpadReadRequest, ScratchpadReadResponse, ScratchpadScope as McpScratchpadScope,
+    ScratchpadWriteRequest, SendMessageRequest, SessionRegistry, SpawnAgentRequest,
+    SpawnAgentResponse, StopAgentRequest, StopAgentResponse, SubmitVerdictRequest, ToolBackend,
+    ToolError as McpToolError, ToolResult, VerdictKind, WaitAgentRequest, WaitAgentResponse,
+    WriteArtifactRequest,
 };
 
 use crate::execution::ctx::Services;
@@ -382,6 +383,7 @@ impl ToolBackend for McpBackend {
                         status: status_name(a.status).to_owned(),
                         parent: a.parent.map(|p| p.to_string()),
                         label: a.label,
+                        worktree: a.worktree,
                     })
                     .collect(),
             }),
@@ -430,11 +432,48 @@ impl ToolBackend for McpBackend {
             repo: req.repo,
             key: req.key,
             label: req.name,
+            worktree: req.worktree,
         };
         match self.call(caller, request).await? {
-            ToolResponse::Spawned { agent, existing } => Ok(SpawnAgentResponse {
+            ToolResponse::Spawned {
+                agent,
+                existing,
+                worktree,
+                branch,
+            } => Ok(SpawnAgentResponse {
                 agent_id: agent.to_string(),
                 existing,
+                worktree,
+                branch,
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    async fn create_worktree(
+        &self,
+        caller: &CallerIdentity,
+        req: CreateWorktreeRequest,
+    ) -> ToolResult<CreateWorktreeResponse> {
+        let request = ToolRequest::CreateWorktree {
+            name: req.name,
+            repos: req.repos,
+            base: req.base,
+        };
+        match self.call(caller, request).await? {
+            ToolResponse::Worktree {
+                name,
+                branch,
+                existing,
+                repos,
+            } => Ok(CreateWorktreeResponse {
+                name,
+                branch,
+                existing,
+                repos: repos
+                    .into_iter()
+                    .map(|(repo, dir)| (repo, dir.display().to_string()))
+                    .collect(),
             }),
             other => Err(unexpected(&other)),
         }

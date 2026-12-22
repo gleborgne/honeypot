@@ -287,28 +287,15 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
         let (mcp_config, token) = mcp_session(ctx, run, bridged, &mut env);
         // The agent's own git commands need `core.longpaths` on Windows too.
         crate::git_env::add_platform_git_config(&mut env);
-        let mut additional_dirs: Vec<PathBuf> = ctx
-            .workspace
-            .repos()
-            .iter()
-            .map(|r| r.workdir.clone())
+        // The other repositories, then what it only reads (writing there is denied by the
+        // policy): the artifacts folder, so it reads its inputs (`task.md`, `plan.md`…)
+        // without a permission prompt, and the repositories outside its worktree.
+        let (write, read) = ctx.dirs_of(&run.id).unwrap_or_default();
+        let additional_dirs: Vec<PathBuf> = write
+            .into_iter()
             .filter(|d| *d != run.workdir)
+            .chain(read.into_iter().filter(|d| d.is_dir()))
             .collect();
-        // The artifacts folder, so the agent reads its inputs (`task.md`, `plan.md`…)
-        // without a permission prompt. Writing there is denied by the policy.
-        if let Some(artifacts) =
-            ctx.with_agent(&run.id, |e| e.scope.artifacts.root_dir().to_path_buf())
-        {
-            additional_dirs.push(artifacts);
-        }
-        // A workstream reads the parent's work directories (read-only by the policy).
-        additional_dirs.extend(
-            ctx.task
-                .read_only_dirs
-                .iter()
-                .filter(|d| d.is_dir())
-                .cloned(),
-        );
         let (resume_id, prompt) = match resume.take() {
             Some((session, prompt)) => (Some(session), prompt),
             None => (None, run.prompt.clone()),
@@ -816,6 +803,7 @@ pub(crate) async fn agent_step(
         step: id,
         role: Role::StepAgent,
         scope,
+        place: ctx.run_place(),
         repo: step.workdir.clone(),
         parent: None,
         label: None,
@@ -912,6 +900,7 @@ pub(crate) async fn supervised_step(
         step: id,
         role: Role::Supervisor,
         scope,
+        place: ctx.run_place(),
         repo: None,
         parent: None,
         label: None,

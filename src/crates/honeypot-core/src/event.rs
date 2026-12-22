@@ -482,6 +482,9 @@ pub enum ExecutionEvent {
         /// Short name its parent gave it ("query audit").
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        /// Named worktree it works in. Absent: the workspace of the run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
     },
     /// An agent went queued, running, asleep, succeeded or failed.
     AgentStatusChanged {
@@ -531,6 +534,20 @@ pub enum ExecutionEvent {
     WorkspacePrepared {
         mode: WorkMode,
         repos: Vec<WorkspaceRepo>,
+    },
+    /// An agent asked for a named worktree. Written before the worktree exists, so a crash
+    /// never leaves a folder or a branch the journal does not know.
+    WorktreeCreated {
+        /// Unique in the task.
+        name: String,
+        /// Running id of the agent that asked.
+        #[serde(default)]
+        agent: Option<String>,
+        repos: Vec<WorktreeRepo>,
+    },
+    /// The worktree does not exist any more: its creation failed, or nobody used it.
+    WorktreeRemoved {
+        name: String,
     },
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {
@@ -590,6 +607,26 @@ pub struct WorkspaceRepo {
     pub branch: Option<String>,
     /// Directory the agents work in (the repository, or its worktree).
     pub workdir: PathBuf,
+}
+
+/// One repository of a named worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeRepo {
+    pub name: String,
+    pub branch: String,
+    pub workdir: PathBuf,
+    /// Commit the branch starts from.
+    pub base: String,
+}
+
+impl From<&WorktreeRepo> for WorkspaceRepo {
+    fn from(repo: &WorktreeRepo) -> Self {
+        Self {
+            name: repo.name.clone(),
+            branch: Some(repo.branch.clone()),
+            workdir: repo.workdir.clone(),
+        }
+    }
 }
 
 impl EventPayload for ExecutionEvent {

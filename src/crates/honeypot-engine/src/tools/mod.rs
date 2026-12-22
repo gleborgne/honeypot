@@ -16,6 +16,9 @@ mod workstream_ops;
 
 use std::fmt;
 
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
 use honeypot_core::{
     ExecutionId, HumanAnswer, PermissionDecision, RequestId, StepId, WorkstreamStart,
 };
@@ -80,6 +83,9 @@ pub struct AgentInfo {
     /// Short name its parent gave it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Named worktree it works in. Absent: the workspace of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +234,19 @@ pub enum ToolRequest {
         key: Option<String>,
         #[serde(default)]
         label: Option<String>,
+        /// `same` (or absent), `new`, or the name of a worktree of the run.
+        #[serde(default)]
+        worktree: Option<String>,
+    },
+    /// Creates a named worktree, starting from the last commit of the caller.
+    CreateWorktree {
+        name: String,
+        /// Empty: every repository of the caller.
+        #[serde(default)]
+        repos: Vec<String>,
+        /// Revision to start from instead.
+        #[serde(default)]
+        base: Option<String>,
     },
     WaitAgent {
         /// Empty: every agent the caller created.
@@ -347,6 +366,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "claim_file",
     "release_file",
     "spawn_agent",
+    "create_worktree",
     "wait_agent",
     "read_result",
     "stop_agent",
@@ -430,6 +450,20 @@ pub enum ToolResponse {
         /// The agent already existed (same `key`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         existing: bool,
+        /// Named worktree it works in, and its branch.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+    },
+    Worktree {
+        name: String,
+        branch: String,
+        /// The run already had it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        existing: bool,
+        /// Folder of each repository.
+        repos: BTreeMap<String, PathBuf>,
     },
     AgentResult {
         status: AgentStatus,
@@ -643,6 +677,7 @@ impl EngineTools {
                     repo: repo.map(str::to_owned),
                     key: None,
                     label: None,
+                    worktree: None,
                 },
             )
             .await?
@@ -723,6 +758,8 @@ mod tests {
         let json = serde_json::to_value(ToolResponse::Spawned {
             agent: AgentId::from("dev-2"),
             existing: false,
+            worktree: None,
+            branch: None,
         })
         .unwrap();
         assert_eq!(

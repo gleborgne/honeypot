@@ -287,6 +287,7 @@ fn journal_agents(
             repo: lane.repo,
             parent: lane.parent.map(Into::into),
             label: lane.label,
+            worktree: lane.worktree,
         })
         .collect()
 }

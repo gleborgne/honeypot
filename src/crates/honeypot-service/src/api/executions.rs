@@ -13,6 +13,7 @@ use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_config::{ResolveError, ResolvedOrchestration};
 use honeypot_core::projection::{
     ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, StepRecord, WorkspaceRecord,
+    WorktreeRecord,
 };
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, StepId, TaskEvent, TaskId,
@@ -49,6 +50,8 @@ pub struct ExecutionView {
     /// Work mode and repositories (branch, directory); `null` for journals written
     /// before this was recorded.
     workspace: Option<WorkspaceRecord>,
+    /// Named worktrees its agents asked for, oldest first.
+    worktrees: Vec<WorktreeRecord>,
     /// "Go back before step X" done so far, oldest first.
     rewinds: Vec<RewindRecord>,
     /// Steps running now, innermost last (live executions only): what "cancel the
@@ -157,6 +160,7 @@ pub(crate) fn view(
 ) -> ExecutionView {
     ExecutionView {
         workspace: state.workspace.clone(),
+        worktrees: state.worktrees.clone(),
         rewinds: state.rewinds.clone(),
         running_steps: core.engine.running_steps(id),
         step_agents: step_agents(&state.resolved_config),

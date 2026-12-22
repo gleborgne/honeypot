@@ -196,6 +196,9 @@ pub struct AgentInfo {
     /// Short name its parent gave it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Named worktree it works in. Absent: the files of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -247,6 +250,11 @@ pub struct SpawnAgentRequest {
     /// Optional repository: the agent starts directly in that repository (or its worktree).
     #[serde(default)]
     pub repo: Option<String>,
+    /// Where it works: `same` (default), the same files as you; `new`, its own copy of the
+    /// code (a git worktree on its own branch) starting from your last commit; or the name
+    /// of a worktree made with `create_worktree`.
+    #[serde(default)]
+    pub worktree: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -255,6 +263,37 @@ pub struct SpawnAgentResponse {
     /// True when an agent with this `key` already existed: nothing was created.
     #[serde(default)]
     pub existing: bool,
+    /// Named worktree it works in, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    /// Branch holding its commits: `git merge` it once the agent has finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CreateWorktreeRequest {
+    /// Lowercase letters, digits and `-`, 24 characters at most. Unique in the task;
+    /// calling again with the same name returns the same worktree.
+    pub name: String,
+    /// Repositories to copy. Default: all of yours.
+    #[serde(default)]
+    pub repos: Vec<String>,
+    /// Commit, branch or tag to start from. Default: your last commit.
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CreateWorktreeResponse {
+    pub name: String,
+    /// Its branch, with the same name in every repository.
+    pub branch: String,
+    /// True when the worktree already existed: nothing was created.
+    #[serde(default)]
+    pub existing: bool,
+    /// Folder of each repository, by repository name.
+    pub repos: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -585,6 +624,11 @@ pub trait ToolBackend: Send + Sync + 'static {
         caller: &CallerIdentity,
         req: SpawnAgentRequest,
     ) -> ToolResult<SpawnAgentResponse>;
+    async fn create_worktree(
+        &self,
+        caller: &CallerIdentity,
+        req: CreateWorktreeRequest,
+    ) -> ToolResult<CreateWorktreeResponse>;
     async fn wait_agent(
         &self,
         caller: &CallerIdentity,

@@ -505,6 +505,7 @@ mod tests {
             repo: None,
             parent: None,
             label: None,
+            worktree: None,
         }
     }
 

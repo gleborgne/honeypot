@@ -163,6 +163,7 @@ fn release_derives_the_worktrees_and_branch_from_the_task_folder() {
     let target = ReleaseTarget {
         execution: execution.clone(),
         folder: folder.clone(),
+        worktrees: Vec::new(),
         repos: vec![ReleaseRepo {
             name: "a".into(),
             source: a.clone(),
@@ -221,6 +222,7 @@ fn purge_destroys_the_work_that_was_announced() {
     let target = ReleaseTarget {
         execution,
         folder: folder.clone(),
+        worktrees: Vec::new(),
         repos: vec![ReleaseRepo {
             name: "a".into(),
             source: a.clone(),

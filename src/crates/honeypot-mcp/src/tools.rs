@@ -36,7 +36,13 @@ const SUPERVISOR_TOOLS: &[&str] = &[
 ];
 
 /// Tools that create and follow agents: every agent of a run has them, chats do not.
-const TEAM_TOOLS: &[&str] = &["spawn_agent", "wait_agent", "read_result", "stop_agent"];
+const TEAM_TOOLS: &[&str] = &[
+    "spawn_agent",
+    "create_worktree",
+    "wait_agent",
+    "read_result",
+    "stop_agent",
+];
 
 /// Role gating: the concierge sees only its own tools (plus the permission prompt, which
 /// the engine always denies for it); no other role sees them.
@@ -132,8 +138,17 @@ pub fn catalogue() -> Vec<ToolSpec> {
              Returns immediately with the agent id. Give a `key` so that calling again never \
              creates a duplicate. Then either go on, or simply end your turn: you are woken up \
              with the results once your agents have finished. It works in the same files as you \
-             and never has more permissions than you. Use it for independent work worth a \
-             separate context, not for small things you can do yourself.",
+             unless you give it a `worktree`: do so when several agents write at the same \
+             time, then merge their branches. It never has more permissions than you. Use it \
+             for independent work worth a separate context, not for small things you can do \
+             yourself.",
+        ),
+        spec::<CreateWorktreeRequest>(
+            "create_worktree",
+            "Create a named copy of the code (a git worktree on its own branch), starting from \
+             your last commit, for agents you will create with `spawn_agent`. For one agent \
+             alone, `worktree: new` in `spawn_agent` is enough. Never run `git worktree add` \
+             yourself: HoneyPot would not know about it.",
         ),
         spec::<WaitAgentRequest>(
             "wait_agent",
@@ -342,6 +357,7 @@ pub async fn dispatch(
         "claim_file" => run(args, |r| backend.claim_file(caller, r)).await,
         "release_file" => run(args, |r| backend.release_file(caller, r)).await,
         "spawn_agent" => run(args, |r| backend.spawn_agent(caller, r)).await,
+        "create_worktree" => run(args, |r| backend.create_worktree(caller, r)).await,
         "wait_agent" => run(args, |r| backend.wait_agent(caller, r)).await,
         "read_result" => run(args, |r| backend.read_result(caller, r)).await,
         "stop_agent" => run(args, |r| backend.stop_agent(caller, r)).await,

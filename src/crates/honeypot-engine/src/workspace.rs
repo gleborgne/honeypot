@@ -100,6 +100,16 @@ pub struct RepoRef {
     pub git_ref: String,
 }
 
+/// The worktrees to create: one per repository, all on the same new branch.
+#[derive(Debug, Clone)]
+pub struct WorktreeSet<'a> {
+    /// One folder per repository goes below it.
+    pub dir: &'a Path,
+    pub branch: &'a str,
+    /// Commit each repository starts from; absent: its `HEAD`.
+    pub bases: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Workspace {
     mode: WorkspaceMode,
@@ -125,6 +135,31 @@ impl Workspace {
         branch: &str,
         run_dir: &Path,
     ) -> Result<Self, EngineError> {
+        let set = WorktreeSet {
+            dir: worktrees_dir,
+            branch,
+            bases: BTreeMap::new(),
+        };
+        Self::prepare_or_undo(mode, repos, selected, &set, run_dir)
+    }
+
+    /// [`Self::prepare`] in worktree mode, from chosen commits.
+    pub fn prepare_worktrees(
+        repos: &[RepoConfig],
+        selected: Option<&[String]>,
+        set: &WorktreeSet<'_>,
+        run_dir: &Path,
+    ) -> Result<Self, EngineError> {
+        Self::prepare_or_undo(WorkspaceMode::Worktree, repos, selected, set, run_dir)
+    }
+
+    fn prepare_or_undo(
+        mode: WorkspaceMode,
+        repos: &[RepoConfig],
+        selected: Option<&[String]>,
+        set: &WorktreeSet<'_>,
+        run_dir: &Path,
+    ) -> Result<Self, EngineError> {
         if let Some(selected) = selected
             && let Some(unknown) = selected
                 .iter()
@@ -133,13 +168,7 @@ impl Workspace {
             return Err(EngineError::UnknownRepo(unknown.clone()));
         }
         let mut created: Vec<CreatedWorktree> = Vec::new();
-        let result = Self::prepare_inner(
-            mode,
-            repos,
-            selected,
-            (worktrees_dir, branch, run_dir),
-            &mut created,
-        );
+        let result = Self::prepare_inner(mode, repos, selected, set, run_dir, &mut created);
         if result.is_err() {
             for c in created.iter().rev() {
                 c.undo();
@@ -152,7 +181,8 @@ impl Workspace {
         mode: WorkspaceMode,
         repos: &[RepoConfig],
         selected: Option<&[String]>,
-        (worktrees_dir, branch, run_dir): (&Path, &str, &Path),
+        set: &WorktreeSet<'_>,
+        run_dir: &Path,
         created: &mut Vec<CreatedWorktree>,
     ) -> Result<Self, EngineError> {
         let mut out = Vec::new();
@@ -165,10 +195,11 @@ impl Workspace {
                 WorkspaceMode::CurrentBranch => (source.clone(), None),
                 WorkspaceMode::Worktree => {
                     let git = Repo::open(&source)?;
-                    let dir = worktrees_dir.join(&repo.name);
-                    let branch = branch.to_owned();
+                    let dir = set.dir.join(&repo.name);
+                    let branch = set.branch.to_owned();
+                    let base = set.bases.get(&repo.name).map_or("HEAD", String::as_str);
                     let branch_existed = git.resolve(&format!("refs/heads/{branch}"))?.is_some();
-                    let attempt = git.create_worktree(&dir, &branch, "HEAD");
+                    let attempt = git.create_worktree(&dir, &branch, base);
                     // Recorded before checking the result: `git worktree add` may fail
                     // after creating the branch (a checkout error, a path too long...).
                     created.push(CreatedWorktree {

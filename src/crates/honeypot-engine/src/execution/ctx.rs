@@ -35,6 +35,7 @@ use crate::workspace::{Workspace, WorkspaceMode};
 
 use super::TaskSpec;
 use super::team::{Crew, Grant, Team};
+use super::worktrees::Place;
 
 /// Engine-wide services shared by every execution.
 pub(crate) struct Services {
@@ -183,6 +184,7 @@ pub(crate) struct NewAgent<'a> {
     pub step: &'a StepId,
     pub role: Role,
     pub scope: &'a Scope,
+    pub place: Place,
     pub repo: Option<String>,
     pub parent: Option<AgentId>,
     pub label: Option<String>,
@@ -203,6 +205,7 @@ pub(crate) struct AgentEntry {
     pub info: AgentInfo,
     pub slot: Arc<AgentSlot>,
     pub scope: Scope,
+    pub place: Place,
     pub workdir: PathBuf,
     pub mailbox: Vec<AgentMail>,
     /// The agents it created.
@@ -229,7 +232,10 @@ pub(crate) struct ExecutionCtx {
     pub resolved: ResolvedOrchestration,
     pub services: Arc<Services>,
     pub journal: Journal,
-    pub workspace: Workspace,
+    /// Where the steps of the run work.
+    pub workspace: Arc<Workspace>,
+    /// The worktrees agents asked for; `None` while one is being created.
+    pub worktrees: Mutex<BTreeMap<String, Option<Arc<Workspace>>>>,
     pub root_scope: Scope,
     /// The folder of the task: this run, its worktrees and its sessions live in it.
     pub folder: TaskLayout,
@@ -271,7 +277,8 @@ impl ExecutionCtx {
             resolved,
             services,
             journal,
-            workspace,
+            workspace: Arc::new(workspace),
+            worktrees: Mutex::new(BTreeMap::new()),
             root_scope: Scope {
                 prefix: String::new(),
                 artifacts: ArtifactScope::root(artifacts_dir),
@@ -401,28 +408,12 @@ impl ExecutionCtx {
         tool: &str,
         input: &serde_json::Value,
     ) -> PolicyVerdict {
-        let Some((name, policy, workdir, artifacts)) = self.with_agent(agent, |e| {
-            (
-                e.info.name.clone(),
-                e.permissions.clone(),
-                e.workdir.clone(),
-                e.scope.artifacts.root_dir().to_path_buf(),
-            )
-        }) else {
+        let Some((name, policy)) =
+            self.with_agent(agent, |e| (e.info.name.clone(), e.permissions.clone()))
+        else {
             return PolicyVerdict::Ask;
         };
-        let mut workspace: Vec<PathBuf> = self
-            .workspace
-            .repos()
-            .iter()
-            .map(|r| r.workdir.clone())
-            .collect();
-        workspace.push(workdir);
-        // The whole artifacts folder: shared artifacts (`task.md`…) sit at its root,
-        // a sub-orchestration's own ones in a sub-folder.
-        // A workstream also reads its parent's work directories, never writes there.
-        let mut artifacts = vec![artifacts];
-        artifacts.extend(self.task.read_only_dirs.iter().cloned());
+        let (workspace, artifacts) = self.dirs_of(agent).unwrap_or_default();
         let dirs = permissions::Dirs {
             workspace: &workspace,
             artifacts: &artifacts,
@@ -869,6 +860,7 @@ impl ExecutionCtx {
             step,
             role,
             scope,
+            place,
             repo,
             parent,
             label,
@@ -876,7 +868,7 @@ impl ExecutionCtx {
             crew,
             bounded_by,
         } = new;
-        let workdir = self.workspace.dir_for(repo.as_deref())?;
+        let workdir = place.workspace.dir_for(repo.as_deref())?;
         let n = self.next_agent.fetch_add(1, Ordering::SeqCst);
         let id = AgentId::from(format!("{name}-{n}"));
         let slot = Arc::new(AgentSlot::new());
@@ -890,6 +882,7 @@ impl ExecutionCtx {
             repo: repo.clone(),
             parent: parent.as_ref().map(ToString::to_string),
             label: label.clone(),
+            worktree: place.worktree.clone(),
         })?;
         lock(&self.agents).insert(
             id.clone(),
@@ -903,9 +896,11 @@ impl ExecutionCtx {
                     repo,
                     parent,
                     label,
+                    worktree: place.worktree.clone(),
                 },
                 slot: Arc::clone(&slot),
                 scope: scope.clone(),
+                place,
                 workdir: workdir.clone(),
                 mailbox: Vec::new(),
                 team: Arc::clone(&team),
@@ -1092,20 +1087,30 @@ impl ExecutionCtx {
         lock(&self.loop_exits).contains(step)
     }
 
+    /// The same path in two worktrees is two files.
+    fn claim_key(&self, path: &str, agent: &AgentId) -> String {
+        match self.with_agent(agent, |e| e.place.worktree.clone()) {
+            Some(Some(worktree)) => format!("{worktree}:{path}"),
+            _ => path.to_owned(),
+        }
+    }
+
     /// Records a claim and returns the other agents claiming the same file.
     pub fn claim(&self, path: &str, agent: &AgentId) -> Vec<AgentId> {
+        let key = self.claim_key(path, agent);
         let mut claims = lock(&self.claims);
-        let set = claims.entry(path.to_owned()).or_default();
+        let set = claims.entry(key).or_default();
         set.insert(agent.clone());
         set.iter().filter(|a| *a != agent).cloned().collect()
     }
 
     pub fn release_claim(&self, path: &str, agent: &AgentId) {
+        let key = self.claim_key(path, agent);
         let mut claims = lock(&self.claims);
-        if let Some(set) = claims.get_mut(path) {
+        if let Some(set) = claims.get_mut(&key) {
             set.remove(agent);
             if set.is_empty() {
-                claims.remove(path);
+                claims.remove(&key);
             }
         }
     }

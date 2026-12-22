@@ -27,6 +27,9 @@ pub struct AgentLane {
     pub parent: Option<String>,
     /// Short name its parent gave it.
     pub label: Option<String>,
+    /// Named worktree it works in (`None`: the workspace of the run).
+    #[serde(default)]
+    pub worktree: Option<String>,
 }
 
 /// The agents of an execution, in registration order. When an id is registered again
@@ -44,6 +47,7 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                 repo,
                 parent,
                 label,
+                worktree,
             } => {
                 let lane = AgentLane {
                     id: agent.clone(),
@@ -54,6 +58,7 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                     repo: repo.clone(),
                     parent: parent.clone(),
                     label: label.clone(),
+                    worktree: worktree.clone(),
                 };
                 match out.iter_mut().find(|l| l.id == *agent) {
                     Some(existing) => *existing = lane,
@@ -106,6 +111,7 @@ mod tests {
             repo: None,
             parent: parent.map(str::to_owned),
             label: None,
+            worktree: None,
         }
     }
 

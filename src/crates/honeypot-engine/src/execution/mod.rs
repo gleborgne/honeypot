@@ -8,6 +8,7 @@ pub(crate) mod ctx;
 mod flow;
 mod inbox;
 pub(crate) mod team;
+pub(crate) mod worktrees;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -650,6 +651,7 @@ impl Engine {
             folder.clone(),
         ));
         ctx.skip_agent_ids(used_agents);
+        ctx.reopen_worktrees(&state.worktrees);
         if let Some(step) = ctx.resolved.root.steps.get(start) {
             let step = StepId::from(step.id());
             let has_checkpoint = state.checkpoints.iter().any(|c| c.step == step);

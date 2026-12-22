@@ -1618,6 +1618,8 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         ExecutionEvent::Started { .. }
         | ExecutionEvent::CheckpointRestored { .. }
         | ExecutionEvent::WorkspacePrepared { .. }
+        | ExecutionEvent::WorktreeCreated { .. }
+        | ExecutionEvent::WorktreeRemoved { .. }
         | ExecutionEvent::AgentRegistered { .. }
         | ExecutionEvent::AgentStatusChanged { .. }
         | ExecutionEvent::AgentSessionStarted { .. }

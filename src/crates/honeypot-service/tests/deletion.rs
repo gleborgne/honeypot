@@ -107,6 +107,64 @@ async fn deleting_shows_the_work_then_destroys_everything() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_worktrees_agents_asked_for_go_with_the_task() {
+    use honeypot_core::{ExecutionEvent, WorktreeRepo};
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Two copies").await;
+    let execution = service.run(&task).await;
+    service.wait_for_inbox().await;
+    let folder = env.task_folder(&task);
+    let main = env.branch_of(&execution);
+    service.crash();
+
+    // What an agent leaves behind with `create_worktree`, and one commit of its own.
+    let branch = main.replace(main.rsplit('/').next().unwrap(), "api");
+    let copy = folder.worktree("api").join("app");
+    let path = copy.display().to_string();
+    git(&env.repo, &["worktree", "add", "-q", "-b", &branch, &path]);
+    std::fs::write(copy.join("api.txt"), "work\n").unwrap();
+    git(&copy, &["add", "-A"]);
+    git(&copy, &["commit", "-q", "-m", "api"]);
+    honeypot_store::EventLog::<ExecutionEvent>::open(folder.run_events(&execution.as_str().into()))
+        .unwrap()
+        .0
+        .append(ExecutionEvent::WorktreeCreated {
+            name: "api".into(),
+            agent: None,
+            repos: vec![WorktreeRepo {
+                name: "app".into(),
+                branch: branch.clone(),
+                workdir: copy.clone(),
+                base: git_out(&env.repo, &["rev-parse", "HEAD"]).trim().into(),
+            }],
+        })
+        .unwrap();
+
+    let service = env.start();
+    let view = service.get(&format!("/executions/{execution}")).await;
+    assert_eq!(view["worktrees"][0]["name"], "api", "{view}");
+    let preview = service.get(&format!("/tasks/{task}/deletion")).await;
+    let at_risk = preview["at_risk"].as_array().unwrap();
+    assert_eq!(at_risk.len(), 1, "{preview}");
+    assert_eq!(at_risk[0]["kind"], "unmerged_commits");
+    let token = preview["token"].as_str().unwrap();
+    let (status, report) = service
+        .call(
+            Method::DELETE,
+            &format!("/tasks/{task}?confirm={token}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    assert!(report["leftover"].is_null(), "{report}");
+    assert!(!folder.dir().exists());
+    assert!(git_out(&env.repo, &["branch", "--list", "hp/*"]).is_empty());
+    assert_eq!(git_out(&env.repo, &["worktree", "list"]).lines().count(), 1);
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_deletion_cut_by_a_crash_is_finished_at_the_next_start() {
     use honeypot_core::TaskEvent;
     let env = Env::new();

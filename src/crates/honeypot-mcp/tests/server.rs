@@ -120,6 +120,20 @@ impl ToolBackend for Fake {
         Ok(SpawnAgentResponse {
             agent_id: "a-1".into(),
             existing: false,
+            worktree: None,
+            branch: None,
+        })
+    }
+    async fn create_worktree(
+        &self,
+        _: &CallerIdentity,
+        req: CreateWorktreeRequest,
+    ) -> ToolResult<CreateWorktreeResponse> {
+        Ok(CreateWorktreeResponse {
+            branch: format!("hp/t/{}", req.name),
+            name: req.name,
+            existing: false,
+            repos: Default::default(),
         })
     }
     async fn wait_agent(
@@ -273,10 +287,16 @@ async fn initialize_and_role_filtering() {
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
     // Workstreams: six tools for supervisors only, `report_progress` and `ask_parent`
     // for everyone (refused at call time outside a workstream).
-    assert_eq!(sup_tools.len(), 26);
-    assert_eq!(agent_tools.len(), 19);
+    assert_eq!(sup_tools.len(), 27);
+    assert_eq!(agent_tools.len(), 20);
     // Every agent may create agents.
-    for t in ["spawn_agent", "wait_agent", "read_result", "stop_agent"] {
+    for t in [
+        "spawn_agent",
+        "create_worktree",
+        "wait_agent",
+        "read_result",
+        "stop_agent",
+    ] {
         assert!(sup_tools.iter().any(|n| n == t));
         assert!(agent_tools.iter().any(|n| n == t));
     }

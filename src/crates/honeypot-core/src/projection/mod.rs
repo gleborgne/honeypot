@@ -24,6 +24,7 @@ pub use board::TaskBoard;
 pub use execution::{
     AgentTrack, ArtifactRecord, CheckpointRecord, ErrorGroup, ExecutionState, PendingKind,
     PendingRequest, RestoreRecord, RewindRecord, StepRecord, StepRun, WorkspaceRecord,
+    WorktreeRecord,
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes, last_activity};

@@ -6,7 +6,9 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use crate::event::{EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo};
+use crate::event::{
+    EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
+};
 use crate::{AgentRunStatus, ExecutionStatus, RequestId, StepId, StepState, TaskId};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -27,6 +29,9 @@ pub struct ExecutionState {
     /// Where the agents work (`WorkspacePrepared`), once known.
     #[serde(default)]
     pub workspace: Option<WorkspaceRecord>,
+    /// The named worktrees agents asked for, oldest first.
+    #[serde(default)]
+    pub worktrees: Vec<WorktreeRecord>,
     /// "Go back before step X" requests, oldest first.
     #[serde(default)]
     pub rewinds: Vec<RewindRecord>,
@@ -100,6 +105,15 @@ pub struct ErrorGroup {
 pub struct WorkspaceRecord {
     pub mode: WorkMode,
     pub repos: Vec<WorkspaceRepo>,
+}
+
+/// A named worktree: one git worktree per repository, all on the same branch name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeRecord {
+    pub name: String,
+    /// Running id of the agent that asked for it.
+    pub agent: Option<String>,
+    pub repos: Vec<WorktreeRepo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,6 +211,7 @@ impl Default for ExecutionState {
             checkpoints: Vec::new(),
             restores: Vec::new(),
             workspace: None,
+            worktrees: Vec::new(),
             rewinds: Vec::new(),
             started_at: None,
             updated_at: None,
@@ -534,6 +549,17 @@ impl Projection for ExecutionState {
                     mode: *mode,
                     repos: repos.clone(),
                 });
+            }
+            ExecutionEvent::WorktreeCreated { name, agent, repos } => {
+                self.worktrees.retain(|w| w.name != *name);
+                self.worktrees.push(WorktreeRecord {
+                    name: name.clone(),
+                    agent: agent.clone(),
+                    repos: repos.clone(),
+                });
+            }
+            ExecutionEvent::WorktreeRemoved { name } => {
+                self.worktrees.retain(|w| w.name != *name);
             }
             ExecutionEvent::RequestsWithdrawn { requests, .. } => {
                 for request in requests {
