@@ -1,0 +1,108 @@
+//! Documents of a task, their items, and notes.
+
+use honeypot_core::{DocumentKind, ItemStatus};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PublishDocumentRequest {
+    /// Short name, unique in the task: lowercase letters, digits and `-` (e.g. `cache-audit`).
+    /// The same name again publishes a new version.
+    pub name: String,
+    /// `audit`, `plan` (what will be done), `report` (what was done) or `other`.
+    #[serde(default)]
+    pub kind: DocumentKind,
+    pub title: String,
+    /// One or two sentences for somebody who will not read the text: the conclusion first.
+    pub summary: String,
+    /// Markdown file to publish, in one of your folders. Prefer it to `content`.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The Markdown text itself, when it is not in a file.
+    #[serde(default)]
+    pub content: Option<String>,
+    /// The points somebody has to handle, if any. The heading of each one in the text starts
+    /// with its id (`### F1 — Slow query`). Items already declared keep their status.
+    #[serde(default)]
+    pub items: Vec<DocumentItem>,
+    /// Version you read before writing this one. Needed when the human wrote the last one.
+    #[serde(default)]
+    pub based_on: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DocumentItem {
+    /// Short id, unique in the document (e.g. `F1`).
+    pub id: String,
+    /// One line.
+    pub title: String,
+    /// For example `high`, `medium`, `low`.
+    #[serde(default)]
+    pub severity: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PublishedDocument {
+    pub name: String,
+    pub version: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ReadDocumentRequest {
+    /// Name of the document. Omit it to list the documents of the task.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Only the section with this heading.
+    #[serde(default)]
+    pub section: Option<String>,
+    /// Only this item (`F1`): its section, its status and what was said about it.
+    #[serde(default)]
+    pub item: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct UpdateItemRequest {
+    /// `<document>#<item>`, e.g. `cache-audit#F1`.
+    pub item: String,
+    /// `doing`, `done`, `verified` (you checked the work of another agent), `dropped`, or
+    /// `todo` to reopen it.
+    pub status: ItemStatus,
+    /// The proof for `done` (commit, test, file), the reason for `dropped` and `todo`.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Who can read a note.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteScope {
+    /// The agents of this task (default). Deleted with it.
+    #[default]
+    Task,
+    /// Every task of the project, now and later. Only for what stays true.
+    Project,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WriteNoteRequest {
+    /// Short name of the subject (e.g. `cache`). The note is added at its end.
+    pub topic: String,
+    /// The note (Markdown), short and factual.
+    pub text: String,
+    #[serde(default)]
+    pub scope: NoteScope,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ReadNotesRequest {
+    /// Omit it to get every note, or the list of topics when there is a lot.
+    #[serde(default)]
+    pub topic: Option<String>,
+    #[serde(default)]
+    pub scope: NoteScope,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReadNotesResponse {
+    pub content: String,
+}

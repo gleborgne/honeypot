@@ -2,7 +2,13 @@ use std::sync::{Arc, Mutex};
 
 use tokio::io::{DuplexStream, ReadHalf, WriteHalf, split};
 
+use super::mcp_servers::mcp_servers;
 use super::*;
+use crate::{
+    HarnessSession, MidTurn, PermissionDecision, PlanStatus, PlanStep, SessionSpec, TokenUsage,
+};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 type Log = Arc<Mutex<Vec<Value>>>;
 

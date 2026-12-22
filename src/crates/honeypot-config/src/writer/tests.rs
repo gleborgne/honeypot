@@ -1,8 +1,14 @@
 #![allow(clippy::unwrap_used)]
 
+use std::fs;
+
 use super::*;
 use crate::loader::load_root;
-use crate::model::{PermissionMode, RepoConfig};
+use crate::model::{
+    AgentDef, PermissionMode, PermissionPolicy, PermissionRule, ProjectConfig, RepoConfig,
+};
+use crate::templates;
+use crate::validate::validate;
 
 fn catalog(root: &Path) -> Catalog {
     let mut c = load_root(root);

@@ -1,0 +1,262 @@
+//! The agents of a task: their rows, grouped by worktree or as a mailbox.
+
+use honeypot_client::board::{RunAgents, TaskAgent, TaskThread};
+use honeypot_core::projection::ThreadItem;
+use honeypot_core::{AgentRef, AgentRunStatus, ExecutionId, Progress, RequestId};
+use honeypot_i18n::{tr, trf};
+use jiff::Timestamp;
+
+use super::{age, one_line};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentState {
+    /// Waits for the human.
+    Asks,
+    Working,
+    /// Waits for its own agents, or for its run to go on.
+    Asleep,
+    Queued,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentRow {
+    pub agent: AgentRef,
+    pub title: String,
+    pub state: AgentState,
+    /// "2 of 3 · Compares before and after"; empty for a finished agent.
+    pub line: String,
+    pub age: String,
+    pub worktree: Option<String>,
+    /// The last thing it said in the thread.
+    pub last: Option<String>,
+    pub(super) at: Option<Timestamp>,
+}
+
+impl AgentRow {
+    pub fn is_live(&self) -> bool {
+        !matches!(self.state, AgentState::Done | AgentState::Failed)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Place {
+    /// Agents without a worktree of their own.
+    Shared,
+    Worktree(String),
+    /// Every worktree where nobody works any more.
+    Finished,
+    /// Agents of the runs that ended before the last one.
+    Earlier,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentGroup {
+    pub place: Place,
+    /// What the header counts: the agents, or the worktrees of [`Place::Finished`].
+    pub count: usize,
+    pub rows: Vec<AgentRow>,
+}
+
+impl AgentGroup {
+    pub fn title(&self) -> String {
+        match &self.place {
+            Place::Shared => tr("ui.thread.agents.shared"),
+            Place::Worktree(name) => name.clone(),
+            Place::Finished => tr("ui.thread.agents.finished"),
+            Place::Earlier => tr("ui.thread.agents.earlier"),
+        }
+    }
+
+    /// Folded until the human opens it.
+    pub fn starts_folded(&self) -> bool {
+        matches!(self.place, Place::Finished | Place::Earlier)
+    }
+}
+
+/// The agents a request of the human waits on. Not those the concierge still answers for.
+fn asking(thread: &TaskThread, now: Timestamp) -> Vec<AgentRef> {
+    let held = |request: &RequestId| thread.held.get(request).is_some_and(|until| *until > now);
+    thread
+        .entries
+        .iter()
+        .filter_map(|entry| match &entry.item {
+            ThreadItem::Question {
+                execution,
+                request,
+                agent: Some(agent),
+                answer: None,
+                withdrawn: false,
+                ..
+            }
+            | ThreadItem::Permission {
+                execution,
+                request,
+                agent,
+                ..
+            } if !held(request) => Some(AgentRef {
+                execution: execution.clone(),
+                agent: agent.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn agent_row(
+    execution: &ExecutionId,
+    agent: &TaskAgent,
+    asks: &[AgentRef],
+    thread: &TaskThread,
+    now: Timestamp,
+) -> AgentRow {
+    let id = AgentRef {
+        execution: execution.clone(),
+        agent: agent.id.clone(),
+    };
+    let state = match agent.status {
+        AgentRunStatus::Succeeded => AgentState::Done,
+        AgentRunStatus::Failed => AgentState::Failed,
+        _ if asks.contains(&id) => AgentState::Asks,
+        AgentRunStatus::Queued => AgentState::Queued,
+        AgentRunStatus::Asleep => AgentState::Asleep,
+        AgentRunStatus::Running => AgentState::Working,
+    };
+    let steps = agent.progress.as_ref().map(progress_line);
+    let line = match state {
+        AgentState::Done => String::new(),
+        AgentState::Failed => tr("ui.thread.agent.failed"),
+        AgentState::Asks => tr("ui.thread.agent.asks"),
+        AgentState::Queued => tr("ui.thread.agent.queued"),
+        AgentState::Asleep => steps.unwrap_or_else(|| tr("ui.thread.agent.asleep")),
+        AgentState::Working => steps.unwrap_or_else(|| tr("ui.thread.agent.working")),
+    };
+    let last = thread
+        .entries
+        .iter()
+        .rev()
+        .find_map(|entry| match &entry.item {
+            ThreadItem::AgentMessage { from, text } if *from == id => Some(one_line(text)),
+            _ => None,
+        });
+    AgentRow {
+        title: agent.title().to_owned(),
+        state,
+        line,
+        age: agent
+            .last_activity_at
+            .map(|at| age(at, now))
+            .unwrap_or_default(),
+        worktree: agent.worktree.clone(),
+        last,
+        at: agent.last_activity_at,
+        agent: id,
+    }
+}
+
+/// "2 of 3 · Compares before and after".
+fn progress_line(progress: &Progress) -> String {
+    let count = match progress.total {
+        Some(total) if total > 0 => trf(
+            "ui.thread.agent.step",
+            &[
+                ("n", progress.current.to_string()),
+                ("total", total.to_string()),
+            ],
+        ),
+        _ => trf(
+            "ui.thread.agent.step_open",
+            &[("n", progress.current.to_string())],
+        ),
+    };
+    match progress.step.as_ref().filter(|s| !s.trim().is_empty()) {
+        Some(step) => format!("{count} · {}", step.trim()),
+        None => count,
+    }
+}
+
+/// The agents as a tree: those without a worktree, then each worktree where someone works, then
+/// the finished ones together.
+pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> Vec<AgentGroup> {
+    let asks = asking(thread, now);
+    // With nothing alive, the last run is the one to read.
+    let any_live = runs.iter().any(|r| r.live);
+    let last = runs.len().saturating_sub(1);
+    let mut shared = Vec::new();
+    let mut worktrees: Vec<(String, Vec<AgentRow>)> = Vec::new();
+    let mut earlier = Vec::new();
+    for (ix, run) in runs.iter().enumerate() {
+        let current = if any_live { run.live } else { ix == last };
+        for agent in &run.agents {
+            let row = agent_row(&run.execution, agent, &asks, thread, now);
+            match (&row.worktree, current) {
+                (_, false) => earlier.push(row),
+                (None, true) => shared.push(row),
+                (Some(name), true) => match worktrees.iter_mut().find(|(n, _)| n == name) {
+                    Some((_, rows)) => rows.push(row),
+                    None => worktrees.push((name.clone(), vec![row])),
+                },
+            }
+        }
+    }
+    let (busy, over): (Vec<_>, Vec<_>) = worktrees
+        .into_iter()
+        .partition(|(_, rows)| rows.iter().any(AgentRow::is_live));
+    let group = |place, count, rows: Vec<AgentRow>| {
+        (!rows.is_empty()).then_some(AgentGroup { place, count, rows })
+    };
+    let finished = over.len();
+    std::iter::once(group(Place::Shared, shared.len(), shared))
+        .chain(
+            busy.into_iter()
+                .map(|(name, rows)| group(Place::Worktree(name), rows.len(), rows)),
+        )
+        .chain([
+            group(
+                Place::Finished,
+                finished,
+                over.into_iter().flat_map(|(_, rows)| rows).collect(),
+            ),
+            group(Place::Earlier, earlier.len(), earlier),
+        ])
+        .flatten()
+        .collect()
+}
+
+/// The same agents as a mailbox: who waits for the human, then the latest activity first.
+pub fn agent_inbox(groups: &[AgentGroup]) -> Vec<AgentRow> {
+    let mut rows: Vec<AgentRow> = groups.iter().flat_map(|g| g.rows.clone()).collect();
+    rows.sort_by_key(|row| (row.state != AgentState::Asks, std::cmp::Reverse(row.at)));
+    rows
+}
+
+pub fn find_agent<'a>(runs: &'a [RunAgents], agent: &AgentRef) -> Option<&'a TaskAgent> {
+    runs.iter()
+        .find(|run| run.execution == agent.execution)?
+        .agents
+        .iter()
+        .find(|a| a.id == agent.agent)
+}
+
+/// Its short name; its id when the list of agents is not there yet.
+pub fn agent_title(runs: &[RunAgents], agent: &AgentRef) -> String {
+    find_agent(runs, agent).map_or_else(|| agent.agent.clone(), |a| a.title().to_owned())
+}
+
+/// "Claude Opus": the harness and the model, as names.
+pub fn harness_title(harness: &str) -> String {
+    let word = |w: &str| {
+        let mut chars = w.chars();
+        chars
+            .next()
+            .map(|c| c.to_uppercase().chain(chars).collect::<String>())
+            .unwrap_or_default()
+    };
+    harness
+        .split(" · ")
+        .filter(|w| !w.is_empty())
+        .map(word)
+        .collect::<Vec<_>>()
+        .join(" ")
+}

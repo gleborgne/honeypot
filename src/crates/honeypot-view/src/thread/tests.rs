@@ -1,8 +1,11 @@
+use super::work::{OUTPUT_LINES, output_text};
 use super::*;
 use honeypot_client::ServiceClient;
 use honeypot_client::board::BoardClient;
+use honeypot_client::board::TaskThread;
 use honeypot_client::mock::MockClient;
 use honeypot_client::mock::board::BIG_TASK;
+use honeypot_core::{AgentRef, ExecutionId, ItemStatus, TaskId};
 
 fn big() -> (MockClient, TaskId) {
     (MockClient::new(), TaskId::from(BIG_TASK))
