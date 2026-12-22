@@ -142,7 +142,7 @@ A "gate" limits the number of agents active at the same time, on **two levels**:
   - priority adjustable per task;
   - build/test guard on the current branch (§8).
 - An agent only starts when **both levels** agree: the project chooses which step goes first, the global one says whether a slot is free.
-- **No deadlock**: a slot is only held by an agent that is *working*. An agent that waits (supervisor in `wait_agent`, agent in `ask_human` or a permission request) **gives up its slot**, and takes it back with priority when the wait ends. Without this rule, supervisors waiting for their sub-agents could hold all the slots: the sub-agents would never start and everything would stay blocked.
+- **No deadlock**: a slot is only held by an agent that is *working*. An agent that waits (supervisor in `wait_agent`, agent in `ask_human` or a permission request) **gives up its slot**, and takes it back with priority when the wait ends. The same goes for an agent that sleeps while the agents it created work (§10). Without this rule, supervisors waiting for their sub-agents could hold all the slots: the sub-agents would never start and everything would stay blocked.
 - **Long human wait**: past a configurable delay (e.g. 15 min), the process of the waiting agent is stopped to free RAM. It is restarted with the harness's session resume when the human answers.
 - Extra steps wait their turn (visible state: "queued", with the reason: project limit or global quota);
 - the scheduler is also the main lever on RAM use: each agent process weighs ~150–400 MB (order of magnitude), far more than the interface.
@@ -253,7 +253,7 @@ Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Cl
 |---|---|---|---|---|
 | **Claude Code** | **In-house connector** that drives the unmodified official `claude` binary (`-p --input-format stream-json --output-format stream-json`, `--permission-prompt-tool` pointing to the HoneyPot MCP, `--mcp-config`). **No third-party ACP adapter** (Anthropic's terms). | Yes | Yes | `--resume` |
 | **Codex** | **ACP through `codex-acp`** in V1: first ACP connector, model for OpenCode and Pi. Fallback to `codex app-server` (bidirectional JSON-RPC) possible if ACP lacks a feature. | Yes | Yes | Yes (threads) |
-| **Antigravity** (`agy`) **[V1.1]** | stream-json or `agy acp` | Yes | **No in headless mode** → the agent's policy is translated into a **fixed allow-list**; the rest is refused and the agent reports it through the HoneyPot MCP. ACP lead to verify during development. | `--conversation <id>` |
+| **Antigravity** (`agy`) | **ACP through `agy acp --process-per-session`**, run in the agent's session folder with a HoneyPot agent definition. | No: delivered at the end of the turn | Yes: a `PreToolUse` hook of the session folder makes it ask for every tool, whatever the user's settings are | `session/resume` |
 | OpenCode (later) | native ACP or `opencode serve` | Yes | Yes | Yes |
 | Pi (later) | `pi --mode rpc` or `pi-acp` | Yes | No (Pi does not ask) | Yes |
 
@@ -264,10 +264,10 @@ An agent's YAML stays neutral; each connector translates what its harness can do
 
 | Option | Claude Code | Codex | Antigravity | OpenCode | Pi |
 |---|---|---|---|---|---|
-| `mcp_servers` | Yes (`--mcp-config`) | Yes (ACP `mcpServers`) | No (no connector; `mcp_config.json` files only) | No (no connector; ACP allows it) | No (no connector; `mcp.json` only) |
-| `skills` | Yes (copy + `--add-dir`) | No (only read in the repository and the home directory) | No (no connector) | No (no connector) | No (no connector; `--skill` exists) |
-| `tools.allow` | Yes (`--tools`) | No (no tool list) | No | No | No (no connector; `--tools` exists) |
-| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (`-c` options) | No | No | No (no connector; `--exclude-tools` exists) |
+| `mcp_servers` | Yes (`--mcp-config`) | Yes (ACP `mcpServers`) | Yes (ACP `mcpServers`) | No (no connector; ACP allows it) | No (no connector; `mcp.json` only) |
+| `skills` | Yes (copy + `--add-dir`) | No (only read in the repository and the home directory) | No | No (no connector) | No (no connector; `--skill` exists) |
+| `tools.allow` | Yes (`--tools`) | No (no tool list) | Yes (`tools` of the agent definition) | No | No (no connector; `--tools` exists) |
+| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (`-c` options) | Yes for built-in tools (removed from the definition), not for the tools of an MCP server | No | No (no connector; `--exclude-tools` exists) |
 | `user_settings: false` | Yes (`--setting-sources project,local`) | No (moving `CODEX_HOME` would lose the login) | No | No | No |
 
 The fake harness accepts everything (it records the session request for tests).
@@ -318,7 +318,7 @@ YAML files.
 ### Step completion and failures **[MVP]**
 - **Normal end**:
   - `agent` step → the agent finishes its turn **and** all artifacts declared in `output` exist;
-  - `supervised` step → the supervisor calls the MCP tool `complete_step`. The engine refuses while a sub-agent is still running;
+  - `supervised` step → the supervisor calls the MCP tool `complete_step`. The engine refuses while a sub-agent is still running. More generally, a step is finished when the whole branch of its agent is;
   - `action` step → the command ends without error.
 - **Writing an artifact**: the agent calls the MCP tool `write_artifact` (name + content, or path of a file). The engine stores the file in the run's folder and checks its schema if it has one.
 - **Failure**: the step fails if the agent crashes, stops without producing a declared artifact, produces an invalid artifact, or if an action fails (e.g. `create_pr`).
@@ -573,7 +573,7 @@ Implementation notes:
 
 ## 10. Internal MCP server
 
-Always plugged into every agent launched by HoneyPot. **Per-session authentication**: each agent receives a unique session token (header / env variable) letting the MCP server identify the run, the step and the caller's role (e.g. reserve `spawn_agent` for supervisors only, isolate scratchpads). Planned tools:
+Always plugged into every agent launched by HoneyPot. **Per-session authentication**: each agent receives a unique session token (header / env variable) letting the MCP server identify the run, the step and the caller's role (e.g. reserve `complete_step` for supervisors, make the caller the parent of the agents it creates, isolate scratchpads). Planned tools:
 
 | Tool | Role |
 |---|---|
@@ -584,7 +584,8 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `send_message` / `read_messages` | Direct messages between agents of the same run. |
 | `list_agents` | See the other agents of the run and what they are doing. |
 | `claim_file` / `release_file` | "I'm working on this file" announcements (indicative, not a lock). |
-| `spawn_agent` / `wait_agent` | Reserved for supervisors, within the limits of the `supervised` step. Optional `repo` parameter: launches the agent directly in a repository (or its worktree). During `wait_agent`, the supervisor gives up its slot to the scheduler. |
+| `spawn_agent` / `wait_agent` | For **every agent**. The new agent is a child of the caller. A supervisor picks from the agents allowed by its step; any other agent picks from the project's agents, and its child never has more rights than itself. Limits: 3 levels below the step's agent, 40 agents created per run, `max_agents` at once. Optional `key` (a second call with the same key returns the existing agent) and `repo` (default: the caller's). The caller may end its turn instead of calling `wait_agent`: it sleeps without a slot and is woken up with the results. During `wait_agent` it also gives up its slot. |
+| `read_result` / `stop_agent` | On the caller's own descendants only: status and full report of an agent; stop an agent and everything below it. |
 | `complete_step` | Reserved for supervisors: declares the `supervised` step finished (refused while a sub-agent is running). |
 | `write_artifact` | Writes an artifact of the step (name + content or path), checked against its schema. |
 | `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion. |
@@ -655,7 +656,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 - Worktree or current branch at launch; choice of repositories.
 
 ### V1.1
-- **Antigravity** (fixed allow-list in headless mode; verify `agy acp`).
+- **Antigravity** through `agy acp`.
 
 ### V1.2
 - **Mobile webapp**: see tasks and their `summary.md`, answer questions and approvals, chats. QR code pairing + local API authentication + HTTP-on-LAN warning.
@@ -689,7 +690,7 @@ The desktop interface stays GPUI; the web page is only for the phone.
 3. **First real harness**: Claude Code connector + authenticated internal MCP (`ask_human`, permissions, `run_check`, scratchpad, messages, `submit_verdict`, `spawn_agent`) + isolated session directories **and** direct launch inside a repository (compare the quality of both) + git checkpoints + Windows Job Objects + `summary.md` report. → The engine becomes **usable for dogfooding** from this milestone through the CLI.
 4. **GPUI desktop app**: kanban, inbox, `summary.md` + read-only diff view (+ "Open in IDE"), an agent's chat view, free chat, "Open in my editor" for the YAML files. → HoneyPot becomes usable daily in the GUI (and can be used to build itself).
 5. **Codex via ACP**, per harness/account limits in the global scheduler, quota handling (pause / return detection / replacement), scheduled launch. → **End of V1.**
-6. **Antigravity** → V1.1.
+6. **Antigravity** → done, through `agy acp`.
 7. **Mobile**: light web page, QR code pairing, API/LAN security, ntfy notifications → V1.2.
 
 ### First concrete step
@@ -703,7 +704,7 @@ Milestone 1: throwaway GPUI prototype on Windows, to validate the framework choi
 - **Current branch**: a run's diff mixes the work of other runs; accepted limit, worktree mode is the answer.
 - **Prompt injection** via tickets and external content: permissions are not a sandbox (see §5).
 - **RAM**: unmeasured orders of magnitude — Tauri ~70–250 MB, light GPUI app ~50–100 MB (estimated), each agent process ~150–400 MB. To measure during the prototype.
-- **Antigravity**: no permission request in headless mode; check whether `agy acp` exposes permission requests.
+- **Antigravity**: a hook that fails lets the tool run (`agy` 1.6.2). HoneyPot's hook only prints a file; check it again at each `agy` version.
 - **Claude**: check the possible separate quota for headless use, **from milestone 1**.
 - **Coordination on the current branch** without a lock: to observe in practice; add a "one writer" mode if agents step on each other.
 - **Memory**: exact file format and injection rules to refine.

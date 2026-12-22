@@ -140,7 +140,7 @@ async fn harness_health_on_demand() {
         .iter()
         .map(|h| h["harness"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["claude", "codex"]);
+    assert_eq!(names, ["claude", "codex", "antigravity"]);
     for h in health {
         assert!(h["installed"].is_boolean(), "{h}");
         assert!(h["program"].is_string(), "{h}");

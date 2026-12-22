@@ -13,7 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use honeypot_core::capabilities::{codex_tool_switch, hides_honeypot_tools};
+use honeypot_core::capabilities::{
+    antigravity_deny_unsupported, codex_tool_switch, hides_honeypot_tools,
+};
 use honeypot_core::concierge::CONCIERGE_AGENT;
 use honeypot_core::{AgentOption, HONEYPOT_MCP_SERVER, HarnessKind};
 
@@ -470,16 +472,20 @@ fn check_harness_support(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>)
                 .arg("field", option.field()),
         );
     }
-    // Codex can only turn off a few built-in tools.
-    if def.harness == HarnessKind::Codex {
-        for tool in def.tools.denied() {
-            if codex_tool_switch(tool).is_none() && !hides_honeypot_tools(tool) {
-                out.push(
-                    Diagnostic::warning(path, "config.diag.harness_tool_unsupported")
-                        .arg("harness", def.harness)
-                        .arg("name", tool),
-                );
-            }
+    // Some denied tools stay available.
+    for tool in def.tools.denied() {
+        let kept = match def.harness {
+            // Codex can only turn off a few built-in tools.
+            HarnessKind::Codex => codex_tool_switch(tool).is_none() && !hides_honeypot_tools(tool),
+            HarnessKind::Antigravity => antigravity_deny_unsupported(tool),
+            _ => false,
+        };
+        if kept {
+            out.push(
+                Diagnostic::warning(path, "config.diag.harness_tool_unsupported")
+                    .arg("harness", def.harness)
+                    .arg("name", tool),
+            );
         }
     }
 }

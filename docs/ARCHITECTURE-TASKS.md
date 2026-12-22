@@ -117,12 +117,14 @@ All agents may create agents, so limits are enforced by the service:
 |---|---|
 | Depth below the first agent | 3 |
 | Agents working at once in a task | 8 |
-| Agents created in a task | 40 |
+| Agents created by agents in a run | 40 |
 
 - Above "at once", the agent is queued. Above depth or total, the call is refused with a clear
   message, and the human can raise the limit.
 - **A child never has more rights than its parent**: its permissions are the intersection of its
   profile and its parent's permissions. Otherwise spawning would be a way around a refusal.
+  One exception: in a `supervised` step the human wrote the list of allowed agents in the recipe,
+  so those agents keep their own permissions.
 - The global limits per harness and for the machine still apply on top.
 
 ## 5. Life of an agent
@@ -137,7 +139,8 @@ A parent does not hold a call open while its children work:
 
 1. it calls `spawn_agent` as often as needed, each call returning at once;
 2. it ends its turn; the service marks it **asleep** and frees its slot;
-3. when children finish, the service sends a new message with their results.
+3. when **all** its children have finished, the service sends one new message with their results.
+   A message from the human or from another agent wakes it up earlier.
 
 The same applies to `ask`. This only needs "send a message to a session", which all targeted
 harnesses offer, and avoids their different tool timeouts. After a long sleep the process can be
@@ -356,7 +359,7 @@ HoneyPot. Claude keeps its own stream format behind the same internal contract.
 
 | | Claude | Codex | Antigravity |
 |---|---|---|---|
-| Connector | exists | exists (`codex-acp`) | to write |
+| Connector | exists | exists (`codex-acp`) | exists (`agy acp`) |
 | HoneyPot → agent | stream-json | ACP | `agy acp --process-per-session` |
 | Agent → HoneyPot | `--mcp-config` | ACP `mcpServers` | ACP `mcpServers` (HTTP) |
 | Own sub-agents off | `--disallowedTools` | `agents.enabled = false`, and `multi_agent_v2` off because it takes precedence | custom agent with a `tools` list |
@@ -382,11 +385,16 @@ Consequences for the connector:
   `end_turn`: the connector must treat this as an error, and the names must be checked at startup.
 - The definition is read from `.agents/agents/` in the working folder. Start the session in the
   agent's own `session/` folder and give the worktree as an additional directory, so nothing is
-  added to the user's repository. **This arrangement is not tested yet.**
+  added to the user's repository. Verified with the real tool.
+- The user's own settings may approve everything (`toolPermission: always-proceed`), and then no
+  permission request arrives. The connector writes a `PreToolUse` hook in the session folder that
+  answers `force_ask`: every tool call asks again, and the user's settings are not touched. A hook
+  that fails lets the tool run, so ours only prints a file.
+- Model and effort are set per session with `session/set_config_option`.
 - It opened HoneyPot's MCP instructions by itself before the first call in both trials, so layer 1 of section 7 has a
   natural place there.
 
-Not tested: permission requests, long sessions, several agents in parallel, real code changes.
+Not tested: long sessions, several agents in parallel, real code changes.
 
 ### Others
 
@@ -445,7 +453,6 @@ histories that cannot be deleted (to be checked per tool).
 | Point | Proposal |
 |---|---|
 | Existing data | Look at its content before coding, then choose between conversion and a fresh start. |
-| Antigravity | Test the session folder arrangement and permission requests when writing the connector. |
 | Deleting Claude, Codex and Antigravity histories | Check per tool; otherwise report what remains. |
 | Limits of section 4 | Adjust after the first real large task. |
 | Free chats | Unchanged; "turn into a task" copies the useful content into the task folder. |
@@ -464,10 +471,11 @@ histories that cannot be deleted (to be checked per tool).
 Each step is usable and testable on its own:
 
 1. **Task folder**: storage, linked projects, complete deletion.
-2. **Badge and tree**: every agent can create agents and worktrees, with limits.
+2. **Badge and tree**: every agent can create agents and worktrees, with limits. The agent tree,
+   its limits, and sleep and wake are done; named worktrees and `start_run` are not.
 3. **Documents and items**: publication, tracking, injected rules, end-of-turn check.
 4. **Antigravity connector.** Can be done in parallel with steps 2 and 3.
-5. **Sleep and wake**, integration of worktrees, restart after a crash.
+5. **Integration of worktrees**, long sleeps without a process, restart after a crash.
 6. **Dispatcher**: routing without any LLM.
 7. **Concierge per task**, last: by then most of the tracking works without it.
 

@@ -7,8 +7,9 @@
 //! - [`Harness`] / [`HarnessSession`]: the common contract.
 //! - [`fake::FakeHarness`]: replays scripted scenarios, with no LLM and no quota.
 //!
-//! Connectors: [`claude::ClaudeHarness`] (Claude Code CLI) and [`codex::CodexHarness`]
-//! (`codex-acp`, over [`acp`]).
+//! Connectors: [`claude::ClaudeHarness`] (Claude Code CLI), [`codex::CodexHarness`]
+//! (`codex-acp`) and [`antigravity::AntigravityHarness`] (`agy acp`), the last two over
+//! [`acp`].
 //!
 //! # Agent options per harness
 //!
@@ -19,16 +20,15 @@
 //!
 //! | Option | Claude Code | Codex | Antigravity | OpenCode | Pi | Fake |
 //! |---|---|---|---|---|---|---|
-//! | `mcp_servers` | `--mcp-config` | ACP `mcpServers` | no connector | no connector | no connector | recorded |
-//! | `skills` | session dir + `--add-dir` | no | no connector | no connector | no connector | recorded |
-//! | `tools.allow` | `--tools` | no | no connector | no connector | no connector | recorded |
-//! | `tools.deny` | `--disallowedTools` | a few `-c` switches | no connector | no connector | no connector | recorded |
-//! | `user_settings: false` | `--setting-sources project,local` | no | no connector | no connector | no connector | recorded |
+//! | `mcp_servers` | `--mcp-config` | ACP `mcpServers` | ACP `mcpServers` | no connector | no connector | recorded |
+//! | `skills` | session dir + `--add-dir` | no | no | no connector | no connector | recorded |
+//! | `tools.allow` | `--tools` | no | agent definition | no connector | no connector | recorded |
+//! | `tools.deny` | `--disallowedTools` | a few `-c` switches | agent definition | no connector | no connector | recorded |
+//! | `user_settings: false` | `--setting-sources project,local` | no | no | no connector | no connector | recorded |
 //!
-//! Antigravity, OpenCode and Pi have no connector yet. What their docs offer, for when one
-//! is written: OpenCode takes MCP servers over ACP and reads skills from `.opencode/skills`,
-//! `.claude/skills` and `.agents/skills`; Antigravity reads MCP servers only from
-//! `mcp_config.json` files and skills from `.agents/skills`; Pi has `--tools`,
+//! OpenCode and Pi have no connector yet. What their docs offer, for when one is written:
+//! OpenCode takes MCP servers over ACP and reads skills from `.opencode/skills`,
+//! `.claude/skills` and `.agents/skills`; Pi has `--tools`,
 //! `--exclude-tools`, `--skill <path>` and reads MCP servers only from `mcp.json`.
 //!
 //! Skills are copied ([`install_skills`]) into the session directory
@@ -36,6 +36,7 @@
 //! worktree or the home folder, and never as symlinks.
 
 pub mod acp;
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod doctor;

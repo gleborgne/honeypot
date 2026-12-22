@@ -7,6 +7,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use honeypot_core::HarnessKind;
 use honeypot_engine::HarnessRegistry;
+use honeypot_harness::antigravity::AntigravityHarness;
 use honeypot_harness::claude::ClaudeHarness;
 use honeypot_harness::codex::CodexHarness;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
@@ -43,7 +44,7 @@ pub struct FakeSetup {
 /// Where the harnesses come from.
 #[derive(Clone)]
 pub enum HarnessSetup {
-    /// Real Claude Code and Codex connectors, plus the fake one when asked.
+    /// Real Claude Code, Codex and Antigravity connectors, plus the fake one when asked.
     Real { fake: Option<FakeSetup> },
     /// A registry built by the caller (tests).
     Custom(HarnessRegistry),
@@ -57,6 +58,10 @@ impl HarnessSetup {
                 let mut registry = HarnessRegistry::new();
                 registry.register(HarnessKind::Claude, Arc::new(ClaudeHarness::default()));
                 registry.register(HarnessKind::Codex, Arc::new(CodexHarness::new()));
+                registry.register(
+                    HarnessKind::Antigravity,
+                    Arc::new(AntigravityHarness::new()),
+                );
                 if let Some(fake) = fake {
                     let script = match &fake.script {
                         Some(path) => FakeScript::from_file(path)

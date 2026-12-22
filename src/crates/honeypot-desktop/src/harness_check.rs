@@ -23,7 +23,7 @@ use crate::client::HarnessHealth;
 use crate::i18n::{tr, trf};
 
 /// The harnesses HoneyPot has a connector for, in display order.
-pub const KNOWN: [&str; 2] = ["claude", "codex"];
+pub const KNOWN: [&str; 3] = ["claude", "codex", "antigravity"];
 
 #[derive(Default)]
 struct State {
@@ -109,7 +109,7 @@ pub fn checking() -> bool {
     state().checking
 }
 
-/// `true` when `harness` (`claude`, `codex`) is known to be absent. Unknown → `false`: the app
+/// `true` when `harness` (`claude`, `codex`…) is known to be absent. Unknown → `false`: the app
 /// never warns on a guess.
 pub fn is_missing(harness: &str) -> bool {
     state()
@@ -171,6 +171,7 @@ pub fn label(harness: &str) -> &str {
     match harness {
         "claude" => "Claude Code",
         "codex" => "Codex",
+        "antigravity" => "Antigravity",
         other => other,
     }
 }
@@ -181,6 +182,11 @@ pub fn install_command(harness: &str) -> Option<&'static str> {
         "claude" => Some("npm install -g @anthropic-ai/claude-code"),
         // HoneyPot drives Codex through `codex-acp`; `codex` itself gives the login.
         "codex" => Some("npm install -g @openai/codex @zed-industries/codex-acp"),
+        // No npm package: Google's own installer.
+        "antigravity" if cfg!(windows) => {
+            Some("irm https://antigravity.google/cli/install.ps1 | iex")
+        }
+        "antigravity" => Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
         _ => None,
     }
 }
@@ -234,7 +240,7 @@ mod tests {
     fn every_known_harness_has_a_name_and_an_install_command() {
         for harness in KNOWN {
             assert_ne!(label(harness), harness);
-            assert!(install_command(harness).is_some_and(|c| c.starts_with("npm ")));
+            assert!(install_command(harness).is_some());
         }
     }
 

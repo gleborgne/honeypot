@@ -29,11 +29,8 @@
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
 use honeypot_core::capabilities::codex_tool_switch;
-use honeypot_process::{ProcessError, SpawnSpec, SupervisedChild};
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::ChildStderr;
 
-use crate::acp::AcpSession;
+use crate::acp::{self, AcpOptions};
 use crate::{Harness, HarnessError, HarnessSession, SessionSpec};
 
 /// Harness that launches `codex-acp` and talks ACP to it.
@@ -94,33 +91,6 @@ impl CodexHarness {
     }
 }
 
-/// The single place where the agent process is spawned: through [`honeypot_process`], so
-/// the whole `codex-acp` process tree (and the commands it runs) dies with HoneyPot (§14).
-fn spawn_process(
-    program: &str,
-    args: &[String],
-    spec: &SessionSpec,
-) -> Result<SupervisedChild, ProcessError> {
-    let mut process = SpawnSpec::new(program).args(args);
-    if !spec.workdir.as_os_str().is_empty() {
-        process = process.cwd(&spec.workdir);
-    }
-    for (key, value) in &spec.env {
-        process = process.env(key, value);
-    }
-    SupervisedChild::spawn(&process)
-}
-
-/// Drains the agent's stderr (a full pipe would block it) into debug logs.
-fn drain_stderr(stderr: ChildStderr) {
-    tokio::spawn(async move {
-        let mut lines = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            tracing::debug!(target: "honeypot_harness::codex", "{line}");
-        }
-    });
-}
-
 #[async_trait]
 impl Harness for CodexHarness {
     fn kind(&self) -> HarnessKind {
@@ -129,16 +99,7 @@ impl Harness for CodexHarness {
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
         let args = self.args_for(&spec);
-        let mut child = spawn_process(&self.program, &args, &spec)
-            .map_err(|e| HarnessError::Spawn(e.to_string()))?;
-        if let Some(stderr) = child.stderr.take() {
-            drain_stderr(stderr);
-        }
-        let (stdin, stdout) = match (child.stdin.take(), child.stdout.take()) {
-            (Some(i), Some(o)) => (i, o),
-            _ => return Err(HarnessError::Spawn("stdio pipes unavailable".into())),
-        };
-        let session = AcpSession::connect(stdout, stdin, Some(child), &spec).await?;
+        let session = acp::launch(&self.program, &args, &spec, AcpOptions::default()).await?;
         Ok(Box::new(session))
     }
 }

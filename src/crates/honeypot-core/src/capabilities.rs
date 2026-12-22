@@ -154,8 +154,7 @@ impl AgentOption {
 impl HarnessKind {
     /// Whether the connector of this harness honours `option` (support table in
     /// `honeypot-harness` and spec §6). The fake harness accepts everything (it plays a
-    /// script). Harnesses without a connector yet (Antigravity, OpenCode, Pi) support
-    /// nothing.
+    /// script). Harnesses without a connector yet (OpenCode, Pi) support nothing.
     pub fn supports(self, option: AgentOption) -> bool {
         match self {
             Self::Claude | Self::Fake => true,
@@ -164,9 +163,41 @@ impl HarnessKind {
             // skills only from its cwd / home folder, and keeps its settings and login in
             // the same `CODEX_HOME`.
             Self::Codex => matches!(option, AgentOption::McpServers | AgentOption::ToolsDeny),
-            Self::Antigravity | Self::Opencode | Self::Pi => false,
+            // MCP servers go through ACP `session/new`; the built-in tools are the explicit
+            // list of the agent definition HoneyPot writes. Skills and user settings are
+            // not handled.
+            Self::Antigravity => matches!(
+                option,
+                AgentOption::McpServers | AgentOption::ToolsAllow | AgentOption::ToolsDeny
+            ),
+            Self::Opencode | Self::Pi => false,
         }
     }
+}
+
+/// The built-in tools HoneyPot can give an Antigravity agent. None of them delegates to
+/// another agent; a name `agy` does not know makes every turn fail, so no other is emitted.
+pub const ANTIGRAVITY_TOOLS: [&str; 4] = ["read_file", "write_file", "edit_file", "run_command"];
+
+/// The Antigravity name of a tool of `tools.allow` / `tools.deny`, if it is one of
+/// [`ANTIGRAVITY_TOOLS`]. Claude Code names are accepted too.
+pub fn antigravity_tool(tool: &str) -> Option<&'static str> {
+    let name = match tool.trim() {
+        "Read" => "read_file",
+        "Write" => "write_file",
+        "Edit" => "edit_file",
+        "Bash" | "shell" => "run_command",
+        other => other,
+    };
+    ANTIGRAVITY_TOOLS.into_iter().find(|t| *t == name)
+}
+
+/// True for a `tools.deny` entry Antigravity cannot honour: a tool of an MCP server (they
+/// are inherited whole) or a rule on a tool's arguments (`Bash(rm *)`). Any other name is
+/// either removed or not available in the first place.
+pub fn antigravity_deny_unsupported(entry: &str) -> bool {
+    let entry = entry.trim();
+    !hides_honeypot_tools(entry) && (entry.starts_with("mcp__") || entry.contains('('))
 }
 
 /// The Codex config override (`key=value`, TOML value) that removes a built-in tool named in
@@ -216,6 +247,28 @@ mod tests {
         for entry in ["WebFetch", "mcp__github", "mcp__github__*", "Bash(rm *)"] {
             assert!(!hides_honeypot_tools(entry), "{entry}");
         }
+    }
+
+    #[test]
+    fn antigravity_support_is_limited() {
+        let kind = HarnessKind::Antigravity;
+        for option in [
+            AgentOption::McpServers,
+            AgentOption::ToolsAllow,
+            AgentOption::ToolsDeny,
+        ] {
+            assert!(kind.supports(option), "{option:?}");
+        }
+        assert!(!kind.supports(AgentOption::Skills));
+        assert!(!kind.supports(AgentOption::NoUserSettings));
+
+        assert_eq!(antigravity_tool("Bash"), Some("run_command"));
+        assert_eq!(antigravity_tool("edit_file"), Some("edit_file"));
+        assert_eq!(antigravity_tool("create_file"), None);
+        assert!(antigravity_deny_unsupported("mcp__github"));
+        assert!(antigravity_deny_unsupported("Bash(rm *)"));
+        assert!(!antigravity_deny_unsupported("WebFetch"));
+        assert!(!antigravity_deny_unsupported("mcp__*"));
     }
 
     #[test]

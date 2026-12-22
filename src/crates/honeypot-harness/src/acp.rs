@@ -52,11 +52,13 @@
 //! accumulated text is flushed as one `Message` before each tool call and at end of turn.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 
-use honeypot_process::SupervisedChild;
+use honeypot_process::{SpawnSpec, SupervisedChild};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::ChildStderr;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -66,6 +68,59 @@ use crate::{
 };
 
 const PROTOCOL_VERSION: u64 = 1;
+
+/// Grace period between closing the agent's input and killing its process tree.
+const STOP_GRACE: Duration = Duration::from_millis(300);
+
+/// How a session is resumed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ResumeMethod {
+    /// `session/load`: the agent replays the history (dropped here).
+    #[default]
+    Load,
+    /// `session/resume`: no replay.
+    Resume,
+}
+
+impl ResumeMethod {
+    fn method(self) -> &'static str {
+        match self {
+            Self::Load => "session/load",
+            Self::Resume => "session/resume",
+        }
+    }
+}
+
+/// Where an ACP agent departs from the default behaviour. The default is what `codex-acp`
+/// expects.
+#[derive(Debug, Clone, Default)]
+pub struct AcpOptions {
+    pub resume: ResumeMethod,
+    /// `_meta` of the request that opens or resumes the session (agent-specific).
+    pub meta: Option<Value>,
+    /// For an agent that answers `end_turn` even when it failed: a turn ending so with no
+    /// message and no tool call at all is reported as this error, not as a completed turn.
+    pub empty_turn_error: Option<String>,
+    /// Kill the process tree on stop without waiting for a clean exit: for an agent whose
+    /// front process may exit and leave its workers behind.
+    pub kill_on_stop: bool,
+    /// For an agent whose tool calls do not carry the names and fields the permission policy
+    /// knows. Without it a tool is named by its `title`, as `codex-acp` expects.
+    pub tools: Option<Arc<dyn ToolTranslator>>,
+    /// `(configId, value)` pairs set with `session/set_config_option`, in this order, once
+    /// the session is opened or resumed. A refused value fails the start.
+    pub config: Vec<(&'static str, String)>,
+}
+
+/// Reads the tool calls of one agent.
+pub trait ToolTranslator: std::fmt::Debug + Send + Sync {
+    /// The name and input of `tool_call`, in the vocabulary of the permission policy
+    /// (`Bash` with `command`, `Write` with `file_path`, `mcp__server__tool`…).
+    fn translate(&self, tool_call: &Value) -> (String, Value);
+    /// Allowed at once, without asking the permission policy or the human. Takes what
+    /// [`ToolTranslator::translate`] returned.
+    fn pre_approved(&self, tool: &str, input: &Value) -> bool;
+}
 
 /// A decoded line coming from the agent.
 #[derive(Debug)]
@@ -153,6 +208,47 @@ pub struct AcpSession {
     system_prompt: Option<String>,
     /// `agentCapabilities.promptCapabilities.image` of the `initialize` result.
     images: bool,
+    options: AcpOptions,
+    /// The running turn produced a message, a tool call or a permission request.
+    turn_active: bool,
+}
+
+/// Launches an ACP agent process and connects to it over its stdio. The process goes through
+/// [`honeypot_process`], so the whole tree (and the commands it runs) dies with HoneyPot
+/// (§14). It starts in `spec.workdir` with `spec.env`.
+pub(crate) async fn launch(
+    program: &str,
+    args: &[String],
+    spec: &SessionSpec,
+    options: AcpOptions,
+) -> Result<AcpSession, HarnessError> {
+    let mut process = SpawnSpec::new(program).args(args);
+    if !spec.workdir.as_os_str().is_empty() {
+        process = process.cwd(&spec.workdir);
+    }
+    for (key, value) in &spec.env {
+        process = process.env(key, value);
+    }
+    let mut child =
+        SupervisedChild::spawn(&process).map_err(|e| HarnessError::Spawn(e.to_string()))?;
+    if let Some(stderr) = child.stderr.take() {
+        drain_stderr(stderr);
+    }
+    let (stdin, stdout) = match (child.stdin.take(), child.stdout.take()) {
+        (Some(i), Some(o)) => (i, o),
+        _ => return Err(HarnessError::Spawn("stdio pipes unavailable".into())),
+    };
+    AcpSession::connect_with(stdout, stdin, Some(child), spec, options).await
+}
+
+/// Drains the agent's stderr (a full pipe would block it) into debug logs.
+fn drain_stderr(stderr: ChildStderr) {
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            tracing::debug!(target: "honeypot_harness::acp", "{line}");
+        }
+    });
 }
 
 impl Drop for AcpSession {
@@ -172,6 +268,17 @@ impl AcpSession {
         child: Option<SupervisedChild>,
         spec: &SessionSpec,
     ) -> Result<Self, HarnessError> {
+        Self::connect_with(reader, writer, child, spec, AcpOptions::default()).await
+    }
+
+    /// [`AcpSession::connect`] for an agent that needs [`AcpOptions`].
+    pub async fn connect_with(
+        reader: impl AsyncRead + Send + Unpin + 'static,
+        writer: impl AsyncWrite + Send + Unpin + 'static,
+        child: Option<SupervisedChild>,
+        spec: &SessionSpec,
+        options: AcpOptions,
+    ) -> Result<Self, HarnessError> {
         let (tx, rx) = mpsc::unbounded_channel();
         let reader_task = tokio::spawn(read_loop(reader, tx));
         let mut session = Self {
@@ -189,6 +296,8 @@ impl AcpSession {
             closed: false,
             system_prompt: None,
             images: false,
+            options,
+            turn_active: false,
         };
         session.handshake(spec).await?;
         Ok(session)
@@ -221,10 +330,14 @@ impl AcpSession {
         if !spec.additional_dirs.is_empty() {
             params["additionalDirectories"] = json!(spec.additional_dirs);
         }
+        if let Some(meta) = &self.options.meta {
+            params["_meta"] = meta.clone();
+        }
         if let Some(resume) = &spec.resume {
             params["sessionId"] = json!(resume);
             // History replay arrives as session/update notifications: dropped.
-            self.request("session/load", params, true).await?;
+            self.request(self.options.resume.method(), params, true)
+                .await?;
             self.session_id = resume.clone();
         } else {
             let result = self.request("session/new", params, false).await?;
@@ -234,6 +347,11 @@ impl AcpSession {
                 .ok_or_else(|| HarnessError::Spawn("session/new returned no sessionId".into()))?
                 .to_owned();
             self.system_prompt = spec.system_prompt.clone();
+        }
+        for (id, value) in self.options.config.clone() {
+            let params = json!({"sessionId": self.session_id, "configId": id, "value": value});
+            self.request("session/set_config_option", params, false)
+                .await?;
         }
         self.events.push_back(HarnessEvent::SessionStarted {
             session_id: self.session_id.clone(),
@@ -301,6 +419,7 @@ impl AcpSession {
         }))
         .await?;
         self.turn = Some(id);
+        self.turn_active = false;
         Ok(())
     }
 
@@ -316,7 +435,7 @@ impl AcpSession {
             }
             Incoming::Request { id, method, params } => {
                 if method == "session/request_permission" && !drop_updates {
-                    self.handle_permission(id, &params);
+                    self.handle_permission(id, &params).await;
                 } else {
                     let reply = json!({
                         "jsonrpc": "2.0", "id": id,
@@ -350,6 +469,7 @@ impl AcpSession {
                     && let Some(text) = content.and_then(|c| c.get("text")).and_then(Value::as_str)
                     && !text.is_empty()
                 {
+                    self.turn_active = true;
                     self.message_buf.push_str(text);
                     self.events.push_back(HarnessEvent::MessageDelta {
                         text: text.to_owned(),
@@ -357,19 +477,28 @@ impl AcpSession {
                 }
             }
             Some("tool_call") => {
+                self.turn_active = true;
                 self.flush_message();
                 let id = str_of("toolCallId").unwrap_or_default().to_owned();
-                let name = str_of("title")
-                    .or_else(|| str_of("name"))
-                    .or_else(|| str_of("kind"))
-                    .unwrap_or("tool")
-                    .to_owned();
-                let input = update.get("rawInput").cloned().unwrap_or(Value::Null);
+                let (name, input) = match &self.options.tools {
+                    Some(tools) => tools.translate(update),
+                    None => (
+                        str_of("title")
+                            .or_else(|| str_of("name"))
+                            .or_else(|| str_of("kind"))
+                            .unwrap_or("tool")
+                            .to_owned(),
+                        update.get("rawInput").cloned().unwrap_or(Value::Null),
+                    ),
+                };
                 self.events
                     .push_back(HarnessEvent::ToolCall { id, name, input });
                 self.maybe_tool_result(update);
             }
-            Some("tool_call_update") => self.maybe_tool_result(update),
+            Some("tool_call_update") => {
+                self.turn_active = true;
+                self.maybe_tool_result(update);
+            }
             _ => {}
         }
     }
@@ -395,27 +524,45 @@ impl AcpSession {
         });
     }
 
-    fn handle_permission(&mut self, rpc_id: Value, params: &Value) {
+    async fn handle_permission(&mut self, rpc_id: Value, params: &Value) {
         let request_id = match &rpc_id {
             Value::String(s) => s.clone(),
             other => other.to_string(),
         };
         let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
         let field = |k: &str| tool_call.get(k).and_then(Value::as_str);
-        let tool = field("title")
-            .or_else(|| field("kind"))
-            .or_else(|| field("toolCallId"))
-            .unwrap_or("tool")
-            .to_owned();
-        let input = tool_call.get("rawInput").cloned().unwrap_or(Value::Null);
+        let (tool, input) = match &self.options.tools {
+            Some(tools) => tools.translate(&tool_call),
+            None => (
+                field("title")
+                    .or_else(|| field("kind"))
+                    .or_else(|| field("toolCallId"))
+                    .unwrap_or("tool")
+                    .to_owned(),
+                tool_call.get("rawInput").cloned().unwrap_or(Value::Null),
+            ),
+        };
+        let pre_approved = self
+            .options
+            .tools
+            .as_ref()
+            .is_some_and(|tools| tools.pre_approved(&tool, &input));
         let options = params
             .get("options")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        self.turn_active = true;
         self.flush_message();
         self.permissions
             .insert(request_id.clone(), PendingPermission { rpc_id, options });
+        if pre_approved {
+            // A write error means the agent is gone: the reader reports it.
+            let _ = self
+                .answer_permission(&request_id, PermissionDecision::Allow)
+                .await;
+            return;
+        }
         self.events.push_back(HarnessEvent::PermissionRequested {
             request_id,
             tool,
@@ -435,7 +582,15 @@ impl AcpSession {
                         output_tokens: get("outputTokens")?,
                     })
                 });
-                self.events.push_back(HarnessEvent::TurnCompleted { usage });
+                let end_turn = value.get("stopReason").and_then(Value::as_str) == Some("end_turn");
+                match &self.options.empty_turn_error {
+                    Some(message) if end_turn && !self.turn_active => {
+                        self.events.push_back(HarnessEvent::Error {
+                            message: message.clone(),
+                        });
+                    }
+                    _ => self.events.push_back(HarnessEvent::TurnCompleted { usage }),
+                }
             }
             Err(err) => self.events.push_back(error_event(&err)),
         }
@@ -679,14 +834,13 @@ impl HarnessSession for AcpSession {
             let _ = self.write(&cancel).await;
             let _ = self.writer.shutdown().await;
             if let Some(child) = &mut self.child {
-                // Short grace period for a clean exit, then kill.
-                if tokio::time::timeout(Duration::from_millis(300), child.wait())
-                    .await
-                    .is_err()
-                {
-                    child.kill_tree();
-                    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+                // Short grace period for a clean exit, then kill what is left of the tree
+                // (subprocesses may outlive the agent).
+                if !self.options.kill_on_stop {
+                    let _ = tokio::time::timeout(STOP_GRACE, child.wait()).await;
                 }
+                child.kill_tree();
+                let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
             }
         }
         self.closed = true;

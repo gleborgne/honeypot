@@ -20,7 +20,7 @@ pub const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HarnessHealth {
     pub harness: HarnessKind,
-    /// The command HoneyPot launches (`claude`, `codex-acp`).
+    /// The command HoneyPot launches (`claude`, `codex-acp`, `agy`).
     pub program: String,
     /// The command was found.
     pub installed: bool,
@@ -35,7 +35,11 @@ pub struct HarnessHealth {
 /// The harnesses that have a connector, checked one after the other.
 pub async fn check_all() -> Vec<HarnessHealth> {
     let mut all = Vec::new();
-    for kind in [HarnessKind::Claude, HarnessKind::Codex] {
+    for kind in [
+        HarnessKind::Claude,
+        HarnessKind::Codex,
+        HarnessKind::Antigravity,
+    ] {
         if let Some(health) = check(kind).await {
             all.push(health);
         }
@@ -50,6 +54,8 @@ pub async fn check(kind: HarnessKind) -> Option<HarnessHealth> {
         HarnessKind::Claude => ("claude", "claude", claude_logged_in(home.as_deref())),
         // HoneyPot runs `codex-acp`; the `codex` CLI gives the version.
         HarnessKind::Codex => ("codex-acp", "codex", codex_logged_in(home.as_deref())),
+        // Where `agy` keeps its login cannot be told without running it.
+        HarnessKind::Antigravity => ("agy", "agy", None),
         _ => return None,
     };
     let path = find_program(program);
