@@ -8,7 +8,6 @@
 //! Virtual artifacts provided by the engine:
 //! - `task.md` (statement of the task) and `execution.diff` (current diff, computed on
 //!   demand) are shared by every scope;
-//! - `workstreams.md` (state of the task's workstreams, generated on demand, §8) is shared too;
 //! - `human_feedback.md` (last human feedback of a `human_gate`) is per scope.
 
 use std::fs;
@@ -19,8 +18,6 @@ use crate::error::EngineError;
 pub const TASK_MD: &str = "task.md";
 pub const EXECUTION_DIFF: &str = "execution.diff";
 pub const HUMAN_FEEDBACK_MD: &str = "human_feedback.md";
-/// State of the workstreams of the task: title, project, final state, PR links, merge order.
-pub const WORKSTREAMS_MD: &str = "workstreams.md";
 pub const SUMMARY_MD: &str = "summary.md";
 /// Folder of the artifacts root holding the images pasted into the task description.
 pub const TASK_ATTACHMENTS_DIR: &str = "attachments";
@@ -31,7 +28,7 @@ pub const VERDICT: &str = "verdict";
 
 /// Artifacts shared by every scope, stored at the root of the artifacts folder.
 fn is_shared(name: &str) -> bool {
-    name == TASK_MD || name == EXECUTION_DIFF || name == WORKSTREAMS_MD
+    name == TASK_MD || name == EXECUTION_DIFF
 }
 
 /// Artifacts that only the engine writes.

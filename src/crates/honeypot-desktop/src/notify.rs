@@ -56,8 +56,7 @@ fn wants(prefs: &NotifyPrefs, body: &DecisionBody) -> bool {
         DecisionBody::Question { .. } | DecisionBody::StepFailure { .. } => prefs.question,
         DecisionBody::PlanReview { .. }
         | DecisionBody::DiffReview { .. }
-        | DecisionBody::TaskProposal { .. }
-        | DecisionBody::LaunchApproval { .. } => prefs.review,
+        | DecisionBody::TaskProposal { .. } => prefs.review,
         DecisionBody::StuckAlert { .. } => prefs.stalled,
     }
 }
@@ -200,7 +199,6 @@ fn decision_summary(lang: &str, d: &Decision) -> (&'static str, String) {
         DecisionBody::DiffReview { summary, .. } => ("ui.notify.review", summary.as_str()),
         DecisionBody::StepFailure { error, .. } => ("ui.notify.step_failure", error.as_str()),
         DecisionBody::TaskProposal { title, .. } => ("ui.notify.proposal", title.as_str()),
-        DecisionBody::LaunchApproval { title, .. } => ("ui.notify.launch", title.as_str()),
         DecisionBody::StuckAlert { rule, details, .. } => {
             let sentence = viewmodel::stall_sentence_with(&|k, a| tr(lang, k, a), *rule, details);
             return ("ui.notify.stalled", sentence);
@@ -339,7 +337,6 @@ mod tests {
             step: "s1".into(),
             minutes_ago: 0,
             body,
-            link: None,
             overdue: false,
         }
     }
@@ -376,8 +373,6 @@ mod tests {
             depends_on: Vec::new(),
             depends_on_title: None,
             activity: Default::default(),
-            parent: None,
-            workstreams: None,
         }
     }
 

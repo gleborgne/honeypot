@@ -29,10 +29,7 @@ pub use execution::{
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes, last_activity};
 pub use project::{ChatRecord, ProjectState};
-pub use task::{
-    ExecutionRef, LaunchRefusal, LaunchRequest, ProgressNote, ProposalRecord, RoutedQuestion,
-    ScheduledLaunch, TaskRecord, TaskState,
-};
+pub use task::{ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 
 /// State computed from a journal of `Self::Event`.

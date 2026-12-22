@@ -179,15 +179,12 @@ impl SchedulerLimits {
 /// Why a working agent gave its slot back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WaitReason {
-    /// Agent in `wait_agent`, or asleep until the agents it created finish.
+    /// Agent in `wait_agent`, or asleep until the agents and the runs it started finish.
     SubAgents,
     /// Agent in `ask_human`.
     Human,
     /// Agent waiting for a permission decision.
     Permission,
-    /// Supervisor in `wait_task` (workstreams of other projects, §8). Not a human wait:
-    /// the agent process is not parked.
-    Workstreams,
 }
 
 impl WaitReason {

@@ -23,7 +23,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::workstreams::ParentLink;
+use super::runs::OriginView;
 use super::{ApiJson, execution_id};
 use crate::AppState;
 use crate::core::{Core, Frame, NewTask, StoredProposal};
@@ -93,10 +93,9 @@ struct InboxItem {
     task: TaskId,
     task_title: Option<String>,
     project_name: Option<String>,
-    /// The parent task when the execution is a workstream's (§8): the item shows under
-    /// it, labelled with its origin (`project_name` · `agent`).
+    /// Set when the execution is a run that an agent started.
     #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<ParentLink>,
+    origin: Option<OriginView>,
     /// Waits for longer than `stall_alerts.human_wait_hours` ("attente humaine longue").
     overdue: bool,
 }
@@ -112,11 +111,17 @@ pub struct AlertItem {
     task_title: Option<String>,
     project_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<ParentLink>,
+    origin: Option<OriginView>,
     step: Option<StepId>,
     agent: Option<String>,
     since: Timestamp,
     details: StallDetails,
+}
+
+fn origin_of(core: &Core, task: &TaskId, execution: &ExecutionId) -> Option<OriginView> {
+    let board = core.board();
+    let run = board.tasks.get(task)?.execution(execution)?;
+    run.origin.as_ref().map(OriginView::from)
 }
 
 /// The stall alerts of the live executions that the human did not dismiss; none when the
@@ -139,9 +144,7 @@ pub fn alert_items(core: &Core) -> Vec<AlertItem> {
         let task_title = project
             .as_ref()
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
-        let parent = core
-            .parent_of(&exec.task)
-            .map(|p| super::workstreams::parent_link(core, &p));
+        let origin = origin_of(core, &exec.task, &id);
         for alert in alerts {
             if project
                 .as_ref()
@@ -157,7 +160,7 @@ pub fn alert_items(core: &Core) -> Vec<AlertItem> {
                 task: exec.task.clone(),
                 task_title: task_title.clone(),
                 project_name: core.project_name(&exec.project),
-                parent: parent.clone(),
+                origin: origin.clone(),
                 step: alert.step,
                 agent: alert.agent,
                 since: alert.since,
@@ -173,7 +176,7 @@ pub fn alert_items(core: &Core) -> Vec<AlertItem> {
 /// gates; each group by age.
 fn priority(kind: &str) -> u8 {
     match kind {
-        "permission" | "question" | "ask_human" | "ask_parent" => 0,
+        "permission" | "question" | "ask_human" => 0,
         _ => 1,
     }
 }
@@ -216,7 +219,6 @@ pub async fn list(State(state): State<AppState>) -> Json<Value> {
         "items": inbox_items(core),
         "alerts": alert_items(core),
         "proposals": proposal_items(core),
-        "launches": super::workstreams::launch_items(core),
     }))
 }
 
@@ -232,27 +234,13 @@ fn inbox_items(core: &Core) -> Vec<InboxItem> {
             .project_board(&exec.project)
             .ok()
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
-        let parent = core
-            .parent_of(&exec.task)
-            .map(|p| super::workstreams::parent_link(core, &p));
-        for mut pending in pending_views(&st) {
-            // A question to the parent supervisor reaches the human only once escalated.
-            if pending.kind == "ask_parent" {
-                if super::workstreams::hidden_from_inbox(core, &pending.request) {
-                    continue;
-                }
-                if pending.agent.is_none() {
-                    pending.agent = core
-                        .project_board(&exec.project)
-                        .ok()
-                        .and_then(|s| s.question(&pending.request).map(|(_, q)| q.agent.clone()));
-                }
-            }
+        let origin = origin_of(core, &exec.task, &id);
+        for pending in pending_views(&st) {
             let overdue =
                 stall.enabled && is_overdue(pending.requested_at, now, stall.human_wait_hours);
             items.push(InboxItem {
                 overdue,
-                parent: parent.clone(),
+                origin: origin.clone(),
                 pending,
                 execution: id.clone(),
                 project: exec.project.clone(),

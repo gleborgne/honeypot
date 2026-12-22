@@ -12,19 +12,14 @@
 //! `tool_call` events of their stream (see [`engine_tool_name`]).
 
 mod ops;
-mod workstream_ops;
 
 use std::fmt;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use honeypot_core::{
-    ExecutionId, HumanAnswer, PermissionDecision, RequestId, StepId, WorkstreamStart,
-};
+use honeypot_core::{ExecutionId, HumanAnswer, PermissionDecision, StepId};
 use serde::{Deserialize, Serialize};
-
-use crate::workstreams::{DelegateOutcome, WorkstreamSummary};
 
 pub(crate) use ops::dispatch;
 
@@ -145,7 +140,8 @@ pub struct VerdictRecord {
     pub step_local: String,
 }
 
-/// Result of a sub-agent, returned by `wait_agent`.
+/// Result of an agent, or of a run (whose id stands for the agent id), returned by
+/// `wait_agent`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubAgentResult {
     pub agent: AgentId,
@@ -156,6 +152,18 @@ pub struct SubAgentResult {
     pub message: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+}
+
+impl SubAgentResult {
+    pub(crate) fn failed(agent: AgentId, name: String, error: String) -> Self {
+        Self {
+            agent,
+            name,
+            succeeded: false,
+            message: None,
+            error: Some(error),
+        }
+    }
 }
 
 /// Result of `run_check`.
@@ -210,7 +218,7 @@ pub enum ToolRequest {
         append: bool,
     },
     SendMessage {
-        /// Agent id or agent name.
+        /// Agent id, agent name, or the id of a run of the task.
         to: String,
         text: String,
     },
@@ -249,15 +257,15 @@ pub enum ToolRequest {
         base: Option<String>,
     },
     WaitAgent {
-        /// Empty: every agent the caller created.
+        /// Empty: every agent the caller created and every run it started.
         #[serde(default)]
         agents: Vec<AgentId>,
     },
-    /// Status of an agent below the caller, with its result once it ended.
+    /// Status of an agent (or a run) below the caller, with its result once it ended.
     ReadResult {
         agent: AgentId,
     },
-    /// Stops an agent below the caller, and everything below it.
+    /// Stops an agent (or a run) below the caller, and everything below it.
     StopAgent {
         agent: AgentId,
     },
@@ -287,69 +295,27 @@ pub enum ToolRequest {
         #[serde(default)]
         success_criteria: Vec<String>,
     },
-    /// Creates a workstream in another project (§8). Supervisors only.
-    DelegateTask {
-        /// Target project (folder name), listed in `delegate_to` of the caller's project.
-        project: String,
-        /// Short slug, unique per parent task: a second call with the same key creates
-        /// nothing new.
+    /// Starts a whole recipe inside the task, in its own worktree (see [`crate::runs`]).
+    /// Returns at once. Supervisors only.
+    StartRun {
+        /// Unique in the caller's run: the same key gives the same run back.
         key: String,
-        title: String,
+        prompt: String,
+        /// Absent: the key.
         #[serde(default)]
-        description: String,
-        #[serde(default)]
-        success_criteria: Vec<String>,
+        title: Option<String>,
+        /// Absent: the default one of the project.
         #[serde(default)]
         orchestration: Option<String>,
+        /// A project linked to the task. Absent: the project of the caller.
         #[serde(default)]
-        start: WorkstreamStart,
-        /// Artifacts of the caller's execution copied into the workstream.
+        project: Option<String>,
+        /// Empty: every repository of the caller, or of the other project.
+        #[serde(default)]
+        repos: Vec<String>,
+        /// Artifacts of the caller copied into the run.
         #[serde(default)]
         inputs: Vec<String>,
-        /// New run of a finished workstream with the same key.
-        #[serde(default)]
-        relaunch: bool,
-    },
-    /// Waits for workstreams of the caller's task to end (or for a question, or the
-    /// timeout). Supervisors only.
-    WaitTask {
-        /// Keys or task ids; empty = every `now` workstream of the task.
-        #[serde(default)]
-        tasks: Vec<String>,
-        #[serde(default)]
-        timeout_seconds: Option<u64>,
-    },
-    /// Where the workstreams of the caller's task stand (non-blocking). Supervisors only.
-    TaskStatus {
-        /// A key or a task id; absent = every workstream.
-        #[serde(default)]
-        task: Option<String>,
-    },
-    /// Sends a message to the agents of a running workstream. Supervisors only.
-    MessageTask {
-        /// A key or a task id.
-        task: String,
-        text: String,
-    },
-    /// A short progress note to the parent task. Agents of a workstream only.
-    ReportProgress {
-        note: String,
-    },
-    /// A technical question to the parent supervisor (the human when it cannot
-    /// answer). Agents of a workstream only.
-    AskParent {
-        question: String,
-    },
-    /// Answers a workstream question. Supervisors only.
-    AnswerQuestion {
-        id: RequestId,
-        answer: String,
-    },
-    /// Hands a workstream question to the human. Supervisors only.
-    EscalateQuestion {
-        id: RequestId,
-        #[serde(default)]
-        note: Option<String>,
     },
 }
 
@@ -374,14 +340,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "write_artifact",
     "submit_verdict",
     "propose_task",
-    "delegate_task",
-    "wait_task",
-    "task_status",
-    "message_task",
-    "report_progress",
-    "ask_parent",
-    "answer_question",
-    "escalate_question",
+    "start_run",
 ];
 
 /// The HoneyPot tool called by `name`, if any: accepts the bare name and the
@@ -479,13 +438,14 @@ pub enum ToolResponse {
         name: String,
         path: String,
     },
-    Delegated(DelegateOutcome),
-    /// `task_status`, `wait_task`. `final` = every listed workstream ended; `false` when
-    /// `wait_task` returned early (a question waits, or the timeout).
-    Workstreams {
-        #[serde(rename = "final")]
-        all_final: bool,
-        workstreams: Vec<WorkstreamSummary>,
+    RunStarted {
+        run: AgentId,
+        orchestration: String,
+        /// The same in every repository of the run.
+        branch: String,
+        /// The caller's run already had it (same `key`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        existing: bool,
     },
 }
 
@@ -541,6 +501,7 @@ impl From<crate::error::EngineError> for ToolError {
         let code = match &e {
             E::InvalidArtifactName(_) | E::UnknownRepo(_) => ToolErrorCode::InvalidInput,
             E::UnknownExecution(_) | E::UnknownRequest(_) => ToolErrorCode::NotFound,
+            E::UncommittedChanges(_) => ToolErrorCode::Refused,
             _ => ToolErrorCode::Internal,
         };
         Self::new(code, e.to_string())

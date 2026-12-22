@@ -259,18 +259,18 @@
       "type": "object"
     },
     "default_orchestration": {
-      "description": "Orchestration used for a workstream created in this project when the supervisor\nproposes none (§8).",
+      "description": "Orchestration of the runs that agents start in this project (`start_run`, §8) when\nthey name none.",
       "type": [
         "string",
         "null"
       ]
     },
     "delegate_auto_launch": {
-      "description": "Workstreams that a supervisor creates in THIS project start without the human's\napproval (§8). Off by default: the launch is an inbox decision.",
+      "description": "Deprecated and ignored.",
       "type": "boolean"
     },
     "delegate_to": {
-      "description": "Projects a supervisor of this project may create workstreams in (`delegate_task`, §8),\nby folder name.",
+      "description": "Deprecated and ignored: agents start runs in the projects linked to the task (§8).\nStill accepted, like the next three, so that existing `project.yaml` files keep loading.",
       "items": {
         "type": "string"
       },
@@ -291,7 +291,7 @@
       ]
     },
     "max_workstreams": {
-      "description": "Deprecated and ignored: workstreams are no longer limited per task. Still accepted\nso that existing `project.yaml` files keep loading.",
+      "description": "Deprecated and ignored.",
       "format": "uint32",
       "minimum": 0,
       "type": [
@@ -303,7 +303,7 @@
       "type": "string"
     },
     "parent_answer_timeout_minutes": {
-      "description": "Minutes a workstream question (`ask_parent`) waits for a supervisor of this\nproject before it goes to the human (§8). Default 10.",
+      "description": "Deprecated and ignored.",
       "format": "uint32",
       "minimum": 0,
       "type": [

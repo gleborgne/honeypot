@@ -266,7 +266,6 @@ fn the_board_is_read_from_the_task_folders() {
             success_criteria: vec![],
             ticket_url: None,
             external_content: false,
-            parent: None,
         })
         .unwrap();
         if task == "t1" {
@@ -274,6 +273,7 @@ fn the_board_is_read_from_the_task_folders() {
                 execution: "e1".into(),
                 project: "p".into(),
                 orchestration: "default".into(),
+                origin: None,
             })
             .unwrap();
             write_all(&folder.run_events(&"e1".into()), execution_script());

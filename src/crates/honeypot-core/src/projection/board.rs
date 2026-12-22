@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::task::{ProposalRecord, RoutedQuestion, ScheduledLaunch, TaskRecord, TaskState};
-use crate::{ExecutionId, ExecutionStatus, KanbanColumn, ProjectId, RequestId, TaskId};
+use super::task::{ProposalRecord, ScheduledLaunch, TaskRecord, TaskState};
+use crate::{ExecutionId, ExecutionStatus, KanbanColumn, ProjectId, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TaskBoard {
@@ -83,45 +83,15 @@ impl TaskBoard {
         status_of: impl Fn(&ExecutionId) -> Option<ExecutionStatus>,
     ) -> Option<KanbanColumn> {
         let record = self.tasks.get(task)?;
-        let status = record
-            .latest_execution()
-            .map(|e| status_of(e).unwrap_or(ExecutionStatus::Queued));
-        Some(KanbanColumn::from_execution(status))
+        Some(KanbanColumn::from_execution(
+            record.current_status(status_of),
+        ))
     }
 
     /// Rank of `task` in the To-do column: its place in [`ProjectState::todo_order`],
     /// or `None` when the human never placed it (it then follows, by creation date).
     pub fn todo_rank(&self, task: &TaskId) -> Option<usize> {
         self.todo_order.iter().position(|t| t == task)
-    }
-
-    /// The routed question `request` of any task.
-    pub fn question(&self, request: &RequestId) -> Option<(&TaskId, &RoutedQuestion)> {
-        self.tasks.iter().find_map(|(id, r)| {
-            r.questions
-                .iter()
-                .find(|q| &q.request == request)
-                .map(|q| (id, q))
-        })
-    }
-
-    /// The workstreams whose parent is `parent_task` of `parent_project`, oldest first.
-    pub fn workstreams_of(
-        &self,
-        parent_project: &ProjectId,
-        parent_task: &TaskId,
-    ) -> Vec<(&TaskId, &TaskRecord)> {
-        let mut out: Vec<(&TaskId, &TaskRecord)> = self
-            .tasks
-            .iter()
-            .filter(|(_, r)| {
-                r.parent
-                    .as_ref()
-                    .is_some_and(|p| &p.project == parent_project && &p.task == parent_task)
-            })
-            .collect();
-        out.sort_by_key(|(_, r)| r.created_at);
-        out
     }
 
     /// A task is blocked while one of its dependencies is not done (§8:
@@ -144,15 +114,10 @@ impl TaskBoard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::{TaskEvent, TaskParent};
+    use crate::event::TaskEvent;
     use crate::projection::{Projection, test_util::envelopes};
 
-    fn task(
-        id: &str,
-        project: &str,
-        parent: Option<TaskParent>,
-        more: Vec<TaskEvent>,
-    ) -> TaskState {
+    fn task(id: &str, project: &str, more: Vec<TaskEvent>) -> TaskState {
         let mut events = vec![TaskEvent::TaskCreated {
             task: id.into(),
             title: format!("Task {id}"),
@@ -161,7 +126,6 @@ mod tests {
             success_criteria: vec![],
             ticket_url: None,
             external_content: false,
-            parent,
         }];
         events.extend(more);
         TaskState::replay(&envelopes(events))
@@ -178,6 +142,7 @@ mod tests {
             execution: execution.into(),
             project: "api".into(),
             orchestration: "default".into(),
+            origin: None,
         }
     }
 
@@ -186,8 +151,8 @@ mod tests {
         // The dependency is in another project.
         let board = TaskBoard::new(
             [
-                task("a", "api", None, vec![runs("e1"), runs("e2")]),
-                task("b", "web", None, vec![waits_for("a")]),
+                task("a", "api", vec![runs("e1"), runs("e2")]),
+                task("b", "web", vec![waits_for("a")]),
             ],
             &[],
         );
@@ -219,8 +184,8 @@ mod tests {
     fn a_task_being_deleted_is_gone_and_blocks_nobody() {
         let board = TaskBoard::new(
             [
-                task("a", "api", None, vec![TaskEvent::TaskDeleting]),
-                task("b", "api", None, vec![waits_for("a"), waits_for("ghost")]),
+                task("a", "api", vec![TaskEvent::TaskDeleting]),
+                task("b", "api", vec![waits_for("a"), waits_for("ghost")]),
             ],
             &["a".into(), "b".into()],
         );
@@ -233,31 +198,14 @@ mod tests {
     fn the_todo_order_keeps_known_open_tasks_once() {
         let board = TaskBoard::new(
             [
-                task("a", "api", None, vec![TaskEvent::TaskClosed]),
-                task("b", "api", None, vec![]),
-                task("c", "api", None, vec![]),
+                task("a", "api", vec![TaskEvent::TaskClosed]),
+                task("b", "api", vec![]),
+                task("c", "api", vec![]),
             ],
             &["c".into(), "ghost".into(), "a".into(), "c".into()],
         );
         assert_eq!(board.todo_order, [TaskId::from("c")]);
         assert_eq!(board.todo_rank(&"c".into()), Some(0));
         assert_eq!(board.todo_rank(&"b".into()), None);
-    }
-
-    #[test]
-    fn workstreams_are_found_across_projects() {
-        let child = |parent: &str| Some(TaskParent::manual("api".into(), parent.into()));
-        let board = TaskBoard::new(
-            [
-                task("plain", "api", None, vec![]),
-                task("w1", "api", child("mother"), vec![]),
-                task("w2", "web", child("mother"), vec![]),
-                task("w3", "web", child("other"), vec![]),
-            ],
-            &[],
-        );
-        let ws = board.workstreams_of(&"api".into(), &"mother".into());
-        let ids: Vec<&str> = ws.iter().map(|(id, _)| id.as_str()).collect();
-        assert_eq!(ids, ["w1", "w2"]);
     }
 }

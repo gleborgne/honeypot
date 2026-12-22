@@ -115,38 +115,9 @@ execution starts, and before each agent step, the engine copies them to `attachm
 `task.md` and adds one line about them to `task.md` (a task without attachments gets the same
 `task.md` as before).
 
-Workstream fields of the task view (§8 "Workstreams"): `parent` (only on a workstream:
-`{project, task, found, title, project_name, key?, start}`, `found: false` when the parent is gone)
-and `workstreams` (only on a parent: `{total, family, counts: {family: n}, open_now}`, `family` being
-the most urgent of `your_turn, problem, runs, waiting, done`). A task whose own run is done but that
-has `open_now > 0` (`now` workstreams not final) stays in `in_progress`. `POST .../close` answers 409
-`workstream_active` while a workstream runs.
-
-### Workstreams (§8 "Workstreams")
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/projects/{p}/tasks/{t}/workstreams` | `{project, task, brief, workstreams: [summary]}` (`brief` as in the task view, `null` without workstream) |
-| POST | `/projects/{p}/tasks/{t}/workstreams` | the human adds a workstream: `{project, title, description?, success_criteria?, key?, start?: "now"\|"after_parent"}` -> 201 summary. Not bound by `delegate_to`; launched like any task (no approval asked). 409 `nested_workstream`, `workstream_key_used`; 422 `empty_title` |
-| GET | `/projects/{p}/tasks/{t}/workstream-questions` | questions of the agents of the task's workstreams, oldest first: `[{project, task, task_title, execution, request, agent, question, asked_at, escalated, escalation_note, answer, answered_by, answered_at}]`; `escalated`: `null` (with the supervisor), `supervisor`, `timeout`, `no_supervisor`; `answered_by: null` with an `answer` = the human |
-| POST | `/projects/{p}/tasks/{t}/workstream-message` | `{text}` on a workstream: written to its running agents (`read_messages`) and journaled in its task (to correct an answer, add an instruction); 409 `not_a_workstream`, `workstream_not_running`; 422 `empty_text` |
-| POST | `/projects/{p}/tasks/{t}/launch/approve` | approves the launch an agent asked for; optional body `{orchestration?, mode?, repos?}` (default: the proposed orchestration, else the project's `default_orchestration`) -> 201 summary; 409 `no_launch_request`, 422 `orchestration_required` |
-| POST | `/projects/{p}/tasks/{t}/launch/refuse` | optional body `{reason?}` (sent to the parent supervisor) -> summary; 409 `no_launch_request` |
-
-Workstream summary: `{project, task, key, title, start, available, family, status, execution, end,
-closed, launch_pending, steps_done, steps_total, current_step, last_activity, pending_decisions,
-pull_requests, consumes_parent_branch, summary_path, outputs, last_progress: {agent, note, at}, questions: [{id, agent,
-question, asked_at, escalated, answer, answered_by}]}`. `end` (`done, failed, cancelled, refused`)
-is set once the workstream is final; `available: false` when its project left HoneyPot.
-`consumes_parent_branch`: the workstream got the parent's branches in its context, so its PR is
-merged after the parent's. The parent's `summary.md` carries a deterministic, engine-written section
-(between `<!-- honeypot:workstreams:begin/end -->`) listing each workstream: title, project, final
-state, PR links, merge-order note; the virtual artifact `workstreams.md` holds the same report.
-On `POST /executions/{id}/resume` of an interrupted parent run, its supervisors get the current
-state of the workstreams in their prompt, and pending question timeouts are re-armed at start-up
-(a question whose time ran out goes to the human at once). The old `max_workstreams` setting is
-ignored: workstreams are not limited per task.
-`pending_decisions` counts the decisions waiting for the human (a question still with the
-supervisor is not one; a pending launch is).
+`latest_execution` is the latest run started **by the human**. `status` (and `column`) is its status, or
+the one of a run below it that waits for the human while it works. In `executions`, a run that an agent
+started carries `origin: {execution, agent, key, title}` (§8 "Runs started by agents").
 
 ### Planning of the `To do` column
 | Method | Path | Notes |
@@ -168,7 +139,7 @@ task by hand also drops its plan.
 | POST | `/projects/{p}/tasks/{t}/executions` | `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names]}`; freezes the configuration; 201 execution view |
 | GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
 | GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
-| POST | `/executions/{e}/cancel` | optional body `{cancel_workstreams?: bool}` (default `false`): also cancels the running workstreams of the task; 409 `not_running` when it already ended |
+| POST | `/executions/{e}/cancel` | cancels the run and those its agents started; 409 `not_running` when it already ended |
 | GET | `/executions/{e}/events?from=` | durable journal events from a seq |
 | GET | `/executions/{e}/artifacts` | artifacts, plus the virtual `execution.diff` |
 | GET | `/executions/{e}/artifacts/{name}` | raw text |
@@ -187,7 +158,7 @@ or waits), both from the journal timestamps.
 | POST | `/executions/{e}/pause` | agent turns already running finish; no step, agent or retry starts until `resume`; `status: paused`; idempotent; execution view |
 | POST | `/executions/{e}/resume` | goes on where it stopped; execution view |
 | POST | `/executions/{e}/steps/cancel` | optional body `{step?}` (default: innermost running step); stops its agents, withdraws its pending requests (`requests_withdrawn`), and the step fails "cancelled by the human" then follows its `on_error` (§7); `{step, execution}`; 409 `step_not_running` |
-| POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`). The execution view may carry `warnings: ["workstreams_not_cancelled"]` (i18n `api.warning.*`): workstreams of the task are never rolled back |
+| POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`). |
 | GET | `/executions/{e}/scratchpad` | the execution's scratchpad, as text (empty if none) |
 | GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, harness, last_activity_at}]}` (the cockpit lanes; `last_activity_at` is the time of the agent's latest journal event: message, tool call or result, turn end, error, status change; from memory while live, else rebuilt from the journal: `agent_registered` + `agent_status_changed` events; agents left queued/running there are reported `failed`) |
 | GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler. `?check=true` adds `health: [{harness, program, installed, path, version, logged_in}]` (PATH lookup, `--version`, credentials file; no LLM call; cached 30 s; `logged_in: null` = cannot tell) |
@@ -244,7 +215,7 @@ step and agent `chat`).
 ### Inbox (decisions waiting for a human)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/inbox` | `{items: [{request, kind, prompt, agent, tool, input, execution, project, task, task_title, project_name, parent?}], proposals, launches}`; kinds: `review, question, ask_human, ask_parent, loop_max, step_failure, permission`. `parent` (a parent link, as in the task view) is set on the items of a workstream: show them under the parent task, labelled with `project_name` · `agent`. An `ask_parent` item appears only once escalated to the human (supervisor, timeout or no supervisor). `launches: [{project, project_name, task, title, orchestration, feedback, requested_at, parent}]`: workstream launches waiting for approval |
+| GET | `/inbox` | `{items: [{request, kind, prompt, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started |
 | POST | `/inbox/{request}/answer` | the execution is found from the request |
 | POST | `/executions/{e}/requests/{request}/answer` | same, execution known |
 | POST | `/proposals/{id}/accept` / `dismiss` | tasks proposed by agents (kept in memory only) |
@@ -269,8 +240,6 @@ Text frames, tagged by `type`:
   `task_event` (`task`, `projects`, `envelope`: a durable event of a task journal),
   `task_deleted` (`task`, `projects`: the task and its folder are gone),
   `chat_event` (`project`, `chat`, `envelope`: a durable event of a chat journal),
-  `workstream_changed` (`parent_project, parent_task, project, task, execution?, cause`: a
-  workstream changed; sent to streams filtered on either project, never to chat streams),
   `catalog_reloaded` (`errors`, `warnings`), `config_changed` (`kind, name, project, path,
   exists`: the app wrote a root folder file), `lagged` (`skipped`): the client was too slow and
   deltas were dropped; durable events can be re-read with the catch-up parameters.

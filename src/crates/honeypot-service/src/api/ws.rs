@@ -293,24 +293,6 @@ fn wanted_frame(filter: &Filter, frame: &Frame) -> bool {
                 && filter.project.as_ref().is_none_or(|p| p == project)
                 && filter.chat.as_ref().is_none_or(|c| c == chat)
         }
-        // Shown under the parent task and in the workstream's own project.
-        Frame::WorkstreamChanged {
-            parent_project,
-            parent_task,
-            project,
-            task,
-            ..
-        } => {
-            filter.chat.is_none()
-                && filter
-                    .task
-                    .as_ref()
-                    .is_none_or(|t| t == parent_task || t == task)
-                && filter
-                    .project
-                    .as_ref()
-                    .is_none_or(|p| p == parent_project || p == project)
-        }
         _ => true,
     }
 }

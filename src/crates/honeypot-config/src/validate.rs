@@ -32,7 +32,6 @@ pub const DEFAULT_MAX_DEPTH: usize = 3;
 pub const VIRTUAL_ARTIFACTS: &[&str] = &[
     "task.md",
     "execution.diff",
-    "workstreams.md",
     "human_feedback.md",
     "summary.md",
 ];

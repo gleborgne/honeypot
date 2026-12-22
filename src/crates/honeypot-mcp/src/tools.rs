@@ -25,15 +25,7 @@ impl ToolSpec {
 }
 
 /// Tools of the supervisor of a supervised step.
-const SUPERVISOR_TOOLS: &[&str] = &[
-    "complete_step",
-    "delegate_task",
-    "wait_task",
-    "task_status",
-    "message_task",
-    "answer_question",
-    "escalate_question",
-];
+const SUPERVISOR_TOOLS: &[&str] = &["complete_step", "start_run"];
 
 /// Tools that create and follow agents: every agent of a run has them, chats do not.
 const TEAM_TOOLS: &[&str] = &[
@@ -185,51 +177,13 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Propose a follow-up task you noticed but that is out of scope for the current step. \
              It is added to the backlog for a human to accept; do not work on it yourself.",
         ),
-        spec::<DelegateTaskRequest>(
-            "delegate_task",
-            "Supervisor only. Create a workstream: a child task in another project (listed in \
-             `delegate_to` of your project), followed from your task. Its launch usually waits \
-             for the human's approval. Not available when your task is itself a workstream. \
-             Returns at once; follow it with task_status or wait_task.",
-        ),
-        spec::<WaitTaskRequest>(
-            "wait_task",
-            "Supervisor only. Wait until workstreams of your task end (done, failed, cancelled, \
-             refused or closed) and get their summaries: summary.md path, pull requests, output \
-             artifacts. Returns early with `final: false` when one of their agents asked you a \
-             question (answer_question / escalate_question) or on timeout. Blocks.",
-        ),
-        spec::<TaskStatusRequest>(
-            "task_status",
-            "Supervisor only. Where the workstreams of your task stand (state, step k/n, last \
-             progress note, pending questions and decisions). Non-blocking.",
-        ),
-        spec::<MessageTaskRequest>(
-            "message_task",
-            "Supervisor only. Send a message to the agents of a running workstream (they read it \
-             with read_messages). Refused when it does not run: use delegate_task with \
-             `relaunch: true`.",
-        ),
-        spec::<ReportProgressRequest>(
-            "report_progress",
-            "Workstreams only. Send a short progress note to the parent task (its supervisor and \
-             the human see it). Refused when your task is not a workstream.",
-        ),
-        spec::<AskParentRequest>(
-            "ask_parent",
-            "Workstreams only. Ask the parent task's supervisor a TECHNICAL question about its \
-             work (API shape, contract, branch, files). It goes to the human when the supervisor \
-             cannot answer. For product decisions use ask_human. Blocks until answered.",
-        ),
-        spec::<AnswerQuestionRequest>(
-            "answer_question",
-            "Supervisor only. Answer a question an agent of one of your workstreams asked you \
-             (ask_parent). The first answer wins: refused if the human already answered.",
-        ),
-        spec::<EscalateQuestionRequest>(
-            "escalate_question",
-            "Supervisor only. Hand a workstream question to the human when it is a product \
-             decision or you do not know.",
+        spec::<StartRunRequest>(
+            "start_run",
+            "Supervisor only. Start a whole orchestration (a recipe the human wrote, with its own \
+             steps, agents and permissions) on a part of your task, in its own copy of the code \
+             starting from your last commit: commit first. Returns immediately. Then either go \
+             on, or end your turn: you are woken up with its result, and merge its branch. Use \
+             `spawn_agent` when a single agent is enough.",
         ),
         spec::<OverviewRequest>(
             "overview",
@@ -327,24 +281,6 @@ pub async fn dispatch(
             .await
             .map_err(DispatchError::Tool);
     }
-    if WORKSTREAM_TOOLS.contains(&name) {
-        let args = if args.is_null() { json!({}) } else { args };
-        let checked = match name {
-            "delegate_task" => check::<DelegateTaskRequest>(&args),
-            "wait_task" => check::<WaitTaskRequest>(&args),
-            "task_status" => check::<TaskStatusRequest>(&args),
-            "message_task" => check::<MessageTaskRequest>(&args),
-            "report_progress" => check::<ReportProgressRequest>(&args),
-            "ask_parent" => check::<AskParentRequest>(&args),
-            "answer_question" => check::<AnswerQuestionRequest>(&args),
-            _ => check::<EscalateQuestionRequest>(&args),
-        };
-        checked?;
-        return backend
-            .workstream_tool(caller, name, args)
-            .await
-            .map_err(DispatchError::Tool);
-    }
     match name {
         "ask_human" => run(args, |r| backend.ask_human(caller, r)).await,
         "request_permission" => run(args, |r| backend.request_permission(caller, r)).await,
@@ -361,6 +297,7 @@ pub async fn dispatch(
         "wait_agent" => run(args, |r| backend.wait_agent(caller, r)).await,
         "read_result" => run(args, |r| backend.read_result(caller, r)).await,
         "stop_agent" => run(args, |r| backend.stop_agent(caller, r)).await,
+        "start_run" => run(args, |r| backend.start_run(caller, r)).await,
         "complete_step" => run(args, |r| backend.complete_step(caller, r)).await,
         "write_artifact" => run(args, |r| backend.write_artifact(caller, r)).await,
         "submit_verdict" => run(args, |r| backend.submit_verdict(caller, r)).await,

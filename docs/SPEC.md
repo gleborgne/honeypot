@@ -489,51 +489,21 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 - **Global** kanban (all projects) or **per project**.
 - Each task keeps the history of its runs.
 
-### Workstreams in other projects (linked tasks) **[V1]**
-Problem: a task of the `api` project often needs work in another project (e.g. `site-web`, which consumes the API). Without a link, this work goes off on its own and the human has to watch agents. Rule: **the human follows a task, never agents**.
+### Runs started by agents **[V1]**
+Problem: a task often needs a second piece of work done with a full recipe (a plan, a review, checks), sometimes in another project (the `api` project and `site-web`, which consumes it). Rule: **the human follows a task, never agents**. So this work stays **inside the task**: there are no child tasks.
 
-- A **parent task** can have **workstreams**: **child** tasks, each in its own project (the same project is allowed). A workstream is a real task of its project: its orchestration, its workspace, its rules (`AGENTS.md`, scheduler limits, `run_check` commands), its review and its PR.
-- **One level only**: a workstream cannot itself have workstreams (refused by the engine).
-- **Creation**:
-  - by a **supervisor**, with the MCP tool `delegate_task` (§10);
-  - by the human, with "Add a workstream" on the parent task's screen (choice of project, title, description, criteria).
-- **Guard**: `project.yaml` lists the projects its agents may delegate to (`delegate_to: [site-web]`). Empty by default: none. A call towards a project not in the list is refused.
-- **Launch**:
-  - by default, a creation by an agent arrives in the inbox as a **decision**: "The dev agent wants to launch a workstream on Site web" → **Launch** (pre-filled launch window: orchestration proposed by the agent or the child project's default one, mode, repositories) or **Refuse** (optional reason field, passed to the agent);
-  - `delegate_auto_launch: true` in the **child project's** `project.yaml` launches without asking.
-- **Waiting**: the supervisor waits for its workstreams with `wait_task`. While waiting it **gives up its slot** to the scheduler (like `wait_agent`). At the end, it receives for each one: the final state (done, failed, cancelled, refused), the path of its `summary.md`, the links of its PRs and the paths of its output artifacts. *Current limit: stopping the process during a long wait (§3) does not exist yet, neither for `wait_task` nor for `wait_agent`: the supervisor keeps its process.*
-- **Reporting up to the parent task**:
-  - every decision of a workstream (question, permission, review, failure) is shown **under the parent task**, with its origin ("Site web · dev agent asks…");
-  - the parent task's **displayed state** is that of the most urgent part, in this order: yours → problem → progressing → waiting → done;
-  - Home only shows the parent task. A workstream stays visible in the task list of its project, with the badge "part of <parent task>".
-- **Stopping and closing**:
-  - cancelling the parent run also offers to cancel the running workstreams (explicit choice, not ticked by default);
-  - closing the parent task requires its workstreams to be finished (no run in progress).
-- **Journal**: the link is written **only once**, in the child task's journal (`parent` field of the task creation: project, task and, if an agent created it, run and agent). The service rebuilds a task's list of workstreams by reading the tasks. No line is written in two files.
-- **Index**: the service keeps a "parent task → workstreams" index of all projects. It rebuilds it at startup by re-reading the journals, then keeps it up to date live. Each change of a workstream (state, step, decision, artifact, note) goes out on the WebSocket in a `workstream_changed` frame labeled with the parent task.
-- **Tracking**: for each workstream, the service computes a summary: state family, step k/n and name of the current step, last activity, number of pending decisions, PR links, path of `summary.md`, output artifacts, last progress note and pending questions. The parent task receives the aggregated state (the most urgent family) and the count per family.
-- **Notes to the supervisor**: the parent task's supervisor receives **milestones** in its messages (`read_messages`, sender `workstreams`): launch expected or done, refusal, question, permission or review of a workstream, end (succeeded, failed, cancelled, interrupted), progress note. The agents of a workstream send their notes with `report_progress`: the note is written in the **child** task's journal, the latest one is shown in the summary and goes to the supervisor.
-
-#### Life cycle and edge cases
-1. **Context**: at launch, a workstream receives a "Context" block in `task.md` (parent task, project, branches and working folders of the parent). The parent's working folders are given **read-only** (additional folders of the harness). `inputs` of `delegate_task` copies artifacts of the parent run into the workstream's artifacts.
-2. **Start**: `start: now` (default) asks for launch right away; `start: after_parent` asks for it when the parent run succeeds. `wait_task` on an `after_parent` workstream is refused (the wait would never end).
-3. **Key**: `key` is mandatory and unique per parent task. A second `delegate_task` with the same key creates nothing: if the workstream is running, the new description is sent to it as a message; if it is finished, the existing workstream is returned. `relaunch: true` asks for a new launch (new human decision, except `delegate_auto_launch`); the text is given to the workstream in `parent_feedback.md`.
-4. **`wait_task`** only returns on final states, or earlier when a question from a workstream waits for the supervisor. `timeout_seconds` (optional) returns the current state with `final: false`. `task_status` gives the same summary without waiting.
-5. **`message_task`** sends a message to the agents of a running workstream (written in the child task's journal). Refused if nothing is running: you must relaunch.
-6. **End of the parent task**: it is only "done" if its own run is finished **and** all its `now` workstreams are in a final state; otherwise it stays "in progress". Closing it is refused while a workstream is running; a pending `after_parent` launch does not block.
-7. **Going back**: returning to a checkpoint of the parent never touches the workstreams; the response carries the warning "workstreams are not cancelled".
-8. **No limit on the number**: a task can have as many workstreams as needed (human approval of the launch and `delegate_to` remain the guardrails). The old `max_workstreams` key of `project.yaml` is accepted but ignored.
-9. **Failure of a workstream**: a failed, cancelled or refused workstream sends a milestone to the supervisor; the parent run never fails on its own.
-10. **Restart**: the index is rebuilt. A supervisor that was in `wait_task` resumes like any interrupted run; on resume (**Resume** button), the supervisor **automatically** receives in its prompt the current state of its workstreams (the same summary as `task_status`); it can call `wait_task` to wait for those not finished. The timeout (`parent_answer_timeout_minutes`) of workstream questions waiting for a supervisor is **re-armed at startup** with the time remaining according to the journal; a timeout already elapsed sends the question back to the human right away.
-11. **Report**: the parent's `summary.md` lists each workstream (title, project, final state, PR links) with the note "merge after the PR of <parent task>" when the workstream builds on the parent's branches. It is the **engine** that writes this section (between two `<!-- honeypot:workstreams:* -->` markers, refreshed before each `human_gate`, before `create_pr` and at the end of the run, even on failure); the `reporter` agent can also read the virtual artifact **`workstreams.md`** (same content) as input.
-
-#### Questions from a workstream
-- A workstream agent asks its **technical questions about the parent's work** with `ask_parent`; `ask_human` remains the way for the human's choices. The tool descriptions guide the agent. Permissions and reviews **never** go to an agent: they remain human decisions.
-- **Routing**: the question goes to the parent's supervisor if it is running (milestone in its messages). `wait_task` returns right away with the pending questions; `task_status` lists them. The supervisor answers with `answer_question` or hands over to the human with `escalate_question` (optional note).
-- **Fallback to the human**: the question arrives in the inbox, **under the parent task**, with its origin (project · agent), when no supervisor is running, when the supervisor escalates it, or after `parent_answer_timeout_minutes` (in the parent's `project.yaml`, default 10). The first answer wins: a late answer from the supervisor is refused.
-- The asking agent waits as with `ask_human` and **gives up its slot** during the wait.
-- Everything is written in the **child** task's journal (question, escalation, answer and who gave it). The parent's activity shows who decided. The API lists the questions of a parent task. The human corrects an answer by writing to the workstream (same path as `message_task`).
-- A parent task's supervisor cannot use `ask_parent` (it is not inside a workstream).
+- A **supervisor** starts a recipe inside its task with the MCP tool `start_run` (§10). The run is one more **member of its team**: it sleeps while the run works, is woken up with its result, and stops it with the same tools (`wait_agent`, `read_result`, `stop_agent`, `send_message`). Other agents cannot: the agents of a recipe keep their own permissions, a right too wide to hand to any agent.
+- **What the run gets**: the prompt of the supervisor as its statement, the whole task quoted as context, copies of the artifacts named in `inputs`, and **its own worktree**, starting from the last commits of the supervisor. Work that is not committed would be missing: the call is refused while there is some.
+- **What comes back**: the state, `summary.md`, the folder of its artifacts and the name of its branch. The supervisor merges the branch.
+- **Project**: the one of the caller by default. Another one must be **linked to the task** by the human; else the call is refused and the agent is told to ask.
+- **Recipe**: `orchestration`, else `default_orchestration` of the project.
+- **Key**: `key` is mandatory and unique in the calling run. The same key gives back the run when it works or succeeded, resumes it when it was interrupted, and starts a new one after a failure or a cancellation.
+- **Limits**: 2 levels of runs below the one the human started, 10 runs in all.
+- **Decisions** (question, permission, review, failure) of such a run go to the inbox of the human under the same task, with the title of the run and the agent that started it. A task whose main run works while a run below waits for the human is shown as waiting.
+- **Stopping**: cancelling a run cancels those its agents started. Closing or deleting the task covers them too.
+- **Going back** before a step ends the agents of the steps undone, and the runs they started.
+- **Restart**: every run is `interrupted`. When the human resumes the main one, its supervisor gets in its prompt the list of the runs it had started, with their keys and states; calling `start_run` with the same key goes on with them.
+- **Journal**: the link is written only once, in the task's journal (`origin` of `execution_created`: run, agent, key, title and prompt).
 
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
@@ -591,13 +561,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `submit_verdict` | Structured verdict of a reviewer (loop exit condition), success criterion by criterion. |
 | `propose_task` | Propose a new task (→ inbox). |
 | `create_worktree` | For **every agent**: a named copy of the code, one git worktree per repository, on its own branch. Parameters: `name`, `repos` (default: all), `base` (default: the caller's last commit). An existing name is returned as it is. Limit: 20 per run. They are freed or deleted with the task, like the run's own worktrees. |
-| `delegate_task` | Reserved for supervisors: creates a **workstream** (child task) in a project allowed by `delegate_to` (§8, "Workstreams in other projects"). Parameters: `project`, `key` (mandatory, unique per parent task), `title`, `description`, `success_criteria`, `orchestration` (optional), `start` (`now` or `after_parent`), `inputs` (artifacts of the parent to copy), `relaunch`. Returns the action taken (`created`, `message_sent`, `existing`, `relaunched`), the workstream and whether the launch is waiting for the human (except `delegate_auto_launch`). Refused inside a workstream (one level only). |
-| `wait_task` | Reserved for supervisors: waits for the task's `now` workstreams to finish (or those listed by key or id), giving up its slot. Returns earlier if a workstream's question is waiting, or after `timeout_seconds` (`final: false`). Returns for each one the state, the path of `summary.md`, the PR links and the output artifacts. Refused on an `after_parent` workstream. `complete_step` stays allowed while a workstream is running: the workstream lives its own life, it only blocks if the supervisor waits for it. |
-| `task_status` | Reserved for supervisors: the same summary as `wait_task`, without waiting (one workstream by key or id, or all). |
-| `message_task` | Reserved for supervisors: sends a message to the agents of a running workstream. Refused if nothing is running. |
-| `answer_question` / `escalate_question` | Reserved for supervisors: answer a workstream's question, or hand it to the human (optional note). Refused if someone has already answered. |
-| `report_progress` | Reserved for workstream agents: short progress note for the parent task (child task's journal, milestone to the supervisor). |
-| `ask_parent` | Reserved for workstream agents: technical question to the parent task's supervisor, falling back to the human (§8, "Questions from a workstream"). The agent gives up its slot while waiting. |
+| `start_run` | Reserved for supervisors: starts a recipe inside the task (§8, "Runs started by agents"). Parameters: `key` (mandatory), `prompt`, `title`, `orchestration` (default: the project's), `project` (default: the caller's; must be linked to the task), `repos` (default: the caller's), `inputs` (artifacts to copy). Returns `run_id`, `orchestration`, `branch` and `existing`. The run is a member of the caller's team: it sleeps, waits for it, reads its result and stops it like an agent. |
 | `propose_memory` | **[Later]** Propose a memory fact (→ inbox). |
 | `search_memory` | **[Later]** Search the project's memory. |
 
@@ -727,7 +691,7 @@ Milestone 1: throwaway GPUI prototype on Windows, to validate the framework choi
 - **Short sessions**: each wake-up opens a new session, which ends after its answer. No permanently running process. Continuity goes through a **notebook** (a short notes file the concierge re-reads and rewrites at each wake-up).
 
 ### What it sees
-The concierge does **not** read raw journals: they are too big for a small model. The service prepares short **cards** for it, computed from the journal (like a workstream's summary, §8):
+The concierge does **not** read raw journals: they are too big for a small model. The service prepares short **cards** for it, computed from the journal (state, step k/n, decisions, last activity):
 - per open task: project, state, step k/n, time since last progress, pending decisions, loop turns, tokens consumed, last error and number of repetitions, path of `summary.md`, last progress note;
 - per pending decision: type, question asked, options, waiting time;
 - quotas (harnesses paused, return time).
@@ -737,7 +701,7 @@ MCP tools of the `concierge` role (read-only except the last two):
 | Tool | Role |
 |---|---|
 | `overview` | All cards of open tasks, sorted by urgency. |
-| `task_digest` | The detailed card of one task, with its runs and workstreams. |
+| `task_digest` | The detailed card of one task, with its runs, those started by agents included. |
 | `read_artifact` | Read an artifact of a run (`summary.md`, `plan.md`…), with a maximum size. |
 | `read_log_excerpt` | The last N events of a run, as short text (to understand a blockage). |
 | `notebook_read` / `notebook_write` | Read and rewrite the concierge's notebook. |
@@ -787,7 +751,7 @@ Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_prog
 
   The list only grows through a new version of this spec.
 
-**Never**, in any mode: answer a permission, approve a review (`human_gate` of type `review`), answer an agent question (`ask_human`, escalated `ask_parent`), push code, create a PR, cancel, roll back, close a task, launch a workstream, launch a task. These are human decisions (§8, "Questions from a workstream").
+**Never**, in any mode: answer a permission, approve a review (`human_gate` of type `review`), answer an agent question (`ask_human`), push code, create a PR, cancel, roll back, close a task, launch a task. These are human decisions.
 
 Rules of the `act` mode:
 - each action is journaled with the actor `concierge` and its reason, visible in the task's activity with a dedicated icon;

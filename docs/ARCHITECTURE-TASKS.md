@@ -474,8 +474,8 @@ histories that cannot be deleted (to be checked per tool).
 Each step is usable and testable on its own:
 
 1. **Task folder**: storage, linked projects, complete deletion.
-2. **Badge and tree**: every agent can create agents and worktrees, with limits. The agent tree,
-   its limits, sleep and wake, and named worktrees are done; `start_run` is not.
+2. **Badge and tree**: every agent can create agents and worktrees, with limits. Done:
+   the agent tree, its limits, sleep and wake, named worktrees, `start_run`.
 3. **Documents and items**: publication, tracking, injected rules, end-of-turn check.
 4. **Antigravity connector.** Can be done in parallel with steps 2 and 3.
 5. **Integration of worktrees**, long sleeps without a process, restart after a crash.

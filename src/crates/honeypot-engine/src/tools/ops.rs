@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use honeypot_core::HumanRequestKind;
+use honeypot_core::{ExecutionId, HumanRequestKind};
 
 use crate::actions::run_locked_check;
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
@@ -11,22 +11,23 @@ use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Scope};
 use crate::execution::team::{Crew, SpawnSpec, Team, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
+use crate::runs::{self, RunSpec};
 use crate::scheduler::WaitReason;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
 use crate::workspace::Workspace;
 
 use super::{
-    AgentId, AgentInfo, CheckResult, Role, ScratchpadScope, SubAgentResult, TaskProposal,
-    ToolError, ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
+    AgentId, AgentInfo, AgentStatus, CheckResult, Role, ScratchpadScope, SubAgentResult,
+    TaskProposal, ToolError, ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
 };
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
 /// What the engine knows about the caller.
-pub(super) struct CallerView {
-    pub info: AgentInfo,
-    pub slot: Arc<AgentSlot>,
+struct CallerView {
+    info: AgentInfo,
+    slot: Arc<AgentSlot>,
     scope: Scope,
     workdir: PathBuf,
     workspace: Arc<Workspace>,
@@ -106,9 +107,17 @@ async fn run(
             Ok(ToolResponse::Ok)
         }
         ToolRequest::SendMessage { to, text } => {
-            let recipients = ctx.deliver(me, &to, &text);
+            let mut recipients = ctx.deliver(me, &to, &text);
+            if recipients.is_empty()
+                && let Some(run) = ctx.services.execution(&ExecutionId::from(to.as_str()))
+                && run.task.id == ctx.task.id
+            {
+                recipients = run.deliver_from_run(&format!("{} of {}", me.id, ctx.id), &text);
+            }
             if recipients.is_empty() {
-                return Err(ToolError::not_found(format!("no live agent called {to:?}")));
+                return Err(ToolError::not_found(format!(
+                    "no live agent or run called {to:?}"
+                )));
             }
             Ok(ToolResponse::MessageSent { recipients })
         }
@@ -177,24 +186,31 @@ async fn run(
             Ok(ToolResponse::Waited { results })
         }
         ToolRequest::ReadResult { agent } => {
-            check_below(ctx, me, &agent)?;
-            let (status, parent) = ctx
-                .with_agent(&agent, |e| (e.info.status, e.info.parent.clone()))
-                .ok_or_else(|| ToolError::not_found(format!("agent {agent}")))?;
-            let result = parent
-                .and_then(|p| ctx.with_agent(&p, |e| Arc::clone(&e.team)))
-                .and_then(|team| team.result(&agent))
-                .flatten();
+            let result = team_of(ctx, me, &agent)?.result(&agent).flatten();
+            let status = ctx
+                .with_agent(&agent, |e| e.info.status)
+                .unwrap_or(match &result {
+                    None => AgentStatus::Running,
+                    Some(r) if r.succeeded => AgentStatus::Succeeded,
+                    Some(_) => AgentStatus::Failed,
+                });
             if result.is_some() {
                 caller.team.mark_told([agent]);
             }
             Ok(ToolResponse::AgentResult { status, result })
         }
         ToolRequest::StopAgent { agent } => {
-            check_below(ctx, me, &agent)?;
+            let team = team_of(ctx, me, &agent)?;
+            let reason = format!("stopped by {}", me.id);
+            if ctx.with_agent(&agent, |_| ()).is_none() {
+                let stopped = team.stop_run(&agent, &reason);
+                caller.team.mark_told([agent.clone()]);
+                return Ok(ToolResponse::Stopped {
+                    agents: stopped.then_some(agent).into_iter().collect(),
+                });
+            }
             // On its own task: a caller that hangs up does not leave the branch half stopped.
             let (stopper, top) = (Arc::clone(ctx), agent.clone());
-            let reason = format!("stopped by {}", me.id);
             let agents = tokio::spawn(async move { stopper.stop_branch(&top, &reason).await })
                 .await
                 .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))?;
@@ -260,20 +276,42 @@ async fn run(
             });
             Ok(ToolResponse::Ok)
         }
-        request @ (ToolRequest::DelegateTask { .. }
-        | ToolRequest::WaitTask { .. }
-        | ToolRequest::TaskStatus { .. }
-        | ToolRequest::MessageTask { .. }
-        | ToolRequest::ReportProgress { .. }
-        | ToolRequest::AskParent { .. }
-        | ToolRequest::AnswerQuestion { .. }
-        | ToolRequest::EscalateQuestion { .. }) => {
-            super::workstream_ops::run(ctx, caller, request).await
+        ToolRequest::StartRun {
+            key,
+            prompt,
+            title,
+            orchestration,
+            project,
+            repos,
+            inputs,
+        } => {
+            supervisor_only(caller)?;
+            let spec = RunSpec {
+                key,
+                prompt,
+                title,
+                orchestration,
+                project,
+                repos,
+                inputs,
+            };
+            // On its own task: a caller that hangs up leaves no run that nobody follows.
+            let (starter, agent) = (Arc::clone(ctx), me.id.clone());
+            let (started, branch) =
+                tokio::spawn(async move { runs::start(&starter, &agent, spec).await })
+                    .await
+                    .map_err(internal)??;
+            Ok(ToolResponse::RunStarted {
+                run: AgentId::from(started.execution.as_str()),
+                orchestration: started.orchestration,
+                branch,
+                existing: started.existing,
+            })
         }
     }
 }
 
-pub(super) fn supervisor_only(caller: &CallerView) -> Result<(), ToolError> {
+fn supervisor_only(caller: &CallerView) -> Result<(), ToolError> {
     if caller.info.role == Role::Supervisor {
         Ok(())
     } else {
@@ -283,15 +321,14 @@ pub(super) fn supervisor_only(caller: &CallerView) -> Result<(), ToolError> {
     }
 }
 
-/// An agent only reads and stops the agents of its own branch.
-fn check_below(ctx: &ExecutionCtx, me: &AgentInfo, agent: &AgentId) -> Result<(), ToolError> {
-    if ctx.descendants(&me.id).contains(agent) {
-        Ok(())
-    } else {
-        Err(ToolError::invalid(format!(
-            "{agent} is not one of your agents"
-        )))
-    }
+/// The team `id` (an agent or a run) belongs to. An agent only reads and stops what is in
+/// its own branch.
+fn team_of(ctx: &ExecutionCtx, me: &AgentInfo, id: &AgentId) -> Result<Arc<Team>, ToolError> {
+    std::iter::once(me.id.clone())
+        .chain(ctx.descendants(&me.id))
+        .filter_map(|above| ctx.with_agent(&above, |e| Arc::clone(&e.team)))
+        .find(|team| team.result(id).is_some())
+        .ok_or_else(|| ToolError::invalid(format!("{id} is not one of your agents")))
 }
 
 async fn wait_agents(

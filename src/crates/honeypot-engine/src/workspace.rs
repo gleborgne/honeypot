@@ -120,40 +120,14 @@ pub struct Workspace {
 
 impl Workspace {
     /// Prepares the workspace: selects the repositories (all when `selected` is
-    /// `None`) and, in worktree mode, creates one worktree per repository under
-    /// `worktrees_dir`, on `branch` (then runs the repository's `setup` command there).
+    /// `None`) and, in worktree mode, creates the worktrees of `set` (then runs the
+    /// repository's `setup` command there).
     /// `run_dir` holds the scratch folder used when no repository is selected.
     ///
-    /// On failure, every worktree and `branch` this call created is removed again, as
+    /// On failure, every worktree and branch this call created is removed again, as
     /// are the worktree folders left empty: a failed start leaves nothing behind in the
     /// user's repositories.
     pub fn prepare(
-        mode: WorkspaceMode,
-        repos: &[RepoConfig],
-        selected: Option<&[String]>,
-        worktrees_dir: &Path,
-        branch: &str,
-        run_dir: &Path,
-    ) -> Result<Self, EngineError> {
-        let set = WorktreeSet {
-            dir: worktrees_dir,
-            branch,
-            bases: BTreeMap::new(),
-        };
-        Self::prepare_or_undo(mode, repos, selected, &set, run_dir)
-    }
-
-    /// [`Self::prepare`] in worktree mode, from chosen commits.
-    pub fn prepare_worktrees(
-        repos: &[RepoConfig],
-        selected: Option<&[String]>,
-        set: &WorktreeSet<'_>,
-        run_dir: &Path,
-    ) -> Result<Self, EngineError> {
-        Self::prepare_or_undo(WorkspaceMode::Worktree, repos, selected, set, run_dir)
-    }
-
-    fn prepare_or_undo(
         mode: WorkspaceMode,
         repos: &[RepoConfig],
         selected: Option<&[String]>,

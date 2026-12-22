@@ -6,6 +6,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
+use honeypot_core::projection::TaskRecord;
 use honeypot_core::{ExecutionId, StepId};
 use honeypot_engine::EngineError;
 use honeypot_engine::tools::{AgentInfo, AgentStatus, Role};
@@ -18,6 +19,7 @@ use honeypot_core::{ExecutionStatus, HarnessKind};
 use honeypot_engine::scheduler::QuotaKey;
 
 use super::executions::{ExecutionView, lookup, view};
+use super::runs::{restart_notice, task_spec};
 use super::{ApiJson, ApiQuery, execution_id};
 use crate::AppState;
 use crate::core::{Core, ExecRef};
@@ -79,8 +81,19 @@ async fn resume_interrupted(core: &Arc<Core>, id: &ExecutionId, exec: &ExecRef) 
         .tasks
         .get(&exec.task)
         .ok_or_else(|| super::tasks::unknown_task(&exec.task))?;
-    let mut task = super::workstreams::task_spec(core, &exec.folder, &exec.task, record);
-    task.restart_notice = super::workstreams::restart_notice(core, &exec.project, &exec.task);
+    resume_locked(core, id, exec, record).await
+}
+
+/// [`resume_interrupted`], for a caller that holds the gate of the task.
+pub(crate) async fn resume_locked(
+    core: &Core,
+    id: &ExecutionId,
+    exec: &ExecRef,
+    record: &TaskRecord,
+) -> ApiResult<()> {
+    let origin = record.execution(id).and_then(|e| e.origin.as_ref());
+    let mut task = task_spec(&exec.task, record, origin);
+    task.restart_notice = restart_notice(core, record, id);
     let engine = core.engine.clone();
     let (project, folder, execution) = (exec.project.clone(), exec.folder.clone(), id.clone());
     // Restoring a checkpoint runs git: off the async threads.
@@ -165,16 +178,11 @@ pub async fn rewind(
 ) -> ApiResult<Json<ExecutionView>> {
     let core = &state.core;
     let id = execution_id(execution);
-    let (exec, _) = lookup(core, &id)?;
+    lookup(core, &id)?;
     core.engine
         .rewind(&id, &body.step, body.force)
         .map_err(|e| control_error(&id, e))?;
-    let Json(mut view) = current(core, &id)?;
-    // Going back never touches the workstreams (§8): say so when some still run.
-    if super::workstreams::has_active_workstream(core, &exec.project, &exec.task) {
-        view.warnings.push("workstreams_not_cancelled");
-    }
-    Ok(Json(view))
+    current(core, &id)
 }
 
 /// Scratchpad of the execution (`scratchpad_write` with `scope: execution`), as text.

@@ -53,6 +53,8 @@ const EXCERPT_CHARS: usize = 300;
 /// Most tasks in an overview, and most finished executions.
 const OVERVIEW_MAX_TASKS: usize = 40;
 const OVERVIEW_MAX_FINISHED: usize = 30;
+/// Most executions in the card of one task, those its agents started included.
+const EXECUTIONS_IN_DIGEST: usize = 15;
 /// How often the schedule is checked (and the status, for the `concierge_changed` frame).
 const CHECK_EVERY: Duration = Duration::from_secs(30);
 
@@ -687,78 +689,81 @@ fn family_rank(family: StateFamily) -> u8 {
 
 /// The card of one task: where it stands, what waits, what is stuck.
 fn task_card(core: &Core, project: &ProjectId, task: &TaskId, now: Timestamp) -> Value {
-    let summary = crate::api::workstream_summary(core, project, task);
-    let state = summary.execution.as_ref().and_then(|e| core.exec_state(e));
-    let stall = core.stall_settings();
-    let pending: Vec<Value> = state.as_ref().map_or_else(Vec::new, |st| {
-        st.pending
-            .values()
-            .map(|p| {
-                let kind = match &p.kind {
-                    PendingKind::Human { kind, .. } => snake(kind),
-                    PendingKind::Permission { .. } => "permission".to_owned(),
-                };
-                json!({
-                    "kind": kind,
-                    "step": p.step,
-                    "waiting_minutes": minutes_between(p.requested_at, now),
-                    "overdue": stall.enabled && is_overdue(p.requested_at, now, stall.human_wait_hours),
-                })
-            })
-            .collect()
-    });
-    let alerts: Vec<Value> = match (&summary.execution, &state, stall.thresholds()) {
-        (Some(id), Some(st), Some(thresholds)) if !st.is_finished() => {
-            let dismissed = core.project_board(project).ok();
-            stall_alerts(id, st, now, &thresholds)
-                .into_iter()
-                .filter(|a| {
-                    !dismissed
-                        .as_ref()
-                        .is_some_and(|p| p.alert_dismissed(id, &a.id))
-                })
-                .map(|a| {
-                    json!({
-                        "rule": a.rule,
-                        "step": a.step,
-                        "agent": a.agent,
-                        "since_minutes": minutes_between(a.since, now),
-                        "details": a.details,
-                    })
-                })
-                .collect()
-        }
-        _ => Vec::new(),
+    let board = core.board();
+    let Some(record) = board.tasks.get(task) else {
+        return Value::Null;
     };
+    let latest = record.latest_execution();
+    let state = latest.and_then(|e| core.exec_state(e));
+    let runs = latest.map_or_else(Vec::new, |e| record.runs_below(e));
+    // The latest execution, then the live runs its agents started.
+    let below = runs
+        .iter()
+        .filter_map(|run| Some((&run.execution, core.exec_state(&run.execution)?)));
+    let active: Vec<(&ExecutionId, ExecutionState)> = latest
+        .zip(state.clone())
+        .into_iter()
+        .chain(below.filter(|(_, st)| !st.is_finished()))
+        .collect();
+    let status = record.current_status(|e| core.exec_status(e));
+    let family = if record.is_closed() {
+        StateFamily::Done
+    } else {
+        StateFamily::of_execution(status)
+    };
+    let last_activity = active.iter().filter_map(|(_, st)| st.updated_at).max();
+    let stall = core.stall_settings();
+    let pending: Vec<Value> = active
+        .iter()
+        .flat_map(|(_, st)| st.pending.values())
+        .map(|p| {
+            let kind = match &p.kind {
+                PendingKind::Human { kind, .. } => snake(kind),
+                PendingKind::Permission { .. } => "permission".to_owned(),
+            };
+            json!({
+                "kind": kind,
+                "step": p.step,
+                "waiting_minutes": minutes_between(p.requested_at, now),
+                "overdue": stall.enabled && is_overdue(p.requested_at, now, stall.human_wait_hours),
+            })
+        })
+        .collect();
+    let mut alerts: Vec<Value> = Vec::new();
+    if let Some(thresholds) = stall.thresholds() {
+        for (id, st) in active.iter().filter(|(_, st)| !st.is_finished()) {
+            for a in stall_alerts(id, st, now, &thresholds) {
+                if board.alert_dismissed(id, &a.id) {
+                    continue;
+                }
+                alerts.push(json!({
+                    "rule": a.rule,
+                    "step": a.step,
+                    "agent": a.agent,
+                    "since_minutes": minutes_between(a.since, now),
+                    "details": a.details,
+                }));
+            }
+        }
+    }
     let (loop_turns, last_error) = state.as_ref().map_or((None, None), loop_and_error);
-    let workstreams = crate::api::workstreams_brief(core, project, task);
     json!({
         "project": project,
         "project_name": core.project_name(project),
         "task": task,
-        "title": excerpt(&summary.title, 120),
+        "title": excerpt(&record.title, 120),
         "link": format!("task:{project}/{task}"),
-        "family": summary.family,
-        "status": summary.status,
-        "execution": summary.execution,
-        "step": {
-            "done": summary.steps_done,
-            "total": summary.steps_total,
-            "current": summary.current_step,
-        },
-        "minutes_since_activity": summary.last_activity.map(|t| minutes_between(t, now)),
+        "family": family,
+        "status": status,
+        "execution": latest,
+        "step": state.as_ref().map(crate::api::steps_brief),
+        "minutes_since_activity": last_activity.map(|t| minutes_between(t, now)),
         "pending_decisions": pending,
-        "launch_pending": summary.launch_pending,
         "stall_alerts": alerts,
         "loop_turns": loop_turns,
         "last_error": last_error,
-        "summary_path": summary.summary_path,
-        "last_progress": summary.last_progress.as_ref().map(|p| json!({
-            "agent": p.agent,
-            "note": excerpt(&p.note, EXCERPT_CHARS),
-            "minutes_ago": minutes_between(p.at, now),
-        })),
-        "workstreams": workstreams,
+        "summary_path": latest.and_then(|e| crate::api::summary_path(core, e)),
+        "runs_of_agents": runs.len(),
     })
 }
 
@@ -862,7 +867,7 @@ fn overview(core: &Core, since: Timestamp) -> Value {
 }
 
 /// `task_digest`: the card of one task, with its description, its recent executions, its
-/// artifacts and its workstreams.
+/// artifacts and the runs its agents started.
 fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, ConciergeToolError> {
     let project = ProjectId::from(project);
     let task = TaskId::from(task);
@@ -879,13 +884,17 @@ fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, Concierg
         .executions
         .iter()
         .rev()
-        .take(5)
+        .take(EXECUTIONS_IN_DIGEST)
         .map(|e| {
             let st = core.exec_state(&e.execution);
             json!({
                 "execution": e.execution,
                 "orchestration": e.orchestration,
                 "status": st.as_ref().map(ExecutionState::status),
+                "started_by": e.origin.as_ref().map(|o| json!({
+                    "agent": o.agent,
+                    "title": excerpt(&o.title, 120),
+                })),
                 "created_minutes_ago": minutes_between(e.created_at, now),
             })
         })
@@ -901,21 +910,6 @@ fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, Concierg
             names
         })
         .unwrap_or_default();
-    let workstreams: Vec<Value> = crate::api::workstream_summaries(core, &project, &task)
-        .into_iter()
-        .take(20)
-        .map(|w| {
-            json!({
-                "project": w.project,
-                "task": w.task,
-                "title": excerpt(&w.title, 120),
-                "family": w.family,
-                "status": w.status,
-                "steps": format!("{}/{}", w.steps_done, w.steps_total),
-                "last_progress": w.last_progress.map(|p| excerpt(&p.note, EXCERPT_CHARS)),
-            })
-        })
-        .collect();
     if let Some(map) = card.as_object_mut() {
         map.insert(
             "description".into(),
@@ -934,7 +928,6 @@ fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, Concierg
         );
         map.insert("executions".into(), json!(executions));
         map.insert("artifacts".into(), json!(artifacts));
-        map.insert("workstream_list".into(), json!(workstreams));
     }
     Ok(card)
 }

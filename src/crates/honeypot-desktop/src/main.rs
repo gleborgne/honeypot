@@ -34,8 +34,6 @@
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the
 //!   agent reviewer asks for changes, the message field open), `inbox-permission` and
 //!   `inbox-failure` (the inbox with that decision chosen; add `--window 1280x800`…).
-//! - Workstreams: `home-workstreams`, `task-workstreams`, `task-workstream-detail`,
-//!   `task-child`, `inbox-launch-approval`, `dialog-add-workstream`.
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
 //!

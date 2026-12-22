@@ -122,14 +122,6 @@ const OWN: &[(&str, &str)] = &[
     ("task-activity", "cockpit"),
     ("task-log-filtered", "cockpit"),
     ("dialog-stop-steer", "cockpit"),
-    // Workstreams (§8): the parent on the Home, its strip, one workstream chosen, a child
-    // task, a launch request in the inbox, and the "add a workstream" dialog.
-    ("home-workstreams", "home"),
-    ("task-workstreams", "cockpit"),
-    ("task-workstream-detail", "cockpit"),
-    ("task-child", "cockpit"),
-    ("inbox-launch-approval", "inbox"),
-    ("dialog-add-workstream", "cockpit"),
     // Task description: the page with its images, the editor with the image strip, the
     // empty invitation, and a screenshot pasted in the new-task form.
     ("task-description", "cockpit"),
@@ -173,8 +165,6 @@ const RUNNING: &str = "t-azure";
 const FINISHED: &str = "t-docs";
 /// A task of the mock not started yet (launched by the launch dialog).
 const TO_DO: &str = "t-sort";
-/// The parent task of the mock's workstreams.
-const PARENT: &str = "t-api-parent";
 
 /// Opens the dialog of a demo, once the shell exists. Does nothing for other names.
 pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
@@ -240,28 +230,6 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         "review-changes" => crate::screens::review::ask_changes(shell, window, cx),
         "inbox-permission" => inbox::select(shell, RequestId::from("req-perm")),
         "inbox-failure" => inbox::select(shell, RequestId::from("req-failure")),
-        "home-workstreams" => {}
-        "task-workstreams" => shell.open_task(&TaskId::from(PARENT), window, cx),
-        "task-workstream-detail" => {
-            let parent = TaskId::from(PARENT);
-            shell.open_task(&parent, window, cx);
-            shell.workstreams.selected = Some((parent, TaskId::from("t-site-form")));
-        }
-        "task-child" => shell.open_task(&TaskId::from("t-site-form"), window, cx),
-        "inbox-launch-approval" => {
-            inbox::select(shell, RequestId::from("launch-t-events-hook"));
-        }
-        "dialog-add-workstream" => {
-            let parent = TaskId::from(PARENT);
-            shell.open_task(&parent, window, cx);
-            crate::screens::workstreams::open_add(
-                shell,
-                &ProjectId::from("api"),
-                &parent,
-                window,
-                cx,
-            );
-        }
         "task-description" => {
             shell.open_task(&TaskId::from(RUNNING), window, cx);
             shell.cockpit.tab = Tab::Description;

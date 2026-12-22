@@ -15,7 +15,7 @@ use honeypot_git::Repo;
 
 use crate::sync::lock;
 use crate::tools::{AgentId, ToolError, ToolErrorCode};
-use crate::workspace::{Workspace, WorktreeSet};
+use crate::workspace::{Workspace, WorkspaceMode, WorktreeSet};
 
 use super::ctx::ExecutionCtx;
 
@@ -161,7 +161,8 @@ fn create_blocking(
                 .collect(),
         })
         .and_then(|()| {
-            Workspace::prepare_worktrees(
+            Workspace::prepare(
+                WorkspaceMode::Worktree,
                 &ctx.resolved.project.repos,
                 Some(&selected),
                 &WorktreeSet {
@@ -183,7 +184,7 @@ fn create_blocking(
             Ok((place, false))
         }
         Err(e) => {
-            // `prepare_worktrees` already removed what it had created.
+            // `prepare` already removed what it had created.
             forget(ctx, &name);
             Err(e.into())
         }
@@ -346,11 +347,12 @@ impl ExecutionCtx {
 
     /// The directories of the agent `id`: those it may write in, then those it only reads.
     pub fn dirs_of(&self, id: &AgentId) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
-        let (place, workdir, artifacts) = self.with_agent(id, |e| {
+        let (place, workdir, artifacts, team) = self.with_agent(id, |e| {
             (
                 e.place.clone(),
                 e.workdir.clone(),
                 e.scope.artifacts.root_dir().to_path_buf(),
+                Arc::clone(&e.team),
             )
         })?;
         let mut write: Vec<PathBuf> = place
@@ -373,8 +375,8 @@ impl ExecutionCtx {
                 .filter(|r| place.workspace.repo(&r.name).is_err())
                 .map(|r| r.workdir.clone()),
         );
-        // A workstream also reads its parent's work directories.
-        read.extend(self.task.read_only_dirs.iter().cloned());
+        // What the runs it started produced.
+        read.extend(team.runs().iter().map(|run| self.folder.run_artifacts(run)));
         Some((write, read))
     }
 }

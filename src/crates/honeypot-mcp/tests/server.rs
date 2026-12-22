@@ -165,6 +165,18 @@ impl ToolBackend for Fake {
             stopped: vec![req.agent_id],
         })
     }
+    async fn start_run(
+        &self,
+        _: &CallerIdentity,
+        req: StartRunRequest,
+    ) -> ToolResult<StartRunResponse> {
+        Ok(StartRunResponse {
+            run_id: "r-1".into(),
+            orchestration: req.orchestration.unwrap_or_default(),
+            branch: "hp/t/r-1".into(),
+            existing: false,
+        })
+    }
     async fn complete_step(&self, _: &CallerIdentity, _: CompleteStepRequest) -> ToolResult<Ack> {
         Ok(Ack::ok())
     }
@@ -285,10 +297,8 @@ async fn initialize_and_role_filtering() {
 
     let agent_tools = tool_names(&h.rpc(agent.expose(), "tools/list", json!({})).await);
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
-    // Workstreams: six tools for supervisors only, `report_progress` and `ask_parent`
-    // for everyone (refused at call time outside a workstream).
-    assert_eq!(sup_tools.len(), 27);
-    assert_eq!(agent_tools.len(), 20);
+    assert_eq!(sup_tools.len(), 20);
+    assert_eq!(agent_tools.len(), 18);
     // Every agent may create agents.
     for t in [
         "spawn_agent",
@@ -300,15 +310,7 @@ async fn initialize_and_role_filtering() {
         assert!(sup_tools.iter().any(|n| n == t));
         assert!(agent_tools.iter().any(|n| n == t));
     }
-    for t in [
-        "complete_step",
-        "delegate_task",
-        "wait_task",
-        "task_status",
-        "message_task",
-        "answer_question",
-        "escalate_question",
-    ] {
+    for t in ["complete_step", "start_run"] {
         assert!(sup_tools.iter().any(|n| n == t));
         assert!(!agent_tools.iter().any(|n| n == t));
     }

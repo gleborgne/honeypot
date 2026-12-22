@@ -63,9 +63,6 @@ pub fn frame_event(text: &str) -> Option<ServiceEvent> {
     match frame.get("type").and_then(Value::as_str)? {
         // Greeting, and streamed text that is not journaled.
         "hello" | "delta" => None,
-        // A workstream moved: its parent's task view and the Home read again (the cache
-        // refetches everything on any event).
-        "workstream_changed" => Some(ServiceEvent::Changed),
         // journal, project_event, global_event, catalog_reloaded, notification, task_proposed,
         // permission_learned, and `lagged` (frames were dropped: refetch everything).
         _ => Some(ServiceEvent::Changed),
@@ -191,8 +188,6 @@ mod tests {
             frame_event(r#"{"type":"lagged","skipped":3}"#),
             Some(ServiceEvent::Changed)
         );
-        let moved = r#"{"type":"workstream_changed","parent_project":"api","parent_task":"t1","project":"site-web","task":"t2","execution":"e2","cause":"status"}"#;
-        assert_eq!(frame_event(moved), Some(ServiceEvent::Changed));
         assert_eq!(
             frame_event(r#"{"type":"stall_alerts_changed","alerts":["a1"],"overdue":[]}"#),
             Some(ServiceEvent::Changed)

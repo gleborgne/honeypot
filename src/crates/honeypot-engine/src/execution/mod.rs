@@ -16,7 +16,7 @@ use std::sync::Arc;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
-    PermissionDecision, ProjectId, RequestId, StepId, StepState, TaskId, TaskParent, WorkMode,
+    PermissionDecision, ProjectId, RequestId, RunOrigin, StepId, StepState, TaskId, WorkMode,
     WorkspaceRepo,
 };
 use honeypot_git::Repo;
@@ -33,10 +33,11 @@ use crate::events::{EVENT_CHANNEL_CAPACITY, EngineEvent};
 use crate::journal::Journal;
 use crate::mcp::McpLink;
 use crate::registry::HarnessRegistry;
+use crate::runs::{RunHost, RunInput, StartPoint};
 use crate::scheduler::{CheckLocks, QuotaKey, SchedulerHandle, SchedulerLimits};
 use crate::sync::lock;
 use crate::tools::{AgentId, AgentInfo, EngineTools};
-use crate::workspace::{Workspace, WorkspaceMode};
+use crate::workspace::{Workspace, WorkspaceMode, WorktreeSet};
 
 use ctx::{ExecutionCtx, QuotaBoard, Services};
 
@@ -70,24 +71,15 @@ pub struct TaskSpec {
     pub description: String,
     #[serde(default)]
     pub success_criteria: Vec<String>,
-    /// Set when the task is a workstream of another task (§8): one level only, so its
-    /// supervisors cannot delegate, and its agents may `report_progress` / `ask_parent`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent: Option<TaskParent>,
-    /// Generated context of a workstream (parent task, parent branches and work
-    /// directories, read-only), appended to `task.md`.
+    /// What to know besides the statement, appended to `task.md`: the whole task, when the
+    /// run only does a part of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
-    /// Files copied into the execution's artifacts at start (a snapshot of the parent's
-    /// artifacts for a workstream, `parent_feedback.md` for a relaunch).
+    /// Files copied into the execution's artifacts at start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub inputs: Vec<crate::workstreams::ParentInput>,
-    /// Directories the agents may read but never write (a workstream's view of its
-    /// parent's work directories).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub read_only_dirs: Vec<std::path::PathBuf>,
-    /// Set when the execution is resumed after a restart of the service (§8, rule 10):
-    /// the current `task_status` of its workstreams, given to the supervisors it starts.
+    pub inputs: Vec<RunInput>,
+    /// Set when the execution is resumed after a restart of the service: where the runs
+    /// its agents started stand, given to the supervisors it starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart_notice: Option<String>,
 }
@@ -99,10 +91,8 @@ impl TaskSpec {
             title: title.into(),
             description: String::new(),
             success_criteria: Vec::new(),
-            parent: None,
             context: None,
             inputs: Vec::new(),
-            read_only_dirs: Vec::new(),
             restart_notice: None,
         }
     }
@@ -118,6 +108,29 @@ impl TaskSpec {
         S: Into<String>,
     {
         self.success_criteria = criteria.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The statement of a run an agent started: what it asked for, with the whole task as
+    /// context. The success criteria are those of the whole task, not of the part.
+    pub fn part(mut self, origin: &RunOrigin) -> Self {
+        let whole = self.to_markdown();
+        let quoted: Vec<String> = whole
+            .lines()
+            .map(|line| format!("> {line}").trim_end().to_owned())
+            .collect();
+        self.context = Some(format!(
+            "This run does one part of a larger task. Only do your part. The whole task:\n\n{}",
+            quoted.join("\n")
+        ));
+        self.title = origin.title.clone();
+        self.description = format!(
+            "{}\n\nCommit your work on this branch before the end: the agent that started this \
+             run ({}) merges the commits, and does not see the rest.",
+            origin.prompt.trim_end(),
+            origin.agent
+        );
+        self.success_criteria.clear();
         self
     }
 
@@ -166,6 +179,8 @@ pub struct StartRequest {
     pub repos: Option<Vec<String>>,
     /// The folder of the task: the run, its worktrees and its sessions go in it.
     pub folder: TaskLayout,
+    /// Worktree mode: where the repositories found here start, instead of their `HEAD`.
+    pub start_from: Vec<StartPoint>,
 }
 
 /// How an execution ended.
@@ -347,7 +362,7 @@ impl Engine {
             executions: std::sync::Mutex::new(Default::default()),
             mcp,
             chats: Default::default(),
-            workstreams: std::sync::RwLock::new(None),
+            runs: std::sync::RwLock::new(None),
             concierge: std::sync::RwLock::new(None),
         });
         if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {
@@ -388,60 +403,13 @@ impl Engine {
         self.services.events.subscribe()
     }
 
-    /// Injects the host of workstreams (§8). Without one, the workstream tools are refused.
-    pub fn set_workstream_host(&self, host: Arc<dyn crate::workstreams::WorkstreamHost>) {
+    /// Injects what starts the runs agents ask for. Without it, `start_run` is refused.
+    pub fn set_run_host(&self, host: Arc<dyn RunHost>) {
         *self
             .services
-            .workstreams
+            .runs
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host);
-    }
-
-    /// Delivers `text` from `from` to the live agents of `execution` named `to` (every
-    /// live agent when `None`); `supervisors_only` keeps supervisors. Returns how many
-    /// agents got it (0 when the execution does not run here).
-    pub fn deliver_note(
-        &self,
-        execution: &ExecutionId,
-        to: Option<&str>,
-        supervisors_only: bool,
-        from: &str,
-        text: &str,
-    ) -> usize {
-        self.services.execution(execution).map_or(0, |ctx| {
-            ctx.deliver_external(
-                to,
-                |role| !supervisors_only || role == crate::tools::Role::Supervisor,
-                from,
-                text,
-            )
-            .len()
-        })
-    }
-
-    /// Whether a supervisor named `agent` runs in `execution` (a workstream question can
-    /// go to it).
-    pub fn supervisor_running(&self, execution: &ExecutionId, agent: &str) -> bool {
-        self.services.execution(execution).is_some_and(|ctx| {
-            ctx.agents().iter().any(|a| {
-                a.name == agent && a.role == crate::tools::Role::Supervisor && a.status.is_live()
-            })
-        })
-    }
-
-    /// Definition name of the agent that asked the pending request `request` of
-    /// `execution` (`ask_human`, `ask_parent`), when it runs here.
-    pub fn pending_agent(&self, execution: &ExecutionId, request: &RequestId) -> Option<String> {
-        self.services
-            .execution(execution)
-            .and_then(|ctx| ctx.pending_agent_name(request))
-    }
-
-    /// The task spec of a running execution.
-    pub fn task_of(&self, execution: &ExecutionId) -> Option<TaskSpec> {
-        self.services
-            .execution(execution)
-            .map(|ctx| ctx.task.clone())
     }
 
     /// The tools API, for the MCP server.
@@ -467,7 +435,10 @@ impl Engine {
             mode,
             repos,
             folder,
+            start_from,
         } = request;
+        // Refused before anything exists on disk.
+        let bases = crate::runs::bases(&resolved.project.repos, repos.as_deref(), &start_from)?;
         let id = ExecutionId::new();
         let project = ProjectId::from(resolved.project.key.clone());
         if let Some(max) = resolved.project.max_agents {
@@ -492,8 +463,11 @@ impl Engine {
             mode,
             &resolved.project.repos,
             repos.as_deref(),
-            &folder.worktree(&worktrees),
-            &Repo::task_branch(folder.name(), &worktrees),
+            &WorktreeSet {
+                dir: &folder.worktree(&worktrees),
+                branch: &Repo::task_branch(folder.name(), &worktrees),
+                bases,
+            },
             &run_dir,
         )
         .and_then(|workspace| {
@@ -832,7 +806,9 @@ impl Engine {
         }
         ctx.shutdown_agents().await;
         lock(&self.services.executions).remove(execution);
-        ctx.set_status(ExecutionStatus::Cancelled, None)
+        let journaled = ctx.set_status(ExecutionStatus::Cancelled, None);
+        ctx.done.send_replace(true);
+        journaled
     }
 
     /// At service start: marks the unfinished executions of the task in `folder` as

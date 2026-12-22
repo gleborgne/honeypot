@@ -47,6 +47,7 @@ async fn attachments_are_copied_next_to_task_md() {
             resolved: f.resolve("solo"),
             mode: WorkspaceMode::Worktree,
             repos: None,
+            start_from: Vec::new(),
         })
         .unwrap();
     let id = handle.id().clone();
@@ -83,6 +84,7 @@ async fn task_md_is_unchanged_without_attachments() {
             resolved: f.resolve("solo"),
             mode: WorkspaceMode::Worktree,
             repos: None,
+            start_from: Vec::new(),
         })
         .unwrap();
     let id = handle.id().clone();

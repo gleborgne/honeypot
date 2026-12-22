@@ -14,7 +14,7 @@ use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, rel
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::workstreams::{ParentLink, WorkstreamsBrief};
+use super::runs::OriginView;
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
 use crate::core::{Core, NewTask};
@@ -36,9 +36,14 @@ pub fn is_active(status: ExecutionStatus) -> bool {
 #[derive(Serialize)]
 pub struct ExecutionSummary {
     id: ExecutionId,
+    /// The project whose configuration it runs with.
+    project: ProjectId,
     orchestration: String,
     status: Option<ExecutionStatus>,
     created_at: Timestamp,
+    /// The agent that started it (`start_run`); absent for a run of the human.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<OriginView>,
 }
 
 #[derive(Serialize)]
@@ -59,8 +64,9 @@ pub struct TaskView {
     /// A dependency is not done: the task stays in `todo` with a blocked badge.
     blocked: bool,
     column: KanbanColumn,
+    /// The latest execution started by the human.
     latest_execution: Option<ExecutionId>,
-    /// Status of the latest execution.
+    /// Its status; the one of a run below it when that run waits for the human.
     status: Option<ExecutionStatus>,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -72,14 +78,6 @@ pub struct TaskView {
     /// When the task was closed (§8); `null` while it is open. A closed task is out of
     /// the kanban columns and of the default lists.
     closed_at: Option<Timestamp>,
-    /// The parent task when this task is a workstream (§8); `found: false` when the
-    /// parent is gone.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<ParentLink>,
-    /// How the workstreams of this task add up (most urgent family, counts); absent
-    /// when it has none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    workstreams: Option<WorkstreamsBrief>,
     #[serde(skip_serializing_if = "Option::is_none")]
     executions: Option<Vec<ExecutionSummary>>,
 }
@@ -93,24 +91,8 @@ pub fn task_view(
 ) -> TaskView {
     let project = record.main_project();
     let status_of = |e: &ExecutionId| core.exec_status(e);
-    let latest = record.latest_execution().cloned();
-    let status = latest.as_ref().and_then(&status_of);
-    let workstreams = project.and_then(|p| super::workstreams::brief(core, p, id));
-    let mut column = KanbanColumn::from_execution(
-        latest
-            .as_ref()
-            .map(|e| status_of(e).unwrap_or(ExecutionStatus::Queued)),
-    );
-    // The parent is done once its own run is done and its `now` workstreams are final.
-    if column == KanbanColumn::Done && workstreams.as_ref().is_some_and(|w| w.open_now > 0) {
-        column = KanbanColumn::InProgress;
-    }
+    let status = record.current_status(status_of);
     TaskView {
-        parent: record
-            .parent
-            .as_ref()
-            .map(|p| super::workstreams::parent_link(core, p)),
-        workstreams,
         id: id.clone(),
         project: project.cloned(),
         projects: record.projects.clone(),
@@ -122,8 +104,8 @@ pub fn task_view(
         external_content: record.external_content,
         depends_on: record.depends_on.iter().cloned().collect(),
         blocked: board.is_blocked(id, status_of),
-        column,
-        latest_execution: latest,
+        column: KanbanColumn::from_execution(status),
+        latest_execution: record.latest_execution().cloned(),
         status,
         created_at: record.created_at,
         updated_at: record.updated_at,
@@ -147,6 +129,8 @@ impl ExecutionSummary {
             orchestration: e.orchestration.clone(),
             status: core.exec_status(&e.execution),
             created_at: e.created_at,
+            project: e.project.clone(),
+            origin: e.origin.as_ref().map(OriginView::from),
         }
     }
 }
@@ -277,7 +261,6 @@ fn create_in(
         description: body.description,
         success_criteria: body.success_criteria,
         ticket_url: body.ticket_url.filter(|u| !u.trim().is_empty()),
-        parent: None,
     })?;
     Ok((StatusCode::CREATED, Json(view_of(core, &task)?)))
 }
@@ -542,13 +525,6 @@ pub async fn close(
         return Err(ApiError::conflict(
             "execution_active",
             "the task has an execution in progress",
-        ));
-    }
-    // A pending launch approval does not hold the parent back; a running workstream does.
-    if super::workstreams::has_active_workstream(core, &project, &task) {
-        return Err(ApiError::conflict(
-            "workstream_active",
-            "a workstream of the task has an execution in progress",
         ));
     }
     if !record.is_closed() {

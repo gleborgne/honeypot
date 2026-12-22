@@ -10,22 +10,25 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use honeypot_config::model::RepoConfig;
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
-use honeypot_config::{ResolveError, ResolvedOrchestration};
+use honeypot_config::{Catalog, ResolveError, ResolvedOrchestration};
 use honeypot_core::projection::{
     ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, StepRecord, WorkspaceRecord,
     WorktreeRecord,
 };
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, StepId, TaskEvent, TaskId,
+    ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, RunOrigin, StepId, TaskEvent, TaskId,
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
+use honeypot_engine::runs::StartPoint;
 use honeypot_engine::scheduler::QueueReason;
-use honeypot_engine::{EngineError, StartRequest, WorkspaceMode};
+use honeypot_engine::{EngineError, StartRequest, TaskSpec, WorkspaceMode};
 use honeypot_git::Repo;
+use honeypot_store::TaskLayout;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::inbox::{PendingView, pending_views};
+use super::runs::{OriginView, started_by, task_spec};
 use super::tasks::{ExecutionSummary, find_task, is_active};
 use super::{ApiJson, ApiQuery, execution_id, project_id, task_id};
 use crate::AppState;
@@ -62,10 +65,10 @@ pub struct ExecutionView {
     step_agents: BTreeMap<String, Vec<StepAgentView>>,
     /// Agents of this execution waiting for a slot, and why (live executions only).
     queue: Vec<QueuedView>,
-    /// Codes of what the client should tell the human about this answer
-    /// (`workstreams_not_cancelled` after going back on a task with live workstreams).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) warnings: Vec<&'static str>,
+    /// The agent that started this run (`start_run`); `null` for a run of the human.
+    origin: Option<OriginView>,
+    /// The runs its agents started, oldest first.
+    runs: Vec<ExecutionSummary>,
     started_at: Option<Timestamp>,
     updated_at: Option<Timestamp>,
 }
@@ -158,14 +161,23 @@ pub(crate) fn view(
     exec: &ExecRef,
     state: ExecutionState,
 ) -> ExecutionView {
+    let board = core.board();
+    let record = board.tasks.get(&exec.task);
     ExecutionView {
+        origin: record
+            .and_then(|r| r.execution(id)?.origin.as_ref())
+            .map(OriginView::from),
+        runs: record.map_or_else(Vec::new, |r| {
+            started_by(r, id)
+                .map(|(run, _)| ExecutionSummary::new(core, run))
+                .collect()
+        }),
         workspace: state.workspace.clone(),
         worktrees: state.worktrees.clone(),
         rewinds: state.rewinds.clone(),
         running_steps: core.engine.running_steps(id),
         step_agents: step_agents(&state.resolved_config),
         queue: queue_of(core, id),
-        warnings: Vec::new(),
         id: id.clone(),
         project: exec.project.clone(),
         task: exec.task.clone(),
@@ -269,68 +281,111 @@ pub(crate) async fn launch(
         ));
     }
 
-    // The configuration is frozen here (§3): later edits of the YAML do not touch it.
     let catalog = core.catalog();
-    let mut resolved = honeypot_config::resolve(&catalog, project.as_str(), &body.orchestration)
-        .map_err(|e| match &e {
-            ResolveError::UnknownProject(_) => {
-                ApiError::not_found("unknown_project", e.message_in("en"))
-            }
-            ResolveError::UnknownOrchestration { .. } => {
-                ApiError::not_found("unknown_orchestration", e.message_in("en"))
-            }
-            ResolveError::InvalidCatalog(_) => {
-                ApiError::invalid("invalid_orchestration", e.message_in("en"))
-            }
-        })?;
-
+    let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
     add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
-    let folder = runtime.folder.clone();
-    let request = StartRequest {
-        task: super::workstreams::task_spec(&core, &folder, &task, record),
-        folder: folder.clone(),
+    let run = NewRun {
+        project,
+        orchestration: body.orchestration,
+        folder: runtime.folder.clone(),
+        spec: task_spec(&task, record, None),
         resolved,
         mode: body.mode.unwrap_or(WorkspaceMode::Worktree),
         repos: body.repos,
+        start_from: Vec::new(),
+        origin: None,
     };
-    let engine = core.engine.clone();
-    // Preparing worktrees runs git: off the async threads.
-    let handle = tokio::task::spawn_blocking(move || engine.start(request))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(|e| match e {
-            EngineError::UnknownRepo(_) => ApiError::from(e),
-            other => ApiError::invalid("start_failed", other.to_string()),
-        })?;
-
-    let id = handle.id().clone();
-    let exec = ExecRef {
-        project: project.clone(),
-        task: task.clone(),
-        folder,
-        orchestration: body.orchestration.clone(),
-    };
-    core.register_execution(id.clone(), exec.clone());
-    if let Err(e) = core.append_task(
-        &task,
-        TaskEvent::ExecutionCreated {
-            execution: id.clone(),
-            project: project.clone(),
-            orchestration: body.orchestration,
-        },
-    ) {
-        tracing::error!(execution = %id, error = %e, "cannot journal the execution creation");
-    }
+    let started = start_locked(&core, run).await.map_err(|e| match e {
+        EngineError::UnknownRepo(_) => ApiError::from(e),
+        other => ApiError::invalid("start_failed", other.to_string()),
+    })?;
     if pstate.scheduled.contains_key(&task) {
         let unscheduled = core.append_task(
             &task,
             TaskEvent::LaunchUnscheduled {
-                reason: Some(format!("started as {id}")),
+                reason: Some(format!("started as {}", started.0)),
             },
         );
         if let Err(e) = unscheduled {
             tracing::error!(task = %task, error = %e, "cannot journal the end of a planned launch");
         }
+    }
+    Ok(started)
+}
+
+/// The configuration a run is frozen with (§3): later edits of the YAML do not touch it.
+pub(crate) fn resolve(
+    catalog: &Catalog,
+    project: &ProjectId,
+    orchestration: &str,
+) -> ApiResult<ResolvedOrchestration> {
+    honeypot_config::resolve(catalog, project.as_str(), orchestration).map_err(|e| match &e {
+        ResolveError::UnknownProject(_) => {
+            ApiError::not_found("unknown_project", e.message_in("en"))
+        }
+        ResolveError::UnknownOrchestration { .. } => {
+            ApiError::not_found("unknown_orchestration", e.message_in("en"))
+        }
+        ResolveError::InvalidCatalog(_) => {
+            ApiError::invalid("invalid_orchestration", e.message_in("en"))
+        }
+    })
+}
+
+/// A run ready to start.
+pub(crate) struct NewRun {
+    /// The project whose configuration it runs with.
+    pub project: ProjectId,
+    pub orchestration: String,
+    pub folder: TaskLayout,
+    pub spec: TaskSpec,
+    pub resolved: ResolvedOrchestration,
+    pub mode: WorkspaceMode,
+    pub repos: Option<Vec<String>>,
+    pub start_from: Vec<StartPoint>,
+    /// The agent that asked for it; `None` for the human.
+    pub origin: Option<RunOrigin>,
+}
+
+/// Starts a run and journals it in its task, whose gate the caller holds.
+pub(crate) async fn start_locked(
+    core: &Core,
+    run: NewRun,
+) -> Result<(ExecutionId, ExecRef, ExecutionState), EngineError> {
+    let task = run.spec.id.clone();
+    let request = StartRequest {
+        folder: run.folder.clone(),
+        task: run.spec,
+        resolved: run.resolved,
+        mode: run.mode,
+        repos: run.repos,
+        start_from: run.start_from,
+    };
+    let engine = core.engine.clone();
+    // Preparing worktrees runs git: off the async threads.
+    let handle = tokio::task::spawn_blocking(move || engine.start(request))
+        .await
+        .map_err(|e| EngineError::Invalid(e.to_string()))??;
+
+    let id = handle.id().clone();
+    let exec = ExecRef {
+        project: run.project.clone(),
+        task: task.clone(),
+        folder: run.folder,
+        orchestration: run.orchestration.clone(),
+    };
+    core.register_execution(id.clone(), exec.clone());
+    let created = core.append_task(
+        &task,
+        TaskEvent::ExecutionCreated {
+            execution: id.clone(),
+            project: run.project,
+            orchestration: run.orchestration,
+            origin: run.origin,
+        },
+    );
+    if let Err(e) = created {
+        tracing::error!(execution = %id, error = %e, "cannot journal the execution creation");
     }
     let state_now = handle.state();
     let waiter_id = id.clone();
@@ -343,11 +398,11 @@ pub(crate) async fn launch(
 
 /// The scope of a task is every linked project: adds the repositories of the others to
 /// those of the project it runs with. A name already taken is prefixed by its project.
-fn add_linked_repos(
-    catalog: &honeypot_config::Catalog,
+pub(crate) fn add_linked_repos(
+    catalog: &Catalog,
     main: &ProjectId,
     linked: &[ProjectId],
-    resolved: &mut honeypot_config::resolve::ResolvedOrchestration,
+    resolved: &mut ResolvedOrchestration,
 ) {
     let repos = &mut resolved.project.repos;
     let before = repos.len();
@@ -398,32 +453,14 @@ pub async fn get(
     Ok(Json(view(core, &id, &exec, st)))
 }
 
-#[derive(Deserialize, Default)]
-pub struct CancelBody {
-    /// Also cancel the running executions of the task's workstreams (§8). Default
-    /// `false`: the workstreams go on.
-    #[serde(default)]
-    cancel_workstreams: bool,
-}
-
-/// `POST /executions/{e}/cancel` (body optional: `{"cancel_workstreams": true}`).
+/// `POST /executions/{e}/cancel`: the runs its agents started stop with it.
 pub async fn cancel(
     State(state): State<AppState>,
     Path(execution): Path<String>,
-    body: axum::body::Bytes,
 ) -> ApiResult<Json<ExecutionView>> {
     let core = &state.core;
     let id = execution_id(execution);
     let (exec, _) = lookup(core, &id)?;
-    let body: CancelBody = if body.iter().all(u8::is_ascii_whitespace) {
-        CancelBody::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| ApiError::invalid("invalid_body", e.to_string()))?
-    };
-    if body.cancel_workstreams {
-        super::workstreams::cancel_workstreams(core, &exec.project, &exec.task).await;
-    }
     core.engine.cancel(&id).await.map_err(|e| match e {
         EngineError::UnknownExecution(_) => {
             ApiError::conflict("not_running", format!("execution {id} is not running"))

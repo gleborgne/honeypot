@@ -790,8 +790,7 @@ pub(crate) async fn agent_step(
         inputs.push(HUMAN_FEEDBACK_MD.to_owned());
     }
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
-    ctx.materialize(scope, inputs.iter().map(String::as_str))
-        .await?;
+    ctx.materialize(scope, inputs.iter().map(String::as_str))?;
     let prompt = build_prompt(ctx, scope, &inputs, &outputs, None);
     let Registered {
         id: agent_id,
@@ -880,8 +879,7 @@ pub(crate) async fn supervised_step(
 ) -> StepResult {
     let inputs: Vec<String> = step.input.iter().map(str::to_owned).collect();
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
-    ctx.materialize(scope, inputs.iter().map(String::as_str))
-        .await?;
+    ctx.materialize(scope, inputs.iter().map(String::as_str))?;
     let mut instructions =
         supervisor_instructions(step, min_limit(step.max_agents, scope.max_agents));
     if let Some(notice) = &ctx.task.restart_notice {

@@ -10,8 +10,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use crate::event::{EventEnvelope, QuestionEscalation, TaskEvent, TaskParent, WorkMode};
-use crate::{ExecutionId, ProjectId, RequestId, StepId, TaskId};
+use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
+use crate::{ExecutionId, ExecutionStatus, ProjectId, StepId, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TaskState {
@@ -62,88 +62,14 @@ pub struct TaskRecord {
     pub external_content: bool,
     /// Tasks that must be done before this one can start (§8).
     pub depends_on: BTreeSet<TaskId>,
-    /// Executions of the task, oldest first.
+    /// Executions of the task, oldest first: those the human started and those their
+    /// agents started below them ([`ExecutionRef::origin`]).
     pub executions: Vec<ExecutionRef>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     /// When the human closed the task (§8); `None` while it is open.
     #[serde(default)]
     pub closed_at: Option<Timestamp>,
-    /// The task this workstream is part of (§8); `None` for an ordinary task.
-    #[serde(default)]
-    pub parent: Option<TaskParent>,
-    /// A supervisor created this workstream and its launch waits for the human.
-    #[serde(default)]
-    pub launch_request: Option<LaunchRequest>,
-    /// The human refused to launch this workstream (cleared when it is launched anyway).
-    #[serde(default)]
-    pub launch_refused: Option<LaunchRefusal>,
-    /// Latest progress note an agent of the workstream sent to the parent task.
-    #[serde(default)]
-    pub last_progress: Option<ProgressNote>,
-    /// Questions its agents asked the parent supervisor (`ask_parent`), oldest first.
-    #[serde(default)]
-    pub questions: Vec<RoutedQuestion>,
-}
-
-/// A workstream launch waiting for the human's decision.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LaunchRequest {
-    pub orchestration: Option<String>,
-    /// New instructions of the parent supervisor (a relaunch).
-    #[serde(default)]
-    pub feedback: Option<String>,
-    pub requested_at: Timestamp,
-}
-
-/// The human refused a workstream launch.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LaunchRefusal {
-    pub reason: Option<String>,
-    pub refused_at: Timestamp,
-}
-
-/// A progress note sent by an agent of a workstream (`report_progress`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ProgressNote {
-    pub execution: ExecutionId,
-    pub agent: String,
-    pub note: String,
-    pub at: Timestamp,
-}
-
-/// A question an agent of a workstream asked its parent supervisor (`ask_parent`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RoutedQuestion {
-    pub request: RequestId,
-    pub execution: ExecutionId,
-    /// Agent definition name of the asking agent.
-    pub agent: String,
-    pub question: String,
-    pub asked_at: Timestamp,
-    /// Set when the question went to the human.
-    #[serde(default)]
-    pub escalated: Option<QuestionEscalation>,
-    #[serde(default)]
-    pub escalation_note: Option<String>,
-    #[serde(default)]
-    pub answer: Option<String>,
-    /// Agent name of the supervisor that answered; `None` with an answer = the human.
-    #[serde(default)]
-    pub answered_by: Option<String>,
-    #[serde(default)]
-    pub answered_at: Option<Timestamp>,
-}
-
-impl RoutedQuestion {
-    pub fn is_pending(&self) -> bool {
-        self.answered_at.is_none()
-    }
-
-    /// Pending and still for the parent supervisor (not handed to the human).
-    pub fn is_for_supervisor(&self) -> bool {
-        self.is_pending() && self.escalated.is_none()
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,12 +79,67 @@ pub struct ExecutionRef {
     pub project: ProjectId,
     pub orchestration: String,
     pub created_at: Timestamp,
+    /// The agent that started it; `None` for a run of the human.
+    #[serde(default)]
+    pub origin: Option<RunOrigin>,
 }
 
 impl TaskRecord {
-    /// The most recent execution, which drives the kanban column.
+    /// The most recent execution the human started, which drives the kanban column.
     pub fn latest_execution(&self) -> Option<&ExecutionId> {
-        self.executions.last().map(|e| &e.execution)
+        self.executions
+            .iter()
+            .rev()
+            .find(|e| e.origin.is_none())
+            .map(|e| &e.execution)
+    }
+
+    pub fn execution(&self, id: &ExecutionId) -> Option<&ExecutionRef> {
+        self.executions.iter().find(|e| &e.execution == id)
+    }
+
+    /// Every run started below `execution`, at any level, oldest first.
+    pub fn runs_below(&self, execution: &ExecutionId) -> Vec<&ExecutionRef> {
+        // A run always comes after the one that started it.
+        let mut above = BTreeSet::from([execution]);
+        self.executions
+            .iter()
+            .filter(|e| {
+                let below = e
+                    .origin
+                    .as_ref()
+                    .is_some_and(|o| above.contains(&o.execution));
+                if below {
+                    above.insert(&e.execution);
+                }
+                below
+            })
+            .collect()
+    }
+
+    /// Status of the latest execution, `None` when nothing was launched. While it works, a
+    /// run below it that waits for the human makes the whole task wait.
+    pub fn current_status(
+        &self,
+        status_of: impl Fn(&ExecutionId) -> Option<ExecutionStatus>,
+    ) -> Option<ExecutionStatus> {
+        let latest = self.latest_execution()?;
+        // An execution without a known state counts as queued.
+        let status = status_of(latest).unwrap_or(ExecutionStatus::Queued);
+        if status != ExecutionStatus::Running {
+            return Some(status);
+        }
+        let waiting = self
+            .runs_below(latest)
+            .iter()
+            .filter_map(|e| status_of(&e.execution))
+            .find(|s| {
+                matches!(
+                    s,
+                    ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
+                )
+            });
+        Some(waiting.unwrap_or(status))
     }
 
     /// A closed task (§8) is out of the kanban and of the default lists.
@@ -169,11 +150,6 @@ impl TaskRecord {
     /// The main project: the first linked one.
     pub fn main_project(&self) -> Option<&ProjectId> {
         self.projects.first()
-    }
-
-    /// A workstream is a child of another task (§8).
-    pub fn is_workstream(&self) -> bool {
-        self.parent.is_some()
     }
 }
 
@@ -187,19 +163,9 @@ fn unique(projects: &[ProjectId]) -> Vec<ProjectId> {
         .collect()
 }
 
-impl TaskState {
-    fn question_mut(&mut self, request: &RequestId) -> Option<&mut RoutedQuestion> {
-        self.record
-            .as_mut()?
-            .questions
-            .iter_mut()
-            .find(|q| &q.request == request)
-    }
-}
-
 impl Projection for TaskState {
     type Event = TaskEvent;
-    const STATE_VERSION: u32 = 1;
+    const STATE_VERSION: u32 = 2;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -212,7 +178,6 @@ impl Projection for TaskState {
                 success_criteria,
                 ticket_url,
                 external_content,
-                parent,
             } => {
                 self.task = Some(task.clone());
                 self.record = Some(TaskRecord {
@@ -227,11 +192,6 @@ impl Projection for TaskState {
                     created_at: ts,
                     updated_at: ts,
                     closed_at: None,
-                    parent: parent.clone(),
-                    launch_request: None,
-                    launch_refused: None,
-                    last_progress: None,
-                    questions: Vec::new(),
                 });
             }
             TaskEvent::TaskUpdated {
@@ -263,6 +223,7 @@ impl Projection for TaskState {
                 execution,
                 project,
                 orchestration,
+                origin,
             } => {
                 if let Some(record) = self.record.as_mut() {
                     record.executions.push(ExecutionRef {
@@ -270,10 +231,8 @@ impl Projection for TaskState {
                         project: project.clone(),
                         orchestration: orchestration.clone(),
                         created_at: ts,
+                        origin: origin.clone(),
                     });
-                    // Launched: no decision is pending any more, a refusal no longer holds.
-                    record.launch_request = None;
-                    record.launch_refused = None;
                     record.updated_at = ts;
                 }
             }
@@ -346,103 +305,12 @@ impl Projection for TaskState {
                     record.updated_at = ts;
                 }
             }
-            TaskEvent::WorkstreamLaunchRequested {
-                orchestration,
-                feedback,
-            } => {
-                if let Some(record) = self.record.as_mut() {
-                    record.launch_request = Some(LaunchRequest {
-                        orchestration: orchestration.clone(),
-                        feedback: feedback.clone(),
-                        requested_at: ts,
-                    });
-                    record.launch_refused = None;
-                    record.updated_at = ts;
-                }
-            }
-            TaskEvent::WorkstreamLaunchResolved { execution, reason } => {
-                if let Some(record) = self.record.as_mut() {
-                    record.launch_request = None;
-                    if execution.is_none() {
-                        record.launch_refused = Some(LaunchRefusal {
-                            reason: reason.clone(),
-                            refused_at: ts,
-                        });
-                    }
-                    record.updated_at = ts;
-                }
-            }
-            TaskEvent::WorkstreamProgressReported {
-                execution,
-                agent,
-                note,
-            } => {
-                if let Some(record) = self.record.as_mut() {
-                    record.last_progress = Some(ProgressNote {
-                        execution: execution.clone(),
-                        agent: agent.clone(),
-                        note: note.clone(),
-                        at: ts,
-                    });
-                    record.updated_at = ts;
-                }
-            }
-            // A message is delivered to the running agents; it changes no task state.
-            TaskEvent::WorkstreamMessageSent { .. } => {}
+            TaskEvent::Retired {} => {}
             TaskEvent::StallAlertDismissed { execution, alert } => {
                 self.dismissed_alerts
                     .entry(execution.clone())
                     .or_default()
                     .insert(alert.clone());
-            }
-            TaskEvent::WorkstreamQuestionAsked {
-                execution,
-                request,
-                agent,
-                question,
-            } => {
-                if let Some(record) = self.record.as_mut() {
-                    record.questions.push(RoutedQuestion {
-                        request: request.clone(),
-                        execution: execution.clone(),
-                        agent: agent.clone(),
-                        question: question.clone(),
-                        asked_at: ts,
-                        escalated: None,
-                        escalation_note: None,
-                        answer: None,
-                        answered_by: None,
-                        answered_at: None,
-                    });
-                    record.updated_at = ts;
-                }
-            }
-            TaskEvent::WorkstreamQuestionEscalated {
-                request,
-                reason,
-                note,
-            } => {
-                if let Some(q) = self.question_mut(request)
-                    && q.is_pending()
-                    && q.escalated.is_none()
-                {
-                    q.escalated = Some(*reason);
-                    q.escalation_note = note.clone();
-                }
-            }
-            TaskEvent::WorkstreamQuestionAnswered {
-                request,
-                by,
-                answer,
-            } => {
-                if let Some(q) = self.question_mut(request) {
-                    // First answer wins.
-                    if q.is_pending() {
-                        q.answer = Some(answer.clone());
-                        q.answered_by = by.clone();
-                        q.answered_at = Some(ts);
-                    }
-                }
             }
         }
     }
@@ -453,7 +321,7 @@ mod tests {
     use super::*;
     use crate::projection::test_util::envelopes;
 
-    fn created(parent: Option<TaskParent>) -> TaskEvent {
+    fn created() -> TaskEvent {
         TaskEvent::TaskCreated {
             task: "t".into(),
             title: "Task".into(),
@@ -462,7 +330,6 @@ mod tests {
             success_criteria: vec![],
             ticket_url: None,
             external_content: false,
-            parent,
         }
     }
 
@@ -472,12 +339,11 @@ mod tests {
 
     #[test]
     fn projects_are_linked_once_and_in_order() {
-        let record = replay(vec![created(None)]).record.unwrap();
+        let record = replay(vec![created()]).record.unwrap();
         assert_eq!(record.projects, ["api".into(), "web".into()]);
         assert_eq!(record.main_project(), Some(&"api".into()));
-        assert!(!record.is_workstream());
         let record = replay(vec![
-            created(None),
+            created(),
             TaskEvent::ProjectsLinked {
                 projects: vec!["web".into()],
             },
@@ -486,7 +352,7 @@ mod tests {
         .unwrap();
         assert_eq!(record.main_project(), Some(&"web".into()));
         let record = replay(vec![
-            created(None),
+            created(),
             TaskEvent::ProjectsLinked { projects: vec![] },
         ])
         .record
@@ -501,79 +367,53 @@ mod tests {
     }
 
     #[test]
-    fn a_workstream_follows_its_launch_and_progress() {
-        let parent = Some(TaskParent::manual("api".into(), "mother".into()));
-        let requested = TaskEvent::WorkstreamLaunchRequested {
-            orchestration: Some("dev".into()),
-            feedback: None,
-        };
-        let events = vec![
-            created(parent),
-            requested,
-            TaskEvent::WorkstreamProgressReported {
-                execution: "e9".into(),
-                agent: "dev".into(),
-                note: "schema done".into(),
-            },
-        ];
-        let record = replay(events.clone()).record.unwrap();
-        assert!(record.is_workstream());
-        assert_eq!(
-            record.launch_request.unwrap().orchestration.as_deref(),
-            Some("dev")
-        );
-        assert_eq!(record.last_progress.unwrap().note, "schema done");
-
-        let mut refused = events;
-        refused.push(TaskEvent::WorkstreamLaunchResolved {
-            execution: None,
-            reason: Some("later".into()),
-        });
-        let record = replay(refused.clone()).record.unwrap();
-        assert!(record.launch_request.is_none());
-        assert_eq!(
-            record.launch_refused.unwrap().reason.as_deref(),
-            Some("later")
-        );
-        // Launched anyway: the refusal no longer holds.
-        refused.push(TaskEvent::ExecutionCreated {
-            execution: "e1".into(),
+    fn runs_started_by_agents_hang_below_the_run_of_the_human() {
+        let run = |id: &str, parent: Option<&str>| TaskEvent::ExecutionCreated {
+            execution: id.into(),
             project: "api".into(),
             orchestration: "dev".into(),
-        });
-        assert!(replay(refused).record.unwrap().launch_refused.is_none());
-    }
-
-    #[test]
-    fn the_first_answer_to_a_question_wins() {
-        let answered = |by: Option<&str>, answer: &str| TaskEvent::WorkstreamQuestionAnswered {
-            request: "q1".into(),
-            by: by.map(str::to_owned),
-            answer: answer.into(),
+            origin: parent.map(|p| RunOrigin {
+                execution: p.into(),
+                agent: "lead-1".into(),
+                key: id.into(),
+                title: id.into(),
+                prompt: "Do it.".into(),
+            }),
         };
         let record = replay(vec![
-            created(None),
-            TaskEvent::WorkstreamQuestionAsked {
-                execution: "e9".into(),
-                request: "q1".into(),
-                agent: "dev".into(),
-                question: "Which route?".into(),
-            },
-            TaskEvent::WorkstreamQuestionEscalated {
-                request: "q1".into(),
-                reason: QuestionEscalation::Timeout,
-                note: None,
-            },
-            answered(None, "/v2"),
-            answered(Some("lead"), "/v1"),
+            created(),
+            run("old", None),
+            run("old-child", Some("old")),
+            run("root", None),
+            run("child", Some("root")),
+            run("grandchild", Some("child")),
         ])
         .record
         .unwrap();
-        let q = &record.questions[0];
-        assert_eq!(q.escalated, Some(QuestionEscalation::Timeout));
-        assert_eq!(q.answer.as_deref(), Some("/v2"));
-        assert_eq!(q.answered_by, None);
-        assert!(!q.is_pending());
+        assert_eq!(record.latest_execution(), Some(&"root".into()));
+        let below = |id: &str| -> Vec<String> {
+            record
+                .runs_below(&id.into())
+                .iter()
+                .map(|e| e.execution.to_string())
+                .collect()
+        };
+        assert_eq!(below("root"), ["child", "grandchild"]);
+        assert_eq!(below("old"), ["old-child"]);
+
+        use ExecutionStatus as S;
+        let status = |root: S| {
+            record.current_status(move |e| {
+                Some(match e.as_str() {
+                    "root" => root,
+                    "grandchild" => S::WaitingAnswer,
+                    _ => S::Running,
+                })
+            })
+        };
+        assert_eq!(status(S::Running), Some(S::WaitingAnswer));
+        // A run that is over says so, whatever its children left behind.
+        assert_eq!(status(S::Failed), Some(S::Failed));
     }
 
     #[test]
@@ -588,7 +428,7 @@ mod tests {
             step: "review".into(),
         };
         let state = replay(vec![
-            created(None),
+            created(),
             proposed("p1"),
             proposed("p2"),
             TaskEvent::TaskProposalResolved {
@@ -603,7 +443,7 @@ mod tests {
     #[test]
     fn a_task_does_not_wait_for_itself() {
         let record = replay(vec![
-            created(None),
+            created(),
             TaskEvent::TaskDependencyAdded {
                 depends_on: "t".into(),
             },
@@ -626,7 +466,7 @@ mod tests {
     fn closing_withdraws_the_scheduled_launch() {
         let at: Timestamp = "2030-01-01T08:00:00Z".parse().unwrap();
         let mut events = vec![
-            created(None),
+            created(),
             TaskEvent::LaunchScheduled {
                 at,
                 orchestration: "default".into(),

@@ -32,9 +32,9 @@ use honeypot_mcp::{
     ReadResultResponse, ReleaseFileRequest, Role as McpRole, RunCheckRequest, RunCheckResponse,
     ScratchpadReadRequest, ScratchpadReadResponse, ScratchpadScope as McpScratchpadScope,
     ScratchpadWriteRequest, SendMessageRequest, SessionRegistry, SpawnAgentRequest,
-    SpawnAgentResponse, StopAgentRequest, StopAgentResponse, SubmitVerdictRequest, ToolBackend,
-    ToolError as McpToolError, ToolResult, VerdictKind, WaitAgentRequest, WaitAgentResponse,
-    WriteArtifactRequest,
+    SpawnAgentResponse, StartRunRequest, StartRunResponse, StopAgentRequest, StopAgentResponse,
+    SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult, VerdictKind,
+    WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest,
 };
 
 use crate::execution::ctx::Services;
@@ -606,24 +606,32 @@ impl ToolBackend for McpBackend {
         })
     }
 
-    async fn workstream_tool(
+    async fn start_run(
         &self,
         caller: &CallerIdentity,
-        name: &str,
-        args: serde_json::Value,
-    ) -> ToolResult<serde_json::Value> {
-        let request = ToolRequest::from_call(name, args).map_err(to_mcp_error)?;
+        req: StartRunRequest,
+    ) -> ToolResult<StartRunResponse> {
+        let request = ToolRequest::StartRun {
+            key: req.key,
+            prompt: req.prompt,
+            title: req.title,
+            orchestration: req.orchestration,
+            project: req.project,
+            repos: req.repos,
+            inputs: req.inputs,
+        };
         match self.call(caller, request).await? {
-            ToolResponse::HumanAnswer { answer } => {
-                Ok(serde_json::json!({ "answer": answer_text(&answer) }))
-            }
-            ToolResponse::Ok => Ok(serde_json::json!({ "ok": true })),
-            ToolResponse::Delegated(outcome) => {
-                serde_json::to_value(outcome).map_err(|e| McpToolError::Failed(e.to_string()))
-            }
-            response @ ToolResponse::Workstreams { .. } => {
-                serde_json::to_value(response).map_err(|e| McpToolError::Failed(e.to_string()))
-            }
+            ToolResponse::RunStarted {
+                run,
+                orchestration,
+                branch,
+                existing,
+            } => Ok(StartRunResponse {
+                run_id: run.to_string(),
+                orchestration,
+                branch,
+                existing,
+            }),
             other => Err(unexpected(&other)),
         }
     }

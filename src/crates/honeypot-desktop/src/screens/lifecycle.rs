@@ -45,10 +45,6 @@ pub struct LifecycleState {
     pub error: Option<String>,
     pub info: Option<TaskInfo>,
     pub quotas: Vec<QuotaState>,
-    /// "Also cancel the running workstreams" in the cancel dialog (off by default).
-    pub cancel_workstreams: bool,
-    /// A short notice over the cockpit (the warnings of a rewind); it fades after a while.
-    pub toast: Option<String>,
 }
 
 impl LifecycleState {
@@ -59,8 +55,6 @@ impl LifecycleState {
         self.busy = None;
         self.error = None;
         self.info = None;
-        self.cancel_workstreams = false;
-        self.toast = None;
     }
 
     /// Reads the task's description and history, and the quotas. Keeps the old values while the
@@ -109,127 +103,6 @@ fn run(
 
 fn show_error(shell: &mut Shell, error: ClientError) {
     shell.cockpit.life.error = Some(error.to_string());
-}
-
-/// [`run`] for a call that answers warnings: they show as a toast.
-fn run_warned(
-    shell: &mut Shell,
-    key: &'static str,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-    job: impl FnOnce(&dyn ServiceClient) -> ClientResult<Vec<String>> + Send + 'static,
-    refused: impl FnOnce(&mut Shell, ClientError) + 'static,
-) {
-    if shell.cockpit.life.busy.is_some() {
-        return;
-    }
-    shell.cockpit.life.busy = Some(key);
-    shell.cockpit.life.error = None;
-    cx.notify();
-    shell.call(
-        window,
-        cx,
-        move |client| Ok(job(client)),
-        move |shell, result, _, cx| {
-            shell.cockpit.life.busy = None;
-            match result {
-                Ok(warnings) if !warnings.is_empty() => {
-                    let text = warnings
-                        .iter()
-                        .map(|code| warning_text(code))
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    show_toast(shell, text, cx);
-                }
-                Ok(_) => {}
-                Err(error) => refused(shell, error),
-            }
-            cx.notify();
-        },
-    );
-}
-
-/// A warning of the service, from the `api.warning.*` catalogue (its code when unknown).
-fn warning_text(code: &str) -> String {
-    let key = format!("api.warning.{code}");
-    let text = tr(&key).to_string();
-    if text == key { code.to_owned() } else { text }
-}
-
-/// Shows `text` as a toast for a few seconds.
-pub fn show_toast(shell: &mut Shell, text: String, cx: &mut Context<Shell>) {
-    shell.cockpit.life.toast = Some(text.clone());
-    cx.notify();
-    cx.spawn(async move |this, cx| {
-        cx.background_executor()
-            .timer(std::time::Duration::from_secs(6))
-            .await;
-        let _ = this.update(cx, |shell, cx| {
-            if shell.cockpit.life.toast.as_deref() == Some(text.as_str()) {
-                shell.cockpit.life.toast = None;
-                cx.notify();
-            }
-        });
-    })
-    .detach();
-}
-
-/// The toast, at the bottom of the cockpit.
-pub fn toast(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
-    let text = shell.cockpit.life.toast.clone()?;
-    Some(
-        div()
-            .absolute()
-            .bottom_4()
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .px_4()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .max_w(px(560.))
-                    .px_4()
-                    .py_2()
-                    .rounded(theme::radius_small())
-                    .bg(c(theme::TEXT))
-                    .text_color(c(theme::SURFACE))
-                    .text_size(px(theme::TEXT_SECONDARY))
-                    .shadow_lg()
-                    .child(icon_colored(AppIcon::Info, ICON_SMALL, theme::SURFACE))
-                    .child(div().flex_1().min_w_0().child(text))
-                    .child(
-                        icon_button(
-                            "toast-x",
-                            AppIcon::Close,
-                            tr("ui.icons.close"),
-                            IconBtnKind::Ghost,
-                        )
-                        .text_color(c(theme::SURFACE))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.cockpit.life.toast = None;
-                            cx.notify();
-                        })),
-                    ),
-            ),
-    )
-}
-
-/// The selected task has workstreams that still run or wait.
-fn has_open_workstreams(shell: &Shell) -> bool {
-    shell
-        .cockpit
-        .selected
-        .as_ref()
-        .and_then(|t| shell.store.task(t))
-        .is_some_and(|card| {
-            card.workstream_list()
-                .iter()
-                .any(|w| w.available && w.end.is_none() && !w.closed)
-        })
 }
 
 /// The main action of a view, icon and label; it shows "Working…" while its action runs.
@@ -898,36 +771,22 @@ fn confirmed(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             move |client| client.control(&exec, ControlAction::CancelStep),
             show_error,
         ),
-        Confirm::CancelExecution => {
-            let with_workstreams = std::mem::take(&mut shell.cockpit.life.cancel_workstreams);
-            if has_open_workstreams(shell) {
-                run(
-                    shell,
-                    "cancel-execution",
-                    window,
-                    cx,
-                    move |client| client.cancel_with_workstreams(&exec, with_workstreams),
-                    show_error,
-                )
-            } else {
-                run(
-                    shell,
-                    "cancel-execution",
-                    window,
-                    cx,
-                    move |client| client.cancel_execution(&exec),
-                    show_error,
-                )
-            }
-        }
+        Confirm::CancelExecution => run(
+            shell,
+            "cancel-execution",
+            window,
+            cx,
+            move |client| client.cancel_execution(&exec),
+            show_error,
+        ),
         Confirm::Rewind { step, label } => {
             let wanted = step.clone();
-            run_warned(
+            run(
                 shell,
                 "rewind",
                 window,
                 cx,
-                move |client| client.rewind_warned(&exec, &wanted, false),
+                move |client| client.rewind(&exec, &wanted, false),
                 move |shell, error| match &error {
                     ClientError::Api { code, .. } if code == "rollback_blocked" => {
                         shell.cockpit.life.confirm = Some(Confirm::ForceRewind { step, label });
@@ -936,50 +795,15 @@ fn confirmed(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 },
             )
         }
-        Confirm::ForceRewind { step, .. } => run_warned(
+        Confirm::ForceRewind { step, .. } => run(
             shell,
             "rewind",
             window,
             cx,
-            move |client| client.rewind_warned(&exec, &step, true),
+            move |client| client.rewind(&exec, &step, true),
             show_error,
         ),
     }
-}
-
-/// "Also cancel the running workstreams": a checkbox, off by default.
-fn cancel_workstreams_box(shell: &Shell, cx: &mut Context<Shell>) -> Option<Stateful<Div>> {
-    if !matches!(shell.cockpit.life.confirm, Some(Confirm::CancelExecution))
-        || !has_open_workstreams(shell)
-    {
-        return None;
-    }
-    let on = shell.cockpit.life.cancel_workstreams;
-    Some(
-        div()
-            .id("cancel-workstreams")
-            .flex()
-            .items_center()
-            .gap_2()
-            .cursor_pointer()
-            .role(Role::CheckBox)
-            .aria_label(tr("ui.workstream.cancel_too"))
-            .text_size(px(theme::TEXT_SECONDARY))
-            .child(icon_colored(
-                if on {
-                    AppIcon::Checked
-                } else {
-                    AppIcon::Unchecked
-                },
-                ICON,
-                theme::TEXT,
-            ))
-            .child(tr("ui.workstream.cancel_too"))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.cockpit.life.cancel_workstreams = !this.cockpit.life.cancel_workstreams;
-                cx.notify();
-            })),
-    )
 }
 
 /// The confirmation dialog over the cockpit, if one is asked.
@@ -1005,7 +829,6 @@ pub fn confirm_overlay(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElem
     let panel = modal_panel(520.)
         .child(dialog_title(title, close))
         .child(div().child(body))
-        .children(cancel_workstreams_box(shell, cx))
         .child(
             div()
                 .flex()
@@ -1019,7 +842,6 @@ pub fn confirm_overlay(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElem
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.cockpit.life.confirm = None;
-                        this.cockpit.life.cancel_workstreams = false;
                         cx.notify();
                     })),
                 )

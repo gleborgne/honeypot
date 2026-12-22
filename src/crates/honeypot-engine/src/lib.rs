@@ -27,12 +27,12 @@ pub mod permissions;
 pub mod recovery;
 pub mod registry;
 pub mod release;
+pub mod runs;
 pub mod scheduler;
 mod slot;
 mod sync;
 pub mod tools;
 pub mod workspace;
-pub mod workstreams;
 
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
 pub use concierge::{ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError};
@@ -44,5 +44,6 @@ pub use execution::{
 };
 pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;
+pub use runs::{RunHost, RunRequest, RunStarted};
 pub use tools::{Caller, EngineTools, ToolError, ToolRequest, ToolResponse};
 pub use workspace::WorkspaceMode;

@@ -85,7 +85,7 @@ async fn preview_of(core: &Arc<Core>, task: &TaskId) -> ApiResult<DeletionPrevie
         .executions
         .iter()
         .filter_map(|e| Some((&e.execution, core.exec_state(&e.execution)?)))
-        .flat_map(|(id, st)| super::workstreams::pull_requests(core, id, &st))
+        .flat_map(|(id, st)| super::runs::pull_requests(core, id, &st))
         .collect();
     pull_requests.sort();
     pull_requests.dedup();

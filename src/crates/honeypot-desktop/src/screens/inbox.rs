@@ -61,24 +61,6 @@ impl InboxState {
             .clone()
     }
 
-    /// The optional reason of "Refuse" on a launch request.
-    fn launch_reason_input(
-        &mut self,
-        id: &RequestId,
-        window: &mut Window,
-        cx: &mut Context<Shell>,
-    ) -> Entity<InputState> {
-        self.replies
-            .entry(id.to_string())
-            .or_insert_with(|| {
-                cx.new(|cx| {
-                    InputState::new(window, cx)
-                        .placeholder(tr("ui.inbox.launch.reason_placeholder"))
-                })
-            })
-            .clone()
-    }
-
     /// The optional message of "Have the agents fix it", one per failed step.
     fn fix_input(
         &mut self,
@@ -370,37 +352,6 @@ pub fn run_choice(
             );
             return;
         }
-        Choice::Launch => {
-            // The launch dialog, prefilled from the request; its button approves.
-            shell.launch = Some(crate::screens::launch::LaunchDialog::for_approval(
-                decision,
-                &shell.store,
-            ));
-            cx.notify();
-            return;
-        }
-        Choice::RefuseLaunch => {
-            let reason = shell
-                .inbox
-                .replies
-                .get(&id.to_string())
-                .map(|input| {
-                    let text = input.read(cx).value().trim().to_string();
-                    input.update(cx, |input, cx| input.set_value("", window, cx));
-                    text
-                })
-                .filter(|text| !text.is_empty());
-            advance_past(shell, id);
-            let project = decision.project.clone();
-            let task = decision.task.clone();
-            shell.call(
-                window,
-                cx,
-                move |client| client.refuse_launch(&project, &task, reason),
-                |_, _, _, _| {},
-            );
-            return;
-        }
     };
     answer(shell, id, reply, None, window, cx);
 }
@@ -609,16 +560,12 @@ fn split_view(
 fn list_row(decision: &Decision, selected: bool, cx: &mut Context<Shell>) -> impl IntoElement {
     let kind = viewmodel::decision_kind(decision);
     let (bg, fg) = kind_colors(kind);
-    let title = owner_title(decision).unwrap_or_else(|| tr(kind.label_key()).to_string());
-    // A workstream decision sits under its parent: its origin says where it comes from.
-    let meta = match viewmodel::decision_origin(decision) {
-        Some(origin) => viewmodel::join_meta([tr(kind.label_key()).to_string(), origin]),
-        None => viewmodel::join_meta([
-            tr(kind.label_key()).to_string(),
-            project_label(decision),
-            decision.step.to_string(),
-        ]),
-    };
+    let title = task_title(decision).unwrap_or_else(|| tr(kind.label_key()).to_string());
+    let meta = viewmodel::join_meta([
+        tr(kind.label_key()).to_string(),
+        project_label(decision),
+        decision.step.to_string(),
+    ]);
     let id = decision.id.clone();
     let row = div()
         .id(format!("inbox-row-{}", decision.id))
@@ -726,17 +673,13 @@ fn kind_icon(kind: DecisionKind) -> AppIcon {
         DecisionKind::Diff => AppIcon::Diff,
         DecisionKind::Failure => AppIcon::Failure,
         DecisionKind::Proposal => AppIcon::Proposal,
-        DecisionKind::Launch => AppIcon::AddWorkstream,
         DecisionKind::Stuck => AppIcon::Stuck,
     }
 }
 
-/// The title a decision shows: its parent's on a workstream decision, else its task's.
-fn owner_title(decision: &Decision) -> Option<String> {
-    match decision.link.as_ref().filter(|l| l.parent.found) {
-        Some(link) => Some(link.parent.label()),
-        None => Some(decision.task_title.clone()).filter(|t| !t.is_empty()),
-    }
+/// The title a decision shows: its task's.
+fn task_title(decision: &Decision) -> Option<String> {
+    Some(decision.task_title.clone()).filter(|t| !t.is_empty())
 }
 
 fn kind_colors(kind: DecisionKind) -> (u32, u32) {
@@ -746,7 +689,6 @@ fn kind_colors(kind: DecisionKind) -> (u32, u32) {
         DecisionKind::Plan | DecisionKind::Diff => (theme::KIND_REVIEW_BG, theme::LINK),
         DecisionKind::Failure => (theme::DANGER_BG, theme::DANGER),
         DecisionKind::Proposal => (theme::SUCCESS_BG, theme::SUCCESS_TEXT),
-        DecisionKind::Launch => (theme::KIND_REVIEW_BG, theme::LINK),
         DecisionKind::Stuck => (theme::DANGER_BG, theme::DANGER),
     }
 }
@@ -795,24 +737,16 @@ pub fn decision_card(
     // Digit keys work in the inbox only: elsewhere the buttons show no key.
     let numbered = shell.route == Route::Inbox;
 
-    // Who, where, when: the agent, the project by name and the step, then the age. A
-    // workstream decision says its origin ("Site web · agent dev") under its parent's title.
+    // Who, where, when: the agent, the project by name and the step, then the age.
     let mut meta = Vec::new();
-    if let Some(origin) = viewmodel::decision_origin(decision) {
-        meta.push(origin);
-        if !decision.task_title.is_empty() {
-            meta.push(decision.task_title.clone());
-        }
-    } else {
-        if let Some(agent) = agent_of(decision) {
-            meta.push(trf("ui.inbox.by", &[("agent", agent)]).to_string());
-        }
-        meta.push(project_label(decision));
+    if let Some(agent) = agent_of(decision) {
+        meta.push(trf("ui.inbox.by", &[("agent", agent)]).to_string());
     }
+    meta.push(project_label(decision));
     meta.push(decision.step.to_string());
     let meta: Vec<String> = meta.into_iter().filter(|m| !m.trim().is_empty()).collect();
-    let title = match owner_title(decision) {
-        Some(owner) => format!("{} · {}", tr(kind.label_key()), owner),
+    let title = match task_title(decision) {
+        Some(task) => format!("{} · {}", tr(kind.label_key()), task),
         None => tr(kind.label_key()).to_string(),
     };
     let head = div()
@@ -851,18 +785,6 @@ pub fn decision_card(
     } else {
         head
     };
-    // Why an `ask_parent` question reached the human (escalated, timeout, no supervisor).
-    let escalation = viewmodel::escalation_text(decision).map(|why| {
-        div()
-            .flex()
-            .items_start()
-            .gap_1p5()
-            .text_size(px(theme::TEXT_META))
-            .text_color(c(theme::TEXT_STRONG_MUTED))
-            .child(icon_colored(AppIcon::Info, ICON_SMALL, theme::TEXT_SUBTLE))
-            .child(div().flex_1().min_w_0().child(why))
-    });
-
     let body = match &decision.body {
         DecisionBody::Permission {
             agent,
@@ -931,7 +853,6 @@ pub fn decision_card(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .children(escalation)
                 .child(div().child(text.clone()))
                 .child(choice_row(decision, &[], numbered, cx))
                 .child(
@@ -1057,31 +978,6 @@ pub fn decision_card(
             numbered,
             cx,
         ),
-        DecisionBody::LaunchApproval {
-            title,
-            orchestration,
-            feedback,
-        } => {
-            let input = shell.inbox.launch_reason_input(&decision.id, window, cx);
-            let mut body = div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(div().font_weight(FontWeight::MEDIUM).child(title.clone()));
-            if let Some(orch) = orchestration.as_ref().filter(|o| !o.is_empty()) {
-                body = body.child(muted(trf(
-                    "ui.inbox.launch.orchestration",
-                    &[("orchestration", orch.clone())],
-                )));
-            }
-            if let Some(note) = feedback.as_ref().filter(|f| !f.trim().is_empty()) {
-                body = body
-                    .child(section_label(tr("ui.inbox.launch.feedback")))
-                    .child(div().child(note.clone()));
-            }
-            body.child(choice_row(decision, &[], numbered, cx))
-                .child(div().flex().flex_col().gap_1().child(Input::new(&input)))
-        }
         DecisionBody::StuckAlert {
             rule,
             agent,
@@ -1234,8 +1130,6 @@ fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
         Choice::AcceptProposal => tr("ui.inbox.proposal.accept"),
         Choice::EditProposal => tr("ui.inbox.proposal.edit"),
         Choice::DismissProposal => tr("ui.inbox.proposal.dismiss"),
-        Choice::Launch => tr("ui.inbox.launch.go"),
-        Choice::RefuseLaunch => tr("ui.inbox.launch.refuse"),
         Choice::DismissAlert => tr("ui.stall.dismiss"),
     }
 }
@@ -1289,8 +1183,6 @@ fn choice_tips(
             None,
         ),
         Choice::DismissProposal => (vec![tr("ui.inbox.tip.dismiss")], None),
-        Choice::Launch => (vec![tr("ui.inbox.tip.launch")], None),
-        Choice::RefuseLaunch => (vec![tr("ui.inbox.tip.refuse_launch")], None),
         Choice::DismissAlert => (vec![tr("ui.stall.dismiss_tip")], None),
         Choice::Option(_) | Choice::PauseTask | Choice::EditProposal => (vec![], None),
     };
@@ -1351,20 +1243,6 @@ fn links(decision: &Decision, cx: &mut Context<Shell>) -> Div {
     let task = decision.task.clone();
     let execution_task = decision.task.clone();
     let row = div().flex().flex_none().gap_0p5();
-    // A launch waiting for approval has no run yet: only its task.
-    if decision.execution.as_str().is_empty() {
-        return row.child(
-            icon_button(
-                format!("open-task-{key}"),
-                AppIcon::OpenTask,
-                tr("ui.inbox.link.task"),
-                IconBtnKind::Ghost,
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_task(&task, window, cx);
-            })),
-        );
-    }
     row.child(
         icon_button(
             format!("open-task-{key}"),
@@ -1569,7 +1447,6 @@ mod tests {
             step: "s1".into(),
             minutes_ago: 3,
             body,
-            link: None,
             overdue: false,
         }
     }

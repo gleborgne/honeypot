@@ -15,11 +15,19 @@ use honeypot_engine::release::{
     KeepReason, ReleaseOutcome, ReleaseRepo, ReleaseTarget, ResourceKind, RiskKind,
     purge_execution, release_execution, work_at_risk,
 };
-use honeypot_engine::workspace::{Workspace, WorkspaceMode};
+use honeypot_engine::workspace::{Workspace, WorkspaceMode, WorktreeSet};
 use honeypot_git::Repo;
 use honeypot_store::TaskLayout;
 
 use common::{git, init_repo};
+
+fn worktree_set<'a>(dir: &'a Path, branch: &'a str) -> WorktreeSet<'a> {
+    WorktreeSet {
+        dir,
+        branch,
+        bases: BTreeMap::new(),
+    }
+}
 
 fn repo(name: &str, path: &Path, setup: Option<&str>) -> RepoConfig {
     RepoConfig {
@@ -52,8 +60,7 @@ fn failed_setup_removes_worktrees_and_branches() {
         WorkspaceMode::Worktree,
         &repos,
         None,
-        &set,
-        "hp/t/e1",
+        &worktree_set(&set, "hp/t/e1"),
         &exec_dir,
     );
     assert!(err.is_err());
@@ -80,8 +87,7 @@ fn failed_worktree_add_keeps_a_branch_that_already_existed() {
         WorkspaceMode::Worktree,
         &repos,
         None,
-        &set,
-        "hp/t/e2",
+        &worktree_set(&set, "hp/t/e2"),
         &exec_dir,
     );
     assert!(err.is_err());
@@ -104,8 +110,7 @@ fn second_repo_failing_to_open_cleans_the_first() {
         WorkspaceMode::Worktree,
         &repos,
         None,
-        &set,
-        "hp/t/e3",
+        &worktree_set(&set, "hp/t/e3"),
         &exec_dir,
     );
     assert!(err.is_err());
@@ -125,8 +130,7 @@ fn discard_removes_a_prepared_workspace() {
         WorkspaceMode::Worktree,
         &repos,
         None,
-        &set,
-        "hp/t/e4",
+        &worktree_set(&set, "hp/t/e4"),
         &exec_dir,
     )
     .unwrap();
@@ -154,8 +158,7 @@ fn release_derives_the_worktrees_and_branch_from_the_task_folder() {
         WorkspaceMode::Worktree,
         &repos,
         None,
-        &set,
-        &branch,
+        &worktree_set(&set, &branch),
         &run_dir,
     )
     .unwrap();
@@ -214,8 +217,7 @@ fn purge_destroys_the_work_that_was_announced() {
         WorkspaceMode::Worktree,
         &[repo("a", &a, None)],
         None,
-        &folder.worktree(&name),
-        &branch,
+        &worktree_set(&folder.worktree(&name), &branch),
         &folder.run_dir(&execution),
     )
     .unwrap();

@@ -17,7 +17,6 @@ use honeypot_core::{
 use super::*;
 
 pub(crate) mod task_attachments;
-mod workstreams;
 
 pub struct MockClient {
     state: Arc<Mutex<State>>,
@@ -47,10 +46,6 @@ struct State {
     details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
     /// The Claude quota is exhausted (the "paused quota" demo task waits on it).
     claude_paused: bool,
-    /// The workstreams, by parent task.
-    workstreams: Vec<(TaskId, Workstream)>,
-    /// The questions the workstream agents routed to their parent.
-    routed: Vec<RoutedQuestion>,
     /// The images of the task descriptions, by task.
     task_files: Vec<(TaskId, task_attachments::MockFile)>,
     /// The concierge: its digest, its agent file and its settings.
@@ -202,8 +197,6 @@ impl MockClient {
             closed: Vec::new(),
             details: task_attachments::sample_details(),
             claude_paused: true,
-            workstreams: workstreams::sample_workstreams(),
-            routed: workstreams::sample_routed(),
             task_files: task_attachments::sample_files(),
             concierge: super::concierge::MockState::new(
                 super::concierge::MockCase::Digest,
@@ -741,7 +734,7 @@ impl ServiceClient for MockClient {
     }
 
     fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
-        Ok(self.lock().cards())
+        Ok(self.lock().tasks.clone())
     }
 
     fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId> {
@@ -786,8 +779,6 @@ impl ServiceClient for MockClient {
                 started_at: start.then(Timestamp::now),
                 ..Default::default()
             },
-            parent: None,
-            workstreams: None,
         });
         s.changed();
         Ok(id)
@@ -834,12 +825,6 @@ impl ServiceClient for MockClient {
             return Err(ClientError::Api {
                 code: "execution_active".into(),
                 message: "the task has an execution in progress".into(),
-            });
-        }
-        if s.has_open_workstream(task) {
-            return Err(ClientError::Api {
-                code: "workstream_active".into(),
-                message: "a workstream of the task still runs".into(),
             });
         }
         s.tasks.retain(|t| &t.id != task);
@@ -1182,16 +1167,6 @@ impl ServiceClient for MockClient {
                 card.status = Some(ExecutionStatus::Running);
             }
             _ => card.status = Some(ExecutionStatus::Running),
-        }
-        // A workstream with nothing left to answer goes back to running (its pill follows).
-        let task = decision.task.clone();
-        let waits = s.decisions.iter().any(|d| d.task == task);
-        if !waits
-            && let Ok(ws) = s.workstream_mut(&task)
-            && ws.end.is_none()
-            && !ws.launch_pending
-        {
-            ws.family = honeypot_core::StateFamily::Runs;
         }
         s.changed();
         Ok(())
@@ -1637,8 +1612,6 @@ fn task(
         depends_on: Vec::new(),
         depends_on_title: None,
         activity: TaskActivity::default(),
-        parent: None,
-        workstreams: None,
     }
 }
 
@@ -1869,7 +1842,6 @@ fn sample_tasks() -> Vec<TaskCard> {
             }],
         ),
     ];
-    tasks.extend(workstreams::sample_tasks());
     // Demo times: (current step, its start in min, last sign of life in s, start in min).
     for card in &mut tasks {
         let slot = card.activity.waiting_slot.take();
@@ -1889,9 +1861,6 @@ fn sample_tasks() -> Vec<TaskCard> {
             "t-docs" => activity(3, 9, 16 * 60, 40),
             "t-journal" => activity(7, 50, 48 * 60, 120),
             "t-webhook" => activity(5, 30, 25 * 60, 75),
-            workstreams::PARENT => activity(2, 14, 40, 26),
-            workstreams::SITE => activity(3, 9, 5 * 60, 22),
-            "t-front-widget" => activity(5, 20, 40 * 60, 60),
             _ => TaskActivity::default(),
         };
         card.activity.waiting_slot = slot;
@@ -1927,7 +1896,6 @@ fn sample_decisions() -> Vec<Decision> {
         step: StepId::from(step),
         minutes_ago,
         body,
-        link: None,
         overdue: false,
     };
     let mut decisions = vec![
@@ -2041,7 +2009,6 @@ fn sample_decisions() -> Vec<Decision> {
             },
         ),
     ];
-    decisions.extend(workstreams::sample_decisions());
     // A diff review left waiting for hours: the card says "overdue".
     if let Some(late) = decisions.iter_mut().find(|d| d.id.as_str() == "req-diff") {
         late.minutes_ago = 5 * 60 + 10;
@@ -2074,7 +2041,6 @@ fn sample_decisions() -> Vec<Decision> {
             agent: agent.map(str::to_owned),
             details,
         },
-        link: None,
         overdue: false,
     };
     let mut alerts = vec![

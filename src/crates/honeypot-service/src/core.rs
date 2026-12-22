@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use honeypot_config::{Catalog, load_root, validate::validate};
 use honeypot_core::{
     ChatId, EventEnvelope, ExecutionId, ExecutionState, ExecutionStatus, GlobalEvent, GlobalState,
-    ProjectEvent, ProjectId, ProjectState, Projection, TaskBoard, TaskEvent, TaskId, TaskParent,
-    TaskState,
+    ProjectEvent, ProjectId, ProjectState, Projection, TaskBoard, TaskEvent, TaskId, TaskState,
 };
 use honeypot_engine::tools::TaskProposal;
 use honeypot_engine::{Engine, EngineConfig, EngineEvent, HarnessRegistry};
@@ -133,7 +132,6 @@ pub struct NewTask {
     pub description: String,
     pub success_criteria: Vec<String>,
     pub ticket_url: Option<String>,
-    pub parent: Option<TaskParent>,
 }
 
 // ---------------------------------------------------------------------------
@@ -187,19 +185,6 @@ pub enum Frame {
         path: PathBuf,
         /// `false` when the file was deleted.
         exists: bool,
-    },
-    /// Something changed in a workstream (§8): its task, its launch, its questions or its
-    /// execution. Tagged with the parent task so a client showing the parent can refresh.
-    WorkstreamChanged {
-        parent_project: ProjectId,
-        parent_task: TaskId,
-        project: ProjectId,
-        task: TaskId,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        execution: Option<ExecutionId>,
-        /// The `type` of the journal event that caused it (`status_changed`,
-        /// `workstream_progress_reported`…).
-        cause: String,
     },
     /// The stall alerts shown in the inbox, or its overdue decisions, changed (spec §17).
     /// Checked periodically, since the rules depend on time.
@@ -270,8 +255,6 @@ pub struct Core {
     frames: broadcast::Sender<Arc<Frame>>,
     shutdown: watch::Sender<bool>,
     pub startup: StartupReport,
-    /// Bumped at every workstream change (`wait_task` sleeps on it).
-    workstream_changes: watch::Sender<u64>,
     pub(crate) watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// The time of the time-based rules (stall alerts, overdue decisions).
     clock: Clock,
@@ -347,7 +330,6 @@ impl Core {
                 ..StartupReport::default()
             },
             watcher: Mutex::new(None),
-            workstream_changes: watch::channel(0).0,
             clock,
             stall_settings: RwLock::new(StallAlertSettings::default()),
             concierge,
@@ -643,7 +625,7 @@ impl Core {
     }
 
     /// The board, for a request about `project`: refused when it is not added. It still
-    /// holds the tasks of the other projects (dependencies and workstreams cross them).
+    /// holds the tasks of the other projects (dependencies cross them).
     pub fn project_board(&self, project: &ProjectId) -> ApiResult<Arc<TaskBoard>> {
         self.project(project)?;
         Ok(self.board())
@@ -692,7 +674,6 @@ impl Core {
                 success_criteria: new.success_criteria,
                 ticket_url: new.ticket_url,
                 external_content: false,
-                parent: new.parent,
             },
         );
         if let Err(e) = created {
@@ -708,7 +689,7 @@ impl Core {
         event: TaskEvent,
     ) -> ApiResult<EventEnvelope<TaskEvent>> {
         let runtime = self.task(id)?;
-        let (envelope, projects, parent) = {
+        let (envelope, projects) = {
             let mut journal = lock(&runtime.journal);
             if journal.state().deleting {
                 return Err(ApiError::not_found(
@@ -717,27 +698,16 @@ impl Core {
                 ));
             }
             let envelope = journal.append(event)?;
-            let (projects, parent) = journal
+            let projects = journal
                 .state()
                 .record
                 .as_ref()
-                .map(|r| (r.projects.clone(), r.parent.clone()))
+                .map(|r| r.projects.clone())
                 .unwrap_or_default();
-            (envelope, projects, parent)
+            (envelope, projects)
         };
         self.refresh_board();
         let value = serde_json::to_value(&envelope).map_err(ApiError::internal)?;
-        if let (Some(parent), Some(project)) = (parent, projects.first()) {
-            let field = |name: &str| {
-                value["event"]
-                    .get(name)
-                    .and_then(|t| t.as_str())
-                    .map(str::to_owned)
-            };
-            let cause = field("type").unwrap_or_default();
-            let execution = field("execution").map(ExecutionId::from);
-            self.workstream_changed(&parent, project, id, execution, cause);
-        }
         self.publish(Frame::TaskEvent {
             task: id.clone(),
             projects,
@@ -778,57 +748,6 @@ impl Core {
             .filter(|s| s.deleting)
             .filter_map(|s| s.task)
             .collect()
-    }
-
-    // -- workstreams --------------------------------------------------------
-
-    /// Workstreams of the task `task` of `project` (project, task), oldest first.
-    pub fn workstreams_of(&self, project: &ProjectId, task: &TaskId) -> Vec<(ProjectId, TaskId)> {
-        self.board()
-            .workstreams_of(project, task)
-            .into_iter()
-            .filter_map(|(id, r)| Some((r.main_project()?.clone(), id.clone())))
-            .collect()
-    }
-
-    /// The parent of a workstream task.
-    pub fn parent_of(&self, task: &TaskId) -> Option<TaskParent> {
-        self.board().tasks.get(task)?.parent.clone()
-    }
-
-    /// Wakes `wait_task` and tells the clients (WebSocket) the parent changed.
-    pub fn workstream_changed(
-        &self,
-        parent: &TaskParent,
-        project: &ProjectId,
-        task: &TaskId,
-        execution: Option<ExecutionId>,
-        cause: String,
-    ) {
-        self.workstream_changes
-            .send_modify(|n| *n = n.wrapping_add(1));
-        self.publish(Frame::WorkstreamChanged {
-            parent_project: parent.project.clone(),
-            parent_task: parent.task.clone(),
-            project: project.clone(),
-            task: task.clone(),
-            execution,
-            cause,
-        });
-    }
-
-    pub fn subscribe_workstream_changes(&self) -> watch::Receiver<u64> {
-        self.workstream_changes.subscribe()
-    }
-
-    /// How long a question of a workstream waits for the parent supervisor before it
-    /// goes to the human: `parent_answer_timeout_minutes` of the parent project.
-    pub fn question_timeout(&self, parent_project: &ProjectId) -> std::time::Duration {
-        let minutes = self.catalog().projects.get(parent_project.as_str()).map_or(
-            honeypot_config::model::ProjectConfig::DEFAULT_PARENT_ANSWER_TIMEOUT_MINUTES,
-            |e| e.config.value.parent_answer_timeout_minutes(),
-        );
-        std::time::Duration::from_secs(u64::from(minutes) * 60)
     }
 
     // -- executions ---------------------------------------------------------

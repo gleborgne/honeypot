@@ -6,12 +6,12 @@
 pub mod capabilities;
 pub mod concierge;
 pub mod event;
+pub mod family;
 pub mod harness;
 pub mod ids;
 pub mod projection;
 pub mod stall;
 pub mod status;
-pub mod workstream;
 
 pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
 pub use concierge::{
@@ -19,13 +19,12 @@ pub use concierge::{
 };
 pub use event::{
     Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer,
-    HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent,
-    QuestionEscalation, TaskEvent, TaskParent, WorkMode, WorkspaceRepo, WorkstreamStart,
-    WorktreeRepo,
+    HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent, RunOrigin,
+    TaskEvent, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
+pub use family::StateFamily;
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use stall::{StallAlert, StallDetails, StallRule, StallThresholds, stall_alerts};
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};
-pub use workstream::{StateFamily, WorkstreamEnd};

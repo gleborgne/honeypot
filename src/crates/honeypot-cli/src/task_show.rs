@@ -44,22 +44,6 @@ pub fn render(task: &Value, style: Style) -> Vec<String> {
         ));
     }
     lines.push(status);
-    if let Some(parent) = task.get("parent").filter(|p| p.is_object()) {
-        let title = match text(parent, "title") {
-            "" => text(parent, "task"),
-            title => title,
-        };
-        lines.push(t!(
-            "cli.task.parent",
-            title = title,
-            project = text(parent, "project"),
-            task = text(parent, "task")
-        ));
-        let key = text(parent, "key");
-        if !key.is_empty() {
-            lines.push(style.dim(&t!("cli.task.parent_key", key = key)));
-        }
-    }
     let closed_at = text(task, "closed_at");
     if !closed_at.is_empty() {
         lines.push(style.dim(&t!("cli.task.closed_at", at = closed_at)));
@@ -128,80 +112,6 @@ pub fn render_attachments(view: &Value, style: Style) -> Vec<String> {
             text(attachment, "path"),
             style.dim(&format!("({} KiB)", size.div_ceil(1024)))
         ));
-    }
-    lines
-}
-
-/// Lines for the workstreams of a task (`GET .../tasks/{id}/workstreams`), printed after
-/// the task itself; nothing when the task has none.
-pub fn render_workstreams(view: &Value, style: Style) -> Vec<String> {
-    let workstreams = items(view, "workstreams");
-    if workstreams.is_empty() {
-        return Vec::new();
-    }
-    let mut lines = vec![t!("cli.task.workstreams", count = workstreams.len())];
-    for workstream in workstreams {
-        let key = match text(workstream, "key") {
-            "" => "-",
-            key => key,
-        };
-        let family = text(workstream, "family");
-        let state = translate_or("cli.family", family);
-        let state = match workstream.get("status").and_then(Value::as_str) {
-            Some(raw) => format!("{state} ({})", translate_or("cli.exec_status", raw)),
-            None => state,
-        };
-        let done = workstream
-            .get("steps_done")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let total = workstream
-            .get("steps_total")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        let mut progress = format!("{done}/{total}");
-        let step = text(workstream, "current_step");
-        if !step.is_empty() {
-            progress.push_str(&format!(" · {step}"));
-        }
-        lines.push(format!(
-            "  {}",
-            t!(
-                "cli.task.workstream_line",
-                key = key,
-                title = text(workstream, "title"),
-                project = text(workstream, "project"),
-                state = match family {
-                    "your_turn" => style.magenta_bold(&state),
-                    "problem" => style.red(&state),
-                    "done" => style.green(&state),
-                    _ => style.cyan(&state),
-                },
-                progress = progress
-            )
-        ));
-        if workstream
-            .get("launch_pending")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            lines.push(format!(
-                "    {}",
-                style.yellow(&t!("cli.task.workstream_launch"))
-            ));
-        }
-        if let Some(note) = workstream.get("last_progress").filter(|p| p.is_object()) {
-            lines.push(format!(
-                "    {}",
-                style.dim(&t!("cli.task.workstream_note", note = text(note, "note")))
-            ));
-        }
-        for pr in items(workstream, "pull_requests")
-            .iter()
-            .filter_map(Value::as_str)
-        {
-            lines.push(format!("    {pr}"));
-        }
     }
     lines
 }
@@ -366,70 +276,6 @@ mod tests {
         let out = render_plain(&task);
         assert!(!out.contains("last run"), "in:\n{out}");
         assert!(out.contains("status: To do\n"), "in:\n{out}");
-    }
-
-    fn workstreams_view() -> Value {
-        json!({
-            "project": "demo",
-            "task": "parent-1",
-            "workstreams": [
-                {
-                    "project": "api", "task": "child-1", "key": "api-auth",
-                    "title": "Auth endpoint", "family": "runs", "status": "running",
-                    "steps_done": 1, "steps_total": 3, "current_step": "build",
-                    "launch_pending": false,
-                    "last_progress": { "agent": "dev", "note": "tests written", "at": "now" },
-                    "pull_requests": ["https://example.com/pr/7"]
-                },
-                {
-                    "project": "web", "task": "child-2", "title": "Login form",
-                    "family": "your_turn", "status": null, "steps_done": 0,
-                    "steps_total": 0, "launch_pending": true, "pull_requests": []
-                }
-            ]
-        })
-    }
-
-    #[test]
-    fn workstreams_and_parent_render_in_english() {
-        let _guard = in_locale("en");
-        let out = render_workstreams(&workstreams_view(), Style::plain()).join("\n");
-        for expected in [
-            "workstreams (2):",
-            "api-auth  Auth endpoint  api  running (running)  1/3 · build",
-            "last note: tests written",
-            "https://example.com/pr/7",
-            "-  Login form  web  your turn  0/0",
-            "launch waiting for approval",
-        ] {
-            assert!(out.contains(expected), "missing {expected:?} in:\n{out}");
-        }
-        let task = json!({
-            "title": "Child",
-            "parent": { "project": "demo", "task": "p1", "title": "Parent", "key": "k1" }
-        });
-        let out = render_plain(&task);
-        assert!(
-            out.contains("workstream of: Parent (demo · p1)"),
-            "in:\n{out}"
-        );
-        assert!(out.contains("workstream key: k1"), "in:\n{out}");
-    }
-
-    #[test]
-    fn workstreams_render_in_french() {
-        let _guard = in_locale("fr");
-        let out = render_workstreams(&workstreams_view(), Style::plain()).join("\n");
-        assert!(out.contains("chantiers (2) :"), "in:\n{out}");
-        assert!(out.contains("à vous"), "in:\n{out}");
-        assert!(out.contains("lancement en attente d'accord"), "in:\n{out}");
-        honeypot_i18n::set_locale("en");
-    }
-
-    #[test]
-    fn no_workstream_prints_nothing() {
-        let _guard = in_locale("en");
-        assert!(render_workstreams(&json!({ "workstreams": [] }), Style::plain()).is_empty());
     }
 
     #[test]

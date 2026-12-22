@@ -26,4 +26,3 @@ pub mod remove_project;
 pub mod review;
 pub mod settings;
 pub mod tasks;
-pub mod workstreams;

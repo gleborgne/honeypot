@@ -29,6 +29,12 @@ pub enum EngineError {
     WrongAnswerKind(RequestId),
     #[error("unknown repository {0:?}")]
     UnknownRepo(String),
+    /// A run started by an agent begins at the last commit: the rest would be missing.
+    #[error(
+        "repository {0:?} has changes that are not committed: the new run would not see them. \
+         Commit them first"
+    )]
+    UncommittedChanges(String),
     #[error("invalid artifact name {0:?}")]
     InvalidArtifactName(String),
     #[error("{0}")]

@@ -1,19 +1,18 @@
-//! Workstreams (§8, "Workstreams in other projects"): how the state of a workstream
-//! reads from its parent task, and how the parts of a task add up.
+//! The state of a task in one word, for lists and badges.
 //!
-//! The parent task shows the state of its most urgent part, in this order:
+//! A task shows the state of its most urgent part, in this order:
 //! your turn → problem → runs → waiting → done.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ExecutionStatus;
 
-/// The state family of a task or a workstream, most urgent first (the derived order is
+/// The state family of a task, most urgent first (the derived order is
 /// the urgency order: `YourTurn < Problem < Runs < Waiting < Done`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StateFamily {
-    /// A decision waits for the human (question, review, permission, launch approval).
+    /// A decision waits for the human (question, review, permission).
     YourTurn,
     /// Failed, interrupted, paused (by the human or a quota).
     Problem,
@@ -21,7 +20,7 @@ pub enum StateFamily {
     Runs,
     /// Not started, or queued for a slot.
     Waiting,
-    /// Succeeded, cancelled or refused.
+    /// Succeeded or cancelled.
     Done,
 }
 
@@ -45,30 +44,6 @@ impl StateFamily {
     /// The most urgent family of `parts` (`None` when there is none).
     pub fn most_urgent(parts: impl IntoIterator<Item = Self>) -> Option<Self> {
         parts.into_iter().min()
-    }
-}
-
-/// How a workstream ended, as `wait_task` reports it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkstreamEnd {
-    Done,
-    Failed,
-    Cancelled,
-    /// The human refused to launch it.
-    Refused,
-}
-
-impl WorkstreamEnd {
-    /// The end of a workstream whose latest execution has `status`; `None` while it may
-    /// still go on (interrupted executions can be resumed).
-    pub fn of_execution(status: ExecutionStatus) -> Option<Self> {
-        match status {
-            ExecutionStatus::Succeeded => Some(Self::Done),
-            ExecutionStatus::Failed => Some(Self::Failed),
-            ExecutionStatus::Cancelled => Some(Self::Cancelled),
-            _ => None,
-        }
     }
 }
 
@@ -96,17 +71,5 @@ mod tests {
             F::Problem
         );
         assert_eq!(serde_json::to_value(F::YourTurn).unwrap(), "your_turn");
-    }
-
-    #[test]
-    fn only_settled_executions_end_a_workstream() {
-        assert_eq!(
-            WorkstreamEnd::of_execution(ExecutionStatus::Succeeded),
-            Some(WorkstreamEnd::Done)
-        );
-        assert_eq!(
-            WorkstreamEnd::of_execution(ExecutionStatus::Interrupted),
-            None
-        );
     }
 }

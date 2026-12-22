@@ -16,11 +16,11 @@ use honeypot_core::{
     LearnScope, PermissionDecision, ProjectId, RequestId, StepId, StepState,
 };
 use honeypot_store::{DataLayout, TaskLayout};
-use tokio::sync::{Notify, broadcast, oneshot};
+use tokio::sync::{Notify, broadcast, oneshot, watch};
 use tokio::task::AbortHandle;
 
 use crate::actions::GitHost;
-use crate::artifacts::{ArtifactScope, EXECUTION_DIFF, SUMMARY_MD, WORKSTREAMS_MD};
+use crate::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::journal::Journal;
@@ -51,15 +51,15 @@ pub(crate) struct Services {
     pub mcp: Option<McpLink>,
     /// The live free chats (§9).
     pub chats: crate::chat::Chats,
-    /// The host of workstreams (§8), injected by the service once it exists.
-    pub workstreams: std::sync::RwLock<Option<Arc<dyn crate::workstreams::WorkstreamHost>>>,
+    /// What starts the runs agents ask for, injected by the service.
+    pub runs: std::sync::RwLock<Option<Arc<dyn crate::runs::RunHost>>>,
     /// The host of the concierge's tools (§17), injected by the service.
     pub concierge: std::sync::RwLock<Option<Arc<dyn crate::concierge::ConciergeHost>>>,
 }
 
 impl Services {
-    pub fn workstream_host(&self) -> Option<Arc<dyn crate::workstreams::WorkstreamHost>> {
-        self.workstreams
+    pub fn run_host(&self) -> Option<Arc<dyn crate::runs::RunHost>> {
+        self.runs
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
@@ -252,6 +252,8 @@ pub(crate) struct ExecutionCtx {
     /// Held while the agent tree changes shape (see `team`).
     pub spawn_lock: Mutex<()>,
     pub abort: Mutex<Option<AbortHandle>>,
+    /// True once the final status is in the journal.
+    pub done: watch::Sender<bool>,
     /// Pause flag and running steps (human control).
     pub control: super::control::Control,
 }
@@ -297,6 +299,7 @@ impl ExecutionCtx {
             scratchpad_lock: Mutex::new(()),
             spawn_lock: Mutex::new(()),
             abort: Mutex::new(None),
+            done: watch::Sender::new(false),
             control: super::control::Control::default(),
         }
     }
@@ -733,15 +736,11 @@ impl ExecutionCtx {
     }
 
     /// Writes the virtual artifacts among `names` that are computed on demand.
-    ///
-    /// `workstreams.md` is generated from the state of the task's workstreams; the root
-    /// `summary.md` gets the same report as a marked section (§8, rule 11).
-    pub async fn materialize<'a>(
+    pub fn materialize<'a>(
         &self,
         scope: &Scope,
         names: impl IntoIterator<Item = &'a str>,
     ) -> Result<(), EngineError> {
-        let names: Vec<&str> = names.into_iter().collect();
         // Images uploaded to the task since the launch are copied next to `task.md`.
         crate::artifacts::sync_task_attachments(
             &self.folder.files(),
@@ -752,69 +751,7 @@ impl ExecutionCtx {
             if name == EXECUTION_DIFF {
                 let diff = self.execution_diff()?;
                 scope.artifacts.write(EXECUTION_DIFF, diff.as_bytes())?;
-            } else if name == WORKSTREAMS_MD {
-                let report = self.workstreams_report().await;
-                let text = if report.is_empty() {
-                    honeypot_i18n::translate("engine.workstreams.none", &[])
-                } else {
-                    report
-                };
-                scope.artifacts.write(WORKSTREAMS_MD, text.as_bytes())?;
-            } else if name == SUMMARY_MD && scope.artifacts == self.root_scope.artifacts {
-                self.refresh_summary(false).await?;
             }
-        }
-        Ok(())
-    }
-
-    /// The report of the workstreams of this task; empty when it has none (or is itself
-    /// a workstream, or the engine has no host).
-    pub async fn workstreams_report(&self) -> String {
-        if self.task.parent.is_some() {
-            return String::new();
-        }
-        let Some(host) = self.services.workstream_host() else {
-            return String::new();
-        };
-        let parent = crate::workstreams::ParentRef {
-            project: self.project.clone(),
-            task: self.task.id.clone(),
-            execution: self.id.clone(),
-            agent: "engine".to_owned(),
-        };
-        match host.status(&parent, None).await {
-            Ok(list) => crate::workstreams::render_report(&self.task.title, &list),
-            Err(e) => {
-                tracing::warn!(execution = %self.id, error = %e, "cannot read the workstreams");
-                String::new()
-            }
-        }
-    }
-
-    /// Keeps the workstreams section of the root `summary.md` up to date (written by the
-    /// engine, so deterministic). `create` also writes `summary.md` when no agent did
-    /// (end of the run).
-    pub async fn refresh_summary(&self, create: bool) -> Result<(), EngineError> {
-        let artifacts = &self.root_scope.artifacts;
-        let exists = artifacts.exists(SUMMARY_MD);
-        if !exists && !create {
-            return Ok(());
-        }
-        let section = self.workstreams_report().await;
-        if section.is_empty() && !exists {
-            return Ok(());
-        }
-        let current = if exists {
-            artifacts.read_to_string(SUMMARY_MD)?
-        } else {
-            String::new()
-        };
-        if section.is_empty() && !current.contains(crate::workstreams::REPORT_BEGIN) {
-            return Ok(());
-        }
-        let updated = crate::workstreams::with_report_section(&current, &section);
-        if updated != current {
-            artifacts.write(SUMMARY_MD, updated.as_bytes())?;
         }
         Ok(())
     }
@@ -952,12 +889,6 @@ impl ExecutionCtx {
         lock(&self.agents).get_mut(id).map(f)
     }
 
-    /// Definition name (`dev`) of the agent that asked the pending request `request`.
-    pub fn pending_agent_name(&self, request: &RequestId) -> Option<String> {
-        let agent = lock(&self.pending).get(request)?.agent.clone()?;
-        lock(&self.agents).get(&agent).map(|e| e.info.name.clone())
-    }
-
     pub fn agents(&self) -> Vec<AgentInfo> {
         lock(&self.agents)
             .values()
@@ -1020,25 +951,13 @@ impl ExecutionCtx {
         recipients
     }
 
-    /// Delivers a message from outside the execution (a workstream's parent or child,
-    /// the host) to every live agent named `to` (every live agent when `None`) whose
-    /// role `role` accepts. Returns the recipients.
-    pub fn deliver_external(
-        &self,
-        to: Option<&str>,
-        role: impl Fn(Role) -> bool,
-        from: &str,
-        text: &str,
-    ) -> Vec<AgentId> {
+    /// Delivers a message from another run of the task to the first agents of this one.
+    /// Returns the recipients.
+    pub fn deliver_from_run(&self, from: &str, text: &str) -> Vec<AgentId> {
         let mut agents = lock(&self.agents);
         let mut recipients = Vec::new();
         for entry in agents.values_mut() {
-            let matches = to.is_none_or(|to| entry.info.name == to) && role(entry.info.role);
-            let live = matches!(
-                entry.info.status,
-                AgentStatus::Queued | AgentStatus::Running
-            );
-            if matches && live {
+            if entry.info.parent.is_none() && entry.info.status.is_live() {
                 entry.mailbox.push(AgentMail {
                     from: AgentId::from(from),
                     from_name: from.to_owned(),

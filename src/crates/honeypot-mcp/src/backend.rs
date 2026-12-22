@@ -298,7 +298,7 @@ pub struct CreateWorktreeResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ReadResultRequest {
-    /// Id returned by `spawn_agent`.
+    /// Id returned by `spawn_agent` or `start_run`.
     pub agent_id: String,
 }
 
@@ -313,7 +313,7 @@ pub struct ReadResultResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct StopAgentRequest {
-    /// Id of an agent you created, directly or through another agent.
+    /// Id of an agent you created, directly or through another agent, or of a run you started.
     pub agent_id: String,
 }
 
@@ -325,7 +325,7 @@ pub struct StopAgentResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WaitAgentRequest {
-    /// Id returned by `spawn_agent`.
+    /// Id returned by `spawn_agent` or `start_run`.
     pub agent_id: String,
 }
 
@@ -383,113 +383,44 @@ pub struct ProposeTaskResponse {
     pub task_id: String,
 }
 
-// ---- workstreams (tasks delegated to other projects) ---------------------------------------
-
-/// When a workstream starts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkstreamStartArg {
-    /// Now (after the human approves the launch, unless the project launches on its own).
-    #[default]
-    Now,
-    /// A follow-up: once THIS task's own run succeeds. Do not `wait_task` on it.
-    AfterParent,
-}
+// ---- runs started by supervisors -----------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct DelegateTaskRequest {
-    /// Target project (folder name). It must be listed in `delegate_to` of your project.
-    pub project: String,
-    /// Short slug naming this workstream inside your task (e.g. `website`). Calling again
-    /// with the same key never creates a duplicate: while the workstream runs, the new
-    /// description is sent to its agents; once it is finished, pass `relaunch: true` to ask
-    /// for a new run.
+pub struct StartRunRequest {
+    /// Short slug naming the run (e.g. `website`), unique in your own run: calling again with
+    /// the same key returns the same run, or a new one if it had failed.
     pub key: String,
-    /// Title of the child task.
-    pub title: String,
-    /// Complete, self-contained description: the child's agents only see this, the
-    /// generated context (your task, branches and work directories, read-only) and `inputs`.
+    /// Complete instructions for the run. Its agents have no other context, except `inputs`.
+    pub prompt: String,
+    /// Title shown to the human. Default: the key.
     #[serde(default)]
-    pub description: String,
-    #[serde(default)]
-    pub success_criteria: Vec<String>,
-    /// Orchestration of the target project to run; default: the project's default one.
+    pub title: Option<String>,
+    /// Orchestration to run. Default: the usual one of the project.
     #[serde(default)]
     pub orchestration: Option<String>,
+    /// Another project linked to the task. Default: yours.
     #[serde(default)]
-    pub start: WorkstreamStartArg,
-    /// Names of artifacts of YOUR execution to copy into the child execution (a snapshot).
+    pub project: Option<String>,
+    /// Repositories the run works in. Default: yours, or all of those of `project`.
+    #[serde(default)]
+    pub repos: Vec<String>,
+    /// Names of artifacts of YOUR run to copy into the new one.
     #[serde(default)]
     pub inputs: Vec<String>,
-    /// Ask for a new run of a finished workstream with the same key.
-    #[serde(default)]
-    pub relaunch: bool,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-pub struct WaitTaskRequest {
-    /// Keys (or task ids) to wait for; empty = every workstream that started `now`.
-    #[serde(default)]
-    pub tasks: Vec<String>,
-    /// Return after this many seconds with the current state (`final: false`).
-    #[serde(default)]
-    pub timeout_seconds: Option<u64>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-pub struct TaskStatusRequest {
-    /// A key (or task id); omit for every workstream of your task.
-    #[serde(default)]
-    pub task: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct MessageTaskRequest {
-    /// Key (or task id) of the workstream.
-    pub task: String,
-    /// Message for the agents of its running execution.
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct ReportProgressRequest {
-    /// One or two sentences: what is done, what comes next.
-    pub note: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct AskParentRequest {
-    /// A technical question about the parent task's work (API shape, contract, branch).
-    pub question: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct AnswerQuestionRequest {
-    /// Question id, as listed by `task_status` / `wait_task`.
-    pub id: String,
-    pub answer: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct EscalateQuestionRequest {
-    /// Question id, as listed by `task_status` / `wait_task`.
-    pub id: String,
-    /// What you know that may help the human answer.
+pub struct StartRunResponse {
+    /// Id of the run: give it to `wait_agent`, `read_result`, `stop_agent` or `send_message`
+    /// like the id of an agent.
+    pub run_id: String,
+    pub orchestration: String,
+    /// Branch holding its commits, in every repository: `git merge` it once the run is over.
+    pub branch: String,
+    /// True when a run with this `key` already existed: nothing was started.
     #[serde(default)]
-    pub note: Option<String>,
+    pub existing: bool,
 }
-
-/// Names of the workstream tools, answered by [`ToolBackend::workstream_tool`].
-pub const WORKSTREAM_TOOLS: &[&str] = &[
-    "delegate_task",
-    "wait_task",
-    "task_status",
-    "message_task",
-    "report_progress",
-    "ask_parent",
-    "answer_question",
-    "escalate_question",
-];
 
 // --- concierge (spec §17) -------------------------------------------------
 
@@ -665,17 +596,11 @@ pub trait ToolBackend: Send + Sync + 'static {
         req: ProposeTaskRequest,
     ) -> ToolResult<ProposeTaskResponse>;
 
-    /// A workstream tool ([`WORKSTREAM_TOOLS`]), with its arguments already checked
-    /// against the request type. Returns its JSON result.
-    async fn workstream_tool(
+    async fn start_run(
         &self,
         caller: &CallerIdentity,
-        name: &str,
-        args: Value,
-    ) -> ToolResult<Value> {
-        let _ = (caller, args);
-        Err(ToolError::NotFound(format!("{name} is not available")))
-    }
+        req: StartRunRequest,
+    ) -> ToolResult<StartRunResponse>;
 
     /// A concierge tool ([`CONCIERGE_TOOLS`]), with its arguments already checked against
     /// the request type. Only called for [`crate::Role::Concierge`].

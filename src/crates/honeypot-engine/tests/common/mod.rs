@@ -366,6 +366,7 @@ impl Fixture {
             resolved: self.resolve(orchestration),
             mode,
             repos: None,
+            start_from: Vec::new(),
         })
     }
 

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use honeypot_config::model::ToolSelection;
 use honeypot_config::resolve::ResolvedAgent;
-use honeypot_core::{ExecutionEvent, HarnessKind};
+use honeypot_core::{ExecutionEvent, ExecutionId, HarnessKind};
 use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 
@@ -93,7 +93,7 @@ pub(crate) struct Ending {
 }
 
 impl Ending {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             claimed: AtomicBool::new(false),
             result: watch::Sender::new(None),
@@ -117,9 +117,11 @@ struct Child {
     task: AbortHandle,
     /// The parent already read the result.
     told: bool,
+    /// A whole run (`runs`): its id stands for the agent id.
+    run: bool,
 }
 
-/// The agents one agent created.
+/// The agents one agent created, and the runs it started.
 #[derive(Debug, Default)]
 pub(crate) struct Team {
     children: Mutex<BTreeMap<AgentId, Child>>,
@@ -210,6 +212,46 @@ impl Team {
             .iter()
             .find(|(_, c)| c.key.as_deref() == Some(key))
             .map(|(id, _)| id.clone())
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Adds a run; `follow` starts the task that publishes its end.
+    pub fn add_run(&self, run: &ExecutionId, follow: impl FnOnce(Arc<Ending>) -> AbortHandle) {
+        let ending = Arc::new(Ending::new());
+        let child = Child {
+            key: None,
+            ending: Arc::clone(&ending),
+            task: follow(ending),
+            told: false,
+            run: true,
+        };
+        lock(&self.children).insert(AgentId::from(run.as_str()), child);
+    }
+
+    pub fn runs(&self) -> Vec<ExecutionId> {
+        lock(&self.children)
+            .iter()
+            .filter(|(_, c)| c.run)
+            .map(|(id, _)| ExecutionId::from(id.as_str()))
+            .collect()
+    }
+
+    /// Stops the run `id`: dropping what follows it cancels it. False when it is not a run
+    /// or had already ended.
+    pub fn stop_run(&self, id: &AgentId, reason: &str) -> bool {
+        let is_run = lock(&self.children).get(id).is_some_and(|c| c.run);
+        let stopped = is_run && self.abort(id);
+        if stopped {
+            let name = id.to_string();
+            self.publish(
+                id,
+                SubAgentResult::failed(id.clone(), name, reason.to_owned()),
+            );
+        }
+        stopped
     }
 
     fn close(&self) {
@@ -351,7 +393,7 @@ fn admit(ctx: &ExecutionCtx, parent: &AgentId, spec: &SpawnSpec) -> Result<Admis
     if team.is_completed() {
         return Err(ToolError::refused("the step is already completed"));
     }
-    if team.closed.load(Ordering::SeqCst) {
+    if team.is_closed() {
         return Err(ToolError::refused("this agent is over"));
     }
     if let Some(agent) = non_empty(spec.key.clone()).and_then(|k| team.by_key(&k)) {
@@ -495,6 +537,7 @@ fn start(
             ending,
             task,
             told: false,
+            run: false,
         },
     );
     Ok(Spawned {
@@ -559,17 +602,23 @@ impl ExecutionCtx {
         branch: impl FnOnce() -> Vec<AgentId>,
         reason: &str,
     ) -> Vec<AgentId> {
+        let close = |team: &Team| {
+            team.close();
+            for run in team.runs() {
+                team.stop_run(&AgentId::from(run.as_str()), reason);
+            }
+        };
         let stopped: Vec<_> = {
             // No agent appears in the branch while it is being stopped.
             let _guard = lock(&self.spawn_lock);
             if let Some(over) = over {
-                self.with_agent(over, |e| e.team.close());
+                self.with_agent(over, |e| close(&e.team));
             }
             branch()
                 .into_iter()
                 .filter_map(|id| {
                     let (info, slot) = self.with_agent(&id, |e| {
-                        e.team.close();
+                        close(&e.team);
                         (e.info.clone(), Arc::clone(&e.slot))
                     })?;
                     let team = self.with_agent(info.parent.as_ref()?, |e| Arc::clone(&e.team))?;
@@ -598,13 +647,7 @@ impl ExecutionCtx {
             self.release_all_claims(&info.id);
             team.publish(
                 &info.id,
-                SubAgentResult {
-                    agent: info.id.clone(),
-                    name: info.name,
-                    succeeded: false,
-                    message: None,
-                    error: Some(reason.to_owned()),
-                },
+                SubAgentResult::failed(info.id.clone(), info.name, reason.to_owned()),
             );
             ids.push(info.id);
         }
@@ -643,9 +686,7 @@ fn wake_text(mail: &[AgentMail], results: &[SubAgentResult]) -> String {
         if !out.is_empty() {
             out.push('\n');
         }
-        out.push_str(
-            "The agents you created have finished. Continue your work with their results.\n",
-        );
+        out.push_str("What you started has finished. Continue your work with the results.\n");
         for r in results {
             let (outcome, text) = if r.succeeded {
                 ("succeeded", r.message.as_deref())

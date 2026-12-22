@@ -245,36 +245,23 @@ pub struct ProjectConfig {
     /// Rules learned as "always in this project" (§5). Added to the policies, never replacing them.
     #[serde(default, skip_serializing_if = "PermissionPolicy::is_empty")]
     pub learned_permissions: PermissionPolicy,
-    /// Projects a supervisor of this project may create workstreams in (`delegate_task`, §8),
-    /// by folder name.
+    /// Deprecated and ignored: agents start runs in the projects linked to the task (§8).
+    /// Still accepted, like the next three, so that existing `project.yaml` files keep loading.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delegate_to: Vec<String>,
-    /// Workstreams that a supervisor creates in THIS project start without the human's
-    /// approval (§8). Off by default: the launch is an inbox decision.
+    /// Deprecated and ignored.
     #[serde(default, skip_serializing_if = "is_false")]
     pub delegate_auto_launch: bool,
-    /// Orchestration used for a workstream created in this project when the supervisor
-    /// proposes none (§8).
+    /// Orchestration of the runs that agents start in this project (`start_run`, §8) when
+    /// they name none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_orchestration: Option<String>,
-    /// Deprecated and ignored: workstreams are no longer limited per task. Still accepted
-    /// so that existing `project.yaml` files keep loading.
+    /// Deprecated and ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_workstreams: Option<u32>,
-    /// Minutes a workstream question (`ask_parent`) waits for a supervisor of this
-    /// project before it goes to the human (§8). Default 10.
+    /// Deprecated and ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_answer_timeout_minutes: Option<u32>,
-}
-
-impl ProjectConfig {
-    /// Default of [`ProjectConfig::parent_answer_timeout_minutes`].
-    pub const DEFAULT_PARENT_ANSWER_TIMEOUT_MINUTES: u32 = 10;
-
-    pub fn parent_answer_timeout_minutes(&self) -> u32 {
-        self.parent_answer_timeout_minutes
-            .unwrap_or(Self::DEFAULT_PARENT_ANSWER_TIMEOUT_MINUTES)
-    }
 }
 
 fn is_false(value: &bool) -> bool {
