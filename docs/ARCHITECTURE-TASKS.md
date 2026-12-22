@@ -103,6 +103,7 @@ task, agent, run?, step?, role
 | `stop_agent` | Own descendants only. |
 | `ask` | One door for questions; routing is the service's job (section 8). |
 | `publish_document`, `read_document`, `update_item`, `write_note`, `read_notes` | Documents and notes (section 7). |
+| `report_progress` | `current`, `step?`, `total?`: where the caller is in its own work (section 7). |
 
 `key` makes creation repeatable: a retried call, or an agent resumed after a crash, gets the
 existing child back instead of a duplicate.
@@ -220,6 +221,29 @@ todo → doing → done → verified
 - A plan is a document with items. The percentage of the task comes from there; there is no
   separate checklist.
 
+### Progress of one agent
+
+Items say what is handled **in the task**. Progress says where **one agent** is in its own work:
+"step 3 of 5, choose the cache duration". The two are never added together.
+
+| Source, in this order | Cost |
+|---|---|
+| The harness's own to-do list: ACP `plan` updates (steps with a status), or Claude's to-do tool calls, read by the connector | none |
+| `report_progress(current, step?, total?)`, when the harness gives no list | one short call per step |
+
+- `total` is optional: an agent that does not know must not invent one. The interface then shows
+  the current step without a bar.
+- The latest value replaces the previous one. The number of steps may change on the way.
+- Shown in the agents column and at the top of the agent's chat, with the full list of steps when
+  the harness gives it.
+- It wakes nobody. The concierge sees it in the state card.
+- A step that has not moved for a long time is one more sign of a stuck agent, never a proof.
+- The percentage of the task does not use it: ten agents at "3 of 5" do not mean 60 %.
+
+**To check** for each connector: ACP defines `plan` updates, but no trial has shown yet that Codex
+and Antigravity send them. HoneyPot reads none of these lists today. The current
+`report_progress`, a text note reserved for workstreams, is replaced by this one.
+
 ### Tools made to be cheap
 
 - `publish_document(name, kind, title, summary, path | content, items?)`. **`path` is preferred**:
@@ -257,7 +281,7 @@ Safety net: on any message or file in an agent's chat, the human has a **"Pin to
   progress such as "12 of 15 handled, 9 verified".
 - A document opens in place, with the same back button as an agent. Next to the text, its items
   with their status and a link to the agent and the change.
-- The human can tick, drop or reopen an item, and comment on it. A comment goes to the agent in
+- The human can verify, drop (with a reason) or reopen an item, and comment on it. A comment goes to the agent in
   charge, or to its parent if it has finished.
 - In the thread, a publication is a card, not a wall of text.
 
@@ -373,7 +397,7 @@ Not tested: permission requests, long sessions, several agents in parallel, real
 
 **Same exam for everyone.** A connector is accepted when it passes one manual probe with the real
 tool: see HoneyPot's tools, publish a document, spawn a child, sleep and wake, ask a permission,
-resume after a stop, stop cleanly, no own sub-agent. Engine tests keep using the fake harness only.
+resume after a stop, stop cleanly, no own sub-agent, own to-do list readable or not. Engine tests keep using the fake harness only.
 
 ## 10. Deleting a task
 
