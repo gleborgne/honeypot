@@ -17,11 +17,20 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 | `honeypot-config` | YAML root folder loading, validation, JSON schemas. |
 | `honeypot-store` | Data folder layout, append-only JSONL event journals. |
 | `honeypot-harness` | Harness contract (ACP-inspired) + fake harness for tests. |
-| `honeypot-engine` | Orchestration engine and scheduler. |
+| `honeypot-scheduler` | Which agent may start now: slots, quotas, limits. |
+| `honeypot-permissions` | What an agent may do: rules, command parsing. |
+| `honeypot-workspace` | Where a run works: worktrees, checkpoints, release, git host. |
+| `honeypot-engine` | Orchestration engine: runs the steps and the agents. |
 | `honeypot-i18n` | FR + EN string catalogs. |
 | `honeypot-service` | Local service: HTTP API on 127.0.0.1 with a Bearer token. |
 | `honeypot-cli` | `honeypot` command line (validate, schema, paths…). |
-| `honeypot-desktop` | GPUI desktop app — **own workspace**, excluded from `src/Cargo.toml`. |
+| `honeypot-client` | What the app knows of the service: DTOs, HTTP client, cache, mock data. |
+| `honeypot-view` | What the screens show, worked out without drawing (no GPUI). |
+| `honeypot-ui` | Visual toolbox: theme, icons, buttons, fonts (GPUI). |
+| `honeypot-desktop` | The app and its screens (GPUI). |
+
+`honeypot-ui` and `honeypot-desktop` form their **own workspace** (`honeypot-desktop/Cargo.toml`),
+excluded from `src/Cargo.toml`: run Cargo for them from `src/crates/honeypot-desktop`.
 
 Examples of a root folder: `src/examples/root/`. Generated JSON schemas: `src/schemas/`.
 
@@ -33,6 +42,9 @@ cargo clippy --workspace --all-targets   # zero warnings (CI uses -D warnings)
 cargo test --workspace
 ```
 
+Run the three again from `src/crates/honeypot-desktop` when the app, `honeypot-client` or
+`honeypot-view` changed.
+
 If you change the types in `honeypot-config/src/model.rs`, regenerate the schemas:
 `cargo run -p honeypot-cli -- schema --out schemas` (a test fails otherwise).
 
@@ -42,6 +54,17 @@ If you change the types in `honeypot-config/src/model.rs`, regenerate the schema
 - User-visible text (CLI output, diagnostics, UI): **French and English**, through
   `honeypot-i18n`. Never hard-code a visible string. Add every key to both catalogs.
 - YAML keys of the root folder follow the spec as written.
+
+## Fast builds, readable files
+
+- One subject per file, **800 lines at most** (`honeypot-core/tests/file_size.rs` fails otherwise).
+  Split by subject and name the file after it; never `utils`, `helpers` or `part2`.
+- Put code in the lowest crate that can hold it. What needs no drawing goes to `honeypot-view`,
+  what needs no running agent stays out of `honeypot-engine`.
+- Integration tests of the engine and the service are one program: a new file is a `mod` in
+  `tests/it/main.rs`, never a new file directly under `tests/`.
+- Debug builds read the catalogs of `honeypot-i18n/locales/` from the sources at start: a text
+  change needs a restart, not a build. Release builds embed them.
 
 ## Architecture rules
 

@@ -67,37 +67,43 @@ project is a label and a filter. See `DESIGN.md` at the repository root.
 
 ## Architecture
 
-- `client/`: `ServiceClient` trait and DTOs, split by domain (`board.rs`, `config.rs`, `settings.rs`,
-  `lifecycle.rs`, `concierge.rs`, `task_attachments.rs`).
-  - `http.rs`: `HttpClient` (REST, Bearer, blocking calls on its own tokio runtime) and
+Four crates, from the data to the drawing. The first two know nothing of GPUI: they build and test
+with the main workspace (`src/`).
+
+- `honeypot-client`: `ServiceClient` trait and DTOs, one module per domain.
+  - `http`: `HttpClient` (REST, Bearer, blocking calls on its own tokio runtime) and
     `ServiceAddress` discovery. The token file is read again after a 401.
-  - `api.rs`: service JSON to DTOs (pure, unit-tested).
-  - `ws.rs`: the `/api/v1/events` WebSocket, reconnecting with exponential backoff (0.5 s to 10 s). It
+  - `api`: service JSON to DTOs (pure, unit-tested). `facts`: small facts read from the DTOs.
+  - `ws`: the `/api/v1/events` WebSocket, reconnecting with exponential backoff (0.5 s to 10 s). It
     sends `Connected` / `Disconnected` (connection banner) and `Changed`.
-  - `cache.rs`: `CachedClient`, so the UI thread never waits on the network. Reads answer from a
+  - `cache`: `CachedClient`, so the UI thread never waits on the network. Reads answer from a
     snapshot (or `Loading`), worker threads fetch, events and writes invalidate it, `Changed` tells
     the screens to read again.
-  - `mock.rs` and `mock/`: demo data, live log thread.
-- `store.rs`: what the shell reads (projects, tasks, the board, pending decisions) and the error and
-  connection banners.
-- `app.rs`: `Shell` (header, routing, project filter, dialogs, event pump, `call` to run a write off the
-  UI thread, `reload_live`).
-- `screens/`: one module per screen or dialog.
-  - Tasks: `board`, `thread` (with `thread/talk`, `thread/agent`, `thread/documents`), `new_task`,
-    `prepare`, `cockpit`, `review`.
-  - Shared by the tasks: `pickers` (who does the work, projects), `description`, `conversation`,
-    `lifecycle` (run actions, confirmations), `launch`, `close_task`, `delete_task`, and the decision
-    cards in `decisions`.
-  - Configuration: `config` (sub-navigation), `settings`, `agents`, `orchestrations`, `chats`,
-    `global_settings`, `concierge`.
-  - `onboarding`: first launch and connection screens.
-- `board.rs`: pure logic of the Board and the task list (groups, one sentence per task, progress).
-- `thread.rs`: pure logic of the Thread (agent groups, conversation blocks, document points).
-- `components.rs`: shared widgets. `theme.rs`: colors and spacing (DESIGN.md token names).
-- `demo.rs`: the `--screen` demo states.
-- `viewmodel.rs`: other pure, tested logic (task states, log rows, diff, ages).
-- `i18n.rs`: `tr`/`trf`/`trn`; the `ui.*` keys live in `honeypot-i18n/locales/{en,fr}.yml`.
-- `fonts.rs` + `assets/fonts/`: IBM Plex Sans and Mono, embedded with `include_bytes!` (SIL OFL, see `OFL.txt`).
+  - `mock`: demo data, live log thread.
+- `honeypot-view`: what the screens show, worked out without drawing.
+  - `board`: the Board and the task list (groups, one sentence per task, progress).
+  - `thread`: the Thread (agent groups, conversation blocks, document points).
+  - `viewmodel`: other logic (task states, log rows, diff, ages).
+  - `palette`, `style`: the colors and the icons, as names.
+  - `tests/service.rs`: the client against the real service, with the fake harness.
+- `honeypot-ui`: the visual toolbox. `components`: shared widgets. `theme`: colors and spacing
+  (DESIGN.md token names). `i18n`: `tr`/`trf`/`trn`; the `ui.*` keys live in
+  `honeypot-i18n/locales/{en,fr}.yml`. `fonts` + `assets/fonts/`: IBM Plex Sans and Mono, embedded
+  (SIL OFL, see `OFL.txt`).
+- `honeypot-desktop`: the app.
+  - `store`: what the shell reads (projects, tasks, the board, pending decisions) and the error and
+    connection banners.
+  - `app`: `Shell` (header, routing, project filter, dialogs, event pump, `call` to run a write off
+    the UI thread, `reload_live`).
+  - `screens/`: one module per screen or dialog.
+    - Tasks: `board`, `thread`, `new_task`, `prepare`, `cockpit`, `review`.
+    - Shared by the tasks: `pickers` (who does the work, projects), `description`, `conversation`,
+      `lifecycle` (run actions, confirmations), `launch`, `close_task`, `delete_task`, and the
+      decision cards in `decisions`.
+    - Configuration: `config` (sub-navigation), `settings`, `agents`, `orchestrations`, `chats`,
+      `global_settings`, `concierge`.
+    - `onboarding`: first launch and connection screens.
+  - `demo`: the `--screen` demo states.
 
 ## Remaining
 
