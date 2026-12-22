@@ -1,0 +1,181 @@
+//! The decision buttons, pinned under the left column.
+
+use gpui_kit::component::input::Textarea;
+use gpui_kit::*;
+
+use super::answers::{ask_changes, decide, roll_back};
+use crate::app::Shell;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel;
+
+/// The tooltip of a decision button: what it does, then its key.
+fn button_tip(hint: &str, key: &str) -> Vec<SharedString> {
+    vec![
+        SharedString::from(hint.to_owned()),
+        trf("ui.shortcut.key", &[("key", key.to_owned())]),
+    ]
+}
+
+/// The decisions, pinned under the left column so they never scroll away.
+pub(super) fn action_bar(
+    shell: &Shell,
+    review: &ReviewView,
+    can_answer: bool,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let mut bar = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_2()
+        .px_5()
+        .py_3()
+        .border_t_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE));
+    if let Some(error) = &shell.review.message_error {
+        bar = bar.child(
+            div()
+                .text_size(px(theme::TEXT_SECONDARY))
+                .text_color(c(theme::DANGER))
+                .child(error.clone()),
+        );
+    }
+    if !can_answer {
+        return bar.child(muted(tr("ui.review.already_answered")));
+    }
+    // Rolling back asks for a second click and says what is lost.
+    if let (Some(save), true) = (&review.rollback, shell.review.confirm_rollback) {
+        return bar
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("ui.review.rollback_title")),
+            )
+            .child(muted(trf(
+                "ui.review.rollback_body",
+                &[
+                    ("label", viewmodel::checkpoint_label(&save.label)),
+                    ("age", viewmodel::format_age(save.minutes_ago)),
+                ],
+            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        button(
+                            "review-rollback-confirm",
+                            tr("ui.review.rollback_confirm"),
+                            BtnKind::Danger,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| roll_back(this, window, cx))),
+                    )
+                    .child(
+                        button(
+                            "review-rollback-keep",
+                            tr("ui.review.rollback_keep"),
+                            BtnKind::Ghost,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.review.confirm_rollback = false;
+                            cx.notify();
+                        })),
+                    ),
+            );
+    }
+    if shell.review.asking_changes {
+        return bar
+            .child(section_label(tr("ui.review.message")))
+            .child(Textarea::new(&shell.review.comment))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        with_tooltip(
+                            button_with_icon(
+                                "review-send-changes",
+                                AppIcon::Send,
+                                tr("ui.review.send_changes"),
+                                BtnKind::Primary,
+                            ),
+                            tr("ui.review.request_hint"),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            decide(this, Answer::RequestChanges, window, cx)
+                        })),
+                    )
+                    .child(
+                        button(
+                            "review-changes-cancel",
+                            tr("ui.review.cancel_changes"),
+                            BtnKind::Ghost,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.review.asking_changes = false;
+                            this.review.message_error = None;
+                            cx.notify();
+                        })),
+                    ),
+            );
+    }
+    // The main answer follows the agent reviewer: when it asks for changes, "Ask for changes"
+    // leads and approving is still possible, as "Approve anyway".
+    let changes_requested = review
+        .verdict
+        .as_ref()
+        .is_some_and(|v| v.kind == VerdictKind::ChangesRequested);
+    let mut row = div().flex().flex_wrap().gap_2();
+    for (which, kind) in viewmodel::review_buttons(changes_requested) {
+        row =
+            row.child(match which {
+                viewmodel::ReviewButton::Approve | viewmodel::ReviewButton::ApproveAnyway => {
+                    let label = if which == viewmodel::ReviewButton::Approve {
+                        tr("ui.review.approve")
+                    } else {
+                        tr("ui.review.approve_anyway")
+                    };
+                    with_tooltip_lines(
+                        button_with_icon("review-approve", AppIcon::Check, label, kind),
+                        button_tip(&tr("ui.review.approve_hint"), "A"),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        decide(this, Answer::Approve, window, cx)
+                    }))
+                }
+                viewmodel::ReviewButton::RequestChanges => with_tooltip_lines(
+                    button("review-changes", tr("ui.review.request_changes"), kind),
+                    button_tip(&tr("ui.review.request_hint"), "R"),
+                )
+                .on_click(cx.listener(|this, _, window, cx| ask_changes(this, window, cx))),
+            });
+    }
+    let reject = match &review.rollback {
+        Some(_) => button_with_icon(
+            "review-reject",
+            AppIcon::Rollback,
+            tr("ui.review.rollback"),
+            BtnKind::Danger,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.review.confirm_rollback = true;
+            cx.notify();
+        })),
+        None => with_tooltip(
+            disabled(button_with_icon(
+                "review-reject",
+                AppIcon::Rollback,
+                tr("ui.review.rollback"),
+                BtnKind::Danger,
+            )),
+            tr("ui.review.rollback_none"),
+        ),
+    };
+    bar.child(row.child(reject))
+}

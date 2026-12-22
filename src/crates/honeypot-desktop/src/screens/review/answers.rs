@@ -1,0 +1,146 @@
+//! Answering the review: approve, request changes, roll back, their keys, and opening the folder.
+
+use gpui_kit::*;
+use honeypot_core::{RequestId, TaskId};
+
+use crate::app::Shell;
+use crate::editor;
+use crate::screens::decisions;
+use honeypot_client::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_view::viewmodel;
+
+/// The pending diff-review decision of a task, which the buttons answer.
+pub(super) fn pending_request(shell: &Shell, task: &TaskId) -> Option<RequestId> {
+    shell
+        .store
+        .inbox
+        .iter()
+        .find(|d| &d.task == task && matches!(d.body, DecisionBody::DiffReview { .. }))
+        .map(|d| d.id.clone())
+}
+
+pub(super) fn decide(
+    shell: &mut Shell,
+    answer: Answer,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let Some(task) = shell.review.review.as_ref().map(|r| r.task.clone()) else {
+        return;
+    };
+    let Some(request) = pending_request(shell, &task) else {
+        return;
+    };
+    let comment = shell.review.comment.read(cx).value().trim().to_string();
+    if matches!(answer, Answer::RequestChanges) && comment.is_empty() {
+        shell.review.message_error = Some(tr("ui.review.changes_need_message").to_string());
+        cx.notify();
+        return;
+    }
+    decisions::answer(
+        shell,
+        &request,
+        answer,
+        (!comment.is_empty()).then_some(comment),
+        window,
+        cx,
+    );
+    shell.open_task(&task, window, cx);
+}
+
+/// "Ask for changes": the first press opens the message field right in the action bar, filled
+/// with the blocking points of the agent reviewer; the next one sends it.
+pub fn ask_changes(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    if shell.review.asking_changes {
+        decide(shell, Answer::RequestChanges, window, cx);
+        return;
+    }
+    shell.review.asking_changes = true;
+    shell.review.message_error = None;
+    let points = shell
+        .review
+        .review
+        .as_ref()
+        .and_then(|r| r.verdict.as_ref())
+        .filter(|v| v.kind == VerdictKind::ChangesRequested)
+        .map(|v| viewmodel::changes_message(&v.points))
+        .unwrap_or_default();
+    let comment = shell.review.comment.clone();
+    comment.update(cx, |input, cx| {
+        if input.value().trim().is_empty() && !points.is_empty() {
+            input.set_value(points, window, cx);
+        }
+        input.focus(window, cx);
+    });
+    cx.notify();
+}
+
+/// Goes back to the latest save, then returns to the task.
+pub(super) fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some((task, execution, save)) = shell.review.review.as_ref().and_then(|r| {
+        r.rollback
+            .as_ref()
+            .map(|s| (r.task.clone(), r.execution.clone(), s.id.clone()))
+    }) else {
+        return;
+    };
+    shell.review.confirm_rollback = false;
+    shell.call(
+        window,
+        cx,
+        move |client| client.rewind(&execution, &save, false),
+        move |this, _, window, cx| this.open_task(&task, window, cx),
+    );
+}
+
+/// Opens `path` in the file explorer or a terminal; a failure goes to the error banner.
+pub fn open_in(shell: &mut Shell, path: &str, terminal: bool, cx: &mut Context<Shell>) {
+    let result = if terminal {
+        editor::open_terminal(path)
+    } else {
+        editor::open_folder(path)
+    };
+    if let Err(reason) = result {
+        shell.store.error = Some(
+            trf(
+                "ui.review.open_failed",
+                &[("path", path.to_owned()), ("reason", reason)],
+            )
+            .to_string(),
+        );
+        cx.notify();
+    }
+}
+
+actions!(review, [ApproveReview, RequestChanges]);
+
+/// A: approve. R: request changes. Not while typing in the message.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    let ctx = Some("Review && !Input");
+    vec![
+        KeyBinding::new("a", ApproveReview, ctx),
+        KeyBinding::new("r", RequestChanges, ctx),
+    ]
+}
+
+/// Answers the review from the keyboard. Request changes asks for the message first when it is
+/// empty.
+pub(super) fn on_key(
+    shell: &mut Shell,
+    answer: Answer,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let Some(task) = shell.review.review.as_ref().map(|r| r.task.clone()) else {
+        return;
+    };
+    if pending_request(shell, &task).is_none() {
+        return;
+    }
+    if matches!(answer, Answer::RequestChanges) {
+        ask_changes(shell, window, cx);
+        return;
+    }
+    decide(shell, answer, window, cx);
+}

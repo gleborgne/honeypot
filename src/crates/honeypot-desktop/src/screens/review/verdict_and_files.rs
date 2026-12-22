@@ -1,0 +1,176 @@
+//! The verdict banner, the list of changed files and the diff layout switch.
+
+use gpui_kit::*;
+
+use crate::app::Shell;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+
+pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
+    let Some(verdict) = verdict else {
+        return card().p_4().child(muted(tr("ui.review.verdict.none")));
+    };
+    let (key, fg, mark) = match verdict.kind {
+        VerdictKind::Approved => (
+            "ui.review.verdict.approved",
+            theme::SUCCESS,
+            AppIcon::CircleCheck,
+        ),
+        VerdictKind::ChangesRequested => (
+            "ui.review.verdict.changes_requested",
+            theme::DANGER,
+            AppIcon::CircleAlert,
+        ),
+    };
+    let mut points = div().flex().flex_col().gap_1();
+    if verdict.points.is_empty() {
+        points = points.child(muted(tr("ui.review.verdict.no_points")));
+    } else {
+        for point in &verdict.points {
+            points = points.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .child(bullet())
+                    .child(div().flex_1().min_w_0().child(point.clone())),
+            );
+        }
+    }
+    card()
+        .p_4()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c(fg))
+                .child(icon(mark, ICON))
+                .child(trf(key, &[("agent", verdict.agent.clone())])),
+        )
+        .child(section_label(tr("ui.review.verdict.points")))
+        .child(points)
+}
+
+/// The changed files with their counts; a click jumps to the file in the diff.
+pub(super) fn file_list(
+    review: &ReviewView,
+    starts: &[usize],
+    split: bool,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let mut list = div()
+        .id("review-files")
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(px(240.))
+        .h_full()
+        .py_2()
+        .border_r_1()
+        .border_color(c(theme::BORDER))
+        .overflow_y_scroll();
+    for (ix, file) in review.diff.files.iter().enumerate() {
+        let line = starts.get(ix).copied().unwrap_or_default();
+        let name = file
+            .path
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&file.path)
+            .to_owned();
+        list = list.child(with_tooltip(
+            div()
+                .id(("review-file", ix))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .cursor_pointer()
+                .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                .text_size(px(theme::TEXT_META))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(c(theme::TEXT))
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(c(theme::SUCCESS))
+                        .child(format!("+{}", file.added)),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(c(theme::DANGER))
+                        .child(format!("−{}", file.removed)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let scroll = if split {
+                        &this.review.split_scroll
+                    } else {
+                        &this.review.diff_scroll
+                    };
+                    scroll.scroll_to_item(line, ScrollStrategy::Top);
+                    cx.notify();
+                })),
+            file.path.clone().into(),
+        ));
+    }
+    list
+}
+
+/// "Unified" and "Side by side": two icon buttons, the chosen one on a neutral fill.
+pub(super) fn layout_toggle(split: bool, cx: &mut Context<Shell>) -> Div {
+    let option = |id: &'static str, name: AppIcon, label: SharedString, chosen: bool| {
+        let button = icon_button(id, name, label, IconBtnKind::Ghost);
+        if chosen {
+            button
+                .bg(c(theme::SURFACE_MUTED))
+                .text_color(c(theme::TEXT))
+        } else {
+            button
+        }
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_0p5()
+        .p_0p5()
+        .rounded(theme::radius_small())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .child(
+            option(
+                "review-diff-unified",
+                AppIcon::DiffUnified,
+                tr("ui.review.diff_unified"),
+                !split,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.review.prefer_unified = true;
+                cx.notify();
+            })),
+        )
+        .child(
+            option(
+                "review-diff-split",
+                AppIcon::DiffSplit,
+                tr("ui.review.diff_split"),
+                split,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.review.prefer_unified = false;
+                cx.notify();
+            })),
+        )
+}

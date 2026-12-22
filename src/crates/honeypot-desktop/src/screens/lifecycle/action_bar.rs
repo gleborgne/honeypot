@@ -1,0 +1,389 @@
+//! The buttons that act on executions, the refusal line and the header's times.
+
+use gpui_kit::*;
+use honeypot_core::{ExecutionId, ExecutionStatus};
+
+use super::{Confirm, open_result, run, show_error};
+use crate::app::{Route, Shell};
+use crate::screens::launch::LaunchDialog;
+use crate::screens::thread;
+use honeypot_client::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel::{self, PrimaryAction};
+
+/// The main action of a view, icon and label; it shows "Working…" while its action runs.
+pub(super) fn action_button(
+    shell: &Shell,
+    id: &'static str,
+    name: AppIcon,
+    label: SharedString,
+    kind: BtnKind,
+) -> Stateful<Div> {
+    let busy = shell.cockpit.life.busy;
+    if busy == Some(id) {
+        return button_with_icon(id, name, tr("ui.lifecycle.action.working"), kind)
+            .opacity(0.6)
+            .cursor_default();
+    }
+    let b = button_with_icon(id, name, label, kind);
+    if busy.is_some() {
+        b.opacity(0.4).cursor_default()
+    } else {
+        b
+    }
+}
+
+/// A secondary action: with its label on the technical page, an icon alone on the thread.
+fn steer_button(
+    shell: &Shell,
+    id: &'static str,
+    name: AppIcon,
+    label: SharedString,
+    kind: BtnKind,
+    compact: bool,
+) -> Stateful<Div> {
+    if !compact {
+        return action_button(shell, id, name, label, kind);
+    }
+    let b = square_button(id, name, vec![label], SquareKind::Outline);
+    let b = if kind == BtnKind::Danger {
+        b.text_color(c(theme::DANGER))
+    } else {
+        b
+    };
+    if shell.cockpit.life.busy.is_some() {
+        disabled(b)
+    } else {
+        b
+    }
+}
+
+// ---------------------------------------------------------------- action bar
+
+/// The actions on the execution: the likely next one first, then pause, cancel, edit, open the
+/// worktree, and "Close" last. `compact` (the thread of the task): icons, without the tools that
+/// open the worktree.
+pub fn action_bar(
+    shell: &Shell,
+    card: &TaskCard,
+    exec: &ExecutionView,
+    compact: bool,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let status = exec.status;
+    let mut bar = div().flex().flex_wrap().items_center().gap_2();
+    let waiting = shell
+        .store
+        .inbox
+        .iter()
+        .filter(|d| d.execution == exec.id)
+        .count();
+    let task = card.id.clone();
+    // Steering, with labels: the likely next move first, then pause, skip the step, stop.
+    // The decisions of this run already sit in the band above: no "Answer" here.
+    match viewmodel::primary_action(status, waiting) {
+        Some(PrimaryAction::Resume) => {
+            let id = exec.id.clone();
+            bar = bar.child(
+                action_button(
+                    shell,
+                    "resume",
+                    AppIcon::Play,
+                    tr("ui.lifecycle.action.resume"),
+                    BtnKind::Primary,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let id = id.clone();
+                    run(
+                        this,
+                        "resume",
+                        window,
+                        cx,
+                        move |client| client.control(&id, ControlAction::Resume),
+                        show_error,
+                    );
+                })),
+            );
+        }
+        Some(PrimaryAction::OpenReview) => {
+            let task = task.clone();
+            bar = bar.child(
+                button_with_icon(
+                    "open-review",
+                    AppIcon::Diff,
+                    tr("ui.cockpit.open_review"),
+                    BtnKind::Primary,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.go(Route::Review(task.clone()), window, cx)
+                })),
+            );
+        }
+        Some(PrimaryAction::Relaunch) => {
+            let task = task.clone();
+            bar = bar.child(
+                button_with_icon(
+                    "relaunch",
+                    AppIcon::Relaunch,
+                    tr("ui.lifecycle.action.relaunch"),
+                    BtnKind::Primary,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.launch = Some(LaunchDialog::for_task(&task, &this.store));
+                    cx.notify();
+                })),
+            );
+        }
+        Some(PrimaryAction::Answer(_)) | None => {}
+    }
+    if matches!(
+        status,
+        ExecutionStatus::Running | ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
+    ) {
+        let id = exec.id.clone();
+        bar = bar.child(
+            steer_button(
+                shell,
+                "pause",
+                AppIcon::Pause,
+                tr("ui.calm.steer.pause"),
+                BtnKind::Secondary,
+                compact,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let id = id.clone();
+                run(
+                    this,
+                    "pause",
+                    window,
+                    cx,
+                    move |client| client.control(&id, ControlAction::Pause),
+                    show_error,
+                );
+            })),
+        );
+    }
+    if viewmodel::can_cancel_step(status) {
+        bar = bar.child(
+            steer_button(
+                shell,
+                "cancel-step",
+                AppIcon::CancelStep,
+                tr("ui.calm.steer.skip_step"),
+                BtnKind::Secondary,
+                compact,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cockpit.life.confirm = Some(Confirm::CancelStep);
+                cx.notify();
+            })),
+        );
+    }
+    if viewmodel::can_cancel_execution(status) {
+        bar = bar.child(
+            steer_button(
+                shell,
+                "cancel-execution",
+                AppIcon::Stop,
+                tr("ui.calm.steer.stop"),
+                BtnKind::Danger,
+                compact,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cockpit.life.confirm = Some(Confirm::CancelExecution);
+                cx.notify();
+            })),
+        );
+    }
+    // Opening, as icons: edit, IDE, terminal, folder; "Close" last.
+    let mut tools = div().flex().items_center().gap_0p5();
+    if viewmodel::can_edit_task(Some(status)) {
+        let task = task.clone();
+        tools = tools.child(
+            icon_button(
+                "edit-task",
+                AppIcon::Edit,
+                tr("ui.cockpit.edit"),
+                IconBtnKind::Ghost,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_task(&task, window, cx);
+                thread::open_panel(this, thread::Panel::Description, cx);
+            })),
+        );
+    }
+    if let Some(dir) = exec.workdirs.first().cloned().filter(|_| !compact) {
+        let terminal = dir.clone();
+        let folder = dir.clone();
+        tools = tools
+            .child(
+                icon_button(
+                    "open-ide",
+                    AppIcon::Ide,
+                    tr("ui.lifecycle.action.open_ide"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    open_result(this, crate::opener::open_in_ide(&dir));
+                    cx.notify();
+                })),
+            )
+            .child(
+                icon_button(
+                    "open-terminal",
+                    AppIcon::Terminal,
+                    tr("ui.lifecycle.action.open_terminal"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    open_result(this, crate::opener::open_terminal(&terminal));
+                    cx.notify();
+                })),
+            )
+            .child(
+                icon_button(
+                    "open-folder",
+                    AppIcon::FolderOpen,
+                    tr("ui.calm.open_folder"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    open_result(this, crate::editor::open_folder(&folder));
+                    cx.notify();
+                })),
+            );
+    }
+    tools = tools.children(crate::screens::close_task::close_button(card, status, cx));
+    if compact {
+        return bar.child(tools);
+    }
+    bar.child(div().w(px(1.)).h(px(20.)).mx_1().bg(c(theme::BORDER)))
+        .child(tools)
+}
+
+/// The refusal of the last action, under the header.
+pub fn error_line(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    let error = shell.cockpit.life.error.clone()?;
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_5()
+            .py(px(6.))
+            .bg(c(theme::DANGER_BG))
+            .text_color(c(theme::DANGER))
+            .text_size(px(theme::TEXT_SECONDARY))
+            .child(icon(AppIcon::CircleAlert, ICON))
+            .child(div().flex_1().child(error))
+            .child(
+                icon_button(
+                    "dismiss-error",
+                    AppIcon::Close,
+                    tr("ui.lifecycle.notice.dismiss"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.cockpit.life.error = None;
+                    cx.notify();
+                })),
+            ),
+    )
+}
+
+/// One clear time ("started 5 min ago" while it runs, else "for 12 min" in its status),
+/// then "9 files · +214 −37", after the header meta.
+pub fn header_meta(exec: &ExecutionView) -> String {
+    let mut parts = Vec::new();
+    if exec.status == ExecutionStatus::Running {
+        parts.push(
+            trf(
+                "ui.cockpit.started_ago",
+                &[("age", viewmodel::format_age(exec.minutes))],
+            )
+            .to_string(),
+        );
+    } else if let Some(minutes) = exec.status_minutes {
+        parts.push(
+            trf(
+                "ui.lifecycle.meta.since",
+                &[("duration", viewmodel::format_duration(minutes))],
+            )
+            .to_string(),
+        );
+    }
+    parts.push(viewmodel::change_text(&exec.diff_stats));
+    parts.join(" · ")
+}
+
+// ---------------------------------------------------------------- older execution
+
+/// Shown instead of the action bar while an older execution is read.
+pub fn older_banner(cx: &mut Context<Shell>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .px_5()
+        .py_2()
+        .bg(c(theme::SURFACE_MUTED))
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(theme::TEXT_SECONDARY))
+                .child(tr("ui.lifecycle.history.older_notice")),
+        )
+        .child(
+            button(
+                "back-to-latest",
+                tr("ui.lifecycle.history.back_to_latest"),
+                BtnKind::Secondary,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.cockpit.life.viewing = None;
+                this.cockpit.reload(&mut this.store);
+                cx.notify();
+            })),
+        )
+}
+
+// ---------------------------------------------------------------- resume all
+
+/// "Resume all" on a group of tasks to resume: resumes every stopped execution in it.
+pub fn resume_all_button(
+    id: &'static str,
+    tasks: &[&TaskCard],
+    cx: &mut Context<Shell>,
+) -> Option<Stateful<Div>> {
+    let executions: Vec<ExecutionId> = viewmodel::resumable(tasks);
+    if executions.len() < 2 {
+        return None;
+    }
+    Some(
+        button_with_icon(id, AppIcon::Play, tr("ui.calm.resume_all"), BtnKind::Ghost).on_click(
+            cx.listener(move |this, _, window, cx| {
+                let executions = executions.clone();
+                this.call(
+                    window,
+                    cx,
+                    move |client| {
+                        Ok(executions
+                            .iter()
+                            .map(|id| client.control(id, ControlAction::Resume))
+                            .collect::<Vec<_>>())
+                    },
+                    |this, results, _, cx| {
+                        if let Some(Err(error)) = results.into_iter().find(Result::is_err) {
+                            this.cockpit.life.error = Some(error.to_string());
+                        }
+                        cx.notify();
+                    },
+                );
+            }),
+        ),
+    )
+}
