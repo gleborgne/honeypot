@@ -398,21 +398,10 @@ impl Repo {
 
     // ----- worktrees and diff -------------------------------------------
 
-    /// Short branch name for an execution slug: `hp/<slug>` with unsafe
-    /// characters replaced by `-`.
-    pub fn worktree_branch(slug: &str) -> String {
-        let clean: String = slug
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
-                    c
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        let clean = clean.trim_matches('-');
-        format!("hp/{}", if clean.is_empty() { "run" } else { clean })
+    /// Short branch name of a task's worktree set: `hp/<task>/<name>`, with the
+    /// unsafe characters of each component replaced by `-`.
+    pub fn task_branch(task: &str, name: &str) -> String {
+        format!("hp/{}/{}", branch_component(task), branch_component(name))
     }
 
     /// Creates `branch` from `base` and checks it out in a new worktree at `dir`.
@@ -519,6 +508,34 @@ impl Repo {
     pub fn has_uncommitted_changes(&self) -> Result<bool> {
         let text = self.git().args(["status", "--porcelain"]).text()?;
         Ok(!text.trim().is_empty())
+    }
+
+    /// Commits of the local branch `branch` that no other branch, remote branch or tag
+    /// holds: they would be lost with it. Local branches matching the glob `except`
+    /// (`hp/<task>/*`) do not count as holding them.
+    pub fn unmerged_commits(&self, branch: &str, except: &str) -> Result<usize> {
+        let mut args = vec![
+            "rev-list".to_owned(),
+            "--count".to_owned(),
+            format!("refs/heads/{branch}"),
+            "--not".to_owned(),
+            format!("--exclude={except}"),
+            "--branches".to_owned(),
+            "--remotes".to_owned(),
+            "--tags".to_owned(),
+        ];
+        if self.head()?.is_some() {
+            args.push("HEAD".to_owned());
+        }
+        let text = self.git().args(&args).text()?;
+        text.parse()
+            .map_err(|_| GitError::Parse(format!("rev-list --count: {text}")))
+    }
+
+    /// Id of the content of the working tree (tracked and untracked files, ignored ones
+    /// excepted): it changes whenever a file changes. The repository is left as it is.
+    pub fn working_tree_id(&self) -> Result<String> {
+        self.snapshot_tree()
     }
 
     /// Unified diff of the working tree against `base` (any revision),
@@ -634,4 +651,20 @@ fn parse_name_status(raw: &[u8]) -> Result<Vec<(char, String)>> {
         out.push((c, path.to_string()));
     }
     Ok(out)
+}
+
+/// One component of a branch name: ASCII letters, digits, `-` and `_`, never empty.
+fn branch_component(slug: &str) -> String {
+    let clean: String = slug
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let clean = clean.trim_matches('-');
+    (if clean.is_empty() { "run" } else { clean }).to_owned()
 }

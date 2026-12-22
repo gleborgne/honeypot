@@ -8,25 +8,29 @@
 //! Events referring to unknown entities (a task that does not exist…) are ignored:
 //! a projection never fails, the journal is the source of truth.
 
+mod board;
 mod execution;
 mod global;
 mod lanes;
 mod project;
+mod task;
 mod transcript;
 
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::event::{EventEnvelope, EventPayload};
 
+pub use board::TaskBoard;
 pub use execution::{
     AgentTrack, ArtifactRecord, CheckpointRecord, ErrorGroup, ExecutionState, PendingKind,
     PendingRequest, RestoreRecord, RewindRecord, StepRecord, StepRun, WorkspaceRecord,
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes, last_activity};
-pub use project::{
-    ChatRecord, ExecutionRef, LaunchRefusal, LaunchRequest, ProgressNote, ProjectState,
-    RoutedQuestion, ScheduledLaunch, TaskRecord,
+pub use project::{ChatRecord, ProjectState};
+pub use task::{
+    ExecutionRef, LaunchRefusal, LaunchRequest, ProgressNote, ProposalRecord, RoutedQuestion,
+    ScheduledLaunch, TaskRecord, TaskState,
 };
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 

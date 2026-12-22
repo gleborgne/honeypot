@@ -17,8 +17,7 @@ use std::time::Duration;
 use honeypot_core::projection::{ExecutionState, PendingKind};
 use honeypot_core::stall::{StallDetails, StallRule, is_overdue, stall_alerts};
 use honeypot_core::{
-    ExecutionId, HumanAnswer, PermissionDecision, ProjectEvent, ProjectId, RequestId, StepId,
-    TaskId,
+    ExecutionId, HumanAnswer, PermissionDecision, ProjectId, RequestId, StepId, TaskEvent, TaskId,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -27,7 +26,7 @@ use serde_json::{Value, json};
 use super::workstreams::ParentLink;
 use super::{ApiJson, execution_id};
 use crate::AppState;
-use crate::core::{Core, Frame, StoredProposal};
+use crate::core::{Core, Frame, NewTask, StoredProposal};
 use crate::error::{ApiError, ApiResult};
 
 #[derive(Serialize)]
@@ -136,12 +135,12 @@ pub fn alert_items(core: &Core) -> Vec<AlertItem> {
         if alerts.is_empty() {
             continue;
         }
-        let project = core.project_state(&exec.project).ok();
+        let project = core.project_board(&exec.project).ok();
         let task_title = project
             .as_ref()
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
         let parent = core
-            .parent_of(&exec.project, &exec.task)
+            .parent_of(&exec.task)
             .map(|p| super::workstreams::parent_link(core, &p));
         for alert in alerts {
             if project
@@ -184,7 +183,6 @@ fn priority(kind: &str) -> u8 {
 struct ProposalItem {
     #[serde(flatten)]
     stored: StoredProposal,
-    task: Option<TaskId>,
     task_title: Option<String>,
     project_name: Option<String>,
 }
@@ -194,19 +192,17 @@ fn proposal_items(core: &Core) -> Vec<ProposalItem> {
     core.proposals()
         .into_iter()
         .map(|stored| {
-            let task = core.exec_ref(&stored.execution).map(|e| e.task);
-            let task_title = task.as_ref().and_then(|t| {
-                core.project_state(&stored.project)
-                    .ok()
-                    .and_then(|p| p.tasks.get(t).map(|r| r.title.clone()))
-            });
+            let task_title = core
+                .board()
+                .tasks
+                .get(&stored.task)
+                .map(|r| r.title.clone());
             let project_name = catalog
                 .projects
                 .get(stored.project.as_str())
                 .map(|e| e.config.value.name.clone());
             ProposalItem {
                 stored,
-                task,
                 task_title,
                 project_name,
             }
@@ -233,21 +229,21 @@ fn inbox_items(core: &Core) -> Vec<InboxItem> {
             continue;
         };
         let title = core
-            .project_state(&exec.project)
+            .project_board(&exec.project)
             .ok()
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
         let parent = core
-            .parent_of(&exec.project, &exec.task)
+            .parent_of(&exec.task)
             .map(|p| super::workstreams::parent_link(core, &p));
         for mut pending in pending_views(&st) {
             // A question to the parent supervisor reaches the human only once escalated.
             if pending.kind == "ask_parent" {
-                if super::workstreams::hidden_from_inbox(core, &exec.project, &pending.request) {
+                if super::workstreams::hidden_from_inbox(core, &pending.request) {
                     continue;
                 }
                 if pending.agent.is_none() {
                     pending.agent = core
-                        .project_state(&exec.project)
+                        .project_board(&exec.project)
                         .ok()
                         .and_then(|s| s.question(&pending.request).map(|(_, q)| q.agent.clone()));
                 }
@@ -275,7 +271,7 @@ fn inbox_items(core: &Core) -> Vec<InboxItem> {
 }
 
 /// Hides a stall alert until its situation starts again (the dismissal is journaled in the
-/// execution's project).
+/// task of the execution).
 pub async fn dismiss_alert(
     State(state): State<AppState>,
     Path(alert): Path<String>,
@@ -285,9 +281,9 @@ pub async fn dismiss_alert(
         .into_iter()
         .find(|a| a.id == alert)
         .ok_or_else(|| ApiError::not_found("unknown_alert", format!("no alert {alert}")))?;
-    core.append_project(
-        &found.project,
-        ProjectEvent::StallAlertDismissed {
+    core.append_task(
+        &found.task,
+        TaskEvent::StallAlertDismissed {
             execution: found.execution,
             alert: found.id,
         },
@@ -438,24 +434,24 @@ pub async fn accept_proposal(
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty())
         .unwrap_or(stored.proposal.title);
-    let task = TaskId::new();
-    core.append_project(
-        &stored.project,
-        ProjectEvent::TaskCreated {
-            task: task.clone(),
-            title,
-            description: edits.description.unwrap_or(stored.proposal.description),
-            success_criteria: edits
-                .success_criteria
-                .unwrap_or(stored.proposal.success_criteria),
-            ticket_url: None,
-            external_content: false,
-            parent: None,
-        },
-    )?;
-    core.append_project(
-        &stored.project,
-        ProjectEvent::TaskProposalResolved {
+    // The new task covers the same projects as the one it comes from.
+    let projects = core
+        .board()
+        .tasks
+        .get(&stored.task)
+        .map_or_else(|| vec![stored.project.clone()], |r| r.projects.clone());
+    let task = core.create_task(NewTask {
+        title,
+        projects,
+        description: edits.description.unwrap_or(stored.proposal.description),
+        success_criteria: edits
+            .success_criteria
+            .unwrap_or(stored.proposal.success_criteria),
+        ..NewTask::default()
+    })?;
+    core.append_task(
+        &stored.task,
+        TaskEvent::TaskProposalResolved {
             proposal: stored.id,
             accepted_as: Some(task.clone()),
         },
@@ -474,9 +470,9 @@ pub async fn dismiss_proposal(
     let stored = core.find_proposal(&proposal).ok_or_else(|| {
         ApiError::not_found("unknown_proposal", format!("no proposal {proposal}"))
     })?;
-    core.append_project(
-        &stored.project,
-        ProjectEvent::TaskProposalResolved {
+    core.append_task(
+        &stored.task,
+        TaskEvent::TaskProposalResolved {
             proposal: stored.id,
             accepted_as: None,
         },

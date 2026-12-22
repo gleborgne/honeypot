@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Projection;
 use crate::event::{EventEnvelope, GlobalEvent};
-use crate::{DeviceId, HarnessKind, ProjectId};
+use crate::{DeviceId, HarnessKind, ProjectId, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GlobalState {
@@ -16,6 +16,9 @@ pub struct GlobalState {
     pub devices: BTreeMap<DeviceId, DeviceRecord>,
     /// Harness / account pairs whose quota is currently exhausted.
     pub exhausted_quotas: Vec<QuotaBlock>,
+    /// Last `TodoReordered`, as written: it may name tasks that are gone.
+    #[serde(default)]
+    pub todo_order: Vec<TaskId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,7 +51,7 @@ impl GlobalState {
 
 impl Projection for GlobalState {
     type Event = GlobalEvent;
-    const STATE_VERSION: u32 = 1;
+    const STATE_VERSION: u32 = 2;
 
     fn apply(&mut self, envelope: &EventEnvelope<GlobalEvent>) {
         let ts = envelope.ts;
@@ -95,6 +98,7 @@ impl Projection for GlobalState {
             GlobalEvent::DeviceRevoked { device } => {
                 self.devices.remove(device);
             }
+            GlobalEvent::TodoReordered { order } => self.todo_order.clone_from(order),
         }
     }
 }

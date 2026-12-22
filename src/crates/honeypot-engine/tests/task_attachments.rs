@@ -34,13 +34,15 @@ async fn attachments_are_copied_next_to_task_md() {
     let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
     f.router.script("dev", SCRIPT);
     let task = task("The logo is cut off: ![capture 1](attachments/capture-1.png)");
-    let dir = f.layout.task_attachments(&f.project(), &task.id);
+    let folder = f.task_folder(&task);
+    let dir = folder.files();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("capture-1.png"), b"png-bytes").unwrap();
 
     let handle = f
         .engine
         .start(StartRequest {
+            folder: f.task_folder(&task),
             task,
             resolved: f.resolve("solo"),
             mode: WorkspaceMode::Worktree,
@@ -76,6 +78,7 @@ async fn task_md_is_unchanged_without_attachments() {
     let handle = f
         .engine
         .start(StartRequest {
+            folder: f.task_folder(&task),
             task,
             resolved: f.resolve("solo"),
             mode: WorkspaceMode::Worktree,

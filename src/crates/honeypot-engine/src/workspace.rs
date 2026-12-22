@@ -1,6 +1,6 @@
 //! Where the agents of an execution work (spec §8): one directory per selected
 //! repository, either the repository itself ("current branch" mode) or a dedicated
-//! git worktree in the execution's data folder ("worktree" mode). Also the git
+//! git worktree in the task's folder ("worktree" mode). Also the git
 //! checkpoints taken before each step that can write.
 //!
 //! Git calls are short and synchronous (the `git` CLI); they run on the caller's task.
@@ -19,7 +19,7 @@ use crate::error::EngineError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceMode {
-    /// One worktree (and branch `hp/<execution>`) per selected repository.
+    /// One worktree (and branch `hp/<task>/<run>`) per selected repository.
     Worktree,
     /// Agents work directly on the repository's current branch.
     CurrentBranch,
@@ -48,8 +48,8 @@ struct CreatedWorktree {
 }
 
 impl CreatedWorktree {
-    /// Best effort: removes the worktree directory, prunes git's record of it, then
-    /// deletes the branch.
+    /// Best effort: removes the worktree directory, prunes git's record of it,
+    /// deletes the branch, then removes the worktree folders left empty.
     fn undo(&self) {
         let Ok(git) = Repo::open(&self.source) else {
             return;
@@ -77,6 +77,19 @@ impl CreatedWorktree {
         {
             tracing::warn!(%branch, error = %e, "cannot delete the branch of a failed start");
         }
+        if let Some(set) = self.dir.parent() {
+            remove_empty_worktree_dirs(set);
+        }
+    }
+}
+
+/// Removes the folder of a worktree set (`worktrees/<name>`), then `worktrees`, each
+/// only when it is empty.
+pub(crate) fn remove_empty_worktree_dirs(set: &Path) {
+    // `remove_dir` refuses a folder that still holds something.
+    let _ = std::fs::remove_dir(set);
+    if let Some(worktrees) = set.parent() {
+        let _ = std::fs::remove_dir(worktrees);
     }
 }
 
@@ -98,16 +111,19 @@ pub struct Workspace {
 impl Workspace {
     /// Prepares the workspace: selects the repositories (all when `selected` is
     /// `None`) and, in worktree mode, creates one worktree per repository under
-    /// `exec_dir/worktrees/` (then runs the repository's `setup` command there).
+    /// `worktrees_dir`, on `branch` (then runs the repository's `setup` command there).
+    /// `run_dir` holds the scratch folder used when no repository is selected.
     ///
-    /// On failure, every worktree and `hp/<execution>` branch this call created is
-    /// removed again: a failed start leaves nothing behind in the user's repositories.
+    /// On failure, every worktree and `branch` this call created is removed again, as
+    /// are the worktree folders left empty: a failed start leaves nothing behind in the
+    /// user's repositories.
     pub fn prepare(
         mode: WorkspaceMode,
         repos: &[RepoConfig],
         selected: Option<&[String]>,
-        exec_dir: &Path,
-        execution: &str,
+        worktrees_dir: &Path,
+        branch: &str,
+        run_dir: &Path,
     ) -> Result<Self, EngineError> {
         if let Some(selected) = selected
             && let Some(unknown) = selected
@@ -117,7 +133,13 @@ impl Workspace {
             return Err(EngineError::UnknownRepo(unknown.clone()));
         }
         let mut created: Vec<CreatedWorktree> = Vec::new();
-        let result = Self::prepare_inner(mode, repos, selected, exec_dir, execution, &mut created);
+        let result = Self::prepare_inner(
+            mode,
+            repos,
+            selected,
+            (worktrees_dir, branch, run_dir),
+            &mut created,
+        );
         if result.is_err() {
             for c in created.iter().rev() {
                 c.undo();
@@ -130,8 +152,7 @@ impl Workspace {
         mode: WorkspaceMode,
         repos: &[RepoConfig],
         selected: Option<&[String]>,
-        exec_dir: &Path,
-        execution: &str,
+        (worktrees_dir, branch, run_dir): (&Path, &str, &Path),
         created: &mut Vec<CreatedWorktree>,
     ) -> Result<Self, EngineError> {
         let mut out = Vec::new();
@@ -144,8 +165,8 @@ impl Workspace {
                 WorkspaceMode::CurrentBranch => (source.clone(), None),
                 WorkspaceMode::Worktree => {
                     let git = Repo::open(&source)?;
-                    let dir = exec_dir.join("worktrees").join(&repo.name);
-                    let branch = Repo::worktree_branch(execution);
+                    let dir = worktrees_dir.join(&repo.name);
+                    let branch = branch.to_owned();
                     let branch_existed = git.resolve(&format!("refs/heads/{branch}"))?.is_some();
                     let attempt = git.create_worktree(&dir, &branch, "HEAD");
                     // Recorded before checking the result: `git worktree add` may fail
@@ -177,7 +198,7 @@ impl Workspace {
                 checks: repo.checks.clone(),
             });
         }
-        let scratch_dir = exec_dir.join("workspace");
+        let scratch_dir = run_dir.join("workspace");
         std::fs::create_dir_all(&scratch_dir).map_err(|e| EngineError::io(&scratch_dir, e))?;
         Ok(Self {
             mode,
@@ -192,7 +213,7 @@ impl Workspace {
     pub fn reopen(
         record: &honeypot_core::projection::WorkspaceRecord,
         repos: &[RepoConfig],
-        exec_dir: &Path,
+        run_dir: &Path,
     ) -> Result<Self, EngineError> {
         let mode = match record.mode {
             honeypot_core::WorkMode::Worktree => WorkspaceMode::Worktree,
@@ -222,7 +243,7 @@ impl Workspace {
                 checks: config.checks.clone(),
             });
         }
-        let scratch_dir = exec_dir.join("workspace");
+        let scratch_dir = run_dir.join("workspace");
         std::fs::create_dir_all(&scratch_dir).map_err(|e| EngineError::io(&scratch_dir, e))?;
         Ok(Self {
             mode,

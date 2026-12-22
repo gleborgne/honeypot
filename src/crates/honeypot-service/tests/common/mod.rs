@@ -15,11 +15,11 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use honeypot_core::HarnessKind;
+use honeypot_core::{ExecutionId, HarnessKind};
 use honeypot_engine::HarnessRegistry;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_service::{HarnessSetup, Service, ServiceConfig, SnapshotPolicy};
-use honeypot_store::DataLayout;
+use honeypot_store::{DataLayout, TaskLayout};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -146,6 +146,32 @@ impl Env {
 
     pub fn start(&self) -> Running {
         Running::start(self.config())
+    }
+
+    /// The folder of a task (its name ends with the end of the id).
+    pub fn task_folder(&self, task: &str) -> TaskLayout {
+        self.folder(|f| f.name().ends_with(&task[task.len() - 8..]))
+    }
+
+    /// The folder of the task an execution belongs to.
+    pub fn folder_of(&self, execution: &str) -> TaskLayout {
+        self.folder(|f| f.run_dir(&execution.into()).is_dir())
+    }
+
+    fn folder(&self, wanted: impl Fn(&TaskLayout) -> bool) -> TaskLayout {
+        let folders = self.layout.task_folders().unwrap();
+        folders.into_iter().find(wanted).expect("the task folder")
+    }
+
+    /// The worktree of an execution in the demo repository.
+    pub fn worktree_of(&self, execution: &str) -> PathBuf {
+        let name = TaskLayout::run_worktree_name(&ExecutionId::from(execution));
+        self.folder_of(execution).worktree(&name).join("app")
+    }
+
+    pub fn branch_of(&self, execution: &str) -> String {
+        let name = TaskLayout::run_worktree_name(&ExecutionId::from(execution));
+        format!("hp/{}/{name}", self.folder_of(execution).name())
     }
 }
 

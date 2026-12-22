@@ -15,7 +15,7 @@ use honeypot_core::projection::{
     ArtifactRecord, CheckpointRecord, ExecutionState, RewindRecord, StepRecord, WorkspaceRecord,
 };
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, ProjectEvent, ProjectId, StepId, TaskId,
+    ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, StepId, TaskEvent, TaskId,
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use honeypot_engine::scheduler::QueueReason;
@@ -181,7 +181,7 @@ pub(crate) fn lookup(core: &Core, id: &ExecutionId) -> ApiResult<(ExecRef, Execu
     let exec = core
         .exec_ref(id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
-    let state = core.exec_state(&exec.project, id).ok_or_else(|| {
+    let state = core.exec_state(id).ok_or_else(|| {
         ApiError::not_found(
             "unknown_execution",
             format!("no journal for execution {id}"),
@@ -237,15 +237,17 @@ pub(crate) async fn launch(
     task: TaskId,
     body: StartBody,
 ) -> ApiResult<(ExecutionId, ExecRef, ExecutionState)> {
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
+    let runtime = core.task(&task)?;
+    let _gate = runtime.gate.lock().await;
+    let pstate = core.project_board(&project)?;
+    let record = find_task(&pstate, &project, &task)?;
     if record.is_closed() {
         return Err(ApiError::conflict(
             "task_closed",
             "the task is closed: reopen it first",
         ));
     }
-    if pstate.is_blocked(&task, |e| core.exec_status(&project, e)) {
+    if pstate.is_blocked(&task, |e| core.exec_status(e)) {
         return Err(ApiError::conflict(
             "task_blocked",
             "a dependency of the task is not done",
@@ -253,7 +255,7 @@ pub(crate) async fn launch(
     }
     let active = record
         .latest_execution()
-        .and_then(|e| core.exec_status(&project, e))
+        .and_then(|e| core.exec_status(e))
         .is_some_and(is_active);
     if active {
         return Err(ApiError::conflict(
@@ -264,7 +266,7 @@ pub(crate) async fn launch(
 
     // The configuration is frozen here (§3): later edits of the YAML do not touch it.
     let catalog = core.catalog();
-    let resolved = honeypot_config::resolve(&catalog, project.as_str(), &body.orchestration)
+    let mut resolved = honeypot_config::resolve(&catalog, project.as_str(), &body.orchestration)
         .map_err(|e| match &e {
             ResolveError::UnknownProject(_) => {
                 ApiError::not_found("unknown_project", e.message_in("en"))
@@ -277,8 +279,11 @@ pub(crate) async fn launch(
             }
         })?;
 
+    add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
+    let folder = runtime.folder.clone();
     let request = StartRequest {
-        task: super::workstreams::task_spec(&core, &project, &task, record),
+        task: super::workstreams::task_spec(&core, &folder, &task, record),
+        folder: folder.clone(),
         resolved,
         mode: body.mode.unwrap_or(WorkspaceMode::Worktree),
         repos: body.repos,
@@ -297,24 +302,24 @@ pub(crate) async fn launch(
     let exec = ExecRef {
         project: project.clone(),
         task: task.clone(),
+        folder,
         orchestration: body.orchestration.clone(),
     };
     core.register_execution(id.clone(), exec.clone());
-    if let Err(e) = core.append_project(
-        &project,
-        ProjectEvent::ExecutionCreated {
-            task: task.clone(),
+    if let Err(e) = core.append_task(
+        &task,
+        TaskEvent::ExecutionCreated {
             execution: id.clone(),
+            project: project.clone(),
             orchestration: body.orchestration,
         },
     ) {
         tracing::error!(execution = %id, error = %e, "cannot journal the execution creation");
     }
     if pstate.scheduled.contains_key(&task) {
-        let unscheduled = core.append_project(
-            &project,
-            ProjectEvent::LaunchUnscheduled {
-                task: task.clone(),
+        let unscheduled = core.append_task(
+            &task,
+            TaskEvent::LaunchUnscheduled {
                 reason: Some(format!("started as {id}")),
             },
         );
@@ -331,19 +336,49 @@ pub(crate) async fn launch(
     Ok((id, exec, state_now))
 }
 
+/// The scope of a task is every linked project: adds the repositories of the others to
+/// those of the project it runs with. A name already taken is prefixed by its project.
+fn add_linked_repos(
+    catalog: &honeypot_config::Catalog,
+    main: &ProjectId,
+    linked: &[ProjectId],
+    resolved: &mut honeypot_config::resolve::ResolvedOrchestration,
+) {
+    let repos = &mut resolved.project.repos;
+    let before = repos.len();
+    for project in linked.iter().filter(|p| *p != main) {
+        let Some(entry) = catalog.projects.get(project.as_str()) else {
+            continue;
+        };
+        for repo in &entry.config.value.repos {
+            if repos.iter().any(|r| r.path == repo.path) {
+                continue;
+            }
+            let mut repo = repo.clone();
+            if repos.iter().any(|r| r.name == repo.name) {
+                repo.name = format!("{project}-{}", repo.name);
+            }
+            repos.push(repo);
+        }
+    }
+    if repos.len() != before {
+        resolved.hash = resolved.compute_hash();
+    }
+}
+
 pub async fn list_for_task(
     State(state): State<AppState>,
     Path((project, task)): Path<(String, String)>,
 ) -> ApiResult<Json<Vec<ExecutionSummary>>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
+    let pstate = core.project_board(&project)?;
+    let record = find_task(&pstate, &project, &task)?;
     Ok(Json(
         record
             .executions
             .iter()
-            .map(|e| ExecutionSummary::new(core, &project, e))
+            .map(|e| ExecutionSummary::new(core, e))
             .collect(),
     ))
 }
@@ -409,7 +444,7 @@ pub async fn events(
     let core = &state.core;
     let id = execution_id(execution);
     let (exec, _) = lookup(core, &id)?;
-    let path = core.layout.execution_events(&exec.project, &id);
+    let path = exec.folder.run_events(&id);
     let events = honeypot_store::read_from::<ExecutionEvent>(path, q.from.unwrap_or(1))?;
     Ok(Json(
         serde_json::json!({ "execution": id, "events": events }),
@@ -455,11 +490,7 @@ pub async fn artifacts(
     let id = execution_id(execution);
     let (exec, _) = lookup(core, &id)?;
     let mut files = Vec::new();
-    collect_artifacts(
-        &core.layout.execution_artifacts(&exec.project, &id),
-        "",
-        &mut files,
-    );
+    collect_artifacts(&exec.folder.run_artifacts(&id), "", &mut files);
     // The diff is computed on demand, like for the agents.
     if !files.iter().any(|f| f.name == EXECUTION_DIFF) {
         files.push(ArtifactFile {
@@ -483,11 +514,9 @@ pub async fn artifact(
         ArtifactScope::validate_name(segment)?;
     }
     let bytes = if name == EXECUTION_DIFF {
-        diff_of(Arc::clone(core), &id, &exec, &st)
-            .await?
-            .into_bytes()
+        diff_of(&id, &exec, &st).await?.into_bytes()
     } else {
-        let mut path: PathBuf = core.layout.execution_artifacts(&exec.project, &id);
+        let mut path: PathBuf = exec.folder.run_artifacts(&id);
         path.extend(&segments);
         std::fs::read(&path).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => {
@@ -516,7 +545,7 @@ pub async fn diff(
     let core = &state.core;
     let id = execution_id(execution);
     let (exec, st) = lookup(core, &id)?;
-    let text = diff_of(Arc::clone(core), &id, &exec, &st).await?;
+    let text = diff_of(&id, &exec, &st).await?;
     let mut response = text.into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -525,12 +554,7 @@ pub async fn diff(
     Ok(response)
 }
 
-async fn diff_of(
-    core: Arc<Core>,
-    id: &ExecutionId,
-    exec: &ExecRef,
-    st: &ExecutionState,
-) -> ApiResult<String> {
+async fn diff_of(id: &ExecutionId, exec: &ExecRef, st: &ExecutionState) -> ApiResult<String> {
     let repos: Vec<RepoConfig> = st
         .resolved_config
         .get("project")
@@ -544,12 +568,14 @@ async fn diff_of(
             .entry(c.repo.clone())
             .or_insert_with(|| c.git_ref.clone());
     }
-    let exec_dir = core.layout.execution_dir(&exec.project, id);
+    let worktrees = exec
+        .folder
+        .worktree(&honeypot_store::TaskLayout::run_worktree_name(id));
 
     tokio::task::spawn_blocking(move || {
         let mut selected: Vec<(String, PathBuf)> = Vec::new();
         for repo in &repos {
-            let worktree = exec_dir.join("worktrees").join(&repo.name);
+            let worktree = worktrees.join(&repo.name);
             if worktree.is_dir() {
                 selected.push((repo.name.clone(), worktree));
             } else if bases.contains_key(&repo.name) {

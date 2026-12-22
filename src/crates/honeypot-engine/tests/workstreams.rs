@@ -388,6 +388,7 @@ async fn a_workstream_cannot_delegate_but_reports_progress() {
     let handle = f
         .engine
         .start(StartRequest {
+            folder: f.task_folder(&task),
             task,
             resolved: f.resolve("team"),
             mode: WorkspaceMode::CurrentBranch,

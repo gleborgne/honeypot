@@ -20,11 +20,11 @@ pub use concierge::{
 pub use event::{
     Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer,
     HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent,
-    QuestionEscalation, TaskParent, WorkMode, WorkspaceRepo, WorkstreamStart,
+    QuestionEscalation, TaskEvent, TaskParent, WorkMode, WorkspaceRepo, WorkstreamStart,
 };
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
-pub use projection::{ExecutionState, GlobalState, ProjectState, Projection};
+pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use stall::{StallAlert, StallDetails, StallRule, StallThresholds, stall_alerts};
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};
 pub use workstream::{StateFamily, WorkstreamEnd};

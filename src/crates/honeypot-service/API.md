@@ -79,13 +79,23 @@ answer (`allow_always_project` / `allow_always_agent`) is written into `project.
 file the same way.
 
 ### Tasks and kanban
+A task stands on its own: it is linked to zero, one or several projects, the first one being its
+main project. The `/tasks` routes reach any task; the `/projects/{p}/tasks` routes only the tasks
+linked to `p`.
+
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/tasks` | every task, whatever its projects |
+| POST | `/tasks` | `{projects?: [id], title, description?, success_criteria?, ticket_url?}` -> 201 task view |
+| GET / PATCH | `/tasks/{t}` | as `/projects/{p}/tasks/{t}` |
+| PUT | `/tasks/{t}/projects` | `{projects: [id]}` replaces the linked projects, main one first -> task view |
+| GET | `/tasks/{t}/deletion` | what deleting the task would destroy: `{token, needs_confirmation, running, at_risk: [{execution, repo, kind: uncommitted_files\|unmerged_commits\|unreadable, target, count}], pull_requests, files}` |
+| DELETE | `/tasks/{t}?confirm=<token>` | stops its runs, then removes its worktrees, branches, hidden references and folder -> 200 `{resources, leftover}` (`leftover`: what could not be removed). Without the token of the current preview, when `needs_confirmation`: 409 `deletion_unconfirmed`, with the preview in `error.preview`. A deletion cut by a crash resumes at start-up |
 | GET | `/projects/{p}/tasks` | list of task views (`id, project, project_name, title, ...`; `project_name` is the `name` of `project.yaml`, `null` when the project left the root folder) |
 | POST | `/projects/{p}/tasks` | `{title, description?, success_criteria?, ticket_url?}` -> 201 task view |
 | GET | `/projects/{p}/tasks/{t}` | task view with `executions` |
 | PATCH | `/projects/{p}/tasks/{t}` | `{title?, description?, success_criteria?}` |
-| DELETE | `/projects/{p}/tasks/{t}` | 409 while an execution is in progress |
+| DELETE | `/projects/{p}/tasks/{t}` | as `DELETE /tasks/{t}`: the whole task goes, not only its link to `p` |
 | POST | `/projects/{p}/tasks/{t}/attachments?name=` | image pasted into the description: body = raw bytes, `Content-Type` `image/png`, `image/jpeg`, `image/gif` or `image/webp` (else 415), max 20 MiB (413 `attachment_too_large`). `name` optional: base name, anything outside `[A-Za-z0-9._-]` becomes `-`, the extension must match the type (else 400 `invalid_attachment_name`); default `capture-<n>.<ext>`, smallest free `n`. Existing name -> 409 `attachment_exists`; closed task -> 409 `task_closed`. 201 `{id, file, media_type, size, path}` where `path` is `attachments/<file>`, the link to put in the Markdown |
 | GET | `/projects/{p}/tasks/{t}/attachments` | `{attachments: [{id, file, media_type, size, path, referenced}]}`, by file name; `referenced`: the description contains `path` |
 | GET | `/projects/{p}/tasks/{t}/attachments/{file}` | the image, with its content type |
@@ -94,12 +104,12 @@ file the same way.
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
 | GET | `/kanban` | same, all added projects (`project: null`) |
 
-Task view: `id, project, title, description, success_criteria, ticket_url, external_content,
+Task view: `id, project` (the main one, `null` without project), `projects` (all of them, main one first), `title, description, success_criteria, ticket_url, external_content,
 depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
 scheduled`. In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
 
-Task attachments are plain files in the task's `attachments/` folder of the data folder (the folder
+Task attachments are plain files in the `files/` folder of the task's own folder (the folder
 is the list; nothing is journaled, no WebSocket frame). Deleting the task deletes them. When an
 execution starts, and before each agent step, the engine copies them to `attachments/` next to
 `task.md` and adds one line about them to `task.md` (a task without attachments gets the same
@@ -118,7 +128,7 @@ has `open_now > 0` (`now` workstreams not final) stays in `in_progress`. `POST .
 | GET | `/projects/{p}/tasks/{t}/workstreams` | `{project, task, brief, workstreams: [summary]}` (`brief` as in the task view, `null` without workstream) |
 | POST | `/projects/{p}/tasks/{t}/workstreams` | the human adds a workstream: `{project, title, description?, success_criteria?, key?, start?: "now"\|"after_parent"}` -> 201 summary. Not bound by `delegate_to`; launched like any task (no approval asked). 409 `nested_workstream`, `workstream_key_used`; 422 `empty_title` |
 | GET | `/projects/{p}/tasks/{t}/workstream-questions` | questions of the agents of the task's workstreams, oldest first: `[{project, task, task_title, execution, request, agent, question, asked_at, escalated, escalation_note, answer, answered_by, answered_at}]`; `escalated`: `null` (with the supervisor), `supervisor`, `timeout`, `no_supervisor`; `answered_by: null` with an `answer` = the human |
-| POST | `/projects/{p}/tasks/{t}/workstream-message` | `{text}` on a workstream: written to its running agents (`read_messages`) and journaled in its project (to correct an answer, add an instruction); 409 `not_a_workstream`, `workstream_not_running`; 422 `empty_text` |
+| POST | `/projects/{p}/tasks/{t}/workstream-message` | `{text}` on a workstream: written to its running agents (`read_messages`) and journaled in its task (to correct an answer, add an instruction); 409 `not_a_workstream`, `workstream_not_running`; 422 `empty_text` |
 | POST | `/projects/{p}/tasks/{t}/launch/approve` | approves the launch an agent asked for; optional body `{orchestration?, mode?, repos?}` (default: the proposed orchestration, else the project's `default_orchestration`) -> 201 summary; 409 `no_launch_request`, 422 `orchestration_required` |
 | POST | `/projects/{p}/tasks/{t}/launch/refuse` | optional body `{reason?}` (sent to the parent supervisor) -> summary; 409 `no_launch_request` |
 
@@ -246,16 +256,18 @@ permission requests take `{"decision": "allow_once"|"allow_always_project"|"allo
 
 ## WebSocket `GET /api/v1/events`
 
-Query: `execution=<id>` and/or `project=<id>` filter the stream, `chat=<id>` keeps only that
-chat's events; `since=<seq>` (with `execution`)
-first replays the execution's durable events from that seq; `project_since=<seq>` (with `project`)
-does the same for the project journal. Events are subscribed to before the journals are read and
+Query: `execution=<id>`, `task=<id>` and/or `project=<id>` filter the stream, `chat=<id>` keeps
+only that chat's events; `since=<seq>` (with `execution`)
+first replays the execution's durable events from that seq; `task_since=<seq>` (with `task`) and
+`project_since=<seq>` (with `project`) do the same for the task and project journals. Events are subscribed to before the journals are read and
 deduplicated by seq: nothing is lost or repeated.
 
 Text frames, tagged by `type`:
 - Engine events, as is: `journal` (`execution`, `envelope {v, seq, ts, event}`), `delta` (ephemeral
   streamed text: `execution, step, agent, text`), `notification`, `task_proposed`.
 - Service frames: `hello`, `project_event` (`project`, `envelope`), `global_event`,
+  `task_event` (`task`, `projects`, `envelope`: a durable event of a task journal),
+  `task_deleted` (`task`, `projects`: the task and its folder are gone),
   `chat_event` (`project`, `chat`, `envelope`: a durable event of a chat journal),
   `workstream_changed` (`parent_project, parent_task, project, task, execution?, cause`: a
   workstream changed; sent to streams filtered on either project, never to chat streams),
@@ -265,7 +277,7 @@ Text frames, tagged by `type`:
 
 ## Journals
 
-The service is the single writer of the global and project journals (one event per line, append
+The service is the single writer of the global, project and task journals (one event per line, append
 only). Snapshots are written every 200 events per journal and at clean shutdown (3 kept). At start,
 states are restored from the latest snapshot plus the journal tail, and executions left unfinished
 are marked `interrupted`.

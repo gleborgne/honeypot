@@ -95,22 +95,29 @@ What this brings:
 - "rewind": see what an agent did at a given moment;
 - the basis of statistics (§14).
 
-#### Two journal levels
-- **Global journal, minimal**: only what depends on no project — projects added / removed, mobile devices paired / revoked, quota events per harness / account (quota exhausted, quota back).
-- **Per-project journal**: everything else — tasks, chats, and one file per run.
+#### Three journal levels
+- **Global journal, minimal**: only what depends on no project — projects added / removed, mobile devices paired / revoked, quota events per harness / account (quota exhausted, quota back), and the order of the to-do list.
+- **Per-project journal**: its free chats.
+- **Per-task journal**: the task itself (creation, change, linked projects, runs, closing), and one file per run.
 
-A project can thus be archived, moved or deleted as a whole, and a project journal only grows with that project's activity.
+Each task has **one folder** that holds everything about it. The folder is the task: at startup the service lists `tasks/`, there is no other registry. Deleting the folder deletes the task.
 
 #### File storage
 ```
 <app data>/
   global/events.jsonl                       ← minimal global journal
   projects/<project>/
-    events.jsonl                            ← tasks, chats (creation, change, status)
-    executions/<id>/events.jsonl            ← journal of one run
-    executions/<id>/artifacts/              ← artifacts of the run
+    events.jsonl                            ← free chats (creation, title)
     chats/<id>/events.jsonl                 ← journal of a free chat
     snapshots/                              ← regular snapshots of the project state
+  tasks/<slug>-<short id>/
+    events.jsonl                            ← the task (creation, change, runs, status)
+    snapshots/                              ← regular snapshots of the task state
+    files/                                  ← screenshots and files given by the human
+    runs/<id>/events.jsonl                  ← journal of one run
+    runs/<id>/artifacts/                    ← artifacts of the run
+    runs/<id>/sessions/<agent>/             ← ephemeral session directory of an agent
+    worktrees/<name>/<repo>/                ← code
   global/snapshots/
 ```
 - **JSONL format**: one line = one JSON event (timestamp, type, data).
@@ -178,7 +185,7 @@ The interface can create, modify and delete projects (`project.yaml`, `AGENTS.md
 ### System prompt and skills
 HoneyPot **translates**: you write once (`AGENTS.md` + skills in `SKILL.md` format), and at launch HoneyPot generates the prompt and skills where each harness expects them (e.g. `CLAUDE.md` / `.claude/skills` for Claude, `AGENTS.md` for Codex…) **in the agent's session directory** (by copy or through dedicated CLI flags — no Windows symlinks, no write in the shared home folder nor in git repositories). So several agents with different skills can run in parallel on the same project without collision.
 
-Implementation for Claude Code: only the skills listed by the agent are **copied** (whole folder) into `<data folder>/sessions/<run>/<agent>/.claude/skills/<name>/`, and this session directory is passed with `--add-dir` (Claude Code loads the skills of the `.claude/skills/` of each added folder, see <https://code.claude.com/docs/en/skills>). The session directory is deleted at the end of the session. A project skill replaces the one of the same name at root level.
+Implementation for Claude Code: only the skills listed by the agent are **copied** (whole folder) into `<task folder>/runs/<run>/sessions/<agent>/.claude/skills/<name>/`, and this session directory is passed with `--add-dir` (Claude Code loads the skills of the `.claude/skills/` of each added folder, see <https://code.claude.com/docs/en/skills>). The session directory is deleted at the end of the session. A project skill replaces the one of the same name at root level.
 
 ## 5. Agents
 
@@ -453,7 +460,7 @@ steps:
 
 ## 8. Tasks, runs and kanban
 
-- **Tasks** live in HoneyPot.
+- **Tasks** live in HoneyPot. A task is linked to **zero, one or several projects** (the first is the main one, which gives the orchestrations and agents). A run can work on the repositories of all the linked projects.
 - Creation:
   - by hand;
   - **from a GitHub or Azure DevOps ticket**: **[MVP]** you paste the link, the task keeps it (title and description copied by hand); **[Later]** automatic import of the ticket content;
@@ -502,17 +509,17 @@ Problem: a task of the `api` project often needs work in another project (e.g. `
 - **Stopping and closing**:
   - cancelling the parent run also offers to cancel the running workstreams (explicit choice, not ticked by default);
   - closing the parent task requires its workstreams to be finished (no run in progress).
-- **Journal**: the link is written **only once**, in the child project's journal (`parent` field of the task creation: project, task and, if an agent created it, run and agent). The service rebuilds a task's list of workstreams by reading the projects. No line is written in two files.
+- **Journal**: the link is written **only once**, in the child task's journal (`parent` field of the task creation: project, task and, if an agent created it, run and agent). The service rebuilds a task's list of workstreams by reading the tasks. No line is written in two files.
 - **Index**: the service keeps a "parent task → workstreams" index of all projects. It rebuilds it at startup by re-reading the journals, then keeps it up to date live. Each change of a workstream (state, step, decision, artifact, note) goes out on the WebSocket in a `workstream_changed` frame labeled with the parent task.
 - **Tracking**: for each workstream, the service computes a summary: state family, step k/n and name of the current step, last activity, number of pending decisions, PR links, path of `summary.md`, output artifacts, last progress note and pending questions. The parent task receives the aggregated state (the most urgent family) and the count per family.
-- **Notes to the supervisor**: the parent task's supervisor receives **milestones** in its messages (`read_messages`, sender `workstreams`): launch expected or done, refusal, question, permission or review of a workstream, end (succeeded, failed, cancelled, interrupted), progress note. The agents of a workstream send their notes with `report_progress`: the note is written in the **child** project's journal, the latest one is shown in the summary and goes to the supervisor.
+- **Notes to the supervisor**: the parent task's supervisor receives **milestones** in its messages (`read_messages`, sender `workstreams`): launch expected or done, refusal, question, permission or review of a workstream, end (succeeded, failed, cancelled, interrupted), progress note. The agents of a workstream send their notes with `report_progress`: the note is written in the **child** task's journal, the latest one is shown in the summary and goes to the supervisor.
 
 #### Life cycle and edge cases
 1. **Context**: at launch, a workstream receives a "Context" block in `task.md` (parent task, project, branches and working folders of the parent). The parent's working folders are given **read-only** (additional folders of the harness). `inputs` of `delegate_task` copies artifacts of the parent run into the workstream's artifacts.
 2. **Start**: `start: now` (default) asks for launch right away; `start: after_parent` asks for it when the parent run succeeds. `wait_task` on an `after_parent` workstream is refused (the wait would never end).
 3. **Key**: `key` is mandatory and unique per parent task. A second `delegate_task` with the same key creates nothing: if the workstream is running, the new description is sent to it as a message; if it is finished, the existing workstream is returned. `relaunch: true` asks for a new launch (new human decision, except `delegate_auto_launch`); the text is given to the workstream in `parent_feedback.md`.
 4. **`wait_task`** only returns on final states, or earlier when a question from a workstream waits for the supervisor. `timeout_seconds` (optional) returns the current state with `final: false`. `task_status` gives the same summary without waiting.
-5. **`message_task`** sends a message to the agents of a running workstream (written in the child project's journal). Refused if nothing is running: you must relaunch.
+5. **`message_task`** sends a message to the agents of a running workstream (written in the child task's journal). Refused if nothing is running: you must relaunch.
 6. **End of the parent task**: it is only "done" if its own run is finished **and** all its `now` workstreams are in a final state; otherwise it stays "in progress". Closing it is refused while a workstream is running; a pending `after_parent` launch does not block.
 7. **Going back**: returning to a checkpoint of the parent never touches the workstreams; the response carries the warning "workstreams are not cancelled".
 8. **No limit on the number**: a task can have as many workstreams as needed (human approval of the launch and `delegate_to` remain the guardrails). The old `max_workstreams` key of `project.yaml` is accepted but ignored.
@@ -525,14 +532,20 @@ Problem: a task of the `api` project often needs work in another project (e.g. `
 - **Routing**: the question goes to the parent's supervisor if it is running (milestone in its messages). `wait_task` returns right away with the pending questions; `task_status` lists them. The supervisor answers with `answer_question` or hands over to the human with `escalate_question` (optional note).
 - **Fallback to the human**: the question arrives in the inbox, **under the parent task**, with its origin (project · agent), when no supervisor is running, when the supervisor escalates it, or after `parent_answer_timeout_minutes` (in the parent's `project.yaml`, default 10). The first answer wins: a late answer from the supervisor is refused.
 - The asking agent waits as with `ask_human` and **gives up its slot** during the wait.
-- Everything is written in the **child** project's journal (question, escalation, answer and who gave it). The parent's activity shows who decided. The API lists the questions of a parent task. The human corrects an answer by writing to the workstream (same path as `message_task`).
+- Everything is written in the **child** task's journal (question, escalation, answer and who gave it). The parent's activity shows who decided. The API lists the questions of a parent task. The human corrects an answer by writing to the workstream (same path as `message_task`).
 - A parent task's supervisor cannot use `ask_parent` (it is not inside a workstream).
 
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
 - A closed task **leaves the kanban and the lists** by default; a **"Closed"** filter still shows it. Its history, artifacts and journals are kept.
-- Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
+- Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
 - HoneyPot shows a **report**: what was freed, what was kept and why. Closing again retries the release. Reopening does not recreate the worktrees.
+
+### Deleting a task **[MVP]**
+- "Closed" keeps the history. **"Delete"** removes everything: runs, worktrees, branches `hp/<task>/…`, hidden references, files and the task folder.
+- HoneyPot first shows **what would be lost**: runs still going, uncommitted files, commits merged nowhere. If something would be lost, the human confirms. The confirmation is only valid for what was shown: new work since then asks again.
+- **Never touched**: branches already pushed and pull requests. What could not be removed is reported.
+- A deletion cut off by a crash resumes at the next start.
 
 ### Reviewing the result
 - **[MVP]** In HoneyPot: **`summary.md`** report above a **read-only diff view** (`execution.diff`), **global comment** field, **"Open in IDE / terminal"** button (on the right worktree or branch), and **"send back to the agents"** button that restarts the target step (via `on_reject` + `human_feedback.md`). The PR is only created at the end, when the human is satisfied.
@@ -581,7 +594,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `task_status` | Reserved for supervisors: the same summary as `wait_task`, without waiting (one workstream by key or id, or all). |
 | `message_task` | Reserved for supervisors: sends a message to the agents of a running workstream. Refused if nothing is running. |
 | `answer_question` / `escalate_question` | Reserved for supervisors: answer a workstream's question, or hand it to the human (optional note). Refused if someone has already answered. |
-| `report_progress` | Reserved for workstream agents: short progress note for the parent task (child project's journal, milestone to the supervisor). |
+| `report_progress` | Reserved for workstream agents: short progress note for the parent task (child task's journal, milestone to the supervisor). |
 | `ask_parent` | Reserved for workstream agents: technical question to the parent task's supervisor, falling back to the human (§8, "Questions from a workstream"). The agent gives up its slot while waiting. |
 | `propose_memory` | **[Later]** Propose a memory fact (→ inbox). |
 | `search_memory` | **[Later]** Search the project's memory. |
@@ -751,7 +764,7 @@ The service itself detects signs of blockage, with simple rules and adjustable t
 - **abnormal consumption**: a step exceeds N times the average consumption of that step in this project (default 3). *Waits for tokens consumed to be recorded in the journal (§14): not in the first version.*;
 - **long human wait**: a decision has been waiting for more than N hours (default 4). It does not create a second card: the inbox item becomes "overdue" and a reminder notification goes out **once**.
 
-A rule that triggers creates an **alert**: a "Stuck task" card in the inbox, with a notification. The human can **dismiss** it: it disappears until the situation changes (e.g. the run progresses, then blocks again). The dismissal is journaled in the project journal. An alert disappears by itself when its cause disappears (the agent resumes, the run ends).
+A rule that triggers creates an **alert**: a "Stuck task" card in the inbox, with a notification. The human can **dismiss** it: it disappears until the situation changes (e.g. the run progresses, then blocks again). The dismissal is journaled in the task journal. An alert disappears by itself when its cause disappears (the agent resumes, the run ends).
 
 Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_progress_minutes`, `repeated_error_count`, `loop_near_max`, `human_wait_hours`), **independent of the concierge**: the rules work without it. If the concierge is active, it reads the alert with the card and adds an explanation; it can also dismiss it as "no worry" (e.g. a normal long compilation): the alert stays visible, but without notification.
 

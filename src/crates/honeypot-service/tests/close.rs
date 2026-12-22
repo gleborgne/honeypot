@@ -6,11 +6,10 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use common::*;
-use honeypot_core::{ExecutionId, ProjectId};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -22,13 +21,6 @@ fn git_out(dir: &Path, args: &[&str]) -> String {
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-fn worktree_of(env: &Env, execution: &str) -> PathBuf {
-    env.layout
-        .execution_dir(&ProjectId::from(PROJECT), &ExecutionId::from(execution))
-        .join("worktrees")
-        .join("app")
 }
 
 fn branch_exists(repo: &Path, branch: &str) -> bool {
@@ -79,8 +71,8 @@ async fn closing_frees_the_resources_of_merged_work() {
     let service = env.start();
     let task = service.new_task("Close me").await;
     let (execution, request) = run_to_gate(&service, &task).await;
-    let worktree = worktree_of(&env, &execution);
-    let branch = format!("hp/{execution}");
+    let worktree = env.worktree_of(&execution);
+    let branch = env.branch_of(&execution);
     assert!(worktree.is_dir());
     assert!(branch_exists(&env.repo, &branch));
 
@@ -107,7 +99,9 @@ async fn closing_frees_the_resources_of_merged_work() {
             "HEAD",
         ],
     );
-    let sessions = env.layout.sessions_dir().join(&execution);
+    let sessions = env
+        .folder_of(&execution)
+        .run_sessions(&execution.as_str().into());
     std::fs::create_dir_all(sessions.join("agent")).unwrap();
 
     let report = service.post(&close, json!({})).await;
@@ -121,7 +115,7 @@ async fn closing_frees_the_resources_of_merged_work() {
     }
     assert!(!worktree.exists());
     assert!(!branch_exists(&env.repo, &branch));
-    assert!(!git_out(&env.repo, &["worktree", "list"]).contains(&execution));
+    assert!(!git_out(&env.repo, &["worktree", "list"]).contains("run-"));
     assert!(git_out(&env.repo, &["for-each-ref", "refs/honeypot/"]).is_empty());
     assert!(!sessions.exists());
     // History stays: the execution and its artifacts.
@@ -182,7 +176,7 @@ async fn closing_keeps_unmerged_and_uncommitted_work() {
 
     // First execution: a commit on its branch, not merged anywhere.
     let (first, _) = run_to_gate(&service, &task).await;
-    let first_dir = worktree_of(&env, &first);
+    let first_dir = env.worktree_of(&first);
     std::fs::write(first_dir.join("feature.txt"), "work\n").unwrap();
     git(&first_dir, &["add", "-A"]);
     git(&first_dir, &["commit", "-q", "-m", "feature"]);
@@ -193,7 +187,7 @@ async fn closing_keeps_unmerged_and_uncommitted_work() {
 
     // Second execution: uncommitted changes in its worktree.
     let (second, _) = run_to_gate(&service, &task).await;
-    let second_dir = worktree_of(&env, &second);
+    let second_dir = env.worktree_of(&second);
     std::fs::write(second_dir.join("draft.txt"), "draft\n").unwrap();
     service
         .post(&format!("/executions/{second}/cancel"), json!({}))
@@ -213,7 +207,7 @@ async fn closing_keeps_unmerged_and_uncommitted_work() {
     assert_eq!(kept["outcome"], "kept", "{report}");
     assert_eq!(kept["reason"], "unmerged");
     assert!(!first_dir.exists());
-    assert!(branch_exists(&env.repo, &format!("hp/{first}")));
+    assert!(branch_exists(&env.repo, &env.branch_of(&first)));
 
     // Dirty worktree kept, and its branch with it.
     let kept = line(&report, "worktree", &second);
@@ -221,12 +215,12 @@ async fn closing_keeps_unmerged_and_uncommitted_work() {
     assert_eq!(kept["reason"], "uncommitted_changes");
     assert_eq!(line(&report, "branch", &second)["reason"], "worktree_kept");
     assert!(second_dir.join("draft.txt").exists());
-    assert!(branch_exists(&env.repo, &format!("hp/{second}")));
+    assert!(branch_exists(&env.repo, &env.branch_of(&second)));
 
     // Once merged into the base branch, closing again frees the first branch.
     git(
         &env.repo,
-        &["merge", "-q", "--ff-only", &format!("hp/{first}")],
+        &["merge", "-q", "--ff-only", &env.branch_of(&first)],
     );
     let report = service
         .post(
@@ -239,6 +233,6 @@ async fn closing_keeps_unmerged_and_uncommitted_work() {
         "freed",
         "{report}"
     );
-    assert!(!branch_exists(&env.repo, &format!("hp/{first}")));
+    assert!(!branch_exists(&env.repo, &env.branch_of(&first)));
     service.shutdown();
 }

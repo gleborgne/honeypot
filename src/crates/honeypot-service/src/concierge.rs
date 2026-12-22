@@ -688,10 +688,7 @@ fn family_rank(family: StateFamily) -> u8 {
 /// The card of one task: where it stands, what waits, what is stuck.
 fn task_card(core: &Core, project: &ProjectId, task: &TaskId, now: Timestamp) -> Value {
     let summary = crate::api::workstream_summary(core, project, task);
-    let state = summary
-        .execution
-        .as_ref()
-        .and_then(|e| core.exec_state(project, e));
+    let state = summary.execution.as_ref().and_then(|e| core.exec_state(e));
     let stall = core.stall_settings();
     let pending: Vec<Value> = state.as_ref().map_or_else(Vec::new, |st| {
         st.pending
@@ -712,7 +709,7 @@ fn task_card(core: &Core, project: &ProjectId, task: &TaskId, now: Timestamp) ->
     });
     let alerts: Vec<Value> = match (&summary.execution, &state, stall.thresholds()) {
         (Some(id), Some(st), Some(thresholds)) if !st.is_finished() => {
-            let dismissed = core.project_state(project).ok();
+            let dismissed = core.project_board(project).ok();
             stall_alerts(id, st, now, &thresholds)
                 .into_iter()
                 .filter(|a| {
@@ -792,14 +789,15 @@ fn overview(core: &Core, since: Timestamp) -> Value {
     let now = core.now();
     let mut open: Vec<(u8, usize, Timestamp, Value)> = Vec::new();
     let mut finished: Vec<(Timestamp, Value)> = Vec::new();
-    for project in core.project_ids() {
-        let Ok(pstate) = core.project_state(&project) else {
-            continue;
-        };
-        for (task, record) in &pstate.tasks {
+    let board = core.board();
+    {
+        for (task, record) in &board.tasks {
+            let Some(project) = record.main_project() else {
+                continue;
+            };
             // The latest execution of the task, finished since the last digest.
             if let Some(exec) = record.latest_execution()
-                && let Some(st) = core.exec_state(&project, exec)
+                && let Some(st) = core.exec_state(exec)
                 && st.is_finished()
                 && let Some(at) = st.updated_at.filter(|at| *at >= since)
             {
@@ -819,7 +817,7 @@ fn overview(core: &Core, since: Timestamp) -> Value {
             if record.is_closed() {
                 continue;
             }
-            let card = task_card(core, &project, task, now);
+            let card = task_card(core, project, task, now);
             let family: StateFamily =
                 serde_json::from_value(card["family"].clone()).unwrap_or(StateFamily::Waiting);
             if family == StateFamily::Done {
@@ -869,7 +867,7 @@ fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, Concierg
     let project = ProjectId::from(project);
     let task = TaskId::from(task);
     let pstate = core
-        .project_state(&project)
+        .project_board(&project)
         .map_err(|_| ConciergeToolError::NotFound(format!("project {project}")))?;
     let record = pstate
         .tasks
@@ -883,7 +881,7 @@ fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, Concierg
         .rev()
         .take(5)
         .map(|e| {
-            let st = core.exec_state(&project, &e.execution);
+            let st = core.exec_state(&e.execution);
             json!({
                 "execution": e.execution,
                 "orchestration": e.orchestration,
@@ -894,7 +892,7 @@ fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, Concierg
         .collect();
     let artifacts: Vec<String> = record
         .latest_execution()
-        .and_then(|e| core.exec_state(&project, e))
+        .and_then(|e| core.exec_state(e))
         .map(|st| {
             let mut names: Vec<String> = st.artifacts.iter().map(|a| a.name.clone()).collect();
             names.sort();
@@ -941,16 +939,16 @@ fn task_digest(core: &Core, project: &str, task: &str) -> Result<Value, Concierg
     Ok(card)
 }
 
-/// The project of an execution the service knows.
-fn project_of(
+/// An execution the service knows.
+fn exec_of(
     core: &Core,
     execution: &str,
-) -> Result<(ProjectId, ExecutionId), ConciergeToolError> {
+) -> Result<(crate::core::ExecRef, ExecutionId), ConciergeToolError> {
     let id = ExecutionId::from(execution);
     let exec = core
         .exec_ref(&id)
         .ok_or_else(|| ConciergeToolError::NotFound(format!("execution {execution}")))?;
-    Ok((exec.project, id))
+    Ok((exec, id))
 }
 
 /// A relative path with plain components only.
@@ -961,13 +959,10 @@ fn safe_relative(name: &str) -> Option<PathBuf> {
 }
 
 fn read_artifact(core: &Core, execution: &str, name: &str) -> Result<Value, ConciergeToolError> {
-    let (project, id) = project_of(core, execution)?;
+    let (exec, id) = exec_of(core, execution)?;
     let relative = safe_relative(name)
         .ok_or_else(|| ConciergeToolError::Invalid(format!("bad artifact name {name}")))?;
-    let path = core
-        .layout
-        .execution_artifacts(&project, &id)
-        .join(relative);
+    let path = exec.folder.run_artifacts(&id).join(relative);
     let bytes = std::fs::read(&path)
         .map_err(|_| ConciergeToolError::NotFound(format!("artifact {name} of {execution}")))?;
     let text = String::from_utf8_lossy(&bytes);
@@ -986,11 +981,11 @@ fn read_log_excerpt(
     execution: &str,
     last_n: Option<u32>,
 ) -> Result<Value, ConciergeToolError> {
-    let (project, id) = project_of(core, execution)?;
+    let (exec, id) = exec_of(core, execution)?;
     let n = last_n
         .unwrap_or(LOG_DEFAULT_EVENTS)
         .clamp(1, LOG_MAX_EVENTS) as usize;
-    let path = core.layout.execution_events(&project, &id);
+    let path = exec.folder.run_events(&id);
     let text = std::fs::read_to_string(&path)
         .map_err(|_| ConciergeToolError::NotFound(format!("journal of {execution}")))?;
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();

@@ -6,9 +6,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use honeypot_config::model::RepoConfig;
-use honeypot_core::projection::{ScheduledLaunch, TaskRecord};
+use honeypot_core::projection::{ExecutionRef, ScheduledLaunch, TaskRecord};
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, KanbanColumn, ProjectEvent, ProjectId, ProjectState, TaskId,
+    ExecutionId, ExecutionStatus, KanbanColumn, ProjectId, TaskBoard, TaskEvent, TaskId,
 };
 use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
 use jiff::Timestamp;
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::workstreams::{ParentLink, WorkstreamsBrief};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
-use crate::core::Core;
+use crate::core::{Core, NewTask};
 use crate::error::{ApiError, ApiResult};
 
 /// Statuses in which an execution is still going (no new execution, no deletion).
@@ -44,8 +44,11 @@ pub struct ExecutionSummary {
 #[derive(Serialize)]
 pub struct TaskView {
     id: TaskId,
-    project: ProjectId,
-    /// Human name of the project (`project.yaml`); `null` when it left the root folder.
+    /// The main project (the first linked one); `null` without a project.
+    project: Option<ProjectId>,
+    /// Every linked project, the main one first: the default scope of the agents.
+    projects: Vec<ProjectId>,
+    /// Human name of the main project (`project.yaml`); `null` when it left the root folder.
     project_name: Option<String>,
     title: String,
     description: String,
@@ -83,16 +86,16 @@ pub struct TaskView {
 
 pub fn task_view(
     core: &Core,
-    project: &ProjectId,
-    state: &ProjectState,
+    board: &TaskBoard,
     id: &TaskId,
     record: &TaskRecord,
     detail: bool,
 ) -> TaskView {
-    let status_of = |e: &ExecutionId| core.exec_status(project, e);
+    let project = record.main_project();
+    let status_of = |e: &ExecutionId| core.exec_status(e);
     let latest = record.latest_execution().cloned();
     let status = latest.as_ref().and_then(&status_of);
-    let workstreams = super::workstreams::brief(core, project, id);
+    let workstreams = project.and_then(|p| super::workstreams::brief(core, p, id));
     let mut column = KanbanColumn::from_execution(
         latest
             .as_ref()
@@ -109,58 +112,67 @@ pub fn task_view(
             .map(|p| super::workstreams::parent_link(core, p)),
         workstreams,
         id: id.clone(),
-        project: project.clone(),
-        project_name: core.project_name(project),
+        project: project.cloned(),
+        projects: record.projects.clone(),
+        project_name: project.and_then(|p| core.project_name(p)),
         title: record.title.clone(),
         description: record.description.clone(),
         success_criteria: record.success_criteria.clone(),
         ticket_url: record.ticket_url.clone(),
         external_content: record.external_content,
         depends_on: record.depends_on.iter().cloned().collect(),
-        blocked: state.is_blocked(id, status_of),
+        blocked: board.is_blocked(id, status_of),
         column,
         latest_execution: latest,
         status,
         created_at: record.created_at,
         updated_at: record.updated_at,
-        todo_rank: state.todo_rank(id),
-        scheduled: state.scheduled.get(id).cloned(),
+        todo_rank: board.todo_rank(id),
+        scheduled: board.scheduled.get(id).cloned(),
         closed_at: record.closed_at,
         executions: detail.then(|| {
             record
                 .executions
                 .iter()
-                .map(|e| ExecutionSummary {
-                    id: e.execution.clone(),
-                    orchestration: e.orchestration.clone(),
-                    status: core.exec_status(project, &e.execution),
-                    created_at: e.created_at,
-                })
+                .map(|e| ExecutionSummary::new(core, e))
                 .collect()
         }),
     }
 }
 
 impl ExecutionSummary {
-    pub fn new(
-        core: &Core,
-        project: &ProjectId,
-        e: &honeypot_core::projection::ExecutionRef,
-    ) -> Self {
+    pub fn new(core: &Core, e: &ExecutionRef) -> Self {
         Self {
             id: e.execution.clone(),
             orchestration: e.orchestration.clone(),
-            status: core.exec_status(project, &e.execution),
+            status: core.exec_status(&e.execution),
             created_at: e.created_at,
         }
     }
 }
 
-pub fn find_task<'a>(state: &'a ProjectState, id: &TaskId) -> ApiResult<&'a TaskRecord> {
-    state
+/// The task `id`, which must be linked to `project`.
+pub fn find_task<'a>(
+    board: &'a TaskBoard,
+    project: &ProjectId,
+    id: &TaskId,
+) -> ApiResult<&'a TaskRecord> {
+    board
         .tasks
         .get(id)
-        .ok_or_else(|| ApiError::not_found("unknown_task", format!("no task {id}")))
+        .filter(|r| r.projects.contains(project))
+        .ok_or_else(|| unknown_task(id))
+}
+
+pub fn unknown_task(id: &TaskId) -> ApiError {
+    ApiError::not_found("unknown_task", format!("no task {id}"))
+}
+
+/// The task `id` as the API shows it.
+pub fn view_of(core: &Core, id: &TaskId) -> ApiResult<TaskView> {
+    let board = core.board();
+    let record = board.tasks.get(id).ok_or_else(|| unknown_task(id))?;
+    Ok(task_view(core, &board, id, record, true))
 }
 
 /// Query of the task lists and kanbans: closed tasks are left out by default.
@@ -170,18 +182,35 @@ pub struct ListQuery {
     include_closed: bool,
 }
 
-fn views_of(core: &Core, project: &ProjectId, include_closed: bool) -> ApiResult<Vec<TaskView>> {
-    let state = core.project_state(project)?;
-    let mut tasks: Vec<(&TaskId, &TaskRecord)> = state
+/// The tasks, oldest first; those of one project when `project` is given.
+fn views_of(
+    core: &Core,
+    project: Option<&ProjectId>,
+    include_closed: bool,
+) -> ApiResult<Vec<TaskView>> {
+    let board = match project {
+        Some(project) => core.project_board(project)?,
+        None => core.board(),
+    };
+    let mut tasks: Vec<(&TaskId, &TaskRecord)> = board
         .tasks
         .iter()
+        .filter(|(_, r)| project.is_none_or(|p| r.projects.contains(p)))
         .filter(|(_, r)| include_closed || !r.is_closed())
         .collect();
     tasks.sort_by_key(|(_, r)| r.created_at);
     Ok(tasks
         .into_iter()
-        .map(|(id, record)| task_view(core, project, &state, id, record, false))
+        .map(|(id, record)| task_view(core, &board, id, record, false))
         .collect())
+}
+
+/// `GET /tasks[?include_closed=true]`: the tasks of every project.
+pub async fn list_all(
+    State(state): State<AppState>,
+    Query(query): Query<ListQuery>,
+) -> ApiResult<Json<Vec<TaskView>>> {
+    Ok(Json(views_of(&state.core, None, query.include_closed)?))
 }
 
 /// `GET /projects/{p}/tasks[?include_closed=true]`.
@@ -192,7 +221,7 @@ pub async fn list(
 ) -> ApiResult<Json<Vec<TaskView>>> {
     Ok(Json(views_of(
         &state.core,
-        &project_id(project),
+        Some(&project_id(project)),
         query.include_closed,
     )?))
 }
@@ -214,30 +243,43 @@ pub async fn create(
     Path(project): Path<String>,
     ApiJson(body): ApiJson<CreateTask>,
 ) -> ApiResult<(StatusCode, Json<TaskView>)> {
-    let core = &state.core;
-    let project = project_id(project);
+    create_in(&state.core, vec![project_id(project)], body)
+}
+
+#[derive(Deserialize)]
+pub struct CreateAnyTask {
+    /// Linked projects, the main one first; may be empty.
+    #[serde(default)]
+    projects: Vec<ProjectId>,
+    #[serde(flatten)]
+    task: CreateTask,
+}
+
+/// `POST /tasks`.
+pub async fn create_any(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<CreateAnyTask>,
+) -> ApiResult<(StatusCode, Json<TaskView>)> {
+    create_in(&state.core, body.projects, body.task)
+}
+
+fn create_in(
+    core: &Core,
+    projects: Vec<ProjectId>,
+    body: CreateTask,
+) -> ApiResult<(StatusCode, Json<TaskView>)> {
     if body.title.trim().is_empty() {
         return Err(ApiError::invalid("empty_title", "the title is empty"));
     }
-    let task = TaskId::new();
-    core.append_project(
-        &project,
-        ProjectEvent::TaskCreated {
-            task: task.clone(),
-            title: body.title.trim().to_owned(),
-            description: body.description,
-            success_criteria: body.success_criteria,
-            ticket_url: body.ticket_url.filter(|u| !u.trim().is_empty()),
-            external_content: false,
-            parent: None,
-        },
-    )?;
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    Ok((
-        StatusCode::CREATED,
-        Json(task_view(core, &project, &pstate, &task, record, true)),
-    ))
+    let task = core.create_task(NewTask {
+        title: body.title.trim().to_owned(),
+        projects,
+        description: body.description,
+        success_criteria: body.success_criteria,
+        ticket_url: body.ticket_url.filter(|u| !u.trim().is_empty()),
+        parent: None,
+    })?;
+    Ok((StatusCode::CREATED, Json(view_of(core, &task)?)))
 }
 
 pub async fn get(
@@ -246,11 +288,51 @@ pub async fn get(
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    Ok(Json(task_view(
-        core, &project, &pstate, &task, record, true,
-    )))
+    let pstate = core.project_board(&project)?;
+    find_task(&pstate, &project, &task)?;
+    Ok(Json(view_of(core, &task)?))
+}
+
+/// `GET /tasks/{t}`.
+pub async fn get_any(
+    State(state): State<AppState>,
+    Path(task): Path<String>,
+) -> ApiResult<Json<TaskView>> {
+    Ok(Json(view_of(&state.core, &task_id(task))?))
+}
+
+#[derive(Deserialize)]
+pub struct LinkedProjects {
+    /// Every linked project, the main one first; may be empty.
+    projects: Vec<ProjectId>,
+}
+
+/// `PUT /tasks/{t}/projects`: replaces the linked projects. A run keeps the
+/// configuration it was started with.
+pub async fn link_projects(
+    State(state): State<AppState>,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<LinkedProjects>,
+) -> ApiResult<Json<TaskView>> {
+    let core = &state.core;
+    let task = task_id(task);
+    let board = core.board();
+    let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
+    // A project that left the root folder may stay linked, not be added.
+    for project in body
+        .projects
+        .iter()
+        .filter(|p| !record.projects.contains(p))
+    {
+        core.project(project)?;
+    }
+    core.append_task(
+        &task,
+        TaskEvent::ProjectsLinked {
+            projects: body.projects,
+        },
+    )?;
+    Ok(Json(view_of(core, &task)?))
 }
 
 #[derive(Deserialize)]
@@ -267,50 +349,32 @@ pub async fn update(
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    find_task(&core.project_state(&project)?, &task)?;
+    find_task(&*core.project_board(&project)?, &project, &task)?;
+    update_in(core, &task, body)
+}
+
+/// `PATCH /tasks/{t}`.
+pub async fn update_any(
+    State(state): State<AppState>,
+    Path(task): Path<String>,
+    ApiJson(body): ApiJson<UpdateTask>,
+) -> ApiResult<Json<TaskView>> {
+    update_in(&state.core, &task_id(task), body)
+}
+
+fn update_in(core: &Core, task: &TaskId, body: UpdateTask) -> ApiResult<Json<TaskView>> {
     if body.title.as_deref().is_some_and(|t| t.trim().is_empty()) {
         return Err(ApiError::invalid("empty_title", "the title is empty"));
     }
-    core.append_project(
-        &project,
-        ProjectEvent::TaskUpdated {
-            task: task.clone(),
+    core.append_task(
+        task,
+        TaskEvent::TaskUpdated {
             title: body.title.map(|t| t.trim().to_owned()),
             description: body.description,
             success_criteria: body.success_criteria,
         },
     )?;
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    Ok(Json(task_view(
-        core, &project, &pstate, &task, record, true,
-    )))
-}
-
-pub async fn remove(
-    State(state): State<AppState>,
-    Path((project, task)): Path<(String, String)>,
-) -> ApiResult<StatusCode> {
-    let core = &state.core;
-    let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    let busy = record
-        .latest_execution()
-        .and_then(|e| core.exec_status(&project, e))
-        .is_some_and(is_active);
-    if busy {
-        return Err(ApiError::conflict(
-            "execution_active",
-            "the task has an execution in progress",
-        ));
-    }
-    core.append_project(&project, ProjectEvent::TaskDeleted { task: task.clone() })?;
-    // The pasted images go with the task (best effort).
-    if let Some(dir) = core.layout.task_attachments(&project, &task).parent() {
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(view_of(core, task)?))
 }
 
 /// "`task` waits for `dependency`". Refuses cycles.
@@ -320,27 +384,22 @@ pub async fn add_dependency(
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
     let (project, task, dependency) = (project_id(project), task_id(task), task_id(dependency));
-    let pstate = core.project_state(&project)?;
-    find_task(&pstate, &task)?;
-    find_task(&pstate, &dependency)?;
+    let pstate = core.project_board(&project)?;
+    find_task(&pstate, &project, &task)?;
+    find_task(&pstate, &project, &dependency)?;
     if reaches(&pstate, &dependency, &task) {
         return Err(ApiError::invalid(
             "dependency_cycle",
             "this dependency would create a cycle",
         ));
     }
-    core.append_project(
-        &project,
-        ProjectEvent::TaskDependencyAdded {
-            task: task.clone(),
+    core.append_task(
+        &task,
+        TaskEvent::TaskDependencyAdded {
             depends_on: dependency,
         },
     )?;
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    Ok(Json(task_view(
-        core, &project, &pstate, &task, record, true,
-    )))
+    Ok(Json(view_of(core, &task)?))
 }
 
 pub async fn remove_dependency(
@@ -349,23 +408,18 @@ pub async fn remove_dependency(
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
     let (project, task, dependency) = (project_id(project), task_id(task), task_id(dependency));
-    find_task(&core.project_state(&project)?, &task)?;
-    core.append_project(
-        &project,
-        ProjectEvent::TaskDependencyRemoved {
-            task: task.clone(),
+    find_task(&*core.project_board(&project)?, &project, &task)?;
+    core.append_task(
+        &task,
+        TaskEvent::TaskDependencyRemoved {
             depends_on: dependency,
         },
     )?;
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    Ok(Json(task_view(
-        core, &project, &pstate, &task, record, true,
-    )))
+    Ok(Json(view_of(core, &task)?))
 }
 
 /// Does following `depends_on` links from `from` reach `target` (or is it `target`)?
-fn reaches(state: &ProjectState, from: &TaskId, target: &TaskId) -> bool {
+fn reaches(state: &TaskBoard, from: &TaskId, target: &TaskId) -> bool {
     let mut seen = BTreeSet::new();
     let mut stack = vec![from.clone()];
     while let Some(current) = stack.pop() {
@@ -443,7 +497,7 @@ pub async fn project_kanban(
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Kanban>> {
     let project = project_id(project);
-    let tasks = views_of(&state.core, &project, query.include_closed)?;
+    let tasks = views_of(&state.core, Some(&project), query.include_closed)?;
     Ok(Json(build_kanban(
         Some(project),
         tasks,
@@ -456,11 +510,7 @@ pub async fn global_kanban(
     State(state): State<AppState>,
     Query(query): Query<ListQuery>,
 ) -> ApiResult<Json<Kanban>> {
-    let core = &state.core;
-    let mut all = Vec::new();
-    for project in core.project_ids() {
-        all.extend(views_of(core, &project, query.include_closed)?);
-    }
+    let all = views_of(&state.core, None, query.include_closed)?;
     Ok(Json(build_kanban(None, all, query.include_closed)))
 }
 
@@ -482,12 +532,12 @@ pub async fn close(
 ) -> ApiResult<Json<CloseReport>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    let live = record.executions.iter().any(|e| {
-        core.exec_status(&project, &e.execution)
-            .is_some_and(is_active)
-    });
+    let pstate = core.project_board(&project)?;
+    let record = find_task(&pstate, &project, &task)?;
+    let live = record
+        .executions
+        .iter()
+        .any(|e| core.exec_status(&e.execution).is_some_and(is_active));
     if live {
         return Err(ApiError::conflict(
             "execution_active",
@@ -502,12 +552,12 @@ pub async fn close(
         ));
     }
     if !record.is_closed() {
-        core.append_project(&project, ProjectEvent::TaskClosed { task: task.clone() })?;
+        core.append_task(&task, TaskEvent::TaskClosed)?;
     }
     let targets: Vec<ReleaseTarget> = record
         .executions
         .iter()
-        .map(|e| release_target(core, &project, &e.execution))
+        .filter_map(|e| release_target(core, &e.execution))
         .collect();
     let resources = tokio::task::spawn_blocking(move || {
         targets
@@ -520,18 +570,16 @@ pub async fn close(
     for line in &resources {
         tracing::info!(task = %task, resource = ?line, "closing a task");
     }
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
     Ok(Json(CloseReport {
-        task: task_view(core, &project, &pstate, &task, record, true),
+        task: view_of(core, &task)?,
         resources,
     }))
 }
 
 /// What an execution may have left: the repositories of its frozen configuration
 /// (only those it worked on, when known), its worktrees and session directories.
-fn release_target(core: &Core, project: &ProjectId, execution: &ExecutionId) -> ReleaseTarget {
-    let state = core.exec_state(project, execution);
+pub(super) fn release_target(core: &Core, execution: &ExecutionId) -> Option<ReleaseTarget> {
+    let state = core.exec_state(execution);
     let mut repos: Vec<RepoConfig> = state
         .as_ref()
         .and_then(|st| st.resolved_config.get("project")?.get("repos").cloned())
@@ -540,10 +588,9 @@ fn release_target(core: &Core, project: &ProjectId, execution: &ExecutionId) -> 
     if let Some(workspace) = state.as_ref().and_then(|st| st.workspace.as_ref()) {
         repos.retain(|r| workspace.repos.iter().any(|w| w.name == r.name));
     }
-    ReleaseTarget {
+    Some(ReleaseTarget {
         execution: execution.clone(),
-        exec_dir: core.layout.execution_dir(project, execution),
-        session_dir: core.layout.sessions_dir().join(execution.as_str()),
+        folder: core.exec_ref(execution)?.folder,
         repos: repos
             .into_iter()
             .map(|r| ReleaseRepo {
@@ -551,7 +598,7 @@ fn release_target(core: &Core, project: &ProjectId, execution: &ExecutionId) -> 
                 source: r.path.into(),
             })
             .collect(),
-    }
+    })
 }
 
 /// `POST /projects/{p}/tasks/{t}/reopen`: the task is back in the kanban. Worktrees
@@ -562,13 +609,9 @@ pub async fn reopen(
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_state(&project)?;
-    if find_task(&pstate, &task)?.is_closed() {
-        core.append_project(&project, ProjectEvent::TaskReopened { task: task.clone() })?;
+    let pstate = core.project_board(&project)?;
+    if find_task(&pstate, &project, &task)?.is_closed() {
+        core.append_task(&task, TaskEvent::TaskReopened)?;
     }
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    Ok(Json(task_view(
-        core, &project, &pstate, &task, record, true,
-    )))
+    Ok(Json(view_of(core, &task)?))
 }

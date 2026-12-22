@@ -194,7 +194,7 @@ async fn going_back_restores_the_checkpoint_and_runs_again() {
     let (first_review, kind, _) = next_human(&mut rx, &id).await;
     assert_eq!(kind, HumanRequestKind::Review);
     // What the agent wrote in the worktree during `implement`.
-    let worktree = f.execution_dir(&id).join("worktrees").join("app");
+    let worktree = f.worktree(&id);
     std::fs::write(worktree.join("hello.txt"), "hello\n").unwrap();
 
     // A human gate has no checkpoint; an unknown step neither.

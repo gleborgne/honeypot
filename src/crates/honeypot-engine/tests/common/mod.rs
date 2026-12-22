@@ -24,7 +24,7 @@ use honeypot_harness::{
     Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
     UserMessage,
 };
-use honeypot_store::{DataLayout, EventLog};
+use honeypot_store::{DataLayout, EventLog, TaskLayout};
 use tempfile::TempDir;
 use tokio::sync::broadcast;
 
@@ -359,7 +359,9 @@ impl Fixture {
         let task = TaskSpec::new("Add a greeting")
             .with_description("Print hello on start.")
             .with_criteria(["The greeting is printed"]);
+        let folder = self.task_folder(&task);
         self.engine.start(StartRequest {
+            folder,
             task,
             resolved: self.resolve(orchestration),
             mode,
@@ -371,16 +373,41 @@ impl Fixture {
         ProjectId::from(PROJECT)
     }
 
+    /// The folder of `task`, as the service names it.
+    pub fn task_folder(&self, task: &TaskSpec) -> TaskLayout {
+        self.layout.new_task(&task.id, &task.title)
+    }
+
+    /// The folder of the task that `execution` runs in.
+    pub fn folder_of(&self, execution: &ExecutionId) -> TaskLayout {
+        std::fs::read_dir(self.layout.tasks_dir())
+            .unwrap()
+            .map(|entry| TaskLayout::at(entry.unwrap().path()))
+            .find(|folder| folder.run_dir(execution).is_dir())
+            .expect("a task folder holds the execution")
+    }
+
     pub fn artifacts_dir(&self, execution: &ExecutionId) -> PathBuf {
-        self.layout.execution_artifacts(&self.project(), execution)
+        self.folder_of(execution).run_artifacts(execution)
+    }
+
+    pub fn attachments_dir(&self, execution: &ExecutionId) -> PathBuf {
+        self.folder_of(execution).run_attachments(execution)
     }
 
     pub fn execution_dir(&self, execution: &ExecutionId) -> PathBuf {
-        self.layout.execution_dir(&self.project(), execution)
+        self.folder_of(execution).run_dir(execution)
+    }
+
+    /// The worktree of the fixture's repository (`app`) for `execution`.
+    pub fn worktree(&self, execution: &ExecutionId) -> PathBuf {
+        self.folder_of(execution)
+            .worktree(&TaskLayout::run_worktree_name(execution))
+            .join("app")
     }
 
     pub fn journal_path(&self, execution: &ExecutionId) -> PathBuf {
-        self.layout.execution_events(&self.project(), execution)
+        self.folder_of(execution).run_events(execution)
     }
 
     pub fn journal(&self, execution: &ExecutionId) -> Vec<EventEnvelope<ExecutionEvent>> {

@@ -169,6 +169,7 @@ api:
     unknown_task: "tâche inconnue"
     wrong_answer_kind: "cette demande n'accepte pas ce type de réponse"
     task_blocked: "une dépendance de la tâche n'est pas terminée"
+    deletion_unconfirmed: "cette suppression ferait perdre du travail : confirme-la d’abord"
     execution_active: "la tâche a déjà une exécution en cours"
     empty_text: "le texte est vide"
     nested_workstream: "un chantier ne peut pas avoir ses propres chantiers"

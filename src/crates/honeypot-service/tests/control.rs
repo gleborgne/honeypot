@@ -151,8 +151,8 @@ async fn scratchpad_agents_and_harnesses() {
         .await;
     assert_eq!(text, Value::String(String::new()));
     let pad = env
-        .layout
-        .execution_dir(&PROJECT.into(), &execution.as_str().into())
+        .folder_of(&execution)
+        .run_dir(&execution.as_str().into())
         .join("scratchpad.md");
     std::fs::write(&pad, "notes").unwrap();
     let text = service

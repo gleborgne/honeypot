@@ -76,7 +76,10 @@ pub async fn list(State(state): State<AppState>) -> ApiResult<Json<Vec<ProjectVi
                             .collect()
                     })
                     .unwrap_or_default(),
-                tasks: core.project_state(&id).ok().map(|s| s.tasks.len()),
+                tasks: core
+                    .project_board(&id)
+                    .ok()
+                    .map(|b| b.of_project(&id).count()),
                 id,
             }
         })

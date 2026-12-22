@@ -1,18 +1,21 @@
 //! The state of the running service: journals (single writer), projected states,
 //! the catalog, the engine and the live event hub.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use honeypot_config::{Catalog, load_root, validate::validate};
 use honeypot_core::{
     ChatId, EventEnvelope, ExecutionId, ExecutionState, ExecutionStatus, GlobalEvent, GlobalState,
-    ProjectEvent, ProjectId, ProjectState, Projection, TaskId, TaskParent,
+    ProjectEvent, ProjectId, ProjectState, Projection, TaskBoard, TaskEvent, TaskId, TaskParent,
+    TaskState,
 };
 use honeypot_engine::tools::TaskProposal;
 use honeypot_engine::{Engine, EngineConfig, EngineEvent, HarnessRegistry};
-use honeypot_store::{DataLayout, EventLog, SnapshotStore, StallAlertSettings, StoreError};
+use honeypot_store::{
+    DataLayout, EventLog, SnapshotStore, StallAlertSettings, StoreError, TaskLayout,
+};
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 
@@ -107,43 +110,30 @@ impl ProjectRuntime {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Workstream index
-// ---------------------------------------------------------------------------
-
-/// Parent task → workstreams, and back, across projects.
-#[derive(Default)]
-struct WorkstreamIndex {
-    children: HashMap<(ProjectId, TaskId), BTreeSet<(ProjectId, TaskId)>>,
-    parents: HashMap<(ProjectId, TaskId), TaskParent>,
+/// A task: its folder and its journal.
+pub struct TaskRuntime {
+    pub folder: TaskLayout,
+    /// Held while the task is launched, resumed or deleted: one at a time.
+    pub gate: tokio::sync::Mutex<()>,
+    journal: Mutex<Journal<TaskState>>,
 }
 
-impl WorkstreamIndex {
-    fn insert(&mut self, project: &ProjectId, task: &TaskId, parent: &TaskParent) {
-        self.children
-            .entry((parent.project.clone(), parent.task.clone()))
-            .or_default()
-            .insert((project.clone(), task.clone()));
-        self.parents
-            .insert((project.clone(), task.clone()), parent.clone());
-    }
-
-    fn remove(&mut self, project: &ProjectId, task: &TaskId, parent: &TaskParent) {
-        let key = (parent.project.clone(), parent.task.clone());
-        if let Some(children) = self.children.get_mut(&key) {
-            children.remove(&(project.clone(), task.clone()));
-            if children.is_empty() {
-                self.children.remove(&key);
-            }
-        }
-        self.parents.remove(&(project.clone(), task.clone()));
+impl TaskRuntime {
+    pub fn state(&self) -> TaskState {
+        lock(&self.journal).state().clone()
     }
 }
 
-/// The task a project event is about, if any.
-fn event_task(event: &ProjectEvent) -> Option<TaskId> {
-    let value = serde_json::to_value(event).ok()?;
-    value.get("task")?.as_str().map(TaskId::from)
+/// What a new task starts with.
+#[derive(Debug, Default)]
+pub struct NewTask {
+    pub title: String,
+    /// Linked projects, the main one first.
+    pub projects: Vec<ProjectId>,
+    pub description: String,
+    pub success_criteria: Vec<String>,
+    pub ticket_url: Option<String>,
+    pub parent: Option<TaskParent>,
 }
 
 // ---------------------------------------------------------------------------
@@ -160,6 +150,18 @@ pub enum Frame {
     ProjectEvent {
         project: ProjectId,
         envelope: serde_json::Value,
+    },
+    /// A durable event of a task journal.
+    TaskEvent {
+        task: TaskId,
+        /// Projects linked to the task.
+        projects: Vec<ProjectId>,
+        envelope: serde_json::Value,
+    },
+    /// The task and its folder are gone.
+    TaskDeleted {
+        task: TaskId,
+        projects: Vec<ProjectId>,
     },
     GlobalEvent {
         envelope: serde_json::Value,
@@ -219,8 +221,11 @@ pub enum Frame {
 /// Which project, task and orchestration an execution belongs to.
 #[derive(Debug, Clone)]
 pub struct ExecRef {
+    /// The project whose configuration it runs with.
     pub project: ProjectId,
     pub task: TaskId,
+    /// Folder of the task.
+    pub folder: TaskLayout,
     pub orchestration: String,
 }
 
@@ -229,6 +234,8 @@ pub struct ExecRef {
 pub struct StoredProposal {
     pub id: String,
     pub project: ProjectId,
+    /// The task whose agent proposed it.
+    pub task: TaskId,
     pub execution: ExecutionId,
     pub proposal: TaskProposal,
     pub proposed_at: jiff::Timestamp,
@@ -241,6 +248,8 @@ pub struct StartupReport {
     pub global_snapshot: Option<u64>,
     /// Snapshot each project state was restored from (`null` = full replay).
     pub project_snapshots: BTreeMap<String, Option<u64>>,
+    /// The same for each task.
+    pub task_snapshots: BTreeMap<String, Option<u64>>,
     /// Executions marked `interrupted` at startup.
     pub interrupted: Vec<String>,
 }
@@ -253,14 +262,14 @@ pub struct Core {
     catalog: RwLock<Arc<Catalog>>,
     global: Mutex<Journal<GlobalState>>,
     projects: Mutex<HashMap<ProjectId, Arc<ProjectRuntime>>>,
+    tasks: Mutex<BTreeMap<TaskId, Arc<TaskRuntime>>>,
+    /// Every task side by side, rebuilt at each change of a task or of the to-do order.
+    board: Mutex<Arc<TaskBoard>>,
     execs: Mutex<HashMap<ExecutionId, ExecRef>>,
     exec_cache: Mutex<HashMap<ExecutionId, ExecutionState>>,
     frames: broadcast::Sender<Arc<Frame>>,
     shutdown: watch::Sender<bool>,
     pub startup: StartupReport,
-    /// Workstreams by parent task, across projects (§8). Rebuilt from the journals at
-    /// startup, kept up to date on every append.
-    workstreams: Mutex<WorkstreamIndex>,
     /// Bumped at every workstream change (`wait_task` sleeps on it).
     workstream_changes: watch::Sender<u64>,
     pub(crate) watcher: Mutex<Option<notify::RecommendedWatcher>>,
@@ -299,6 +308,12 @@ impl Core {
             );
         }
 
+        let migrated = honeypot_store::migrate_to_task_folders(&layout)
+            .context("moving the tasks to one folder per task")?;
+        if migrated.tasks > 0 {
+            tracing::info!(?migrated, "the tasks now have one folder each");
+        }
+
         let (global, global_snapshot) =
             Journal::<GlobalState>::open(layout.global_events(), layout.global_snapshots(), policy)
                 .context("reading the global journal")?;
@@ -321,6 +336,8 @@ impl Core {
             catalog: RwLock::new(Arc::new(catalog)),
             global: Mutex::new(global),
             projects: Mutex::new(HashMap::new()),
+            tasks: Mutex::new(BTreeMap::new()),
+            board: Mutex::new(Arc::new(TaskBoard::default())),
             execs: Mutex::new(HashMap::new()),
             exec_cache: Mutex::new(HashMap::new()),
             frames,
@@ -330,7 +347,6 @@ impl Core {
                 ..StartupReport::default()
             },
             watcher: Mutex::new(None),
-            workstreams: Mutex::new(WorkstreamIndex::default()),
             workstream_changes: watch::channel(0).0,
             clock,
             stall_settings: RwLock::new(StallAlertSettings::default()),
@@ -356,48 +372,36 @@ impl Core {
             }
         }
 
-        // Unfinished executions were cut by the stop of the service (§14). Every project
-        // folder is scanned, also those removed from the global list.
-        let projects_dir = core.layout.root().join("projects");
-        let mut names: Vec<String> = std::fs::read_dir(&projects_dir)
-            .map(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .filter(|e| e.path().is_dir())
-                    .filter_map(|e| e.file_name().to_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        // Workstreams whose project is no longer added still count for their parent.
-        for name in &names {
-            let id = ProjectId::from(name.as_str());
-            if lock(&core.projects).contains_key(&id) {
-                continue;
-            }
-            let path = core.layout.project_events(&id);
-            if !path.is_file() {
-                continue;
-            }
-            match honeypot_store::read_from::<ProjectEvent>(path, 1) {
-                Ok(events) => core.index_project(&id, &ProjectState::replay(&events)),
+        let folders = core
+            .layout
+            .task_folders()
+            .context("listing the task folders")?;
+        for folder in folders {
+            match core.open_task(&folder) {
+                Ok(Some((task, snapshot))) => {
+                    core.startup
+                        .task_snapshots
+                        .insert(task.to_string(), snapshot);
+                }
+                Ok(None) => {
+                    tracing::warn!(folder = %folder.dir().display(), "a task folder without a task is ignored");
+                }
                 Err(e) => {
-                    tracing::warn!(project = %name, error = %e, "cannot read a removed project")
+                    tracing::error!(folder = %folder.dir().display(), error = %e, "cannot open the task journal");
                 }
             }
-        }
-        for name in names {
-            match core
-                .engine
-                .recover_interrupted(&ProjectId::from(name.as_str()))
-            {
+            // Unfinished executions were cut by the stop of the service (§14).
+            match core.engine.recover_interrupted(&folder) {
                 Ok(ids) => core
                     .startup
                     .interrupted
                     .extend(ids.into_iter().map(|i| i.to_string())),
-                Err(e) => tracing::error!(project = %name, error = %e, "recovery failed"),
+                Err(e) => {
+                    tracing::error!(folder = %folder.dir().display(), error = %e, "recovery failed");
+                }
             }
         }
+        core.refresh_board();
         if !core.startup.interrupted.is_empty() {
             tracing::warn!(executions = ?core.startup.interrupted, "executions marked interrupted");
         }
@@ -410,22 +414,6 @@ impl Core {
             self.layout.project_snapshots(id),
             self.policy,
         )?;
-        {
-            let mut execs = lock(&self.execs);
-            for (task, record) in &journal.state().tasks {
-                for e in &record.executions {
-                    execs.insert(
-                        e.execution.clone(),
-                        ExecRef {
-                            project: id.clone(),
-                            task: task.clone(),
-                            orchestration: e.orchestration.clone(),
-                        },
-                    );
-                }
-            }
-        }
-        self.index_project(id, journal.state());
         lock(&self.projects).insert(
             id.clone(),
             Arc::new(ProjectRuntime {
@@ -433,6 +421,40 @@ impl Core {
             }),
         );
         Ok(snapshot)
+    }
+
+    /// Opens the journal of a task folder. `None` when it holds no task: its creation was
+    /// cut before the first event.
+    fn open_task(&self, folder: &TaskLayout) -> Result<Option<(TaskId, Option<u64>)>, StoreError> {
+        let (journal, snapshot) =
+            Journal::<TaskState>::open(folder.events(), folder.snapshots(), self.policy)?;
+        let (Some(task), Some(record)) = (&journal.state().task, &journal.state().record) else {
+            return Ok(None);
+        };
+        let task = task.clone();
+        {
+            let mut execs = lock(&self.execs);
+            for e in &record.executions {
+                execs.insert(
+                    e.execution.clone(),
+                    ExecRef {
+                        project: e.project.clone(),
+                        task: task.clone(),
+                        folder: folder.clone(),
+                        orchestration: e.orchestration.clone(),
+                    },
+                );
+            }
+        }
+        lock(&self.tasks).insert(
+            task.clone(),
+            Arc::new(TaskRuntime {
+                folder: folder.clone(),
+                gate: tokio::sync::Mutex::default(),
+                journal: Mutex::new(journal),
+            }),
+        );
+        Ok(Some((task, snapshot)))
     }
 
     // -- catalog ------------------------------------------------------------
@@ -520,7 +542,11 @@ impl Core {
     }
 
     pub fn append_global(&self, event: GlobalEvent) -> ApiResult<EventEnvelope<GlobalEvent>> {
+        let reordered = matches!(event, GlobalEvent::TodoReordered { .. });
         let envelope = lock(&self.global).append(event)?;
+        if reordered {
+            self.refresh_board();
+        }
         self.publish(Frame::GlobalEvent {
             envelope: serde_json::to_value(&envelope).map_err(ApiError::internal)?,
         });
@@ -601,82 +627,173 @@ impl Core {
         event: ProjectEvent,
     ) -> ApiResult<EventEnvelope<ProjectEvent>> {
         let runtime = self.project(id)?;
-        let (envelope, parent) = {
+        let envelope = lock(&runtime.journal).append(event)?;
+        self.publish(Frame::ProjectEvent {
+            project: id.clone(),
+            envelope: serde_json::to_value(&envelope).map_err(ApiError::internal)?,
+        });
+        Ok(envelope)
+    }
+
+    // -- tasks --------------------------------------------------------------
+
+    /// Every task, of every project.
+    pub fn board(&self) -> Arc<TaskBoard> {
+        Arc::clone(&lock(&self.board))
+    }
+
+    /// The board, for a request about `project`: refused when it is not added. It still
+    /// holds the tasks of the other projects (dependencies and workstreams cross them).
+    pub fn project_board(&self, project: &ProjectId) -> ApiResult<Arc<TaskBoard>> {
+        self.project(project)?;
+        Ok(self.board())
+    }
+
+    /// Called after every write, once its journal is released. The lock is held while the
+    /// states are read, so a board never replaces a more recent one.
+    fn refresh_board(&self) {
+        let mut board = lock(&self.board);
+        let runtimes: Vec<Arc<TaskRuntime>> = lock(&self.tasks).values().cloned().collect();
+        let order = lock(&self.global).state().todo_order.clone();
+        *board = Arc::new(TaskBoard::new(runtimes.iter().map(|t| t.state()), &order));
+    }
+
+    pub fn task(&self, id: &TaskId) -> ApiResult<Arc<TaskRuntime>> {
+        lock(&self.tasks)
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::not_found("unknown_task", format!("no task {id}")))
+    }
+
+    /// Creates the folder of a task and writes its first event.
+    pub fn create_task(&self, new: NewTask) -> ApiResult<TaskId> {
+        for project in &new.projects {
+            self.project(project)?;
+        }
+        let task = TaskId::new();
+        let folder = self.layout.new_task(&task, &new.title);
+        let (journal, _) =
+            Journal::<TaskState>::open(folder.events(), folder.snapshots(), self.policy)?;
+        lock(&self.tasks).insert(
+            task.clone(),
+            Arc::new(TaskRuntime {
+                folder,
+                gate: tokio::sync::Mutex::default(),
+                journal: Mutex::new(journal),
+            }),
+        );
+        let created = self.append_task(
+            &task,
+            TaskEvent::TaskCreated {
+                task: task.clone(),
+                title: new.title,
+                projects: new.projects,
+                description: new.description,
+                success_criteria: new.success_criteria,
+                ticket_url: new.ticket_url,
+                external_content: false,
+                parent: new.parent,
+            },
+        );
+        if let Err(e) = created {
+            lock(&self.tasks).remove(&task);
+            return Err(e);
+        }
+        Ok(task)
+    }
+
+    pub fn append_task(
+        &self,
+        id: &TaskId,
+        event: TaskEvent,
+    ) -> ApiResult<EventEnvelope<TaskEvent>> {
+        let runtime = self.task(id)?;
+        let (envelope, projects, parent) = {
             let mut journal = lock(&runtime.journal);
-            // A deleted task leaves the index: read its parent before it goes.
-            let deleted = match &event {
-                ProjectEvent::TaskDeleted { task } => journal
-                    .state()
-                    .tasks
-                    .get(task)
-                    .and_then(|r| r.parent.clone())
-                    .map(|p| (task.clone(), p)),
-                _ => None,
-            };
+            if journal.state().deleting {
+                return Err(ApiError::not_found(
+                    "unknown_task",
+                    format!("task {id} is being deleted"),
+                ));
+            }
             let envelope = journal.append(event)?;
-            let task = event_task(&envelope.event);
-            let parent = task.as_ref().and_then(|t| {
-                journal
-                    .state()
-                    .tasks
-                    .get(t)
-                    .and_then(|r| r.parent.clone())
-                    .map(|p| (t.clone(), p))
-            });
-            if let Some((task, p)) = &deleted {
-                lock(&self.workstreams).remove(id, task, p);
-            }
-            if let Some((task, p)) = &parent {
-                lock(&self.workstreams).insert(id, task, p);
-            }
-            (envelope, parent.or(deleted))
+            let (projects, parent) = journal
+                .state()
+                .record
+                .as_ref()
+                .map(|r| (r.projects.clone(), r.parent.clone()))
+                .unwrap_or_default();
+            (envelope, projects, parent)
         };
+        self.refresh_board();
         let value = serde_json::to_value(&envelope).map_err(ApiError::internal)?;
-        if let Some((task, p)) = parent {
+        if let (Some(parent), Some(project)) = (parent, projects.first()) {
             let field = |name: &str| {
-                value
-                    .get("event")
-                    .and_then(|e| e.get(name))
+                value["event"]
+                    .get(name)
                     .and_then(|t| t.as_str())
                     .map(str::to_owned)
             };
             let cause = field("type").unwrap_or_default();
             let execution = field("execution").map(ExecutionId::from);
-            self.workstream_changed(&p, id, &task, execution, cause);
+            self.workstream_changed(&parent, project, id, execution, cause);
         }
-        self.publish(Frame::ProjectEvent {
-            project: id.clone(),
+        self.publish(Frame::TaskEvent {
+            task: id.clone(),
+            projects,
             envelope: value,
         });
         Ok(envelope)
     }
 
+    /// Forgets a task whose folder is gone.
+    pub(crate) fn drop_task(&self, id: &TaskId) {
+        let Some(runtime) = lock(&self.tasks).remove(id) else {
+            return;
+        };
+        let projects = runtime.state().record.map_or(Vec::new(), |r| r.projects);
+        let mut execs = lock(&self.execs);
+        let mut cache = lock(&self.exec_cache);
+        execs.retain(|execution, exec| {
+            let keep = exec.task != *id;
+            if !keep {
+                cache.remove(execution);
+            }
+            keep
+        });
+        drop((execs, cache));
+        self.refresh_board();
+        self.publish(Frame::TaskDeleted {
+            task: id.clone(),
+            projects,
+        });
+    }
+
+    /// The tasks whose deletion was cut by a stop of the service.
+    pub(crate) fn deleting_tasks(&self) -> Vec<TaskId> {
+        let runtimes: Vec<Arc<TaskRuntime>> = lock(&self.tasks).values().cloned().collect();
+        runtimes
+            .iter()
+            .map(|t| t.state())
+            .filter(|s| s.deleting)
+            .filter_map(|s| s.task)
+            .collect()
+    }
+
     // -- workstreams --------------------------------------------------------
 
-    fn index_project(&self, id: &ProjectId, state: &ProjectState) {
-        let mut index = lock(&self.workstreams);
-        for (task, record) in &state.tasks {
-            if let Some(parent) = &record.parent {
-                index.insert(id, task, parent);
-            }
-        }
-    }
-
-    /// Workstreams of the task `task` of `project` (project, task), in a stable order.
+    /// Workstreams of the task `task` of `project` (project, task), oldest first.
     pub fn workstreams_of(&self, project: &ProjectId, task: &TaskId) -> Vec<(ProjectId, TaskId)> {
-        lock(&self.workstreams)
-            .children
-            .get(&(project.clone(), task.clone()))
-            .map(|c| c.iter().cloned().collect())
-            .unwrap_or_default()
+        self.board()
+            .workstreams_of(project, task)
+            .into_iter()
+            .filter_map(|(id, r)| Some((r.main_project()?.clone(), id.clone())))
+            .collect()
     }
 
-    /// The parent of a workstream task, from the index (no journal read).
-    pub fn parent_of(&self, project: &ProjectId, task: &TaskId) -> Option<TaskParent> {
-        lock(&self.workstreams)
-            .parents
-            .get(&(project.clone(), task.clone()))
-            .cloned()
+    /// The parent of a workstream task.
+    pub fn parent_of(&self, task: &TaskId) -> Option<TaskParent> {
+        self.board().tasks.get(task)?.parent.clone()
     }
 
     /// Wakes `wait_task` and tells the clients (WebSocket) the parent changed.
@@ -731,18 +848,19 @@ impl Core {
 
     /// State of an execution: in memory when live, otherwise rebuilt from its
     /// snapshot and journal (finished states are cached).
-    pub fn exec_state(&self, project: &ProjectId, id: &ExecutionId) -> Option<ExecutionState> {
+    pub fn exec_state(&self, id: &ExecutionId) -> Option<ExecutionState> {
         if let Some(state) = self.engine.state(id) {
             return Some(state);
         }
         if let Some(state) = lock(&self.exec_cache).get(id) {
             return Some(state.clone());
         }
-        let path = self.layout.execution_events(project, id);
+        let folder = self.exec_ref(id)?.folder;
+        let path = folder.run_events(id);
         if !path.is_file() {
             return None;
         }
-        let store = SnapshotStore::new(self.layout.execution_snapshots(project, id));
+        let store = SnapshotStore::new(folder.run_snapshots(id));
         let restored = match store.restore::<ExecutionState>(&path) {
             Ok(r) => r,
             Err(e) => {
@@ -764,19 +882,19 @@ impl Core {
         Some(state)
     }
 
-    pub fn exec_status(&self, project: &ProjectId, id: &ExecutionId) -> Option<ExecutionStatus> {
-        self.exec_state(project, id).map(|s| s.status())
+    pub fn exec_status(&self, id: &ExecutionId) -> Option<ExecutionStatus> {
+        self.exec_state(id).map(|s| s.status())
     }
 
     // -- proposals ----------------------------------------------------------
 
-    /// Journals a proposal of an agent in its project; it stays in the inbox until the
+    /// Journals a proposal of an agent in its task; it stays in the inbox until the
     /// human accepts or dismisses it.
     pub fn add_proposal(&self, execution: &ExecutionId, proposal: TaskProposal) {
         let Some(exec) = self.exec_ref(execution) else {
             return;
         };
-        let event = ProjectEvent::TaskProposed {
+        let event = TaskEvent::TaskProposed {
             proposal: uuid::Uuid::new_v4().to_string(),
             execution: execution.clone(),
             title: proposal.title,
@@ -785,34 +903,35 @@ impl Core {
             proposed_by: proposal.proposed_by,
             step: proposal.step,
         };
-        if let Err(e) = self.append_project(&exec.project, event) {
+        if let Err(e) = self.append_task(&exec.task, event) {
             tracing::warn!(error = %e.message, "cannot journal a task proposal");
         }
     }
 
-    /// The proposals waiting for the human, oldest first, across the projects.
+    /// The proposals waiting for the human, oldest first.
     pub fn proposals(&self) -> Vec<StoredProposal> {
-        let mut all = Vec::new();
-        for project in self.project_ids() {
-            let Ok(state) = self.project_state(&project) else {
-                continue;
-            };
-            for (id, p) in state.proposals {
-                all.push(StoredProposal {
-                    id,
-                    project: project.clone(),
-                    execution: p.execution,
+        let mut all: Vec<StoredProposal> = self
+            .board()
+            .proposals
+            .iter()
+            .filter_map(|(id, p)| {
+                let exec = self.exec_ref(&p.execution)?;
+                Some(StoredProposal {
+                    id: id.clone(),
+                    project: exec.project,
+                    task: exec.task,
+                    execution: p.execution.clone(),
                     proposal: TaskProposal {
-                        title: p.title,
-                        description: p.description,
-                        success_criteria: p.success_criteria,
-                        proposed_by: p.proposed_by,
-                        step: p.step,
+                        title: p.title.clone(),
+                        description: p.description.clone(),
+                        success_criteria: p.success_criteria.clone(),
+                        proposed_by: p.proposed_by.clone(),
+                        step: p.step.clone(),
                     },
                     proposed_at: p.proposed_at,
-                });
-            }
-        }
+                })
+            })
+            .collect();
         all.sort_by_key(|p| p.proposed_at);
         all
     }
@@ -896,6 +1015,12 @@ impl Core {
         for runtime in runtimes {
             if let Err(e) = lock(&runtime.journal).snapshot() {
                 tracing::warn!(error = %e, "project snapshot failed");
+            }
+        }
+        let runtimes: Vec<Arc<TaskRuntime>> = lock(&self.tasks).values().cloned().collect();
+        for runtime in runtimes {
+            if let Err(e) = lock(&runtime.journal).snapshot() {
+                tracing::warn!(error = %e, "task snapshot failed");
             }
         }
     }

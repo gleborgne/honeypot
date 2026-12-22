@@ -199,15 +199,11 @@ fn mcp_session(
     (Some(config), Some(guard))
 }
 
-/// The agent's private session directory (§4): `<data>/sessions/<execution>/<agent>/`, in
-/// the data folder, never in a repository nor in the user's home folder. The connector
+/// The agent's private session directory (§4): `runs/<execution>/sessions/<agent>/` in the
+/// task's folder, never in a repository nor in the user's home folder. The connector
 /// creates it if it has something to place there (skills…).
 fn session_dir(ctx: &ExecutionCtx, run: &AgentRun) -> PathBuf {
-    ctx.services
-        .layout
-        .sessions_dir()
-        .join(ctx.id.as_str())
-        .join(run.id.as_str())
+    ctx.folder.run_sessions(&ctx.id).join(run.id.as_str())
 }
 
 fn remove_session_dir(dir: &std::path::Path) {

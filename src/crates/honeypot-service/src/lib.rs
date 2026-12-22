@@ -122,6 +122,7 @@ impl Service {
         api::install_workstream_host(&core);
         core.spawn_engine_listener();
         concierge::install(&core);
+        tokio::spawn(api::finish_deletions(Arc::clone(&core)));
         api::apply_machine_settings(&core);
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));

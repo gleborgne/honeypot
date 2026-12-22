@@ -60,8 +60,8 @@ pub struct UploadQuery {
 
 /// Checks the project and the task, returns the description and the closed flag.
 fn task_state(core: &Core, project: &ProjectId, task: &TaskId) -> ApiResult<(String, bool)> {
-    let state = core.project_state(project)?;
-    let record = find_task(&state, task)?;
+    let state = core.project_board(project)?;
+    let record = find_task(&state, project, task)?;
     Ok((record.description.clone(), record.is_closed()))
 }
 
@@ -178,7 +178,7 @@ pub async fn upload(
             "the image is empty",
         ));
     }
-    let dir = core.layout.task_attachments(&project, &task);
+    let dir = core.task(&task)?.folder.files();
     std::fs::create_dir_all(&dir).map_err(ApiError::internal)?;
     let file = match query.name.as_deref().filter(|n| !n.trim().is_empty()) {
         Some(name) => clean_name(name, extensions)?,
@@ -216,7 +216,7 @@ pub async fn list(
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
     let (description, _) = task_state(core, &project, &task)?;
-    let dir = core.layout.task_attachments(&project, &task);
+    let dir = core.task(&task)?.folder.files();
     let mut found = BTreeMap::new();
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let Ok(file) = entry.file_name().into_string() else {
@@ -250,7 +250,7 @@ pub async fn get(
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
     task_state(core, &project, &task)?;
-    attachment_response(&core.layout.task_attachments(&project, &task), &file)
+    attachment_response(&core.task(&task)?.folder.files(), &file)
 }
 
 /// `DELETE /projects/{p}/tasks/{t}/attachments/{file}`.
@@ -265,11 +265,11 @@ pub async fn remove(
     if !messages::is_attachment_name(&file) {
         return Err(unknown());
     }
-    std::fs::remove_file(core.layout.task_attachments(&project, &task).join(&file)).map_err(
-        |e| match e.kind() {
+    std::fs::remove_file(core.task(&task)?.folder.files().join(&file)).map_err(|e| {
+        match e.kind() {
             std::io::ErrorKind::NotFound => unknown(),
             _ => ApiError::internal(e),
-        },
-    )?;
+        }
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }

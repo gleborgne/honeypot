@@ -49,10 +49,7 @@ impl ExecutionCtx {
         let live = live.ok_or_else(|| EngineError::AgentNotRunning(agent.to_owned()))?;
         messages::validate(&message, live.accepts_images)?;
         let message_id = messages::new_message_id();
-        let dir = self
-            .services
-            .layout
-            .execution_attachments(&self.project, &self.id);
+        let dir = self.folder.run_attachments(&self.id);
         let attachments = messages::store_attachments(&dir, &message_id, &message.images)?;
         let delivery = live.delivery();
         self.append(ExecutionEvent::HumanMessage {

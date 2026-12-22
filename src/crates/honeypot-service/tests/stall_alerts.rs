@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use common::{Env, PROJECT, Running, wait_for};
-use honeypot_core::ProjectId;
 use honeypot_service::{Clock, ServiceConfig};
 use honeypot_store::MachineSettings;
 use jiff::{SignedDuration, Timestamp};
@@ -102,8 +101,8 @@ async fn put_stall_settings(service: &Running, stall: Value) -> (StatusCode, Val
     service.call(Method::PUT, "/settings", Some(settings)).await
 }
 
-fn project_journal(env: &Env) -> String {
-    std::fs::read_to_string(env.layout.project_events(&ProjectId::from(PROJECT))).unwrap()
+fn task_journal(env: &Env, task: &str) -> String {
+    std::fs::read_to_string(env.task_folder(task).events()).unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -158,7 +157,7 @@ turns:
     })
     .await;
     assert!(alerts(&service).await.iter().all(|a| a["id"] != dismissed));
-    let journal = project_journal(&env);
+    let journal = task_journal(&env, &task);
     assert!(journal.contains("stall_alert_dismissed"));
     assert!(journal.contains(&dismissed));
     // Gone: a second dismissal, or an unknown id, is a 404.

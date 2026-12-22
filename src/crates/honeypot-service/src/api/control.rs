@@ -18,7 +18,6 @@ use honeypot_core::{ExecutionStatus, HarnessKind};
 use honeypot_engine::scheduler::QuotaKey;
 
 use super::executions::{ExecutionView, lookup, view};
-use super::tasks::find_task;
 use super::{ApiJson, ApiQuery, execution_id};
 use crate::AppState;
 use crate::core::{Core, ExecRef};
@@ -72,21 +71,28 @@ pub async fn resume(
 
 /// Runs an interrupted execution again, with the task as the project knows it now.
 async fn resume_interrupted(core: &Arc<Core>, id: &ExecutionId, exec: &ExecRef) -> ApiResult<()> {
-    let pstate = core.project_state(&exec.project)?;
-    let record = find_task(&pstate, &exec.task)?;
-    let mut task = super::workstreams::task_spec(core, &exec.project, &exec.task, record);
+    let runtime = core.task(&exec.task)?;
+    let _gate = runtime.gate.lock().await;
+    // The project it was started with may be unlinked since.
+    let board = core.board();
+    let record = board
+        .tasks
+        .get(&exec.task)
+        .ok_or_else(|| super::tasks::unknown_task(&exec.task))?;
+    let mut task = super::workstreams::task_spec(core, &exec.folder, &exec.task, record);
     task.restart_notice = super::workstreams::restart_notice(core, &exec.project, &exec.task);
     let engine = core.engine.clone();
-    let (project, execution) = (exec.project.clone(), id.clone());
+    let (project, folder, execution) = (exec.project.clone(), exec.folder.clone(), id.clone());
     // Restoring a checkpoint runs git: off the async threads.
-    let handle =
-        tokio::task::spawn_blocking(move || engine.resume_interrupted(&project, &execution, task))
-            .await
-            .map_err(ApiError::internal)?
-            .map_err(|e| match e {
-                EngineError::NotInterrupted(_) | EngineError::UnknownRepo(_) => ApiError::from(e),
-                other => ApiError::invalid("resume_failed", other.to_string()),
-            })?;
+    let handle = tokio::task::spawn_blocking(move || {
+        engine.resume_interrupted(&project, &execution, &folder, task)
+    })
+    .await
+    .map_err(ApiError::internal)?
+    .map_err(|e| match e {
+        EngineError::NotInterrupted(_) | EngineError::UnknownRepo(_) => ApiError::from(e),
+        other => ApiError::invalid("resume_failed", other.to_string()),
+    })?;
     core.forget_settled(id);
     let waiter = id.clone();
     tokio::spawn(async move {
@@ -180,10 +186,7 @@ pub async fn scratchpad(
     let core = &state.core;
     let id = execution_id(execution);
     let (exec, _) = lookup(core, &id)?;
-    let path = core
-        .layout
-        .execution_dir(&exec.project, &id)
-        .join("scratchpad.md");
+    let path = exec.folder.run_dir(&id).join("scratchpad.md");
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -228,7 +231,7 @@ pub async fn agents(
     let id = execution_id(execution);
     let (exec, st) = lookup(core, &id)?;
     let live = core.engine.live_executions().contains(&id);
-    let path = core.layout.execution_events(&exec.project, &id);
+    let path = exec.folder.run_events(&id);
     let events = honeypot_store::read_from::<honeypot_core::ExecutionEvent>(path, 1)?;
     let last_activity = honeypot_core::projection::last_activity(&events);
     let mut agents: Vec<AgentInfo> = if live {

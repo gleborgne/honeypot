@@ -1,9 +1,10 @@
 //! `GET /api/v1/events`: live stream of the engine events and of the journal changes.
 //!
-//! Query: `execution` and `project` filter the stream, `since` (with `execution`)
-//! replays the durable events of that execution from a sequence number, and
-//! `project_since` (with `project`) does the same for the project journal. Live
-//! events already covered by the catch-up are not sent twice.
+//! Query: `execution`, `task` and `project` filter the stream, `since` (with
+//! `execution`) replays the durable events of that execution from a sequence number,
+//! `task_since` (with `task`) and `project_since` (with `project`) do the same for the
+//! task and project journals. Live events already covered by the catch-up are not sent
+//! twice.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,7 +13,9 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use honeypot_core::{ChatId, ExecutionEvent, ExecutionId, ProjectEvent, ProjectId};
+use honeypot_core::{
+    ChatId, ExecutionEvent, ExecutionId, ProjectEvent, ProjectId, TaskEvent, TaskId,
+};
 use honeypot_engine::EngineEvent;
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
@@ -26,10 +29,13 @@ use crate::error::{ApiError, ApiResult};
 #[derive(Deserialize)]
 pub struct WsQuery {
     execution: Option<String>,
+    /// Only the events of this task and of its executions.
+    task: Option<String>,
     project: Option<String>,
     /// Only the events of this free chat.
     chat: Option<String>,
     since: Option<u64>,
+    task_since: Option<u64>,
     project_since: Option<u64>,
     /// Consumed by the authentication middleware.
     #[allow(dead_code)]
@@ -55,11 +61,17 @@ pub async fn events(
     if let Some(id) = &project {
         core.project(id)?;
     }
+    let task = q.task.map(TaskId::from);
+    if let Some(id) = &task {
+        core.task(id)?;
+    }
     let filter = Filter {
         execution,
+        task,
         project,
         chat: q.chat.map(ChatId::from),
         since: q.since,
+        task_since: q.task_since,
         project_since: q.project_since,
     };
     Ok(upgrade.on_upgrade(move |socket| stream(socket, core, filter)))
@@ -67,9 +79,11 @@ pub async fn events(
 
 struct Filter {
     execution: Option<ExecutionId>,
+    task: Option<TaskId>,
     project: Option<ProjectId>,
     chat: Option<ChatId>,
     since: Option<u64>,
+    task_since: Option<u64>,
     project_since: Option<u64>,
 }
 
@@ -101,14 +115,15 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
         return;
     }
 
-    // Last durable seq already sent, per execution / for the project journal.
+    // Last durable seq already sent, per execution / for the task and project journals.
     let mut sent_exec: HashMap<ExecutionId, u64> = HashMap::new();
+    let mut sent_task: u64 = 0;
     let mut sent_project: u64 = 0;
 
     if let (Some(id), Some(since)) = (&filter.execution, filter.since)
         && let Some(exec) = core.exec_ref(id)
     {
-        let path = core.layout.execution_events(&exec.project, id);
+        let path = exec.folder.run_events(id);
         let read = tokio::task::spawn_blocking(move || {
             honeypot_store::read_from::<ExecutionEvent>(path, since)
         })
@@ -121,6 +136,29 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                     envelope,
                 };
                 if !send_json(&mut socket, &event).await {
+                    return;
+                }
+            }
+        }
+    }
+    if let (Some(task), Some(since)) = (&filter.task, filter.task_since)
+        && let Ok(runtime) = core.task(task)
+    {
+        let path = runtime.folder.events();
+        let read = tokio::task::spawn_blocking(move || {
+            honeypot_store::read_from::<TaskEvent>(path, since)
+        })
+        .await;
+        if let Ok(Ok(events)) = read {
+            let projects = runtime.state().record.map_or(Vec::new(), |r| r.projects);
+            for envelope in events {
+                sent_task = sent_task.max(envelope.seq);
+                let frame = Frame::TaskEvent {
+                    task: task.clone(),
+                    projects: projects.clone(),
+                    envelope: serde_json::to_value(&envelope).unwrap_or_default(),
+                };
+                if !send_json(&mut socket, &frame).await {
                     return;
                 }
             }
@@ -194,6 +232,16 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
                         }
                         sent_project = sent_project.max(seq);
                     }
+                    if let Frame::TaskEvent { envelope, .. } = &*frame
+                        && filter.task_since.is_some()
+                        && filter.task.is_some()
+                    {
+                        let seq = seq_of(envelope);
+                        if seq <= sent_task {
+                            continue;
+                        }
+                        sent_task = seq;
+                    }
                     if !send_json(&mut socket, &*frame).await {
                         break;
                     }
@@ -218,6 +266,9 @@ fn wanted_engine(core: &Core, filter: &Filter, event: &EngineEvent) -> bool {
     if let Some(wanted) = &filter.execution {
         return wanted == id;
     }
+    if let Some(task) = &filter.task {
+        return core.exec_ref(id).is_some_and(|e| e.task == *task);
+    }
     if let Some(project) = &filter.project {
         return core.exec_ref(id).is_some_and(|e| e.project == *project);
     }
@@ -227,20 +278,34 @@ fn wanted_engine(core: &Core, filter: &Filter, event: &EngineEvent) -> bool {
 fn wanted_frame(filter: &Filter, frame: &Frame) -> bool {
     match frame {
         Frame::ProjectEvent { project, .. } => {
-            filter.chat.is_none() && filter.project.as_ref().is_none_or(|p| p == project)
+            filter.chat.is_none()
+                && filter.task.is_none()
+                && filter.project.as_ref().is_none_or(|p| p == project)
+        }
+        Frame::TaskEvent { task, projects, .. } | Frame::TaskDeleted { task, projects } => {
+            filter.chat.is_none()
+                && filter.task.as_ref().is_none_or(|t| t == task)
+                && filter.project.as_ref().is_none_or(|p| projects.contains(p))
         }
         Frame::ChatEvent { project, chat, .. } => {
             filter.execution.is_none()
+                && filter.task.is_none()
                 && filter.project.as_ref().is_none_or(|p| p == project)
                 && filter.chat.as_ref().is_none_or(|c| c == chat)
         }
         // Shown under the parent task and in the workstream's own project.
         Frame::WorkstreamChanged {
             parent_project,
+            parent_task,
             project,
+            task,
             ..
         } => {
             filter.chat.is_none()
+                && filter
+                    .task
+                    .as_ref()
+                    .is_none_or(|t| t == parent_task || t == task)
                 && filter
                     .project
                     .as_ref()

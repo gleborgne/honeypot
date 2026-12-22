@@ -5,7 +5,7 @@ use std::io::Write;
 
 use honeypot_core::{
     ExecutionEvent, ExecutionState, ExecutionStatus, HumanAnswer, HumanRequestKind, KanbanColumn,
-    PermissionDecision, ProjectEvent, ProjectId, ProjectState, Projection, StepState, TaskId,
+    PermissionDecision, Projection, StepState, TaskBoard, TaskEvent, TaskId, TaskState,
 };
 use honeypot_store::{DataLayout, EventLog, SnapshotStore, read_from};
 
@@ -102,7 +102,9 @@ fn write_all(path: &std::path::Path, events: Vec<ExecutionEvent>) -> ExecutionSt
 fn replay_equals_incremental_apply() {
     let dir = tempfile::tempdir().unwrap();
     let layout = DataLayout::new(dir.path());
-    let path = layout.execution_events(&ProjectId::from("p"), &"e1".into());
+    let path = layout
+        .new_task(&"t1".into(), "Login")
+        .run_events(&"e1".into());
 
     let incremental = write_all(&path, execution_script());
     assert_eq!(
@@ -129,9 +131,9 @@ fn replay_equals_incremental_apply() {
 fn snapshot_plus_tail_equals_full_replay() {
     let dir = tempfile::tempdir().unwrap();
     let layout = DataLayout::new(dir.path());
-    let (project, execution) = (ProjectId::from("p"), "e1".into());
-    let path = layout.execution_events(&project, &execution);
-    let snapshots = SnapshotStore::new(layout.execution_snapshots(&project, &execution));
+    let task = layout.new_task(&"t1".into(), "Login");
+    let path = task.run_events(&"e1".into());
+    let snapshots = SnapshotStore::new(task.run_snapshots(&"e1".into()));
 
     let script = execution_script();
     let (head, tail) = script.split_at(6);
@@ -250,17 +252,16 @@ fn unusable_snapshots_fall_back_to_older_ones_or_full_replay() {
 }
 
 #[test]
-fn project_kanban_from_journals() {
+fn the_board_is_read_from_the_task_folders() {
     let dir = tempfile::tempdir().unwrap();
     let layout = DataLayout::new(dir.path());
-    let project = ProjectId::from("p");
-    let snapshots = SnapshotStore::new(layout.project_snapshots(&project));
-
-    let (mut log, _) = EventLog::<ProjectEvent>::open(layout.project_events(&project)).unwrap();
     for (task, title) in [("t1", "Login"), ("t2", "Logout")] {
-        log.append(ProjectEvent::TaskCreated {
+        let folder = layout.new_task(&task.into(), title);
+        let (mut log, _) = EventLog::<TaskEvent>::open(folder.events()).unwrap();
+        log.append(TaskEvent::TaskCreated {
             task: task.into(),
             title: title.into(),
+            projects: vec!["p".into()],
             description: String::new(),
             success_criteria: vec![],
             ticket_url: None,
@@ -268,40 +269,44 @@ fn project_kanban_from_journals() {
             parent: None,
         })
         .unwrap();
+        if task == "t1" {
+            log.append(TaskEvent::ExecutionCreated {
+                execution: "e1".into(),
+                project: "p".into(),
+                orchestration: "default".into(),
+            })
+            .unwrap();
+            write_all(&folder.run_events(&"e1".into()), execution_script());
+        }
     }
-    log.append(ProjectEvent::ExecutionCreated {
-        task: "t1".into(),
-        execution: "e1".into(),
-        orchestration: "default".into(),
-    })
-    .unwrap();
-    drop(log);
 
-    write_all(
-        &layout.execution_events(&project, &"e1".into()),
-        execution_script(),
-    );
-
-    let restored = snapshots
-        .restore::<ProjectState>(&layout.project_events(&project))
-        .unwrap();
-    snapshots.write(restored.seq, &restored.state).unwrap();
-    let project_state = snapshots
-        .restore::<ProjectState>(&layout.project_events(&project))
-        .unwrap()
-        .state;
-    assert_eq!(project_state, restored.state);
+    let folders = layout.task_folders().unwrap();
+    assert_eq!(folders.len(), 2);
+    let states: Vec<TaskState> = folders
+        .iter()
+        .map(|folder| {
+            let snapshots = SnapshotStore::new(folder.snapshots());
+            let restored = snapshots.restore::<TaskState>(&folder.events()).unwrap();
+            snapshots.write(restored.seq, &restored.state).unwrap();
+            let again = snapshots.restore::<TaskState>(&folder.events()).unwrap();
+            assert_eq!(again.state, restored.state);
+            restored.state
+        })
+        .collect();
+    let board = TaskBoard::new(states, &[]);
 
     let status_of = |e: &honeypot_core::ExecutionId| {
-        let path = layout.execution_events(&project, e);
-        Some(ExecutionState::replay(&read_from(&path, 1).unwrap()).status())
+        folders.iter().find_map(|folder| {
+            let events = read_from(folder.run_events(e), 1).unwrap();
+            (!events.is_empty()).then(|| ExecutionState::replay(&events).status())
+        })
     };
     assert_eq!(
-        project_state.kanban_column(&TaskId::from("t1"), status_of),
+        board.kanban_column(&TaskId::from("t1"), status_of),
         Some(KanbanColumn::ToReview)
     );
     assert_eq!(
-        project_state.kanban_column(&TaskId::from("t2"), status_of),
+        board.kanban_column(&TaskId::from("t2"), status_of),
         Some(KanbanColumn::Todo)
     );
 }

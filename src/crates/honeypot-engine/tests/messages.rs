@@ -99,10 +99,7 @@ async fn a_message_with_an_image_reaches_the_running_agent() {
     assert_finished(&state, ExecutionStatus::Succeeded);
 
     // The image is in the data folder, referenced from the journal.
-    let file = f
-        .layout
-        .execution_attachments(&f.project(), &id)
-        .join(&sent.attachments[0].file);
+    let file = f.attachments_dir(&id).join(&sent.attachments[0].file);
     assert_eq!(std::fs::read(file).unwrap(), png().data);
     // The harness got the text and the image.
     let session = &f.router.sessions_of("dev")[0];
@@ -220,7 +217,7 @@ async fn messages_that_cannot_be_delivered_are_refused() {
             .iter()
             .any(|e| matches!(e.event, ExecutionEvent::HumanMessage { .. }))
     );
-    assert!(!f.layout.execution_attachments(&f.project(), &id).exists());
+    assert!(!f.attachments_dir(&id).exists());
 
     f.engine
         .answer_permission(&id, &request, PermissionDecision::AllowOnce)

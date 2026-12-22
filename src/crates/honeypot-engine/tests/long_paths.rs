@@ -65,7 +65,7 @@ turns:
     let state = finish(handle).await;
     assert_finished(&state, ExecutionStatus::Succeeded);
 
-    let worktree = f.execution_dir(&id).join("worktrees").join("app");
+    let worktree = f.worktree(&id);
     assert!(len(&worktree) < MAX_PATH, "{}", len(&worktree));
     let deep = worktree.join(&deep_rel);
     assert!(len(&deep) > MAX_PATH, "{}", len(&deep));

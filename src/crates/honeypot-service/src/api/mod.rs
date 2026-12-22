@@ -5,6 +5,7 @@ mod chats;
 mod concierge;
 mod config;
 mod control;
+mod deletion;
 mod executions;
 mod inbox;
 mod planning;
@@ -43,6 +44,8 @@ pub struct ApiJson<T>(pub T);
 #[from_request(via(axum::extract::Query), rejection(ApiError))]
 pub struct ApiQuery<T>(pub T);
 
+pub use deletion::finish_deletions;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/info", get(info))
@@ -56,14 +59,26 @@ pub fn routes() -> Router<AppState> {
         .route("/catalog/orchestrations", get(catalog::orchestrations))
         .route("/catalog/diagnostics", get(catalog::diagnostics))
         .route("/catalog/reload", post(catalog::reload))
-        // Tasks and kanban
+        // Tasks and kanban. The `/projects/{project}/tasks` routes are the same tasks, seen
+        // from one project.
+        .route("/tasks", get(tasks::list_all).post(tasks::create_any))
+        .route(
+            "/tasks/{task}",
+            get(tasks::get_any)
+                .patch(tasks::update_any)
+                .delete(deletion::remove_task),
+        )
+        .route("/tasks/{task}/deletion", get(deletion::preview))
+        .route("/tasks/{task}/projects", put(tasks::link_projects))
         .route(
             "/projects/{project}/tasks",
             get(tasks::list).post(tasks::create),
         )
         .route(
             "/projects/{project}/tasks/{task}",
-            get(tasks::get).patch(tasks::update).delete(tasks::remove),
+            get(tasks::get)
+                .patch(tasks::update)
+                .delete(deletion::remove_project_task),
         )
         .route(
             "/projects/{project}/tasks/{task}/dependencies/{dependency}",

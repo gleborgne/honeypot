@@ -199,7 +199,7 @@ async fn kanban_has_every_column_and_follows_the_tasks() {
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(status, StatusCode::OK);
     let kanban = service.get(&format!("/projects/{PROJECT}/kanban")).await;
     assert!(column(&kanban, "todo").is_empty());
 
@@ -311,9 +311,9 @@ async fn websocket_streams_events_with_catch_up() {
     assert_eq!(seqs[0], 1, "the catch-up starts at the requested seq");
     assert!(frames.iter().all(|f| f["type"] != "lagged"));
 
-    // The project journal is streamed too (the execution was recorded on the task).
+    // The task journal is streamed too (the execution was recorded on the task).
     let url = format!(
-        "ws://{}/api/v1/events?project={PROJECT}&project_since=1",
+        "ws://{}/api/v1/events?task={task}&task_since=1",
         service.addr
     );
     let mut request = url.into_client_request().unwrap();
@@ -338,7 +338,7 @@ async fn websocket_streams_events_with_catch_up() {
         }
     })
     .await
-    .expect("project events");
+    .expect("task events");
     assert!(types.iter().any(|t| t == "task_created"), "{types:?}");
 
     service.shutdown();
@@ -390,14 +390,11 @@ async fn clean_shutdown_writes_snapshots_that_the_next_start_uses() {
     service.shutdown();
 
     assert!(
-        std::fs::read_dir(
-            env.layout
-                .project_snapshots(&honeypot_core::ProjectId::from(PROJECT))
-        )
-        .unwrap()
-        .next()
-        .is_some(),
-        "the project journal was snapshotted"
+        std::fs::read_dir(env.task_folder(&task).snapshots())
+            .unwrap()
+            .next()
+            .is_some(),
+        "the task journal was snapshotted"
     );
     assert!(
         std::fs::read_dir(env.layout.global_snapshots())
@@ -411,7 +408,7 @@ async fn clean_shutdown_writes_snapshots_that_the_next_start_uses() {
     let status = service.get("/status").await;
     assert!(status["startup"]["global_snapshot"].is_number(), "{status}");
     assert!(
-        status["startup"]["project_snapshots"][PROJECT].is_number(),
+        status["startup"]["task_snapshots"][&task].is_number(),
         "{status}"
     );
     let tasks = service.get(&format!("/projects/{PROJECT}/tasks")).await;

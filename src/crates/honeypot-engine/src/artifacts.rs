@@ -142,7 +142,7 @@ impl ArtifactScope {
     }
 }
 
-/// Writes `task.md` and, when the task has attachments (`src`, in the data folder), copies
+/// Writes `task.md` and, when the task has attachments (`src`, the task's `files/`), copies
 /// them to `<artifacts root>/attachments/` so the relative links of the description
 /// resolve. Snapshot semantics: what exists now; called again at each agent step launch
 /// to pick up later uploads. Returns whether the task has attachments. Without any,

@@ -228,13 +228,23 @@ fn restore_unknown_checkpoint_fails() {
 }
 
 #[test]
+fn task_branch_cleans_each_component() {
+    assert_eq!(
+        Repo::task_branch("fix-header-456789ab", "run-456789ab"),
+        "hp/fix-header-456789ab/run-456789ab"
+    );
+    assert_eq!(Repo::task_branch("../a b", "x/y.lock"), "hp/a-b/x-y-lock");
+    assert_eq!(Repo::task_branch("", "--"), "hp/run/run");
+}
+
+#[test]
 fn worktree_create_list_remove() {
     let dir = committed_repo();
     let repo = Repo::open(dir.path()).expect("open");
     let wt_parent = tempfile::tempdir().expect("tempdir");
     let wt_dir = wt_parent.path().join("wt-one");
-    let branch = Repo::worktree_branch("My Task!");
-    assert_eq!(branch, "hp/My-Task");
+    let branch = Repo::task_branch("My Task!", "run-1");
+    assert_eq!(branch, "hp/My-Task/run-1");
 
     repo.create_worktree(&wt_dir, &branch, "HEAD").expect("add");
     assert!(wt_dir.join("a.txt").exists());
@@ -243,7 +253,7 @@ fn worktree_create_list_remove() {
     assert_eq!(list.len(), 2);
     assert!(
         list.iter()
-            .any(|w| w.branch.as_deref() == Some("hp/My-Task"))
+            .any(|w| w.branch.as_deref() == Some("hp/My-Task/run-1"))
     );
 
     // The worktree is itself a usable repo.
@@ -291,4 +301,26 @@ fn diff_includes_untracked_and_leaves_repo_untouched() {
     assert!(diff.contains("+fresh"));
     assert!(!diff.contains("ignored.log"));
     assert_eq!(git(p, &["status", "--porcelain"]), status_before);
+}
+
+#[test]
+fn unmerged_commits_are_those_no_other_branch_holds() {
+    let dir = committed_repo();
+    let repo = Repo::open(dir.path()).unwrap();
+    git(dir.path(), &["branch", "hp/t/a"]);
+    assert_eq!(repo.unmerged_commits("hp/t/a", "hp/t/*").unwrap(), 0);
+
+    git(dir.path(), &["checkout", "-q", "hp/t/a"]);
+    let before = repo.working_tree_id().unwrap();
+    write(dir.path(), "new.txt", "work");
+    assert_ne!(repo.working_tree_id().unwrap(), before);
+    git(dir.path(), &["add", "-A"]);
+    git(dir.path(), &["commit", "-q", "-m", "work"]);
+    // A sibling branch of the same task goes away too: it does not save the commit.
+    git(dir.path(), &["branch", "hp/t/b"]);
+    git(dir.path(), &["checkout", "-q", "-"]);
+    assert_eq!(repo.unmerged_commits("hp/t/a", "hp/t/*").unwrap(), 1);
+
+    git(dir.path(), &["branch", "mine", "hp/t/a"]);
+    assert_eq!(repo.unmerged_commits("hp/t/a", "hp/t/*").unwrap(), 0);
 }

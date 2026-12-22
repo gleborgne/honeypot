@@ -17,8 +17,9 @@ use honeypot_core::{
     PermissionDecision, ProjectId, RequestId, StepId, StepState, TaskId, TaskParent, WorkMode,
     WorkspaceRepo,
 };
+use honeypot_git::Repo;
 use honeypot_mcp::{McpServer, SessionRegistry};
-use honeypot_store::DataLayout;
+use honeypot_store::{DataLayout, TaskLayout};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
@@ -162,6 +163,8 @@ pub struct StartRequest {
     pub mode: WorkspaceMode,
     /// Selected repositories (names from `project.yaml`); `None` = all of them.
     pub repos: Option<Vec<String>>,
+    /// The folder of the task: the run, its worktrees and its sessions go in it.
+    pub folder: TaskLayout,
 }
 
 /// How an execution ended.
@@ -462,6 +465,7 @@ impl Engine {
             resolved,
             mode,
             repos,
+            folder,
         } = request;
         let id = ExecutionId::new();
         let project = ProjectId::from(resolved.project.key.clone());
@@ -470,11 +474,10 @@ impl Engine {
                 .scheduler
                 .set_project_limit(project.clone(), Some(max as usize));
         }
-        let layout = &self.services.layout;
-        let exec_dir = layout.execution_dir(&project, &id);
-        std::fs::create_dir_all(&exec_dir).map_err(|e| EngineError::io(&exec_dir, e))?;
+        let run_dir = folder.run_dir(&id);
+        std::fs::create_dir_all(&run_dir).map_err(|e| EngineError::io(&run_dir, e))?;
         let journal = Journal::open(
-            &layout.execution_events(&project, &id),
+            &folder.run_events(&id),
             id.clone(),
             self.services.events.clone(),
         )?;
@@ -483,29 +486,26 @@ impl Engine {
             resolved_config: serde_json::to_value(&resolved)?,
         })?;
 
-        let artifacts_dir = layout.execution_artifacts(&project, &id);
+        let worktrees = TaskLayout::run_worktree_name(&id);
         let prepared = Workspace::prepare(
             mode,
             &resolved.project.repos,
             repos.as_deref(),
-            &exec_dir,
-            id.as_str(),
+            &folder.worktree(&worktrees),
+            &Repo::task_branch(folder.name(), &worktrees),
+            &run_dir,
         )
         .and_then(|workspace| {
-            let root = ArtifactScope::root(&artifacts_dir);
-            let written = crate::artifacts::sync_task_attachments(
-                &layout.task_attachments(&project, &task.id),
-                &root,
-                &task,
-            )
-            .and_then(|_| {
-                for input in &task.inputs {
-                    let bytes =
-                        std::fs::read(&input.path).map_err(|e| EngineError::io(&input.path, e))?;
-                    root.write(&input.name, &bytes)?;
-                }
-                Ok(())
-            });
+            let root = ArtifactScope::root(folder.run_artifacts(&id));
+            let written = crate::artifacts::sync_task_attachments(&folder.files(), &root, &task)
+                .and_then(|_| {
+                    for input in &task.inputs {
+                        let bytes = std::fs::read(&input.path)
+                            .map_err(|e| EngineError::io(&input.path, e))?;
+                        root.write(&input.name, &bytes)?;
+                    }
+                    Ok(())
+                });
             match written {
                 Ok(_) => Ok(workspace),
                 Err(e) => {
@@ -533,8 +533,7 @@ impl Engine {
             Arc::clone(&self.services),
             journal,
             workspace,
-            exec_dir,
-            artifacts_dir,
+            folder,
         ));
         lock(&self.services.executions).insert(id.clone(), Arc::clone(&ctx));
         ctx.append(ExecutionEvent::WorkspacePrepared {
@@ -549,7 +548,7 @@ impl Engine {
                 .map(|r| WorkspaceRepo {
                     name: r.name.clone(),
                     branch: r.branch.clone().or_else(|| {
-                        honeypot_git::Repo::open(&r.source)
+                        Repo::open(&r.source)
                             .ok()
                             .and_then(|g| g.current_branch().ok().flatten())
                     }),
@@ -580,13 +579,13 @@ impl Engine {
         &self,
         project: &ProjectId,
         execution: &ExecutionId,
+        folder: &TaskLayout,
         task: TaskSpec,
     ) -> Result<ExecutionHandle, EngineError> {
         if self.services.execution(execution).is_some() {
             return Err(EngineError::NotInterrupted(execution.clone()));
         }
-        let layout = &self.services.layout;
-        let events = layout.execution_events(project, execution);
+        let events = folder.run_events(execution);
         if !events.exists() {
             return Err(EngineError::UnknownExecution(execution.clone()));
         }
@@ -602,12 +601,11 @@ impl Engine {
                 .scheduler
                 .set_project_limit(project.clone(), Some(max as usize));
         }
-        let exec_dir = layout.execution_dir(project, execution);
         let record = state.workspace.clone().ok_or_else(|| {
             EngineError::Invalid("the execution never prepared its workspace".to_owned())
         })?;
-        let workspace = Workspace::reopen(&record, &resolved.project.repos, &exec_dir)?;
-        let artifacts_dir = layout.execution_artifacts(project, execution);
+        let run_dir = folder.run_dir(execution);
+        let workspace = Workspace::reopen(&record, &resolved.project.repos, &run_dir)?;
 
         let reason = crate::recovery::INTERRUPTED_REASON.to_owned();
         if !state.pending.is_empty() {
@@ -649,8 +647,7 @@ impl Engine {
             Arc::clone(&self.services),
             journal,
             workspace,
-            exec_dir,
-            artifacts_dir,
+            folder.clone(),
         ));
         ctx.skip_agent_ids(used_agents);
         if let Some(step) = ctx.resolved.root.steps.get(start) {
@@ -836,13 +833,13 @@ impl Engine {
         ctx.set_status(ExecutionStatus::Cancelled, None)
     }
 
-    /// At service start: marks the unfinished executions of `project` as
+    /// At service start: marks the unfinished executions of the task in `folder` as
     /// `Interrupted` (live ones excepted). Returns their ids.
     pub fn recover_interrupted(
         &self,
-        project: &ProjectId,
+        folder: &TaskLayout,
     ) -> Result<Vec<ExecutionId>, EngineError> {
         let live: Vec<ExecutionId> = self.live_executions();
-        crate::recovery::mark_interrupted(&self.services.layout, project, &live)
+        crate::recovery::mark_interrupted(folder, &live)
     }
 }

@@ -16,7 +16,7 @@ use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer, HumanRequestKind,
     LearnScope, PermissionDecision, ProjectId, RequestId, StepId, StepState,
 };
-use honeypot_store::DataLayout;
+use honeypot_store::{DataLayout, TaskLayout};
 use tokio::sync::{Notify, broadcast, oneshot, watch};
 use tokio::task::{AbortHandle, JoinHandle};
 
@@ -229,7 +229,8 @@ pub(crate) struct ExecutionCtx {
     pub journal: Journal,
     pub workspace: Workspace,
     pub root_scope: Scope,
-    pub exec_dir: PathBuf,
+    /// The folder of the task: this run, its worktrees and its sessions live in it.
+    pub folder: TaskLayout,
     pending: Mutex<HashMap<RequestId, Pending>>,
     learned: Mutex<HashMap<String, Learned>>,
     agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
@@ -255,10 +256,10 @@ impl ExecutionCtx {
         services: Arc<Services>,
         journal: Journal,
         workspace: Workspace,
-        exec_dir: PathBuf,
-        artifacts_dir: PathBuf,
+        folder: TaskLayout,
     ) -> Self {
         let max_agents = resolved.root.max_agents;
+        let artifacts_dir = folder.run_artifacts(&id);
         Self {
             id,
             project,
@@ -272,7 +273,7 @@ impl ExecutionCtx {
                 artifacts: ArtifactScope::root(artifacts_dir),
                 max_agents,
             },
-            exec_dir,
+            folder,
             pending: Mutex::new(HashMap::new()),
             learned: Mutex::new(HashMap::new()),
             agents: Mutex::new(BTreeMap::new()),
@@ -725,10 +726,7 @@ impl ExecutionCtx {
         let names: Vec<&str> = names.into_iter().collect();
         // Images uploaded to the task since the launch are copied next to `task.md`.
         crate::artifacts::sync_task_attachments(
-            &self
-                .services
-                .layout
-                .task_attachments(&self.project, &self.task.id),
+            &self.folder.files(),
             &self.root_scope.artifacts,
             &self.task,
         )?;
@@ -1103,7 +1101,7 @@ impl ExecutionCtx {
                 .project_dir(&self.project)
                 .join("scratchpad.md")
         } else {
-            self.exec_dir.join("scratchpad.md")
+            self.folder.run_dir(&self.id).join("scratchpad.md")
         }
     }
 }

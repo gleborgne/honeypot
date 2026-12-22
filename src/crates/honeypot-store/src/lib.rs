@@ -1,10 +1,12 @@
 //! Live state storage (spec §3, "File-based storage").
 //!
 //! - [`DataLayout`]: where each file lives in the app's data folder.
+//! - [`TaskLayout`]: the same for the folder of one task.
 //! - [`EventLog`]: an append-only JSONL journal, with `fsync` on every durable event.
 //! - [`read_from`]: read-only access to a journal from a given `seq` (rewind, catch-up).
 //! - [`SnapshotStore`]: atomic snapshots of projected states, and
 //!   [`SnapshotStore::restore`] = latest usable snapshot + replay of the tail.
+//! - [`migrate_to_task_folders`]: conversion of a data folder of an older version.
 //! - [`MachineSettings`]: the machine settings file (root folder, language, notifications,
 //!   harness limits).
 //!
@@ -12,11 +14,13 @@
 
 mod event_log;
 mod layout;
+mod migrate;
 mod settings;
 mod snapshot;
 
 pub use event_log::{EventLog, StoreError, read_from};
-pub use layout::DataLayout;
+pub use layout::{DataLayout, TaskLayout};
+pub use migrate::{MigrationReport, migrate_to_task_folders};
 pub use settings::{
     ConciergeSettings, HarnessLimits, LANGUAGES, MAX_CONCIERGE_WAKE_MINUTES,
     MAX_CONCIERGE_WAKEUPS_PER_DAY, MAX_HUMAN_WAIT_HOURS, MAX_LONG_WAIT_MINUTES,

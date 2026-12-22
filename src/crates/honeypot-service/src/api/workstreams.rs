@@ -19,8 +19,8 @@ use axum::http::StatusCode;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::projection::{ExecutionState, TaskRecord};
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, HumanAnswer, HumanRequestKind, ProjectEvent,
-    ProjectId, QuestionEscalation, RequestId, StateFamily, StepId, StepState, TaskId, TaskParent,
+    ExecutionEvent, ExecutionId, ExecutionStatus, HumanAnswer, HumanRequestKind, ProjectId,
+    QuestionEscalation, RequestId, StateFamily, StepId, StepState, TaskEvent, TaskId, TaskParent,
     WorkstreamEnd, WorkstreamStart,
 };
 use honeypot_engine::TaskSpec;
@@ -38,7 +38,7 @@ use super::executions::{StartBody, launch};
 use super::tasks::{find_task, is_active};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
-use crate::core::Core;
+use crate::core::{Core, NewTask};
 use crate::error::{ApiError, ApiResult};
 
 /// Input written for a relaunch: the parent's new instructions.
@@ -52,7 +52,7 @@ pub const PARENT_FEEDBACK_MD: &str = "parent_feedback.md";
 /// else the latest one of the parent task.
 fn parent_execution(core: &Core, parent: &TaskParent) -> Option<ExecutionId> {
     parent.execution.clone().or_else(|| {
-        core.project_state(&parent.project)
+        core.project_board(&parent.project)
             .ok()?
             .tasks
             .get(&parent.task)?
@@ -61,11 +61,15 @@ fn parent_execution(core: &Core, parent: &TaskParent) -> Option<ExecutionId> {
     })
 }
 
+fn artifacts_dir(core: &Core, execution: &ExecutionId) -> Option<PathBuf> {
+    Some(core.exec_ref(execution)?.folder.run_artifacts(execution))
+}
+
 /// Repositories of the parent's workspace (what a workstream gets in its context).
 fn parent_repos(core: &Core, parent: &TaskParent) -> Vec<honeypot_core::WorkspaceRepo> {
     parent_execution(core, parent)
         .as_ref()
-        .and_then(|e| core.exec_state(&parent.project, e))
+        .and_then(|e| core.exec_state(e))
         .and_then(|s| s.workspace)
         .map(|w| w.repos)
         .unwrap_or_default()
@@ -77,7 +81,7 @@ fn parent_repos(core: &Core, parent: &TaskParent) -> Vec<honeypot_core::Workspac
 /// the parent's new instructions on a relaunch (`parent_feedback.md`).
 pub(crate) fn task_spec(
     core: &Core,
-    project: &ProjectId,
+    folder: &honeypot_store::TaskLayout,
     task: &TaskId,
     record: &TaskRecord,
 ) -> TaskSpec {
@@ -90,7 +94,7 @@ pub(crate) fn task_spec(
     };
     spec.parent = Some(parent.clone());
     let parent_title = core
-        .project_state(&parent.project)
+        .project_board(&parent.project)
         .ok()
         .and_then(|s| s.tasks.get(&parent.task).map(|t| t.title.clone()))
         .unwrap_or_else(|| parent.task.to_string());
@@ -125,8 +129,7 @@ pub(crate) fn task_spec(
     spec.context = Some(context);
     spec.read_only_dirs = repos.iter().map(|r| r.workdir.clone()).collect();
 
-    if let Some(exec) = &parent_exec {
-        let dir = core.layout.execution_artifacts(&parent.project, exec);
+    if let Some(dir) = parent_exec.as_ref().and_then(|e| artifacts_dir(core, e)) {
         for name in &parent.inputs {
             let path = dir.join(name);
             if path.is_file() {
@@ -144,13 +147,8 @@ pub(crate) fn task_spec(
         .as_ref()
         .and_then(|r| r.feedback.as_deref())
     {
-        let dir = core
-            .layout
-            .project_dir(project)
-            .join("workstreams")
-            .join(task.as_str());
-        let path = dir.join(PARENT_FEEDBACK_MD);
-        match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, feedback)) {
+        let path = folder.dir().join(PARENT_FEEDBACK_MD);
+        match std::fs::write(&path, feedback) {
             Ok(()) => spec.inputs.push(ParentInput {
                 name: PARENT_FEEDBACK_MD.to_owned(),
                 path,
@@ -193,8 +191,8 @@ pub(crate) async fn approve_launch(
     mode: Option<WorkspaceMode>,
     repos: Option<Vec<String>>,
 ) -> ApiResult<ExecutionId> {
-    let pstate = core.project_state(project)?;
-    let record = find_task(&pstate, task)?;
+    let pstate = core.project_board(project)?;
+    let record = find_task(&pstate, project, task)?;
     if record.launch_request.is_none() {
         return Err(ApiError::conflict(
             "no_launch_request",
@@ -215,10 +213,9 @@ pub(crate) async fn approve_launch(
         StartBody::new(orchestration, mode, repos),
     )
     .await?;
-    core.append_project(
-        project,
-        ProjectEvent::WorkstreamLaunchResolved {
-            task: task.clone(),
+    core.append_task(
+        task,
+        TaskEvent::WorkstreamLaunchResolved {
             execution: Some(id.clone()),
             reason: None,
         },
@@ -246,12 +243,11 @@ async fn request_launch(
     orchestration: Option<String>,
     feedback: Option<String>,
 ) -> ApiResult<Option<ExecutionId>> {
-    let record = find_task(&core.project_state(project)?, task)?.clone();
+    let record = find_task(&*core.project_board(project)?, project, task)?.clone();
     let orchestration = launch_orchestration(core, project, &record, orchestration);
-    core.append_project(
-        project,
-        ProjectEvent::WorkstreamLaunchRequested {
-            task: task.clone(),
+    core.append_task(
+        task,
+        TaskEvent::WorkstreamLaunchRequested {
             orchestration: orchestration.clone(),
             feedback,
         },
@@ -294,12 +290,7 @@ fn label(record: &TaskRecord) -> String {
 }
 
 /// URLs of the pull requests a `create_pr` step wrote in its output artifacts.
-fn pull_requests(
-    core: &Core,
-    project: &ProjectId,
-    exec: &ExecutionId,
-    st: &ExecutionState,
-) -> Vec<String> {
+pub(super) fn pull_requests(core: &Core, exec: &ExecutionId, st: &ExecutionState) -> Vec<String> {
     fn outputs(value: &serde_json::Value, out: &mut Vec<String>) {
         match value {
             serde_json::Value::Object(map) => {
@@ -320,8 +311,10 @@ fn pull_requests(
     }
     let mut names = Vec::new();
     outputs(&st.resolved_config, &mut names);
-    let dir = core.layout.execution_artifacts(project, exec);
     let mut urls = Vec::new();
+    let Some(dir) = artifacts_dir(core, exec) else {
+        return urls;
+    };
     for name in names {
         if let Ok(text) = std::fs::read_to_string(dir.join(&name)) {
             urls.extend(
@@ -372,15 +365,15 @@ fn unavailable(
 /// Where a workstream stands. A project that is no longer added, or a deleted task,
 /// gives an unavailable (and final) summary.
 pub(crate) fn summary(core: &Core, project: &ProjectId, task: &TaskId) -> WorkstreamSummary {
-    let parent = core.parent_of(project, task);
-    let Ok(pstate) = core.project_state(project) else {
+    let parent = core.parent_of(task);
+    let Ok(pstate) = core.project_board(project) else {
         return unavailable(project, task, parent.as_ref());
     };
     let Some(record) = pstate.tasks.get(task) else {
         return unavailable(project, task, parent.as_ref());
     };
     let execution = record.latest_execution().cloned();
-    let state = execution.as_ref().and_then(|e| core.exec_state(project, e));
+    let state = execution.as_ref().and_then(|e| core.exec_state(e));
     let status = state.as_ref().map(ExecutionState::status);
     let launch_pending = record.launch_request.is_some();
 
@@ -437,9 +430,9 @@ pub(crate) fn summary(core: &Core, project: &ProjectId, task: &TaskId) -> Workst
         StateFamily::of_execution(status)
     };
 
-    let (summary_path, outputs, pull_requests) = match (&execution, &state) {
-        (Some(exec), Some(st)) => {
-            let dir = core.layout.execution_artifacts(project, exec);
+    let dir = execution.as_ref().and_then(|e| artifacts_dir(core, e));
+    let (summary_path, outputs, pull_requests) = match (&execution, &state, dir) {
+        (Some(exec), Some(st), Some(dir)) => {
             let summary = dir.join(SUMMARY_MD);
             let inputs: Vec<&str> = record
                 .parent
@@ -458,7 +451,7 @@ pub(crate) fn summary(core: &Core, project: &ProjectId, task: &TaskId) -> Workst
             (
                 summary.is_file().then_some(summary),
                 outputs,
-                pull_requests(core, project, exec, st),
+                pull_requests(core, exec, st),
             )
         }
         _ => (None, Vec::new(), Vec::new()),
@@ -576,10 +569,10 @@ pub(crate) fn brief(core: &Core, project: &ProjectId, task: &TaskId) -> Option<W
 /// A workstream of the task has an execution in progress.
 pub(crate) fn has_active_workstream(core: &Core, project: &ProjectId, task: &TaskId) -> bool {
     core.workstreams_of(project, task).iter().any(|(p, t)| {
-        core.project_state(p)
+        core.project_board(p)
             .ok()
             .and_then(|s| s.tasks.get(t)?.latest_execution().cloned())
-            .and_then(|e| core.exec_status(p, &e))
+            .and_then(|e| core.exec_status(&e))
             .is_some_and(is_active)
     })
 }
@@ -588,7 +581,7 @@ pub(crate) fn has_active_workstream(core: &Core, project: &ProjectId, task: &Tas
 pub(crate) async fn cancel_workstreams(core: &Core, project: &ProjectId, task: &TaskId) {
     for (p, t) in core.workstreams_of(project, task) {
         let latest = core
-            .project_state(&p)
+            .project_board(&p)
             .ok()
             .and_then(|s| s.tasks.get(&t)?.latest_execution().cloned());
         if let Some(exec) = latest
@@ -608,7 +601,7 @@ pub(crate) async fn cancel_workstreams(core: &Core, project: &ProjectId, task: &
 /// supervisor: the delegating one is gone, or the link was made by hand).
 fn parent_target(core: &Core, parent: &TaskParent) -> Option<(ExecutionId, Option<String>)> {
     let latest = core
-        .project_state(&parent.project)
+        .project_board(&parent.project)
         .ok()?
         .tasks
         .get(&parent.task)?
@@ -672,7 +665,7 @@ pub(crate) fn on_execution_event(
         let (project, task) = (exec.project.clone(), exec.task.clone());
         tokio::spawn(async move { start_follow_ups(&core, &project, &task).await });
     }
-    let Some(parent) = core.parent_of(&exec.project, &exec.task) else {
+    let Some(parent) = core.parent_of(&exec.task) else {
         return;
     };
     let cause = match event {
@@ -694,7 +687,7 @@ pub(crate) fn on_execution_event(
         cause.to_owned(),
     );
     let title = core
-        .project_state(&exec.project)
+        .project_board(&exec.project)
         .ok()
         .and_then(|s| s.tasks.get(&exec.task).map(label))
         .unwrap_or_else(|| exec.task.to_string());
@@ -729,7 +722,7 @@ pub(crate) fn on_execution_event(
         }
         ExecutionEvent::HumanAnswered { request, answer } => {
             let pending = core
-                .project_state(&exec.project)
+                .project_board(&exec.project)
                 .ok()
                 .and_then(|s| s.question(request).map(|(_, q)| q.is_pending()))
                 .unwrap_or(false);
@@ -739,10 +732,9 @@ pub(crate) fn on_execution_event(
                     HumanAnswer::Reply { text } => text.clone(),
                     other => format!("{other:?}"),
                 };
-                let answered = core.append_project(
-                    &exec.project,
-                    ProjectEvent::WorkstreamQuestionAnswered {
-                        task: exec.task.clone(),
+                let answered = core.append_task(
+                    &exec.task,
+                    TaskEvent::WorkstreamQuestionAnswered {
                         request: request.clone(),
                         by: None,
                         answer: text,
@@ -782,7 +774,7 @@ pub(crate) fn on_execution_event(
 /// offered for launch).
 async fn start_follow_ups(core: &Arc<Core>, project: &ProjectId, task: &TaskId) {
     for (p, t) in core.workstreams_of(project, task) {
-        let Ok(state) = core.project_state(&p) else {
+        let Ok(state) = core.project_board(&p) else {
             continue;
         };
         let Some(record) = state.tasks.get(&t) else {
@@ -818,10 +810,9 @@ fn route_question(
         .engine
         .pending_agent(execution, request)
         .unwrap_or_else(|| "agent".to_owned());
-    let asked = core.append_project(
-        project,
-        ProjectEvent::WorkstreamQuestionAsked {
-            task: task.clone(),
+    let asked = core.append_task(
+        task,
+        TaskEvent::WorkstreamQuestionAsked {
             execution: execution.clone(),
             request: request.clone(),
             agent: agent.clone(),
@@ -833,10 +824,9 @@ fn route_question(
         return;
     }
     let escalate = |reason: QuestionEscalation| {
-        let escalated = core.append_project(
-            project,
-            ProjectEvent::WorkstreamQuestionEscalated {
-                task: task.clone(),
+        let escalated = core.append_task(
+            task,
+            TaskEvent::WorkstreamQuestionEscalated {
                 request: request.clone(),
                 reason,
                 note: None,
@@ -851,7 +841,7 @@ fn route_question(
         return;
     }
     let title = core
-        .project_state(project)
+        .project_board(project)
         .ok()
         .and_then(|s| s.tasks.get(task).map(label))
         .unwrap_or_else(|| task.to_string());
@@ -866,39 +856,36 @@ fn route_question(
             timeout.as_secs()
         ),
     );
-    arm_question_timeout(core, project, task, request, timeout);
+    arm_question_timeout(core, task, request, timeout);
 }
 
 /// Hands the question to the human once `delay` passed, if it still waits for the
 /// supervisor then.
 fn arm_question_timeout(
     core: &Arc<Core>,
-    project: &ProjectId,
     task: &TaskId,
     request: &RequestId,
     delay: std::time::Duration,
 ) {
     let core = Arc::clone(core);
-    let (project, task, request) = (project.clone(), task.clone(), request.clone());
+    let (task, request) = (task.clone(), request.clone());
     tokio::spawn(async move {
         tokio::time::sleep(delay).await;
-        escalate_on_timeout(&core, &project, &task, &request);
+        escalate_on_timeout(&core, &task, &request);
     });
 }
 
-fn escalate_on_timeout(core: &Core, project: &ProjectId, task: &TaskId, request: &RequestId) {
+fn escalate_on_timeout(core: &Core, task: &TaskId, request: &RequestId) {
     let waiting = core
-        .project_state(project)
-        .ok()
-        .and_then(|s| s.question(request).map(|(_, q)| q.is_for_supervisor()))
-        .unwrap_or(false);
+        .board()
+        .question(request)
+        .is_some_and(|(_, q)| q.is_for_supervisor());
     if !waiting {
         return;
     }
-    let escalated = core.append_project(
-        project,
-        ProjectEvent::WorkstreamQuestionEscalated {
-            task: task.clone(),
+    let escalated = core.append_task(
+        task,
+        TaskEvent::WorkstreamQuestionEscalated {
             request: request.clone(),
             reason: QuestionEscalation::Timeout,
             note: None,
@@ -931,23 +918,18 @@ fn question_delay(
 pub(crate) fn rearm_question_timeouts(core: &Arc<Core>) -> usize {
     let now = jiff::Timestamp::now();
     let mut expired = 0;
-    for project in core.open_projects() {
-        let Ok(state) = core.project_state(&project) else {
+    for (task, record) in &core.board().tasks {
+        let Some(parent) = &record.parent else {
             continue;
         };
-        for (task, record) in &state.tasks {
-            let Some(parent) = &record.parent else {
-                continue;
-            };
-            let timeout = core.question_timeout(&parent.project);
-            for q in record.questions.iter().filter(|q| q.is_for_supervisor()) {
-                match question_delay(timeout, q.asked_at, now) {
-                    None => {
-                        escalate_on_timeout(core, &project, task, &q.request);
-                        expired += 1;
-                    }
-                    Some(delay) => arm_question_timeout(core, &project, task, &q.request, delay),
+        let timeout = core.question_timeout(&parent.project);
+        for q in record.questions.iter().filter(|q| q.is_for_supervisor()) {
+            match question_delay(timeout, q.asked_at, now) {
+                None => {
+                    escalate_on_timeout(core, task, &q.request);
+                    expired += 1;
                 }
+                Some(delay) => arm_question_timeout(core, task, &q.request, delay),
             }
         }
     }
@@ -987,7 +969,7 @@ fn find_child(
     target: &str,
 ) -> Result<(ProjectId, TaskId, TaskRecord), ToolError> {
     for (p, t) in core.workstreams_of(&parent.project, &parent.task) {
-        let Ok(state) = core.project_state(&p) else {
+        let Ok(state) = core.project_board(&p) else {
             continue;
         };
         let Some(record) = state.tasks.get(&t) else {
@@ -1010,7 +992,7 @@ fn find_question(
     request: &RequestId,
 ) -> Result<(ProjectId, TaskId, honeypot_core::projection::RoutedQuestion), ToolError> {
     for (p, _) in core.workstreams_of(&parent.project, &parent.task) {
-        let Ok(state) = core.project_state(&p) else {
+        let Ok(state) = core.project_board(&p) else {
             continue;
         };
         if let Some((t, q)) = state.question(request) {
@@ -1037,8 +1019,8 @@ pub(crate) fn send_message(
     from: &str,
     text: &str,
 ) -> ApiResult<ExecutionId> {
-    let state = core.project_state(project)?;
-    let record = find_task(&state, task)?;
+    let state = core.project_board(project)?;
+    let record = find_task(&state, project, task)?;
     let running = record
         .latest_execution()
         .filter(|e| core.engine.live_executions().contains(e))
@@ -1059,10 +1041,9 @@ pub(crate) fn send_message(
             "no agent of the workstream runs now: relaunch it instead",
         ));
     }
-    core.append_project(
-        project,
-        ProjectEvent::WorkstreamMessageSent {
-            task: task.clone(),
+    core.append_task(
+        task,
+        TaskEvent::WorkstreamMessageSent {
             execution: execution.clone(),
             from: from.to_owned(),
             text: text.to_owned(),
@@ -1127,7 +1108,7 @@ impl WorkstreamHost for Host {
             }
             let running = record
                 .latest_execution()
-                .and_then(|e| core.exec_status(&project, e))
+                .and_then(|e| core.exec_status(e))
                 .is_some_and(is_active);
             let outcome = |action, execution, pending_approval| DelegateOutcome {
                 action,
@@ -1166,16 +1147,12 @@ impl WorkstreamHost for Host {
             return Ok(outcome(DelegateAction::Relaunched, started, pending));
         }
 
-        let task = TaskId::new();
-        core.append_project(
-            &request.project,
-            ProjectEvent::TaskCreated {
-                task: task.clone(),
+        let task = core
+            .create_task(NewTask {
                 title: request.title.clone(),
+                projects: vec![request.project.clone()],
                 description: request.description.clone(),
                 success_criteria: request.success_criteria.clone(),
-                ticket_url: None,
-                external_content: false,
                 parent: Some(TaskParent {
                     project: parent.project.clone(),
                     task: parent.task.clone(),
@@ -1185,9 +1162,9 @@ impl WorkstreamHost for Host {
                     start: request.start,
                     inputs: request.inputs.iter().map(|i| i.name.clone()).collect(),
                 }),
-            },
-        )
-        .map_err(api_to_tool)?;
+                ..NewTask::default()
+            })
+            .map_err(api_to_tool)?;
         let (execution, pending_approval) = match request.start {
             WorkstreamStart::Now => {
                 let started = request_launch(
@@ -1247,19 +1224,18 @@ impl WorkstreamHost for Host {
 
     async fn report_progress(&self, child: &ChildRef, note: &str) -> Result<(), ToolError> {
         let core = self.core()?;
-        core.append_project(
-            &child.project,
-            ProjectEvent::WorkstreamProgressReported {
-                task: child.task.clone(),
+        core.append_task(
+            &child.task,
+            TaskEvent::WorkstreamProgressReported {
                 execution: child.execution.clone(),
                 agent: child.agent.clone(),
                 note: note.to_owned(),
             },
         )
         .map_err(api_to_tool)?;
-        if let Some(parent) = core.parent_of(&child.project, &child.task) {
+        if let Some(parent) = core.parent_of(&child.task) {
             let title = core
-                .project_state(&child.project)
+                .project_board(&child.project)
                 .ok()
                 .and_then(|s| s.tasks.get(&child.task).map(label))
                 .unwrap_or_else(|| child.task.to_string());
@@ -1279,7 +1255,7 @@ impl WorkstreamHost for Host {
         answer: &str,
     ) -> Result<(), ToolError> {
         let core = self.core()?;
-        let (project, task, q) = find_question(&core, parent, question)?;
+        let (_, task, q) = find_question(&core, parent, question)?;
         if !q.is_pending() {
             let by = q.answered_by.as_deref().unwrap_or("the human");
             return Err(ToolError::refused(format!(
@@ -1295,10 +1271,9 @@ impl WorkstreamHost for Host {
                 "question {question} no longer waits for an answer"
             )));
         }
-        core.append_project(
-            &project,
-            ProjectEvent::WorkstreamQuestionAnswered {
-                task,
+        core.append_task(
+            &task,
+            TaskEvent::WorkstreamQuestionAnswered {
                 request: question.clone(),
                 by: Some(parent.agent.clone()),
                 answer: answer.to_owned(),
@@ -1324,16 +1299,15 @@ impl WorkstreamHost for Host {
         note: Option<&str>,
     ) -> Result<(), ToolError> {
         let core = self.core()?;
-        let (project, task, q) = find_question(&core, parent, question)?;
+        let (_, task, q) = find_question(&core, parent, question)?;
         if !q.is_for_supervisor() {
             return Err(ToolError::refused(format!(
                 "question {question} is already answered or with the human"
             )));
         }
-        core.append_project(
-            &project,
-            ProjectEvent::WorkstreamQuestionEscalated {
-                task,
+        core.append_task(
+            &task,
+            TaskEvent::WorkstreamQuestionEscalated {
                 request: question.clone(),
                 reason: QuestionEscalation::Supervisor,
                 note: note.map(str::to_owned),
@@ -1364,7 +1338,7 @@ pub async fn list(
 ) -> ApiResult<Json<WorkstreamsView>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    find_task(&core.project_state(&project)?, &task)?;
+    find_task(&*core.project_board(&project)?, &project, &task)?;
     Ok(Json(WorkstreamsView {
         brief: brief(core, &project, &task),
         workstreams: summaries(core, &project, &task),
@@ -1398,7 +1372,12 @@ pub async fn create(
 ) -> ApiResult<(StatusCode, Json<WorkstreamSummary>)> {
     let core = &state.core;
     let (parent_project, parent_task) = (project_id(project), task_id(task));
-    let parent_record = find_task(&core.project_state(&parent_project)?, &parent_task)?.clone();
+    let parent_record = find_task(
+        &*core.project_board(&parent_project)?,
+        &parent_project,
+        &parent_task,
+    )?
+    .clone();
     if parent_record.parent.is_some() {
         return Err(ApiError::conflict(
             "nested_workstream",
@@ -1416,8 +1395,8 @@ pub async fn create(
         .map(|k| k.trim().to_owned())
         .filter(|k| !k.is_empty());
     if let Some(key) = &key {
-        let used = existing.iter().any(|(p, t)| {
-            core.parent_of(p, t)
+        let used = existing.iter().any(|(_, t)| {
+            core.parent_of(t)
                 .is_some_and(|x| x.key.as_deref() == Some(key.as_str()))
         });
         if used {
@@ -1427,22 +1406,17 @@ pub async fn create(
             ));
         }
     }
-    let child = TaskId::new();
     let mut parent = TaskParent::manual(parent_project, parent_task);
     parent.key = key;
     parent.start = body.start;
-    core.append_project(
-        &target,
-        ProjectEvent::TaskCreated {
-            task: child.clone(),
-            title: body.title.trim().to_owned(),
-            description: body.description,
-            success_criteria: body.success_criteria,
-            ticket_url: None,
-            external_content: false,
-            parent: Some(parent),
-        },
-    )?;
+    let child = core.create_task(NewTask {
+        title: body.title.trim().to_owned(),
+        projects: vec![target.clone()],
+        description: body.description,
+        success_criteria: body.success_criteria,
+        parent: Some(parent),
+        ..NewTask::default()
+    })?;
     Ok((StatusCode::CREATED, Json(summary(core, &target, &child))))
 }
 
@@ -1501,8 +1475,8 @@ pub async fn refuse(
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
     let body: RefuseBody = optional_body(&body)?;
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
+    let pstate = core.project_board(&project)?;
+    let record = find_task(&pstate, &project, &task)?;
     if record.launch_request.is_none() {
         return Err(ApiError::conflict(
             "no_launch_request",
@@ -1510,10 +1484,9 @@ pub async fn refuse(
         ));
     }
     let reason = body.reason.filter(|r| !r.trim().is_empty());
-    core.append_project(
-        &project,
-        ProjectEvent::WorkstreamLaunchResolved {
-            task: task.clone(),
+    core.append_task(
+        &task,
+        TaskEvent::WorkstreamLaunchResolved {
             execution: None,
             reason: reason.clone(),
         },
@@ -1549,7 +1522,7 @@ pub async fn message(
     if body.text.trim().is_empty() {
         return Err(ApiError::invalid("empty_text", "the text is empty"));
     }
-    if core.parent_of(&project, &task).is_none() {
+    if core.parent_of(&task).is_none() {
         return Err(ApiError::conflict(
             "not_a_workstream",
             "this task is not a workstream",
@@ -1586,11 +1559,11 @@ pub async fn questions(
 ) -> ApiResult<Json<Vec<QuestionItem>>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    find_task(&core.project_state(&project)?, &task)?;
+    find_task(&*core.project_board(&project)?, &project, &task)?;
     let mut items = Vec::new();
     for (p, t) in core.workstreams_of(&project, &task) {
         let Some(record) = core
-            .project_state(&p)
+            .project_board(&p)
             .ok()
             .and_then(|s| s.tasks.get(&t).cloned())
         else {
@@ -1619,11 +1592,10 @@ pub async fn questions(
 }
 
 /// An `ask_parent` request still with the parent supervisor: not in the inbox yet.
-pub(crate) fn hidden_from_inbox(core: &Core, project: &ProjectId, request: &RequestId) -> bool {
-    core.project_state(project)
-        .ok()
-        .and_then(|s| s.question(request).map(|(_, q)| q.is_for_supervisor()))
-        .unwrap_or(false)
+pub(crate) fn hidden_from_inbox(core: &Core, request: &RequestId) -> bool {
+    core.board()
+        .question(request)
+        .is_some_and(|(_, q)| q.is_for_supervisor())
 }
 
 /// The parent of a workstream as the inbox and the task views show it.
@@ -1642,7 +1614,7 @@ pub struct ParentLink {
 
 pub(crate) fn parent_link(core: &Core, parent: &TaskParent) -> ParentLink {
     let title = core
-        .project_state(&parent.project)
+        .project_board(&parent.project)
         .ok()
         .and_then(|s| s.tasks.get(&parent.task).map(|t| t.title.clone()));
     ParentLink {
@@ -1673,25 +1645,20 @@ pub struct LaunchItem {
 
 pub(crate) fn launch_items(core: &Core) -> Vec<LaunchItem> {
     let mut items = Vec::new();
-    for project in core.project_ids() {
-        let Ok(state) = core.project_state(&project) else {
+    for (task, record) in &core.board().tasks {
+        let (Some(request), Some(project)) = (&record.launch_request, record.main_project()) else {
             continue;
         };
-        for (task, record) in &state.tasks {
-            let Some(request) = &record.launch_request else {
-                continue;
-            };
-            items.push(LaunchItem {
-                project: project.clone(),
-                project_name: core.project_name(&project),
-                task: task.clone(),
-                title: record.title.clone(),
-                orchestration: request.orchestration.clone(),
-                feedback: request.feedback.clone(),
-                requested_at: request.requested_at,
-                parent: record.parent.as_ref().map(|p| parent_link(core, p)),
-            });
-        }
+        items.push(LaunchItem {
+            project: project.clone(),
+            project_name: core.project_name(project),
+            task: task.clone(),
+            title: record.title.clone(),
+            orchestration: request.orchestration.clone(),
+            feedback: request.feedback.clone(),
+            requested_at: request.requested_at,
+            parent: record.parent.as_ref().map(|p| parent_link(core, p)),
+        });
     }
     items.sort_by_key(|i| i.requested_at);
     items

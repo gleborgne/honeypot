@@ -7,13 +7,13 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Path, State};
 use honeypot_config::ResolveError;
-use honeypot_core::{ProjectEvent, ProjectId, TaskId, WorkMode};
+use honeypot_core::{GlobalEvent, ProjectId, TaskBoard, TaskEvent, TaskId, WorkMode};
 use honeypot_engine::WorkspaceMode;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::executions::{StartBody, launch};
-use super::tasks::{TaskView, find_task, is_active, task_view};
+use super::tasks::{TaskView, find_task, is_active, view_of};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
 use crate::core::Core;
@@ -43,16 +43,13 @@ pub async fn set_todo_order(
 ) -> ApiResult<Json<TodoOrder>> {
     let core = &state.core;
     let project = project_id(project);
-    let pstate = core.project_state(&project)?;
+    let pstate = core.project_board(&project)?;
     for task in &body.tasks {
-        find_task(&pstate, task)?;
+        find_task(&pstate, &project, task)?;
     }
-    core.append_project(&project, ProjectEvent::TodoReordered { order: body.tasks })?;
-    let pstate = core.project_state(&project)?;
-    Ok(Json(TodoOrder {
-        project,
-        tasks: pstate.todo_order,
-    }))
+    let order = merge_order(&pstate, &project, body.tasks);
+    core.append_global(GlobalEvent::TodoReordered { order })?;
+    Ok(Json(order_of(core, project)?))
 }
 
 pub async fn todo_order(
@@ -60,11 +57,37 @@ pub async fn todo_order(
     Path(project): Path<String>,
 ) -> ApiResult<Json<TodoOrder>> {
     let project = project_id(project);
-    let pstate = state.core.project_state(&project)?;
-    Ok(Json(TodoOrder {
-        project,
-        tasks: pstate.todo_order,
-    }))
+    Ok(Json(order_of(&state.core, project)?))
+}
+
+fn order_of(core: &Core, project: ProjectId) -> ApiResult<TodoOrder> {
+    let board = core.project_board(&project)?;
+    let tasks = board
+        .todo_order
+        .iter()
+        .filter(|t| board.tasks[*t].projects.contains(&project))
+        .cloned()
+        .collect();
+    Ok(TodoOrder { project, tasks })
+}
+
+/// The order is common to every project. The tasks of `project` take, in their new order,
+/// the places they already held among the others; the rest goes at the end.
+fn merge_order(board: &TaskBoard, project: &ProjectId, wanted: Vec<TaskId>) -> Vec<TaskId> {
+    let mut wanted = wanted.into_iter();
+    let mut order: Vec<TaskId> = board
+        .todo_order
+        .iter()
+        .filter_map(|t| {
+            if board.tasks[t].projects.contains(project) {
+                wanted.next()
+            } else {
+                Some(t.clone())
+            }
+        })
+        .collect();
+    order.extend(wanted);
+    order
 }
 
 #[derive(Deserialize)]
@@ -89,8 +112,8 @@ pub async fn schedule(
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
+    let pstate = core.project_board(&project)?;
+    let record = find_task(&pstate, &project, &task)?;
     if record.is_closed() {
         return Err(ApiError::conflict(
             "task_closed",
@@ -99,7 +122,7 @@ pub async fn schedule(
     }
     let active = record
         .latest_execution()
-        .and_then(|e| core.exec_status(&project, e))
+        .and_then(|e| core.exec_status(e))
         .is_some_and(is_active);
     if active {
         return Err(ApiError::conflict(
@@ -125,21 +148,16 @@ pub async fn schedule(
         WorkspaceMode::Worktree => WorkMode::Worktree,
         WorkspaceMode::CurrentBranch => WorkMode::CurrentBranch,
     };
-    core.append_project(
-        &project,
-        ProjectEvent::LaunchScheduled {
-            task: task.clone(),
+    core.append_task(
+        &task,
+        TaskEvent::LaunchScheduled {
             at: body.at,
             orchestration: body.orchestration,
             mode,
             repos: body.repos,
         },
     )?;
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    Ok(Json(task_view(
-        core, &project, &pstate, &task, record, true,
-    )))
+    Ok(Json(view_of(core, &task)?))
 }
 
 /// Cancels the planned launch of a task (no-op when there is none).
@@ -149,22 +167,17 @@ pub async fn unschedule(
 ) -> ApiResult<Json<TaskView>> {
     let core = &state.core;
     let (project, task) = (project_id(project), task_id(task));
-    let pstate = core.project_state(&project)?;
-    find_task(&pstate, &task)?;
+    let pstate = core.project_board(&project)?;
+    find_task(&pstate, &project, &task)?;
     if pstate.scheduled.contains_key(&task) {
-        core.append_project(
-            &project,
-            ProjectEvent::LaunchUnscheduled {
-                task: task.clone(),
+        core.append_task(
+            &task,
+            TaskEvent::LaunchUnscheduled {
                 reason: Some("cancelled by the human".to_owned()),
             },
         )?;
     }
-    let pstate = core.project_state(&project)?;
-    let record = find_task(&pstate, &task)?;
-    Ok(Json(task_view(
-        core, &project, &pstate, &task, record, true,
-    )))
+    Ok(Json(view_of(core, &task)?))
 }
 
 /// Starts the planned launches that are due, until the service stops.
@@ -182,17 +195,18 @@ pub(crate) async fn run_due_launches(core: Arc<Core>) {
 /// One pass: every planned launch whose time has come starts. A task that waits for a
 /// dependency or still runs stays planned; any other refusal drops the plan (journaled).
 async fn launch_due(core: &Arc<Core>, now: Timestamp) {
-    for project in core.project_ids() {
-        let Ok(pstate) = core.project_state(&project) else {
-            continue;
-        };
-        let due: Vec<_> = pstate
-            .scheduled
-            .iter()
-            .filter(|(_, plan)| plan.at <= now)
-            .map(|(task, plan)| (task.clone(), plan.clone()))
-            .collect();
-        for (task, plan) in due {
+    let board = core.board();
+    let due: Vec<_> = board
+        .scheduled
+        .iter()
+        .filter(|(_, plan)| plan.at <= now)
+        .filter_map(|(task, plan)| {
+            let project = board.tasks.get(task)?.main_project()?.clone();
+            Some((project, task.clone(), plan.clone()))
+        })
+        .collect();
+    {
+        for (project, task, plan) in due {
             let mode = match plan.mode {
                 WorkMode::Worktree => WorkspaceMode::Worktree,
                 WorkMode::CurrentBranch => WorkspaceMode::CurrentBranch,
@@ -207,10 +221,9 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 }
                 Err(e) => {
                     tracing::warn!(task = %task, error = %e, "planned launch dropped");
-                    let dropped = core.append_project(
-                        &project,
-                        ProjectEvent::LaunchUnscheduled {
-                            task: task.clone(),
+                    let dropped = core.append_task(
+                        &task,
+                        TaskEvent::LaunchUnscheduled {
                             reason: Some(format!("cannot start: {}", e.message)),
                         },
                     );

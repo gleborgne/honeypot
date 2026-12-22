@@ -157,15 +157,20 @@ async fn happy_path_of_a_feature_orchestration() {
         ExecutionEvent::Started { resolved_config, .. } if resolved_config["root"]["name"] == "feature"
     ));
 
-    // Worktree mode: the agents worked in a worktree on branch hp/<execution>.
-    let worktree = f.execution_dir(&id).join("worktrees").join("app");
+    // Worktree mode: the agents worked in a worktree on branch hp/<task>/<run>.
+    let worktree = f.worktree(&id);
     assert!(worktree.join("README.md").is_file());
     let calls = f.git_host.calls();
     assert_eq!(calls.len(), 2);
     match (&calls[0], &calls[1]) {
         (GitHostCall::Push(push), GitHostCall::CreatePr(pr)) => {
             assert_eq!(push.workdir, worktree);
-            assert!(push.branch.as_deref().unwrap().starts_with("hp/"));
+            let branch = format!(
+                "hp/{}/{}",
+                f.folder_of(&id).name(),
+                honeypot_store::TaskLayout::run_worktree_name(&id)
+            );
+            assert_eq!(push.branch.as_deref(), Some(branch.as_str()));
             assert_eq!(pr.body, "Hello is printed.");
             assert_eq!(pr.title, "Add a greeting");
         }
@@ -226,7 +231,7 @@ steps:
     let mut rx = f.engine.subscribe();
     let handle = f.start("rework", WorkspaceMode::Worktree);
     let id = handle.id().clone();
-    let worktree = f.execution_dir(&id).join("worktrees").join("app");
+    let worktree = f.worktree(&id);
 
     let (request, _, step) = next_human(&mut rx, &id).await;
     assert_eq!(step, "review");
@@ -938,11 +943,13 @@ steps:
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn unfinished_executions_become_interrupted_on_recovery() {
     let f = Fixture::new(&[], &[], None);
-    let project = f.project();
+    let folder = f
+        .layout
+        .new_task(&honeypot_core::TaskId::new(), "Cut short");
     let unfinished = ExecutionId::new();
     let finished = ExecutionId::new();
     for (id, done) in [(&unfinished, false), (&finished, true)] {
-        let path = f.layout.execution_events(&project, id);
+        let path = folder.run_events(id);
         let (mut log, _) = honeypot_store::EventLog::<ExecutionEvent>::open(&path).unwrap();
         log.append(ExecutionEvent::Started {
             task: honeypot_core::TaskId::new(),
@@ -959,7 +966,7 @@ async fn unfinished_executions_become_interrupted_on_recovery() {
         })
         .unwrap();
     }
-    let marked = f.engine.recover_interrupted(&project).unwrap();
+    let marked = f.engine.recover_interrupted(&folder).unwrap();
     assert_eq!(marked, vec![unfinished.clone()]);
     assert_eq!(
         f.replay(&unfinished).lifecycle,
@@ -967,7 +974,7 @@ async fn unfinished_executions_become_interrupted_on_recovery() {
     );
     assert_eq!(f.replay(&finished).lifecycle, ExecutionStatus::Succeeded);
     // Idempotent.
-    assert!(f.engine.recover_interrupted(&project).unwrap().is_empty());
+    assert!(f.engine.recover_interrupted(&folder).unwrap().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1026,12 +1033,13 @@ async fn session_spec_carries_skills_mcp_servers_and_tools() {
     std::fs::write(skill.join("scripts").join("run.sh"), "echo ok").unwrap();
     f.router.script("dev", DEV_SUMMARY);
     let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
     let state = finish(handle).await;
     assert_finished(&state, ExecutionStatus::Succeeded);
 
     let spec = &f.router.sessions_of("dev")[0].spec;
     let session_dir = spec.session_dir.clone().expect("session dir");
-    assert!(session_dir.starts_with(f.layout.sessions_dir()));
+    assert!(session_dir.starts_with(f.folder_of(&id).run_sessions(&id)));
     assert_eq!(spec.skills.len(), 1);
     assert_eq!(spec.skills[0].name, "tdd");
     assert!(spec.skills[0].dir.join("SKILL.md").is_file());

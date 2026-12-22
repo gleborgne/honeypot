@@ -829,10 +829,10 @@ fn orchestration_tasks(core: &Core, catalog: &Catalog, path: &Path) -> Value {
             continue;
         };
         let id = ProjectId::from(project.as_str());
-        let Ok(state) = core.project_state(&id) else {
+        let Ok(state) = core.project_board(&id) else {
             continue;
         };
-        for (task, record) in &state.tasks {
+        for (task, record) in state.of_project(&id) {
             if record.is_closed() {
                 continue;
             }

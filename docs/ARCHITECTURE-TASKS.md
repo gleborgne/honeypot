@@ -1,7 +1,8 @@
 # Task-centric architecture
 
-> **Status: proposal, not implemented.** Where it differs from [`SPEC.md`](SPEC.md) (§3, §8, §10,
-> §17), the spec still describes the current code. Section 13 lists what changes.
+> **Status: approved, being implemented** in the order of section 13. Done: step 1 (task folder,
+> linked projects, complete deletion). For the other steps, [`SPEC.md`](SPEC.md) (§7, §8, §10, §17)
+> still describes the current code.
 >
 > Decided with the user: one folder per task, files stay the source of truth, every agent may
 > create agents (within limits), deleting a task shows what would be lost and then removes

@@ -63,7 +63,7 @@ fn journal(
     let exec = core
         .exec_ref(id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
-    let path = core.layout.execution_events(&exec.project, id);
+    let path = exec.folder.run_events(id);
     Ok(honeypot_store::read_from::<ExecutionEvent>(path, 1)?)
 }
 
@@ -154,8 +154,5 @@ pub async fn attachment(
     let exec = core
         .exec_ref(&id)
         .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
-    attachment_response(
-        &core.layout.execution_attachments(&exec.project, &id),
-        &file,
-    )
+    attachment_response(&exec.folder.run_attachments(&id), &file)
 }

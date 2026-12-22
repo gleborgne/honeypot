@@ -2,7 +2,7 @@
 //!
 //! One JSONL line = one [`EventEnvelope`]. The envelope carries the schema version `v`,
 //! a sequence number and a timestamp. The content depends on the journal:
-//! [`GlobalEvent`], [`ProjectEvent`] or [`ExecutionEvent`].
+//! [`GlobalEvent`], [`ProjectEvent`], [`TaskEvent`] or [`ExecutionEvent`].
 //!
 //! Adding a variant (or an optional `#[serde(default)]` field) is backward compatible
 //! and does not change `SCHEMA_VERSION`. Renaming or reshaping an existing event does:
@@ -89,19 +89,28 @@ pub enum GlobalEvent {
     DeviceRevoked {
         device: DeviceId,
     },
+    /// Priority order of the To-do column (§8, drag and drop): `order` lists tasks from
+    /// the most to the least urgent. Tasks it leaves out keep their creation order, after.
+    TodoReordered {
+        order: Vec<TaskId>,
+    },
 }
 
 impl EventPayload for GlobalEvent {
     const SCHEMA_VERSION: u32 = 1;
 }
 
-/// Project journal: tasks and chats.
+/// Task journal (`tasks/<folder>/events.jsonl`): everything about one task. The task is
+/// the journal's own; only the first event, [`TaskEvent::TaskCreated`], names it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum ProjectEvent {
+pub enum TaskEvent {
     TaskCreated {
         task: TaskId,
         title: String,
+        /// Linked projects, the main one first; may be empty.
+        #[serde(default)]
+        projects: Vec<ProjectId>,
         #[serde(default)]
         description: String,
         #[serde(default)]
@@ -113,53 +122,38 @@ pub enum ProjectEvent {
         #[serde(default)]
         external_content: bool,
         /// The task is a workstream (§8 "Workstreams"): a child of a task of this or
-        /// another project. Written once, here, in the child project's journal only.
+        /// another project. Written once, here, in the child's journal only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<TaskParent>,
     },
     TaskUpdated {
-        task: TaskId,
         title: Option<String>,
         description: Option<String>,
         success_criteria: Option<Vec<String>>,
     },
+    /// The linked projects changed (the main one first). They are the scope of the task:
+    /// the folders and repositories its agents can use.
+    ProjectsLinked {
+        projects: Vec<ProjectId>,
+    },
+    /// The human confirmed the deletion. Everything the task owns outside its folder goes
+    /// first, then the folder itself; a deletion cut by a crash is finished at startup.
+    TaskDeleting,
     ExecutionCreated {
-        task: TaskId,
         execution: ExecutionId,
+        /// The project whose configuration it runs with: the main one at launch time.
+        project: ProjectId,
         orchestration: String,
     },
-    /// A free chat (§9) was opened: an agent session on the project outside any execution.
-    ChatCreated {
-        chat: ChatId,
-        harness: HarnessKind,
-        model: Option<String>,
-        /// Agent definition the chat runs (`chat` by default).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        agent: Option<String>,
-        /// Title shown in the chat list (the first message, shortened).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
-    },
-    TaskDeleted {
-        task: TaskId,
-    },
-    /// "B waits for A" (§8): `task` cannot start before `depends_on` is done.
+    /// "B waits for A" (§8): the task cannot start before `depends_on` is done.
     TaskDependencyAdded {
-        task: TaskId,
         depends_on: TaskId,
     },
     TaskDependencyRemoved {
-        task: TaskId,
         depends_on: TaskId,
     },
-    /// Priority order of the To-do column (§8, drag and drop): `order` lists tasks from
-    /// the most to the least urgent. Tasks it leaves out keep their creation order, after.
-    TodoReordered {
-        order: Vec<TaskId>,
-    },
-    /// Launch `task` at `at` (§8, "lancement programmé").
+    /// Launch the task at `at` (§8, "lancement programmé").
     LaunchScheduled {
-        task: TaskId,
         at: Timestamp,
         orchestration: String,
         mode: WorkMode,
@@ -167,14 +161,13 @@ pub enum ProjectEvent {
         #[serde(default)]
         repos: Option<Vec<String>>,
     },
-    /// The scheduled launch of `task` is withdrawn (started, or cancelled by the human).
+    /// The scheduled launch is withdrawn (started, or cancelled by the human).
     LaunchUnscheduled {
-        task: TaskId,
         #[serde(default)]
         reason: Option<String>,
     },
     /// An agent proposed a task (`propose_task`); it waits in the inbox until the human
-    /// accepts or dismisses it ([`ProjectEvent::TaskProposalResolved`]).
+    /// accepts or dismisses it ([`TaskEvent::TaskProposalResolved`]).
     TaskProposed {
         proposal: String,
         execution: ExecutionId,
@@ -194,21 +187,16 @@ pub enum ProjectEvent {
         #[serde(default)]
         accepted_as: Option<TaskId>,
     },
-    /// The human closed `task` (§8, "Fermer une tâche"): it leaves the kanban and the
+    /// The human closed the task (§8, "Fermer une tâche"): it leaves the kanban and the
     /// default lists; its executions, artifacts and journals stay. Every execution of
     /// the task was finished. The time is the envelope's.
-    TaskClosed {
-        task: TaskId,
-    },
+    TaskClosed,
     /// The human reopened a closed task: it is back in the kanban.
-    TaskReopened {
-        task: TaskId,
-    },
-    /// A supervisor created the workstream `task` (`delegate_task`, §8) and its launch
+    TaskReopened,
+    /// A supervisor created this workstream (`delegate_task`, §8) and its launch
     /// waits for the human (an inbox decision). Resolved by
-    /// [`ProjectEvent::WorkstreamLaunchResolved`].
+    /// [`TaskEvent::WorkstreamLaunchResolved`].
     WorkstreamLaunchRequested {
-        task: TaskId,
         /// Orchestration proposed by the agent, or the project's default one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         orchestration: Option<String>,
@@ -220,16 +208,14 @@ pub enum ProjectEvent {
     /// The human decided on a pending workstream launch: `execution` is the execution it
     /// started; `None` means refused (with an optional `reason`, given to the agent).
     WorkstreamLaunchResolved {
-        task: TaskId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         execution: Option<ExecutionId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
     /// An agent of a workstream execution sent a short progress note to the parent task
-    /// (`report_progress`, §8). Journaled in the workstream's (child) project only.
+    /// (`report_progress`, §8). Journaled in the workstream only.
     WorkstreamProgressReported {
-        task: TaskId,
         execution: ExecutionId,
         /// Agent definition name (`dev`).
         agent: String,
@@ -237,9 +223,8 @@ pub enum ProjectEvent {
     },
     /// The parent supervisor sent a message to the agents of the workstream's running
     /// `execution` (`message_task` or a repeated `delegate_task`, §8). Journaled in the
-    /// workstream's (child) project.
+    /// workstream.
     WorkstreamMessageSent {
-        task: TaskId,
         execution: ExecutionId,
         /// Agent definition name of the parent supervisor.
         from: String,
@@ -249,7 +234,6 @@ pub enum ProjectEvent {
     /// §8 "Questions from a workstream"). The question is the human request `request` of
     /// `execution` (kind `ask_parent`); its answer is journaled there too.
     WorkstreamQuestionAsked {
-        task: TaskId,
         execution: ExecutionId,
         request: RequestId,
         /// Agent definition name of the asking agent.
@@ -258,7 +242,6 @@ pub enum ProjectEvent {
     },
     /// The question now waits for the human (inbox, under the parent task).
     WorkstreamQuestionEscalated {
-        task: TaskId,
         request: RequestId,
         reason: QuestionEscalation,
         /// Note of the supervisor that handed it over.
@@ -267,7 +250,6 @@ pub enum ProjectEvent {
     },
     /// The question got its (first) answer.
     WorkstreamQuestionAnswered {
-        task: TaskId,
         request: RequestId,
         /// Agent definition name of the parent supervisor; `None` = the human.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -280,6 +262,24 @@ pub enum ProjectEvent {
     StallAlertDismissed {
         execution: ExecutionId,
         alert: String,
+    },
+}
+
+/// Project journal: its free chats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ProjectEvent {
+    /// A free chat (§9) was opened: an agent session on the project outside any execution.
+    ChatCreated {
+        chat: ChatId,
+        harness: HarnessKind,
+        model: Option<String>,
+        /// Agent definition the chat runs (`chat` by default).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        /// Title shown in the chat list (the first message, shortened).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
 }
 
@@ -350,8 +350,14 @@ impl TaskParent {
     }
 }
 
-impl EventPayload for ProjectEvent {
+impl EventPayload for TaskEvent {
     const SCHEMA_VERSION: u32 = 1;
+}
+
+impl EventPayload for ProjectEvent {
+    /// Version 2: the tasks left for their own journals ([`TaskEvent`]). Journals of
+    /// version 1 are converted as a whole by the store, not event by event.
+    const SCHEMA_VERSION: u32 = 2;
 }
 
 /// Execution journal.
@@ -709,35 +715,37 @@ mod tests {
     #[test]
     fn envelope_roundtrip() {
         let env = EventEnvelope {
-            v: ProjectEvent::SCHEMA_VERSION,
+            v: TaskEvent::SCHEMA_VERSION,
             seq: 1,
             ts: Timestamp::UNIX_EPOCH,
-            event: ProjectEvent::TaskCreated {
+            event: TaskEvent::TaskCreated {
                 task: TaskId::from("t1"),
                 title: "Add login".into(),
                 description: String::new(),
                 success_criteria: vec!["Tests pass".into()],
                 ticket_url: None,
                 external_content: false,
+                projects: vec![],
                 parent: None,
             },
         };
         let line = serde_json::to_string(&env).unwrap();
         assert!(line.contains(r#""type":"task_created""#));
         assert!(!line.contains("parent"), "{line}");
-        let back: EventEnvelope<ProjectEvent> = serde_json::from_str(&line).unwrap();
+        let back: EventEnvelope<TaskEvent> = serde_json::from_str(&line).unwrap();
         assert_eq!(back, env);
     }
 
     #[test]
     fn a_workstream_names_its_parent() {
-        let event = ProjectEvent::TaskCreated {
+        let event = TaskEvent::TaskCreated {
             task: TaskId::from("child"),
             title: "Show the new field".into(),
             description: String::new(),
             success_criteria: vec![],
             ticket_url: None,
             external_content: false,
+            projects: vec![],
             parent: Some(TaskParent {
                 project: ProjectId::from("api"),
                 task: TaskId::from("mother"),
@@ -752,17 +760,14 @@ mod tests {
         assert_eq!(json["parent"]["project"], "api");
         assert_eq!(json["parent"]["agent"], "lead");
         assert_eq!(json["parent"]["start"], "after_parent");
-        let back: ProjectEvent = serde_json::from_value(json).unwrap();
+        let back: TaskEvent = serde_json::from_value(json).unwrap();
         assert_eq!(back, event);
         // A line written before workstreams existed still reads.
-        let old: ProjectEvent = serde_json::from_value(serde_json::json!({
+        let old: TaskEvent = serde_json::from_value(serde_json::json!({
             "type": "task_created", "task": "t1", "title": "Old"
         }))
         .unwrap();
-        assert!(matches!(
-            old,
-            ProjectEvent::TaskCreated { parent: None, .. }
-        ));
+        assert!(matches!(old, TaskEvent::TaskCreated { parent: None, .. }));
     }
 
     #[test]

@@ -169,6 +169,7 @@ api:
     unknown_task: "unknown task"
     wrong_answer_kind: "this request does not take this kind of answer"
     task_blocked: "a dependency of the task is not done"
+    deletion_unconfirmed: "this deletion would lose work: confirm it first"
     execution_active: "the task already has a run in progress"
     empty_text: "the text is empty"
     nested_workstream: "a workstream cannot have workstreams of its own"

@@ -582,7 +582,12 @@ async fn questions_go_to_the_supervisor_then_to_the_human() {
         )
         .await;
     assert_eq!(answered(pending).await, "One hour");
-    let q = question(service, &parent, 1).await;
+    // The task journal records it just after the agent got it.
+    let q = wait_for("the human's answer on the task", || async {
+        let q = question(service, &parent, 1).await;
+        (!q["answer"].is_null()).then_some(q)
+    })
+    .await;
     assert_eq!(q["escalated"], "supervisor");
     assert_eq!(q["answer"], "One hour");
     assert!(q["answered_by"].is_null());
