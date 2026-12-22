@@ -609,6 +609,7 @@ ui:
     search: "Chercher une tâche…"
     title: "Kanban"
   lane:
+    its_agents: "ses agents"
     finished: "terminé"
     reading: "lit"
     running_tests: "lance les tests"
@@ -834,6 +835,7 @@ ui:
       project_limit: "attend une place du projet (limite %{limit})"
       quota_paused: "attend : quota %{quota} en pause"
       ready: "démarre dans un instant"
+      task_limit: "attend : la tâche a déjà %{limit} agents au travail"
       total_limit: "attend une place HoneyPot (limite %{limit})"
     quota:
       paused: "quota %{quota} en pause"

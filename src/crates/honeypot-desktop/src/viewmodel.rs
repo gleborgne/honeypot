@@ -2799,6 +2799,10 @@ pub fn queue_text(queued: &QueuedStep) -> String {
             "ui.lifecycle.queue.harness_limit",
             &[quota(), ("limit", limit.to_string())],
         ),
+        QueueReason::TaskLimit(limit) => trf(
+            "ui.lifecycle.queue.task_limit",
+            &[("limit", limit.to_string())],
+        ),
         QueueReason::ProjectLimit(limit) => trf(
             "ui.lifecycle.queue.project_limit",
             &[("limit", limit.to_string())],

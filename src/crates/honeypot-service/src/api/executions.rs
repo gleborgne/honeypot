@@ -133,6 +133,7 @@ fn queue_of(core: &Core, id: &ExecutionId) -> Vec<QueuedView> {
         .map(|q| {
             let (reason, limit) = match q.reason {
                 QueueReason::QuotaPaused => ("quota_paused", None),
+                QueueReason::TaskLimit { limit } => ("task_limit", Some(limit)),
                 QueueReason::ProjectLimit { limit } => ("project_limit", Some(limit)),
                 QueueReason::HarnessLimit { limit } => ("harness_limit", Some(limit)),
                 QueueReason::TotalLimit { limit } => ("total_limit", Some(limit)),

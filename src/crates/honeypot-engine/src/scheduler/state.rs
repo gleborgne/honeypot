@@ -127,6 +127,8 @@ pub struct SchedulerLimits {
     /// Limit for projects without their own entry in `per_project`.
     pub default_per_project: Option<usize>,
     pub per_project: HashMap<ProjectId, usize>,
+    /// Agents of one task working at once; the others wait their turn.
+    pub per_task: Option<usize>,
     /// Delay after which a human wait is reported by [`Scheduler::long_waits`].
     pub long_wait_after: Option<Duration>,
 }
@@ -152,6 +154,11 @@ impl SchedulerLimits {
         self
     }
 
+    pub fn with_per_task(mut self, limit: usize) -> Self {
+        self.per_task = Some(limit);
+        self
+    }
+
     pub fn with_long_wait_after(mut self, delay: Duration) -> Self {
         self.long_wait_after = Some(delay);
         self
@@ -172,7 +179,7 @@ impl SchedulerLimits {
 /// Why a working agent gave its slot back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WaitReason {
-    /// Supervisor in `wait_agent`.
+    /// Agent in `wait_agent`, or asleep until the agents it created finish.
     SubAgents,
     /// Agent in `ask_human`.
     Human,
@@ -195,6 +202,10 @@ impl WaitReason {
 pub enum QueueReason {
     /// The harness/account quota is exhausted (paused).
     QuotaPaused,
+    /// The task already has its maximum of working agents.
+    TaskLimit {
+        limit: usize,
+    },
     ProjectLimit {
         limit: usize,
     },
@@ -293,6 +304,7 @@ struct Usage {
     total: usize,
     by_quota: HashMap<QuotaKey, usize>,
     by_project: HashMap<ProjectId, usize>,
+    by_task: HashMap<TaskId, usize>,
 }
 
 impl Usage {
@@ -300,6 +312,9 @@ impl Usage {
         self.total += 1;
         *self.by_quota.entry(request.quota.clone()).or_default() += 1;
         *self.by_project.entry(request.project.clone()).or_default() += 1;
+        if let Some(task) = &request.task {
+            *self.by_task.entry(task.clone()).or_default() += 1;
+        }
     }
 
     /// First rule that blocks `request`, or `None` if both levels agree.
@@ -311,6 +326,11 @@ impl Usage {
     ) -> Option<QueueReason> {
         if paused.contains(&request.quota) {
             return Some(QueueReason::QuotaPaused);
+        }
+        if let (Some(limit), Some(task)) = (limits.per_task, &request.task)
+            && self.by_task.get(task).copied().unwrap_or(0) >= limit
+        {
+            return Some(QueueReason::TaskLimit { limit });
         }
         if let Some(limit) = limits.project_limit(&request.project) {
             let used = self.by_project.get(&request.project).copied().unwrap_or(0);
@@ -729,6 +749,22 @@ mod tests {
             .find(|q| q.id == id)
             .map(|q| q.reason)
             .expect("request is queued")
+    }
+
+    #[test]
+    fn a_task_keeps_its_own_limit() {
+        let t = Instant::now();
+        let mut s = Scheduler::new(SchedulerLimits::default().with_per_task(1));
+        let (one, two) = (TaskId::new(), TaskId::new());
+        let first = s.submit(req("a", claude()).with_task(one.clone()), t);
+        let second = s.submit(req("a", claude()).with_task(one), t);
+        let other = s.submit(req("a", claude()).with_task(two), t);
+        let free = s.submit(req("a", claude()), t);
+        assert_eq!(s.schedule(t), vec![first, other, free]);
+        assert_eq!(reason_of(&s, second), QueueReason::TaskLimit { limit: 1 });
+        // A waiting agent leaves its place.
+        s.yield_slot(first, WaitReason::SubAgents, t).unwrap();
+        assert_eq!(s.schedule(t), vec![second]);
     }
 
     #[test]

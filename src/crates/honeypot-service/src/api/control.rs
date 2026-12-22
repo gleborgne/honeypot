@@ -281,11 +281,12 @@ fn journal_agents(
             step: lane.step,
             role: lane.role,
             status: match lane.status {
-                AgentStatus::Queued | AgentStatus::Running => AgentStatus::Failed,
+                live if live.is_live() => AgentStatus::Failed,
                 done => done,
             },
             repo: lane.repo,
             parent: lane.parent.map(Into::into),
+            label: lane.label,
         })
         .collect()
 }

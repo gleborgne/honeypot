@@ -45,6 +45,8 @@ pub enum QueueReason {
     HarnessLimit(u32),
     /// HoneyPot already runs its maximum of agents.
     TotalLimit(u32),
+    /// The task already has its maximum of working agents.
+    TaskLimit(u32),
     /// Next in line: it starts at once.
     Ready,
 }

@@ -750,6 +750,7 @@ pub fn queued_step(queued: &ApiQueued) -> QueuedStep {
         quota: queued.quota.clone(),
         reason: match queued.reason.as_str() {
             "quota_paused" => QueueReason::QuotaPaused,
+            "task_limit" => QueueReason::TaskLimit(limit),
             "project_limit" => QueueReason::ProjectLimit(limit),
             "harness_limit" => QueueReason::HarnessLimit(limit),
             "total_limit" => QueueReason::TotalLimit(limit),
@@ -902,6 +903,9 @@ pub fn lanes(agents: &[ApiAgent], activity: &AgentActivity, waiting: &[String]) 
                 "succeeded" | "failed" => LaneStatus::Finished,
                 // Waiting for a slot of its harness.
                 "queued" => LaneStatus::WaitingFor(harness.clone()),
+                "asleep" => {
+                    LaneStatus::WaitingFor(crate::i18n::tr("ui.lane.its_agents").to_string())
+                }
                 _ if waiting.contains(&agent.name) => {
                     LaneStatus::WaitingFor(crate::i18n::tr("ui.lane.you").to_string())
                 }

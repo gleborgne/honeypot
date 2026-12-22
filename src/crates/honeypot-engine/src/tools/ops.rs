@@ -2,15 +2,14 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use honeypot_core::HumanRequestKind;
 
 use crate::actions::run_locked_check;
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
 use crate::events::EngineEvent;
-use crate::execution::ctx::{ExecutionCtx, Scope, SupervisorState};
-use crate::execution::spawn_sub_agent;
+use crate::execution::ctx::{ExecutionCtx, Scope};
+use crate::execution::team::{Crew, SpawnSpec, Team, spawn};
 use crate::scheduler::WaitReason;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
@@ -28,7 +27,8 @@ pub(super) struct CallerView {
     pub slot: Arc<AgentSlot>,
     scope: Scope,
     workdir: PathBuf,
-    supervisor: Option<Arc<SupervisorState>>,
+    team: Arc<Team>,
+    crew: Arc<Crew>,
 }
 
 fn internal(e: impl std::fmt::Display) -> ToolError {
@@ -48,7 +48,8 @@ pub(crate) fn dispatch<'a>(
                 slot: Arc::clone(&e.slot),
                 scope: e.scope.clone(),
                 workdir: e.workdir.clone(),
-                supervisor: e.supervisor.clone(),
+                team: Arc::clone(&e.team),
+                crew: Arc::clone(&e.crew),
             })
             .ok_or_else(|| ToolError::not_found(format!("agent {agent}")))?;
         run(ctx, &caller, request).await
@@ -115,6 +116,7 @@ async fn run(
         }
         ToolRequest::ListAgents => Ok(ToolResponse::Agents {
             agents: ctx.agents(),
+            available: caller.crew.allowed.iter().map(|a| a.name.clone()).collect(),
         }),
         ToolRequest::ClaimFile { path } => Ok(ToolResponse::Claimed {
             also_claimed_by: ctx.claim(&path, &me.id),
@@ -127,19 +129,51 @@ async fn run(
             agent,
             prompt,
             repo,
+            key,
+            label,
         } => {
-            let supervisor = supervisor_of(caller)?;
-            let id = spawn_sub_agent(ctx, &me.id, supervisor, &agent, &prompt, repo)?;
-            Ok(ToolResponse::Spawned { agent: id })
+            let spec = SpawnSpec {
+                profile: agent,
+                prompt,
+                repo,
+                key,
+                label,
+            };
+            let (agent, existing) = spawn(ctx, &me.id, spec)?;
+            Ok(ToolResponse::Spawned { agent, existing })
         }
         ToolRequest::WaitAgent { agents } => {
-            let supervisor = supervisor_of(caller)?;
-            let results = wait_agents(caller, supervisor, agents).await?;
+            let results = wait_agents(caller, agents).await?;
             Ok(ToolResponse::Waited { results })
         }
+        ToolRequest::ReadResult { agent } => {
+            check_below(ctx, me, &agent)?;
+            let (status, parent) = ctx
+                .with_agent(&agent, |e| (e.info.status, e.info.parent.clone()))
+                .ok_or_else(|| ToolError::not_found(format!("agent {agent}")))?;
+            let result = parent
+                .and_then(|p| ctx.with_agent(&p, |e| Arc::clone(&e.team)))
+                .and_then(|team| team.result(&agent))
+                .flatten();
+            if result.is_some() {
+                caller.team.mark_told([agent]);
+            }
+            Ok(ToolResponse::AgentResult { status, result })
+        }
+        ToolRequest::StopAgent { agent } => {
+            check_below(ctx, me, &agent)?;
+            // On its own task: a caller that hangs up does not leave the branch half stopped.
+            let (stopper, top) = (Arc::clone(ctx), agent.clone());
+            let reason = format!("stopped by {}", me.id);
+            let agents = tokio::spawn(async move { stopper.stop_branch(&top, &reason).await })
+                .await
+                .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))?;
+            caller.team.mark_told([agent]);
+            Ok(ToolResponse::Stopped { agents })
+        }
         ToolRequest::CompleteStep { summary: _ } => {
-            let supervisor = supervisor_of(caller)?;
-            let running = supervisor.running_children();
+            supervisor_only(caller)?;
+            let running = caller.team.running();
             if !running.is_empty() {
                 let names: Vec<String> = running.iter().map(ToString::to_string).collect();
                 return Err(ToolError::refused(format!(
@@ -147,7 +181,7 @@ async fn run(
                     names.join(", ")
                 )));
             }
-            supervisor.completed.store(true, Ordering::SeqCst);
+            caller.team.complete();
             Ok(ToolResponse::Ok)
         }
         ToolRequest::WriteArtifact {
@@ -209,57 +243,46 @@ async fn run(
     }
 }
 
-pub(super) fn supervisor_of(caller: &CallerView) -> Result<&Arc<SupervisorState>, ToolError> {
-    match (&caller.supervisor, caller.info.role) {
-        (Some(supervisor), Role::Supervisor) => Ok(supervisor),
-        _ => Err(ToolError::forbidden(
+pub(super) fn supervisor_only(caller: &CallerView) -> Result<(), ToolError> {
+    if caller.info.role == Role::Supervisor {
+        Ok(())
+    } else {
+        Err(ToolError::forbidden(
             "only the supervisor of a supervised step can use this tool",
-        )),
+        ))
+    }
+}
+
+/// An agent only reads and stops the agents of its own branch.
+fn check_below(ctx: &ExecutionCtx, me: &AgentInfo, agent: &AgentId) -> Result<(), ToolError> {
+    if ctx.descendants(&me.id).contains(agent) {
+        Ok(())
+    } else {
+        Err(ToolError::invalid(format!(
+            "{agent} is not one of your agents"
+        )))
     }
 }
 
 async fn wait_agents(
     caller: &CallerView,
-    supervisor: &SupervisorState,
     agents: Vec<AgentId>,
 ) -> Result<Vec<SubAgentResult>, ToolError> {
-    let receivers = {
-        let children = lock(&supervisor.children);
-        if agents.is_empty() {
-            children
-                .iter()
-                .map(|(id, rx)| (id.clone(), rx.clone()))
-                .collect::<Vec<_>>()
-        } else {
-            let mut out = Vec::new();
-            for id in agents {
-                let rx = children.get(&id).ok_or_else(|| {
-                    ToolError::invalid(format!("{id} is not a sub-agent of this step"))
-                })?;
-                out.push((id, rx.clone()));
-            }
-            out
-        }
-    };
+    let receivers = caller.team.follow(agents)?;
     let wait = async move {
         let mut results = Vec::with_capacity(receivers.len());
-        for (id, mut rx) in receivers {
-            let result = rx
-                .wait_for(Option::is_some)
-                .await
-                .ok()
-                .and_then(|r| r.clone());
-            results.push(result.unwrap_or_else(|| SubAgentResult {
-                agent: id.clone(),
-                name: id.to_string(),
-                succeeded: false,
-                message: None,
-                error: Some("the sub-agent was stopped".to_owned()),
-            }));
+        for mut rx in receivers {
+            if let Ok(result) = rx.wait_for(Option::is_some).await {
+                results.extend(result.clone());
+            }
         }
         results
     };
-    Ok(caller.slot.wait(WaitReason::SubAgents, wait).await)
+    let results = caller.slot.wait(WaitReason::SubAgents, wait).await;
+    caller
+        .team
+        .mark_told(results.iter().map(|r| r.agent.clone()));
+    Ok(results)
 }
 
 async fn run_check(

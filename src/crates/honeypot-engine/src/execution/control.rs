@@ -198,17 +198,22 @@ impl ExecutionCtx {
         reason: &str,
     ) -> Result<(), EngineError> {
         let set: BTreeSet<&StepId> = steps.iter().collect();
-        let withdrawn: Vec<RequestId> = self.withdraw_requests(|step| set.contains(step));
+        let withdrawn: Vec<RequestId> = self.withdraw_requests(|step, _| set.contains(step));
         if !withdrawn.is_empty() {
             self.append(ExecutionEvent::RequestsWithdrawn {
                 requests: withdrawn,
                 reason: Some(reason.to_owned()),
             })?;
         }
-        for (id, slot, supervisor) in self.live_agents(|step| set.contains(step)) {
-            if let Some(supervisor) = supervisor {
-                supervisor.abort_children();
+        let agents = {
+            let _guard = lock(&self.spawn_lock);
+            let agents = self.live_agents(|step| set.contains(step));
+            for (_, _, team) in &agents {
+                team.shut_down();
             }
+            agents
+        };
+        for (id, slot, _) in agents {
             slot.release().await;
             self.set_agent_status(&id, AgentStatus::Failed);
             self.release_all_claims(&id);

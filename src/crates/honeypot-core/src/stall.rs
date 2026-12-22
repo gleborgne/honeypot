@@ -504,6 +504,7 @@ mod tests {
             role: AgentRole::StepAgent,
             repo: None,
             parent: None,
+            label: None,
         }
     }
 

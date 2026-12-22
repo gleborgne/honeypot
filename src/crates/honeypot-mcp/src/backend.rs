@@ -187,13 +187,23 @@ pub struct AgentInfo {
     pub id: String,
     pub name: String,
     pub role: String,
-    /// Current state, e.g. `running`, `waiting`, `done`.
+    /// Current state: `queued`, `running`, `asleep` (waiting for its own agents),
+    /// `succeeded` or `failed`.
     pub status: String,
+    /// Id of the agent that created it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Short name its parent gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ListAgentsResponse {
     pub agents: Vec<AgentInfo>,
+    /// Profiles you can give to `spawn_agent`.
+    #[serde(default)]
+    pub available_profiles: Vec<String>,
 }
 
 // ---- file claims ---------------------------------------------------------------------------
@@ -219,17 +229,21 @@ pub struct ReleaseFileRequest {
     pub path: String,
 }
 
-// ---- supervisor tools ----------------------------------------------------------------------
+// ---- agents created by agents ----------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SpawnAgentRequest {
-    /// Agent profile to launch, as declared in the project configuration.
+    /// Agent profile to launch: one of the `available_profiles` of `list_agents`.
     pub profile: String,
     /// Complete instructions for the new agent. It has no other context.
     pub task: String,
-    /// Optional display name.
+    /// Short name shown to the human (e.g. `query audit`).
     #[serde(default)]
     pub name: Option<String>,
+    /// Short slug, unique among the agents you create (e.g. `query-audit`): calling again
+    /// with the same key returns the existing agent instead of creating another one.
+    #[serde(default)]
+    pub key: Option<String>,
     /// Optional repository: the agent starts directly in that repository (or its worktree).
     #[serde(default)]
     pub repo: Option<String>,
@@ -238,6 +252,36 @@ pub struct SpawnAgentRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SpawnAgentResponse {
     pub agent_id: String,
+    /// True when an agent with this `key` already existed: nothing was created.
+    #[serde(default)]
+    pub existing: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReadResultRequest {
+    /// Id returned by `spawn_agent`.
+    pub agent_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReadResultResponse {
+    /// `queued`, `running`, `asleep`, `succeeded` or `failed`.
+    pub status: String,
+    /// The agent's final report (or why it failed), once it has finished.
+    #[serde(default)]
+    pub result: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct StopAgentRequest {
+    /// Id of an agent you created, directly or through another agent.
+    pub agent_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct StopAgentResponse {
+    /// Every agent that was stopped (empty when it had already finished).
+    pub stopped: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -546,6 +590,16 @@ pub trait ToolBackend: Send + Sync + 'static {
         caller: &CallerIdentity,
         req: WaitAgentRequest,
     ) -> ToolResult<WaitAgentResponse>;
+    async fn read_result(
+        &self,
+        caller: &CallerIdentity,
+        req: ReadResultRequest,
+    ) -> ToolResult<ReadResultResponse>;
+    async fn stop_agent(
+        &self,
+        caller: &CallerIdentity,
+        req: StopAgentRequest,
+    ) -> ToolResult<StopAgentResponse>;
     async fn complete_step(
         &self,
         caller: &CallerIdentity,

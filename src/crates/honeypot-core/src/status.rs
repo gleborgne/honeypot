@@ -25,7 +25,7 @@ pub enum AgentRole {
     StepAgent,
     /// The supervisor of a `supervised` step.
     Supervisor,
-    /// An agent spawned by a supervisor.
+    /// An agent created by another agent.
     SubAgent,
 }
 
@@ -36,8 +36,17 @@ pub enum AgentRunStatus {
     /// Waiting for a scheduler slot.
     Queued,
     Running,
+    /// Its turn is over but agents it created still work: it is woken up with their results.
+    Asleep,
     Succeeded,
     Failed,
+}
+
+impl AgentRunStatus {
+    /// Not finished yet (waiting, working or asleep).
+    pub fn is_live(self) -> bool {
+        matches!(self, Self::Queued | Self::Running | Self::Asleep)
+    }
 }
 
 /// Overall state of an execution.

@@ -94,7 +94,10 @@ impl ToolBackend for Fake {
         _: &CallerIdentity,
         _: ListAgentsRequest,
     ) -> ToolResult<ListAgentsResponse> {
-        Ok(ListAgentsResponse { agents: vec![] })
+        Ok(ListAgentsResponse {
+            agents: vec![],
+            available_profiles: vec![],
+        })
     }
     async fn claim_file(
         &self,
@@ -116,6 +119,7 @@ impl ToolBackend for Fake {
     ) -> ToolResult<SpawnAgentResponse> {
         Ok(SpawnAgentResponse {
             agent_id: "a-1".into(),
+            existing: false,
         })
     }
     async fn wait_agent(
@@ -127,6 +131,25 @@ impl ToolBackend for Fake {
         self.wait_started.store(true, Ordering::SeqCst);
         std::future::pending::<()>().await;
         unreachable!()
+    }
+    async fn read_result(
+        &self,
+        _: &CallerIdentity,
+        _: ReadResultRequest,
+    ) -> ToolResult<ReadResultResponse> {
+        Ok(ReadResultResponse {
+            status: "succeeded".into(),
+            result: Some("done".into()),
+        })
+    }
+    async fn stop_agent(
+        &self,
+        _: &CallerIdentity,
+        req: StopAgentRequest,
+    ) -> ToolResult<StopAgentResponse> {
+        Ok(StopAgentResponse {
+            stopped: vec![req.agent_id],
+        })
     }
     async fn complete_step(&self, _: &CallerIdentity, _: CompleteStepRequest) -> ToolResult<Ack> {
         Ok(Ack::ok())
@@ -152,6 +175,7 @@ fn identity(role: Role) -> CallerIdentity {
     CallerIdentity {
         project: "p".into(),
         execution: "e1".into(),
+        task: None,
         step: Some("s".into()),
         agent: "claude-1".into(),
         role,
@@ -249,11 +273,14 @@ async fn initialize_and_role_filtering() {
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
     // Workstreams: six tools for supervisors only, `report_progress` and `ask_parent`
     // for everyone (refused at call time outside a workstream).
-    assert_eq!(sup_tools.len(), 24);
-    assert_eq!(agent_tools.len(), 15);
+    assert_eq!(sup_tools.len(), 26);
+    assert_eq!(agent_tools.len(), 19);
+    // Every agent may create agents.
+    for t in ["spawn_agent", "wait_agent", "read_result", "stop_agent"] {
+        assert!(sup_tools.iter().any(|n| n == t));
+        assert!(agent_tools.iter().any(|n| n == t));
+    }
     for t in [
-        "spawn_agent",
-        "wait_agent",
         "complete_step",
         "delegate_task",
         "wait_task",
@@ -275,11 +302,7 @@ async fn initialize_and_role_filtering() {
 
     // Hidden tool is not callable by a non-supervisor.
     let denied = h
-        .call(
-            agent.expose(),
-            "spawn_agent",
-            json!({"profile":"x","task":"y"}),
-        )
+        .call(agent.expose(), "complete_step", json!({"summary":"x"}))
         .await;
     assert_eq!(denied["error"]["code"], -32602);
     let allowed = h

@@ -28,9 +28,10 @@ use honeypot_mcp::{
     CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest, ListAgentsRequest,
     ListAgentsResponse, McpServerHandle, PermissionDecision as McpDecision, PermissionRequest,
     ProposeTaskRequest, ProposeTaskResponse, ReadMessagesRequest, ReadMessagesResponse,
-    ReleaseFileRequest, Role as McpRole, RunCheckRequest, RunCheckResponse, ScratchpadReadRequest,
-    ScratchpadReadResponse, ScratchpadScope as McpScratchpadScope, ScratchpadWriteRequest,
-    SendMessageRequest, SessionRegistry, SpawnAgentRequest, SpawnAgentResponse,
+    ReadResultRequest, ReadResultResponse, ReleaseFileRequest, Role as McpRole, RunCheckRequest,
+    RunCheckResponse, ScratchpadReadRequest, ScratchpadReadResponse,
+    ScratchpadScope as McpScratchpadScope, ScratchpadWriteRequest, SendMessageRequest,
+    SessionRegistry, SpawnAgentRequest, SpawnAgentResponse, StopAgentRequest, StopAgentResponse,
     SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult, VerdictKind,
     WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest,
 };
@@ -108,6 +109,7 @@ fn status_name(status: AgentStatus) -> &'static str {
     match status {
         AgentStatus::Queued => "queued",
         AgentStatus::Running => "running",
+        AgentStatus::Asleep => "asleep",
         AgentStatus::Succeeded => "succeeded",
         AgentStatus::Failed => "failed",
     }
@@ -369,7 +371,8 @@ impl ToolBackend for McpBackend {
         _req: ListAgentsRequest,
     ) -> ToolResult<ListAgentsResponse> {
         match self.call(caller, ToolRequest::ListAgents).await? {
-            ToolResponse::Agents { agents } => Ok(ListAgentsResponse {
+            ToolResponse::Agents { agents, available } => Ok(ListAgentsResponse {
+                available_profiles: available,
                 agents: agents
                     .into_iter()
                     .map(|a| McpAgentInfo {
@@ -377,6 +380,8 @@ impl ToolBackend for McpBackend {
                         name: a.name,
                         role: role_name(a.role).to_owned(),
                         status: status_name(a.status).to_owned(),
+                        parent: a.parent.map(|p| p.to_string()),
+                        label: a.label,
                     })
                     .collect(),
             }),
@@ -412,8 +417,8 @@ impl ToolBackend for McpBackend {
             .await
     }
 
-    /// `profile` is the agent definition, `task` its prompt; `name` is not used
-    /// (the engine names runs `<agent>-<n>`).
+    /// `profile` is the agent definition, `task` its prompt, `name` a label (the engine
+    /// names runs `<agent>-<n>`).
     async fn spawn_agent(
         &self,
         caller: &CallerIdentity,
@@ -423,10 +428,13 @@ impl ToolBackend for McpBackend {
             agent: req.profile,
             prompt: req.task,
             repo: req.repo,
+            key: req.key,
+            label: req.name,
         };
         match self.call(caller, request).await? {
-            ToolResponse::Spawned { agent } => Ok(SpawnAgentResponse {
+            ToolResponse::Spawned { agent, existing } => Ok(SpawnAgentResponse {
                 agent_id: agent.to_string(),
+                existing,
             }),
             other => Err(unexpected(&other)),
         }
@@ -455,6 +463,39 @@ impl ToolBackend for McpBackend {
                     },
                 })
             }
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    async fn read_result(
+        &self,
+        caller: &CallerIdentity,
+        req: ReadResultRequest,
+    ) -> ToolResult<ReadResultResponse> {
+        let request = ToolRequest::ReadResult {
+            agent: AgentId::from(req.agent_id),
+        };
+        match self.call(caller, request).await? {
+            ToolResponse::AgentResult { status, result } => Ok(ReadResultResponse {
+                status: status_name(status).to_owned(),
+                result: result.and_then(|r| r.message.or(r.error)),
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    async fn stop_agent(
+        &self,
+        caller: &CallerIdentity,
+        req: StopAgentRequest,
+    ) -> ToolResult<StopAgentResponse> {
+        let request = ToolRequest::StopAgent {
+            agent: AgentId::from(req.agent_id),
+        };
+        match self.call(caller, request).await? {
+            ToolResponse::Stopped { agents } => Ok(StopAgentResponse {
+                stopped: agents.iter().map(ToString::to_string).collect(),
+            }),
             other => Err(unexpected(&other)),
         }
     }
@@ -603,6 +644,7 @@ mod tests {
         let identity = CallerIdentity {
             project: "p".into(),
             execution: "e1".into(),
+            task: None,
             step: Some("s".into()),
             agent: "dev-1".into(),
             role: McpRole::Agent,

@@ -609,6 +609,7 @@ ui:
     search: "Search a task…"
     title: "Kanban"
   lane:
+    its_agents: "its agents"
     finished: "finished"
     reading: "reading"
     running_tests: "running tests"
@@ -834,6 +835,7 @@ ui:
       project_limit: "waits for a project slot (limit %{limit})"
       quota_paused: "waits: %{quota} quota paused"
       ready: "starts in a moment"
+      task_limit: "waits: the task already has %{limit} agents working"
       total_limit: "waits for a HoneyPot slot (limit %{limit})"
     quota:
       paused: "%{quota} quota paused"

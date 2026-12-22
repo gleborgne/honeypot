@@ -25,7 +25,7 @@ use honeypot_core::{
 };
 use honeypot_engine::TaskSpec;
 use honeypot_engine::artifacts::{SUMMARY_MD, TASK_MD};
-use honeypot_engine::tools::{AgentStatus, Role, ToolError};
+use honeypot_engine::tools::{Role, ToolError};
 use honeypot_engine::workstreams::{
     ChildRef, DelegateAction, DelegateOutcome, DelegateRequest, ParentInput, ParentRef,
     ProgressView, QuestionView, WorkstreamHost, WorkstreamSummary,
@@ -624,10 +624,11 @@ fn parent_supervisor_running(core: &Core, parent: &TaskParent) -> bool {
     };
     match agent {
         Some(agent) => core.engine.supervisor_running(&exec, &agent),
-        None => core.engine.agents(&exec).iter().any(|a| {
-            a.role == Role::Supervisor
-                && matches!(a.status, AgentStatus::Queued | AgentStatus::Running)
-        }),
+        None => core
+            .engine
+            .agents(&exec)
+            .iter()
+            .any(|a| a.role == Role::Supervisor && a.status.is_live()),
     }
 }
 

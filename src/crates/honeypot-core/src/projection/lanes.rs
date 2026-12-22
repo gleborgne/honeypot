@@ -23,8 +23,10 @@ pub struct AgentLane {
     pub role: AgentRole,
     pub status: AgentRunStatus,
     pub repo: Option<String>,
-    /// Running id of the supervisor of a sub-agent.
+    /// Running id of the agent that created it.
     pub parent: Option<String>,
+    /// Short name its parent gave it.
+    pub label: Option<String>,
 }
 
 /// The agents of an execution, in registration order. When an id is registered again
@@ -41,6 +43,7 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                 role,
                 repo,
                 parent,
+                label,
             } => {
                 let lane = AgentLane {
                     id: agent.clone(),
@@ -50,6 +53,7 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                     status: AgentRunStatus::Queued,
                     repo: repo.clone(),
                     parent: parent.clone(),
+                    label: label.clone(),
                 };
                 match out.iter_mut().find(|l| l.id == *agent) {
                     Some(existing) => *existing = lane,
@@ -101,6 +105,7 @@ mod tests {
             role,
             repo: None,
             parent: parent.map(str::to_owned),
+            label: None,
         }
     }
 

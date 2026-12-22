@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedAgentStep, ResolvedSupervisedStep};
@@ -18,7 +17,8 @@ use honeypot_mcp::{
     CallerIdentity, SessionRegistry, SessionToken, TOKEN_ENV_VAR, acp_mcp_server,
     claude_long_wait_env, claude_mcp_config,
 };
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
 
 use crate::artifacts::{HUMAN_FEEDBACK_MD, TASK_MD};
 use crate::error::EngineError;
@@ -27,19 +27,21 @@ use crate::mcp::{answer_text, mcp_role};
 use crate::messages::{InboxMessage, LiveSession, journal_output};
 use crate::scheduler::{AgentRequest, QuotaKey, WaitReason};
 use crate::slot::AgentSlot;
-use crate::sync::lock;
 use crate::tools::{
     AgentId, AgentStatus, Role, SubAgentResult, ToolError, ToolRequest, engine_tool_name,
 };
 
-use super::ctx::{ExecutionCtx, ParkedRequest, Scope, SupervisorState, min_limit};
+use super::ctx::{ExecutionCtx, NewAgent, ParkedRequest, Registered, Scope, min_limit};
 use super::flow::{StepFail, StepOutcome, StepResult};
+use super::team::{Crew, Ending, Grant, Team};
 use super::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP};
 
-/// One agent run: a session that plays one turn.
+/// One agent run: a session that plays its first turn, then one more each time it is woken
+/// up.
 pub(crate) struct AgentRun {
     pub id: AgentId,
     pub slot: Arc<AgentSlot>,
+    pub team: Arc<Team>,
     pub agent: ResolvedAgent,
     pub step: StepId,
     pub role: Role,
@@ -171,6 +173,7 @@ fn mcp_session(
     let token = link.registry.register(CallerIdentity {
         project: ctx.project.to_string(),
         execution: ctx.id.to_string(),
+        task: Some(ctx.task.id.to_string()),
         step: Some(run.step.to_string()),
         agent: run.id.to_string(),
         role: mcp_role(run.role),
@@ -179,7 +182,7 @@ fn mcp_session(
     env.insert(ENV_MCP_URL.to_owned(), link.url.clone());
     let config = match run.agent.harness {
         // ACP connectors (`session/new`): an `mcpServers` array.
-        HarnessKind::Codex => serde_json::json!({
+        HarnessKind::Codex | HarnessKind::Antigravity => serde_json::json!({
             "mcpServers": [acp_mcp_server(&link.url, &token)]
         }),
         // Claude Code `--mcp-config` (also the default shape for other harnesses).
@@ -250,8 +253,10 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
         return Ok(Attempt::Failed(format!("no harness registered for {kind}")));
     };
     let bridged = ctx.services.harnesses.bridges_tools(kind);
-    let permissions = run.agent.permissions.clone();
-    ctx.with_agent(&run.id, |e| e.permissions = permissions);
+    ctx.with_agent(&run.id, |e| {
+        e.permissions = run.agent.permissions.clone();
+        e.grant = Some(Grant::of(&run.agent));
+    });
     // Session to resume (after a long human wait) and the prompt to send to it.
     let mut resume: Option<(String, String)> = None;
     loop {
@@ -572,15 +577,24 @@ async fn play_turn(
                 while let Ok(message) = inbox.try_recv() {
                     held.push(message);
                 }
-                if held.is_empty() {
+                let news = if held.is_empty() {
+                    sleep_until_news(ctx, run, inbox, &mut held).await
+                } else {
+                    None
+                };
+                if held.is_empty() && news.is_none() {
                     return Ok(Turn::End(Attempt::Completed(last_message)));
                 }
-                // Messages written during the turn: one more turn answers them.
+                // One more turn: messages written meanwhile, results of its own agents.
                 let ids: Vec<String> = held.iter().map(|m| m.id.clone()).collect();
-                let merged = UserMessage::merge(held.drain(..).map(|m| m.message));
+                let merged = UserMessage::merge(
+                    news.map(UserMessage::text)
+                        .into_iter()
+                        .chain(held.drain(..).map(|m| m.message)),
+                );
                 if let Err(e) = session.send(merged).await {
                     return Ok(Turn::End(Attempt::Failed(format!(
-                        "cannot send the human message: {e}"
+                        "cannot start another turn: {e}"
                     ))));
                 }
                 for message in ids {
@@ -611,6 +625,47 @@ async fn play_turn(
             }
         }
     }
+}
+
+/// The turn is over. An agent is finished when its whole branch is: while agents it created
+/// still work, it sleeps (its slot goes to another agent), until they have all finished or
+/// somebody writes to it. Returns what to tell it; human messages go to `held`. `None` and
+/// nothing held: it is finished.
+async fn sleep_until_news(
+    ctx: &ExecutionCtx,
+    run: &AgentRun,
+    inbox: &mut mpsc::UnboundedReceiver<InboxMessage>,
+    held: &mut Vec<InboxMessage>,
+) -> Option<String> {
+    if run.team.is_completed() {
+        return None;
+    }
+    if !run.team.running().is_empty() {
+        ctx.set_agent_status(&run.id, AgentStatus::Asleep);
+        let nap = async {
+            while !run.team.running().is_empty() && !ctx.has_mail(&run.id) {
+                tokio::select! {
+                    Some(message) = inbox.recv() => {
+                        held.push(message);
+                        break;
+                    }
+                    () = run.team.wake.notified() => {}
+                }
+            }
+            ctx.wait_resumed().await;
+        };
+        run.slot.wait(WaitReason::SubAgents, nap).await;
+        ctx.set_agent_status(&run.id, AgentStatus::Running);
+        while let Ok(message) = inbox.try_recv() {
+            held.push(message);
+        }
+        return ctx.wake_prompt(&run.id, &run.team);
+    }
+    // Results it never asked for; a message it never read does not hold it back.
+    run.team
+        .has_untold()
+        .then(|| ctx.wake_prompt(&run.id, &run.team))
+        .flatten()
 }
 
 fn log_tool_error(run: &AgentRun, tool: &str, error: &ToolError) {
@@ -727,10 +782,8 @@ fn missing_outputs(scope: &Scope, outputs: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn workdir_of(ctx: &ExecutionCtx, id: &AgentId) -> Result<PathBuf, EngineError> {
-    ctx.with_agent(id, |e| e.workdir.clone())
-        .ok_or_else(|| EngineError::Invalid(format!("agent {id} is not registered")))
-}
+/// Why agents are stopped with the one that created them.
+const PARENT_ENDED: &str = "stopped: the agent that created it is over";
 
 // ---------------------------------------------------------------------------
 // agent step
@@ -753,25 +806,39 @@ pub(crate) async fn agent_step(
     ctx.materialize(scope, inputs.iter().map(String::as_str))
         .await?;
     let prompt = build_prompt(ctx, scope, &inputs, &outputs, None);
-    let (agent_id, slot) = ctx.register_agent(
-        &step.agent.name,
-        id,
-        Role::StepAgent,
+    let Registered {
+        id: agent_id,
+        slot,
+        team,
+        workdir,
+    } = ctx.register_agent(NewAgent {
+        name: &step.agent.name,
+        step: id,
+        role: Role::StepAgent,
         scope,
-        step.workdir.clone(),
-        None,
-        None,
-    )?;
+        repo: step.workdir.clone(),
+        parent: None,
+        label: None,
+        depth: 0,
+        crew: Arc::new(Crew {
+            allowed: ctx.resolved.agents.clone(),
+            recipe: false,
+            max_agents: scope.max_agents,
+        }),
+        bounded_by: None,
+    })?;
     let mut run = AgentRun {
-        workdir: workdir_of(ctx, &agent_id)?,
+        workdir,
         id: agent_id.clone(),
         slot,
+        team,
         agent: step.agent.clone(),
         step: id.clone(),
         role: Role::StepAgent,
         prompt,
     };
     let outcome = run_with_fallback(ctx, &mut run, Some(id)).await;
+    ctx.stop_descendants(&agent_id, PARENT_ENDED).await;
     ctx.release_all_claims(&agent_id);
     let result = match outcome? {
         AgentOutcome::Completed(_) => {
@@ -804,9 +871,9 @@ pub(crate) async fn agent_step(
 
 fn supervisor_instructions(step: &ResolvedSupervisedStep, max_agents: Option<u32>) -> String {
     let mut out = String::from(
-        "## Supervision\n\nYou coordinate sub-agents. Start them with `spawn_agent`, wait for \
-         them with `wait_agent`, then call `complete_step` once their work is done \
-         (it is refused while a sub-agent runs).\n\nAllowed agents:\n\n",
+        "## Supervision\n\nYou coordinate sub-agents. Start them with `spawn_agent`, then wait \
+         for them with `wait_agent` or end your turn: you are woken up with their results. \
+         Call `complete_step` once their work is done (it is refused while a sub-agent runs).\n\nAllowed agents:\n\n",
     );
     for agent in &step.allowed_agents {
         out.push_str(&format!("- {}\n", agent.name));
@@ -835,52 +902,45 @@ pub(crate) async fn supervised_step(
         instructions.push('\n');
     }
     let prompt = build_prompt(ctx, scope, &inputs, &outputs, Some(&instructions));
-    let supervisor = Arc::new(SupervisorState {
-        step: id.clone(),
-        allowed: step.allowed_agents.clone(),
-        max_agents: min_limit(step.max_agents, scope.max_agents),
-        scope: scope.clone(),
-        children: Default::default(),
-        handles: Default::default(),
-        completed: AtomicBool::new(false),
-    });
-    let (agent_id, slot) = ctx.register_agent(
-        &step.supervisor.name,
-        id,
-        Role::Supervisor,
+    let Registered {
+        id: agent_id,
+        slot,
+        team,
+        workdir,
+    } = ctx.register_agent(NewAgent {
+        name: &step.supervisor.name,
+        step: id,
+        role: Role::Supervisor,
         scope,
-        None,
-        None,
-        Some(Arc::clone(&supervisor)),
-    )?;
+        repo: None,
+        parent: None,
+        label: None,
+        depth: 0,
+        crew: Arc::new(Crew {
+            allowed: step.allowed_agents.clone(),
+            recipe: true,
+            max_agents: min_limit(step.max_agents, scope.max_agents),
+        }),
+        bounded_by: None,
+    })?;
     let mut run = AgentRun {
-        workdir: workdir_of(ctx, &agent_id)?,
+        workdir,
         id: agent_id.clone(),
         slot,
+        team: Arc::clone(&team),
         agent: step.supervisor.clone(),
         step: id.clone(),
         role: Role::Supervisor,
         prompt,
     };
     let outcome = run_with_fallback(ctx, &mut run, Some(id)).await;
-    // Sub-agents still running when the supervisor stops are stopped too.
-    let leftovers = supervisor.running_children();
-    supervisor.abort_children();
-    for child in &leftovers {
-        if let Some(slot) = ctx.with_agent(child, |e| Arc::clone(&e.slot)) {
-            slot.release().await;
-        }
-        ctx.set_agent_status(child, AgentStatus::Failed);
-        ctx.release_all_claims(child);
-    }
+    ctx.stop_descendants(&agent_id, PARENT_ENDED).await;
     ctx.release_all_claims(&agent_id);
     let result = match outcome? {
-        AgentOutcome::Completed(_) if !supervisor.completed.load(Ordering::SeqCst) => {
-            Err(StepFail::Failed(format!(
-                "supervisor {} ended without calling complete_step",
-                run.agent.name
-            )))
-        }
+        AgentOutcome::Completed(_) if !team.is_completed() => Err(StepFail::Failed(format!(
+            "supervisor {} ended without calling complete_step",
+            run.agent.name
+        ))),
         AgentOutcome::Completed(_) => {
             adopt_bare_outputs(ctx, scope, id, &outputs)?;
             let missing = missing_outputs(scope, &outputs);
@@ -904,89 +964,56 @@ pub(crate) async fn supervised_step(
     result
 }
 
-/// `spawn_agent`: starts a sub-agent of `supervisor` on its own task.
-pub(crate) fn spawn_sub_agent(
-    ctx: &Arc<ExecutionCtx>,
-    parent: &AgentId,
-    supervisor: &Arc<SupervisorState>,
-    name: &str,
+/// Runs an agent created by another agent (see `team::spawn`) on its own task.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_sub_agent(
+    ctx: Arc<ExecutionCtx>,
+    registered: Registered,
+    agent: ResolvedAgent,
+    scope: &Scope,
+    step: StepId,
     prompt: &str,
-    repo: Option<String>,
-) -> Result<AgentId, ToolError> {
-    if supervisor.completed.load(Ordering::SeqCst) {
-        return Err(ToolError::refused("the step is already completed"));
-    }
-    let agent = supervisor
-        .allowed
-        .iter()
-        .find(|a| a.name == name)
-        .cloned()
-        .ok_or_else(|| {
-            ToolError::forbidden(format!("agent {name:?} is not allowed in this step"))
-        })?;
-    if let Some(max) = supervisor.max_agents
-        && supervisor.running_children().len() >= max as usize
-    {
-        return Err(ToolError::refused(format!(
-            "{max} sub-agent(s) already running: wait for one first"
-        )));
-    }
-    let (id, slot) = ctx.register_agent(
-        name,
-        &supervisor.step,
-        Role::SubAgent,
-        &supervisor.scope,
-        repo,
-        Some(parent.clone()),
-        None,
-    )?;
-    let full_prompt = build_prompt(ctx, &supervisor.scope, &[], &[], Some(prompt));
+    ending: Arc<Ending>,
+    parent: Arc<Team>,
+) -> AbortHandle {
     let mut run = AgentRun {
-        workdir: workdir_of(ctx, &id)?,
-        id: id.clone(),
-        slot,
+        workdir: registered.workdir,
+        id: registered.id,
+        slot: registered.slot,
+        team: registered.team,
         agent,
-        step: supervisor.step.clone(),
+        step,
         role: Role::SubAgent,
-        prompt: full_prompt,
+        prompt: build_prompt(&ctx, scope, &[], &[], Some(prompt)),
     };
-    let (tx, rx) = watch::channel(None);
-    lock(&supervisor.children).insert(id.clone(), rx);
-    let task_ctx = Arc::clone(ctx);
-    let handle = tokio::spawn(async move {
-        let outcome = run_with_fallback(&task_ctx, &mut run, None).await;
-        task_ctx.release_all_claims(&run.id);
-        let result = match outcome {
-            Ok(AgentOutcome::Completed(message)) => SubAgentResult {
-                agent: run.id.clone(),
-                name: run.agent.name.clone(),
-                succeeded: true,
-                message,
-                error: None,
-            },
-            Ok(AgentOutcome::Failed(error)) => SubAgentResult {
-                agent: run.id.clone(),
-                name: run.agent.name.clone(),
-                succeeded: false,
-                message: None,
-                error: Some(error),
-            },
-            Err(e) => SubAgentResult {
-                agent: run.id.clone(),
-                name: run.agent.name.clone(),
-                succeeded: false,
-                message: None,
-                error: Some(e.to_string()),
-            },
+    tokio::spawn(async move {
+        let outcome = run_with_fallback(&ctx, &mut run, None).await;
+        if !ending.claim() {
+            return; // Stopped meanwhile: who stopped it says so.
+        }
+        // Claimed first: nobody can cut this clean-up short.
+        ctx.stop_descendants(&run.id, PARENT_ENDED).await;
+        ctx.release_all_claims(&run.id);
+        let (message, error) = match outcome {
+            Ok(AgentOutcome::Completed(message)) => (message, None),
+            Ok(AgentOutcome::Failed(error)) => (None, Some(error)),
+            Err(e) => (None, Some(e.to_string())),
         };
-        let status = if result.succeeded {
+        let succeeded = error.is_none();
+        let status = if succeeded {
             AgentStatus::Succeeded
         } else {
             AgentStatus::Failed
         };
-        task_ctx.set_agent_status(&run.id, status);
-        let _ = tx.send(Some(result));
-    });
-    lock(&supervisor.handles).push(handle);
-    Ok(id)
+        ctx.set_agent_status(&run.id, status);
+        ending.publish(SubAgentResult {
+            agent: run.id.clone(),
+            name: run.agent.name.clone(),
+            succeeded,
+            message,
+            error,
+        });
+        parent.wake.notify_one();
+    })
+    .abort_handle()
 }

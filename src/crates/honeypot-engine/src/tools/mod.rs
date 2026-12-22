@@ -75,8 +75,11 @@ pub struct AgentInfo {
     pub role: Role,
     pub status: AgentStatus,
     pub repo: Option<String>,
-    /// The supervisor of a sub-agent.
+    /// The agent that created it.
     pub parent: Option<AgentId>,
+    /// Short name its parent gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,16 +216,31 @@ pub enum ToolRequest {
     ReleaseFile {
         path: String,
     },
+    /// Creates an agent below the caller. Returns at once.
     SpawnAgent {
         agent: String,
         prompt: String,
+        /// Absent: the repository of the caller.
         #[serde(default)]
         repo: Option<String>,
+        /// Calling again with the same key returns the existing agent.
+        #[serde(default)]
+        key: Option<String>,
+        #[serde(default)]
+        label: Option<String>,
     },
     WaitAgent {
-        /// Empty: every sub-agent of the step.
+        /// Empty: every agent the caller created.
         #[serde(default)]
         agents: Vec<AgentId>,
+    },
+    /// Status of an agent below the caller, with its result once it ended.
+    ReadResult {
+        agent: AgentId,
+    },
+    /// Stops an agent below the caller, and everything below it.
+    StopAgent {
+        agent: AgentId,
     },
     CompleteStep {
         #[serde(default)]
@@ -330,6 +348,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "release_file",
     "spawn_agent",
     "wait_agent",
+    "read_result",
+    "stop_agent",
     "complete_step",
     "write_artifact",
     "submit_verdict",
@@ -397,6 +417,9 @@ pub enum ToolResponse {
     },
     Agents {
         agents: Vec<AgentInfo>,
+        /// Profiles the caller can create agents from.
+        #[serde(default)]
+        available: Vec<String>,
     },
     Claimed {
         /// Other agents that announced the same file (indicative, not a lock).
@@ -404,6 +427,16 @@ pub enum ToolResponse {
     },
     Spawned {
         agent: AgentId,
+        /// The agent already existed (same `key`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        existing: bool,
+    },
+    AgentResult {
+        status: AgentStatus,
+        result: Option<SubAgentResult>,
+    },
+    Stopped {
+        agents: Vec<AgentId>,
     },
     Waited {
         results: Vec<SubAgentResult>,
@@ -608,11 +641,13 @@ impl EngineTools {
                     agent: agent.to_owned(),
                     prompt: prompt.to_owned(),
                     repo: repo.map(str::to_owned),
+                    key: None,
+                    label: None,
                 },
             )
             .await?
         {
-            ToolResponse::Spawned { agent } => Ok(agent),
+            ToolResponse::Spawned { agent, .. } => Ok(agent),
             other => Err(unexpected(other)),
         }
     }
@@ -636,7 +671,7 @@ impl EngineTools {
 
     pub async fn list_agents(&self, caller: &Caller) -> Result<Vec<AgentInfo>, ToolError> {
         match self.call(caller, ToolRequest::ListAgents).await? {
-            ToolResponse::Agents { agents } => Ok(agents),
+            ToolResponse::Agents { agents, .. } => Ok(agents),
             other => Err(unexpected(other)),
         }
     }
@@ -687,6 +722,7 @@ mod tests {
         // Round trip of a response.
         let json = serde_json::to_value(ToolResponse::Spawned {
             agent: AgentId::from("dev-2"),
+            existing: false,
         })
         .unwrap();
         assert_eq!(

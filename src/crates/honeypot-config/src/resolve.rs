@@ -49,6 +49,11 @@ pub struct ResolvedOrchestration {
     pub hash: String,
     pub project: ResolvedProject,
     pub root: ResolvedScope,
+    /// Every agent of the project, by name: the profiles an agent may create sub-agents
+    /// from when its step does not restrict them. Not covered by `hash`: it describes what
+    /// is available, not what the orchestration runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<ResolvedAgent>,
 }
 
 impl ResolvedOrchestration {
@@ -334,6 +339,11 @@ pub fn resolve_with(
         return Err(ResolveError::InvalidCatalog(resolver.errors));
     }
 
+    let agents = resolver
+        .agents
+        .keys()
+        .filter_map(|name| resolver.agent_inner(name, &root_file.value, None, &[], &mut Vec::new()))
+        .collect();
     let config = &entry.config.value;
     let mut resolved = ResolvedOrchestration {
         format: RESOLVED_FORMAT,
@@ -346,6 +356,7 @@ pub fn resolve_with(
             permissions: config.permissions.with_learned(&config.learned_permissions),
         },
         root,
+        agents,
     };
     resolved.hash = resolved.compute_hash();
     Ok(resolved)
@@ -753,6 +764,24 @@ mod tests {
             resolve_agent(&catalog, "nope", "a"),
             Err(ResolveError::UnknownProject(_))
         ));
+    }
+
+    #[test]
+    fn lists_every_agent_of_the_project_outside_the_hash() {
+        let catalog = layered("permissions: { network: allow }", "", "");
+        let mut resolved = resolve(&catalog, "p", "parent").unwrap();
+        assert_eq!(resolved.agents.len(), 1);
+        assert_eq!(
+            resolved.agents[0].permissions.network,
+            mode(PermissionMode::Allow)
+        );
+        assert!(resolved.verify_hash());
+        resolved.agents.clear();
+        assert!(resolved.verify_hash());
+        // Configurations frozen before the list existed still load.
+        let json = serde_json::to_value(&resolved).unwrap();
+        assert!(json.get("agents").is_none());
+        serde_json::from_value::<ResolvedOrchestration>(json).unwrap();
     }
 
     #[test]

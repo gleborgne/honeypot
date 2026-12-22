@@ -14,7 +14,7 @@ use crate::workstreams::{
 };
 
 use super::ToolRequest;
-use super::ops::{CallerView, supervisor_of};
+use super::ops::{CallerView, supervisor_only};
 use super::{ToolError, ToolResponse};
 
 fn host(ctx: &ExecutionCtx) -> Result<Arc<dyn WorkstreamHost>, ToolError> {
@@ -25,7 +25,7 @@ fn host(ctx: &ExecutionCtx) -> Result<Arc<dyn WorkstreamHost>, ToolError> {
 
 /// The caller as a parent: a supervisor of a task that is not itself a workstream.
 fn parent_ref(ctx: &ExecutionCtx, caller: &CallerView) -> Result<ParentRef, ToolError> {
-    supervisor_of(caller)?;
+    supervisor_only(caller)?;
     if ctx.task.parent.is_some() {
         return Err(ToolError::refused(
             "this task is itself a workstream: workstreams go one level deep only",

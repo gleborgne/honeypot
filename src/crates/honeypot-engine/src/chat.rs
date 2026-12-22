@@ -342,6 +342,7 @@ async fn start_chat(services: &Arc<Services>, spec: ChatSpec) -> Result<Arc<Chat
         let t = link.registry.register(CallerIdentity {
             project: spec.project.to_string(),
             execution: spec.chat.to_string(),
+            task: None,
             step: None,
             agent: CHAT_AGENT.to_owned(),
             role: McpRole::Chat,
@@ -349,7 +350,7 @@ async fn start_chat(services: &Arc<Services>, spec: ChatSpec) -> Result<Arc<Chat
         env.insert(TOKEN_ENV_VAR.to_owned(), t.expose().to_owned());
         env.insert(ENV_MCP_URL.to_owned(), link.url.clone());
         mcp_config = Some(match kind {
-            HarnessKind::Codex => {
+            HarnessKind::Codex | HarnessKind::Antigravity => {
                 serde_json::json!({ "mcpServers": [acp_mcp_server(&link.url, &t)] })
             }
             _ => claude_mcp_config(&link.url, &t),

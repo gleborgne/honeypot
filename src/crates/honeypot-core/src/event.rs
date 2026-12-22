@@ -476,11 +476,14 @@ pub enum ExecutionEvent {
         role: AgentRole,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         repo: Option<String>,
-        /// Running id of the supervisor of a sub-agent.
+        /// Running id of the agent that created it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<String>,
+        /// Short name its parent gave it ("query audit").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
     },
-    /// An agent went queued, running, succeeded or failed.
+    /// An agent went queued, running, asleep, succeeded or failed.
     AgentStatusChanged {
         step: StepId,
         agent: String,

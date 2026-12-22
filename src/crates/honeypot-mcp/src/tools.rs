@@ -15,24 +15,40 @@ use crate::identity::{CallerIdentity, Role};
 pub struct ToolSpec {
     pub name: &'static str,
     pub description: &'static str,
-    /// Listed and callable only for [`Role::Supervisor`].
-    pub supervisor_only: bool,
     pub input_schema: Value,
 }
 
 impl ToolSpec {
     pub fn visible_to(&self, role: Role) -> bool {
-        visible(self.name, self.supervisor_only, role)
+        visible(self.name, role)
     }
 }
 
+/// Tools of the supervisor of a supervised step.
+const SUPERVISOR_TOOLS: &[&str] = &[
+    "complete_step",
+    "delegate_task",
+    "wait_task",
+    "task_status",
+    "message_task",
+    "answer_question",
+    "escalate_question",
+];
+
+/// Tools that create and follow agents: every agent of a run has them, chats do not.
+const TEAM_TOOLS: &[&str] = &["spawn_agent", "wait_agent", "read_result", "stop_agent"];
+
 /// Role gating: the concierge sees only its own tools (plus the permission prompt, which
 /// the engine always denies for it); no other role sees them.
-fn visible(name: &str, supervisor_only: bool, role: Role) -> bool {
-    let concierge_tool = CONCIERGE_TOOLS.contains(&name);
+fn visible(name: &str, role: Role) -> bool {
+    if CONCIERGE_TOOLS.contains(&name) {
+        return role == Role::Concierge;
+    }
     match role {
-        Role::Concierge => concierge_tool || name == "request_permission",
-        _ => !concierge_tool && (!supervisor_only || role == Role::Supervisor),
+        Role::Concierge => name == "request_permission",
+        Role::Supervisor => true,
+        Role::Agent => !SUPERVISOR_TOOLS.contains(&name),
+        Role::Chat => !SUPERVISOR_TOOLS.contains(&name) && !TEAM_TOOLS.contains(&name),
     }
 }
 
@@ -47,15 +63,10 @@ fn schema_of<T: JsonSchema>() -> Value {
     v
 }
 
-fn spec<T: JsonSchema>(
-    name: &'static str,
-    description: &'static str,
-    supervisor_only: bool,
-) -> ToolSpec {
+fn spec<T: JsonSchema>(name: &'static str, description: &'static str) -> ToolSpec {
     ToolSpec {
         name,
         description,
-        supervisor_only,
         input_schema: schema_of::<T>(),
     }
 }
@@ -68,97 +79,96 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Ask the human operator a question and wait for the answer. Use it only when you are \
              blocked on a decision that cannot be inferred from the code, the task or the \
              documentation. Blocks until the human replies, which may take a long time.",
-            false,
         ),
         spec::<PermissionRequest>(
             "request_permission",
             "Permission prompt: decide whether the agent may use a tool with a given input. \
              Returns {\"behavior\":\"allow\",\"updatedInput\":...} or \
              {\"behavior\":\"deny\",\"message\":...}. Blocks until a decision is made.",
-            false,
         ),
         spec::<RunCheckRequest>(
             "run_check",
             "Run a named project check (build, tests, lint...) in your workspace and get its \
              result. Prefer this over running the command yourself: the check is serialized with \
              other agents so results are reliable. Blocks until the check finishes.",
-            false,
         ),
         spec::<ScratchpadReadRequest>(
             "scratchpad_read",
             "Read the shared scratchpad: the notes of all agents of this execution, or the \
              durable notes of the project (scope `project`).",
-            false,
         ),
         spec::<ScratchpadWriteRequest>(
             "scratchpad_write",
             "Write to the shared scratchpad so other agents can see it (append by default is \
              recommended). Keep notes short and factual (decisions, findings, interfaces).",
-            false,
         ),
         spec::<SendMessageRequest>(
             "send_message",
             "Send a message to another agent of this execution. Use list_agents to find ids.",
-            false,
         ),
         spec::<ReadMessagesRequest>(
             "read_messages",
             "Read messages other agents sent you. Non-blocking; returns an empty list when there \
              is nothing new.",
-            false,
         ),
         spec::<ListAgentsRequest>(
             "list_agents",
-            "List the agents of this execution with their role and status.",
-            false,
+            "List the agents of this execution (role, status, who created whom) and the profiles \
+             you can create agents from.",
         ),
         spec::<ClaimFileRequest>(
             "claim_file",
             "Claim exclusive write access to a file before editing it, to avoid conflicting edits \
              with other agents working in parallel. Returns granted=false and the holder when the \
              file is already claimed; work on something else or message the holder.",
-            false,
         ),
         spec::<ReleaseFileRequest>(
             "release_file",
             "Release a file claim you no longer need so others can edit the file.",
-            false,
         ),
         spec::<SpawnAgentRequest>(
             "spawn_agent",
-            "Supervisor only. Launch a sub-agent with a given profile and a self-contained task. \
-             Returns immediately with the agent id; use wait_agent to collect its result.",
-            true,
+            "Create an agent that works for you, with a given profile and a self-contained task. \
+             Returns immediately with the agent id. Give a `key` so that calling again never \
+             creates a duplicate. Then either go on, or simply end your turn: you are woken up \
+             with the results once your agents have finished. It works in the same files as you \
+             and never has more permissions than you. Use it for independent work worth a \
+             separate context, not for small things you can do yourself.",
         ),
         spec::<WaitAgentRequest>(
             "wait_agent",
-            "Supervisor only. Wait until a spawned agent finishes and return its final status \
-             and report. Blocks, possibly for a long time.",
-            true,
+            "Wait until an agent you created finishes and return its final status and report. \
+             Blocks, possibly for a long time: when you have nothing else to do, end your turn \
+             instead, you are woken up with the results.",
+        ),
+        spec::<ReadResultRequest>(
+            "read_result",
+            "Status of an agent below you, with its report once it has finished. Non-blocking.",
+        ),
+        spec::<StopAgentRequest>(
+            "stop_agent",
+            "Stop an agent below you, together with every agent it created. Use it when its work \
+             is no longer needed or goes the wrong way.",
         ),
         spec::<CompleteStepRequest>(
             "complete_step",
             "Supervisor only. Declare the supervised step finished, with a summary. Call it once, \
              after all sub-agents are done and the expected artifacts are written.",
-            true,
         ),
         spec::<WriteArtifactRequest>(
             "write_artifact",
             "Write one of the artifacts the current step must produce (for example a plan or a \
              report). Replaces any previous content of the same artifact.",
-            false,
         ),
         spec::<SubmitVerdictRequest>(
             "submit_verdict",
             "Submit your review verdict for the current step: approve, request_changes or \
              reject, with comments. Call it exactly once when your review is complete.",
-            false,
         ),
         spec::<ProposeTaskRequest>(
             "propose_task",
             "Propose a follow-up task you noticed but that is out of scope for the current step. \
              It is added to the backlog for a human to accept; do not work on it yourself.",
-            false,
         ),
         spec::<DelegateTaskRequest>(
             "delegate_task",
@@ -166,7 +176,6 @@ pub fn catalogue() -> Vec<ToolSpec> {
              `delegate_to` of your project), followed from your task. Its launch usually waits \
              for the human's approval. Not available when your task is itself a workstream. \
              Returns at once; follow it with task_status or wait_task.",
-            true,
         ),
         spec::<WaitTaskRequest>(
             "wait_task",
@@ -174,87 +183,73 @@ pub fn catalogue() -> Vec<ToolSpec> {
              refused or closed) and get their summaries: summary.md path, pull requests, output \
              artifacts. Returns early with `final: false` when one of their agents asked you a \
              question (answer_question / escalate_question) or on timeout. Blocks.",
-            true,
         ),
         spec::<TaskStatusRequest>(
             "task_status",
             "Supervisor only. Where the workstreams of your task stand (state, step k/n, last \
              progress note, pending questions and decisions). Non-blocking.",
-            true,
         ),
         spec::<MessageTaskRequest>(
             "message_task",
             "Supervisor only. Send a message to the agents of a running workstream (they read it \
              with read_messages). Refused when it does not run: use delegate_task with \
              `relaunch: true`.",
-            true,
         ),
         spec::<ReportProgressRequest>(
             "report_progress",
             "Workstreams only. Send a short progress note to the parent task (its supervisor and \
              the human see it). Refused when your task is not a workstream.",
-            false,
         ),
         spec::<AskParentRequest>(
             "ask_parent",
             "Workstreams only. Ask the parent task's supervisor a TECHNICAL question about its \
              work (API shape, contract, branch, files). It goes to the human when the supervisor \
              cannot answer. For product decisions use ask_human. Blocks until answered.",
-            false,
         ),
         spec::<AnswerQuestionRequest>(
             "answer_question",
             "Supervisor only. Answer a question an agent of one of your workstreams asked you \
              (ask_parent). The first answer wins: refused if the human already answered.",
-            true,
         ),
         spec::<EscalateQuestionRequest>(
             "escalate_question",
             "Supervisor only. Hand a workstream question to the human when it is a product \
              decision or you do not know.",
-            true,
         ),
         spec::<OverviewRequest>(
             "overview",
             "Concierge only. The open tasks of every project, most urgent first (pending \
              decisions, stall alerts, failures, progress), the executions that ended since the \
              last digest, and the harness quotas. Start here.",
-            false,
         ),
         spec::<TaskDigestRequest>(
             "task_digest",
             "Concierge only. More detail on one task: its executions, steps and last events. \
              Use it only when the overview is not enough.",
-            false,
         ),
         spec::<ReadArtifactRequest>(
             "read_artifact",
             "Concierge only. Read an artifact of an execution (e.g. summary.md), truncated. \
              Use it only when needed.",
-            false,
         ),
         spec::<ReadLogExcerptRequest>(
             "read_log_excerpt",
             "Concierge only. The last entries of an execution journal, shortened. Use it only \
              when needed.",
-            false,
         ),
         spec::<NotebookReadRequest>(
             "notebook_read",
             "Concierge only. Read your notebook: what you wrote at your previous wake-ups.",
-            false,
         ),
         spec::<NotebookWriteRequest>(
             "notebook_write",
             "Concierge only. Replace your notebook with a short Markdown text (8 KB at most) to \
              remember what matters at the next wake-up.",
-            false,
         ),
         spec::<PostNoteRequest>(
             "post_note",
             "Concierge only. Publish the digest for the human (kind `digest`, Markdown, short). \
              Call it once, then stop.",
-            false,
         ),
     ]
 }
@@ -297,19 +292,7 @@ pub async fn dispatch(
     name: &str,
     args: Value,
 ) -> Result<Value, DispatchError> {
-    let supervisor_only = matches!(
-        name,
-        "spawn_agent"
-            | "wait_agent"
-            | "complete_step"
-            | "delegate_task"
-            | "wait_task"
-            | "task_status"
-            | "message_task"
-            | "answer_question"
-            | "escalate_question"
-    );
-    if !visible(name, supervisor_only, caller.role) {
+    if !visible(name, caller.role) {
         return Err(DispatchError::UnknownTool);
     }
     if CONCIERGE_TOOLS.contains(&name) {
@@ -360,6 +343,8 @@ pub async fn dispatch(
         "release_file" => run(args, |r| backend.release_file(caller, r)).await,
         "spawn_agent" => run(args, |r| backend.spawn_agent(caller, r)).await,
         "wait_agent" => run(args, |r| backend.wait_agent(caller, r)).await,
+        "read_result" => run(args, |r| backend.read_result(caller, r)).await,
+        "stop_agent" => run(args, |r| backend.stop_agent(caller, r)).await,
         "complete_step" => run(args, |r| backend.complete_step(caller, r)).await,
         "write_artifact" => run(args, |r| backend.write_artifact(caller, r)).await,
         "submit_verdict" => run(args, |r| backend.submit_verdict(caller, r)).await,

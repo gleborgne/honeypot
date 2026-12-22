@@ -13,7 +13,7 @@ use subtle::ConstantTimeEq;
 pub enum Role {
     /// A worker agent executing a step.
     Agent,
-    /// The supervisor of a supervised step (may spawn and wait on agents).
+    /// The supervisor of a supervised step.
     Supervisor,
     /// The conversational agent (chat) attached to a project.
     Chat,
@@ -27,6 +27,8 @@ pub enum Role {
 pub struct CallerIdentity {
     pub project: String,
     pub execution: String,
+    /// Task the session works for; `None` for chats and the concierge.
+    pub task: Option<String>,
     /// `None` for chat sessions that are not tied to a step.
     pub step: Option<String>,
     pub agent: String,

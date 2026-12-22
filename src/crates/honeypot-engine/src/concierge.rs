@@ -136,6 +136,7 @@ impl Engine {
             let t = link.registry.register(CallerIdentity {
                 project: CONCIERGE_PROJECT.to_owned(),
                 execution: run.wake.clone(),
+                task: None,
                 step: None,
                 agent: CONCIERGE_AGENT.to_owned(),
                 role: McpRole::Concierge,
@@ -143,7 +144,7 @@ impl Engine {
             env.insert(TOKEN_ENV_VAR.to_owned(), t.expose().to_owned());
             env.insert(ENV_MCP_URL.to_owned(), link.url.clone());
             mcp_config = Some(match kind {
-                HarnessKind::Codex => {
+                HarnessKind::Codex | HarnessKind::Antigravity => {
                     serde_json::json!({ "mcpServers": [acp_mcp_server(&link.url, &t)] })
                 }
                 _ => claude_mcp_config(&link.url, &t),

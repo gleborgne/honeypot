@@ -340,7 +340,7 @@ async fn agents_use_the_tools_over_http_with_their_token() {
         a.record("answer", answer);
         a.record(
             "dev_spawn",
-            a.tool("spawn_agent", json!({"profile": "helper", "task": "x"}))
+            a.tool("spawn_agent", json!({"profile": "nobody", "task": "x"}))
                 .await,
         );
         a.record("dev_token", json!(a.token));
@@ -460,7 +460,7 @@ async fn agents_use_the_tools_over_http_with_their_token() {
     );
     // ask_human, answered through Engine::answer_human.
     assert_eq!(http.result("answer"), json!({"answer": "blue"}));
-    // Supervisor-only tools: hidden from and refused to agents, usable by supervisors.
+    // Every agent may create agents; `complete_step` belongs to supervisors.
     let names = |key: &str| -> Vec<String> {
         http.result(key)
             .as_array()
@@ -469,9 +469,10 @@ async fn agents_use_the_tools_over_http_with_their_token() {
             .map(|t| t["name"].as_str().unwrap().to_owned())
             .collect()
     };
-    assert!(!names("dev_tools").contains(&"spawn_agent".to_owned()));
+    assert!(names("dev_tools").contains(&"spawn_agent".to_owned()));
+    assert!(!names("dev_tools").contains(&"complete_step".to_owned()));
     assert!(names("lead_tools").contains(&"spawn_agent".to_owned()));
-    assert_eq!(http.result("dev_spawn")["error"]["code"], -32602);
+    assert_eq!(http.result("dev_spawn")["result"]["isError"], true);
     assert_eq!(http.result("helper_complete")["error"]["code"], -32602);
     assert_eq!(http.result("waited")["status"], "done");
     // Tokens: one per session, all revoked once the sessions ended.

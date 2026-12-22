@@ -6,19 +6,18 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use honeypot_config::ResolvedOrchestration;
 use honeypot_config::model::PermissionPolicy;
-use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer, HumanRequestKind,
     LearnScope, PermissionDecision, ProjectId, RequestId, StepId, StepState,
 };
 use honeypot_store::{DataLayout, TaskLayout};
-use tokio::sync::{Notify, broadcast, oneshot, watch};
-use tokio::task::{AbortHandle, JoinHandle};
+use tokio::sync::{Notify, broadcast, oneshot};
+use tokio::task::AbortHandle;
 
 use crate::actions::GitHost;
 use crate::artifacts::{ArtifactScope, EXECUTION_DIFF, SUMMARY_MD, WORKSTREAMS_MD};
@@ -31,12 +30,11 @@ use crate::registry::HarnessRegistry;
 use crate::scheduler::{CheckLocks, SchedulerHandle, WaitReason};
 use crate::slot::AgentSlot;
 use crate::sync::lock;
-use crate::tools::{
-    AgentId, AgentInfo, AgentMail, AgentStatus, Role, SubAgentResult, VerdictRecord,
-};
+use crate::tools::{AgentId, AgentInfo, AgentMail, AgentStatus, Role, VerdictRecord};
 use crate::workspace::{Workspace, WorkspaceMode};
 
 use super::TaskSpec;
+use super::team::{Crew, Grant, Team};
 
 /// Engine-wide services shared by every execution.
 pub(crate) struct Services {
@@ -115,8 +113,8 @@ pub(crate) struct Scope {
     /// Prefix of journal step ids: `""` for the root, `"review."` for a child.
     pub prefix: String,
     pub artifacts: ArtifactScope,
-    /// `max_agents` of the orchestration (and of its parents): caps the sub-agents
-    /// a supervisor of this scope runs at once.
+    /// `max_agents` of the orchestration (and of its parents): caps the agents working
+    /// at once below an agent of this scope.
     pub max_agents: Option<u32>,
 }
 
@@ -179,31 +177,26 @@ struct Learned {
     tools: HashSet<String>,
 }
 
-/// State of a `supervised` step while its supervisor runs.
-pub(crate) struct SupervisorState {
-    pub step: StepId,
-    pub allowed: Vec<ResolvedAgent>,
-    pub max_agents: Option<u32>,
-    pub scope: Scope,
-    pub children: Mutex<BTreeMap<AgentId, watch::Receiver<Option<SubAgentResult>>>>,
-    pub handles: Mutex<Vec<JoinHandle<()>>>,
-    pub completed: AtomicBool,
+/// A new agent run ([`ExecutionCtx::register_agent`]).
+pub(crate) struct NewAgent<'a> {
+    pub name: &'a str,
+    pub step: &'a StepId,
+    pub role: Role,
+    pub scope: &'a Scope,
+    pub repo: Option<String>,
+    pub parent: Option<AgentId>,
+    pub label: Option<String>,
+    pub depth: u32,
+    pub crew: Arc<Crew>,
+    pub bounded_by: Option<AgentId>,
 }
 
-impl SupervisorState {
-    pub fn running_children(&self) -> Vec<AgentId> {
-        lock(&self.children)
-            .iter()
-            .filter(|(_, rx)| rx.borrow().is_none())
-            .map(|(id, _)| id.clone())
-            .collect()
-    }
-
-    pub fn abort_children(&self) {
-        for handle in lock(&self.handles).drain(..) {
-            handle.abort();
-        }
-    }
+/// What the driver of a registered agent needs.
+pub(crate) struct Registered {
+    pub id: AgentId,
+    pub slot: Arc<AgentSlot>,
+    pub team: Arc<Team>,
+    pub workdir: PathBuf,
 }
 
 pub(crate) struct AgentEntry {
@@ -212,7 +205,16 @@ pub(crate) struct AgentEntry {
     pub scope: Scope,
     pub workdir: PathBuf,
     pub mailbox: Vec<AgentMail>,
-    pub supervisor: Option<Arc<SupervisorState>>,
+    /// The agents it created.
+    pub team: Arc<Team>,
+    /// What it may create.
+    pub crew: Arc<Crew>,
+    /// Levels below the first agent of the step.
+    pub depth: u32,
+    /// The agent whose permissions cap its own.
+    pub bounded_by: Option<AgentId>,
+    /// What its children cannot exceed (set with `permissions`).
+    pub grant: Option<Grant>,
     /// Policy of the resolved agent currently running (set at each session start,
     /// so a quota fallback brings its own policy).
     pub permissions: PermissionPolicy,
@@ -241,6 +243,8 @@ pub(crate) struct ExecutionCtx {
     loop_exits: Mutex<HashSet<StepId>>,
     feedback_target: Mutex<Option<StepId>>,
     pub scratchpad_lock: Mutex<()>,
+    /// Held while the agent tree changes shape (see `team`).
+    pub spawn_lock: Mutex<()>,
     pub abort: Mutex<Option<AbortHandle>>,
     /// Pause flag and running steps (human control).
     pub control: super::control::Control,
@@ -284,6 +288,7 @@ impl ExecutionCtx {
             loop_exits: Mutex::new(HashSet::new()),
             feedback_target: Mutex::new(None),
             scratchpad_lock: Mutex::new(()),
+            spawn_lock: Mutex::new(()),
             abort: Mutex::new(None),
             control: super::control::Control::default(),
         }
@@ -388,7 +393,8 @@ impl ExecutionCtx {
     }
 
     /// Judges a permission request against the policy of the agent run `agent`
-    /// and what it learned during this execution. Deny wins.
+    /// and what it learned during this execution. Deny wins. An agent created by another
+    /// one never gets more than its parent: the strictest policy of the chain counts.
     pub fn policy_verdict(
         &self,
         agent: &AgentId,
@@ -421,9 +427,15 @@ impl ExecutionCtx {
             workspace: &workspace,
             artifacts: &artifacts,
         };
-        let verdict = permissions::evaluate(&policy, tool, input, &dirs);
-        if verdict != PolicyVerdict::Ask {
-            return verdict;
+        let verdicts: Vec<PolicyVerdict> = std::iter::once(policy)
+            .chain(self.bounding_policies(agent))
+            .map(|policy| permissions::evaluate(&policy, tool, input, &dirs))
+            .collect();
+        if verdicts.contains(&PolicyVerdict::Deny) {
+            return PolicyVerdict::Deny;
+        }
+        if !verdicts.contains(&PolicyVerdict::Ask) {
+            return PolicyVerdict::Allow;
         }
         let learned = {
             let all = lock(&self.learned);
@@ -441,6 +453,18 @@ impl ExecutionCtx {
         } else {
             PolicyVerdict::Ask
         }
+    }
+
+    /// The policies of the agents that cap `agent`, nearest first.
+    fn bounding_policies(&self, agent: &AgentId) -> Vec<PermissionPolicy> {
+        let agents = lock(&self.agents);
+        let mut out = Vec::new();
+        let mut current = agents.get(agent).and_then(|e| e.bounded_by.as_ref());
+        while let Some(entry) = current.and_then(|id| agents.get(id)) {
+            out.push(entry.permissions.clone());
+            current = entry.bounded_by.as_ref();
+        }
+        out
     }
 
     /// Decides a permission request: by policy when it covers the request
@@ -596,13 +620,16 @@ impl ExecutionCtx {
         });
     }
 
-    /// Removes the pending requests of the steps `of` accepts (nobody will answer them
-    /// any more) and returns their ids. Their waiters see the request dropped.
-    pub fn withdraw_requests(&self, of: impl Fn(&StepId) -> bool) -> Vec<RequestId> {
+    /// Removes the pending requests `of` accepts, given their step and the agent that
+    /// asked (nobody will answer them any more) and returns their ids. Their waiters see the request dropped.
+    pub fn withdraw_requests(
+        &self,
+        of: impl Fn(&StepId, Option<&AgentId>) -> bool,
+    ) -> Vec<RequestId> {
         let mut pending = lock(&self.pending);
         let ids: Vec<RequestId> = pending
             .iter()
-            .filter(|(_, p)| of(&p.step))
+            .filter(|(_, p)| of(&p.step, p.agent.as_ref()))
             .map(|(id, _)| id.clone())
             .collect();
         for id in &ids {
@@ -836,21 +863,24 @@ impl ExecutionCtx {
     // Agents
     // -----------------------------------------------------------------------
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn register_agent(
-        &self,
-        name: &str,
-        step: &StepId,
-        role: Role,
-        scope: &Scope,
-        repo: Option<String>,
-        parent: Option<AgentId>,
-        supervisor: Option<Arc<SupervisorState>>,
-    ) -> Result<(AgentId, Arc<AgentSlot>), EngineError> {
+    pub fn register_agent(&self, new: NewAgent<'_>) -> Result<Registered, EngineError> {
+        let NewAgent {
+            name,
+            step,
+            role,
+            scope,
+            repo,
+            parent,
+            label,
+            depth,
+            crew,
+            bounded_by,
+        } = new;
         let workdir = self.workspace.dir_for(repo.as_deref())?;
         let n = self.next_agent.fetch_add(1, Ordering::SeqCst);
         let id = AgentId::from(format!("{name}-{n}"));
         let slot = Arc::new(AgentSlot::new());
+        let team = Arc::new(Team::default());
         // Journaled so the lanes of an ended execution can be rebuilt (`projection::lanes`).
         self.append(ExecutionEvent::AgentRegistered {
             step: step.clone(),
@@ -859,6 +889,7 @@ impl ExecutionCtx {
             role,
             repo: repo.clone(),
             parent: parent.as_ref().map(ToString::to_string),
+            label: label.clone(),
         })?;
         lock(&self.agents).insert(
             id.clone(),
@@ -871,17 +902,27 @@ impl ExecutionCtx {
                     status: AgentStatus::Queued,
                     repo,
                     parent,
+                    label,
                 },
                 slot: Arc::clone(&slot),
                 scope: scope.clone(),
-                workdir,
+                workdir: workdir.clone(),
                 mailbox: Vec::new(),
-                supervisor,
+                team: Arc::clone(&team),
+                crew,
+                depth,
+                bounded_by,
+                grant: None,
                 permissions: PermissionPolicy::default(),
                 live: None,
             },
         );
-        Ok((id, slot))
+        Ok(Registered {
+            id,
+            slot,
+            team,
+            workdir,
+        })
     }
 
     /// A resumed execution numbers its new agent runs after the ones its journal holds,
@@ -929,42 +970,35 @@ impl ExecutionCtx {
             .collect()
     }
 
-    /// Unfinished agents of the steps `of` accepts, with their slot and supervisor state.
-    #[allow(clippy::type_complexity)]
+    /// Unfinished agents of the steps `of` accepts, with their slot and their own agents.
     pub fn live_agents(
         &self,
         of: impl Fn(&StepId) -> bool,
-    ) -> Vec<(AgentId, Arc<AgentSlot>, Option<Arc<SupervisorState>>)> {
+    ) -> Vec<(AgentId, Arc<AgentSlot>, Arc<Team>)> {
         lock(&self.agents)
             .values()
-            .filter(|e| {
-                of(&e.info.step)
-                    && matches!(e.info.status, AgentStatus::Queued | AgentStatus::Running)
-            })
-            .map(|e| (e.info.id.clone(), Arc::clone(&e.slot), e.supervisor.clone()))
+            .filter(|e| of(&e.info.step) && e.info.status.is_live())
+            .map(|e| (e.info.id.clone(), Arc::clone(&e.slot), Arc::clone(&e.team)))
             .collect()
     }
 
     /// Stops what still runs (cancellation): sub-agent tasks are aborted, every
     /// scheduler slot goes back, unfinished agents are marked failed.
     pub async fn shutdown_agents(&self) {
-        let entries: Vec<(AgentId, Arc<AgentSlot>, Option<Arc<SupervisorState>>)> =
+        let entries: Vec<(AgentId, Arc<AgentSlot>)> = {
+            let _guard = lock(&self.spawn_lock);
             lock(&self.agents)
                 .values()
-                .map(|e| (e.info.id.clone(), Arc::clone(&e.slot), e.supervisor.clone()))
-                .collect();
-        for (_, _, supervisor) in &entries {
-            if let Some(supervisor) = supervisor {
-                supervisor.abort_children();
-            }
-        }
-        for (id, slot, _) in entries {
+                .map(|e| {
+                    e.team.shut_down();
+                    (e.info.id.clone(), Arc::clone(&e.slot))
+                })
+                .collect()
+        };
+        for (id, slot) in entries {
             slot.release().await;
             if let Some(entry) = lock(&self.agents).get_mut(&id)
-                && matches!(
-                    entry.info.status,
-                    AgentStatus::Queued | AgentStatus::Running
-                )
+                && entry.info.status.is_live()
             {
                 entry.info.status = AgentStatus::Failed;
             }
@@ -978,16 +1012,13 @@ impl ExecutionCtx {
         let mut recipients = Vec::new();
         for entry in agents.values_mut() {
             let matches = entry.info.id.as_str() == to || entry.info.name == to;
-            let live = !matches!(
-                entry.info.status,
-                AgentStatus::Succeeded | AgentStatus::Failed
-            );
-            if matches && live && entry.info.id != from.id {
+            if matches && entry.info.status.is_live() && entry.info.id != from.id {
                 entry.mailbox.push(AgentMail {
                     from: from.id.clone(),
                     from_name: from.name.clone(),
                     text: text.to_owned(),
                 });
+                entry.team.wake.notify_one();
                 recipients.push(entry.info.id.clone());
             }
         }
@@ -1018,6 +1049,7 @@ impl ExecutionCtx {
                     from_name: from.to_owned(),
                     text: text.to_owned(),
                 });
+                entry.team.wake.notify_one();
                 recipients.push(entry.info.id.clone());
             }
         }

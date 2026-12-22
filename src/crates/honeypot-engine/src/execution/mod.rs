@@ -7,6 +7,7 @@ mod control;
 pub(crate) mod ctx;
 mod flow;
 mod inbox;
+pub(crate) mod team;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -36,7 +37,6 @@ use crate::sync::lock;
 use crate::tools::{AgentId, AgentInfo, EngineTools};
 use crate::workspace::{Workspace, WorkspaceMode};
 
-pub(crate) use agent::spawn_sub_agent;
 use ctx::{ExecutionCtx, QuotaBoard, Services};
 
 /// Every event of an execution journal, from the start.
@@ -238,6 +238,9 @@ pub struct EngineConfig {
     pub mcp: Option<SocketAddr>,
 }
 
+/// Agents of one task working at once; the others wait their turn.
+const AGENTS_PER_TASK: usize = 8;
+
 impl std::fmt::Debug for EngineConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("EngineConfig")
@@ -249,12 +252,14 @@ impl std::fmt::Debug for EngineConfig {
 }
 
 impl EngineConfig {
-    /// Default scheduler (no limit) and no git host.
+    /// Default scheduler (only the limit per task) and no git host.
     pub fn new(layout: DataLayout, harnesses: HarnessRegistry) -> Self {
         Self {
             layout,
             harnesses,
-            scheduler: SchedulerHandle::new(SchedulerLimits::default()),
+            scheduler: SchedulerHandle::new(
+                SchedulerLimits::default().with_per_task(AGENTS_PER_TASK),
+            ),
             git_host: Arc::new(UnconfiguredGitHost),
             mcp: None,
         }
@@ -418,12 +423,7 @@ impl Engine {
     pub fn supervisor_running(&self, execution: &ExecutionId, agent: &str) -> bool {
         self.services.execution(execution).is_some_and(|ctx| {
             ctx.agents().iter().any(|a| {
-                a.name == agent
-                    && a.role == crate::tools::Role::Supervisor
-                    && matches!(
-                        a.status,
-                        crate::tools::AgentStatus::Queued | crate::tools::AgentStatus::Running
-                    )
+                a.name == agent && a.role == crate::tools::Role::Supervisor && a.status.is_live()
             })
         })
     }

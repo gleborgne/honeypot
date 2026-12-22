@@ -113,11 +113,12 @@ async fn happy_path_of_a_feature_orchestration() {
         .await
         .unwrap_err();
     assert_eq!(err.code, ToolErrorCode::InvalidInput);
+    // Its turn is over: an agent that ended creates nothing any more.
     let err = tools
         .spawn_agent(&analyst, "dev", "help", None)
         .await
         .unwrap_err();
-    assert_eq!(err.code, ToolErrorCode::Forbidden);
+    assert_eq!(err.code, ToolErrorCode::Refused);
     let agents = tools.list_agents(&analyst).await.unwrap();
     assert_eq!(agents.len(), 1);
     assert_eq!(agents[0].name, "analyst");
@@ -470,9 +471,11 @@ turns:
   - events:
       - { type: tool_call, id: s1, name: spawn_agent, input: { agent: dev, prompt: "slow part" } }
       - { type: tool_call, id: c1, name: complete_step, input: {} }
+  - events:
+      - { type: message, text: "I forgot to complete the step." }
 "#,
     );
-    // The sub-agent blocks on a permission nobody answers.
+    // The sub-agent blocks on a permission while the supervisor sleeps.
     f.router.script(
         "dev",
         r#"
@@ -484,6 +487,18 @@ turns:
     let mut rx = f.engine.subscribe();
     let handle = f.start("team", WorkspaceMode::CurrentBranch);
     let id = handle.id().clone();
+    let permission = next_journal(&mut rx, &id, |e| match e {
+        ExecutionEvent::PermissionRequested { request, .. } => Some(request.clone()),
+        _ => None,
+    })
+    .await;
+    f.engine
+        .answer_permission(
+            &id,
+            &permission,
+            honeypot_core::PermissionDecision::AllowOnce,
+        )
+        .unwrap();
     let (request, kind, step) = next_human(&mut rx, &id).await;
     assert_eq!(
         (kind, step.as_str()),
