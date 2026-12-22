@@ -1,0 +1,170 @@
+//! The actions of the page: files, projects, who does the work, launch and schedule.
+
+use gpui_kit::*;
+use honeypot_core::ProjectId;
+
+use crate::app::Shell;
+use crate::screens::description::{self, Incoming};
+use crate::screens::pickers::{self, Menu, Place};
+use honeypot_client::board::BoardTask;
+use honeypot_client::*;
+
+pub(super) fn receive(
+    shell: &mut Shell,
+    files: Vec<Incoming>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    if let Some(task) = shell.prepare.task.clone() {
+        description::attach(shell, &task, files, false, window, cx);
+    }
+}
+
+pub(super) fn set_projects(
+    shell: &mut Shell,
+    projects: Vec<ProjectId>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.prepare.notice = None;
+    if let Some(task) = shell.prepare.task.clone() {
+        shell.call(
+            window,
+            cx,
+            move |client| client.link_projects(&task, projects),
+            |_, (), _, _| {},
+        );
+    }
+}
+
+pub(super) fn pick(shell: &mut Shell, id: String, _: &mut Window, _: &mut Context<Shell>) {
+    crate::prefs::set_last_recipe(&id);
+    shell.prepare.launcher = Some(id);
+}
+
+/// Who does the work: the choice made here, else the one the task already names.
+pub(super) fn launcher(shell: &Shell, task: &BoardTask) -> Option<String> {
+    let known = shell
+        .store
+        .task(&task.id)
+        .map(|card| card.orchestration.clone());
+    let wanted = shell.prepare.launcher.clone().or(known);
+    pickers::chosen(&shell.store, &task.projects, wanted.as_deref())
+}
+
+pub(super) fn repos(shell: &Shell, task: &BoardTask) -> Vec<String> {
+    shell
+        .store
+        .projects
+        .iter()
+        .filter(|p| task.projects.contains(&p.id))
+        .flat_map(|p| p.repos.iter().cloned())
+        .collect()
+}
+
+/// What a launch needs, or `None` with the reason on the page.
+fn options(shell: &mut Shell, task: &BoardTask) -> Option<LaunchOptions> {
+    if task.projects.is_empty() {
+        shell.prepare.notice = Some("ui.new.need_project");
+        shell.open_menu = Some(Menu::Projects(Place::Prepare));
+        return None;
+    }
+    let Some(orchestration) = launcher(shell, task) else {
+        shell.prepare.notice = Some("ui.new.need_agent");
+        return None;
+    };
+    let all = repos(shell, task);
+    let st = &shell.prepare;
+    let kept: Vec<String> = all
+        .iter()
+        .filter(|r| !st.without.contains(*r))
+        .cloned()
+        .collect();
+    Some(LaunchOptions {
+        orchestration,
+        mode: st.mode,
+        // None listed means all of them.
+        repos: if kept.len() == all.len() {
+            vec![]
+        } else {
+            kept
+        },
+    })
+}
+
+pub(super) fn launch(
+    shell: &mut Shell,
+    task: &BoardTask,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    cx.notify();
+    if shell.prepare.starting {
+        return;
+    }
+    let Some(options) = options(shell, task) else {
+        return;
+    };
+    let st = &mut shell.prepare;
+    st.starting = true;
+    st.notice = None;
+    // The last keys go first: the agents read them.
+    st.edits += 1;
+    let typed = st.fields(cx);
+    let change = st.saved.change_to(&typed);
+    shell.store.error = None;
+    let (sent, id) = (task.id.clone(), task.id.clone());
+    description::spawn(
+        shell,
+        window,
+        cx,
+        move |client| {
+            if let Some(change) = change {
+                client.change_task(&sent, change)?;
+            }
+            client.start_execution(&sent, options)
+        },
+        move |shell, result, window, cx| {
+            shell.prepare.starting = false;
+            match result {
+                Ok(_) => {
+                    if shell.prepare.task.as_ref() == Some(&id) {
+                        shell.prepare.saved = typed;
+                    }
+                    shell.store.refresh();
+                    if shell.cockpit.selected.as_ref() == Some(&id) {
+                        shell.open_task(&id, window, cx);
+                    }
+                }
+                Err(error) => shell.store.error = Some(error.to_string()),
+            }
+            cx.notify();
+        },
+    );
+}
+
+pub(super) fn plan(
+    shell: &mut Shell,
+    task: &BoardTask,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    cx.notify();
+    let at = shell.prepare.when.read(cx).value().trim().to_owned();
+    if at.is_empty() {
+        return;
+    }
+    let Some(options) = options(shell, task) else {
+        return;
+    };
+    let id = task.id.clone();
+    shell.call(
+        window,
+        cx,
+        move |client| client.schedule_task(&id, &at, options),
+        |shell, (), window, cx| {
+            let when = shell.prepare.when.clone();
+            when.update(cx, |i, cx| i.set_value("", window, cx));
+        },
+    );
+}

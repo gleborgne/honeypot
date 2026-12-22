@@ -15,7 +15,7 @@
 //! - Connection failed: `connection-failed` (= `connection-failed-port`),
 //!   `connection-failed-no-service`, `connection-failed-token`, `connection-failed-other`.
 //!
-//! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings.rs`):
+//! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings/demos.rs`):
 //!
 //! - Dialogs: `dialog-close-task`, `dialog-close-task-report`, `dialog-launch`,
 //!   `dialog-cancel-step`, `dialog-cancel-execution`, `dialog-rewind`, `dialog-force-rewind`,

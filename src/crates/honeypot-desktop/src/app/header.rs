@@ -1,0 +1,195 @@
+//! The shared header: the two views of the tasks, the service chip, the buttons.
+
+use gpui_kit::*;
+
+use super::{NavTarget, Route, Shell, shortcut_text};
+use crate::service_process::ServiceState;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+
+/// The two views of the tasks, in the header: `(element id, label key, icon, section, shortcut)`.
+const NAV: [(&str, &str, AppIcon, NavTarget, &str); 2] = [
+    (
+        "nav-board",
+        "ui.nav.board",
+        AppIcon::NavBoard,
+        NavTarget::Board,
+        "1",
+    ),
+    (
+        "nav-thread",
+        "ui.nav.thread",
+        AppIcon::NavThread,
+        NavTarget::Thread,
+        "2",
+    ),
+];
+
+impl Shell {
+    /// The "Board / Thread" switch.
+    fn nav(&self, cx: &mut Context<Self>) -> Div {
+        let mut nav = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_0p5()
+            .p(px(3.))
+            .rounded(theme::radius())
+            .bg(c(theme::SURFACE_MUTED));
+        for (id, key, name, target, shortcut) in NAV {
+            let label = tr(key);
+            let mut item = div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(34.))
+                .px(px(14.))
+                .rounded(theme::radius_small())
+                .border_1()
+                .text_size(px(theme::TEXT_BODY))
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .role(Role::Tab)
+                .aria_label(label.clone())
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.go_section(target, window, cx)),
+                )
+                .child(icon(name, ICON))
+                .child(label.clone());
+            item = if NavTarget::of(&self.route) == Some(target) {
+                item.bg(c(theme::SURFACE))
+                    .border_color(c(theme::BORDER_STRONG))
+                    .font_weight(FontWeight::SEMIBOLD)
+            } else {
+                item.border_color(gpui_kit::transparent_black())
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .hover(|s| s.text_color(c(theme::TEXT)))
+            };
+            nav = nav.child(with_tooltip_lines(
+                focusable(item),
+                vec![label, shortcut_text(shortcut)],
+            ));
+        }
+        nav
+    }
+
+    /// The service chip, only when the service has a problem (DESIGN.md "Navigation"): its state
+    /// in words, the details in the tooltip. A service that works says nothing.
+    fn service_chip(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let (color, label, long): (u32, SharedString, SharedString) = match self.service.state() {
+            ServiceState::Running { .. } if self.store.connection.is_none() => return None,
+            ServiceState::Running { .. } => (
+                theme::DANGER,
+                tr("ui.header.service_unreachable"),
+                tr("ui.app.connection_lost"),
+            ),
+            ServiceState::Connecting => (
+                theme::RUNNING,
+                tr("ui.service.connecting"),
+                tr("ui.service.connecting"),
+            ),
+            ServiceState::NeedsRoot => (
+                theme::ACCENT,
+                tr("ui.service.needs_root"),
+                tr("ui.service.needs_root"),
+            ),
+            ServiceState::Failed(_) => (
+                theme::DANGER,
+                tr("ui.service.stopped"),
+                tr("ui.service.stopped"),
+            ),
+        };
+        let mut lines = vec![long];
+        if let Some(url) = self.service.url() {
+            lines.push(trf("ui.header.service_url", &[("url", url)]));
+        }
+        if let Some(view) = &self.global.view {
+            lines.push(trf(
+                "ui.header.service_root",
+                &[("path", view.active_root.display().to_string())],
+            ));
+        }
+        lines.push(trf(
+            "ui.header.app_version",
+            &[("version", env!("CARGO_PKG_VERSION").to_string())],
+        ));
+        lines.push(tr("ui.header.service_open"));
+        let chip = div()
+            .id("service-chip")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .h(px(28.))
+            .px_2()
+            .rounded(theme::radius_small())
+            .whitespace_nowrap()
+            .text_size(px(theme::TEXT_META))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)).text_color(c(theme::TEXT)))
+            .on_click(cx.listener(|this, _, window, cx| this.go(Route::GlobalSettings, window, cx)))
+            .child(status_dot(Some(color)))
+            .child(label);
+        Some(with_tooltip_lines(focusable(chip), lines))
+    }
+
+    pub(super) fn header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let in_config = NavTarget::of(&self.route) == Some(NavTarget::Config);
+        let mut settings = square_button(
+            "nav-config",
+            AppIcon::Tune,
+            vec![tr("ui.nav.config"), shortcut_text("3")],
+            SquareKind::Ghost,
+        )
+        .on_click(
+            cx.listener(|this, _, window, cx| this.go_section(NavTarget::Config, window, cx)),
+        );
+        if in_config {
+            settings = settings
+                .bg(c(theme::SURFACE_MUTED))
+                .text_color(c(theme::TEXT));
+        }
+        let new_task = square_button(
+            "new-task",
+            AppIcon::Plus,
+            vec![tr("ui.header.new_task"), shortcut_text("N")],
+            SquareKind::Primary,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx)));
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_3()
+            .h(px(64.))
+            .px(px(32.))
+            .bg(c(theme::SURFACE))
+            .border_b_1()
+            .border_color(c(theme::BORDER))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2p5()
+                    .mr_3()
+                    .child(img(honeypot_ui::logo::header_logo()).size(px(26.)))
+                    .child(
+                        div()
+                            .text_size(px(17.))
+                            .font_weight(FontWeight::BOLD)
+                            .child("HoneyPot"),
+                    ),
+            )
+            .child(self.nav(cx))
+            .child(div().flex_1())
+            .children(self.service_chip(cx))
+            .child(settings)
+            .child(new_task)
+    }
+}

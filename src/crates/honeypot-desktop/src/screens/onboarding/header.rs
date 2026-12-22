@@ -1,0 +1,75 @@
+//! The header while the service is not running, the logo and the service chip.
+
+use gpui_kit::*;
+
+use crate::app::Shell;
+use crate::service_process::ServiceState;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_ui::theme::{self, c};
+
+/// The header while the service is not running: the name and the service state only.
+pub fn minimal_header(shell: &Shell) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_3()
+        .h(px(52.))
+        .px_4()
+        .bg(c(theme::SURFACE))
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(logo())
+        .child(div().flex_1())
+        .child(service_chip_content(shell))
+}
+
+/// The app's mark and wordmark, as in the full header.
+pub fn logo() -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .child(img(honeypot_ui::logo::header_logo()).size(px(24.)))
+        .child(
+            // "Pot" in the brand gold: a logo, the accent rule does not apply.
+            div()
+                .flex()
+                .text_size(px(16.))
+                .font_weight(FontWeight::BOLD)
+                .child("Honey")
+                .child(div().text_color(c(theme::ACCENT)).child("Pot")),
+        )
+}
+
+/// Status dot and text of the service, with the root folder name once it runs.
+pub fn service_chip_content(shell: &Shell) -> Div {
+    let state = shell.service.state();
+    let (color, text): (u32, SharedString) = match &state {
+        ServiceState::Running { .. } => {
+            let name = shell.global.view.as_ref().and_then(|v| {
+                v.active_root
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+            });
+            (
+                theme::SUCCESS,
+                name.map(SharedString::from)
+                    .unwrap_or_else(|| tr("ui.service.running")),
+            )
+        }
+        ServiceState::Connecting => (theme::RUNNING, tr("ui.service.connecting")),
+        ServiceState::NeedsRoot => (theme::ACCENT, tr("ui.service.needs_root")),
+        ServiceState::Failed(_) => (theme::DANGER, tr("ui.service.stopped")),
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .text_size(px(theme::TEXT_META))
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(status_dot(Some(color)))
+        .child(text)
+}

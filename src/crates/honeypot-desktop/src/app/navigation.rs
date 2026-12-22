@@ -1,0 +1,116 @@
+//! Going from one screen to another, and what a screen loads on entry.
+
+use gpui_kit::*;
+use honeypot_core::TaskId;
+
+use super::{NavTarget, Route, Shell};
+use crate::screens::{
+    agents, cockpit, concierge, global_settings, orchestrations, settings, thread,
+};
+use crate::service_process::ServiceState;
+
+impl Shell {
+    pub fn go(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
+        // Leaving a project page with unsaved changes asks first.
+        if route != self.route && settings::hold(self, settings::Pending::Route(route.clone()), cx)
+        {
+            self.project_menu = false;
+            return;
+        }
+        let in_config = |route: &Route| NavTarget::of(route) == Some(NavTarget::Config);
+        match (in_config(&self.route), in_config(&route)) {
+            (false, true) => self.task_filter = self.project.clone(),
+            (true, false) => self.project = self.task_filter.take(),
+            _ => {}
+        }
+        if in_config(&route) {
+            self.last_config = route.clone();
+        }
+        self.route = route;
+        self.project_menu = false;
+        self.open_menu = None;
+        self.enter_route(window, cx);
+        cx.notify();
+    }
+
+    /// Opens a header section; the Configuration comes back to the page the user left.
+    pub fn go_section(&mut self, target: NavTarget, window: &mut Window, cx: &mut Context<Self>) {
+        let route = match target {
+            NavTarget::Board => Route::Board,
+            NavTarget::Thread => Route::Thread,
+            NavTarget::Config => self.last_config.clone(),
+        };
+        self.go(route, window, cx);
+    }
+
+    /// Loads what the new route needs.
+    pub(super) fn enter_route(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.route.clone() {
+            Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
+            Route::Review(task) => self.review.load(&task, &mut self.store, window, cx),
+            Route::Orchestrations => orchestrations::load(self, window, cx),
+            Route::Agents => agents::load(self, window, cx),
+            Route::Settings => {
+                settings::enter(self, window, cx);
+                if self.global.view.is_none() {
+                    global_settings::load(self, window, cx);
+                }
+            }
+            Route::GlobalSettings => global_settings::load(self, window, cx),
+            Route::Concierge => concierge::load(self, window, cx),
+            Route::Chats => {
+                let projects = self.store.projects.clone();
+                self.chats
+                    .load(self.project.clone(), &projects, &mut self.store)
+            }
+            Route::NewTask => {
+                self.new_task.prepare(self.project.clone(), &self.store);
+                self.new_task.focus(window, cx);
+            }
+            Route::Board => {}
+        }
+    }
+
+    /// The Thread section shows the first task of the list until the human chooses one.
+    pub(super) fn open_first_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cockpit.selected.is_none()
+            && let Some(task) = thread::default_task(self)
+        {
+            self.cockpit.select(&task, &mut self.store, window, cx);
+        }
+        thread::reload(self);
+    }
+
+    /// Opens a header section from the keyboard. Not while the service is down: the start-up
+    /// screens have no sections.
+    pub(super) fn go_nav(
+        &mut self,
+        target: NavTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(self.service.state(), ServiceState::Running { .. }) {
+            self.go_section(target, window, cx);
+        }
+    }
+
+    pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        self.cockpit.select(task, &mut self.store, window, cx);
+        thread::open_panel(self, thread::Panel::Talk, cx);
+        self.go(Route::Thread, window, cx);
+    }
+
+    /// Opens the technical details of a task: `tab` of its latest run.
+    pub fn open_details(
+        &mut self,
+        task: &TaskId,
+        tab: cockpit::Tab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.cockpit.select(task, &mut self.store, window, cx);
+        self.cockpit.tab = tab;
+        self.cockpit.reveal_tabs = true;
+        self.go(Route::Cockpit, window, cx);
+    }
+}
