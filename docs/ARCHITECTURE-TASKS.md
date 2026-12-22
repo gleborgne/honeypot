@@ -1,11 +1,12 @@
 # Task-centric architecture
 
 > **Status: proposal, not implemented.** Where it differs from [`SPEC.md`](SPEC.md) (§3, §8, §10,
-> §17), the spec still describes the current code. Section 12 lists what changes.
+> §17), the spec still describes the current code. Section 13 lists what changes.
 >
 > Decided with the user: one folder per task, files stay the source of truth, every agent may
 > create agents (within limits), deleting a task shows what would be lost and then removes
-> everything. The rest is proposed, numbers included.
+> everything, documents live on the task and not in agent chats, Antigravity is a priority, OpenCode
+> and other harnesses wait. The rest is proposed, numbers included.
 
 ## 1. Rules that always hold
 
@@ -16,7 +17,9 @@
    worktree is created. A crash can leave an unfinished line, never an unknown resource.
 4. **One fact, one file.** An event is written once, in one journal.
 5. **Code before LLM.** What can be decided by a rule never wakes a model.
-6. **No harness is special.** The design only relies on what every connector can do. Extras (a
+6. **Agents push, nobody digs.** Information worth keeping is published by the agent that has it, at
+   the moment it has it. Neither the human nor the concierge reads transcripts to find it.
+7. **No harness is special.** The design only relies on what every connector can do. Extras (a
    message delivered mid-turn, for example) are optimisations.
 
 ## 2. Model
@@ -45,8 +48,11 @@ cross-project index, and makes deletion simple: there is only one task to delete
   tasks/<slug>-<short id>/
     events.jsonl                 journal of the task: structure, decisions, messages
     task.md                      readable copy of the description, generated
-    files/                       specs, screenshots, documents
-    runs/<run>/                  events.jsonl, artifacts/, frozen configuration
+    files/                       what the human brings: specs, screenshots
+    documents/                   what agents publish: audit.md, plan.md, report.md
+      .history/<name>/<n>.md     every version
+    notes/                       working notes between agents
+    runs/<run>/                  events.jsonl, structured outputs (JSON), frozen configuration
     agents/<agent>/              events.jsonl (transcript), session/, result.md
     worktrees/<name>/<repo>/     code
     concierge/notebook.md        notes of the task's concierge
@@ -63,7 +69,7 @@ cross-project index, and makes deletion simple: there is only one task to delete
 - The folder lives in the local data folder, never in the root folder (OneDrive).
 
 **Which journal?** The task journal holds what the task screen needs: agents requested, started
-and finished, worktrees, questions, answers, messages, progress. An agent's transcript stays in
+and finished, worktrees, questions, answers, messages, document versions, item statuses. An agent's transcript stays in
 its own file, so 15 talkative agents do not slow down the task list.
 
 **Why not SQLite.** There is one writer, volumes are small, and a task must be readable and
@@ -88,15 +94,15 @@ task, agent, run?, step?, role
 
 | Tool | Effect |
 |---|---|
-| `spawn_agent` | `key`, `profile`, `prompt`, `repo?`, `worktree?` = `same`, `new` or a name. Returns at once. |
+| `spawn_agent` | `key`, `profile`, `prompt`, `items?`, `repo?`, `worktree?` = `same`, `new` or a name. Returns at once. |
 | `create_worktree` | `name`, `repos`, `base?`. |
 | `integrate_worktree` | Merges a child's branch into the caller's worktree (section 6). |
 | `start_run` | Starts a recipe inside the task. Replaces `delegate_task`. |
 | `list_agents`, `read_result` | See the task's agents and their results. |
 | `message_agent` | Message to an agent of the task, also shown in the task thread. |
 | `stop_agent` | Own descendants only. |
-| `ask` | One door for questions; routing is the service's job (section 7). |
-| `set_plan`, `report_progress` | Checklist and short notes, the source of the percentage. |
+| `ask` | One door for questions; routing is the service's job (section 8). |
+| `publish_document`, `read_document`, `update_item`, `write_note`, `read_notes` | Documents and notes (section 7). |
 
 `key` makes creation repeatable: a retried call, or an agent resumed after a crash, gets the
 existing child back instead of a duplicate.
@@ -175,7 +181,87 @@ made impossible, so it is contained:
   worktree inside the task folder is adopted. Elsewhere, its author cannot be proven: the human is
   offered to attach it, and it is never deleted automatically.
 
-## 7. Concierge
+## 7. Documents: information that comes up by itself
+
+Today an audit is a file lost in the middle of an agent's conversation. Here it belongs to the
+task, whoever wrote it, and survives the agent.
+
+### Three kinds of writing
+
+| | Document | Tracked item | Note |
+|---|---|---|---|
+| For | the human, and the agents | both | the agents |
+| Example | audit, plan, report | "F3: images are not compressed" | "the cache key is built in `x`" |
+| Shown | on the task page, at the top | inside its document, with a status | folded, on demand |
+| Written by | its author; the human can edit it | the agent in charge, or the human | any agent of the task |
+
+This replaces the scratchpad of a run (now `notes/`) and the Markdown artifacts of recipes (now
+documents). JSON outputs that only feed the next step stay in the run.
+
+### Tracked items
+
+A document may declare items when it is published: `F1`, `F2`… each with a title and, if useful, a
+severity. They are what makes it possible to check that **everything** in an audit was handled.
+
+```
+todo → doing → done → verified
+          ↘ dropped (reason required)
+```
+
+- **Assignment is a link, not a sentence**: `spawn_agent(items: ["audit#F1", "audit#F4"])`. The
+  service sets them to `doing`, and shows which agent has them.
+- **`done` carries evidence**: a short note from the agent; the service adds the facts it knows
+  (agent, commits, changed files).
+- **`verified` is given by someone else**: the human, or an agent that did not do the work. The
+  service refuses self-verification.
+- **Nothing is forgotten**: items without an agent and items not finished are counted on the task.
+  Marking the task as done lists them first.
+- Items are updated one by one, so 15 agents can report at once without rewriting the same file.
+- A plan is a document with items. The percentage of the task comes from there; there is no
+  separate checklist.
+
+### Tools made to be cheap
+
+- `publish_document(name, kind, title, summary, path | content, items?)`. **`path` is preferred**:
+  the agent writes its file once and the service copies it, instead of the model producing the
+  whole text a second time. The path must be inside the agent's own folders.
+- `summary` is one or two sentences. It feeds the task page, the other agents and the concierge.
+- `read_document(name, section? | item?)` returns only the part needed.
+- `update_item(document, item, status, note?)`.
+- Each agent starts with an **index** of the task's documents (name, summary, item counts), never
+  with their full text.
+
+A version file is written first, then the event that names it; `documents/<name>.md` is the copy of
+the latest version. An edit by the human in an editor is detected and becomes a new version. Only
+the author, its ancestors and the human can rewrite a document's body.
+
+### Making sure agents do it
+
+Instructions alone are not reliable, so there are three layers:
+
+1. **Injected rules**, short and identical for every harness, sent in the starting prompt and in the
+   MCP server's instructions: publish every audit, plan or report; update your items as you go; use
+   notes for other agents; never leave a result only in the chat.
+2. **Automatic by the service, no LLM**: the last message of an agent is stored as its
+   `result.md` and sent to its parent. Statuses, commits, changed files, durations and counts are
+   recorded without asking anyone.
+3. **A check at the end of the turn, no LLM**: item still `doing`, or expected document missing →
+   **one** reminder to that agent, which still has its context. After that, the gap is shown to the
+   human. New Markdown files left in the worktree are offered as "publish".
+
+Safety net: on any message or file in an agent's chat, the human has a **"Pin to the task"** action.
+
+### On the task page
+
+- Under the description, a **Documents** section: title, summary, author, date, "updated" mark, and
+  progress such as "12 of 15 handled, 9 verified".
+- A document opens in place, with the same back button as an agent. Next to the text, its items
+  with their status and a link to the agent and the change.
+- The human can tick, drop or reopen an item, and comment on it. A comment goes to the agent in
+  charge, or to its parent if it has finished.
+- In the thread, a publication is a card, not a wall of text.
+
+## 8. Concierge
 
 Three separate jobs:
 
@@ -203,10 +289,20 @@ Three separate jobs:
 ### A wake-up
 
 1. Events of the same task are grouped (30 s; a human message wakes it at once).
-2. A new session receives: the notebook, a short state card, and the new events.
-3. It calls its few tools: read a result or a file, message an agent, answer, ask the human,
+2. A new session receives: the notebook, a **state card computed by code** (agents, items, document
+   summaries, open questions, what changed since the last wake-up), and the new events.
+3. It calls its few tools: read a document or a result, message an agent, answer, ask the human,
    rewrite its notebook.
 4. The session ends. One wake-up at a time per task.
+
+### It does not dig
+
+The concierge **has no tool to read transcripts**. It works from what agents push (section 7), so
+its cost depends on the number of questions, not on the length of the conversations. The only
+exception is a stuck agent: the service then adds a short excerpt (last error, last actions) to the
+wake-up. A missing report is requested from its agent by the service, not by the concierge.
+
+Publications, finished items and finished agents do **not** wake it. They only update the card.
 
 ### Guards
 
@@ -222,48 +318,69 @@ Three separate jobs:
 The daily digest over all tasks (SPEC §17) stays. It reads the state cards, not the notebooks.
 Both use the same `agents/concierge.yaml` definition.
 
-**Percentage.** It is the number of finished items of `set_plan`, or finished steps for a recipe.
-Without either, HoneyPot shows agent counts and no percentage rather than a guess.
+**Percentage.** It is the number of finished items of the plan (section 7), or finished steps for a
+recipe. Without either, HoneyPot shows agent counts and no percentage rather than a guess.
 
-## 8. Harnesses
+## 9. Harnesses
+
+Scope: **Claude, Codex and Antigravity**. OpenCode, Pi and others come later through the same
+contract.
 
 Two plugs: **ACP** (Agent Client Protocol) from HoneyPot to the agent, and **MCP** from the agent to
 HoneyPot. Claude keeps its own stream format behind the same internal contract.
 
-| | Claude | Codex | Antigravity | OpenCode |
-|---|---|---|---|---|
-| Connector | exists | exists (`codex-acp`) | to write | to write |
-| HoneyPot → agent | stream-json | ACP | `agy acp` | `opencode acp` |
-| Agent → HoneyPot | `--mcp-config` | ACP `mcpServers` | HTTP MCP announced | stdio and HTTP MCP |
-| Own sub-agents off | `--disallowedTools` | `agents.enabled = false`, and `multi_agent_v2` off because it takes precedence | documented for the SDK only | deny `subagent` (`task` in V1) |
+| | Claude | Codex | Antigravity |
+|---|---|---|---|
+| Connector | exists | exists (`codex-acp`) | to write |
+| HoneyPot → agent | stream-json | ACP | `agy acp --process-per-session` |
+| Agent → HoneyPot | `--mcp-config` | ACP `mcpServers` | ACP `mcpServers` (HTTP) |
+| Own sub-agents off | `--disallowedTools` | `agents.enabled = false`, and `multi_agent_v2` off because it takes precedence | custom agent with a `tools` list |
 
-Checked on 2026-12-22: Antigravity 1.6.2 by its `initialize` answer; the others from their help or
-documentation. **No real session has been run with Antigravity or OpenCode.**
+### Antigravity: trial of 2026-12-22
 
-Known traps:
+Run with `agy` 1.6.2, real sessions, an empty folder and a throwaway MCP server.
 
-- **OpenCode** shares MCP servers between the sessions of a same folder within one process. Two
-  agents could then use each other's badge. One process per agent is mandatory.
-- **Antigravity** can attach to a shared local server that might outlive its process group. Use
-  `--process-per-session`, and verify that stopping the group stops everything.
-- **Antigravity** loads client MCP tools lazily by default. Ask for them eagerly
-  (`_meta.antigravity.eagerMcpServers`), or the agent may not notice `spawn_agent`.
+| Checked | Result |
+|---|---|
+| Sees HoneyPot's tools, badge received in the header on every call | yes |
+| Publishes a document, updates an item, asks for a child agent | yes |
+| Ends its turn, then continues when told the child's result | yes |
+| Process killed, new process, `session/resume`: remembers the child's result | yes |
+| No `agy` process left after stopping the process tree | yes |
+| Own sub-agents by default | present: `define_subagent`, `invoke_subagent`, `run_workflow`, `swarm` |
+| Own sub-agents with a custom agent (`--agent`, `tools` = read, write, edit, run) | absent from the tool list the agent gives |
+
+Consequences for the connector:
+
+- Always launch with a HoneyPot agent definition whose `tools` list is explicit and has no
+  delegation tool. An unknown tool name makes every turn fail while `stopReason` still says
+  `end_turn`: the connector must treat this as an error, and the names must be checked at startup.
+- The definition is read from `.agents/agents/` in the working folder. Start the session in the
+  agent's own `session/` folder and give the worktree as an additional directory, so nothing is
+  added to the user's repository. **This arrangement is not tested yet.**
+- It opened HoneyPot's MCP instructions by itself before the first call in both trials, so layer 1 of section 7 has a
+  natural place there.
+
+Not tested: permission requests, long sessions, several agents in parallel, real code changes.
+
+### Others
+
 - **Codex**: the switches must be verified through `codex-acp`, which may embed another version.
-
-**Own sub-agents.** They are turned off when possible, so that delegation goes through
-`spawn_agent`. When a harness cannot do it, its sub-agents are shown as internal work of their
-parent: no row of their own, no badge, stopped with the parent.
+- **OpenCode**, for later: it shares MCP servers between the sessions of a same folder within one
+  process, so two agents could use each other's badge. It will need one process per agent.
+- When a harness cannot turn off its own sub-agents, they are shown as internal work of their
+  parent: no row of their own, no badge, stopped with the parent.
 
 **Same exam for everyone.** A connector is accepted when it passes one manual probe with the real
-tool: start, see HoneyPot's tools, spawn a child, sleep and wake, ask a permission, resume after a
-stop, stop cleanly, no own sub-agent. Engine tests keep using the fake harness only.
+tool: see HoneyPot's tools, publish a document, spawn a child, sleep and wake, ask a permission,
+resume after a stop, stop cleanly, no own sub-agent. Engine tests keep using the fake harness only.
 
-## 9. Deleting a task
+## 10. Deleting a task
 
 "Done" keeps the folder and its history. "Delete" removes everything.
 
 1. **Preview**, read-only: working agents, uncommitted files, commits merged nowhere, open pull
-   requests, documents. A squash merge cannot always be recognised: those commits are listed as
+   requests, documents with an **Export** action. A squash merge cannot always be recognised: those commits are listed as
    "possibly not merged".
 2. **Confirmation** by the human. Never available to an agent or the concierge.
 3. **Stop** all agents, then compute the preview again. New work since step 1 → ask again.
@@ -278,54 +395,56 @@ Safety: deletion never leaves the task folder and never follows links or junctio
 often contains some). Anything that could not be removed is reported with its exact path.
 
 **What can remain**: branches already pushed and pull requests (never touched), and harness
-histories that cannot be deleted. OpenCode offers `session/delete` over ACP; the others are to be
-checked.
+histories that cannot be deleted (to be checked per tool).
 
-## 10. Example
+## 11. Example
 
 > "The home page is slow", linked to `site-web` and `api`.
 
 1. The human creates and launches the task. The service creates its folder and one agent, the chief.
-2. The chief audits, writes a plan of 6 items, and calls `spawn_agent` 6 times: 4 Claude and
-   2 Codex, each with a new worktree. It falls asleep.
-3. The Codex agent on `api` spawns an Antigravity agent to measure queries. Its badge puts the new
+2. The chief audits and publishes `audit.md` with 15 items, F1 to F15. It appears on the task page.
+3. It calls `spawn_agent` 6 times, with Claude, Codex and Antigravity agents. Each gets its items and
+   a new worktree. The chief falls asleep.
+4. The Codex agent on `api` spawns an Antigravity agent to measure queries. Its badge puts the new
    agent under it, in the same task.
-4. An agent asks "Can I drop IE11?". The concierge finds the answer in `files/spec.md`, replies and
+5. An agent asks "Can I drop IE11?". The concierge finds the answer in `files/spec.md`, replies and
    cites it. Another asks "Which cache duration?". No source: the human gets the question.
-5. Each finished child wakes the chief, which integrates its branch. The display shows 4/6.
-6. The human reviews and merges, then deletes the task. Agents, worktrees, branches and documents
-   are gone.
+6. Agents mark their items as done. The page shows "11 of 15 handled" without waking any model.
+7. Children finish; the chief wakes, integrates their branches, and starts an agent that did none of
+   the fixes to verify the items one by one.
+8. The human opens the audit: 14 verified, 1 dropped with its reason. They review, merge, export the
+   audit if wanted, then delete the task. Agents, worktrees, branches and documents are gone.
 
-## 11. Open points
+## 12. Open points
 
 | Point | Proposal |
 |---|---|
 | Existing data | Look at its content before coding, then choose between conversion and a fresh start. |
-| Turning off Antigravity's own sub-agents | Test it; otherwise show them as internal work. |
+| Antigravity | Test the session folder arrangement and permission requests when writing the connector. |
 | Deleting Claude, Codex and Antigravity histories | Check per tool; otherwise report what remains. |
 | Limits of section 4 | Adjust after the first real large task. |
 | Free chats | Unchanged; "turn into a task" copies the useful content into the task folder. |
 
-## 12. Impact and order of work
+## 13. Impact and order of work
 
 | Crate | Change |
 |---|---|
-| `honeypot-core` | Task above projects, agent tree, worktree events, new `SCHEMA_VERSION` |
+| `honeypot-core` | Task above projects, agent tree, worktree, document and item events, new `SCHEMA_VERSION` |
 | `honeypot-store` | `tasks/` layout |
 | `honeypot-mcp` | Badge carries the task; new tools |
 | `honeypot-engine` | Free-form tasks, sleep and wake, tree, named worktrees, deletion |
-| `honeypot-harness` | Antigravity and OpenCode connectors, own sub-agents off |
+| `honeypot-harness` | Antigravity connector, own sub-agents off for the three harnesses |
 | `honeypot-service` | Task API, dispatcher, concierge per task |
 
 Each step is usable and testable on its own:
 
 1. **Task folder**: storage, linked projects, complete deletion.
 2. **Badge and tree**: every agent can create agents and worktrees, with limits.
-3. **Sleep and wake**, integration of worktrees, restart after a crash.
-4. **Dispatcher**: routing without any LLM.
-5. **Concierge per task.**
-6. **Connectors**: OpenCode, then Antigravity. The probes with real tools can start earlier, since
-   their result can change section 8.
+3. **Documents and items**: publication, tracking, injected rules, end-of-turn check.
+4. **Antigravity connector.** Can be done in parallel with steps 2 and 3.
+5. **Sleep and wake**, integration of worktrees, restart after a crash.
+6. **Dispatcher**: routing without any LLM.
+7. **Concierge per task**, last: by then most of the tracking works without it.
 
-SPEC sections to rewrite when the code follows: §3 (storage), §8 (tasks, workstreams, closing),
+SPEC sections to rewrite when the code follows: §3 (storage), §7 (artifacts), §8 (tasks, workstreams, closing),
 §10 (tools), §17 (one concierge per task, allowed to answer with a source).
