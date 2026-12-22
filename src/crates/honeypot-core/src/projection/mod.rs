@@ -14,6 +14,7 @@ mod global;
 mod lanes;
 mod project;
 mod task;
+mod thread;
 mod transcript;
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -30,6 +31,9 @@ pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes, last_activity};
 pub use project::{ChatRecord, ProjectState};
 pub use task::{ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState};
+pub use thread::{
+    ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,
+};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 
 /// State computed from a journal of `Self::Event`.

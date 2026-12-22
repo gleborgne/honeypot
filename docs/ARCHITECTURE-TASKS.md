@@ -485,7 +485,8 @@ Each step is usable and testable on its own:
 3. **Documents and items**: publication, tracking, injected rules, end-of-turn check. Done.
 4. **Antigravity connector.** Done.
 5. **Integration of worktrees**, long sleeps without a process, restart after a crash. Done.
-6. **Dispatcher**: routing without any LLM.
+6. **Dispatcher**: routing without any LLM. Done: thread of the task, message to the task or to
+   a named agent, answer to a waiting question.
 7. **Concierge per task**, last: by then most of the tracking works without it.
 
 SPEC sections to rewrite when the code follows: §3 (storage), §7 (artifacts), §8 (tasks, workstreams, closing),

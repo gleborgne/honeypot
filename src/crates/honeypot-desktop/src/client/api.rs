@@ -149,6 +149,8 @@ pub struct ApiPending {
     #[serde(default)]
     pub prompt: Option<String>,
     #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
     pub agent: Option<String>,
     #[serde(default)]
     pub tool: Option<String>,
@@ -1132,7 +1134,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
         },
         _ => DecisionBody::Question {
             text: prompt,
-            options: Vec::new(),
+            options: p.options.clone(),
         },
     };
     Decision {

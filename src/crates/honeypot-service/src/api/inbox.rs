@@ -36,6 +36,9 @@ pub struct PendingView {
     /// `review`, `question`, `ask_human`, `loop_max`, `step_failure` or `permission`.
     kind: String,
     prompt: Option<String>,
+    /// Answers the agent suggests (`ask_human`).
+    options: Vec<String>,
+    /// The agent that asks; `null` when the run itself asks (gate, failure).
     agent: Option<String>,
     tool: Option<String>,
     input: Option<Value>,
@@ -55,9 +58,16 @@ pub fn pending_views(state: &ExecutionState) -> Vec<PendingView> {
         .pending
         .iter()
         .map(|(request, p)| {
+            let mut suggested = Vec::new();
             let (kind, prompt, agent, tool, input) = match &p.kind {
-                PendingKind::Human { kind, prompt } => {
-                    (snake(kind), Some(prompt.clone()), None, None, None)
+                PendingKind::Human {
+                    kind,
+                    prompt,
+                    agent,
+                    options,
+                } => {
+                    suggested.clone_from(options);
+                    (snake(kind), Some(prompt.clone()), agent.clone(), None, None)
                 }
                 PendingKind::Permission { agent, tool, input } => (
                     "permission".to_owned(),
@@ -72,6 +82,7 @@ pub fn pending_views(state: &ExecutionState) -> Vec<PendingView> {
                 step: p.step.clone(),
                 kind,
                 prompt,
+                options: suggested,
                 agent,
                 tool,
                 input,

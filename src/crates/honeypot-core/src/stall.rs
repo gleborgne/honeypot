@@ -591,6 +591,8 @@ mod tests {
                 step: "spec".into(),
                 kind: HumanRequestKind::AskHuman,
                 prompt: "?".into(),
+                agent: None,
+                options: Vec::new(),
             },
         );
         assert!(j.rules(60 * 60).is_empty());

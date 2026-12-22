@@ -63,20 +63,27 @@ pub struct AgentRef {
     pub agent: String,
 }
 
-/// Who did something on a document.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// Who did something in a task.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
 pub enum Actor {
+    #[default]
     Human,
     Agent(AgentRef),
+    /// The concierge of the task.
+    Concierge,
 }
 
 impl Actor {
     pub fn agent(&self) -> Option<&AgentRef> {
         match self {
-            Self::Human => None,
+            Self::Human | Self::Concierge => None,
             Self::Agent(agent) => Some(agent),
         }
+    }
+
+    pub fn is_human(&self) -> bool {
+        *self == Self::Human
     }
 }
 

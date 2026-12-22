@@ -66,12 +66,16 @@ fn execution_script() -> Vec<ExecutionEvent> {
             step: "review".into(),
             kind: HumanRequestKind::Review,
             prompt: "Review the diff".into(),
+            agent: None,
+            options: Vec::new(),
         },
         ExecutionEvent::HumanAnswered {
             request: "r1".into(),
             answer: HumanAnswer::Reject {
                 feedback: "Missing tests".into(),
             },
+            by: Default::default(),
+            source: None,
         },
         ExecutionEvent::CheckpointRestored {
             step: "spec".into(),
@@ -84,6 +88,8 @@ fn execution_script() -> Vec<ExecutionEvent> {
             step: "review".into(),
             kind: HumanRequestKind::Review,
             prompt: "Review again".into(),
+            agent: None,
+            options: Vec::new(),
         },
     ]
 }

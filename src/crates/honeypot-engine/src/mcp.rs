@@ -231,14 +231,9 @@ impl ToolBackend for McpBackend {
         if let Some(context) = req.context.filter(|c| !c.trim().is_empty()) {
             question.push_str(&format!("\n\nContext: {context}"));
         }
-        if !req.options.is_empty() {
-            question.push_str("\n\nOptions:");
-            for option in &req.options {
-                question.push_str(&format!("\n- {option}"));
-            }
-        }
+        let options = req.options;
         match self
-            .call(caller, ToolRequest::AskHuman { question })
+            .call(caller, ToolRequest::AskHuman { question, options })
             .await?
         {
             ToolResponse::HumanAnswer { answer } => Ok(AskHumanResponse {

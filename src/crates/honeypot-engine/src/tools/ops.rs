@@ -9,7 +9,7 @@ use crate::actions::run_locked_check;
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
 use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
-use crate::execution::ctx::{ExecutionCtx, Scope};
+use crate::execution::ctx::{ExecutionCtx, Question, Scope};
 use crate::execution::team::{Crew, SpawnSpec, Team, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
@@ -71,13 +71,16 @@ async fn run(
 ) -> Result<ToolResponse, ToolError> {
     let me = &caller.info;
     match request {
-        ToolRequest::AskHuman { question } => {
+        ToolRequest::AskHuman { question, options } => {
             let answer = ctx
                 .ask_human_as(
                     &me.step,
                     Some(&me.id),
-                    HumanRequestKind::AskHuman,
-                    question,
+                    Question {
+                        kind: HumanRequestKind::AskHuman,
+                        prompt: question,
+                        options,
+                    },
                     Some(&caller.slot),
                 )
                 .await?;

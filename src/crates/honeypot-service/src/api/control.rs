@@ -210,15 +210,17 @@ pub async fn agents(
     State(state): State<AppState>,
     Path(execution): Path<String>,
 ) -> ApiResult<Json<AgentsView>> {
-    let core = &state.core;
-    let id = execution_id(execution);
-    let (exec, st) = lookup(core, &id)?;
-    let live = core.engine.live_executions().contains(&id);
-    let path = exec.folder.run_events(&id);
+    Ok(Json(agents_view(&state.core, &execution_id(execution))?))
+}
+
+pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView> {
+    let (exec, st) = lookup(core, id)?;
+    let live = core.engine.live_executions().contains(id);
+    let path = exec.folder.run_events(id);
     let events = honeypot_store::read_from::<honeypot_core::ExecutionEvent>(path, 1)?;
     let last_activity = honeypot_core::projection::last_activity(&events);
     let mut agents: Vec<AgentInfo> = if live {
-        let mut agents = core.engine.agents(&id);
+        let mut agents = core.engine.agents(id);
         // A resumed execution keeps the lanes of its runs before the interruption.
         for old in journal_agents(&events) {
             if !agents.iter().any(|a| a.id == old.id) {
@@ -238,8 +240,8 @@ pub async fn agents(
             b.name.as_str(),
         ))
     });
-    Ok(Json(AgentsView {
-        execution: id,
+    Ok(AgentsView {
+        execution: id.clone(),
         live,
         agents: agents
             .into_iter()
@@ -249,7 +251,7 @@ pub async fn agents(
                 info,
             })
             .collect(),
-    }))
+    })
 }
 
 /// The lanes of an execution that does not run in this process, from its journal.

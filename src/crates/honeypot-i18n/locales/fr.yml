@@ -177,6 +177,7 @@ api:
     note_required: "donne la raison en quelques mots"
     unknown_attachment: "image inconnue"
     agent_not_running: "cet agent ne tourne plus"
+    nobody_to_write_to: "aucun agent ne travaille sur cette tâche en ce moment"
     empty_message: "le message est vide"
     too_many_images: "trop d'images (4 au plus par message)"
     image_too_large: "l'image dépasse 5 Mo"

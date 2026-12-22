@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
+    Actor, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
     PermissionDecision, ProjectId, RequestId, RunOrigin, StepId, StepState, TaskId, WorkMode,
     WorkspaceRepo,
 };
@@ -696,7 +696,8 @@ impl Engine {
         request: &RequestId,
         answer: HumanAnswer,
     ) -> Result<(), EngineError> {
-        self.live(execution)?.answer_human(request, answer)
+        self.live(execution)?
+            .answer_human(request, answer, Actor::Human, None)
     }
 
     /// Answers a pending `PermissionRequested`.

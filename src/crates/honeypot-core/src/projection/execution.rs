@@ -162,6 +162,11 @@ pub enum PendingKind {
     Human {
         kind: HumanRequestKind,
         prompt: String,
+        /// The agent that asks. Absent when the run itself asks.
+        #[serde(default)]
+        agent: Option<String>,
+        #[serde(default)]
+        options: Vec<String>,
     },
     Permission {
         agent: String,
@@ -535,6 +540,8 @@ impl Projection for ExecutionState {
                 step,
                 kind,
                 prompt,
+                agent,
+                options,
             } => {
                 self.pending.insert(
                     request.clone(),
@@ -543,6 +550,8 @@ impl Projection for ExecutionState {
                         kind: PendingKind::Human {
                             kind: *kind,
                             prompt: prompt.clone(),
+                            agent: agent.clone(),
+                            options: options.clone(),
                         },
                         seq,
                         requested_at: ts,
@@ -607,9 +616,9 @@ impl Projection for ExecutionState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::KanbanColumn;
     use crate::event::{HumanAnswer, PermissionDecision};
     use crate::projection::test_util::envelopes;
+    use crate::{Actor, KanbanColumn};
 
     fn started() -> ExecutionEvent {
         ExecutionEvent::Started {
@@ -631,6 +640,8 @@ mod tests {
             step: "spec".into(),
             kind,
             prompt: "?".into(),
+            agent: None,
+            options: Vec::new(),
         }
     }
 
@@ -701,6 +712,8 @@ mod tests {
                 ExecutionEvent::HumanAnswered {
                     request: "r".into(),
                     answer: HumanAnswer::Approve { comment: None },
+                    by: Actor::Human,
+                    source: None,
                 },
                 ExecutionEvent::StatusChanged {
                     status: ExecutionStatus::Succeeded,

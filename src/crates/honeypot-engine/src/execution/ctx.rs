@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use honeypot_config::ResolvedOrchestration;
 use honeypot_config::model::PermissionPolicy;
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer, HumanRequestKind,
-    LearnScope, PermissionDecision, ProjectId, RequestId, StepId, StepState,
+    Actor, ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer,
+    HumanRequestKind, LearnScope, PermissionDecision, ProjectId, RequestId, StepId, StepState,
 };
 use honeypot_store::{DataLayout, TaskLayout};
 use tokio::sync::{Notify, broadcast, oneshot, watch};
@@ -155,6 +155,14 @@ pub(crate) fn min_limit(a: Option<u32>, b: Option<u32>) -> Option<u32> {
 enum PendingTx {
     Human(oneshot::Sender<HumanAnswer>),
     Permission(oneshot::Sender<PermissionDecision>),
+}
+
+/// What a human is asked.
+pub(crate) struct Question {
+    pub kind: HumanRequestKind,
+    pub prompt: String,
+    /// Suggested answers.
+    pub options: Vec<String>,
 }
 
 /// A request waiting for the human.
@@ -378,7 +386,12 @@ impl ExecutionCtx {
         prompt: String,
         slot: Option<&AgentSlot>,
     ) -> Result<HumanAnswer, EngineError> {
-        self.ask_human_as(step, None, kind, prompt, slot).await
+        let question = Question {
+            kind,
+            prompt,
+            options: Vec::new(),
+        };
+        self.ask_human_as(step, None, question, slot).await
     }
 
     /// [`Self::ask_human`] on behalf of the agent run `agent`: such a request can
@@ -387,10 +400,14 @@ impl ExecutionCtx {
         &self,
         step: &StepId,
         agent: Option<&AgentId>,
-        kind: HumanRequestKind,
-        prompt: String,
+        question: Question,
         slot: Option<&AgentSlot>,
     ) -> Result<HumanAnswer, EngineError> {
+        let Question {
+            kind,
+            prompt,
+            options,
+        } = question;
         let request = RequestId::new();
         let (tx, rx) = oneshot::channel();
         lock(&self.pending).insert(
@@ -408,6 +425,8 @@ impl ExecutionCtx {
             step: step.clone(),
             kind,
             prompt,
+            agent: agent.map(ToString::to_string),
+            options,
         }) {
             lock(&self.pending).remove(&request);
             return Err(e);
@@ -534,6 +553,8 @@ impl ExecutionCtx {
         &self,
         request: &RequestId,
         answer: HumanAnswer,
+        by: Actor,
+        source: Option<String>,
     ) -> Result<(), EngineError> {
         let mut pending = lock(&self.pending);
         match pending.get(request).map(|p| &p.tx) {
@@ -547,6 +568,8 @@ impl ExecutionCtx {
         self.append(ExecutionEvent::HumanAnswered {
             request: request.clone(),
             answer: answer.clone(),
+            by,
+            source,
         })?;
         if let Some(Pending {
             tx: PendingTx::Human(tx),

@@ -16,6 +16,7 @@ mod sessions;
 mod settings;
 mod task_attachments;
 mod tasks;
+mod thread;
 mod ws;
 
 pub(crate) use documents::install as install_document_host;
@@ -69,6 +70,13 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/tasks/{task}/deletion", get(deletion::preview))
         .route("/tasks/{task}/projects", put(tasks::link_projects))
+        // The conversation of the task, over all its runs
+        .route("/tasks/{task}/thread", get(thread::get))
+        .route("/tasks/{task}/agents", get(thread::agents))
+        .route(
+            "/tasks/{task}/messages",
+            post(thread::write).layer(DefaultBodyLimit::max(sessions::MESSAGE_BODY_LIMIT)),
+        )
         // Documents of the agents and of the human, notes of the agents
         .route("/tasks/{task}/documents", get(documents::list))
         .route(

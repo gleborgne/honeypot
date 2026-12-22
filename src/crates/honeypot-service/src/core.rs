@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use honeypot_config::{Catalog, load_root, validate::validate};
+use honeypot_core::projection::ThreadEntry;
 use honeypot_core::{
     ChatId, DocumentKind, EventEnvelope, ExecutionId, ExecutionState, ExecutionStatus, GlobalEvent,
     GlobalState, ItemCounts, ProjectEvent, ProjectId, ProjectState, Projection, TaskBoard,
@@ -255,6 +256,9 @@ pub struct StartupReport {
     pub interrupted: Vec<String>,
 }
 
+/// The size of a journal, and the thread it held then.
+type CachedThread = (u64, Arc<Vec<ThreadEntry>>);
+
 pub struct Core {
     pub layout: DataLayout,
     pub root: PathBuf,
@@ -268,6 +272,9 @@ pub struct Core {
     board: Mutex<Arc<TaskBoard>>,
     execs: Mutex<HashMap<ExecutionId, ExecRef>>,
     exec_cache: Mutex<HashMap<ExecutionId, ExecutionState>>,
+    /// What each run brings to the thread of its task, with the size of the journal it was
+    /// read from.
+    pub(crate) threads: Mutex<HashMap<ExecutionId, CachedThread>>,
     frames: broadcast::Sender<Arc<Frame>>,
     shutdown: watch::Sender<bool>,
     pub startup: StartupReport,
@@ -339,6 +346,7 @@ impl Core {
             board: Mutex::new(Arc::new(TaskBoard::default())),
             execs: Mutex::new(HashMap::new()),
             exec_cache: Mutex::new(HashMap::new()),
+            threads: Mutex::default(),
             frames,
             shutdown,
             startup: StartupReport {
@@ -746,6 +754,7 @@ impl Core {
             let keep = exec.task != *id;
             if !keep {
                 cache.remove(execution);
+                lock(&self.threads).remove(execution);
             }
             keep
         });

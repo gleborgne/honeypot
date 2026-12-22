@@ -65,6 +65,7 @@ impl Puppet {
     }
 
     /// A call that must fail; its error text.
+    #[allow(dead_code)] // not every test binary is refused something
     pub async fn refused(&self, name: &str, arguments: Value) -> String {
         let (error, text) = self.tool(name, arguments).await;
         assert!(error, "{name} should fail: {text}");
@@ -166,6 +167,10 @@ impl Harness for Puppets {
 impl HarnessSession for PuppetSession {
     fn session_id(&self) -> Option<&str> {
         None
+    }
+
+    fn accepts_images(&self) -> bool {
+        true
     }
 
     fn mid_turn(&self) -> MidTurn {

@@ -358,11 +358,23 @@ pub enum ExecutionEvent {
         kind: HumanRequestKind,
         #[serde(default)]
         prompt: String,
+        /// The agent that asks. Absent when the run itself asks (gate, failure).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        /// Answers the agent suggests.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<String>,
     },
     /// Human answer or verdict.
     HumanAnswered {
         request: RequestId,
         answer: HumanAnswer,
+        /// Absent: the human. The concierge may answer a question of an agent.
+        #[serde(default, skip_serializing_if = "Actor::is_human")]
+        by: Actor,
+        /// Where the concierge read the answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
     },
     /// The code of `repo` was restored to a checkpoint ("undo this step").
     CheckpointRestored {

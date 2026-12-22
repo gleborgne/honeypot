@@ -195,6 +195,8 @@ pub struct TaskProposal {
 pub enum ToolRequest {
     AskHuman {
         question: String,
+        #[serde(default)]
+        options: Vec<String>,
     },
     RequestPermission {
         #[serde(rename = "tool_name")]
@@ -673,6 +675,7 @@ impl EngineTools {
                 caller,
                 ToolRequest::AskHuman {
                     question: question.to_owned(),
+                    options: Vec::new(),
                 },
             )
             .await?

@@ -521,6 +521,18 @@ Problem: an audit written in the middle of a conversation is lost, and nobody ca
 - **No forgotten work**: every agent gets the rules and the list of documents in its first prompt. If its turn ends with an item still `doing`, an expected artifact missing or a step not completed, it is reminded **once**.
 - **Comments of the human** on an item go to the agent in charge, else to the nearest agent above it that still works; else they stay in the item.
 
+### Thread of a task **[V1]**
+
+The human follows a task in one conversation, over all its runs. It keeps what a person reads or
+writes: their messages and the answers, the last word of the agents in charge, questions,
+documents, task proposals, and the start and end of the runs. Tool calls and what agents say while
+they work stay in the transcript of each agent.
+
+A message goes to the agent it names, else to the agent in charge: the root agent of the latest
+run of the human that still works. When that agent waits on its own question, the message is the
+answer. Rules decide this, never a model. A question keeps its answer, who gave it, and the source
+when it was not the human.
+
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
 - A closed task **leaves the kanban and the lists** by default; a **"Closed"** filter still shows it. Its history, artifacts and journals are kept.

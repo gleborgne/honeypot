@@ -22,7 +22,7 @@ Clients translate the `code`. Statuses: 400 `bad_request`, 401 (empty body), 403
 Root folder edits also return 404 `config_not_found` and `unknown_rule`.
 
 Human messages and chats add: 404 `unknown_agent`, `unknown_chat`, `unknown_attachment`;
-409 `agent_not_running`; 413 `image_too_large` (over 5 MB); 415 `image_type_unsupported`
+409 `agent_not_running`, `nobody_to_write_to`; 413 `image_too_large` (over 5 MB); 415 `image_type_unsupported`
 (not png, jpeg, gif or webp); 422 `empty_message`, `too_many_images` (over 4),
 `images_unsupported` (the harness takes no images), `harness_required`.
 
@@ -96,6 +96,9 @@ linked to `p`.
 | PUT | `/tasks/{t}/documents/{name}` | the human writes: `{content, title?, summary?, kind?, based_on?}`; `title` is needed for a new document, `based_on` (the version that was edited) for an existing one, else 409 `document_changed` with `error.current_version`; answers the document |
 | POST | `/tasks/{t}/documents/{name}/items/{item}` | the human decides: `{status, note?}` (`note` needed for `dropped`: 422 `note_required`) -> `{delivered_to, document}`. The note of an item reopened or dropped is sent to the agent in charge |
 | POST | `/tasks/{t}/documents/{name}/items/{item}/comments` | `{text}` -> `{delivered_to, document}`; `delivered_to`: the agent in charge, else the nearest one above it that still works, else the author; `null` when nobody works any more |
+| GET | `/tasks/{t}/thread?limit=n` | the conversation of the task over all its runs, oldest first: `{entries, total, recipient}`; `recipient`: the agent `{execution, agent}` that gets a message written to the task now, `null` when nobody works. `limit` keeps the last entries, and always what waits for the human |
+| GET | `/tasks/{t}/agents` | the agents of every run, oldest run first: a list of what `/executions/{e}/agents` answers |
+| POST | `/tasks/{t}/messages` | message body (as for agent sessions) plus `to?: {execution, agent}` -> 201 `{to, answered?, delivery, attachments}`. Without `to`, the message goes to the agent in charge (the root agent of the latest run of the human that still works); 409 `nobody_to_write_to`. When that agent waits on its own question, the text is the answer, and `answered` is the request |
 | GET | `/tasks/{t}/notes` | notes of the agents: `[{topic, updated_at, text}]` |
 | GET | `/projects/{p}/tasks` | list of task views (`id, project, project_name, title, ...`; `project_name` is the `name` of `project.yaml`, `null` when the project left the root folder; `documents: {count, items}` counts them; `progress: {done, total, current}` comes from the items of the plans, else from the steps of the active run, else `null`) |
 | POST | `/projects/{p}/tasks` | `{title, description?, success_criteria?, ticket_url?}` -> 201 task view |
@@ -114,6 +117,17 @@ Task view: `id, project` (the main one, `null` without project), `projects` (all
 depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
 scheduled`. In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
+
+Thread entries: `{id, ts, kind, ...}` with `kind` one of `task_created`, `task_closed`,
+`task_reopened`, `run_started {execution, orchestration, origin}`, `run_ended {execution, status,
+reason}`, `message {from, to, text, attachments, delivered}` (`from`: `{by: human}` or `{by:
+concierge}`), `agent_message {from, text}` (its answer to the human, or the last word of an agent
+in charge), `question {execution, request, step, agent, ask, prompt, options, answer: {answer, by,
+source, at}, withdrawn}`, `permission {execution, request, agent, tool, input}` (only while it
+waits), `document {name, document_kind, title, summary, version, by}` (latest version only),
+`proposal {proposal, from, title, description, resolution: open|accepted|dismissed, accepted_as}`.
+Tool calls and what agents say while they work are in the transcripts only. A message is journaled
+once, in the run of the agent that gets it.
 
 Task attachments are plain files in the `files/` folder of the task's own folder (the folder
 is the list; nothing is journaled, no WebSocket frame). Deleting the task deletes them. When an
@@ -220,7 +234,7 @@ step and agent `chat`).
 ### Inbox (decisions waiting for a human)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/inbox` | `{items: [{request, kind, prompt, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started |
+| GET | `/inbox` | `{items: [{request, kind, prompt, options, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `options`: the answers an agent suggests, often empty; `agent`: who asks, absent when the run itself asks. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started |
 | POST | `/inbox/{request}/answer` | the execution is found from the request |
 | POST | `/executions/{e}/requests/{request}/answer` | same, execution known |
 | POST | `/proposals/{id}/accept` / `dismiss` | tasks proposed by agents (kept in memory only) |
