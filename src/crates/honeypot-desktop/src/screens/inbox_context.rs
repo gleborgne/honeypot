@@ -13,6 +13,7 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::cockpit::Tab;
+use crate::screens::pickers;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, StepVisual};
 
@@ -163,7 +164,11 @@ fn heading(decision: &Decision, exec: Option<&ExecutionView>, cx: &mut Context<S
         .text_color(c(theme::TEXT_SUBTLE))
         .font_family(theme::MONO);
     if let Some(exec) = exec {
-        meta = meta.child(div().flex_none().child(exec.orchestration.clone()));
+        meta = meta.child(
+            div()
+                .flex_none()
+                .child(pickers::launcher_name(&exec.orchestration).to_owned()),
+        );
         if let Some(branch) = &exec.branch {
             meta = meta
                 .child(icon_colored(

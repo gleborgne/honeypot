@@ -14,6 +14,7 @@ use jiff::tz::TimeZone;
 use crate::board::{Group, Row};
 use crate::client::board::{Author, DocumentItem, RunAgents, TaskAgent, TaskThread};
 use crate::i18n::{tr, trf, trn};
+use crate::screens::pickers;
 use crate::viewmodel::{self, ToolUse};
 
 // ---------------------------------------------------------------- times
@@ -526,7 +527,10 @@ pub fn blocks(
                         }
                         None => trf(
                             "ui.thread.event.started",
-                            &[("name", orchestration.clone()), ("time", stamp())],
+                            &[
+                                ("name", pickers::launcher_name(orchestration).to_owned()),
+                                ("time", stamp()),
+                            ],
                         ),
                     }
                     .into(),

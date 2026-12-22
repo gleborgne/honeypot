@@ -310,9 +310,7 @@ fn task_from_chat(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell
     };
     let draft = viewmodel::task_draft(&detail.entries);
     shell.go(crate::app::Route::NewTask, window, cx);
-    shell
-        .new_task
-        .prefill(project, &draft, &shell.store, window, cx);
+    shell.new_task.prefill(project, &draft, window, cx);
 }
 
 pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {

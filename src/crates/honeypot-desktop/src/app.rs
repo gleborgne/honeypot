@@ -12,8 +12,9 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::{
-    agents, board, chats, close_task, cockpit, concierge, config, global_settings, inbox, launch,
-    lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings, thread,
+    agents, board, chats, close_task, cockpit, concierge, config, delete_task, global_settings,
+    inbox, launch, lifecycle, new_task, onboarding, orchestrations, pickers, prepare,
+    remove_project, review, settings, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -200,6 +201,10 @@ pub struct Shell {
     pub remove_project: Option<remove_project::RemoveProjectDialog>,
     /// "Close the task" dialog, with its report once closed.
     pub close_task: Option<close_task::CloseTaskDialog>,
+    /// "Delete the task" dialog: what would be lost, then the deletion.
+    pub delete_task: Option<delete_task::DeleteTaskDialog>,
+    /// The menu open in a form (who does the work, projects to add).
+    pub open_menu: Option<pickers::Menu>,
     pub cockpit: cockpit::CockpitState,
     pub thread: thread::ThreadState,
     pub board: board::BoardState,
@@ -209,6 +214,8 @@ pub struct Shell {
     pub tooltip_gallery: bool,
     pub inbox: inbox::InboxState,
     pub new_task: new_task::NewTaskState,
+    /// The page of a task never started.
+    pub prepare: prepare::PrepareState,
     pub review: review::ReviewState,
     pub orchestrations: orchestrations::OrchState,
     pub agents: agents::AgentsState,
@@ -250,6 +257,8 @@ impl Shell {
             launch: None,
             remove_project: None,
             close_task: None,
+            delete_task: None,
+            open_menu: None,
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(window, cx),
             board: board::BoardState::default(),
@@ -257,6 +266,7 @@ impl Shell {
             tooltip_gallery: false,
             inbox: inbox::InboxState::default(),
             new_task: new_task::NewTaskState::new(window, cx),
+            prepare: prepare::PrepareState::new(window, cx),
             review: review::ReviewState::new(window, cx),
             orchestrations: orchestrations::OrchState::default(),
             agents: agents::AgentsState::default(),
@@ -370,13 +380,14 @@ impl Shell {
         done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let client = self.store.client.clone();
+        self.store.error = None;
         let running = cx
             .background_executor()
             .spawn(async move { job(client.as_ref()) });
         cx.spawn_in(window, async move |this, cx| {
             let result = running.await;
             let _ = this.update_in(cx, |shell, window, cx| {
-                if let Some(value) = shell.store.keep(result) {
+                if let Some(value) = shell.store.acted(result) {
                     done(shell, value, window, cx);
                 }
                 shell.reload_live(window, cx);
@@ -403,6 +414,7 @@ impl Shell {
         }
         self.route = route;
         self.project_menu = false;
+        self.open_menu = None;
         self.enter_route(window, cx);
         cx.notify();
     }
@@ -437,7 +449,10 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
-            Route::NewTask => self.new_task.prepare(self.project.clone(), &self.store),
+            Route::NewTask => {
+                self.new_task.prepare(self.project.clone(), &self.store);
+                self.new_task.focus(window, cx);
+            }
             Route::Board | Route::Inbox => {}
         }
     }
@@ -554,6 +569,7 @@ impl Shell {
         self.cockpit = self.cockpit.rebuilt(&mut self.store, window, cx);
         self.thread = thread::ThreadState::new(window, cx);
         self.new_task = new_task::NewTaskState::new(window, cx);
+        self.prepare = prepare::PrepareState::new(window, cx);
         self.review = review::ReviewState::new(window, cx);
         self.chats = chats::ChatsState::new(window, cx);
         self.inbox = inbox::InboxState::default();
@@ -576,7 +592,14 @@ impl Shell {
             self.project_menu = false;
             return true;
         }
+        if self.open_menu.take().is_some() {
+            return true;
+        }
         if crate::screens::description::close_dialog(self) {
+            return true;
+        }
+        if self.delete_task.as_ref().is_some_and(|d| !d.busy) {
+            self.delete_task = None;
             return true;
         }
         if self.close_task.as_ref().is_some_and(|d| !d.busy) {
@@ -1021,20 +1044,38 @@ impl Render for Shell {
         };
         root = root.child(self.header(cx));
         // A lost connection explains the other errors: it is shown alone.
-        let banner = match (&self.store.connection, &self.store.error) {
-            (Some(reason), _) => Some(format!("{} {reason}", tr("ui.app.connection_lost"))),
-            (None, Some(error)) => Some(format!("{} {error}", tr("ui.app.service_error"))),
-            (None, None) => None,
+        let store = &self.store;
+        let refused = store.connection.is_none() && store.error.is_some();
+        let banner = match (&store.connection, &store.error, &store.read_error) {
+            (Some(reason), _, _) => Some(format!("{} {reason}", tr("ui.app.connection_lost"))),
+            (None, Some(error), _) => Some(error.clone()),
+            (None, None, Some(error)) => Some(format!("{} {error}", tr("ui.app.service_error"))),
+            (None, None, None) => None,
         };
         if let Some(text) = banner {
             root = root.child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .px_4()
                     .py(px(6.))
                     .bg(c(theme::DANGER_BG))
                     .text_color(c(theme::DANGER))
                     .text_size(px(theme::TEXT_SECONDARY))
-                    .child(text),
+                    .child(div().flex_1().min_w_0().child(text))
+                    .children(refused.then(|| {
+                        icon_button(
+                            "dismiss-banner",
+                            AppIcon::Close,
+                            tr("ui.lifecycle.notice.dismiss"),
+                            IconBtnKind::Ghost,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.store.error = None;
+                            cx.notify();
+                        }))
+                    })),
             );
         }
         root = root.child(div().flex_1().min_h_0().child(body));
@@ -1094,6 +1135,9 @@ impl Render for Shell {
         if self.close_task.is_some() {
             root = root.child(close_task::render(self, cx));
         }
+        if self.delete_task.is_some() {
+            root = root.child(delete_task::render(self, cx));
+        }
         if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
             root = root.child(dialog);
         }
@@ -1108,6 +1152,20 @@ impl Render for Shell {
             && let Some(confirm) = lifecycle::confirm_overlay(self, cx)
         {
             root = root.child(confirm);
+        }
+        if self.open_menu.is_some() {
+            // Above the dialogs, whose forms have menus; the menu itself is drawn after it.
+            root = root.child(
+                div()
+                    .id("menu-scrim")
+                    .occlude()
+                    .absolute()
+                    .size_full()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_menu = None;
+                        cx.notify();
+                    })),
+            );
         }
         root
     }

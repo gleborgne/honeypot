@@ -193,9 +193,10 @@ impl TaskAttachmentClient for MockClient {
         std::thread::sleep(std::time::Duration::from_millis(400));
         let mut s = self.lock();
         s.check_open(task)?;
-        if description::extension_for(media_type).is_none() {
+        let wanted = crate::viewmodel::image_media_type(name);
+        if (media_type.starts_with("image/") || wanted.is_some()) && wanted != Some(media_type) {
             return Err(ClientError::Api {
-                code: "unsupported_media_type".into(),
+                code: "invalid_attachment_name".into(),
                 message: format!("{media_type} is not accepted"),
             });
         }
@@ -312,7 +313,7 @@ mod tests {
         assert!(matches!(taken, Err(ClientError::Api { code, .. }) if code == "attachment_exists"));
         let svg = client.upload_task_attachment(&project, &task, "a.svg", "image/svg+xml", vec![1]);
         assert!(
-            matches!(svg, Err(ClientError::Api { code, .. }) if code == "unsupported_media_type")
+            matches!(svg, Err(ClientError::Api { code, .. }) if code == "invalid_attachment_name")
         );
         let ok = client
             .upload_task_attachment(&project, &task, "capture-4.png", "image/png", vec![1, 2])

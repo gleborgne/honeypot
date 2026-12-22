@@ -45,6 +45,43 @@ pub fn next_capture_name<'a>(taken: impl IntoIterator<Item = &'a str>, ext: &str
     format!("capture-{}.{ext}", highest + 1)
 }
 
+/// The name of a file given to the task, as the service stores it: its base name with anything
+/// outside `[A-Za-z0-9._-]` turned into `-`.
+pub fn stored_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let mut name = name.trim_matches('.').to_owned();
+    while name.contains("..") {
+        name = name.replace("..", ".");
+    }
+    if name.is_empty() { "file".into() } else { name }
+}
+
+/// `wanted`, or `<stem>-<n>.<ext>` with the first free number when `taken` holds it.
+pub fn free_name(wanted: &str, taken: &[String]) -> String {
+    let used = |name: &str| taken.iter().any(|t| t.eq_ignore_ascii_case(name));
+    if !used(wanted) {
+        return wanted.to_owned();
+    }
+    let (stem, ext) = match wanted.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
+        _ => (wanted, String::new()),
+    };
+    (2..)
+        .map(|n| format!("{stem}-{n}{ext}"))
+        .find(|name| !used(name))
+        .unwrap_or_default()
+}
+
 /// The Markdown of an image of the task: `![capture 3](attachments/capture-3.png)`.
 pub fn image_link(file: &str) -> String {
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
@@ -173,9 +210,9 @@ pub fn is_name_taken(error: &ClientError) -> bool {
     matches!(error, ClientError::Api { code, .. } if code == "attachment_exists")
 }
 
-/// A pasted or dropped image ready to upload: a media type the service accepts and its bytes.
+/// A file ready to upload: its media type and its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadyImage {
+pub struct ReadyFile {
     pub media_type: String,
     pub bytes: Vec<u8>,
 }
@@ -185,9 +222,9 @@ pub struct ReadyImage {
 /// to PNG. SVG and unreadable bytes are refused. On refusal, the i18n key of the reason.
 ///
 /// Converting may take a moment on a large screenshot: call it off the UI thread.
-pub fn prepare_image(media_type: &str, bytes: Vec<u8>) -> Result<ReadyImage, &'static str> {
+pub fn prepare_image(media_type: &str, bytes: Vec<u8>) -> Result<ReadyFile, &'static str> {
     let ready = if extension_for(media_type).is_some() {
-        ReadyImage {
+        ReadyFile {
             media_type: media_type.to_owned(),
             bytes,
         }
@@ -202,7 +239,7 @@ pub fn prepare_image(media_type: &str, bytes: Vec<u8>) -> Result<ReadyImage, &'s
         decoded
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .map_err(|_| "ui.description.error.unreadable")?;
-        ReadyImage {
+        ReadyFile {
             media_type: "image/png".into(),
             bytes: png,
         }
@@ -340,6 +377,13 @@ mod tests {
             prepare_image("image/bmp", b"nope".to_vec()),
             Err("ui.description.error.unreadable")
         );
+        assert_eq!(stored_name("C:/a/Été specs.md"), "-t--specs.md");
+        assert_eq!(stored_name("..hidden..x"), "hidden.x");
+        let taken = ["specs.md".to_owned(), "specs-2.md".to_owned()];
+        assert_eq!(free_name("Specs.md", &taken), "Specs-3.md");
+        assert_eq!(free_name("notes", &["notes".to_owned()]), "notes-2");
+        assert_eq!(free_name("a.md", &taken), "a.md");
+
         let png = prepare_image("image/png", vec![1, 2, 3]).unwrap();
         assert_eq!(png.bytes, vec![1, 2, 3]);
         assert_eq!(

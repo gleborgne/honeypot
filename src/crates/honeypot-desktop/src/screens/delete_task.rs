@@ -1,0 +1,287 @@
+//! "Delete the task": says first what would be lost (work not merged, files not committed),
+//! then removes everything. The work can change between the question and the answer: the
+//! service then refuses, and the dialog asks again with the new list.
+
+use gpui_kit::*;
+use honeypot_core::TaskId;
+
+use crate::app::{Route, Shell};
+use crate::client::ClientError;
+use crate::client::board::{DeletionPreview, RiskKind, WorkAtRisk};
+use crate::components::*;
+use crate::i18n::{tr, trf, trn};
+use crate::screens::description;
+use crate::theme::{self, c};
+
+/// Lines of work at risk shown before "and N more".
+const RISKS_SHOWN: usize = 8;
+
+pub struct DeleteTaskDialog {
+    task: TaskId,
+    title: String,
+    /// What would go; `None` while the service looks.
+    preview: Option<DeletionPreview>,
+    /// The list changed since the human read it.
+    changed: bool,
+    pub busy: bool,
+    error: Option<String>,
+    /// Deleted, but this folder could not be removed.
+    leftover: Option<String>,
+}
+
+/// Opens the dialog and asks the service what the task holds.
+pub fn ask(
+    shell: &mut Shell,
+    task: &TaskId,
+    title: &str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.delete_task = Some(DeleteTaskDialog {
+        task: task.clone(),
+        title: title.to_owned(),
+        preview: None,
+        changed: false,
+        busy: false,
+        error: None,
+        leftover: None,
+    });
+    look(shell, window, cx);
+    cx.notify();
+}
+
+fn look(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(task) = shell.delete_task.as_ref().map(|d| d.task.clone()) else {
+        return;
+    };
+    let asked = task.clone();
+    description::spawn(
+        shell,
+        window,
+        cx,
+        move |client| client.deletion_preview(&asked),
+        move |shell, result, _, cx| {
+            let Some(dialog) = shell.delete_task.as_mut().filter(|d| d.task == task) else {
+                return;
+            };
+            match result {
+                Ok(preview) => dialog.preview = Some(preview),
+                Err(error) => dialog.error = Some(error.to_string()),
+            }
+            cx.notify();
+        },
+    );
+}
+
+fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(dialog) = shell.delete_task.as_mut().filter(|d| !d.busy) else {
+        return;
+    };
+    let Some(token) = dialog.preview.as_ref().map(|p| p.token.clone()) else {
+        return;
+    };
+    dialog.busy = true;
+    dialog.error = None;
+    let task = dialog.task.clone();
+    let sent = task.clone();
+    description::spawn(
+        shell,
+        window,
+        cx,
+        move |client| client.delete_task(&sent, &token),
+        move |shell, result, window, cx| {
+            match result {
+                Ok(report) => {
+                    shell.prepare.forget(&task);
+                    if shell.cockpit.selected.as_ref() == Some(&task) {
+                        shell.cockpit.selected = None;
+                    }
+                    if let Some(dialog) = shell.delete_task.as_mut() {
+                        dialog.busy = false;
+                        dialog.leftover = report.leftover;
+                    }
+                    if !shell
+                        .delete_task
+                        .as_ref()
+                        .is_some_and(|d| d.leftover.is_some())
+                    {
+                        shell.delete_task = None;
+                    }
+                    shell.store.refresh();
+                    shell.go(Route::Board, window, cx);
+                }
+                Err(ClientError::Api { code, .. }) if code == "deletion_unconfirmed" => {
+                    if let Some(dialog) = shell.delete_task.as_mut() {
+                        dialog.busy = false;
+                        dialog.changed = true;
+                        dialog.preview = None;
+                    }
+                    look(shell, window, cx);
+                }
+                Err(error) => {
+                    if let Some(dialog) = shell.delete_task.as_mut() {
+                        dialog.busy = false;
+                        dialog.error = Some(error.to_string());
+                    }
+                }
+            }
+            cx.notify();
+        },
+    );
+    cx.notify();
+}
+
+fn risk(work: &WorkAtRisk) -> Div {
+    let place = [("repo", work.repo.clone()), ("target", work.target.clone())];
+    let count = work.count.unwrap_or(0);
+    let (what, target) = match work.kind {
+        RiskKind::UncommittedFiles => (
+            trn("ui.delete_task.files", count),
+            trf("ui.delete_task.in", &place),
+        ),
+        RiskKind::UnmergedCommits => (
+            trn("ui.delete_task.commits", count),
+            trf("ui.delete_task.on", &place),
+        ),
+        RiskKind::Unreadable => (
+            tr("ui.delete_task.unreadable"),
+            trf("ui.delete_task.in", &place),
+        ),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .child(div().font_weight(FontWeight::MEDIUM).child(what))
+        .child(
+            div()
+                .font_family(theme::MONO)
+                .text_size(px(theme::TEXT_META))
+                .child(target),
+        )
+}
+
+fn body(dialog: &DeleteTaskDialog) -> Div {
+    let mut column = div().flex().flex_col().gap_3();
+    if let Some(folder) = &dialog.leftover {
+        return column
+            .child(tr("ui.delete_task.leftover"))
+            .child(mono_block(folder.clone()));
+    }
+    let Some(preview) = &dialog.preview else {
+        // An error is told alone.
+        return if dialog.error.is_some() {
+            column
+        } else {
+            column.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(spinner("delete-task-look"))
+                    .child(muted(tr("ui.delete_task.looking"))),
+            )
+        };
+    };
+    if dialog.changed {
+        column = column.child(
+            div()
+                .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
+                .child(tr("ui.delete_task.changed")),
+        );
+    }
+    column = column.child(tr("ui.delete_task.body"));
+    if !preview.running.is_empty() {
+        column = column.child(tr("ui.delete_task.running"));
+    }
+    if !preview.at_risk.is_empty() {
+        let mut lost = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded(theme::radius_small())
+            .bg(c(theme::DANGER_BG))
+            .text_color(c(theme::DANGER))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("ui.delete_task.lost")),
+            )
+            .children(preview.at_risk.iter().take(RISKS_SHOWN).map(risk));
+        let more = preview.at_risk.len().saturating_sub(RISKS_SHOWN);
+        if more > 0 {
+            lost = lost.child(trn("ui.delete_task.more", more));
+        }
+        column = column.child(lost);
+    }
+    if !preview.pull_requests.is_empty() {
+        column = column.child(muted(tr("ui.delete_task.pull_requests")));
+    }
+    column
+}
+
+pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+    let Some(dialog) = shell.delete_task.as_ref() else {
+        return div().into_any_element();
+    };
+    let done = dialog.leftover.is_some();
+    let close = dialog_close("delete-task-x", !dialog.busy);
+    let close = if dialog.busy {
+        close
+    } else {
+        close.on_click(cx.listener(|this, _, _, cx| {
+            this.delete_task = None;
+            cx.notify();
+        }))
+    };
+    let key = if done {
+        "ui.delete_task.done"
+    } else {
+        "ui.delete_task.title"
+    };
+    let mut panel = modal_panel(500.)
+        .child(dialog_title(
+            trf(key, &[("title", dialog.title.clone())]),
+            close,
+        ))
+        .child(body(dialog))
+        .children(dialog.error.clone().map(|error| {
+            div()
+                .text_color(c(theme::DANGER))
+                .text_size(px(theme::TEXT_SECONDARY))
+                .child(error)
+        }));
+    let cancel = button(
+        "delete-task-cancel",
+        if done {
+            tr("ui.common.close")
+        } else {
+            tr("ui.common.cancel")
+        },
+        BtnKind::Secondary,
+    );
+    let cancel = if dialog.busy {
+        disabled(cancel)
+    } else {
+        cancel.on_click(cx.listener(|this, _, _, cx| {
+            this.delete_task = None;
+            cx.notify();
+        }))
+    };
+    let mut buttons = div().flex().justify_end().gap_2().child(cancel);
+    if !done {
+        let go = button_with_icon(
+            "delete-task-go",
+            AppIcon::Trash,
+            tr("ui.delete_task.confirm"),
+            BtnKind::Danger,
+        );
+        buttons = buttons.child(if dialog.busy || dialog.preview.is_none() {
+            disabled(go)
+        } else {
+            go.on_click(cx.listener(|this, _, window, cx| delete(this, window, cx)))
+        });
+    }
+    panel = panel.child(buttons);
+    modal("delete-task", panel)
+}

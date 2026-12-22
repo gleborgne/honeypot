@@ -619,7 +619,7 @@ pub fn call_soft<T: Send + 'static>(
         cx,
         move |client| Ok(job(client)),
         move |shell, result, window, cx| {
-            let value = shell.store.keep(result);
+            let value = shell.store.acted(result);
             done(shell, value, window, cx);
         },
     );

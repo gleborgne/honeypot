@@ -406,6 +406,25 @@ pub trait BoardClient {
     fn order_tasks(&self, _tasks: Vec<TaskId>) -> ClientResult<()> {
         unknown()
     }
+    /// Plans the launch of a task; `at` as the human typed it (`09:00`, `2026-12-02 09:00`).
+    fn schedule_task(
+        &self,
+        _task: &TaskId,
+        _at: &str,
+        _options: super::LaunchOptions,
+    ) -> ClientResult<()> {
+        unknown()
+    }
+    fn unschedule_task(&self, _task: &TaskId) -> ClientResult<()> {
+        unknown()
+    }
+    /// `task` waits for the end of `on`.
+    fn add_dependency(&self, _task: &TaskId, _on: &TaskId) -> ClientResult<()> {
+        unknown()
+    }
+    fn remove_dependency(&self, _task: &TaskId, _on: &TaskId) -> ClientResult<()> {
+        unknown()
+    }
     fn deletion_preview(&self, _task: &TaskId) -> ClientResult<DeletionPreview> {
         unknown()
     }
@@ -549,6 +568,36 @@ impl BoardClient for HttpClient {
         Ok(())
     }
 
+    fn schedule_task(
+        &self,
+        task: &TaskId,
+        at: &str,
+        options: super::LaunchOptions,
+    ) -> ClientResult<()> {
+        self.schedule(task, at, &options)
+    }
+
+    fn unschedule_task(&self, task: &TaskId) -> ClientResult<()> {
+        self.send(
+            Method::DELETE,
+            &format!("{}/schedule", task_path(task)),
+            None,
+        )?;
+        Ok(())
+    }
+
+    fn add_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        let path = format!("{}/dependencies/{}", task_path(task), segment(on.as_str()));
+        self.send(Method::PUT, &path, None)?;
+        Ok(())
+    }
+
+    fn remove_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        let path = format!("{}/dependencies/{}", task_path(task), segment(on.as_str()));
+        self.send(Method::DELETE, &path, None)?;
+        Ok(())
+    }
+
     fn deletion_preview(&self, task: &TaskId) -> ClientResult<DeletionPreview> {
         self.get(&format!("{}/deletion", task_path(task)))
     }
@@ -663,6 +712,27 @@ impl BoardClient for CachedClient {
 
     fn order_tasks(&self, tasks: Vec<TaskId>) -> ClientResult<()> {
         self.wrote(self.inner().order_tasks(tasks))
+    }
+
+    fn schedule_task(
+        &self,
+        task: &TaskId,
+        at: &str,
+        options: super::LaunchOptions,
+    ) -> ClientResult<()> {
+        self.wrote(self.inner().schedule_task(task, at, options))
+    }
+
+    fn unschedule_task(&self, task: &TaskId) -> ClientResult<()> {
+        self.wrote(self.inner().unschedule_task(task))
+    }
+
+    fn add_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        self.wrote(self.inner().add_dependency(task, on))
+    }
+
+    fn remove_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        self.wrote(self.inner().remove_dependency(task, on))
     }
 
     /// Always fresh: the human decides on it (call it off the UI thread).

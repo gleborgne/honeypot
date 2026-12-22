@@ -15,8 +15,8 @@ use crate::i18n::{tr, trf, trn};
 use crate::layout::{self, Breakpoint};
 use crate::screens::conversation::{self, Composer};
 use crate::screens::inbox;
-use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::{self, LifecycleState};
+use crate::screens::{pickers, prepare};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, LogRow};
@@ -348,7 +348,10 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             ))
             .into_any_element();
     };
-    let Some(card) = shell.store.task(&task_id).cloned() else {
+    let (Some(card), Some(task)) = (
+        shell.store.task(&task_id).cloned(),
+        shell.store.board_task(&task_id).cloned(),
+    ) else {
         return div()
             .flex_1()
             .flex()
@@ -359,13 +362,13 @@ fn main_area(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) ->
             .into_any_element();
     };
     let Some(exec) = shell.cockpit.exec.clone() else {
-        // Never started: its whole sheet, with "Launch".
+        // Never started: the page to prepare it, with "Launch".
         return div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(not_started_sheet(shell, &card, window, cx))
+            .child(prepare::render(shell, &task, window, cx))
             .into_any_element();
     };
 
@@ -544,7 +547,7 @@ fn header(
     };
     let meta = viewmodel::join_meta([
         card.project_label(),
-        exec.orchestration.clone(),
+        pickers::launcher_name(&exec.orchestration).to_owned(),
         mode.to_string(),
         branch,
         lifecycle::header_meta(exec),
@@ -2043,197 +2046,4 @@ fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div
         );
     }
     Some(section)
-}
-
-/// A task never started: its whole sheet (description, success criteria, orchestration,
-/// repositories, what it waits for), with "Launch" and "Edit".
-pub fn not_started_sheet(
-    shell: &mut Shell,
-    card: &TaskCard,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
-    // The description is written before the first launch: it is what the agents read.
-    let description = super::description::panel(shell, card, true, window, cx);
-    let shell: &Shell = shell;
-    let launch_task = card.id.clone();
-    let edit_task = card.id.clone();
-    let label = |key: &str| {
-        div()
-            .text_size(px(theme::TEXT_META))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(c(theme::TEXT_SUBTLE))
-            .child(tr(key))
-    };
-    let info = shell.cockpit.life.info.as_ref();
-    let mut sheet = crate::components::card()
-        .flex()
-        .flex_col()
-        .gap_4()
-        .w_full()
-        .max_w(px(820.))
-        .p_6();
-    // Title, project, actions.
-    sheet = sheet.child(
-        div()
-            .flex()
-            .items_start()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_size(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(card.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(theme::TEXT_META))
-                            .text_color(c(theme::TEXT_SUBTLE))
-                            .child(viewmodel::join_meta([
-                                card.project_label(),
-                                tr("ui.cockpit.not_started").to_string(),
-                            ])),
-                    ),
-            )
-            .child(
-                icon_button(
-                    "edit-todo",
-                    AppIcon::Edit,
-                    tr("ui.cockpit.edit"),
-                    IconBtnKind::Ghost,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    crate::screens::new_task::open_edit(this, &edit_task, window, cx)
-                })),
-            )
-            .child(
-                button_with_icon(
-                    "launch-todo",
-                    AppIcon::Play,
-                    tr("ui.cockpit.launch"),
-                    BtnKind::Primary,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.launch = Some(LaunchDialog::for_task(&launch_task, &this.store));
-                    cx.notify();
-                })),
-            ),
-    );
-    // What it waits for, first: it decides when it can start.
-    if let Some(dependency) = &card.depends_on_title {
-        let blocked = card.badges.iter().any(|b| matches!(b, Badge::BlockedBy(_)));
-        let key = if blocked {
-            "ui.calm.sheet.blocked_by"
-        } else {
-            "ui.calm.sheet.after"
-        };
-        sheet = sheet.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_2()
-                .rounded(theme::radius_small())
-                .bg(c(theme::SURFACE_MUTED))
-                .text_size(px(theme::TEXT_SECONDARY))
-                .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(icon_colored(
-                    if blocked {
-                        AppIcon::StateWaitingSlot
-                    } else {
-                        AppIcon::CircleCheck
-                    },
-                    ICON_SMALL,
-                    theme::TEXT_SUBTLE,
-                ))
-                .child(trf(key, &[("task", dependency.clone())])),
-        );
-    }
-    // Description (written and previewed in place) and success criteria.
-    sheet = sheet.child(
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(label("ui.lifecycle.task.title"))
-            .child(description),
-    );
-    if let Some(info) = info.filter(|i| !i.criteria.is_empty()) {
-        let mut criteria = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(label("ui.lifecycle.task.criteria"));
-        for criterion in &info.criteria {
-            criteria = criteria.child(
-                div()
-                    .flex()
-                    .gap_1p5()
-                    .text_size(px(theme::TEXT_SECONDARY))
-                    .child(bullet())
-                    .child(div().flex_1().min_w_0().child(criterion.clone())),
-            );
-        }
-        sheet = sheet.child(criteria);
-    }
-    // How it will run.
-    let orchestration = if card.orchestration.is_empty() {
-        tr("ui.calm.sheet.orchestration_at_launch").to_string()
-    } else {
-        card.orchestration.clone()
-    };
-    let repos = shell
-        .store
-        .projects
-        .iter()
-        .find(|p| p.id == card.project)
-        .map(|p| p.repos.join(", "))
-        .filter(|r| !r.is_empty())
-        .unwrap_or_else(|| tr("ui.calm.sheet.no_repos").to_string());
-    let fact = |key: &str, value: String| {
-        div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .min_w(px(200.))
-            .flex_1()
-            .child(label(key))
-            .child(
-                div()
-                    .font_family(theme::MONO)
-                    .text_size(px(theme::TEXT_SECONDARY))
-                    .child(value),
-            )
-    };
-    sheet = sheet.child(
-        div()
-            .flex()
-            .flex_wrap()
-            .gap_4()
-            .child(fact("ui.calm.sheet.orchestration", orchestration))
-            .child(fact("ui.calm.sheet.repos", repos)),
-    );
-    if let Some(ticket) = info.and_then(|i| i.ticket.clone()) {
-        sheet = sheet.child(fact("ui.calm.sheet.ticket", ticket));
-    }
-    div()
-        .id("not-started")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .items_center()
-        .px_6()
-        .py_8()
-        .child(sheet)
-        .into_any_element()
 }

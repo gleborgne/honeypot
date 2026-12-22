@@ -1,4 +1,4 @@
-//! Launch dialog: project (when the task has none), orchestration, work mode and repos of a new
+//! Launch dialog: projects (when the task has none), who does it, work mode and repos of a new
 //! execution. Opened by the "Launch" buttons of the board and of the task.
 
 use gpui_kit::*;
@@ -8,6 +8,7 @@ use crate::app::Shell;
 use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf};
+use crate::screens::pickers::{self, Place};
 use crate::store::Store;
 
 pub struct LaunchDialog {
@@ -15,9 +16,8 @@ pub struct LaunchDialog {
     pub title: String,
     /// Projects of the task; the human picks one here when it has none.
     pub projects: Vec<ProjectId>,
-    /// The projects to pick from, `(id, name)`; empty when the task already has one.
-    pub choices: Vec<(ProjectId, String)>,
-    pub orchestrations: Vec<String>,
+    /// The task had no project when the dialog opened: they are chosen here.
+    pub ask_projects: bool,
     pub options: LaunchOptions,
     /// Repos of the projects with their checkbox.
     pub repos: Vec<(String, bool)>,
@@ -47,34 +47,13 @@ impl LaunchDialog {
         recipe: Option<String>,
         store: &Store,
     ) -> Self {
-        let orchestrations: Vec<String> = store
-            .client
-            .orchestrations()
-            .map(|list| list.into_iter().map(|o| o.id).collect())
-            .unwrap_or_default();
-        let orchestration = recipe
-            .into_iter()
-            .chain(crate::prefs::last_recipe())
-            .find(|name| orchestrations.contains(name))
-            .or_else(|| orchestrations.first().cloned())
-            .unwrap_or_default();
-        let choices = if projects.is_empty() {
-            store
-                .projects
-                .iter()
-                .map(|p| (p.id.clone(), p.label()))
-                .collect()
-        } else {
-            vec![]
-        };
         let mut dialog = Self {
             task,
             title,
             projects: vec![],
-            choices,
-            orchestrations,
+            ask_projects: projects.is_empty(),
             options: LaunchOptions {
-                orchestration,
+                orchestration: recipe.unwrap_or_default(),
                 mode: WorkMode::Worktree,
                 repos: vec![],
             },
@@ -91,6 +70,10 @@ impl LaunchDialog {
             .filter(|p| projects.contains(&p.id))
             .flat_map(|p| p.repos.iter().map(|r| (r.clone(), true)))
             .collect();
+        // What a project offers is its own: the choice stays when it exists there too.
+        self.options.orchestration =
+            pickers::chosen(store, &projects, Some(&self.options.orchestration))
+                .unwrap_or_default();
         self.projects = projects;
     }
 
@@ -123,7 +106,7 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     };
     let options = dialog.final_options();
     crate::prefs::set_last_recipe(&options.orchestration);
-    let link = (!dialog.choices.is_empty()).then(|| dialog.projects.clone());
+    let link = dialog.ask_projects.then(|| dialog.projects.clone());
     let task = dialog.task.clone();
     shell.call(
         window,
@@ -139,47 +122,40 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
+fn set_projects(
+    shell: &mut Shell,
+    projects: Vec<ProjectId>,
+    _: &mut Window,
+    _: &mut Context<Shell>,
+) {
+    if let Some(dialog) = shell.launch.as_mut() {
+        dialog.set_projects(projects, &shell.store);
+    }
+}
+
+fn pick(shell: &mut Shell, id: String, _: &mut Window, _: &mut Context<Shell>) {
+    if let Some(dialog) = shell.launch.as_mut() {
+        dialog.options.orchestration = id;
+    }
+}
+
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let Some(dialog) = shell.launch.as_ref() else {
         return div().into_any_element();
     };
-    let mut projects = div().flex().flex_wrap().gap_2();
-    for (id, name) in &dialog.choices {
-        let pick = id.clone();
-        projects = projects.child(
-            choice(
-                format!("launch-project-{id}"),
-                name.clone(),
-                dialog.projects.contains(id),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(d) = this.launch.as_mut() {
-                    d.set_projects(vec![pick.clone()], &this.store);
-                }
-                cx.notify();
-            })),
-        );
-    }
-    let ask_project = !dialog.choices.is_empty();
+    let projects = pickers::project_chips(shell, Place::Launch, &dialog.projects, set_projects, cx);
+    let ask_project = dialog.ask_projects;
     let has_repos = !dialog.repos.is_empty();
     let ready = dialog.ready();
-    let mut orchestrations = div().flex().flex_wrap().gap_2();
-    for name in &dialog.orchestrations {
-        let pick = name.clone();
-        orchestrations = orchestrations.child(
-            choice(
-                format!("launch-orch-{name}"),
-                name.clone(),
-                dialog.options.orchestration == *name,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(d) = this.launch.as_mut() {
-                    d.options.orchestration = pick.clone();
-                }
-                cx.notify();
-            })),
-        );
-    }
+    let chosen = Some(dialog.options.orchestration.as_str()).filter(|id| !id.is_empty());
+    let picker = div().flex().child(pickers::launcher_picker(
+        shell,
+        Place::Launch,
+        &dialog.projects,
+        chosen,
+        pick,
+        cx,
+    ));
     let mode = |id: &'static str, key: &'static str, value: WorkMode, cx: &mut Context<Shell>| {
         choice(id, tr(key), dialog.options.mode == value).on_click(cx.listener(
             move |this, _, _, cx| {
@@ -238,7 +214,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                     .child(muted(tr("ui.launch.project_hint"))),
             )
         }))
-        .child(field(tr("ui.launch.orchestration"), orchestrations))
+        .child(field(tr("ui.launch.orchestration"), picker))
         .child(field(tr("ui.launch.mode"), modes))
         .children(has_repos.then(|| field(tr("ui.launch.repos"), repos)))
         .child(

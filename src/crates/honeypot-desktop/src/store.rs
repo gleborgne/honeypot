@@ -17,8 +17,11 @@ pub struct Store {
     /// The same tasks as the board sees them, the closed ones included.
     pub board: Vec<BoardTask>,
     pub inbox: Vec<Decision>,
-    /// Last client error, shown in a banner until the next successful refresh.
+    /// Why the last action was refused, shown in a banner until the human closes it or acts
+    /// again.
     pub error: Option<String>,
+    /// Why the last read failed, shown until a refresh succeeds.
+    pub read_error: Option<String>,
     /// The live event stream is down (translated reason); cleared when it comes back.
     pub connection: Option<String>,
     /// Images of the conversations (thumbnails).
@@ -38,6 +41,7 @@ impl Store {
             board: vec![],
             inbox: vec![],
             error: None,
+            read_error: None,
             connection: None,
             concierge: None,
         };
@@ -47,7 +51,7 @@ impl Store {
 
     /// Reloads everything the shell shows. Errors are kept for the banner, the old data stays.
     pub fn refresh(&mut self) {
-        self.error = None;
+        self.read_error = None;
         if let Some(v) = self.keep(self.client.projects()) {
             self.projects = v;
         }
@@ -68,14 +72,26 @@ impl Store {
         }
     }
 
-    /// Value of a result; on error remembers the message and returns `None`. `Loading` is not an
+    /// Value of an action; a refusal stays in the banner. `Loading`: the answer never came.
+    pub fn acted<T>(&mut self, result: ClientResult<T>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(ClientError::Loading) => None,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                None
+            }
+        }
+    }
+
+    /// Value of a read; on error remembers the message and returns `None`. `Loading` is not an
     /// error: the value comes with the next `Changed` event.
     pub fn keep<T>(&mut self, result: ClientResult<T>) -> Option<T> {
         match result {
             Ok(value) => Some(value),
             Err(ClientError::Loading) => None,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.read_error = Some(error.to_string());
                 None
             }
         }

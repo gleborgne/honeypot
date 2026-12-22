@@ -195,7 +195,7 @@ pub fn task_meta(card: &TaskCard) -> String {
     match (&card.current_step, card.minutes) {
         (Some(step), Some(min)) => format!("{step} · {}", trn("ui.kanban.badge.minutes", min)),
         (Some(step), None) => step.clone(),
-        _ => card.orchestration.clone(),
+        _ => crate::screens::pickers::launcher_name(&card.orchestration).to_owned(),
     }
 }
 

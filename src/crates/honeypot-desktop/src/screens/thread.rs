@@ -21,7 +21,7 @@ use crate::layout::{self, viewport_width};
 use crate::prefs;
 use crate::screens::board::{counts, group_color, mono_label, projects_text};
 use crate::screens::conversation::Composer;
-use crate::screens::{cockpit, lifecycle};
+use crate::screens::{lifecycle, prepare};
 use crate::theme::{self, c};
 use crate::thread::{self as model, AgentGroup, AgentRow, AgentState, ItemFilter, Place, Segment};
 
@@ -68,7 +68,6 @@ pub struct ThreadState {
     show_all: bool,
     show_steps: bool,
     show_notes: bool,
-    adding_project: bool,
     /// The report of a document, instead of its points.
     pub report: bool,
     filter: ItemFilter,
@@ -106,7 +105,6 @@ impl ThreadState {
             show_all: false,
             show_steps: false,
             show_notes: false,
-            adding_project: false,
             report: false,
             filter: ItemFilter::default(),
             open_item: None,
@@ -130,7 +128,6 @@ impl ThreadState {
         self.notes.clear();
         self.toggled.clear();
         self.show_notes = false;
-        self.adding_project = false;
         self.set(Panel::Talk);
     }
 
@@ -289,12 +286,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .and_then(|task| board(shell, false).find(task).cloned());
     let main = match row {
         None => empty_state_icon(AppIcon::NavThread, tr("ui.cockpit.no_task")).into_any_element(),
-        // Never started: its whole sheet, with "Launch".
+        // Never started: the page to prepare it, with "Launch".
         Some(row) if row.task.latest_execution.is_none() && row.task.closed_at.is_none() => {
-            match shell.store.task(&row.task.id).cloned() {
-                Some(card) => cockpit::not_started_sheet(shell, &card, window, cx),
-                None => div().into_any_element(),
-            }
+            prepare::render(shell, &row.task, window, cx)
         }
         Some(row) => match shell.thread.panel.clone() {
             Panel::Talk => talk::render(shell, &row, several && !agents_open, window, cx),

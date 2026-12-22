@@ -251,6 +251,23 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             crate::screens::description::demo_write(shell, &task, window, cx);
         }
         // A task never started, with no description: the invitation sits in its sheet.
+        "task-not-started-options" => {
+            let task = TaskId::from(TO_DO);
+            shell.open_task(&task, window, cx);
+            crate::screens::prepare::demo_options(shell, &task, window, cx);
+        }
+        "dialog-delete-task" => {
+            let task = TaskId::from(crate::client::mock::board::BIG_TASK);
+            shell.open_task(&task, window, cx);
+            let title = shell.store.board_task(&task).map(|t| t.title.clone());
+            crate::screens::delete_task::ask(shell, &task, &title.unwrap_or_default(), window, cx);
+        }
+        "menu-launcher" => {
+            shell.open_task(&TaskId::from(TO_DO), window, cx);
+            shell.open_menu = Some(crate::screens::pickers::Menu::Launcher(
+                crate::screens::pickers::Place::Prepare,
+            ));
+        }
         "task-description-empty" => shell.open_task(&TaskId::from("t-trans"), window, cx),
         "dialog-new-task-paste" => {
             let shot = crate::client::mock::task_attachments::screenshot([217, 119, 6], 2);

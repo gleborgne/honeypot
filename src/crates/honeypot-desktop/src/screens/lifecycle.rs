@@ -13,6 +13,7 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::launch::LaunchDialog;
+use crate::screens::{pickers, thread};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel::{self, PrimaryAction};
@@ -308,7 +309,8 @@ pub fn action_bar(
                 IconBtnKind::Ghost,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                crate::screens::new_task::open_edit(this, &task, window, cx)
+                this.open_task(&task, window, cx);
+                thread::open_panel(this, thread::Panel::Description, cx);
             })),
         );
     }
@@ -696,7 +698,7 @@ pub fn history_section(shell: &Shell, current: &ExecutionId, cx: &mut Context<Sh
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child(viewmodel::join_meta([
                                 status,
-                                run.orchestration.clone(),
+                                pickers::launcher_name(&run.orchestration).to_owned(),
                                 viewmodel::format_age(run.minutes_ago),
                             ])),
                     ),

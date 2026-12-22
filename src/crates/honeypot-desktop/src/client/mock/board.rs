@@ -1191,6 +1191,14 @@ fn sample_notes() -> Vec<TaskNote> {
 
 // ---------------------------------------------------------------- the client
 
+/// The "waits for another task" badge follows the dependencies.
+fn block(card: &mut TaskCard) {
+    card.badges.retain(|b| !matches!(b, Badge::BlockedBy(_)));
+    if !card.depends_on.is_empty() {
+        card.badges.push(Badge::BlockedBy(card.depends_on.len()));
+    }
+}
+
 impl BoardClient for MockClient {
     fn board(&self) -> ClientResult<Vec<BoardTask>> {
         let s = self.lock();
@@ -1301,6 +1309,46 @@ impl BoardClient for MockClient {
         let mut s = self.lock();
         s.tasks
             .sort_by_key(|card| tasks.iter().position(|t| t == &card.id));
+        s.changed();
+        Ok(())
+    }
+
+    fn schedule_task(&self, task: &TaskId, at: &str, options: LaunchOptions) -> ClientResult<()> {
+        let at = api::parse_local_time(at, Timestamp::now())?;
+        let mut s = self.lock();
+        let card = s.task_mut(task)?;
+        card.badges.retain(|b| !matches!(b, Badge::Scheduled(_)));
+        card.badges.push(Badge::Scheduled(at));
+        card.orchestration = options.orchestration;
+        s.changed();
+        Ok(())
+    }
+
+    fn unschedule_task(&self, task: &TaskId) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.task_mut(task)?
+            .badges
+            .retain(|b| !matches!(b, Badge::Scheduled(_)));
+        s.changed();
+        Ok(())
+    }
+
+    fn add_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        let mut s = self.lock();
+        let card = s.task_mut(task)?;
+        if !card.depends_on.contains(on) {
+            card.depends_on.push(on.clone());
+        }
+        block(card);
+        s.changed();
+        Ok(())
+    }
+
+    fn remove_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        let mut s = self.lock();
+        let card = s.task_mut(task)?;
+        card.depends_on.retain(|t| t != on);
+        block(card);
         s.changed();
         Ok(())
     }

@@ -14,7 +14,8 @@ use crate::board::Row;
 use crate::client::board::{DocumentDetail, DocumentItem, DocumentSummary};
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
-use crate::screens::{description, lifecycle};
+use crate::screens::pickers::{self, Place};
+use crate::screens::{description, lifecycle, prepare};
 use crate::theme::{self, c};
 use crate::thread::{self as model, ItemFilter};
 
@@ -79,6 +80,7 @@ pub fn description(
         column = column.child(notes(shell, cx));
     }
     column = column.child(projects(shell, row, cx));
+    column = column.child(prepare::details(shell, &row.task, window, cx));
     div()
         .flex()
         .flex_col()
@@ -231,100 +233,39 @@ fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     column
 }
 
-fn link(
+fn set_projects(
     shell: &mut Shell,
-    task: TaskId,
     projects: Vec<ProjectId>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    shell.thread.adding_project = false;
-    shell.call(
-        window,
-        cx,
-        move |client| client.link_projects(&task, projects),
-        |_, (), _, _| {},
-    );
+    if let Some(task) = shell.cockpit.selected.clone() {
+        shell.call(
+            window,
+            cx,
+            move |client| client.link_projects(&task, projects),
+            |_, (), _, _| {},
+        );
+    }
 }
 
-/// The projects of the task: remove one, add one.
-pub fn projects(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
-    let task = row.task.id.clone();
+/// The projects of the task: remove one, add one. A closed task only names them.
+fn projects(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let linked = &row.task.projects;
-    let closed = row.task.closed_at.is_some();
-    let mut chips = div().flex().flex_wrap().items_center().gap_2();
-    for project in linked {
-        let rest: Vec<ProjectId> = linked.iter().filter(|p| *p != project).cloned().collect();
-        let task = task.clone();
-        chips = chips.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .h(px(34.))
-                .pl(px(10.))
-                .pr_1()
-                .rounded(theme::radius_small())
-                .border_1()
-                .border_color(c(theme::BORDER))
-                .font_family(theme::MONO)
-                .text_size(px(theme::TEXT_SECONDARY))
-                .child(shell.store.project_name(project))
-                .children((!closed).then(|| {
-                    icon_button(
-                        SharedString::from(format!("unlink-{project}")),
-                        AppIcon::Close,
-                        tr("ui.thread.projects.remove"),
-                        IconBtnKind::Ghost,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        link(this, task.clone(), rest.clone(), window, cx);
-                    }))
-                })),
-        );
+    let block = section(tr("ui.thread.projects"));
+    if row.task.closed_at.is_some() {
+        let names: Vec<String> = linked.iter().map(|p| shell.store.project_name(p)).collect();
+        return block.child(names.join(", "));
     }
-    let others: Vec<ProjectId> = shell
-        .store
-        .projects
-        .iter()
-        .map(|p| p.id.clone())
-        .filter(|p| !linked.contains(p))
-        .collect();
-    if !closed && !others.is_empty() {
-        chips = chips.child(
-            square_button(
-                "link-project",
-                AppIcon::Plus,
-                vec![tr("ui.thread.projects.add")],
-                SquareKind::Outline,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.thread.adding_project = !this.thread.adding_project;
-                cx.notify();
-            })),
-        );
-    }
-    let mut block = section(tr("ui.thread.projects")).child(chips);
-    if shell.thread.adding_project {
-        let mut list = div().flex().flex_wrap().gap_2();
-        for project in others {
-            let mut all = linked.clone();
-            all.push(project.clone());
-            let task = task.clone();
-            list = list.child(
-                choice(
-                    SharedString::from(format!("link-{project}")),
-                    shell.store.project_name(&project),
-                    false,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    link(this, task.clone(), all.clone(), window, cx);
-                })),
-            );
-        }
-        block = block.child(list);
-    }
-    block.child(muted(tr("ui.thread.projects.hint")))
+    block
+        .child(pickers::project_chips(
+            shell,
+            Place::Description,
+            linked,
+            set_projects,
+            cx,
+        ))
+        .child(muted(tr("ui.thread.projects.hint")))
 }
 
 // ---------------------------------------------------------------- one document

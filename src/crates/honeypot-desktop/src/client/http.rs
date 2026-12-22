@@ -341,7 +341,12 @@ impl HttpClient {
     }
 
     /// Plans the launch of a task at a time typed by the user.
-    fn schedule(&self, task: &TaskId, at: &str, options: &LaunchOptions) -> ClientResult<()> {
+    pub(super) fn schedule(
+        &self,
+        task: &TaskId,
+        at: &str,
+        options: &LaunchOptions,
+    ) -> ClientResult<()> {
         let at = api::parse_local_time(at, Timestamp::now())?;
         let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
         self.send(

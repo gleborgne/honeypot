@@ -65,29 +65,45 @@ struct Upload {
     file: String,
 }
 
-/// An image pasted or dropped, before it is read and checked.
+/// A file pasted, dropped or picked, before it is read and checked.
 #[derive(Debug, Clone)]
 pub enum Incoming {
-    /// Clipboard bytes and their media type (a Windows screenshot is `image/bmp`).
+    /// The bytes of a copied image and their media type (a Windows screenshot is `image/bmp`).
     Bytes { media_type: String, bytes: Vec<u8> },
-    /// A copied or dropped image file, read off the UI thread.
+    /// A file of the disk, of any type, read off the UI thread.
     File(PathBuf),
 }
 
+/// What receives files: the form of a new task, a task being prepared.
+pub type Receive = fn(&mut Shell, Vec<Incoming>, &mut Window, &mut Context<Shell>);
+
 impl Incoming {
-    /// The extension of the stored file (a BMP screenshot is stored as PNG); `None` when the
-    /// service would refuse it.
-    pub fn extension(&self) -> Option<&'static str> {
+    /// The name to store it under, free among `taken`: `capture-<n>` for a copied image (a BMP
+    /// is stored as PNG), else the name of the file. `None` for an image format the service
+    /// would refuse.
+    pub fn name(&self, taken: &[String]) -> Option<String> {
         match self {
             Self::Bytes { media_type, .. } => {
-                model::extension_for(media_type).or(match media_type.as_str() {
+                let ext = model::extension_for(media_type).or(match media_type.as_str() {
                     "image/bmp" | "image/x-bmp" => Some("png"),
                     _ => None,
-                })
+                })?;
+                Some(model::next_capture_name(
+                    taken.iter().map(String::as_str),
+                    ext,
+                ))
             }
             Self::File(path) => {
-                viewmodel::image_media_type(&path.to_string_lossy()).and_then(model::extension_for)
+                let name = path.file_name()?.to_string_lossy();
+                Some(model::free_name(&model::stored_name(&name), taken))
             }
+        }
+    }
+
+    pub fn is_image(&self) -> bool {
+        match self {
+            Self::Bytes { .. } => true,
+            Self::File(path) => viewmodel::image_media_type(&path.to_string_lossy()).is_some(),
         }
     }
 
@@ -102,18 +118,23 @@ impl Incoming {
         }
     }
 
-    /// Reads, checks and converts the image. Blocks: call it off the UI thread.
-    fn read(self) -> Result<model::ReadyImage, &'static str> {
+    /// Reads and checks the file, converts an image. Blocks: call it off the UI thread.
+    pub fn read(self) -> Result<model::ReadyFile, &'static str> {
         let (media_type, bytes) = match self {
             Self::Bytes { media_type, bytes } => (media_type, bytes),
             Self::File(path) => {
-                let media_type = viewmodel::image_media_type(&path.to_string_lossy())
-                    .ok_or("ui.description.error.type")?;
+                let image = viewmodel::image_media_type(&path.to_string_lossy());
                 let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 if size > model::MAX_ATTACHMENT_BYTES as u64 {
                     return Err("ui.description.error.too_large");
                 }
                 let bytes = std::fs::read(&path).map_err(|_| "ui.description.error.unreadable")?;
+                let Some(media_type) = image else {
+                    return Ok(model::ReadyFile {
+                        media_type: "application/octet-stream".into(),
+                        bytes,
+                    });
+                };
                 (media_type.to_owned(), bytes)
             }
         };
@@ -121,9 +142,9 @@ impl Incoming {
     }
 }
 
-/// The images of a clipboard item: copied images, then copied image files. Text gives none
-/// (the paste stays a text paste).
-pub fn incoming_images(item: &ClipboardItem) -> Vec<Incoming> {
+/// The files of a clipboard item: copied images, then copied files. Text gives none (the paste
+/// stays a text paste).
+pub fn incoming(item: &ClipboardItem) -> Vec<Incoming> {
     let mut out = Vec::new();
     for entry in item.entries() {
         match entry {
@@ -131,35 +152,54 @@ pub fn incoming_images(item: &ClipboardItem) -> Vec<Incoming> {
                 media_type: image.format.mime_type().to_owned(),
                 bytes: image.bytes.clone(),
             }),
-            ClipboardEntry::ExternalPaths(paths) => out.extend(dropped_images(paths)),
+            ClipboardEntry::ExternalPaths(paths) => out.extend(dropped(paths)),
             ClipboardEntry::String(_) => {}
         }
     }
     out
 }
 
-/// The image files among dropped or copied paths.
-pub fn dropped_images(paths: &ExternalPaths) -> Vec<Incoming> {
+/// The files among dropped or copied paths; folders are left out.
+pub fn dropped(paths: &ExternalPaths) -> Vec<Incoming> {
     paths
         .paths()
         .iter()
-        .filter(|p| viewmodel::image_media_type(&p.to_string_lossy()).is_some())
+        .filter(|p| !p.is_dir())
         .map(|p| Incoming::File(p.clone()))
         .collect()
 }
 
-/// Uploads one image under `name`, or the next free `capture-<n>` when the name is taken.
+/// Opens the system file picker and hands over the chosen files.
+pub fn pick_files(receive: Receive, window: &mut Window, cx: &mut Context<Shell>) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some(tr("ui.files.pick")),
+    });
+    cx.spawn_in(window, async move |this, cx| {
+        let Ok(Ok(Some(paths))) = chosen.await else {
+            return;
+        };
+        let files = paths.into_iter().map(Incoming::File).collect();
+        let _ = this.update_in(cx, |shell, window, cx| receive(shell, files, window, cx));
+    })
+    .detach();
+}
+
+/// Uploads one file under `name`, or the next free name when it is taken meanwhile.
 /// The stored name, or the i18n key of the reason. Blocks: call it off the UI thread.
 pub fn upload(
     client: &dyn ServiceClient,
     project: &ProjectId,
     task: &TaskId,
     name: &str,
-    image: Incoming,
+    file: Incoming,
 ) -> Result<String, &'static str> {
-    let ready = image.read()?;
-    let ext = model::extension_for(&ready.media_type).unwrap_or("png");
+    let ready = file.read()?;
+    let wanted = name;
     let mut name = name.to_owned();
+    let mut taken = Vec::new();
     for _ in 0..50 {
         match client.upload_task_attachment(
             project,
@@ -171,8 +211,13 @@ pub fn upload(
             Ok(done) if !done.file.is_empty() => return Ok(done.file),
             Ok(_) => return Ok(name),
             Err(error) if model::is_name_taken(&error) => {
-                let n = model::capture_number(&name).unwrap_or(0) + 1;
-                name = format!("capture-{n}.{ext}");
+                taken.push(name);
+                name = match (model::capture_number(wanted), wanted.rsplit_once('.')) {
+                    (Some(_), Some((_, ext))) => {
+                        model::next_capture_name(taken.iter().map(String::as_str), ext)
+                    }
+                    _ => model::free_name(wanted, &taken),
+                };
             }
             Err(error) => return Err(model::upload_error_key(&error)),
         }
@@ -180,8 +225,8 @@ pub fn upload(
     Err("ui.description.error.exists")
 }
 
-/// Asked before deleting an image.
-pub struct DeleteImage {
+/// Asked before deleting a file.
+pub struct DeleteFile {
     project: ProjectId,
     task: TaskId,
     file: String,
@@ -208,7 +253,7 @@ pub struct DescriptionState {
     saving: bool,
     /// The text just saved, shown until the service's copy has it.
     just_saved: Option<(TaskId, String)>,
-    pub confirm_delete: Option<DeleteImage>,
+    pub confirm_delete: Option<DeleteFile>,
     /// Tasks the service said are closed.
     closed: HashSet<TaskId>,
     /// Drawn for an image not fetched yet (an empty pixel).
@@ -452,24 +497,42 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     );
 }
 
-/// Inserts the links of pasted or dropped images at the cursor, then uploads them.
+/// Files pasted or dropped on the description: the images get their link at the cursor, the
+/// other files are attached to the task.
 pub fn paste(
     shell: &mut Shell,
-    images: Vec<Incoming>,
+    files: Vec<Incoming>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
     let Some(task) = shell.description.task.clone() else {
         return;
     };
+    let (images, others): (Vec<_>, Vec<_>) = files.into_iter().partition(Incoming::is_image);
+    if !images.is_empty() && !is_closed(shell, &task) {
+        if !shell.description.editing || shell.description.mode != Mode::Write {
+            start_writing(shell, &task, window, cx);
+        }
+        attach(shell, &task, images, true, window, cx);
+    }
+    attach(shell, &task, others, false, window, cx);
+}
+
+/// Adds files to a task and uploads them. `link`: an image link goes in the text at the cursor.
+pub fn attach(
+    shell: &mut Shell,
+    task: &TaskId,
+    files: Vec<Incoming>,
+    link: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let task = task.clone();
     let Some(project) = shell.store.task(&task).map(|t| t.project.clone()) else {
         return;
     };
     if is_closed(shell, &task) {
         return;
-    }
-    if !shell.description.editing || shell.description.mode != Mode::Write {
-        start_writing(shell, &task, window, cx);
     }
     let listed: Vec<String> = shell
         .store
@@ -479,39 +542,39 @@ pub fn paste(
         .into_iter()
         .map(|a| a.file)
         .collect();
-    for image in images {
-        let Some(ext) = image.extension() else {
-            shell.description.failures.push((
-                task.clone(),
-                trf(
-                    "ui.description.upload_failed",
-                    &[
-                        ("file", String::from("?")),
-                        ("reason", tr("ui.description.error.type").to_string()),
-                    ],
-                )
-                .to_string(),
-            ));
-            continue;
-        };
+    for image in files {
         let st = &mut shell.description;
-        let text = st.editor.read(cx).value().to_string();
-        let referenced = model::referenced_files(&text);
-        let taken = listed
+        let text = if st.editing && st.task.as_ref() == Some(&task) {
+            st.editor.read(cx).value().to_string()
+        } else {
+            String::new()
+        };
+        let taken: Vec<String> = listed
             .iter()
-            .map(String::as_str)
-            .chain(referenced.iter().map(String::as_str))
-            .chain(st.uploads.iter().map(|u| u.file.as_str()))
+            .cloned()
+            .chain(model::referenced_files(&text))
+            .chain(
+                st.uploads
+                    .iter()
+                    .filter(|u| u.task == task)
+                    .map(|u| u.file.clone()),
+            )
             .chain(
                 st.local
                     .keys()
                     .filter(|(t, _)| t == &task)
-                    .map(|(_, f)| f.as_str()),
-            );
-        let name = model::next_capture_name(taken, ext);
-        let cursor = st.editor.read(cx).cursor();
-        let insert = model::line_insertion(&text, cursor, &model::image_link(&name));
-        st.editor.update(cx, |e, cx| e.insert(insert, window, cx));
+                    .map(|(_, f)| f.clone()),
+            )
+            .collect();
+        let Some(name) = image.name(&taken) else {
+            fail(shell, &task, "?", "ui.description.error.type");
+            continue;
+        };
+        if link {
+            let cursor = st.editor.read(cx).cursor();
+            let insert = model::line_insertion(&text, cursor, &model::image_link(&name));
+            st.editor.update(cx, |e, cx| e.insert(insert, window, cx));
+        }
         if let Some(preview) = image.preview_image() {
             st.local.insert((task.clone(), name.clone()), preview);
         }
@@ -520,27 +583,48 @@ pub fn paste(
             file: name.clone(),
         });
         let (p, t, n) = (project.clone(), task.clone(), name.clone());
+        let of = task.clone();
         spawn(
             shell,
             window,
             cx,
             move |client| upload(client, &p, &t, &n, image),
-            move |shell, result, window, cx| finish_upload(shell, &name, result, window, cx),
+            move |shell, result, window, cx| finish_upload(shell, &of, &name, result, window, cx),
         );
     }
     cx.notify();
 }
 
+/// Keeps the reason a file did not reach the task, told next to its files.
+pub fn fail(shell: &mut Shell, task: &TaskId, file: &str, reason: &str) {
+    let text = trf(
+        "ui.description.upload_failed",
+        &[
+            ("file", file.to_owned()),
+            ("reason", tr(reason).to_string()),
+        ],
+    );
+    shell
+        .description
+        .failures
+        .push((task.clone(), text.to_string()));
+}
+
 /// An upload ended: the link follows a renamed file, or goes away with a failed one.
 fn finish_upload(
     shell: &mut Shell,
+    of: &TaskId,
     name: &str,
     result: Result<String, &'static str>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
     let st = &mut shell.description;
-    let Some(ix) = st.uploads.iter().position(|u| u.file == name) else {
+    let Some(ix) = st
+        .uploads
+        .iter()
+        .position(|u| u.file == name && &u.task == of)
+    else {
         return;
     };
     let upload = st.uploads.remove(ix);
@@ -576,14 +660,7 @@ fn finish_upload(
             if key == "ui.description.error.closed" {
                 st.closed.insert(task.clone());
             }
-            st.failures.push((
-                task.clone(),
-                trf(
-                    "ui.description.upload_failed",
-                    &[("file", name.to_owned()), ("reason", tr(key).to_string())],
-                )
-                .to_string(),
-            ));
+            fail(shell, &task, name, key);
         }
     }
     cx.notify();
@@ -864,30 +941,28 @@ fn empty(task: &TaskId, read_only: bool, cx: &mut Context<Shell>) -> Div {
     column
 }
 
-/// One image of the strip: its thumbnail, an "unlinked" mark, and its delete button.
-#[allow(clippy::too_many_arguments)]
+/// One file of the strip: its thumbnail or an icon, its name, its delete button.
 fn tile(
     shell: &Shell,
     project: &ProjectId,
     task: &TaskId,
     file: &str,
-    referenced: bool,
     writing: bool,
     read_only: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let thumb = image_of(shell, project, task, file);
+    let image = viewmodel::image_media_type(file).is_some();
+    let thumb = image.then(|| image_of(shell, project, task, file));
     let label = if writing {
         trf("ui.description.insert", &[("file", file.to_owned())])
-    } else {
+    } else if image {
         trf("ui.description.open", &[("file", file.to_owned())])
+    } else {
+        file.to_owned().into()
     };
-    let mut lines = vec![label.clone()];
-    if !referenced {
-        lines.push(tr("ui.description.not_referenced_hint"));
-    }
+    let lines = vec![label.clone()];
     let large = match &thumb {
-        Thumb::Ready(image) => Some(Arc::clone(image)),
+        Some(Thumb::Ready(image)) => Some(Arc::clone(image)),
         _ => None,
     };
     let link_file = file.to_owned();
@@ -922,34 +997,26 @@ fn tile(
             cx.notify();
         }))
         .child(match thumb {
-            Thumb::Ready(image) => img(image)
+            Some(Thumb::Ready(image)) => img(image)
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
-            Thumb::Loading => div().into_any_element(),
-            Thumb::Failed => {
+            Some(Thumb::Loading) => div().into_any_element(),
+            None => icon_colored(AppIcon::FileRead, 22., theme::TEXT_SUBTLE).into_any_element(),
+            Some(Thumb::Failed) => {
                 icon_colored(AppIcon::ImageMissing, ICON, theme::TEXT_SUBTLE).into_any_element()
             }
         });
     let picture = with_tooltip_lines(focusable(picture), lines);
-    let mut caption = div()
-        .flex()
-        .items_center()
-        .gap_1()
+    let caption = div()
         .w(px(72.))
-        .min_w_0()
+        .truncate()
         .text_size(px(theme::TEXT_META - 1.))
-        .text_color(c(theme::TEXT_SUBTLE));
-    if referenced {
-        caption = caption.child(div().truncate().child(file.to_owned()));
-    } else {
-        caption = caption
-            .child(icon(AppIcon::Unlinked, 12.))
-            .child(div().truncate().child(tr("ui.description.not_referenced")));
-    }
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(file.to_owned());
     let mut framed = div().relative().child(picture);
     if !read_only {
-        let (project, task, file) = (project.clone(), task.clone(), file.to_owned());
+        let (task, file) = (task.clone(), file.to_owned());
         framed = framed.child(
             div().absolute().top(px(-6.)).right(px(-6.)).child(
                 icon_button(
@@ -965,19 +1032,7 @@ fn tile(
                 .on_click(cx.listener(move |this, _, _, cx| {
                     // The button sits over the thumbnail: its click is not the thumbnail's.
                     cx.stop_propagation();
-                    let text = if this.description.editing {
-                        this.description.editor.read(cx).value().to_string()
-                    } else {
-                        saved_text(this, &task).unwrap_or_default()
-                    };
-                    this.description.confirm_delete = Some(DeleteImage {
-                        project: project.clone(),
-                        task: task.clone(),
-                        referenced: model::is_referenced(&text, &file),
-                        file: file.clone(),
-                        busy: false,
-                    });
-                    cx.notify();
+                    ask_delete(this, &task, &file, cx);
                 })),
             ),
         );
@@ -985,12 +1040,180 @@ fn tile(
     div().flex().flex_col().gap_1().child(framed).child(caption)
 }
 
-/// The images of the task, with the uploads in progress and the failures.
+/// Asks before deleting a file of the task; says so when its text shows the file.
+pub fn ask_delete(shell: &mut Shell, task: &TaskId, file: &str, cx: &mut Context<Shell>) {
+    let Some(project) = shell.store.task(task).map(|t| t.project.clone()) else {
+        return;
+    };
+    let st = &shell.description;
+    let text = if st.editing && st.task.as_ref() == Some(task) {
+        st.editor.read(cx).value().to_string()
+    } else {
+        saved_text(shell, task).unwrap_or_default()
+    };
+    shell.description.confirm_delete = Some(DeleteFile {
+        project,
+        task: task.clone(),
+        referenced: model::is_referenced(&text, file),
+        file: file.to_owned(),
+        busy: false,
+    });
+    cx.notify();
+}
+
+/// The files that did not reach the task, until the human closes the box.
+pub fn failures_box(shell: &Shell, task: &TaskId, cx: &mut Context<Shell>) -> Option<Div> {
+    let failures: Vec<&String> = shell
+        .description
+        .failures
+        .iter()
+        .filter(|(t, _)| t == task)
+        .map(|(_, m)| m)
+        .collect();
+    if failures.is_empty() {
+        return None;
+    }
+    let mut lines = div().flex().flex_col().flex_1().min_w_0().gap_0p5();
+    for failure in failures {
+        lines = lines.child(failure.clone());
+    }
+    let task = task.clone();
+    Some(
+        div()
+            .flex()
+            .items_start()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .rounded(theme::radius_small())
+            .bg(c(theme::DANGER_BG))
+            .text_color(c(theme::DANGER))
+            .text_size(px(theme::TEXT_SECONDARY))
+            .child(icon(AppIcon::CircleAlert, ICON))
+            .child(lines)
+            .child(
+                icon_button(
+                    "description-failures-dismiss",
+                    AppIcon::Close,
+                    tr("ui.description.dismiss"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.description.failures.retain(|(t, _)| t != &task);
+                    cx.notify();
+                })),
+            ),
+    )
+}
+
+/// One file as a chip: a small picture for an image, else an icon, then its name. The caller
+/// adds the click and the remove button.
+pub fn file_chip(id: impl Into<ElementId>, name: &str, image: Option<Arc<Image>>) -> Stateful<Div> {
+    let chip = div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .pr_1()
+        .rounded(theme::radius_small())
+        .border_1()
+        .border_color(c(theme::BORDER))
+        .bg(c(theme::SURFACE))
+        .font_family(theme::MONO)
+        .text_size(px(theme::TEXT_SECONDARY));
+    let chip = match image {
+        Some(image) => chip.py(px(5.)).pl(px(6.)).child(
+            div()
+                .w(px(78.))
+                .h(px(50.))
+                .flex_none()
+                .overflow_hidden()
+                .rounded(px(5.))
+                .border_1()
+                .border_color(c(theme::BORDER))
+                .child(img(image).size_full().object_fit(ObjectFit::Cover)),
+        ),
+        None => chip
+            .h(px(34.))
+            .pl(px(10.))
+            .child(icon(AppIcon::FileRead, ICON_SMALL)),
+    };
+    chip.child(div().max_w(px(260.)).truncate().child(name.to_owned()))
+}
+
+/// The files of a task as chips, those on their way included; a click shows an image in large.
+pub fn chips(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+    let (project, task) = (&card.project, &card.id);
+    let listed = shell
+        .store
+        .client
+        .task_attachments(project, task)
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for attachment in &listed {
+        let file = attachment.file.clone();
+        let image = viewmodel::image_media_type(&file).and_then(|_| {
+            match image_of(shell, project, task, &file) {
+                Thumb::Ready(image) => Some(image),
+                _ => None,
+            }
+        });
+        let large = image.clone();
+        let mut chip = file_chip(SharedString::from(format!("file-{file}")), &file, image);
+        if let Some(large) = large {
+            chip = chip
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.lightbox = Some(large.clone());
+                    cx.notify();
+                }));
+        }
+        let task = task.clone();
+        out.push(
+            chip.child(
+                icon_button(
+                    SharedString::from(format!("file-remove-{file}")),
+                    AppIcon::Close,
+                    tr("ui.files.remove"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    ask_delete(this, &task, &file, cx);
+                })),
+            )
+            .into_any_element(),
+        );
+    }
+    let on_their_way = shell
+        .description
+        .uploads
+        .iter()
+        .filter(|u| &u.task == task && !listed.iter().any(|a| a.file == u.file));
+    for upload in on_their_way {
+        let image = shell
+            .description
+            .local
+            .get(&(task.clone(), upload.file.clone()))
+            .cloned();
+        let id = SharedString::from(format!("file-sending-{}", upload.file));
+        out.push(
+            file_chip(id.clone(), &upload.file, image)
+                .pr_2()
+                .opacity(0.7)
+                .child(spinner(format!("{id}-spin")))
+                .into_any_element(),
+        );
+    }
+    out
+}
+
+/// The files of the task, with the uploads in progress and the failures.
 fn strip(
     shell: &Shell,
     project: &ProjectId,
     task: &TaskId,
-    text: &str,
     read_only: bool,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
@@ -1001,13 +1224,8 @@ fn strip(
         .task_attachments(project, task)
         .unwrap_or_default();
     let uploading: Vec<&Upload> = st.uploads.iter().filter(|u| &u.task == task).collect();
-    let failures: Vec<&String> = st
-        .failures
-        .iter()
-        .filter(|(t, _)| t == task)
-        .map(|(_, m)| m)
-        .collect();
-    if listed.is_empty() && uploading.is_empty() && failures.is_empty() {
+    let failures = failures_box(shell, task, cx);
+    if listed.is_empty() && uploading.is_empty() && failures.is_none() {
         return None;
     }
     let writing = st.editing && st.mode == Mode::Write;
@@ -1027,51 +1245,15 @@ fn strip(
                 )),
         );
     }
-    if !failures.is_empty() {
-        let mut box_ = div()
-            .flex()
-            .items_start()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .rounded(theme::radius_small())
-            .bg(c(theme::DANGER_BG))
-            .text_color(c(theme::DANGER))
-            .text_size(px(theme::TEXT_SECONDARY));
-        let mut lines = div().flex().flex_col().flex_1().min_w_0().gap_0p5();
-        for failure in failures {
-            lines = lines.child(failure.clone());
-        }
-        let dismiss_task = task.clone();
-        box_ = box_
-            .child(icon(AppIcon::CircleAlert, ICON))
-            .child(lines)
-            .child(
-                icon_button(
-                    "description-failures-dismiss",
-                    AppIcon::Close,
-                    tr("ui.description.dismiss"),
-                    IconBtnKind::Ghost,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.description
-                        .failures
-                        .retain(|(t, _)| t != &dismiss_task);
-                    cx.notify();
-                })),
-            );
-        column = column.child(box_);
-    }
+    column = column.children(failures);
     if !listed.is_empty() {
         let mut tiles = div().flex().flex_wrap().gap_3().pt_1p5();
         for attachment in &listed {
-            let referenced = model::is_referenced(text, &attachment.file);
             tiles = tiles.child(tile(
                 shell,
                 project,
                 task,
                 &attachment.file,
-                referenced,
                 writing,
                 read_only,
                 cx,
@@ -1120,7 +1302,7 @@ pub fn panel(
             let editor = Editor::new(&st.editor)
                 .aria_label(tr("ui.new_task.description"))
                 .on_paste(move |item, window, app| {
-                    let images = incoming_images(item);
+                    let images = incoming(item);
                     if images.is_empty() {
                         return false;
                     }
@@ -1149,8 +1331,7 @@ pub fn panel(
         (_, Some(text)) => preview(shell, &project, &task, text),
     };
     let writing = st.mode == Mode::Write && st.editing;
-    let text_for_refs = shown.clone().unwrap_or_default();
-    let strip = strip(shell, &project, &task, &text_for_refs, read_only, cx);
+    let strip = strip(shell, &project, &task, read_only, cx);
     let toolbar = toolbar(shell, &task, read_only, dirty, cx);
     let mut root = div()
         .id("description")
@@ -1164,7 +1345,7 @@ pub fn panel(
         root = root
             .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(c(theme::SURFACE_SOFT)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                let images = dropped_images(paths);
+                let images = dropped(paths);
                 if !images.is_empty() {
                     paste(this, images, window, cx);
                 }
