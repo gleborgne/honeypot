@@ -65,11 +65,7 @@ pub struct CockpitState {
     copied: bool,
     /// History, confirmations and the "why" of the execution (`screens/lifecycle.rs`).
     pub life: LifecycleState,
-    /// Keyboard focus of the task list (J / K move the selection).
-    pub list_focus: FocusHandle,
-    list_scroll: ScrollHandle,
-    /// Scroll the selected task into view at the next render (after J / K).
-    reveal_task: bool,
+    pub focus: FocusHandle,
     steps_scroll: ScrollHandle,
     /// Scroll the current step into view at the next render (a task was opened).
     reveal_step: bool,
@@ -120,9 +116,7 @@ impl CockpitState {
             transcript: None,
             copied: false,
             life: LifecycleState::default(),
-            list_focus: cx.focus_handle(),
-            list_scroll: ScrollHandle::new(),
-            reveal_task: false,
+            focus: cx.focus_handle(),
             steps_scroll: ScrollHandle::new(),
             reveal_step: true,
             side_open: false,
@@ -302,191 +296,43 @@ fn answer_permission(
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    layout::claim_focus(shell, &shell.cockpit.list_focus, window, cx);
-
-    let rail = layout::list_rail(window);
+    layout::claim_focus(shell, &shell.cockpit.focus, window, cx);
     div()
         .size_full()
         .flex()
-        .child(task_list(shell, rail, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_col()
-                .child(main_area(shell, window, cx)),
-        )
+        .flex_col()
+        .track_focus(&shell.cockpit.focus)
+        .child(back_row(cx))
+        .child(main_area(shell, window, cx))
         .into_any_element()
 }
 
-// ---------------------------------------------------------------- left column
-
-/// The tasks of the list, in display order.
-fn listed_tasks(shell: &Shell) -> Vec<TaskId> {
-    let project = shell.project.as_ref().map(|p| p.as_str().to_owned());
-    viewmodel::group_tasks(&shell.store.tasks, &shell.store.inbox, project.as_deref())
-        .into_iter()
-        .flat_map(|(_, cards)| cards.into_iter().map(|card| card.id.clone()))
-        .collect()
-}
-
-actions!(cockpit, [NextTask, PreviousTask]);
-
-/// J / K in the task list: the next or the previous task. Not while typing.
-pub fn key_bindings() -> Vec<KeyBinding> {
-    let ctx = Some("TaskList && !Input");
-    vec![
-        KeyBinding::new("j", NextTask, ctx),
-        KeyBinding::new("k", PreviousTask, ctx),
-    ]
-}
-
-/// J / K: opens the next or the previous task of the list.
-fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut Context<Shell>) {
-    let tasks = listed_tasks(shell);
-    if tasks.is_empty() {
-        return;
-    }
-    let next = match shell
-        .cockpit
-        .selected
-        .as_ref()
-        .and_then(|s| tasks.iter().position(|t| t == s))
-    {
-        Some(ix) => (ix as isize + step).clamp(0, tasks.len() as isize - 1) as usize,
-        None => 0,
-    };
-    let id = tasks[next].clone();
-    shell.cockpit.reveal_task = true;
-    shell.open_task(&id, window, cx);
-}
-
-fn task_list(shell: &mut Shell, width: Pixels, cx: &mut Context<Shell>) -> impl IntoElement {
-    let project = shell.project.as_ref().map(|p| p.as_str().to_owned());
-    let groups = viewmodel::group_tasks(&shell.store.tasks, &shell.store.inbox, project.as_deref());
-    let selected = shell.cockpit.selected.clone();
-    let reveal = std::mem::take(&mut shell.cockpit.reveal_task);
-    let mut list = div()
-        .id("task-list")
-        .flex()
-        .flex_col()
-        .gap_1()
-        .p_3()
-        .overflow_y_scroll()
-        .track_scroll(&shell.cockpit.list_scroll)
-        .flex_1()
-        .min_h_0()
-        .w_full();
-    let mut child_ix = 0;
-    for (group, cards) in groups {
-        // "Waiting for you": the count of the header badge and the Home, in the same words.
-        // "In progress": the header counters, "2 actifs · 2 en attente".
-        let count = match group {
-            viewmodel::TaskGroup::WaitingForYou => cards.len().to_string(),
-            viewmodel::TaskGroup::InProgress => {
-                let live = viewmodel::live_counts(&cards, None);
-                if live.waiting_slot == 0 {
-                    cards.len().to_string()
-                } else {
-                    let (active, waiting) = viewmodel::live_counts_texts(live);
-                    format!("{active} · {waiting}")
-                }
-            }
-            _ => cards.len().to_string(),
-        };
-        let title = match group {
-            viewmodel::TaskGroup::WaitingForYou => tr("ui.home.group.your_turn"),
-            _ => tr(group.title_key()),
-        };
-        let mut heading = div().mt_2().flex().items_center().gap_2().child(
-            div()
-                .flex_1()
-                .child(section_label(format!("{title} · {count}"))),
-        );
-        if group == viewmodel::TaskGroup::Attention {
-            let refs: Vec<&TaskCard> = cards.iter().collect();
-            heading = heading.children(lifecycle::resume_all_button("tasks-resume-all", &refs, cx));
-        }
-        list = list.child(heading);
-        child_ix += 1;
-        for card in cards {
-            let id = card.id.clone();
-            let is_selected = selected.as_ref() == Some(&card.id);
-            if is_selected && reveal {
-                shell.cockpit.list_scroll.scroll_to_item(child_ix);
-            }
-            let meta = viewmodel::join_meta([card.project_label(), viewmodel::task_meta(&card)]);
-            let tip = vec![SharedString::from(card.title.clone()), meta.clone().into()];
-            let mut row = focusable(div().id(format!("task-{}", card.id)))
-                .flex()
-                .gap_2()
-                .px_2()
-                .py(px(7.))
-                .rounded(theme::radius_small())
-                .border_1()
-                .border_color(gpui_kit::transparent_black())
-                .cursor_pointer()
-                .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-                .on_click(cx.listener(move |this, _, window, cx| this.open_task(&id, window, cx)))
-                .child({
-                    // The state's shape and family color (DESIGN.md "States → colors").
-                    let state = viewmodel::task_state(&card);
-                    div().mt(px(2.)).child(icon_colored(
-                        state.icon(),
-                        ICON_SMALL,
-                        state.family().color(),
-                    ))
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_SECONDARY))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(card.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(theme::TEXT_META))
-                                .text_color(c(theme::TEXT_SUBTLE))
-                                .child(meta),
-                        ),
-                );
-            if is_selected {
-                row = row.bg(c(theme::SURFACE)).border_color(c(theme::BORDER));
-            }
-            list = list.child(with_tooltip_lines(row, tip));
-            child_ix += 1;
-        }
-    }
-    list = list.child(super::close_task::closed_section(shell, cx));
+/// Back to the thread of the task: this page is one level under it.
+fn back_row(cx: &mut Context<Shell>) -> Div {
     div()
-        .id("task-rail")
-        .flex_none()
-        .w(width)
-        .h_full()
-        .border_r_1()
-        .border_color(c(theme::BORDER))
-        .key_context("TaskList")
-        .track_focus(&shell.cockpit.list_focus)
-        .on_action(
-            cx.listener(|this, _: &NextTask, window, cx| move_selection(this, 1, window, cx)),
-        )
-        .on_action(
-            cx.listener(|this, _: &PreviousTask, window, cx| move_selection(this, -1, window, cx)),
-        )
         .flex()
-        .flex_col()
-        // The Tasks section: this list or the kanban.
-        .child(div().flex_none().px_3().pt_3())
-        .child(list)
+        .flex_none()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_2()
+        .bg(c(theme::SURFACE))
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(
+            square_button(
+                "details-back",
+                AppIcon::Back,
+                vec![tr("ui.thread.back")],
+                SquareKind::Outline,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Thread, window, cx))),
+        )
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(tr("ui.thread.details")),
+        )
 }
 
 // ---------------------------------------------------------------- main area
@@ -694,7 +540,7 @@ fn header(
     let actions = if shell.cockpit.life.viewing.is_some() {
         div()
     } else {
-        lifecycle::action_bar(shell, card, exec, cx)
+        lifecycle::action_bar(shell, card, exec, false, cx)
     };
     let meta = viewmodel::join_meta([
         card.project_label(),
@@ -2201,7 +2047,7 @@ fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div
 
 /// A task never started: its whole sheet (description, success criteria, orchestration,
 /// repositories, what it waits for), with "Launch" and "Edit".
-fn not_started_sheet(
+pub fn not_started_sheet(
     shell: &mut Shell,
     card: &TaskCard,
     window: &mut Window,

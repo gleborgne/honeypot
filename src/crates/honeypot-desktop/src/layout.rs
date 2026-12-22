@@ -80,7 +80,8 @@ pub fn claim_focus(
         return;
     }
     let screens = [
-        Some(&shell.cockpit.list_focus),
+        Some(&shell.cockpit.focus),
+        Some(&shell.thread.focus),
         shell.inbox.focus.as_ref(),
         Some(&shell.review.focus),
     ];

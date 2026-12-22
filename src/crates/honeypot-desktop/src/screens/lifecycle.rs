@@ -127,6 +127,31 @@ fn action_button(
     }
 }
 
+/// A secondary action: with its label on the technical page, an icon alone on the thread.
+fn steer_button(
+    shell: &Shell,
+    id: &'static str,
+    name: AppIcon,
+    label: SharedString,
+    kind: BtnKind,
+    compact: bool,
+) -> Stateful<Div> {
+    if !compact {
+        return action_button(shell, id, name, label, kind);
+    }
+    let b = square_button(id, name, vec![label], SquareKind::Outline);
+    let b = if kind == BtnKind::Danger {
+        b.text_color(c(theme::DANGER))
+    } else {
+        b
+    };
+    if shell.cockpit.life.busy.is_some() {
+        disabled(b)
+    } else {
+        b
+    }
+}
+
 pub fn open_result(shell: &mut Shell, result: Result<(), String>) {
     if let Err(detail) = result {
         shell.cockpit.life.error =
@@ -137,11 +162,13 @@ pub fn open_result(shell: &mut Shell, result: Result<(), String>) {
 // ---------------------------------------------------------------- action bar
 
 /// The actions on the execution: the likely next one first, then pause, cancel, edit, open the
-/// worktree, and "Close" last.
+/// worktree, and "Close" last. `compact` (the thread of the task): icons, without the tools that
+/// open the worktree.
 pub fn action_bar(
     shell: &Shell,
     card: &TaskCard,
     exec: &ExecutionView,
+    compact: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
     let status = exec.status;
@@ -216,12 +243,13 @@ pub fn action_bar(
     ) {
         let id = exec.id.clone();
         bar = bar.child(
-            action_button(
+            steer_button(
                 shell,
                 "pause",
                 AppIcon::Pause,
                 tr("ui.calm.steer.pause"),
                 BtnKind::Secondary,
+                compact,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 let id = id.clone();
@@ -238,12 +266,13 @@ pub fn action_bar(
     }
     if viewmodel::can_cancel_step(status) {
         bar = bar.child(
-            action_button(
+            steer_button(
                 shell,
                 "cancel-step",
                 AppIcon::CancelStep,
                 tr("ui.calm.steer.skip_step"),
                 BtnKind::Secondary,
+                compact,
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.cockpit.life.confirm = Some(Confirm::CancelStep);
@@ -253,12 +282,13 @@ pub fn action_bar(
     }
     if viewmodel::can_cancel_execution(status) {
         bar = bar.child(
-            action_button(
+            steer_button(
                 shell,
                 "cancel-execution",
                 AppIcon::Stop,
                 tr("ui.calm.steer.stop"),
                 BtnKind::Danger,
+                compact,
             )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.cockpit.life.confirm = Some(Confirm::CancelExecution);
@@ -282,7 +312,7 @@ pub fn action_bar(
             })),
         );
     }
-    if let Some(dir) = exec.workdirs.first().cloned() {
+    if let Some(dir) = exec.workdirs.first().cloned().filter(|_| !compact) {
         let terminal = dir.clone();
         let folder = dir.clone();
         tools = tools
@@ -324,6 +354,9 @@ pub fn action_bar(
             );
     }
     tools = tools.children(super::close_task::close_button(card, status, cx));
+    if compact {
+        return bar.child(tools);
+    }
     bar.child(div().w(px(1.)).h(px(20.)).mx_1().bg(c(theme::BORDER)))
         .child(tools)
 }

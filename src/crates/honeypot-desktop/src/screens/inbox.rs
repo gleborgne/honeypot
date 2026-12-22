@@ -1035,8 +1035,7 @@ fn stuck_body(
         IconBtnKind::Ghost,
     )
     .on_click(cx.listener(move |this, _, window, cx| {
-        this.open_task(&task, window, cx);
-        this.cockpit.tab = Tab::Activity;
+        this.open_details(&task, Tab::Activity, window, cx);
     }));
     let mut actions = div().flex().items_center().gap_0p5().child(open);
     if let Some(agent) = agent.filter(|a| !a.is_empty()) {
@@ -1049,7 +1048,7 @@ fn stuck_body(
                 IconBtnKind::Ghost,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_task(&task, window, cx);
+                this.open_details(&task, Tab::Chat, window, cx);
                 this.cockpit.open_chat(&agent_name, &mut this.store);
             })),
         );
@@ -1262,8 +1261,7 @@ fn links(decision: &Decision, cx: &mut Context<Shell>) -> Div {
             IconBtnKind::Ghost,
         )
         .on_click(cx.listener(move |this, _, window, cx| {
-            this.open_task(&execution_task, window, cx);
-            this.cockpit.tab = Tab::Log;
+            this.open_details(&execution_task, Tab::Log, window, cx);
         })),
     )
 }

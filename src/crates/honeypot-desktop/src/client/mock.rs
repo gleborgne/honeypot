@@ -16,7 +16,7 @@ use honeypot_core::{
 
 use super::*;
 
-mod board;
+pub(crate) mod board;
 pub(crate) mod task_attachments;
 
 pub struct MockClient {

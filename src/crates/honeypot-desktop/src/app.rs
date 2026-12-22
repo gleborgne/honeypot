@@ -13,12 +13,11 @@ use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::{
     agents, board, chats, close_task, cockpit, concierge, config, global_settings, inbox, launch,
-    lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings,
+    lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
 use crate::theme::{self, c};
-use crate::viewmodel;
 
 // App-wide keyboard shortcuts (DESIGN.md "Keyboard"). Bound in `bind_keys`, handled on the
 // shell root, so they work from every screen.
@@ -69,7 +68,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("3"), GoConfig, ctx),
         KeyBinding::new("escape", CloseDialog, ctx),
     ]);
-    cx.bind_keys(crate::screens::cockpit::key_bindings());
+    cx.bind_keys(crate::screens::thread::key_bindings());
     cx.bind_keys(crate::screens::inbox::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
     cx.bind_keys(crate::screens::description::key_bindings());
@@ -109,7 +108,7 @@ impl NavTarget {
     pub fn of(route: &Route) -> Option<Self> {
         match route {
             Route::Board | Route::Inbox => Some(Self::Board),
-            Route::Cockpit | Route::Review(_) => Some(Self::Thread),
+            Route::Thread | Route::Cockpit | Route::Review(_) => Some(Self::Thread),
             Route::Settings
             | Route::GlobalSettings
             | Route::Agents
@@ -132,6 +131,9 @@ pub fn shortcut_text(key: &str) -> SharedString {
 pub enum Route {
     /// Every task at a glance (default).
     Board,
+    /// One task: its conversation, its agents, its documents.
+    Thread,
+    /// The technical details of the run of a task: steps, log, changes.
     Cockpit,
     Inbox,
     NewTask,
@@ -156,7 +158,8 @@ impl Route {
             {
                 Self::Board
             }
-            "cockpit" | "tasks" => Self::Cockpit,
+            "thread" | "tasks" => Self::Thread,
+            "cockpit" => Self::Cockpit,
             "config" => Self::Settings,
             "inbox" | "inbox-empty" => Self::Inbox,
             // The mock demo has one review waiting (`t-theme`).
@@ -197,9 +200,8 @@ pub struct Shell {
     pub remove_project: Option<remove_project::RemoveProjectDialog>,
     /// "Close the task" dialog, with its report once closed.
     pub close_task: Option<close_task::CloseTaskDialog>,
-    /// The "Closed" section of the task list.
-    pub closed_tasks: close_task::ClosedTasksState,
     pub cockpit: cockpit::CockpitState,
+    pub thread: thread::ThreadState,
     pub board: board::BoardState,
     /// The page of the Configuration section the user left.
     pub last_config: Route,
@@ -248,8 +250,8 @@ impl Shell {
             launch: None,
             remove_project: None,
             close_task: None,
-            closed_tasks: close_task::ClosedTasksState::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
+            thread: thread::ThreadState::new(window, cx),
             board: board::BoardState::default(),
             last_config: Route::Settings,
             tooltip_gallery: false,
@@ -341,13 +343,7 @@ impl Shell {
         self.store.refresh();
         self.cockpit.reload(&mut self.store);
         match self.route.clone() {
-            Route::Cockpit => {
-                if self.cockpit.selected.is_none()
-                    && let Some(task) = self.default_task()
-                {
-                    self.cockpit.select(&task, &mut self.store, window, cx);
-                }
-            }
+            Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
             Route::Review(task) => self.review.reload(&task, &mut self.store),
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
@@ -415,7 +411,7 @@ impl Shell {
     pub fn go_section(&mut self, target: NavTarget, window: &mut Window, cx: &mut Context<Self>) {
         let route = match target {
             NavTarget::Board => Route::Board,
-            NavTarget::Thread => Route::Cockpit,
+            NavTarget::Thread => Route::Thread,
             NavTarget::Config => self.last_config.clone(),
         };
         self.go(route, window, cx);
@@ -424,14 +420,7 @@ impl Shell {
     /// Loads what the new route needs.
     fn enter_route(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.route.clone() {
-            Route::Cockpit => {
-                if self.cockpit.selected.is_none() {
-                    let first = self.default_task();
-                    if let Some(task) = first {
-                        self.cockpit.select(&task, &mut self.store, window, cx);
-                    }
-                }
-            }
+            Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
             Route::Review(task) => self.review.load(&task, &mut self.store, window, cx),
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
@@ -453,15 +442,14 @@ impl Shell {
         }
     }
 
-    /// The task shown first in the cockpit: a running one, else the first task.
-    fn default_task(&self) -> Option<TaskId> {
-        let project = self.project.as_ref().map(|p| p.as_str());
-        let groups = viewmodel::group_tasks(&self.store.tasks, &self.store.inbox, project);
-        groups
-            .into_iter()
-            .flat_map(|(_, cards)| cards)
-            .next()
-            .map(|t| t.id)
+    /// The Thread section shows the first task of the list until the human chooses one.
+    fn open_first_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cockpit.selected.is_none()
+            && let Some(task) = thread::default_task(self)
+        {
+            self.cockpit.select(&task, &mut self.store, window, cx);
+        }
+        thread::reload(self);
     }
 
     /// Opens a header section from the keyboard. Not while the service is down: the start-up
@@ -474,6 +462,20 @@ impl Shell {
 
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
         self.cockpit.select(task, &mut self.store, window, cx);
+        thread::open_panel(self, thread::Panel::Talk, cx);
+        self.go(Route::Thread, window, cx);
+    }
+
+    /// Opens the technical details of a task: `tab` of its latest run.
+    pub fn open_details(
+        &mut self,
+        task: &TaskId,
+        tab: cockpit::Tab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.cockpit.select(task, &mut self.store, window, cx);
+        self.cockpit.tab = tab;
         self.go(Route::Cockpit, window, cx);
     }
 
@@ -550,6 +552,7 @@ impl Shell {
     pub fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         honeypot_i18n::set_locale(code);
         self.cockpit = self.cockpit.rebuilt(&mut self.store, window, cx);
+        self.thread = thread::ThreadState::new(window, cx);
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.review = review::ReviewState::new(window, cx);
         self.chats = chats::ChatsState::new(window, cx);
@@ -984,6 +987,7 @@ impl Render for Shell {
         } else {
             match self.route.clone() {
                 Route::Board => board::render(self, window, cx),
+                Route::Thread => thread::render(self, window, cx),
                 Route::Cockpit => cockpit::render(self, window, cx),
                 Route::Inbox => inbox::render(self, window, cx),
                 Route::NewTask => new_task::render(self, window, cx),
@@ -1099,8 +1103,8 @@ impl Render for Shell {
         if self.tooltip_gallery {
             root = root.child(crate::demo::tooltip_gallery(self));
         }
-        // Cancel / go back: asked over the whole window, from the cockpit only.
-        if self.route == Route::Cockpit
+        // Cancel / go back: asked over the whole window, from the task only.
+        if matches!(self.route, Route::Thread | Route::Cockpit)
             && let Some(confirm) = lifecycle::confirm_overlay(self, cx)
         {
             root = root.child(confirm);

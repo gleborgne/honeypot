@@ -67,6 +67,7 @@ mod service_process;
 mod setup;
 mod store;
 mod theme;
+mod thread;
 mod view_switch;
 mod viewmodel;
 
@@ -179,8 +180,10 @@ fn show_window(cx: &mut App) {
                 demo::apply(&mut shell, screen, window, cx);
             }
             if let Some((task, execution)) = &config.task {
-                shell.open_task(task, window, cx);
-                if execution.is_some() {
+                if execution.is_none() {
+                    shell.open_task(task, window, cx);
+                } else {
+                    shell.open_details(task, screens::cockpit::Tab::Activity, window, cx);
                     shell.cockpit.life.viewing = execution.clone();
                     shell.cockpit.reload(&mut shell.store);
                 }

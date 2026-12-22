@@ -27,11 +27,6 @@ pub struct CloseTaskDialog {
 }
 
 /// The "Closed" section under the task list.
-#[derive(Debug, Default)]
-pub struct ClosedTasksState {
-    pub open: bool,
-}
-
 /// A task can be closed once its latest execution is over (only one runs at a time).
 pub fn can_close(status: Option<ExecutionStatus>) -> bool {
     status.is_some_and(api::is_final)
@@ -107,7 +102,7 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     );
 }
 
-fn reopen(
+pub fn reopen(
     shell: &mut Shell,
     project: ProjectId,
     task: TaskId,
@@ -120,93 +115,9 @@ fn reopen(
         move |client| client.reopen_task(&project, &task),
         |shell, (), _, cx| {
             shell.store.refresh();
-            shell.closed_tasks.open = true;
             cx.notify();
         },
     );
-}
-
-/// The "Closed · n" section under the task list: folded by default, each closed task with a
-/// "Reopen" button.
-pub fn closed_section(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
-    let open = shell.closed_tasks.open;
-    let filter = shell.project.clone();
-    let closed: Vec<ClosedTask> = shell
-        .store
-        .client
-        .closed_tasks()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|t| filter.as_ref().is_none_or(|p| p == &t.project))
-        .collect();
-    let arrow = if open {
-        AppIcon::ChevronDown
-    } else {
-        AppIcon::ChevronRight
-    };
-    let mut section = div().mt_3().flex().flex_col().gap_1().child(
-        div()
-            .id("closed-tasks-toggle")
-            .cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.closed_tasks.open = !this.closed_tasks.open;
-                cx.notify();
-            }))
-            .child(section_label_icon(
-                arrow,
-                format!("{} · {}", tr("ui.close_task.closed_group"), closed.len()),
-            )),
-    );
-    if !open {
-        return section.into_any_element();
-    }
-    if closed.is_empty() {
-        return section
-            .child(muted(tr("ui.close_task.none_closed")))
-            .into_any_element();
-    }
-    for task in closed {
-        let (project, id) = (task.project.clone(), task.id.clone());
-        section = section.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py(px(5.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_SECONDARY))
-                                .text_color(c(theme::TEXT_SUBTLE))
-                                .child(task.title.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(theme::TEXT_META))
-                                .text_color(c(theme::TEXT_SUBTLE))
-                                .child(task.project.to_string()),
-                        ),
-                )
-                .child(
-                    icon_button(
-                        format!("reopen-{}", task.id),
-                        AppIcon::Reopen,
-                        tr("ui.icons.reopen"),
-                        IconBtnKind::Ghost,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        reopen(this, project.clone(), id.clone(), window, cx)
-                    })),
-                ),
-        );
-    }
-    section.into_any_element()
 }
 
 fn report_line(line: &ReleasedLine) -> Div {

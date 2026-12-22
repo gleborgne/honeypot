@@ -5,8 +5,6 @@
 //! Settings are saved at once, like the machine page; the agent file is written by the service
 //! (`POST` / `PUT /concierge/agent`), never by the app.
 
-use std::time::Duration;
-
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::*;
@@ -399,7 +397,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                 .justify_center()
                 .size(px(ICON_BUTTON))
                 .text_color(c(theme::TEXT_SUBTLE))
-                .child(spinner()),
+                .child(spinner("concierge-spinner")),
             tooltip,
         )
         .into_any_element(),
@@ -480,15 +478,6 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
             .child(head)
             .child(body)
             .into_any_element(),
-    )
-}
-
-/// A turning loader, 16 px, in the color of its parent.
-fn spinner() -> impl IntoElement {
-    icon(AppIcon::Spinner, ICON).with_animation(
-        "concierge-spinner",
-        Animation::new(Duration::from_millis(900)).repeat(),
-        |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
     )
 }
 

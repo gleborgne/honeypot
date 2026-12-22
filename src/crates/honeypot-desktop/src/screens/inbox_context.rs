@@ -372,8 +372,7 @@ fn open_changes(
     if review {
         shell.go(Route::Review(task.clone()), window, cx);
     } else {
-        shell.open_task(task, window, cx);
-        shell.cockpit.tab = Tab::Diff;
+        shell.open_details(task, Tab::Diff, window, cx);
     }
 }
 
@@ -498,8 +497,7 @@ fn log_tail(task: &TaskId, log: Option<&[LogEntry]>, cx: &mut Context<Shell>) ->
         BtnKind::Ghost,
     )
     .on_click(cx.listener(move |this, _, window, cx| {
-        this.open_task(&open, window, cx);
-        this.cockpit.tab = Tab::Log;
+        this.open_details(&open, Tab::Log, window, cx);
     }));
     let head = block(tr("ui.inbox.context.log"), None, Some(action));
     let Some(log) = log else {

@@ -191,8 +191,116 @@ pub fn render(
         .py_3()
         .border_t_1()
         .border_color(c(theme::BORDER));
-    if !composer.images.is_empty() {
-        let mut chips = div().flex().flex_wrap().gap_2();
+    if let Some(chips) = image_chips(composer, id, pick, cx) {
+        column = column.child(chips);
+    }
+    if let Some(key) = hint {
+        column = column.child(muted(tr(key)));
+    }
+    column.child(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                icon_button(
+                    SharedString::from(format!("{id}-attach")),
+                    AppIcon::Attach,
+                    tr("ui.icons.attach_image"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |_, _, window, cx| pick_files(pick, window, cx))),
+            )
+            .child(div().flex_1().child(text_input(composer, pick, cx)))
+            .child(
+                button_with_icon(
+                    SharedString::from(format!("{id}-send")),
+                    AppIcon::Send,
+                    tr("ui.chats.send"),
+                    BtnKind::Primary,
+                )
+                .on_click(cx.listener(move |shell, _, window, cx| send(shell, window, cx))),
+            ),
+    )
+}
+
+/// The message box of a task: one large field with the paperclip inside, and a round "send".
+pub fn write_box(
+    composer: &Composer,
+    id: &'static str,
+    pick: Pick,
+    send: Send,
+    cx: &mut Context<Shell>,
+) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .flex_col()
+        .gap_2()
+        .children(image_chips(composer, id, pick, cx))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .h(px(48.))
+                        .pl_1()
+                        .pr_1p5()
+                        .rounded(theme::radius())
+                        .border_1()
+                        .border_color(c(theme::BORDER_STRONG))
+                        .bg(c(theme::SURFACE))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(text_input(composer, pick, cx).appearance(false)),
+                        )
+                        .child(
+                            square_button(
+                                SharedString::from(format!("{id}-attach")),
+                                AppIcon::Attach,
+                                vec![tr("ui.icons.attach_image")],
+                                SquareKind::Ghost,
+                            )
+                            .size(px(38.))
+                            .on_click(
+                                cx.listener(move |_, _, window, cx| pick_files(pick, window, cx)),
+                            ),
+                        ),
+                )
+                .child(
+                    square_button(
+                        SharedString::from(format!("{id}-send")),
+                        AppIcon::MoveUp,
+                        vec![tr("ui.chats.send")],
+                        SquareKind::Primary,
+                    )
+                    .size(px(48.))
+                    .rounded(theme::radius())
+                    .on_click(cx.listener(move |shell, _, window, cx| send(shell, window, cx))),
+                ),
+        )
+}
+
+/// The images picked for the message, each with "remove".
+fn image_chips(
+    composer: &Composer,
+    id: &'static str,
+    pick: Pick,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    if composer.images.is_empty() {
+        return None;
+    }
+    let mut chips = div().flex().flex_wrap().gap_2();
+    {
         for (n, image) in composer.images.iter().enumerate() {
             chips = chips.child(
                 div()
@@ -235,13 +343,14 @@ pub fn render(
                     ),
             );
         }
-        column = column.child(chips);
     }
-    if let Some(key) = hint {
-        column = column.child(muted(tr(key)));
-    }
+    Some(chips)
+}
+
+/// The text field; an image pasted in it joins the message.
+fn text_input(composer: &Composer, pick: Pick, cx: &mut Context<Shell>) -> Input {
     let weak = cx.weak_entity();
-    let input = Input::new(&composer.input).on_paste(move |item, _, app| {
+    Input::new(&composer.input).on_paste(move |item, _, app| {
         let images = clipboard_images(item);
         if images.is_empty() {
             return false;
@@ -251,32 +360,7 @@ pub fn render(
             cx.notify();
         });
         true
-    });
-    column.child(
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                icon_button(
-                    SharedString::from(format!("{id}-attach")),
-                    AppIcon::Attach,
-                    tr("ui.icons.attach_image"),
-                    IconBtnKind::Ghost,
-                )
-                .on_click(cx.listener(move |_, _, window, cx| pick_files(pick, window, cx))),
-            )
-            .child(div().flex_1().child(input))
-            .child(
-                button_with_icon(
-                    SharedString::from(format!("{id}-send")),
-                    AppIcon::Send,
-                    tr("ui.chats.send"),
-                    BtnKind::Primary,
-                )
-                .on_click(cx.listener(move |shell, _, window, cx| send(shell, window, cx))),
-            ),
-    )
+    })
 }
 
 /// A square thumbnail of an image; a click shows it large.
@@ -305,7 +389,7 @@ fn thumbnail(
 
 /// A sent image: its thumbnail once fetched, a placeholder while loading, its name if it
 /// cannot be read.
-fn sent_image(
+pub fn sent_image(
     id: SharedString,
     source: &AttachmentSource,
     image: &viewmodel::ImageRef,
@@ -333,7 +417,7 @@ fn sent_image(
 }
 
 /// The icon of a tool chip: what the agent did.
-fn tool_icon(tool: &viewmodel::ToolUse) -> AppIcon {
+pub fn tool_icon(tool: &viewmodel::ToolUse) -> AppIcon {
     match tool {
         viewmodel::ToolUse::Read(_) => AppIcon::FileRead,
         viewmodel::ToolUse::Write(_) => AppIcon::FileWrite,

@@ -128,6 +128,15 @@ const OWN: &[(&str, &str)] = &[
     ("task-description-edit", "cockpit"),
     ("task-description-empty", "cockpit"),
     ("dialog-new-task-paste", "new-task"),
+    // The thread of a large task: the last words, one agent, the description, a document.
+    ("thread-agent", "thread"),
+    ("thread-agents-inbox", "thread"),
+    ("thread-description", "thread"),
+    ("thread-document", "thread"),
+    ("thread-report", "thread"),
+    ("thread-item", "thread"),
+    ("thread-simple", "thread"),
+    ("thread-done", "thread"),
 ];
 
 /// `dialog-` names of the dialogs a screen demo already opens.
@@ -162,7 +171,7 @@ pub fn route(name: &str) -> Option<Route> {
 /// A running task of the mock (the cockpit confirmations act on it).
 const RUNNING: &str = "t-azure";
 /// A finished task of the mock (closed by "Close the task").
-const FINISHED: &str = "t-docs";
+const FINISHED: &str = "t-journal";
 /// A task of the mock not started yet (launched by the launch dialog).
 const TO_DO: &str = "t-sort";
 
@@ -199,7 +208,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         | "dialog-stop-steer"
         | "dialog-rewind"
         | "dialog-force-rewind" => {
-            shell.open_task(&TaskId::from(RUNNING), window, cx);
+            shell.open_details(&TaskId::from(RUNNING), Tab::Activity, window, cx);
             let (step, label) = ("validation-plan".to_owned(), "validation-plan".to_owned());
             shell.cockpit.life.confirm = Some(match name {
                 "dialog-cancel-step" => Confirm::CancelStep,
@@ -211,18 +220,21 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         // `Route::Review` loads the review, which resets the question: ask it after.
         "dialog-review-rollback" => shell.review.confirm_rollback = true,
         "menu-project" => shell.open_project_menu(window, cx),
+        "thread-simple" => shell.open_task(&TaskId::from(RUNNING), window, cx),
+        "thread-done" => shell.open_task(&TaskId::from(FINISHED), window, cx),
+        name if name.starts_with("thread-") => {
+            crate::screens::thread::demo(shell, name, window, cx)
+        }
         // A task waiting for a permission, and a failed step: their card on the task screen.
         "task-waiting" => shell.open_task(&TaskId::from("t-dates"), window, cx),
         "task-failed-fix" => shell.open_task(&TaskId::from("t-cache"), window, cx),
         "task-not-started" => shell.open_task(&TaskId::from(TO_DO), window, cx),
         "task-activity" => {
-            shell.open_task(&TaskId::from(RUNNING), window, cx);
-            shell.cockpit.tab = Tab::Activity;
+            shell.open_details(&TaskId::from(RUNNING), Tab::Activity, window, cx);
         }
         // The raw log with only the commands and the errors.
         "task-log-filtered" => {
-            shell.open_task(&TaskId::from(RUNNING), window, cx);
-            shell.cockpit.tab = Tab::Log;
+            shell.open_details(&TaskId::from(RUNNING), Tab::Log, window, cx);
             shell.cockpit.log_filter.commands = true;
             shell.cockpit.log_filter.errors = true;
         }
@@ -231,13 +243,11 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         "inbox-permission" => inbox::select(shell, RequestId::from("req-perm")),
         "inbox-failure" => inbox::select(shell, RequestId::from("req-failure")),
         "task-description" => {
-            shell.open_task(&TaskId::from(RUNNING), window, cx);
-            shell.cockpit.tab = Tab::Description;
+            shell.open_details(&TaskId::from(RUNNING), Tab::Description, window, cx);
         }
         "task-description-edit" => {
             let task = TaskId::from(RUNNING);
-            shell.open_task(&task, window, cx);
-            shell.cockpit.tab = Tab::Description;
+            shell.open_details(&task, Tab::Description, window, cx);
             crate::screens::description::demo_write(shell, &task, window, cx);
         }
         // A task never started, with no description: the invitation sits in its sheet.

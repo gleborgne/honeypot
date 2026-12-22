@@ -17,7 +17,7 @@ use super::super::*;
 use super::{MockClient, State, exec_id, mock_ago, mock_project_name, say, tool};
 
 /// The task with every kind of content.
-pub(super) const BIG_TASK: &str = "t-vague";
+pub(crate) const BIG_TASK: &str = "t-vague";
 
 /// The parts of the demo tasks the cards do not hold.
 pub(super) struct Demo {

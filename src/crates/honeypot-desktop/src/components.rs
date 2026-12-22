@@ -146,6 +146,15 @@ pub fn tall(button: Stateful<Div>) -> Stateful<Div> {
         .font_weight(FontWeight::SEMIBOLD)
 }
 
+/// A turning loader, 16 px, in the color of its parent.
+pub fn spinner(id: impl Into<ElementId>) -> impl IntoElement {
+    icon(AppIcon::Spinner, ICON).with_animation(
+        id,
+        Animation::new(std::time::Duration::from_millis(900)).repeat(),
+        |icon, delta| icon.transform(Transformation::rotate(percentage(delta))),
+    )
+}
+
 /// A thin bar filled up to `done` (0 to 1).
 pub fn progress_bar(done: f32, color: u32) -> Div {
     div()
