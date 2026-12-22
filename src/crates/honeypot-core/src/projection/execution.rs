@@ -9,7 +9,7 @@ use super::Projection;
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
-use crate::{AgentRunStatus, ExecutionStatus, RequestId, StepId, StepState, TaskId};
+use crate::{AgentRunStatus, ExecutionStatus, Progress, RequestId, StepId, StepState, TaskId};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExecutionState {
@@ -59,7 +59,13 @@ pub struct AgentTrack {
     pub step: StepId,
     /// Agent definition name (`dev`).
     pub name: String,
+    /// Short name its parent gave it.
+    #[serde(default)]
+    pub label: Option<String>,
     pub status: AgentRunStatus,
+    /// Its last report.
+    #[serde(default)]
+    pub progress: Option<Progress>,
 }
 
 /// Most tool calls waiting for their result kept per step run (a result usually follows
@@ -396,7 +402,7 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
     /// Version 4: what the stall rules need (agents, step runs, last event).
-    const STATE_VERSION: u32 = 4;
+    const STATE_VERSION: u32 = 5;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -432,20 +438,33 @@ impl Projection for ExecutionState {
                 is_error,
             } => self.tool_result(step, agent, call_id, is_error.then_some(output), (seq, ts)),
             ExecutionEvent::AgentRegistered {
-                step, agent, name, ..
+                step,
+                agent,
+                name,
+                label,
+                ..
             } => {
                 self.agents.insert(
                     agent.clone(),
                     AgentTrack {
                         step: step.clone(),
                         name: name.clone(),
+                        label: label.clone(),
                         status: AgentRunStatus::Queued,
+                        progress: None,
                     },
                 );
             }
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
                 if let Some(track) = self.agents.get_mut(agent) {
                     track.status = *status;
+                }
+            }
+            ExecutionEvent::AgentProgress {
+                agent, progress, ..
+            } => {
+                if let Some(track) = self.agents.get_mut(agent) {
+                    track.progress = Some(progress.clone());
                 }
             }
             ExecutionEvent::AgentMessage { .. }

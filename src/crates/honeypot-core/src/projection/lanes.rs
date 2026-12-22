@@ -10,7 +10,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::event::{EventEnvelope, ExecutionEvent};
-use crate::{AgentRole, AgentRunStatus, StepId};
+use crate::{AgentRole, AgentRunStatus, Progress, StepId};
 
 /// One agent of an execution, as last journaled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +30,9 @@ pub struct AgentLane {
     /// Named worktree it works in (`None`: the workspace of the run).
     #[serde(default)]
     pub worktree: Option<String>,
+    /// Its last report.
+    #[serde(default)]
+    pub progress: Option<Progress>,
 }
 
 /// The agents of an execution, in registration order. When an id is registered again
@@ -59,6 +62,7 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                     parent: parent.clone(),
                     label: label.clone(),
                     worktree: worktree.clone(),
+                    progress: None,
                 };
                 match out.iter_mut().find(|l| l.id == *agent) {
                     Some(existing) => *existing = lane,
@@ -68,6 +72,13 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
                 if let Some(lane) = out.iter_mut().find(|l| l.id == *agent) {
                     lane.status = *status;
+                }
+            }
+            ExecutionEvent::AgentProgress {
+                agent, progress, ..
+            } => {
+                if let Some(lane) = out.iter_mut().find(|l| l.id == *agent) {
+                    lane.progress = Some(progress.clone());
                 }
             }
             _ => {}
@@ -89,7 +100,8 @@ pub fn last_activity(events: &[EventEnvelope<ExecutionEvent>]) -> BTreeMap<Strin
             | ExecutionEvent::AgentError { agent, .. }
             | ExecutionEvent::AgentSessionStarted { agent, .. }
             | ExecutionEvent::AgentRegistered { agent, .. }
-            | ExecutionEvent::AgentStatusChanged { agent, .. } => agent,
+            | ExecutionEvent::AgentStatusChanged { agent, .. }
+            | ExecutionEvent::AgentProgress { agent, .. } => agent,
             _ => continue,
         };
         out.insert(agent.clone(), env.ts);

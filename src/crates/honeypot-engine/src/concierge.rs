@@ -265,7 +265,8 @@ async fn drive(
             HarnessEvent::SessionStarted { .. }
             | HarnessEvent::MessageDelta { .. }
             | HarnessEvent::Message { .. }
-            | HarnessEvent::ToolResult { .. } => {}
+            | HarnessEvent::ToolResult { .. }
+            | HarnessEvent::Plan { .. } => {}
         }
     }
 }

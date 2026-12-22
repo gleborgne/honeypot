@@ -1,11 +1,9 @@
 //! Human control of a running execution (spec §8): pause / resume, cancel the current
 //! step, go back before a step. Also what the cockpit shows next to it: the agents
-//! (lanes), the scratchpad, the use of each harness.
+//! (lanes), the use of each harness.
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse, Response};
 use honeypot_core::projection::TaskRecord;
 use honeypot_core::{ExecutionId, StepId};
 use honeypot_engine::EngineError;
@@ -185,29 +183,6 @@ pub async fn rewind(
     current(core, &id)
 }
 
-/// Scratchpad of the execution (`scratchpad_write` with `scope: execution`), as text.
-/// Empty while no agent wrote in it.
-pub async fn scratchpad(
-    State(state): State<AppState>,
-    Path(execution): Path<String>,
-) -> ApiResult<Response> {
-    let core = &state.core;
-    let id = execution_id(execution);
-    let (exec, _) = lookup(core, &id)?;
-    let path = exec.folder.run_dir(&id).join("scratchpad.md");
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(ApiError::internal(e)),
-    };
-    let mut response = text.into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    Ok(response)
-}
-
 #[derive(Serialize)]
 pub struct AgentView {
     #[serde(flatten)]
@@ -296,6 +271,7 @@ fn journal_agents(
             parent: lane.parent.map(Into::into),
             label: lane.label,
             worktree: lane.worktree,
+            progress: lane.progress,
         })
         .collect()
 }

@@ -1,28 +1,31 @@
 //! Execution of each tool against a live execution.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use honeypot_core::{ExecutionId, HumanRequestKind};
+use honeypot_core::{ExecutionId, HumanRequestKind, Progress};
 
 use crate::actions::run_locked_check;
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
+use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Scope};
 use crate::execution::team::{Crew, SpawnSpec, Team, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
+use crate::notes::{self, NoteScope};
 use crate::runs::{self, RunSpec};
 use crate::scheduler::WaitReason;
 use crate::slot::AgentSlot;
-use crate::sync::lock;
 use crate::workspace::Workspace;
 
 use super::{
-    AgentId, AgentInfo, AgentStatus, CheckResult, Role, ScratchpadScope, SubAgentResult,
-    TaskProposal, ToolError, ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
+    AgentId, AgentInfo, AgentStatus, CheckResult, Role, SubAgentResult, TaskProposal, ToolError,
+    ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
 };
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+const ONE_SOURCE: &str = "give exactly one of `content` and `path`";
 
 /// What the engine knows about the caller.
 struct CallerView {
@@ -87,23 +90,86 @@ async fn run(
             Ok(ToolResponse::Permission { decision })
         }
         ToolRequest::RunCheck { repo, check } => run_check(ctx, caller, repo, &check).await,
-        ToolRequest::ScratchpadRead { scope } => {
-            let path = ctx.scratchpad_path(scope == ScratchpadScope::Project);
-            let content = match std::fs::read_to_string(&path) {
-                Ok(text) => text,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-                Err(e) => return Err(internal(e)),
-            };
-            Ok(ToolResponse::Scratchpad { content })
-        }
-        ToolRequest::ScratchpadWrite {
-            scope,
+        ToolRequest::PublishDocument {
+            name,
+            kind,
+            title,
+            summary,
             content,
-            append,
+            path,
+            items,
+            based_on,
         } => {
-            let path = ctx.scratchpad_path(scope == ScratchpadScope::Project);
-            let _guard = lock(&ctx.scratchpad_lock);
-            write_scratchpad(&path, &content, append).map_err(internal)?;
+            let host = document_host(ctx)?;
+            let text = match (content, path) {
+                (Some(content), None) => content,
+                (None, Some(path)) => read_own_file(ctx, &me.id, &caller.workdir, &path)?,
+                _ => return Err(ToolError::invalid(ONE_SOURCE)),
+            };
+            let new = NewDocument {
+                name,
+                kind,
+                title,
+                summary,
+                text,
+                items,
+                based_on,
+                artifact: false,
+            };
+            host.publish(&ctx.document_caller(&me.id), new)
+                .map(ToolResponse::Published)
+        }
+        ToolRequest::ReadDocument {
+            name,
+            section,
+            item,
+        } => {
+            let host = document_host(ctx)?;
+            let Some(name) = name.filter(|n| !n.trim().is_empty()) else {
+                return Ok(ToolResponse::Documents {
+                    documents: host.list(&ctx.task.id),
+                });
+            };
+            let name = document_name(&name)?;
+            let (record, text) = host.read(&ctx.task.id, &name)?;
+            documents::excerpt(name, &record, &text, section.as_deref(), item.as_deref())
+                .map(ToolResponse::Document)
+        }
+        ToolRequest::UpdateItem { item, status, note } => {
+            let note = note.filter(|n| !n.trim().is_empty());
+            document_host(ctx)?.update_item(
+                &ctx.document_caller(&me.id),
+                &item.parse()?,
+                status,
+                note,
+            )?;
+            Ok(ToolResponse::Ok)
+        }
+        ToolRequest::WriteNote { topic, text, scope } => {
+            let now = jiff::Timestamp::now();
+            notes::write(&notes_dir(ctx, scope), &topic, me.id.as_str(), now, &text)?;
+            Ok(ToolResponse::Ok)
+        }
+        ToolRequest::ReadNotes { topic, scope } => Ok(ToolResponse::Notes {
+            content: notes::read(&notes_dir(ctx, scope), topic.as_deref())?,
+        }),
+        ToolRequest::ReportProgress {
+            current,
+            step,
+            total,
+        } => {
+            if current == 0 || total.is_some_and(|t| t < current) {
+                return Err(ToolError::invalid(
+                    "`current` is the number of the step you are doing: from 1 to `total`",
+                ));
+            }
+            let progress = Progress {
+                current,
+                step: step.filter(|s| !s.trim().is_empty()),
+                total,
+                steps: Vec::new(),
+            };
+            ctx.set_agent_progress(&me.id, progress)?;
             Ok(ToolResponse::Ok)
         }
         ToolRequest::SendMessage { to, text } => {
@@ -145,7 +211,12 @@ async fn run(
             key,
             label,
             worktree,
+            items,
         } => {
+            let items = items
+                .iter()
+                .map(|item| item.parse())
+                .collect::<Result<Vec<ItemKey>, _>>()?;
             let spec = SpawnSpec {
                 profile: agent,
                 prompt,
@@ -153,6 +224,7 @@ async fn run(
                 key,
                 label,
                 worktree,
+                items,
             };
             let spawned = spawn(ctx, &me.id, spec).await?;
             Ok(ToolResponse::Spawned {
@@ -311,6 +383,19 @@ async fn run(
     }
 }
 
+fn document_host(ctx: &ExecutionCtx) -> Result<Arc<dyn DocumentHost>, ToolError> {
+    ctx.services
+        .document_host()
+        .ok_or_else(|| ToolError::refused("documents are not available here"))
+}
+
+fn notes_dir(ctx: &ExecutionCtx, scope: NoteScope) -> PathBuf {
+    match scope {
+        NoteScope::Task => ctx.folder.notes(),
+        NoteScope::Project => ctx.services.layout.project_notes(&ctx.project),
+    }
+}
+
 fn supervisor_only(caller: &CallerView) -> Result<(), ToolError> {
     if caller.info.role == Role::Supervisor {
         Ok(())
@@ -380,22 +465,6 @@ async fn run_check(
     }))
 }
 
-fn write_scratchpad(path: &Path, content: &str, append: bool) -> std::io::Result<()> {
-    use std::io::Write;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    if append {
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)?;
-        file.write_all(content.as_bytes())
-    } else {
-        std::fs::write(path, content)
-    }
-}
-
 fn write_artifact(
     ctx: &ExecutionCtx,
     caller: &CallerView,
@@ -417,17 +486,25 @@ fn write_artifact(
                 .map_err(|e| ToolError::invalid(format!("cannot read {}: {e}", path.display())))?
         }
         _ => {
-            return Err(ToolError::invalid(
-                "give exactly one of `content` and `path`",
-            ));
+            return Err(ToolError::invalid(ONE_SOURCE));
         }
     };
     if name.ends_with(".json") && serde_json::from_slice::<serde_json::Value>(&bytes).is_err() {
         return Err(ToolError::invalid(format!("{name} is not valid JSON")));
     }
     let written = ctx.put_artifact(&caller.scope, &caller.info.step, name, &bytes)?;
+    let published = ctx.publish_artifact(&caller.info.id, &caller.scope, name, &bytes);
+    let (document, warning) = match published.transpose() {
+        Ok(document) => (document, None),
+        Err(e) => (
+            None,
+            Some(format!("not published as a document: {}", e.message)),
+        ),
+    };
     Ok(ToolResponse::ArtifactWritten {
         name: caller.scope.artifacts.journal_name(name),
         path: written.display().to_string(),
+        document,
+        warning,
     })
 }

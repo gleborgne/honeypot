@@ -40,8 +40,9 @@ HoneyPot makes tasks the main unit of work and tracking, not agents or git repos
 | **Run** | One launch of an orchestration on a task. A task can have several runs (e.g. a failed attempt, then a second one). Replaces the notion of "job". |
 | **Chat** | Free conversation with an agent, inside a project, outside any orchestration. |
 | **Root folder** | Configurable folder that holds all HoneyPot configuration (agents, orchestrations, projects). |
-| **Home folder** | A project's folder, inside the root folder (config, prompt, skills, scratchpad). Each agent runs in an isolated session directory backed by this folder, except the free-chat agent, which starts in the home folder itself. |
-| **Scratchpad** | Free draft shared between agents (per run or per project). |
+| **Home folder** | A project's folder, inside the root folder (config, prompt, skills). Each agent runs in an isolated session directory backed by this folder, except the free-chat agent, which starts in the home folder itself. |
+| **Document** | What agents write for the human and for the other agents: audit, plan, report. Belongs to the task, has versions, and may track **items** with a status (§8). |
+| **Note** | Working fact agents leave for each other, by topic (per task or per project). |
 | **Memory** | **[Later]** Facts validated by the human, given to every agent of the project. |
 | **Inbox** | Everything that waits for a human action (questions, approvals, proposed memory facts…). |
 | **Concierge** | **[Later]** A single small agent that sees all tasks of all projects: it gives status updates, flags stuck tasks and prepares the human's decisions (§17). |
@@ -80,7 +81,7 @@ HoneyPot makes tasks the main unit of work and tracking, not agents or git repos
 - **Mobile webapp**: separate, simple web interface, served by the service. Local network access only.
 - **Platforms**: Windows first (most of the audience), but cross-platform (macOS, Linux).
 - **Storage**:
-  - **Configuration** (agents, orchestrations, skills, memory, project scratchpad) → text files in the **root folder**, versionable with git.
+  - **Configuration** (agents, orchestrations, skills, memory) → text files in the **root folder**, versionable with git.
   - **Live state** (tasks, runs, agent logs, artifacts) → **files** (JSONL journal + snapshots, see below) in the application's data folder (e.g. `%LOCALAPPDATA%\HoneyPot`), **never** in the root folder (risk of corruption if the root is in OneDrive).
   - **No database** in the MVP: a single process writes (the service), and the event journal is naturally a file to which lines are appended.
 
@@ -114,6 +115,8 @@ Each task has **one folder** that holds everything about it. The folder is the t
     events.jsonl                            ← the task (creation, change, runs, status)
     snapshots/                              ← regular snapshots of the task state
     files/                                  ← screenshots and files given by the human
+    documents/                              ← latest version of each document (<name>.md), older ones in .versions/
+    notes/                                  ← notes of the agents, one file per topic
     runs/<id>/events.jsonl                  ← journal of one run
     runs/<id>/artifacts/                    ← artifacts of the run
     runs/<id>/sessions/<agent>/             ← ephemeral session directory of an agent
@@ -164,7 +167,6 @@ The path of the root folder is configurable.
       agents/        ← local redefinitions (replace the shared version of the same name)
       orchestrations/
       memory/       ← one markdown file per validated fact [Later]
-      scratchpad/    ← durable project scratchpad
 ```
 
 - A **project** = a home folder + a list of one or more directories / git repositories (GitHub and Azure DevOps supported).
@@ -172,7 +174,7 @@ The path of the root folder is configurable.
 - **Direct launch inside a repository**: an `agent` step (option `workdir: <repo>`) or a supervisor (`repo` parameter of `spawn_agent`) can launch an agent **directly inside a repository or its worktree**. Harnesses are optimized to start in the repository: they read its `CLAUDE.md` / `AGENTS.md`, its relative paths and its own settings there. In this case, HoneyPot's config (prompt, skills, MCP, permissions) goes only through CLI options, without writing any file in the repository (feasibility to check per harness, especially for skills).
 - **Prompt merge order**: project prompt (`AGENTS.md` of the home folder) + agent instructions, then the repository's own `AGENTS.md` / `CLAUDE.md`, which the harness reads itself if it finds it.
 - **Worktree preparation**: `project.yaml` declares a `setup` command per repository (e.g. copy the `.env`, `npm install`), run when each worktree is created. Without it, a fresh worktree is often unusable.
-- Dev agents **do not modify** the home folder, except through MCP tools (scratchpad, memory proposals). Only the free-chat agent starts in the home folder (see §9).
+- Dev agents **do not modify** the home folder, except through MCP tools (memory proposals). Only the free-chat agent starts in the home folder (see §9).
 - An agent or orchestration defined in the project **replaces** the one of the same name at root level.
 
 ### Editing from the interface
@@ -333,6 +335,7 @@ The result of a step is one or more **artifacts**: named files (e.g. `plan.md`, 
 - The next step receives the **path** of the artifacts, not their content (no prompt size limit, the agent reads what it needs).
 - An artifact can be structured (JSON with schema), e.g. review verdicts and lists of points.
 - Artifacts are part of the input/output contract of sub-orchestrations.
+- A Markdown artifact is also **published as a document of the task** (§8), without the agent doing anything.
 - **Virtual artifacts provided by the engine**: `task.md` (the task statement), `execution.diff` (current diff computed on the fly from the run's first git checkpoint), and `human_feedback.md` (latest human feedback on a `human_gate`). Usable directly in `input` or `show`.
 
 ### Run report **[MVP]**
@@ -347,7 +350,7 @@ The engine is **recursive from V1**: an orchestration can call another.
 Rules:
 1. **Input / output contract**: an orchestration declares what it expects (`inputs`) and what it returns (`outputs`). Only this contract passes between parent and child.
 2. **No recursion**: at load time, HoneyPot refuses an orchestration that calls itself (directly or through a detour). Maximum depth configurable (3 by default).
-3. **Same run context**: the child shares the parent's workspace (worktree or current branch, ticked repositories) and the run's scratchpad.
+3. **Same run context**: the child shares the parent's workspace (worktree or current branch, ticked repositories) and the documents and notes of the task.
 4. **Human approvals**: a `human_gate` step of the child arrives in the inbox like the others. The kanban shows **a single task**; the detail of the levels is visible by opening the run.
 5. **Overrides**: the parent can override the harness, model and permission policy of the child's agents, by agent name. Priority order (same as §5): `agent` < `project rules` < `child orchestration` < `parent orchestration`.
 6. **Cumulative limits**: the child's agent limits (`max_agents`) and turn limits (`max_iterations`) apply within its own scope; token consumption bubbles up into the parent run's.
@@ -505,6 +508,19 @@ Problem: a task often needs a second piece of work done with a full recipe (a pl
 - **Restart**: every run is `interrupted`. When the human resumes the main one, its supervisor gets in its prompt the list of the runs it had started, with their keys and states; calling `start_run` with the same key goes on with them.
 - **Journal**: the link is written only once, in the task's journal (`origin` of `execution_created`: run, agent, key, title and prompt).
 
+### Documents, items and notes **[V1]**
+Problem: an audit written in the middle of a conversation is lost, and nobody can tell whether each of its points was handled. Rule: **what matters is in a document of the task**, not in a chat.
+
+- **Document**: Markdown, with a kind (`audit`, `plan`, `report`, `other`), a title and a summary of one or two sentences. Each change is a **version**; earlier ones are kept. `documents/<name>.md` in the folder of the task is the latest one: the human may edit it with any editor, HoneyPot sees it and makes it a version of the human.
+- **Items**: a document may track points (`F1`, `F2`…): `todo → doing → done → verified`, or `dropped`. `done` needs a note (a short proof), `dropped` needs a reason. An item a new version leaves out stays.
+- **Verified by someone else**: the human, or an agent that neither did the work nor was in charge of it. Whoever checks may send the item back to `todo`, with a reason.
+- **Assignment**: `spawn_agent(items: [...])`. While the agent in charge works, only it and the agents above it change its items; once it is over, any agent of the task may.
+- **Rewriting a text**: refused to other agents while its author works, except those above it. A text of the human is only replaced by an agent that says it read it (`based_on`).
+- **Notes**: short signed entries by topic, only added to. Those of the task go with it; those of the project last.
+- **Progress of an agent**: its current step and their number, from the to-do list of its harness, else from `report_progress`. It is never added up into the progress of the task, which comes from the items of the `plan` documents, else from the steps of the recipe.
+- **No forgotten work**: every agent gets the rules and the list of documents in its first prompt. If its turn ends with an item still `doing`, an expected artifact missing or a step not completed, it is reminded **once**.
+- **Comments of the human** on an item go to the agent in charge, else to the nearest agent above it that still works; else they stay in the item.
+
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
 - A closed task **leaves the kanban and the lists** by default; a **"Closed"** filter still shows it. Its history, artifacts and journals are kept.
@@ -524,7 +540,7 @@ Problem: a task often needs a second piece of work done with a full recipe (a pl
 ## 9. Free chat
 
 - Open a chat in a project by choosing **harness + model** (fixed at creation: a conversation does not transfer from one harness to another).
-- A chat always belongs to a project: its **home folder is the project's** (`AGENTS.md` prompt, skills, project scratchpad).
+- A chat always belongs to a project: its **home folder is the project's** (`AGENTS.md` prompt, skills).
 - **Exception to the session-directory rule**: the chat agent **starts directly in the home folder**. It has access to the project's repositories (additional directories) and works on the **current branch**.
 - As for direct launch inside a repository, the harness-specific config (prompt, skills, MCP, permissions) goes through CLI options: HoneyPot writes no generated file (`CLAUDE.md`, `.claude/skills`…) in the home folder.
 - What the chat agent may modify in the home folder (e.g. `AGENTS.md`, the project's orchestrations) follows the permission policy of the `chat` agent.
@@ -543,18 +559,22 @@ Implementation notes:
 
 ## 10. Internal MCP server
 
-Always plugged into every agent launched by HoneyPot. **Per-session authentication**: each agent receives a unique session token (header / env variable) letting the MCP server identify the run, the step and the caller's role (e.g. reserve `complete_step` for supervisors, make the caller the parent of the agents it creates, isolate scratchpads). Planned tools:
+Always plugged into every agent launched by HoneyPot. **Per-session authentication**: each agent receives a unique session token (header / env variable) letting the MCP server identify the run, the step and the caller's role (e.g. reserve `complete_step` for supervisors, make the caller the parent of the agents it creates, sign what it publishes). Planned tools:
 
 | Tool | Role |
 |---|---|
 | `ask_human` | Ask the human a question (→ inbox, notification). |
 | `request_permission` | Target of `--permission-prompt-tool` for Claude, and equivalents. |
 | `run_check` | Runs a build/test command declared in `project.yaml` behind the scheduler's lock (guard on the current branch). |
-| `scratchpad_read` / `scratchpad_write` | Scratchpad of the **run** (temporary, attached to the run, readable afterwards) or of the **project** (durable). |
+| `publish_document` | Publishes an audit, a plan or a report in the task (§8, "Documents"). Parameters: `name`, `kind`, `title`, `summary`, `path` (preferred: a file in the agent's own folders) or `content`, `items`, `based_on`. |
+| `read_document` | Without `name`: the list. With `section` or `item`: only that part. |
+| `update_item` | `item` (`audit#F1`), `status`, `note`. |
+| `write_note` / `read_notes` | Notes by topic, of the **task** or of the **project** (durable). |
+| `report_progress` | Where the agent is in its own work: `current`, `step`, `total`. Not needed when its harness gives its to-do list. |
 | `send_message` / `read_messages` | Direct messages between agents of the same run. |
 | `list_agents` | See the other agents of the run and what they are doing. |
 | `claim_file` / `release_file` | "I'm working on this file" announcements (indicative, not a lock). |
-| `spawn_agent` / `wait_agent` | For **every agent**. The new agent is a child of the caller. A supervisor picks from the agents allowed by its step; any other agent picks from the project's agents, and its child never has more rights than itself. Limits: 3 levels below the step's agent, 40 agents created per run, `max_agents` at once. Optional `key` (a second call with the same key returns the existing agent) `repo` (default: the caller's) and `worktree`: `same` (default, the caller's), `new` (its own copy and branch, from the caller's last commit) or the name of an existing one. `new` is refused while the caller has uncommitted changes. The caller may end its turn instead of calling `wait_agent`: it sleeps without a slot and is woken up with the results. During `wait_agent` it also gives up its slot. |
+| `spawn_agent` / `wait_agent` | For **every agent**. The new agent is a child of the caller. A supervisor picks from the agents allowed by its step; any other agent picks from the project's agents, and its child never has more rights than itself. `items` puts the new agent in charge of items of a document. Limits: 3 levels below the step's agent, 40 agents created per run, `max_agents` at once. Optional `key` (a second call with the same key returns the existing agent) `repo` (default: the caller's) and `worktree`: `same` (default, the caller's), `new` (its own copy and branch, from the caller's last commit) or the name of an existing one. `new` is refused while the caller has uncommitted changes. The caller may end its turn instead of calling `wait_agent`: it sleeps without a slot and is woken up with the results. During `wait_agent` it also gives up its slot. |
 | `read_result` / `stop_agent` | On the caller's own descendants only: status and full report of an agent; stop an agent and everything below it. |
 | `complete_step` | Reserved for supervisors: declares the `supervised` step finished (refused while a sub-agent is running). |
 | `write_artifact` | Writes an artifact of the step (name + content or path), checked against its schema. |
@@ -567,7 +587,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 
 ## 11. Project memory
 
-- **Project scratchpad** = free draft. **Memory** = facts **validated by the human**.
+- **Project notes** = free draft. **Memory** = facts **validated by the human**.
 - Agents **propose** a fact (`propose_memory`); the human approves, replaces or refuses in the inbox. The validation screen shows nearby facts (full-text search + simple similarity) and offers: add, replace, ignore.
 - Simple V1, with no external library:
   - one markdown file per fact in `memory/` (readable, hand-editable, versionable);
@@ -592,7 +612,7 @@ Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run 
 ## 14. Quotas, consumption and robustness
 
 - Display of consumption (tokens) per run and per agent.
-- **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the run's scratchpad; otherwise the run goes to `Paused (quota)` and resumes automatically when the quota comes back. Detection strategy for the return: read the reset time if the harness gives it in the error, otherwise periodic polling with exponential backoff + manual **"Retry now"** button.
+- **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` and resumes automatically when the quota comes back. Detection strategy for the return: read the reset time if the harness gives it in the error, otherwise periodic polling with exponential backoff + manual **"Retry now"** button.
 - **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume.
 - **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
 
@@ -617,7 +637,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 - Tasks: success criteria, attachments, **dependencies**, **scheduled launch**, link to a hand-pasted ticket.
 - Quotas: `Paused (quota)`, return detection, replacement (`fallback`) that restarts the step.
 - GPUI desktop app: kanban (global / per project; drag-and-drop to prioritize and launch), an agent's chat view (live log), inbox, `summary.md` + **read-only diff view** + global comment + "Open in IDE / terminal", free chat + "create a task", "Turn into a test" button.
-- Session-authenticated internal MCP: scratchpads, messages between agents, `ask_human`, permissions, `run_check`, `spawn_agent`, `complete_step`, `write_artifact`, `submit_verdict`, `propose_task`.
+- Session-authenticated internal MCP: documents, notes, messages between agents, `ask_human`, permissions, `run_check`, `spawn_agent`, `complete_step`, `write_artifact`, `submit_verdict`, `propose_task`.
 - Worktree or current branch at launch; choice of repositories.
 
 ### V1.1
@@ -652,7 +672,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 The desktop interface stays GPUI; the web page is only for the phone.
 1. **Throwaway GPUI prototype** on Windows (live agent log + read-only diff view + simple kanban + Go/No-Go criteria §3) → validates the framework. **In parallel**: check whether `claude -p` draws on a separate quota (one hour of testing).
 2. **Engine without interface**: versioned event journal, frozen config, fake harness, YAML orchestrations (6 step types, `on_reject` + `rollback`, `on_error`, `complete_step`, `until` evaluation after each step), artifacts, JSON schema + `honeypot validate`, scheduler (global + per-project limit, deadlock-free). Fully tested with the fake harness, driven by a small interactive CLI (which lets you answer `human_gate` and `ask_human` in the terminal).
-3. **First real harness**: Claude Code connector + authenticated internal MCP (`ask_human`, permissions, `run_check`, scratchpad, messages, `submit_verdict`, `spawn_agent`) + isolated session directories **and** direct launch inside a repository (compare the quality of both) + git checkpoints + Windows Job Objects + `summary.md` report. → The engine becomes **usable for dogfooding** from this milestone through the CLI.
+3. **First real harness**: Claude Code connector + authenticated internal MCP (`ask_human`, permissions, `run_check`, documents, notes, messages, `submit_verdict`, `spawn_agent`) + isolated session directories **and** direct launch inside a repository (compare the quality of both) + git checkpoints + Windows Job Objects + `summary.md` report. → The engine becomes **usable for dogfooding** from this milestone through the CLI.
 4. **GPUI desktop app**: kanban, inbox, `summary.md` + read-only diff view (+ "Open in IDE"), an agent's chat view, free chat, "Open in my editor" for the YAML files. → HoneyPot becomes usable daily in the GUI (and can be used to build itself).
 5. **Codex via ACP**, per harness/account limits in the global scheduler, quota handling (pause / return detection / replacement), scheduled launch. → **End of V1.**
 6. **Antigravity** → done, through `agy acp`.

@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use honeypot_config::{Catalog, load_root, validate::validate};
 use honeypot_core::{
-    ChatId, EventEnvelope, ExecutionId, ExecutionState, ExecutionStatus, GlobalEvent, GlobalState,
-    ProjectEvent, ProjectId, ProjectState, Projection, TaskBoard, TaskEvent, TaskId, TaskState,
+    ChatId, DocumentKind, EventEnvelope, ExecutionId, ExecutionState, ExecutionStatus, GlobalEvent,
+    GlobalState, ItemCounts, ProjectEvent, ProjectId, ProjectState, Projection, TaskBoard,
+    TaskEvent, TaskId, TaskState,
 };
 use honeypot_engine::tools::TaskProposal;
 use honeypot_engine::{Engine, EngineConfig, EngineEvent, HarnessRegistry};
@@ -114,12 +115,27 @@ pub struct TaskRuntime {
     pub folder: TaskLayout,
     /// Held while the task is launched, resumed or deleted: one at a time.
     pub gate: tokio::sync::Mutex<()>,
+    /// Held while the documents are read or written: their files and the journal agree.
+    pub documents: Mutex<()>,
     journal: Mutex<Journal<TaskState>>,
 }
 
 impl TaskRuntime {
     pub fn state(&self) -> TaskState {
         lock(&self.journal).state().clone()
+    }
+
+    /// How many documents the task has, their items, and those of its plans only.
+    pub fn documents_summary(&self) -> (usize, ItemCounts, ItemCounts) {
+        let journal = lock(&self.journal);
+        let documents = &journal.state().documents;
+        let items = documents.values().flat_map(|d| &d.items);
+        let plans = documents.values().filter(|d| d.kind == DocumentKind::Plan);
+        (
+            documents.len(),
+            ItemCounts::of(items),
+            ItemCounts::of(plans.flat_map(|d| &d.items)),
+        )
     }
 }
 
@@ -433,6 +449,7 @@ impl Core {
             Arc::new(TaskRuntime {
                 folder: folder.clone(),
                 gate: tokio::sync::Mutex::default(),
+                documents: Mutex::default(),
                 journal: Mutex::new(journal),
             }),
         );
@@ -661,6 +678,7 @@ impl Core {
             Arc::new(TaskRuntime {
                 folder,
                 gate: tokio::sync::Mutex::default(),
+                documents: Mutex::default(),
                 journal: Mutex::new(journal),
             }),
         );

@@ -63,19 +63,38 @@ impl ToolBackend for Fake {
             output: "ok".into(),
         })
     }
-    async fn scratchpad_read(
+    async fn publish_document(
+        &self,
+        _: &CallerIdentity,
+        req: PublishDocumentRequest,
+    ) -> ToolResult<PublishedDocument> {
+        Ok(PublishedDocument {
+            name: req.name,
+            version: 1,
+        })
+    }
+    async fn read_document(&self, _: &CallerIdentity, _: ReadDocumentRequest) -> ToolResult<Value> {
+        Ok(json!({ "documents": [] }))
+    }
+    async fn update_item(&self, _: &CallerIdentity, _: UpdateItemRequest) -> ToolResult<Ack> {
+        Ok(Ack::ok())
+    }
+    async fn write_note(&self, _: &CallerIdentity, _: WriteNoteRequest) -> ToolResult<Ack> {
+        Ok(Ack::ok())
+    }
+    async fn read_notes(
         &self,
         c: &CallerIdentity,
-        _: ScratchpadReadRequest,
-    ) -> ToolResult<ScratchpadReadResponse> {
-        Ok(ScratchpadReadResponse {
+        _: ReadNotesRequest,
+    ) -> ToolResult<ReadNotesResponse> {
+        Ok(ReadNotesResponse {
             content: format!("agent={}", c.agent),
         })
     }
-    async fn scratchpad_write(
+    async fn report_progress(
         &self,
         _: &CallerIdentity,
-        _: ScratchpadWriteRequest,
+        _: ReportProgressRequest,
     ) -> ToolResult<Ack> {
         Ok(Ack::ok())
     }
@@ -180,8 +199,16 @@ impl ToolBackend for Fake {
     async fn complete_step(&self, _: &CallerIdentity, _: CompleteStepRequest) -> ToolResult<Ack> {
         Ok(Ack::ok())
     }
-    async fn write_artifact(&self, _: &CallerIdentity, _: WriteArtifactRequest) -> ToolResult<Ack> {
-        Ok(Ack::ok())
+    async fn write_artifact(
+        &self,
+        _: &CallerIdentity,
+        _: WriteArtifactRequest,
+    ) -> ToolResult<WriteArtifactResponse> {
+        Ok(WriteArtifactResponse {
+            ok: true,
+            document: None,
+            warning: None,
+        })
     }
     async fn submit_verdict(&self, _: &CallerIdentity, _: SubmitVerdictRequest) -> ToolResult<Ack> {
         Ok(Ack::ok())
@@ -297,8 +324,8 @@ async fn initialize_and_role_filtering() {
 
     let agent_tools = tool_names(&h.rpc(agent.expose(), "tools/list", json!({})).await);
     let sup_tools = tool_names(&h.rpc(sup.expose(), "tools/list", json!({})).await);
-    assert_eq!(sup_tools.len(), 20);
-    assert_eq!(agent_tools.len(), 18);
+    assert_eq!(sup_tools.len(), 24);
+    assert_eq!(agent_tools.len(), 22);
     // Every agent may create agents.
     for t in [
         "spawn_agent",
@@ -426,7 +453,7 @@ async fn the_concierge_sees_only_its_tools_and_nobody_else_sees_them() {
     // The concierge cannot call the other roles' tools.
     for (name, args) in [
         ("ask_human", json!({"question": "q"})),
-        ("scratchpad_read", json!({})),
+        ("read_notes", json!({})),
         ("spawn_agent", json!({"profile": "x", "task": "y"})),
     ] {
         let r = h.call(concierge.expose(), name, args).await;
@@ -447,7 +474,7 @@ async fn tools_receive_caller_identity_and_errors_are_tool_errors() {
     let h = start().await;
     let t = h.registry.register(identity(Role::Agent));
 
-    let r = h.call(t.expose(), "scratchpad_read", json!({})).await;
+    let r = h.call(t.expose(), "read_notes", json!({})).await;
     assert_eq!(text_json(&r)["content"], "agent=claude-1");
     assert_eq!(r["result"]["isError"], false);
 

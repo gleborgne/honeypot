@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Projection;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
-use crate::{ExecutionId, ExecutionStatus, ProjectId, StepId, TaskId};
+use crate::{DocumentRecord, ExecutionId, ExecutionStatus, ItemRecord, ProjectId, StepId, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TaskState {
@@ -26,6 +26,8 @@ pub struct TaskState {
     pub dismissed_alerts: BTreeMap<ExecutionId, BTreeSet<String>>,
     /// The human confirmed the deletion; it must be carried to its end.
     pub deleting: bool,
+    /// What its agents and the human published, by name.
+    pub documents: BTreeMap<String, DocumentRecord>,
 }
 
 /// A task proposed by an agent, not yet accepted or dismissed.
@@ -163,9 +165,15 @@ fn unique(projects: &[ProjectId]) -> Vec<ProjectId> {
         .collect()
 }
 
+impl TaskState {
+    fn item_mut(&mut self, document: &str, item: &str) -> Option<&mut ItemRecord> {
+        self.documents.get_mut(document)?.item_mut(item)
+    }
+}
+
 impl Projection for TaskState {
     type Event = TaskEvent;
-    const STATE_VERSION: u32 = 2;
+    const STATE_VERSION: u32 = 3;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -312,6 +320,49 @@ impl Projection for TaskState {
                     .or_default()
                     .insert(alert.clone());
             }
+            TaskEvent::DocumentPublished {
+                document,
+                kind,
+                title,
+                summary,
+                version,
+                by,
+                items,
+            } => {
+                let record = self
+                    .documents
+                    .entry(document.clone())
+                    .or_insert_with(|| DocumentRecord::new(ts, by));
+                record.kind = *kind;
+                record.title.clone_from(title);
+                record.summary.clone_from(summary);
+                record.version = *version;
+                record.updated_by = by.clone();
+                record.updated_at = ts;
+                record.declare(ts, items);
+            }
+            TaskEvent::ItemUpdated {
+                document,
+                item,
+                status,
+                by,
+                note,
+                agent,
+            } => {
+                if let Some(record) = self.item_mut(document, item) {
+                    record.update(ts, by, *status, note.as_ref(), agent.as_ref());
+                }
+            }
+            TaskEvent::ItemCommented {
+                document,
+                item,
+                text,
+                by,
+            } => {
+                if let Some(record) = self.item_mut(document, item) {
+                    record.comment(ts, by, text);
+                }
+            }
         }
     }
 }
@@ -320,6 +371,7 @@ impl Projection for TaskState {
 mod tests {
     use super::*;
     use crate::projection::test_util::envelopes;
+    use crate::{Actor, AgentRef, DocumentKind, ItemSpec, ItemStatus};
 
     fn created() -> TaskEvent {
         TaskEvent::TaskCreated {
@@ -438,6 +490,66 @@ mod tests {
         ]);
         assert_eq!(state.proposals.keys().collect::<Vec<_>>(), vec!["p2"]);
         assert_eq!(state.proposals["p2"].proposed_by, "reviewer");
+    }
+
+    #[test]
+    fn documents_keep_their_items_across_versions() {
+        let me = Actor::Agent(AgentRef {
+            execution: "e1".into(),
+            agent: "auditor-1".into(),
+        });
+        let dev = AgentRef {
+            execution: "e1".into(),
+            agent: "dev-1".into(),
+        };
+        let item = |id: &str, title: &str| ItemSpec {
+            id: id.into(),
+            title: title.into(),
+            severity: Some("high".into()),
+        };
+        let published = |version, items| TaskEvent::DocumentPublished {
+            document: "audit".into(),
+            kind: DocumentKind::Audit,
+            title: "Audit".into(),
+            summary: format!("Version {version}"),
+            version,
+            by: me.clone(),
+            items,
+        };
+        let updated = |status, by: &Actor, agent: Option<&AgentRef>| TaskEvent::ItemUpdated {
+            document: "audit".into(),
+            item: "F1".into(),
+            status,
+            by: by.clone(),
+            note: None,
+            agent: agent.cloned(),
+        };
+        let state = replay(vec![
+            created(),
+            published(1, vec![item("F1", "Slow query"), item("F2", "Big images")]),
+            updated(ItemStatus::Doing, &me, Some(&dev)),
+            updated(ItemStatus::Done, &Actor::Agent(dev.clone()), None),
+            TaskEvent::ItemCommented {
+                document: "audit".into(),
+                item: "F1".into(),
+                text: "Nice".into(),
+                by: Actor::Human,
+            },
+            published(2, vec![item("F1", "Slow login query")]),
+        ]);
+        let audit = &state.documents["audit"];
+        assert_eq!((audit.version, audit.summary.as_str()), (2, "Version 2"));
+        assert_eq!(audit.items.len(), 2, "a dropped line is not a dropped item");
+        let f1 = audit.item("F1").unwrap();
+        assert_eq!(
+            (f1.title.as_str(), f1.status),
+            ("Slow login query", ItemStatus::Done)
+        );
+        assert_eq!(f1.agent.as_ref(), Some(&dev));
+        assert_eq!(f1.done_by, Some(Actor::Agent(dev)));
+        assert_eq!(f1.log.len(), 3);
+        let counts = audit.counts();
+        assert_eq!((counts.total, counts.todo, counts.handled()), (2, 1, 1));
     }
 
     #[test]

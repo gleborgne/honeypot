@@ -118,6 +118,7 @@
 //!   `claude.exe`); a `.cmd` shim needs an explicit full path to a real executable.
 
 mod parse;
+mod todo;
 
 use std::collections::VecDeque;
 use std::ffi::OsString;

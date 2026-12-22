@@ -16,8 +16,9 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
-    AgentRole, AgentRunStatus, ChatId, DeviceId, ExecutionId, ExecutionStatus, HarnessKind,
-    ProjectId, RequestId, StepId, StepState, TaskId,
+    Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DeviceId, DocumentKind, ExecutionId,
+    ExecutionStatus, HarnessKind, ItemSpec, ItemStatus, Progress, ProjectId, RequestId, StepId,
+    StepState, TaskId,
 };
 
 /// Envelope shared by all journal lines.
@@ -211,6 +212,37 @@ pub enum TaskEvent {
         execution: ExecutionId,
         alert: String,
     },
+    /// A new version of a document. Its text was written before this line.
+    DocumentPublished {
+        /// Name of the document, unique in the task (`audit`).
+        document: String,
+        #[serde(default)]
+        kind: DocumentKind,
+        title: String,
+        summary: String,
+        version: u32,
+        by: Actor,
+        /// Items added or renamed. Those left out stay.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        items: Vec<ItemSpec>,
+    },
+    ItemUpdated {
+        document: String,
+        item: String,
+        status: ItemStatus,
+        by: Actor,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        /// The agent now in charge. Absent: unchanged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<AgentRef>,
+    },
+    ItemCommented {
+        document: String,
+        item: String,
+        text: String,
+        by: Actor,
+    },
 }
 
 /// Project journal: its free chats.
@@ -386,6 +418,12 @@ pub enum ExecutionEvent {
         step: StepId,
         agent: String,
         status: AgentRunStatus,
+    },
+    /// Where an agent is in its own work: its harness's to-do list, or what it reported.
+    AgentProgress {
+        step: StepId,
+        agent: String,
+        progress: Progress,
     },
     /// A human wrote to a running agent (text, plus images stored in the data folder).
     HumanMessage {

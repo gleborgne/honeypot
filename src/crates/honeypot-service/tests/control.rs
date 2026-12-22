@@ -139,26 +139,12 @@ async fn pause_resume_rewind_and_cancel_a_step() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn scratchpad_agents_and_harnesses() {
+async fn agents_and_harnesses() {
     let env = Env::new();
     let service = env.start();
     let task = service.new_task("Extras").await;
     let execution = service.run(&task).await;
     service.wait_for_inbox().await;
-
-    let text = service
-        .get(&format!("/executions/{execution}/scratchpad"))
-        .await;
-    assert_eq!(text, Value::String(String::new()));
-    let pad = env
-        .folder_of(&execution)
-        .run_dir(&execution.as_str().into())
-        .join("scratchpad.md");
-    std::fs::write(&pad, "notes").unwrap();
-    let text = service
-        .get(&format!("/executions/{execution}/scratchpad"))
-        .await;
-    assert_eq!(text, Value::String("notes".into()));
 
     let agents = service
         .get(&format!("/executions/{execution}/agents"))
@@ -183,7 +169,7 @@ async fn scratchpad_agents_and_harnesses() {
     assert!(harnesses["harnesses"].is_array(), "{harnesses}");
 
     let (status, _) = service
-        .call(Method::GET, "/executions/nope/scratchpad", None)
+        .call(Method::GET, "/executions/nope/agents", None)
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     service.shutdown();

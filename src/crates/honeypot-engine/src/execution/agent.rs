@@ -3,12 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedAgentStep, ResolvedSupervisedStep};
 use honeypot_core::{
-    ExecutionEvent, ExecutionStatus, HarnessKind, HumanAnswer, PermissionDecision, StepId,
+    ExecutionEvent, ExecutionStatus, HarnessKind, HumanAnswer, PermissionDecision, Progress, StepId,
 };
 use honeypot_harness::{
     HarnessEvent, HarnessSession, MidTurn, SessionSpec, SkillSource, UserMessage,
@@ -27,6 +27,7 @@ use crate::mcp::{answer_text, mcp_role};
 use crate::messages::{InboxMessage, LiveSession, journal_output};
 use crate::scheduler::{AgentRequest, QuotaKey, WaitReason};
 use crate::slot::AgentSlot;
+use crate::sync::lock;
 use crate::tools::{
     AgentId, AgentStatus, Role, SubAgentResult, ToolError, ToolRequest, engine_tool_name,
 };
@@ -47,6 +48,38 @@ pub(crate) struct AgentRun {
     pub role: Role,
     pub workdir: PathBuf,
     pub prompt: String,
+    /// Artifacts the step expects.
+    pub outputs: Vec<String>,
+    pub reminder: Reminder,
+}
+
+/// The one reminder an agent gets when it stops before the end of its work.
+#[derive(Debug, Default)]
+pub(crate) struct Reminder(Mutex<Option<Option<String>>>);
+
+impl Reminder {
+    fn is_sent(&self) -> bool {
+        lock(&self.0).is_some()
+    }
+
+    /// `report`: the last message of the agent, before the reminder.
+    fn sent(&self, report: Option<String>) {
+        *lock(&self.0) = Some(report);
+    }
+
+    /// The work was over before the reminder: whatever happens after it only adds to the
+    /// report.
+    fn settle(&self, attempt: Attempt) -> Attempt {
+        let Some(report) = lock(&self.0).take() else {
+            return attempt;
+        };
+        let after = match attempt {
+            Attempt::Completed(message) => message,
+            Attempt::Failed(_) | Attempt::Quota => None,
+        };
+        let parts: Vec<String> = report.into_iter().chain(after).collect();
+        Attempt::Completed((!parts.is_empty()).then(|| parts.join("\n\n")))
+    }
 }
 
 pub(crate) enum AgentOutcome {
@@ -365,7 +398,7 @@ async fn attempt(ctx: &Arc<ExecutionCtx>, run: &AgentRun) -> Result<Attempt, Eng
         remove_session_dir(&session_dir);
         run.slot.release().await;
         let (session, parked, previous) = match result? {
-            Turn::End(attempt) => return Ok(attempt),
+            Turn::End(attempt) => return Ok(run.reminder.settle(attempt)),
             Turn::Parked {
                 session,
                 parked,
@@ -491,6 +524,11 @@ async fn play_turn(
         };
         match event {
             HarnessEvent::SessionStarted { session_id: id } => session_id = Some(id),
+            HarnessEvent::Plan { steps } => {
+                if let Some(progress) = Progress::of_steps(steps) {
+                    ctx.set_agent_progress(&run.id, progress)?;
+                }
+            }
             HarnessEvent::ToolResult {
                 id,
                 output,
@@ -564,11 +602,17 @@ async fn play_turn(
                 while let Ok(message) = inbox.try_recv() {
                     held.push(message);
                 }
-                let news = if held.is_empty() {
+                let mut news = if held.is_empty() {
                     sleep_until_news(ctx, run, inbox, &mut held).await
                 } else {
                     None
                 };
+                if held.is_empty() && news.is_none() && !run.reminder.is_sent() {
+                    news = reminder_of(ctx, run);
+                    if news.is_some() {
+                        run.reminder.sent(last_message.take());
+                    }
+                }
                 if held.is_empty() && news.is_none() {
                     return Ok(Turn::End(Attempt::Completed(last_message)));
                 }
@@ -655,6 +699,21 @@ async fn sleep_until_news(
         .flatten()
 }
 
+/// What the agent forgot, if anything.
+fn reminder_of(ctx: &ExecutionCtx, run: &AgentRun) -> Option<String> {
+    let missing = ctx
+        .with_agent(&run.id, |e| e.scope.clone())
+        .map(|scope| {
+            missing_outputs(&scope, &run.outputs)
+                .into_iter()
+                .filter(|output| bare_output(&scope, output).is_none())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let step_open = run.role == Role::Supervisor && !run.team.is_completed();
+    ctx.reminder(&run.id, &missing, step_open)
+}
+
 fn log_tool_error(run: &AgentRun, tool: &str, error: &ToolError) {
     tracing::warn!(agent = %run.id, tool, error = %error, "tool call failed");
 }
@@ -723,11 +782,19 @@ fn build_prompt(
         }
         out.push('\n');
     }
+    out.push_str(&ctx.documents_prompt());
     if let Some(extra) = extra {
         out.push_str(extra.trim_end());
         out.push('\n');
     }
     out
+}
+
+/// The artifact an agent wrote instead of `output`, without its extension.
+fn bare_output<'a>(scope: &Scope, output: &'a str) -> Option<&'a str> {
+    let (stem, _ext) = output.rsplit_once('.')?;
+    (!stem.is_empty() && !scope.artifacts.exists(output) && scope.artifacts.exists(stem))
+        .then_some(stem)
 }
 
 /// Agents sometimes drop the extension (`result` for `result.md`). When an expected output
@@ -737,15 +804,13 @@ fn adopt_bare_outputs(
     ctx: &ExecutionCtx,
     scope: &Scope,
     step: &StepId,
+    agent: &AgentId,
     outputs: &[String],
 ) -> Result<(), EngineError> {
     for output in outputs {
-        let Some((stem, _ext)) = output.rsplit_once('.') else {
+        let Some(stem) = bare_output(scope, output) else {
             continue;
         };
-        if stem.is_empty() || scope.artifacts.exists(output) || !scope.artifacts.exists(stem) {
-            continue;
-        }
         let bytes = std::fs::read(scope.artifacts.path(stem)).map_err(|e| {
             EngineError::Invalid(format!(
                 "cannot read artifact {stem} to adopt it as {output}: {e}"
@@ -757,6 +822,7 @@ fn adopt_bare_outputs(
             "adopting an artifact written without its extension"
         );
         ctx.put_artifact(scope, step, output, &bytes)?;
+        ctx.publish_artifact(agent, scope, output, &bytes);
     }
     Ok(())
 }
@@ -823,13 +889,15 @@ pub(crate) async fn agent_step(
         step: id.clone(),
         role: Role::StepAgent,
         prompt,
+        outputs: outputs.clone(),
+        reminder: Reminder::default(),
     };
     let outcome = run_with_fallback(ctx, &mut run, Some(id)).await;
     ctx.stop_descendants(&agent_id, PARENT_ENDED).await;
     ctx.release_all_claims(&agent_id);
     let result = match outcome? {
         AgentOutcome::Completed(_) => {
-            adopt_bare_outputs(ctx, scope, id, &outputs)?;
+            adopt_bare_outputs(ctx, scope, id, &agent_id, &outputs)?;
             let missing = missing_outputs(scope, &outputs);
             if missing.is_empty() {
                 Ok(StepOutcome::Done)
@@ -919,6 +987,8 @@ pub(crate) async fn supervised_step(
         step: id.clone(),
         role: Role::Supervisor,
         prompt,
+        outputs: outputs.clone(),
+        reminder: Reminder::default(),
     };
     let outcome = run_with_fallback(ctx, &mut run, Some(id)).await;
     ctx.stop_descendants(&agent_id, PARENT_ENDED).await;
@@ -929,7 +999,7 @@ pub(crate) async fn supervised_step(
             run.agent.name
         ))),
         AgentOutcome::Completed(_) => {
-            adopt_bare_outputs(ctx, scope, id, &outputs)?;
+            adopt_bare_outputs(ctx, scope, id, &agent_id, &outputs)?;
             let missing = missing_outputs(scope, &outputs);
             if missing.is_empty() {
                 Ok(StepOutcome::Done)
@@ -972,6 +1042,8 @@ pub(crate) fn run_sub_agent(
         step,
         role: Role::SubAgent,
         prompt: build_prompt(&ctx, scope, &[], &[], Some(prompt)),
+        outputs: Vec::new(),
+        reminder: Reminder::default(),
     };
     tokio::spawn(async move {
         let outcome = run_with_fallback(&ctx, &mut run, None).await;

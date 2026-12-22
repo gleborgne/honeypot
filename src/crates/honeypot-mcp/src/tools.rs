@@ -36,6 +36,16 @@ const TEAM_TOOLS: &[&str] = &[
     "stop_agent",
 ];
 
+/// Tools that share the work in the task: chats have none.
+const SHARING_TOOLS: &[&str] = &[
+    "publish_document",
+    "read_document",
+    "update_item",
+    "write_note",
+    "read_notes",
+    "report_progress",
+];
+
 /// Role gating: the concierge sees only its own tools (plus the permission prompt, which
 /// the engine always denies for it); no other role sees them.
 fn visible(name: &str, role: Role) -> bool {
@@ -46,7 +56,9 @@ fn visible(name: &str, role: Role) -> bool {
         Role::Concierge => name == "request_permission",
         Role::Supervisor => true,
         Role::Agent => !SUPERVISOR_TOOLS.contains(&name),
-        Role::Chat => !SUPERVISOR_TOOLS.contains(&name) && !TEAM_TOOLS.contains(&name),
+        Role::Chat => ![SUPERVISOR_TOOLS, TEAM_TOOLS, SHARING_TOOLS]
+            .concat()
+            .contains(&name),
     }
 }
 
@@ -90,15 +102,38 @@ pub fn catalogue() -> Vec<ToolSpec> {
              result. Prefer this over running the command yourself: the check is serialized with \
              other agents so results are reliable. Blocks until the check finishes.",
         ),
-        spec::<ScratchpadReadRequest>(
-            "scratchpad_read",
-            "Read the shared scratchpad: the notes of all agents of this execution, or the \
-             durable notes of the project (scope `project`).",
+        spec::<PublishDocumentRequest>(
+            "publish_document",
+            "Publish an audit, a plan or a report in the documents of the task, where the human \
+             and every agent read it. Write it to a file first and give its `path`. Declare as \
+             `items` the points somebody has to handle: each one is then followed until it is \
+             verified. The same name again publishes a new version.",
         ),
-        spec::<ScratchpadWriteRequest>(
-            "scratchpad_write",
-            "Write to the shared scratchpad so other agents can see it (append by default is \
-             recommended). Keep notes short and factual (decisions, findings, interfaces).",
+        spec::<ReadDocumentRequest>(
+            "read_document",
+            "List the documents of the task (no `name`), or read one. Prefer one `section` or \
+             one `item` to the whole text.",
+        ),
+        spec::<UpdateItemRequest>(
+            "update_item",
+            "Say where an item of a document stands: `done` with a short proof as soon as you \
+             have handled it, `dropped` with the reason, `verified` after checking the work of \
+             another agent, `todo` with the reason to reopen it.",
+        ),
+        spec::<WriteNoteRequest>(
+            "write_note",
+            "Leave a short fact for the other agents (a decision, an interface, a trap), signed \
+             and added at the end of a topic. For a report, use `publish_document`.",
+        ),
+        spec::<ReadNotesRequest>(
+            "read_notes",
+            "Read the notes left by the agents of this task, or of the whole project (scope \
+             `project`).",
+        ),
+        spec::<ReportProgressRequest>(
+            "report_progress",
+            "Say which step of your work you are starting, out of how many, so that the human \
+             sees where you are. Not needed if you keep a to-do list.",
         ),
         spec::<SendMessageRequest>(
             "send_message",
@@ -165,7 +200,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<WriteArtifactRequest>(
             "write_artifact",
             "Write one of the artifacts the current step must produce (for example a plan or a \
-             report). Replaces any previous content of the same artifact.",
+             report). Replaces any previous content of the same artifact. A Markdown artifact is \
+             also published in the documents of the task: do not publish it again.",
         ),
         spec::<SubmitVerdictRequest>(
             "submit_verdict",
@@ -285,8 +321,12 @@ pub async fn dispatch(
         "ask_human" => run(args, |r| backend.ask_human(caller, r)).await,
         "request_permission" => run(args, |r| backend.request_permission(caller, r)).await,
         "run_check" => run(args, |r| backend.run_check(caller, r)).await,
-        "scratchpad_read" => run(args, |r| backend.scratchpad_read(caller, r)).await,
-        "scratchpad_write" => run(args, |r| backend.scratchpad_write(caller, r)).await,
+        "publish_document" => run(args, |r| backend.publish_document(caller, r)).await,
+        "read_document" => run(args, |r| backend.read_document(caller, r)).await,
+        "update_item" => run(args, |r| backend.update_item(caller, r)).await,
+        "write_note" => run(args, |r| backend.write_note(caller, r)).await,
+        "read_notes" => run(args, |r| backend.read_notes(caller, r)).await,
+        "report_progress" => run(args, |r| backend.report_progress(caller, r)).await,
         "send_message" => run(args, |r| backend.send_message(caller, r)).await,
         "read_messages" => run(args, |r| backend.read_messages(caller, r)).await,
         "list_agents" => run(args, |r| backend.list_agents(caller, r)).await,

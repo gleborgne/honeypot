@@ -47,7 +47,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
-pub use honeypot_core::{McpServer, McpTransport, ToolSelection};
+pub use honeypot_core::{McpServer, McpTransport, PlanStatus, PlanStep, ToolSelection};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -190,6 +190,10 @@ pub enum HarnessEvent {
         output: serde_json::Value,
         #[serde(default)]
         is_error: bool,
+    },
+    /// The agent's own to-do list. Always the whole list: it replaces the previous one.
+    Plan {
+        steps: Vec<PlanStep>,
     },
     /// The agent is waiting for an answer via [`HarnessSession::answer_permission`].
     PermissionRequested {

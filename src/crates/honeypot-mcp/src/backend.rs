@@ -5,6 +5,7 @@
 //! the LLM, so they are written for the model and must stay in English.
 
 use async_trait::async_trait;
+use honeypot_core::{DocumentKind, ItemStatus};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -107,42 +108,121 @@ pub struct RunCheckResponse {
     pub output: String,
 }
 
-// ---- scratchpad ----------------------------------------------------------------------------
+// ---- documents and notes -------------------------------------------------------------------
 
-/// Which shared scratchpad to use.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ScratchpadScope {
-    /// Temporary notes shared by the agents of this execution (default).
-    #[default]
-    Execution,
-    /// Durable notes shared by every execution of the project.
-    Project,
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PublishDocumentRequest {
+    /// Short name, unique in the task: lowercase letters, digits and `-` (e.g. `cache-audit`).
+    /// The same name again publishes a new version.
+    pub name: String,
+    /// `audit`, `plan` (what will be done), `report` (what was done) or `other`.
+    #[serde(default)]
+    pub kind: DocumentKind,
+    pub title: String,
+    /// One or two sentences for somebody who will not read the text: the conclusion first.
+    pub summary: String,
+    /// Markdown file to publish, in one of your folders. Prefer it to `content`.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The Markdown text itself, when it is not in a file.
+    #[serde(default)]
+    pub content: Option<String>,
+    /// The points somebody has to handle, if any. The heading of each one in the text starts
+    /// with its id (`### F1 — Slow query`). Items already declared keep their status.
+    #[serde(default)]
+    pub items: Vec<DocumentItem>,
+    /// Version you read before writing this one. Needed when the human wrote the last one.
+    #[serde(default)]
+    pub based_on: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DocumentItem {
+    /// Short id, unique in the document (e.g. `F1`).
+    pub id: String,
+    /// One line.
+    pub title: String,
+    /// For example `high`, `medium`, `low`.
+    #[serde(default)]
+    pub severity: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PublishedDocument {
+    pub name: String,
+    pub version: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-pub struct ScratchpadReadRequest {
-    /// `execution` (default): notes of this execution. `project`: durable project notes.
+pub struct ReadDocumentRequest {
+    /// Name of the document. Omit it to list the documents of the task.
     #[serde(default)]
-    pub scope: ScratchpadScope,
+    pub name: Option<String>,
+    /// Only the section with this heading.
+    #[serde(default)]
+    pub section: Option<String>,
+    /// Only this item (`F1`): its section, its status and what was said about it.
+    #[serde(default)]
+    pub item: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct ScratchpadReadResponse {
-    /// Full content of the scratchpad (Markdown); empty when nothing was written yet.
+pub struct UpdateItemRequest {
+    /// `<document>#<item>`, e.g. `cache-audit#F1`.
+    pub item: String,
+    /// `doing`, `done`, `verified` (you checked the work of another agent), `dropped`, or
+    /// `todo` to reopen it.
+    pub status: ItemStatus,
+    /// The proof for `done` (commit, test, file), the reason for `dropped` and `todo`.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// Who can read a note.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteScope {
+    /// The agents of this task (default). Deleted with it.
+    #[default]
+    Task,
+    /// Every task of the project, now and later. Only for what stays true.
+    Project,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WriteNoteRequest {
+    /// Short name of the subject (e.g. `cache`). The note is added at its end.
+    pub topic: String,
+    /// The note (Markdown), short and factual.
+    pub text: String,
+    #[serde(default)]
+    pub scope: NoteScope,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct ReadNotesRequest {
+    /// Omit it to get every note, or the list of topics when there is a lot.
+    #[serde(default)]
+    pub topic: Option<String>,
+    #[serde(default)]
+    pub scope: NoteScope,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ReadNotesResponse {
     pub content: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct ScratchpadWriteRequest {
-    /// `execution` (default): notes of this execution. `project`: durable project notes.
+pub struct ReportProgressRequest {
+    /// Number of the step you are starting, from 1.
+    pub current: u32,
+    /// What this step is, in a few words.
     #[serde(default)]
-    pub scope: ScratchpadScope,
-    /// Text to store (Markdown).
-    pub content: String,
-    /// Append to the scratchpad instead of replacing its whole content. Prefer appending.
+    pub step: Option<String>,
+    /// Number of steps, when you know it.
     #[serde(default)]
-    pub append: bool,
+    pub total: Option<u32>,
 }
 
 // ---- messaging -----------------------------------------------------------------------------
@@ -199,6 +279,9 @@ pub struct AgentInfo {
     /// Named worktree it works in. Absent: the files of the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    /// Where it is in its work: `2/5: fix the cache`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -255,6 +338,10 @@ pub struct SpawnAgentRequest {
     /// of a worktree made with `create_worktree`.
     #[serde(default)]
     pub worktree: Option<String>,
+    /// Items of the documents of the task it is in charge of (e.g. `cache-audit#F1`): they
+    /// become `doing`, and the agent is told to report on each one.
+    #[serde(default)]
+    pub items: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -487,6 +574,17 @@ pub struct Ack {
     pub ok: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WriteArtifactResponse {
+    pub ok: bool,
+    /// The document of the task it became (Markdown artifacts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<PublishedDocument>,
+    /// Why it did not become one. The artifact itself is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
 impl Ack {
     pub fn ok() -> Self {
         Self { ok: true }
@@ -515,15 +613,29 @@ pub trait ToolBackend: Send + Sync + 'static {
         caller: &CallerIdentity,
         req: RunCheckRequest,
     ) -> ToolResult<RunCheckResponse>;
-    async fn scratchpad_read(
+    async fn publish_document(
         &self,
         caller: &CallerIdentity,
-        req: ScratchpadReadRequest,
-    ) -> ToolResult<ScratchpadReadResponse>;
-    async fn scratchpad_write(
+        req: PublishDocumentRequest,
+    ) -> ToolResult<PublishedDocument>;
+    /// The list of the documents, or one of them (whole or in part).
+    async fn read_document(
         &self,
         caller: &CallerIdentity,
-        req: ScratchpadWriteRequest,
+        req: ReadDocumentRequest,
+    ) -> ToolResult<Value>;
+    async fn update_item(&self, caller: &CallerIdentity, req: UpdateItemRequest)
+    -> ToolResult<Ack>;
+    async fn write_note(&self, caller: &CallerIdentity, req: WriteNoteRequest) -> ToolResult<Ack>;
+    async fn read_notes(
+        &self,
+        caller: &CallerIdentity,
+        req: ReadNotesRequest,
+    ) -> ToolResult<ReadNotesResponse>;
+    async fn report_progress(
+        &self,
+        caller: &CallerIdentity,
+        req: ReportProgressRequest,
     ) -> ToolResult<Ack>;
     async fn send_message(
         &self,
@@ -584,7 +696,7 @@ pub trait ToolBackend: Send + Sync + 'static {
         &self,
         caller: &CallerIdentity,
         req: WriteArtifactRequest,
-    ) -> ToolResult<Ack>;
+    ) -> ToolResult<WriteArtifactResponse>;
     async fn submit_verdict(
         &self,
         caller: &CallerIdentity,

@@ -843,18 +843,6 @@ impl ServiceClient for HttpClient {
         )
     }
 
-    fn scratchpad(&self, execution: &ExecutionId) -> ClientResult<String> {
-        match self.send(
-            Method::GET,
-            &format!("/executions/{}/scratchpad", segment(execution.as_str())),
-            None,
-        ) {
-            // An older service has no such route: nothing to show.
-            Err(ClientError::BadResponse(_)) => Ok(String::new()),
-            other => other,
-        }
-    }
-
     fn inbox(&self) -> ClientResult<Vec<Decision>> {
         let inbox: api::ApiInbox = self.get("/inbox")?;
         let now = Timestamp::now();

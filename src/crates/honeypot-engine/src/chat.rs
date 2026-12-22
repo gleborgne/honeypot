@@ -513,6 +513,7 @@ async fn chat_loop(
                         }
                     }
                     HarnessEvent::MessageDelta { .. } => {}
+                    HarnessEvent::Plan { .. } => {}
                     HarnessEvent::Message { text } => ctx.append(ExecutionEvent::AgentMessage {
                         step: step(),
                         agent: agent.clone(),

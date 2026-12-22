@@ -363,6 +363,7 @@ impl Engine {
             mcp,
             chats: Default::default(),
             runs: std::sync::RwLock::new(None),
+            documents: std::sync::RwLock::new(None),
             concierge: std::sync::RwLock::new(None),
         });
         if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {
@@ -408,6 +409,15 @@ impl Engine {
         *self
             .services
             .runs
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host);
+    }
+
+    /// Injects what stores the documents of the tasks. Without it, their tools are refused.
+    pub fn set_document_host(&self, host: Arc<dyn crate::documents::DocumentHost>) {
+        *self
+            .services
+            .documents
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host);
     }

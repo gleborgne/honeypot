@@ -168,6 +168,13 @@ api:
     rollback_blocked: "other runs work on the same branch: forcing would erase their work too"
     unknown_agent: "no such agent in this run"
     unknown_chat: "unknown chat"
+    unknown_document: "unknown document"
+    unknown_document_version: "this version of the document does not exist"
+    unknown_item: "this point is not in the document"
+    invalid_document: "this document cannot be saved as is"
+    document_changed: "the document changed in the meantime: open it again"
+    document_refused: "this change is not allowed now"
+    note_required: "give the reason in a few words"
     unknown_attachment: "unknown image"
     agent_not_running: "this agent is not running any more"
     empty_message: "the message is empty"
@@ -433,7 +440,6 @@ ui:
       artifacts: "Artifacts"
       diff: "Diff"
       log: "Log"
-      scratchpad: "Scratchpad"
   common:
     cancel: "Cancel"
     off: "off"
@@ -690,8 +696,6 @@ ui:
   scope:
     global: "global"
     project: "project"
-  scratchpad:
-    empty: "The scratchpad is empty."
   settings:
     agents: "Agents"
     harnesses: "Harnesses"

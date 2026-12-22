@@ -1091,10 +1091,6 @@ impl ServiceClient for MockClient {
         .to_owned())
     }
 
-    fn scratchpad(&self, _execution: &ExecutionId) -> ClientResult<String> {
-        Ok("dev-1 : le champ « titre » du ticket est gardé tel quel (demande de l'utilisateur).\ndev-2 : le mapping JSON est dans ado_mapping.json, les tests passent.\ndev-3 : terminé, rien à signaler.\nsuperviseur : en attente de dev-2 avant de lancer la review.\n".to_owned())
-    }
-
     fn inbox(&self) -> ClientResult<Vec<Decision>> {
         Ok(self.lock().decisions.clone())
     }

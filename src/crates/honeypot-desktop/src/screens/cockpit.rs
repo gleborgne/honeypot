@@ -1,5 +1,5 @@
 //! Task cockpit (Main.dc.html): task list, step timeline, agent lanes, tabs Log / Diff /
-//! Artifacts / Scratchpad, message bar, checkpoints, artifacts and the "next decision" callout.
+//! Artifacts, message bar, checkpoints, artifacts and the "next decision" callout.
 
 use std::time::Duration;
 
@@ -31,7 +31,6 @@ pub enum Tab {
     Log,
     Diff,
     Artifacts,
-    Scratchpad,
     /// The conversation of one agent (`CockpitState::chat_agent`).
     Chat,
 }
@@ -53,7 +52,6 @@ pub struct CockpitState {
     diff_scroll: UniformListScrollHandle,
     /// Name and text of the artifact being read.
     artifact: Option<(String, String)>,
-    scratchpad: String,
     message: Composer,
     /// The agents of the execution that hold (or held) a conversation.
     sessions: Vec<AgentSession>,
@@ -114,7 +112,6 @@ impl CockpitState {
             diff_lines: vec![],
             diff_scroll: UniformListScrollHandle::new(),
             artifact: None,
-            scratchpad: String::new(),
             message,
             sessions: vec![],
             target: 0,
@@ -174,7 +171,7 @@ impl CockpitState {
         self.reload(store);
     }
 
-    /// Reloads the execution of the selected task and its heavy parts (log, diff, scratchpad).
+    /// Reloads the execution of the selected task and its heavy parts (log, diff).
     pub fn reload(&mut self, store: &mut Store) {
         let Some(task) = self.selected.clone() else {
             return;
@@ -196,7 +193,6 @@ impl CockpitState {
         self.entries.clear();
         self.rows.clear();
         self.diff_lines.clear();
-        self.scratchpad.clear();
         let Some(id) = self.exec.as_ref().map(|e| e.id.clone()) else {
             return;
         };
@@ -208,8 +204,6 @@ impl CockpitState {
             .keep(diff)
             .map(|d| viewmodel::flatten_diff(&d))
             .unwrap_or_default();
-        let pad = store.client.scratchpad(&id);
-        self.scratchpad = store.keep(pad).unwrap_or_default();
         let sessions = store.client.sessions(&id);
         if let Some(sessions) = store.keep(sessions) {
             self.sessions = sessions;
@@ -1368,12 +1362,6 @@ fn tabs_panel(
             "tab-artifacts",
             "ui.cockpit.tab.artifacts",
             cx,
-        ))
-        .child(tab_button(
-            Tab::Scratchpad,
-            "tab-scratchpad",
-            "ui.cockpit.tab.scratchpad",
-            cx,
         ));
     if let Some(agent) = shell.cockpit.chat_agent.clone() {
         tabs = tabs.child(
@@ -1397,7 +1385,6 @@ fn tabs_panel(
         Tab::Log => log_tab(shell, cx).into_any_element(),
         Tab::Diff => diff_tab(shell, exec, cx).into_any_element(),
         Tab::Artifacts => artifacts_tab(shell, exec, cx).into_any_element(),
-        Tab::Scratchpad => scratchpad_tab(shell).into_any_element(),
         Tab::Chat => chat_tab(shell, cx).into_any_element(),
     };
     div()
@@ -1903,20 +1890,6 @@ fn artifacts_tab(
         .flex()
         .child(list)
         .child(div().flex_1().min_w_0().flex().flex_col().child(body))
-}
-
-fn scratchpad_tab(shell: &Shell) -> impl IntoElement {
-    let text = &shell.cockpit.scratchpad;
-    if text.trim().is_empty() {
-        return empty_state(tr("ui.scratchpad.empty")).into_any_element();
-    }
-    div()
-        .id("scratchpad")
-        .flex_1()
-        .p_4()
-        .overflow_y_scroll()
-        .child(mono_block(text.clone()))
-        .into_any_element()
 }
 
 fn chat_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {

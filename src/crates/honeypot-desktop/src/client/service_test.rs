@@ -275,7 +275,6 @@ fn lists_projects_and_follows_events_of_the_real_service() {
         view.checkpoints.first().map(|c| c.id.as_str()),
         Some("spec")
     );
-    assert_eq!(client.scratchpad(&view.id).unwrap(), "");
     assert!(client.counters().is_ok());
 
     // "Pause the task" from the inbox, then resume from the cockpit.

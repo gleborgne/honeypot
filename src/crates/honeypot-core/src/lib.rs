@@ -5,10 +5,12 @@
 
 pub mod capabilities;
 pub mod concierge;
+pub mod document;
 pub mod event;
 pub mod family;
 pub mod harness;
 pub mod ids;
+pub mod plan;
 pub mod projection;
 pub mod stall;
 pub mod status;
@@ -16,6 +18,10 @@ pub mod status;
 pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
 pub use concierge::{
     ConciergeEvent, DigestTime, ScheduleState, SkipReason, WakeFailure, WakeTrigger,
+};
+pub use document::{
+    Actor, AgentRef, DocumentKind, DocumentRecord, ItemCounts, ItemEntry, ItemRecord, ItemSpec,
+    ItemStatus, Progress,
 };
 pub use event::{
     Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent, HumanAnswer,
@@ -25,6 +31,7 @@ pub use event::{
 pub use family::StateFamily;
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
+pub use plan::{PlanStatus, PlanStep};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use stall::{StallAlert, StallDetails, StallRule, StallThresholds, stall_alerts};
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};

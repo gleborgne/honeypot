@@ -8,13 +8,13 @@ use axum::http::StatusCode;
 use honeypot_config::model::RepoConfig;
 use honeypot_core::projection::{ExecutionRef, ScheduledLaunch, TaskRecord};
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, KanbanColumn, ProjectId, TaskBoard, TaskEvent, TaskId,
+    ExecutionId, ExecutionStatus, ItemCounts, KanbanColumn, ProjectId, TaskBoard, TaskEvent, TaskId,
 };
 use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::runs::OriginView;
+use super::runs::{OriginView, StepsBrief, steps_brief};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
 use crate::core::{Core, NewTask};
@@ -78,8 +78,38 @@ pub struct TaskView {
     /// When the task was closed (§8); `null` while it is open. A closed task is out of
     /// the kanban columns and of the default lists.
     closed_at: Option<Timestamp>,
+    documents: DocumentsBrief,
+    /// How far the work is: the items of the plans, or else the steps of the running recipe.
+    /// `null` when nothing says it.
+    progress: Option<StepsBrief>,
     #[serde(skip_serializing_if = "Option::is_none")]
     executions: Option<Vec<ExecutionSummary>>,
+}
+
+#[derive(Default, Serialize)]
+pub struct DocumentsBrief {
+    count: usize,
+    /// The items of all of them.
+    items: ItemCounts,
+}
+
+fn progress(
+    core: &Core,
+    record: &TaskRecord,
+    status: Option<ExecutionStatus>,
+    plans: ItemCounts,
+) -> Option<StepsBrief> {
+    if plans.total > 0 {
+        return Some(StepsBrief {
+            done: plans.handled(),
+            total: plans.total,
+            current: None,
+        });
+    }
+    // Only a running recipe is worth reading its state for.
+    status.filter(|s| is_active(*s))?;
+    let brief = steps_brief(&core.exec_state(record.latest_execution()?)?);
+    (brief.total > 0).then_some(brief)
 }
 
 pub fn task_view(
@@ -92,6 +122,10 @@ pub fn task_view(
     let project = record.main_project();
     let status_of = |e: &ExecutionId| core.exec_status(e);
     let status = record.current_status(status_of);
+    let (count, items, plans) = core
+        .task(id)
+        .map(|t| t.documents_summary())
+        .unwrap_or_default();
     TaskView {
         id: id.clone(),
         project: project.cloned(),
@@ -112,6 +146,8 @@ pub fn task_view(
         todo_rank: board.todo_rank(id),
         scheduled: board.scheduled.get(id).cloned(),
         closed_at: record.closed_at,
+        documents: DocumentsBrief { count, items },
+        progress: progress(core, record, status, plans),
         executions: detail.then(|| {
             record
                 .executions

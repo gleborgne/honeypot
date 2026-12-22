@@ -1532,6 +1532,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::WorktreeRemoved { .. }
         | ExecutionEvent::AgentRegistered { .. }
         | ExecutionEvent::AgentStatusChanged { .. }
+        | ExecutionEvent::AgentProgress { .. }
         | ExecutionEvent::AgentSessionStarted { .. }
         | ExecutionEvent::HarnessSessionId { .. }
         | ExecutionEvent::HumanMessageDelivered { .. }

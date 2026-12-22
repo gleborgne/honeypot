@@ -6,6 +6,7 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
+use super::todo::TodoList;
 use crate::{HarnessEvent, TokenUsage};
 
 /// State carried between lines.
@@ -14,6 +15,8 @@ pub struct Parser {
     /// A quota event was already emitted for the current turn (the same limit is reported
     /// by `rate_limit_event`, by the assistant message and by the `result` line).
     quota_reported: bool,
+    /// The main agent's to-do list, rebuilt from its to-do tool calls.
+    todos: TodoList,
 }
 
 impl Parser {
@@ -38,7 +41,7 @@ impl Parser {
         match value.get("type").and_then(Value::as_str) {
             Some("system") => self.system(&value),
             Some("assistant") => self.assistant(&value),
-            Some("user") => user(&value),
+            Some("user") => self.user(&value),
             Some("stream_event") => stream_event(&value),
             Some("result") => self.result(&value),
             Some("rate_limit_event") => self.rate_limit(&value),
@@ -90,6 +93,9 @@ impl Parser {
                         block.get("id").and_then(Value::as_str),
                         block.get("name").and_then(Value::as_str),
                     ) {
+                        if is_main_agent(v) {
+                            self.todos.tool_call(id, name, block.get("input"));
+                        }
                         out.push(HarnessEvent::ToolCall {
                             id: id.to_owned(),
                             name: name.to_owned(),
@@ -100,6 +106,36 @@ impl Parser {
                 // Thinking blocks and others are not part of the HoneyPot contract.
                 _ => {}
             }
+        }
+        out
+    }
+
+    fn user(&mut self, v: &Value) -> Vec<HarnessEvent> {
+        let mut out = Vec::new();
+        let Some(content) = v.pointer("/message/content").and_then(Value::as_array) else {
+            // Replayed plain user text (`--replay-user-messages`): not an agent event.
+            return out;
+        };
+        for block in content {
+            if block.get("type").and_then(Value::as_str) != Some("tool_result") {
+                continue;
+            }
+            let Some(id) = block.get("tool_use_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let output = block.get("content").cloned().unwrap_or(Value::Null);
+            let is_error = block
+                .get("is_error")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            // Only calls of the main agent are tracked: other ids yield nothing.
+            let plan = self.todos.tool_result(id, &output, is_error);
+            out.push(HarnessEvent::ToolResult {
+                id: id.to_owned(),
+                output,
+                is_error,
+            });
+            out.extend(plan.map(|steps| HarnessEvent::Plan { steps }));
         }
         out
     }
@@ -171,22 +207,9 @@ pub fn is_replayed_user_message(line: &str) -> bool {
     }
 }
 
-fn user(v: &Value) -> Vec<HarnessEvent> {
-    let Some(content) = v.pointer("/message/content").and_then(Value::as_array) else {
-        // Replayed plain user text (`--replay-user-messages`): not an agent event.
-        return Vec::new();
-    };
-    content
-        .iter()
-        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_result"))
-        .filter_map(|b| {
-            Some(HarnessEvent::ToolResult {
-                id: b.get("tool_use_id")?.as_str()?.to_owned(),
-                output: b.get("content").cloned().unwrap_or(Value::Null),
-                is_error: b.get("is_error").and_then(Value::as_bool).unwrap_or(false),
-            })
-        })
-        .collect()
+/// Lines of Claude's own sub-agents carry the id of the tool call that started them.
+fn is_main_agent(v: &Value) -> bool {
+    v.get("parent_tool_use_id").is_none_or(Value::is_null)
 }
 
 fn stream_event(v: &Value) -> Vec<HarnessEvent> {
@@ -241,6 +264,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+    use crate::PlanStatus;
 
     fn parse_all(fixture: &str) -> Vec<HarnessEvent> {
         let mut p = Parser::new();
@@ -338,6 +362,146 @@ mod tests {
         let events = Parser::new().parse_line(line);
         assert!(matches!(events[0], HarnessEvent::Error { .. }));
         assert!(matches!(events[1], HarnessEvent::TurnCompleted { .. }));
+    }
+
+    fn call(id: &str, name: &str, input: Value, parent: Value) -> String {
+        serde_json::json!({
+            "type": "assistant",
+            "parent_tool_use_id": parent,
+            "message": {"content": [{"type": "tool_use", "id": id, "name": name, "input": input}]},
+        })
+        .to_string()
+    }
+
+    fn answer(id: &str, content: Value, is_error: bool) -> String {
+        serde_json::json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result", "tool_use_id": id,
+                "content": content, "is_error": is_error,
+            }]},
+        })
+        .to_string()
+    }
+
+    type Plan = Vec<(String, PlanStatus)>;
+
+    fn plan(steps: &[(&str, PlanStatus)]) -> Option<Plan> {
+        Some(steps.iter().map(|(t, s)| ((*t).to_owned(), *s)).collect())
+    }
+
+    /// Runs a successful call of the main agent; returns the plan it produced, if any.
+    fn run(p: &mut Parser, id: &str, name: &str, input: Value, result: Value) -> Option<Plan> {
+        let called = p.parse_line(&call(id, name, input, Value::Null));
+        assert!(matches!(called[..], [HarnessEvent::ToolCall { .. }]));
+        match &p.parse_line(&answer(id, result, false))[..] {
+            [HarnessEvent::ToolResult { .. }] => None,
+            [
+                HarnessEvent::ToolResult { .. },
+                HarnessEvent::Plan { steps },
+            ] => Some(steps.iter().map(|s| (s.title.clone(), s.status)).collect()),
+            other => panic!("unexpected events {other:?}"),
+        }
+    }
+
+    #[test]
+    fn todo_write_gives_the_whole_list() {
+        use PlanStatus::{Completed, InProgress, Pending};
+        let mut p = Parser::new();
+        let input = serde_json::json!({"todos": [
+            {"content": "Read", "status": "completed", "activeForm": "Reading"},
+            {"content": "Write", "status": "in_progress"},
+            {"content": "", "status": "pending"},
+            {"status": "pending"},
+            {"content": "Test", "status": "weird"},
+        ]});
+        assert_eq!(
+            run(&mut p, "t1", "TodoWrite", input, "ok".into()),
+            plan(&[
+                ("Read", Completed),
+                ("Write", InProgress),
+                ("Test", Pending)
+            ])
+        );
+        let cleared = serde_json::json!({"todos": []});
+        assert_eq!(
+            run(&mut p, "t2", "TodoWrite", cleared, "ok".into()),
+            plan(&[])
+        );
+        let odd = serde_json::json!({"todos": "nope"});
+        assert_eq!(run(&mut p, "t3", "TodoWrite", odd, "ok".into()), None);
+    }
+
+    #[test]
+    fn task_create_and_update_keep_the_list() {
+        use PlanStatus::{Completed, InProgress, Pending};
+        let mut p = Parser::new();
+        let create = |subject: &str| serde_json::json!({"subject": subject, "description": "d"});
+        let created = "Task #1 created successfully: A";
+        assert_eq!(
+            run(&mut p, "c1", "TaskCreate", create("A"), created.into()),
+            plan(&[("A", Pending)])
+        );
+        // Result content as text blocks.
+        let blocks = serde_json::json!([{"type": "text", "text": "Task #2 created successfully"}]);
+        assert_eq!(
+            run(&mut p, "c2", "TaskCreate", create("B"), blocks),
+            plan(&[("A", Pending), ("B", Pending)])
+        );
+        let update = serde_json::json!({"taskId": "1", "status": "in_progress", "subject": "A2"});
+        assert_eq!(
+            run(&mut p, "u1", "TaskUpdate", update, "ok".into()),
+            plan(&[("A2", InProgress), ("B", Pending)])
+        );
+        let update = serde_json::json!({"taskId": 2, "status": "completed"});
+        assert_eq!(
+            run(&mut p, "u2", "TaskUpdate", update, "ok".into()),
+            plan(&[("A2", InProgress), ("B", Completed)])
+        );
+        let delete = serde_json::json!({"taskId": "1", "status": "deleted"});
+        assert_eq!(
+            run(&mut p, "u3", "TaskUpdate", delete, "ok".into()),
+            plan(&[("B", Completed)])
+        );
+        // Unknown id, missing id, nothing of the list to change.
+        for (id, input) in [
+            (
+                "u4",
+                serde_json::json!({"taskId": "9", "status": "completed"}),
+            ),
+            ("u5", serde_json::json!({"status": "completed"})),
+            ("u6", serde_json::json!({"taskId": "2", "owner": "me"})),
+        ] {
+            assert_eq!(
+                run(&mut p, id, "TaskUpdate", input, "ok".into()),
+                None,
+                "{id}"
+            );
+        }
+        let odd = "no id here".into();
+        assert_eq!(run(&mut p, "c3", "TaskCreate", create("C"), odd), None);
+        // A failed call changes nothing.
+        let failed = serde_json::json!({"taskId": "2", "status": "pending"});
+        p.parse_line(&call("u7", "TaskUpdate", failed, Value::Null));
+        assert_eq!(p.parse_line(&answer("u7", "boom".into(), true)).len(), 1);
+    }
+
+    #[test]
+    fn sub_agent_todo_calls_are_ignored() {
+        let mut p = Parser::new();
+        for (id, name, input) in [
+            (
+                "s1",
+                "TodoWrite",
+                serde_json::json!({"todos": [{"content": "x"}]}),
+            ),
+            ("s2", "TaskCreate", serde_json::json!({"subject": "x"})),
+        ] {
+            let called = p.parse_line(&call(id, name, input, "toolu_parent".into()));
+            assert!(matches!(called[..], [HarnessEvent::ToolCall { .. }]));
+            let result = "Task #1 created successfully: x".into();
+            assert_eq!(p.parse_line(&answer(id, result, false)).len(), 1);
+        }
     }
 
     #[test]

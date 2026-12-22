@@ -61,6 +61,7 @@ fn spawn_in(worktree: Option<&str>, key: &str) -> ToolRequest {
         key: Some(key.into()),
         label: None,
         worktree: worktree.map(str::to_owned),
+        items: Vec::new(),
     }
 }
 

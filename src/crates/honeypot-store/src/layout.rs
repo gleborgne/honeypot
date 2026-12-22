@@ -75,6 +75,11 @@ impl DataLayout {
         self.root.join("projects").join(project.as_str())
     }
 
+    /// Durable notes of the agents of a project, one file per topic.
+    pub fn project_notes(&self, project: &ProjectId) -> PathBuf {
+        self.project_dir(project).join("notes")
+    }
+
     pub fn project_events(&self, project: &ProjectId) -> PathBuf {
         self.project_dir(project).join(EVENTS_FILE)
     }
@@ -166,6 +171,9 @@ impl DataLayout {
 ///   events.jsonl             journal of the task
 ///   snapshots/               disposable, speeds up loading
 ///   files/                   what the human brings: specs, screenshots
+///   documents/               what is published: `<name>.md`, the latest version
+///     .versions/<name>/<n>.md
+///   notes/                   working notes between agents, one file per topic
 ///   runs/<run>/
 ///     events.jsonl           journal of the run
 ///     artifacts/
@@ -212,6 +220,26 @@ impl TaskLayout {
     /// What the human brings: specs, screenshots pasted in the description.
     pub fn files(&self) -> PathBuf {
         self.dir.join("files")
+    }
+
+    /// The latest version of each document. The human may edit these files.
+    pub fn documents(&self) -> PathBuf {
+        self.dir.join("documents")
+    }
+
+    pub fn document(&self, name: &str) -> PathBuf {
+        self.documents().join(format!("{name}.md"))
+    }
+
+    pub fn document_version(&self, name: &str, version: u32) -> PathBuf {
+        self.documents()
+            .join(".versions")
+            .join(name)
+            .join(format!("{version}.md"))
+    }
+
+    pub fn notes(&self) -> PathBuf {
+        self.dir.join("notes")
     }
 
     pub fn runs(&self) -> PathBuf {

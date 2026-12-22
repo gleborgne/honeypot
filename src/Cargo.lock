@@ -830,6 +830,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "honeypot-core",
  "reqwest",
  "schemars",
  "serde",

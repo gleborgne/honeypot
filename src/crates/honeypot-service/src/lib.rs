@@ -120,6 +120,7 @@ impl Service {
             .context("startup task")??
         };
         api::install_run_host(&core);
+        api::install_document_host(&core);
         core.spawn_engine_listener();
         concierge::install(&core);
         tokio::spawn(api::finish_deletions(Arc::clone(&core)));

@@ -432,7 +432,7 @@ pub fn dialog_close(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
     }
 }
 
-/// Monospace block (YAML, commands, scratchpad).
+/// Monospace block (YAML, commands).
 pub fn mono_block(text: impl Into<SharedString>) -> Div {
     div()
         .p_3()

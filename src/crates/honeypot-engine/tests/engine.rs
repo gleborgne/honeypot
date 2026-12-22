@@ -857,7 +857,7 @@ turns:
   - events:
       - { type: permission_requested, request_id: p1, tool: Bash, input: { command: "npm test" } }
       - { type: tool_call, id: a1, name: ask_human, input: { question: "Which port?" } }
-      - { type: tool_call, id: s1, name: scratchpad_write, input: { scope: execution, content: "notes" } }
+      - { type: tool_call, id: s1, name: write_note, input: { topic: api, text: "Port 8080." } }
       - { type: message, text: "OK" }
 "#,
     );
@@ -890,10 +890,10 @@ turns:
         .unwrap();
     let state = finish(handle).await;
     assert_finished(&state, ExecutionStatus::Succeeded);
-    assert_eq!(
-        std::fs::read_to_string(f.execution_dir(&id).join("scratchpad.md")).unwrap(),
-        "notes"
-    );
+    // `runs/<id>` and `notes` are in the folder of the task.
+    let task = f.execution_dir(&id).join("../..");
+    let notes = std::fs::read_to_string(task.join("notes/api.md")).unwrap();
+    assert!(notes.starts_with("**dev-1, ") && notes.contains("Port 8080."));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

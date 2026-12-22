@@ -168,6 +168,13 @@ api:
     rollback_blocked: "d’autres exécutions travaillent sur la même branche : forcer effacerait aussi leur travail"
     unknown_agent: "aucun agent de ce nom dans cette exécution"
     unknown_chat: "discussion inconnue"
+    unknown_document: "document inconnu"
+    unknown_document_version: "cette version du document n'existe pas"
+    unknown_item: "ce point n'est pas dans le document"
+    invalid_document: "ce document ne peut pas être enregistré tel quel"
+    document_changed: "le document a changé entre-temps : rouvre-le"
+    document_refused: "ce changement n'est pas possible maintenant"
+    note_required: "donne la raison en quelques mots"
     unknown_attachment: "image inconnue"
     agent_not_running: "cet agent ne tourne plus"
     empty_message: "le message est vide"
@@ -433,7 +440,6 @@ ui:
       artifacts: "Artefacts"
       diff: "Diff"
       log: "Journal"
-      scratchpad: "Bloc-notes"
   common:
     cancel: "Annuler"
     off: "désactivé"
@@ -690,8 +696,6 @@ ui:
   scope:
     global: "global"
     project: "projet"
-  scratchpad:
-    empty: "Le bloc-notes est vide."
   settings:
     agents: "Agents"
     harnesses: "Harnais"

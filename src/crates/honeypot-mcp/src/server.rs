@@ -244,7 +244,8 @@ fn initialize_result(params: &Value) -> Value {
         "capabilities": {"tools": {"listChanged": false}},
         "serverInfo": {"name": "honeypot", "version": env!("CARGO_PKG_VERSION")},
         "instructions": "HoneyPot orchestration tools. Use them to coordinate with the human, \
-                         other agents and the engine."
+                         other agents and the engine. Nobody reads your messages: publish what \
+                         matters in the documents of the task."
     })
 }
 

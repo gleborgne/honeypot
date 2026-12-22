@@ -998,7 +998,6 @@ pub trait ServiceClient:
     fn log(&self, execution: &ExecutionId) -> ClientResult<Vec<LogEntry>>;
     fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData>;
     fn artifact(&self, execution: &ExecutionId, name: &str) -> ClientResult<String>;
-    fn scratchpad(&self, execution: &ExecutionId) -> ClientResult<String>;
 
     fn inbox(&self) -> ClientResult<Vec<Decision>>;
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()>;

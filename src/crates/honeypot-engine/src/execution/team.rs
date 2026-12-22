@@ -14,6 +14,7 @@ use honeypot_core::{ExecutionEvent, ExecutionId, HarnessKind};
 use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 
+use crate::documents::{ItemKey, assignment_prompt};
 use crate::sync::lock;
 use crate::tools::{AgentId, AgentInfo, AgentMail, AgentStatus, Role, SubAgentResult, ToolError};
 
@@ -298,6 +299,8 @@ pub(crate) struct SpawnSpec {
     /// Absent or `same`: the files of the caller. `new`: its own worktree. Otherwise the
     /// name of a worktree of the run.
     pub worktree: Option<String>,
+    /// Items of the documents it is put in charge of.
+    pub items: Vec<ItemKey>,
 }
 
 /// What `spawn` did.
@@ -490,6 +493,17 @@ fn start(
         Admission::New(admitted) => *admitted,
     };
     let mut prompt = spec.prompt;
+    let assignment = if spec.items.is_empty() {
+        None
+    } else {
+        let host = ctx
+            .services
+            .document_host()
+            .ok_or_else(|| ToolError::refused("documents are not available here"))?;
+        let titles = host.assignable(&ctx.document_caller(parent), &spec.items)?;
+        prompt.push_str(&assignment_prompt(&spec.items, &titles));
+        Some(host)
+    };
     if let Some(place) = &place
         && let (Some(name), Some(branch)) = (&place.worktree, place.branch())
     {
@@ -519,6 +533,13 @@ fn start(
         bounded_by: (!free).then(|| parent.clone()),
     })?;
     let id = registered.id.clone();
+    // Before it runs: it may be done with an item at once.
+    if let Some(host) = assignment {
+        let (by, to) = (ctx.document_caller(parent), ctx.document_caller(&id).agent);
+        if let Err(e) = host.assign(&by, &to, &spec.items) {
+            tracing::warn!(agent = %id, error = %e, "cannot assign the items");
+        }
+    }
     let ending = Arc::new(Ending::new());
     let task = run_sub_agent(
         Arc::clone(ctx),

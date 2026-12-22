@@ -33,7 +33,6 @@ pub(super) enum Key {
     Execution(TaskId),
     Log(ExecutionId),
     Diff(ExecutionId),
-    Scratchpad(ExecutionId),
     Review(TaskId),
     Orchestrations,
     OrchestrationsIn(Option<ProjectId>),
@@ -60,7 +59,6 @@ pub(super) enum Value {
     Execution(Option<Box<ExecutionView>>),
     Log(Vec<LogEntry>),
     Diff(DiffData),
-    Text(String),
     Review(Box<ReviewView>),
     Orchestrations(Vec<OrchestrationSummary>),
     Agents(Vec<AgentDetail>),
@@ -85,7 +83,6 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Execution(task) => Value::Execution(client.execution(task)?.map(Box::new)),
         Key::Log(execution) => Value::Log(client.log(execution)?),
         Key::Diff(execution) => Value::Diff(client.diff(execution)?),
-        Key::Scratchpad(execution) => Value::Text(client.scratchpad(execution)?),
         Key::Review(task) => Value::Review(Box::new(client.review(task)?)),
         Key::Orchestrations => Value::Orchestrations(client.orchestrations()?),
         Key::OrchestrationsIn(project) => {
@@ -521,13 +518,6 @@ impl ServiceClient for CachedClient {
         self.inner.artifact(execution, name)
     }
 
-    fn scratchpad(&self, execution: &ExecutionId) -> ClientResult<String> {
-        self.read(Key::Scratchpad(execution.clone()), |v| match v {
-            Value::Text(x) => Some(x.clone()),
-            _ => None,
-        })
-    }
-
     fn inbox(&self) -> ClientResult<Vec<Decision>> {
         self.read(Key::Inbox, |v| match v {
             Value::Inbox(x) => Some(x.clone()),
@@ -841,9 +831,6 @@ mod tests {
                 unimplemented!()
             }
             fn artifact(&self, _: &ExecutionId, _: &str) -> ClientResult<String> {
-                unimplemented!()
-            }
-            fn scratchpad(&self, _: &ExecutionId) -> ClientResult<String> {
                 unimplemented!()
             }
             fn inbox(&self) -> ClientResult<Vec<Decision>> {

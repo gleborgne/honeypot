@@ -22,25 +22,28 @@
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use honeypot_core::{ExecutionId, HumanAnswer, PermissionDecision};
+use honeypot_core::{ExecutionId, HumanAnswer, ItemSpec, PermissionDecision, Progress};
 use honeypot_mcp::{
     Ack, AgentInfo as McpAgentInfo, AgentMessage, AskHumanRequest, AskHumanResponse,
     CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest,
     CreateWorktreeRequest, CreateWorktreeResponse, ListAgentsRequest, ListAgentsResponse,
-    McpServerHandle, PermissionDecision as McpDecision, PermissionRequest, ProposeTaskRequest,
-    ProposeTaskResponse, ReadMessagesRequest, ReadMessagesResponse, ReadResultRequest,
-    ReadResultResponse, ReleaseFileRequest, Role as McpRole, RunCheckRequest, RunCheckResponse,
-    ScratchpadReadRequest, ScratchpadReadResponse, ScratchpadScope as McpScratchpadScope,
-    ScratchpadWriteRequest, SendMessageRequest, SessionRegistry, SpawnAgentRequest,
-    SpawnAgentResponse, StartRunRequest, StartRunResponse, StopAgentRequest, StopAgentResponse,
-    SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult, VerdictKind,
-    WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest,
+    McpServerHandle, NoteScope as McpNoteScope, PermissionDecision as McpDecision,
+    PermissionRequest, ProposeTaskRequest, ProposeTaskResponse, PublishDocumentRequest,
+    PublishedDocument, ReadDocumentRequest, ReadMessagesRequest, ReadMessagesResponse,
+    ReadNotesRequest, ReadNotesResponse, ReadResultRequest, ReadResultResponse, ReleaseFileRequest,
+    ReportProgressRequest, Role as McpRole, RunCheckRequest, RunCheckResponse, SendMessageRequest,
+    SessionRegistry, SpawnAgentRequest, SpawnAgentResponse, StartRunRequest, StartRunResponse,
+    StopAgentRequest, StopAgentResponse, SubmitVerdictRequest, ToolBackend,
+    ToolError as McpToolError, ToolResult, UpdateItemRequest, VerdictKind, WaitAgentRequest,
+    WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse, WriteNoteRequest,
 };
 
+use crate::documents::Published;
 use crate::execution::ctx::Services;
+use crate::notes::NoteScope;
 use crate::tools::{
-    AgentId, AgentStatus, Caller, EngineTools, Role, ScratchpadScope, ToolError, ToolErrorCode,
-    ToolRequest, ToolResponse, Verdict,
+    AgentId, AgentStatus, Caller, EngineTools, Role, ToolError, ToolErrorCode, ToolRequest,
+    ToolResponse, Verdict,
 };
 
 /// Message given to an agent whose permission request is denied.
@@ -190,11 +193,30 @@ impl McpBackend {
     }
 }
 
-fn scope_of(scope: McpScratchpadScope) -> ScratchpadScope {
-    match scope {
-        McpScratchpadScope::Execution => ScratchpadScope::Execution,
-        McpScratchpadScope::Project => ScratchpadScope::Project,
+fn published(document: Published) -> PublishedDocument {
+    PublishedDocument {
+        name: document.name,
+        version: document.version,
     }
+}
+
+fn note_scope(scope: McpNoteScope) -> NoteScope {
+    match scope {
+        McpNoteScope::Task => NoteScope::Task,
+        McpNoteScope::Project => NoteScope::Project,
+    }
+}
+
+/// `2/5: fix the cache`.
+fn progress_line(progress: &Progress) -> String {
+    let mut out = progress.current.to_string();
+    if let Some(total) = progress.total {
+        out.push_str(&format!("/{total}"));
+    }
+    if let Some(step) = &progress.step {
+        out.push_str(&format!(": {step}"));
+    }
+    out
 }
 
 #[async_trait]
@@ -302,29 +324,101 @@ impl ToolBackend for McpBackend {
         }
     }
 
-    async fn scratchpad_read(
+    async fn publish_document(
         &self,
         caller: &CallerIdentity,
-        req: ScratchpadReadRequest,
-    ) -> ToolResult<ScratchpadReadResponse> {
-        let request = ToolRequest::ScratchpadRead {
-            scope: scope_of(req.scope),
+        req: PublishDocumentRequest,
+    ) -> ToolResult<PublishedDocument> {
+        let request = ToolRequest::PublishDocument {
+            name: req.name,
+            kind: req.kind,
+            title: req.title,
+            summary: req.summary,
+            content: req.content,
+            path: req.path,
+            items: req
+                .items
+                .into_iter()
+                .map(|i| ItemSpec {
+                    id: i.id,
+                    title: i.title,
+                    severity: i.severity,
+                })
+                .collect(),
+            based_on: req.based_on,
         };
         match self.call(caller, request).await? {
-            ToolResponse::Scratchpad { content } => Ok(ScratchpadReadResponse { content }),
+            ToolResponse::Published(document) => Ok(published(document)),
             other => Err(unexpected(&other)),
         }
     }
 
-    async fn scratchpad_write(
+    async fn read_document(
         &self,
         caller: &CallerIdentity,
-        req: ScratchpadWriteRequest,
+        req: ReadDocumentRequest,
+    ) -> ToolResult<serde_json::Value> {
+        let request = ToolRequest::ReadDocument {
+            name: req.name,
+            section: req.section,
+            item: req.item,
+        };
+        let json = match self.call(caller, request).await? {
+            ToolResponse::Documents { documents } => {
+                serde_json::to_value(documents).map(|d| serde_json::json!({ "documents": d }))
+            }
+            ToolResponse::Document(excerpt) => serde_json::to_value(excerpt),
+            other => return Err(unexpected(&other)),
+        };
+        json.map_err(|e| McpToolError::Failed(e.to_string()))
+    }
+
+    async fn update_item(
+        &self,
+        caller: &CallerIdentity,
+        req: UpdateItemRequest,
     ) -> ToolResult<Ack> {
-        let request = ToolRequest::ScratchpadWrite {
-            scope: scope_of(req.scope),
-            content: req.content,
-            append: req.append,
+        let request = ToolRequest::UpdateItem {
+            item: req.item,
+            status: req.status,
+            note: req.note,
+        };
+        self.call_ack(caller, request).await
+    }
+
+    async fn write_note(&self, caller: &CallerIdentity, req: WriteNoteRequest) -> ToolResult<Ack> {
+        let request = ToolRequest::WriteNote {
+            topic: req.topic,
+            text: req.text,
+            scope: note_scope(req.scope),
+        };
+        self.call_ack(caller, request).await
+    }
+
+    async fn read_notes(
+        &self,
+        caller: &CallerIdentity,
+        req: ReadNotesRequest,
+    ) -> ToolResult<ReadNotesResponse> {
+        let request = ToolRequest::ReadNotes {
+            topic: req.topic,
+            scope: note_scope(req.scope),
+        };
+        match self.call(caller, request).await? {
+            ToolResponse::Notes { content } => Ok(ReadNotesResponse { content }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    async fn report_progress(
+        &self,
+        caller: &CallerIdentity,
+        req: ReportProgressRequest,
+    ) -> ToolResult<Ack> {
+        let request = ToolRequest::ReportProgress {
+            current: req.current,
+            step: req.step,
+            total: req.total,
         };
         self.call_ack(caller, request).await
     }
@@ -384,6 +478,7 @@ impl ToolBackend for McpBackend {
                         parent: a.parent.map(|p| p.to_string()),
                         label: a.label,
                         worktree: a.worktree,
+                        progress: a.progress.as_ref().map(progress_line),
                     })
                     .collect(),
             }),
@@ -433,6 +528,7 @@ impl ToolBackend for McpBackend {
             key: req.key,
             label: req.name,
             worktree: req.worktree,
+            items: req.items,
         };
         match self.call(caller, request).await? {
             ToolResponse::Spawned {
@@ -553,13 +649,22 @@ impl ToolBackend for McpBackend {
         &self,
         caller: &CallerIdentity,
         req: WriteArtifactRequest,
-    ) -> ToolResult<Ack> {
+    ) -> ToolResult<WriteArtifactResponse> {
         let request = ToolRequest::WriteArtifact {
             name: req.name,
             content: Some(req.content),
             path: None,
         };
-        self.call_ack(caller, request).await
+        match self.call(caller, request).await? {
+            ToolResponse::ArtifactWritten {
+                document, warning, ..
+            } => Ok(WriteArtifactResponse {
+                ok: true,
+                document: document.map(published),
+                warning,
+            }),
+            other => Err(unexpected(&other)),
+        }
     }
 
     /// `approve` → approved; `request_changes` and `reject` → changes requested,

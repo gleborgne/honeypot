@@ -18,12 +18,17 @@ use std::fmt;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use honeypot_core::{ExecutionId, HumanAnswer, PermissionDecision, StepId};
+use honeypot_core::{
+    DocumentKind, ExecutionId, HumanAnswer, ItemSpec, ItemStatus, PermissionDecision, Progress,
+    StepId,
+};
 use serde::{Deserialize, Serialize};
 
 pub(crate) use ops::dispatch;
 
+use crate::documents::{DocumentBrief, DocumentExcerpt, Published};
 use crate::execution::ctx::Services;
+use crate::notes::NoteScope;
 use std::sync::Arc;
 
 /// Identifier of one agent run inside an execution (`dev-3`).
@@ -81,15 +86,9 @@ pub struct AgentInfo {
     /// Named worktree it works in. Absent: the workspace of the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ScratchpadScope {
-    /// Temporary, attached to the execution.
-    Execution,
-    /// Durable, shared by the project.
-    Project,
+    /// Where it is in its work, when it says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<Progress>,
 }
 
 /// A direct message between agents of one execution.
@@ -208,14 +207,58 @@ pub enum ToolRequest {
         repo: Option<String>,
         check: String,
     },
-    ScratchpadRead {
-        scope: ScratchpadScope,
-    },
-    ScratchpadWrite {
-        scope: ScratchpadScope,
-        content: String,
+    /// Publishes a document of the task, or a new version of it (see [`crate::documents`]).
+    PublishDocument {
+        name: String,
         #[serde(default)]
-        append: bool,
+        kind: DocumentKind,
+        title: String,
+        summary: String,
+        #[serde(default)]
+        content: Option<String>,
+        /// File to publish, absolute or relative to the agent's working directory.
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        items: Vec<ItemSpec>,
+        /// Version it replaces. Needed when the human wrote the last one.
+        #[serde(default)]
+        based_on: Option<u32>,
+    },
+    ReadDocument {
+        /// Absent: the list of the documents.
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        section: Option<String>,
+        #[serde(default)]
+        item: Option<String>,
+    },
+    UpdateItem {
+        /// `<document>#<item>`.
+        item: String,
+        status: ItemStatus,
+        #[serde(default)]
+        note: Option<String>,
+    },
+    WriteNote {
+        topic: String,
+        text: String,
+        #[serde(default)]
+        scope: NoteScope,
+    },
+    ReadNotes {
+        #[serde(default)]
+        topic: Option<String>,
+        #[serde(default)]
+        scope: NoteScope,
+    },
+    ReportProgress {
+        current: u32,
+        #[serde(default)]
+        step: Option<String>,
+        #[serde(default)]
+        total: Option<u32>,
     },
     SendMessage {
         /// Agent id, agent name, or the id of a run of the task.
@@ -245,6 +288,9 @@ pub enum ToolRequest {
         /// `same` (or absent), `new`, or the name of a worktree of the run.
         #[serde(default)]
         worktree: Option<String>,
+        /// Items (`<document>#<item>`) it is put in charge of.
+        #[serde(default)]
+        items: Vec<String>,
     },
     /// Creates a named worktree, starting from the last commit of the caller.
     CreateWorktree {
@@ -324,8 +370,12 @@ pub const TOOL_NAMES: &[&str] = &[
     "ask_human",
     "request_permission",
     "run_check",
-    "scratchpad_read",
-    "scratchpad_write",
+    "publish_document",
+    "read_document",
+    "update_item",
+    "write_note",
+    "read_notes",
+    "report_progress",
     "send_message",
     "read_messages",
     "list_agents",
@@ -385,7 +435,12 @@ pub enum ToolResponse {
         decision: PermissionDecision,
     },
     Check(CheckResult),
-    Scratchpad {
+    Published(Published),
+    Documents {
+        documents: Vec<DocumentBrief>,
+    },
+    Document(DocumentExcerpt),
+    Notes {
         content: String,
     },
     Messages {
@@ -437,6 +492,12 @@ pub enum ToolResponse {
     ArtifactWritten {
         name: String,
         path: String,
+        /// The document of the task it became (Markdown artifacts).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        document: Option<Published>,
+        /// Why it did not become one. The artifact itself is written.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        warning: Option<String>,
     },
     RunStarted {
         run: AgentId,
@@ -639,6 +700,7 @@ impl EngineTools {
                     key: None,
                     label: None,
                     worktree: None,
+                    items: Vec::new(),
                 },
             )
             .await?

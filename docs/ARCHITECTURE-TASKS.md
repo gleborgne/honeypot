@@ -54,7 +54,7 @@ cross-project index, and makes deletion simple: there is only one task to delete
       .history/<name>/<n>.md     every version
     notes/                       working notes between agents
     runs/<run>/                  events.jsonl, structured outputs (JSON), frozen configuration
-    agents/<agent>/              events.jsonl (transcript), session/, result.md
+    agents/<agent>/              events.jsonl (transcript), session/
     worktrees/<name>/<repo>/     code
     concierge/notebook.md        notes of the task's concierge
     snapshots/                   disposable, speeds up loading
@@ -217,16 +217,17 @@ todo → doing → done → verified
 ```
 
 - **Assignment is a link, not a sentence**: `spawn_agent(items: ["audit#F1", "audit#F4"])`. The
-  service sets them to `doing`, and shows which agent has them.
-- **`done` carries evidence**: a short note from the agent; the service adds the facts it knows
-  (agent, commits, changed files).
+  service sets them to `doing`, and shows which agent has them. While that agent works, only it and
+  the agents above it change them.
+- **`done` carries evidence**: a short note from the agent. The service knows who and when; adding
+  the commits and changed files by itself is not done yet.
 - **`verified` is given by someone else**: the human, or an agent that did not do the work. The
   service refuses self-verification.
 - **Nothing is forgotten**: items without an agent and items not finished are counted on the task.
   Marking the task as done lists them first.
 - Items are updated one by one, so 15 agents can report at once without rewriting the same file.
 - A plan is a document with items. The percentage of the task comes from there; there is no
-  separate checklist.
+  separate checklist. Without a plan, it comes from the steps of the running recipe.
 
 ### Progress of one agent
 
@@ -248,8 +249,7 @@ Items say what is handled **in the task**. Progress says where **one agent** is 
 - The percentage of the task does not use it: ten agents at "3 of 5" do not mean 60 %.
 
 **To check** for each connector: ACP defines `plan` updates, but no trial has shown yet that Codex
-and Antigravity send them. HoneyPot reads none of these lists today. The current
-`report_progress`, a text note reserved for workstreams, is replaced by this one.
+and Antigravity send them. HoneyPot reads the ACP updates and Claude's to-do tools.
 
 ### Tools made to be cheap
 
@@ -258,13 +258,15 @@ and Antigravity send them. HoneyPot reads none of these lists today. The current
   whole text a second time. The path must be inside the agent's own folders.
 - `summary` is one or two sentences. It feeds the task page, the other agents and the concierge.
 - `read_document(name, section? | item?)` returns only the part needed.
-- `update_item(document, item, status, note?)`.
+- `update_item(item: "audit#F1", status, note?)`.
 - Each agent starts with an **index** of the task's documents (name, summary, item counts), never
   with their full text.
 
 A version file is written first, then the event that names it; `documents/<name>.md` is the copy of
-the latest version. An edit by the human in an editor is detected and becomes a new version. Only
-the author, its ancestors and the human can rewrite a document's body.
+the latest version. An edit by the human in an editor is detected and becomes a new version. While
+its author works, only the author, its ancestors and the human can rewrite a document's body; later,
+any agent of the task can. An agent replaces a text of the human only if it says which version it
+read (`based_on`).
 
 ### Making sure agents do it
 
@@ -273,12 +275,12 @@ Instructions alone are not reliable, so there are three layers:
 1. **Injected rules**, short and identical for every harness, sent in the starting prompt and in the
    MCP server's instructions: publish every audit, plan or report; update your items as you go; use
    notes for other agents; never leave a result only in the chat.
-2. **Automatic by the service, no LLM**: the last message of an agent is stored as its
-   `result.md` and sent to its parent. Statuses, commits, changed files, durations and counts are
+2. **Automatic by the service, no LLM**: the last message of an agent is sent to its parent and
+   stays in the journal. Markdown artifacts become documents. Statuses, durations and counts are
    recorded without asking anyone.
 3. **A check at the end of the turn, no LLM**: item still `doing`, or expected document missing →
    **one** reminder to that agent, which still has its context. After that, the gap is shown to the
-   human. New Markdown files left in the worktree are offered as "publish".
+   human. Not done yet: offering to publish the new Markdown files left in the worktree.
 
 Safety net: on any message or file in an agent's chat, the human has a **"Pin to the task"** action.
 
@@ -476,8 +478,8 @@ Each step is usable and testable on its own:
 1. **Task folder**: storage, linked projects, complete deletion.
 2. **Badge and tree**: every agent can create agents and worktrees, with limits. Done:
    the agent tree, its limits, sleep and wake, named worktrees, `start_run`.
-3. **Documents and items**: publication, tracking, injected rules, end-of-turn check.
-4. **Antigravity connector.** Can be done in parallel with steps 2 and 3.
+3. **Documents and items**: publication, tracking, injected rules, end-of-turn check. Done.
+4. **Antigravity connector.** Done.
 5. **Integration of worktrees**, long sleeps without a process, restart after a crash.
 6. **Dispatcher**: routing without any LLM.
 7. **Concierge per task**, last: by then most of the tracking works without it.

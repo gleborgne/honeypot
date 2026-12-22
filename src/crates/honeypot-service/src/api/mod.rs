@@ -6,6 +6,7 @@ mod concierge;
 mod config;
 mod control;
 mod deletion;
+mod documents;
 mod executions;
 mod inbox;
 mod planning;
@@ -17,6 +18,7 @@ mod task_attachments;
 mod tasks;
 mod ws;
 
+pub(crate) use documents::install as install_document_host;
 pub(crate) use inbox::watch_stall_alerts;
 pub(crate) use planning::run_due_launches;
 pub(crate) use runs::{install as install_run_host, on_execution_event, steps_brief, summary_path};
@@ -67,6 +69,23 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/tasks/{task}/deletion", get(deletion::preview))
         .route("/tasks/{task}/projects", put(tasks::link_projects))
+        // Documents of the agents and of the human, notes of the agents
+        .route("/tasks/{task}/documents", get(documents::list))
+        .route(
+            "/tasks/{task}/documents/{name}",
+            get(documents::get)
+                .put(documents::put)
+                .layer(DefaultBodyLimit::max(documents::BODY_LIMIT)),
+        )
+        .route(
+            "/tasks/{task}/documents/{name}/items/{item}",
+            post(documents::set_item),
+        )
+        .route(
+            "/tasks/{task}/documents/{name}/items/{item}/comments",
+            post(documents::comment),
+        )
+        .route("/tasks/{task}/notes", get(documents::notes))
         .route(
             "/projects/{project}/tasks",
             get(tasks::list).post(tasks::create),
@@ -237,10 +256,6 @@ fn control_and_planning_routes() -> Router<AppState> {
             post(control::cancel_step),
         )
         .route("/executions/{execution}/rewind", post(control::rewind))
-        .route(
-            "/executions/{execution}/scratchpad",
-            get(control::scratchpad),
-        )
         .route("/executions/{execution}/agents", get(control::agents))
         .route("/harnesses", get(control::harnesses))
         .route("/harnesses/{quota}/retry", post(control::retry_quota))

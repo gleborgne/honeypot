@@ -9,24 +9,19 @@
 #![allow(clippy::unwrap_used)]
 
 mod common;
+#[path = "common/puppet.rs"]
+mod puppet;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use async_trait::async_trait;
 use common::*;
 use honeypot_core::HarnessKind;
-use honeypot_engine::{ENV_AGENT, ENV_MCP_URL, HarnessRegistry};
-use honeypot_harness::{
-    Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
-    UserMessage,
-};
+use honeypot_engine::HarnessRegistry;
 use honeypot_service::{HarnessSetup, ServiceConfig};
+use puppet::{Puppet, Puppets};
 use reqwest::Method;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 
-/// `honeypot_mcp::TOKEN_ENV_VAR` (the service does not depend on the MCP crate).
-const TOKEN_ENV_VAR: &str = "HONEYPOT_MCP_TOKEN";
 /// Another project, with its own repository.
 const OTHER: &str = "api";
 
@@ -40,175 +35,6 @@ steps:
     supervisor: lead
     allowed_agents: [fake-analyst]
 "#;
-
-// ---------------------------------------------------------------------------
-// Puppet harness
-// ---------------------------------------------------------------------------
-
-/// One agent session: the test calls its tools and ends its turn.
-#[derive(Clone)]
-struct Puppet {
-    agent: String,
-    url: String,
-    token: String,
-    prompts: Arc<Mutex<Vec<String>>>,
-    events: mpsc::UnboundedSender<HarnessEvent>,
-    http: reqwest::Client,
-}
-
-impl Puppet {
-    /// `tools/call`; returns `(is_error, text)`.
-    async fn tool(&self, name: &str, arguments: Value) -> (bool, String) {
-        let response: Value = self
-            .http
-            .post(&self.url)
-            .bearer_auth(&self.token)
-            .json(&json!({
-                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": { "name": name, "arguments": arguments }
-            }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        let text = response["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{name}: no text in {response}"))
-            .to_owned();
-        (response["result"]["isError"] == json!(true), text)
-    }
-
-    /// A call that must succeed; its JSON result.
-    async fn ok(&self, name: &str, arguments: Value) -> Value {
-        let (error, text) = self.tool(name, arguments).await;
-        assert!(!error, "{name} failed: {text}");
-        serde_json::from_str(&text).unwrap_or(Value::String(text))
-    }
-
-    /// A call that must fail; its error text.
-    async fn refused(&self, name: &str, arguments: Value) -> String {
-        let (error, text) = self.tool(name, arguments).await;
-        assert!(error, "{name} should fail: {text}");
-        text
-    }
-
-    fn end_turn(&self) {
-        let _ = self.events.send(HarnessEvent::Message {
-            text: "Done.".into(),
-        });
-        let _ = self
-            .events
-            .send(HarnessEvent::TurnCompleted { usage: None });
-    }
-
-    fn prompts(&self) -> Vec<String> {
-        self.prompts.lock().unwrap().clone()
-    }
-}
-
-/// Registered *not bridged*: the sessions reach the tools over MCP.
-#[derive(Clone, Default)]
-struct Puppets {
-    started: Arc<Mutex<Vec<Puppet>>>,
-}
-
-impl Puppets {
-    /// The `nth` session (0-based) of `agent`, once its first turn opened.
-    async fn wait(&self, agent: &str, nth: usize) -> Puppet {
-        wait_for(&format!("session {nth} of {agent}"), || async {
-            self.started
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|p| p.agent == agent)
-                .nth(nth)
-                .cloned()
-        })
-        .await
-    }
-}
-
-struct PuppetSession {
-    puppet: Puppet,
-    rx: mpsc::UnboundedReceiver<HarnessEvent>,
-    registry: Puppets,
-    opened: bool,
-}
-
-#[async_trait]
-impl Harness for Puppets {
-    fn kind(&self) -> HarnessKind {
-        HarnessKind::Fake
-    }
-
-    async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
-        let env = |name: &str| {
-            spec.env
-                .get(name)
-                .cloned()
-                .ok_or_else(|| HarnessError::Script(format!("no {name} in the env")))
-        };
-        let (tx, rx) = mpsc::unbounded_channel();
-        Ok(Box::new(PuppetSession {
-            puppet: Puppet {
-                agent: env(ENV_AGENT)?,
-                url: env(ENV_MCP_URL)?,
-                token: env(TOKEN_ENV_VAR)?,
-                prompts: Arc::default(),
-                events: tx,
-                http: reqwest::Client::builder().no_proxy().build().unwrap(),
-            },
-            rx,
-            registry: self.clone(),
-            opened: false,
-        }))
-    }
-}
-
-#[async_trait]
-impl HarnessSession for PuppetSession {
-    fn session_id(&self) -> Option<&str> {
-        None
-    }
-
-    fn mid_turn(&self) -> MidTurn {
-        MidTurn::Deliver
-    }
-
-    async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {
-        self.puppet.prompts.lock().unwrap().push(message.text);
-        if !self.opened {
-            self.opened = true;
-            let _ = self.puppet.events.send(HarnessEvent::SessionStarted {
-                session_id: format!("puppet-{}", self.puppet.agent),
-            });
-            self.registry
-                .started
-                .lock()
-                .unwrap()
-                .push(self.puppet.clone());
-        }
-        Ok(())
-    }
-
-    async fn next_event(&mut self) -> Option<HarnessEvent> {
-        self.rx.recv().await
-    }
-
-    async fn answer_permission(
-        &mut self,
-        request_id: &str,
-        _decision: PermissionDecision,
-    ) -> Result<(), HarnessError> {
-        Err(HarnessError::UnknownPermission(request_id.to_owned()))
-    }
-
-    async fn stop(&mut self) -> Result<(), HarnessError> {
-        Ok(())
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Fixture

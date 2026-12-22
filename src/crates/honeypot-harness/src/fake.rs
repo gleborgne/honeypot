@@ -10,6 +10,10 @@
 //!       - { type: permission_requested, request_id: p1, tool: Bash, input: { command: "npm test" } }
 //!       - { type: message, text: "Tests OK." }
 //! ```
+//! Any [`HarnessEvent`] can be scripted, e.g. the agent's to-do list:
+//! `{ type: plan, steps: [{ title: "Read the plan", status: in_progress }] }`
+//! (`status` defaults to `pending`).
+//!
 //! `session_started` is emitted automatically at the start, and `turn_completed` at the end of each turn.
 //!
 //! A message sent while a turn runs is delivered (the default, like Claude Code): the next
@@ -207,6 +211,7 @@ impl HarnessSession for FakeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{PlanStatus, PlanStep};
 
     const SCRIPT: &str = r#"
 turns:
@@ -322,6 +327,41 @@ turns:
             .unwrap_err();
         assert!(matches!(err, HarnessError::Unsupported(_)));
         assert!(harness.sent().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_script_can_emit_a_plan() {
+        let script = FakeScript::from_yaml(
+            r#"
+turns:
+  - events:
+      - type: plan
+        steps:
+          - { title: "Read", status: completed }
+          - { title: "Write", status: in_progress }
+          - { title: "Test" }
+"#,
+        )
+        .unwrap();
+        let mut session = FakeHarness::new(script)
+            .start(SessionSpec::default())
+            .await
+            .unwrap();
+        session.send("go".into()).await.unwrap();
+        let step = |title: &str, status| PlanStep {
+            title: title.into(),
+            status,
+        };
+        assert_eq!(
+            drain(&mut session).await[1],
+            HarnessEvent::Plan {
+                steps: vec![
+                    step("Read", PlanStatus::Completed),
+                    step("Write", PlanStatus::InProgress),
+                    step("Test", PlanStatus::Pending),
+                ]
+            }
+        );
     }
 
     #[tokio::test]

@@ -19,9 +19,12 @@
 //!   `session/cancel` is a notification; the agent then answers the prompt with
 //!   `cancelled`.
 //! - `session/update` `{sessionId, update: {sessionUpdate: agent_message_chunk |
-//!   tool_call | tool_call_update | ...}}`; tool calls carry `toolCallId`, `title`,
+//!   tool_call | tool_call_update | plan | ...}}`; tool calls carry `toolCallId`, `title`,
 //!   `kind`, `status` (`pending`, `in_progress`, `completed`, `failed`), `rawInput`,
 //!   `rawOutput`, `content`.
+//! - `session/update` with `sessionUpdate: plan` carries `entries: [{content, priority,
+//!   status}]` (`status`: `pending`, `in_progress`, `completed`), always the whole list.
+//!   Emitted as [`HarnessEvent::Plan`]; `priority` is dropped.
 //! - `session/request_permission` (agent -> client request) `{toolCall, options:
 //!   [{optionId, name, kind: allow_once | allow_always | reject_once | reject_always}]}`;
 //!   answer `{outcome: {outcome: "selected", optionId}}` or `{outcome: {outcome:
@@ -63,8 +66,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::{
-    HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
-    TokenUsage, UserMessage,
+    HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, PlanStatus, PlanStep,
+    SessionSpec, TokenUsage, UserMessage,
 };
 
 const PROTOCOL_VERSION: u64 = 1;
@@ -499,6 +502,14 @@ impl AcpSession {
                 self.turn_active = true;
                 self.maybe_tool_result(update);
             }
+            Some("plan") => {
+                // Not a message boundary: the text being typed is left alone.
+                if let Some(entries) = update.get("entries").and_then(Value::as_array) {
+                    self.events.push_back(HarnessEvent::Plan {
+                        steps: entries.iter().filter_map(plan_step).collect(),
+                    });
+                }
+            }
             _ => {}
         }
     }
@@ -621,6 +632,16 @@ impl AcpSession {
         self.flush_message();
         self.events.push_back(HarnessEvent::Exited { code });
     }
+}
+
+/// One entry of a `plan` update; `None` when it has no content.
+fn plan_step(entry: &Value) -> Option<PlanStep> {
+    let title = entry.get("content").and_then(Value::as_str)?;
+    let status = entry.get("status").and_then(Value::as_str).unwrap_or("");
+    (!title.trim().is_empty()).then(|| PlanStep {
+        title: title.to_owned(),
+        status: PlanStatus::from_wire(status),
+    })
 }
 
 fn error_text(err: &Value) -> String {
@@ -981,6 +1002,20 @@ mod tests {
                         "data": "Rate limit exceeded"}}))
                         .await;
                 }
+                "plan" => {
+                    self.update(json!({"sessionUpdate": "plan", "entries": [
+                        {"content": "Read", "priority": "high", "status": "completed"},
+                        {"content": "Write", "priority": "medium", "status": "in_progress"},
+                        {"content": "", "status": "pending"},
+                        {"status": "pending"},
+                        {"content": "Test", "status": "blocked"}]}))
+                        .await;
+                    self.update(json!({"sessionUpdate": "plan", "entries": []}))
+                        .await;
+                    self.send(json!({"jsonrpc": "2.0", "id": id,
+                        "result": {"stopReason": "end_turn"}}))
+                        .await;
+                }
                 "slow" => {
                     while let Some(m) = self.read().await {
                         if m["method"] == "session/cancel" {
@@ -1235,6 +1270,34 @@ mod tests {
         assert_eq!(
             blocks.last().unwrap(),
             &json!({"type": "image", "mimeType": "image/png", "data": "AQID"})
+        );
+    }
+
+    #[tokio::test]
+    async fn plan_updates_carry_the_whole_list() {
+        let (mut s, _) = connect(SessionSpec::default()).await;
+        s.send("plan".into()).await.unwrap();
+        let plans: Vec<_> = drain(&mut s)
+            .await
+            .into_iter()
+            .filter(|e| matches!(e, HarnessEvent::Plan { .. }))
+            .collect();
+        let step = |title: &str, status| PlanStep {
+            title: title.into(),
+            status,
+        };
+        assert_eq!(
+            plans,
+            vec![
+                HarnessEvent::Plan {
+                    steps: vec![
+                        step("Read", PlanStatus::Completed),
+                        step("Write", PlanStatus::InProgress),
+                        step("Test", PlanStatus::Pending),
+                    ]
+                },
+                HarnessEvent::Plan { steps: vec![] },
+            ]
         );
     }
 

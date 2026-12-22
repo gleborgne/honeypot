@@ -64,6 +64,7 @@ fn spawn(profile: &str, key: Option<&str>) -> ToolRequest {
         key: key.map(str::to_owned),
         label: Some("Helping".into()),
         worktree: None,
+        items: Vec::new(),
     }
 }
 

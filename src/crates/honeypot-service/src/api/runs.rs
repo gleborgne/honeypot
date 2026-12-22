@@ -126,9 +126,9 @@ pub(crate) fn summary_path(core: &Core, execution: &ExecutionId) -> Option<PathB
 /// Steps of the root scope of a run: done, total, the one running now.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct StepsBrief {
-    done: usize,
-    total: usize,
-    current: Option<String>,
+    pub done: usize,
+    pub total: usize,
+    pub current: Option<String>,
 }
 
 pub(crate) fn steps_brief(state: &ExecutionState) -> StepsBrief {
@@ -224,7 +224,7 @@ impl RunHost for Host {
     }
 }
 
-fn api_to_tool(e: ApiError) -> ToolError {
+pub(super) fn api_to_tool(e: ApiError) -> ToolError {
     match e.status {
         StatusCode::NOT_FOUND => ToolError::not_found(e.message),
         StatusCode::CONFLICT => ToolError::refused(e.message),

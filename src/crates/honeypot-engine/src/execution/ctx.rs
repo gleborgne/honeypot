@@ -53,6 +53,8 @@ pub(crate) struct Services {
     pub chats: crate::chat::Chats,
     /// What starts the runs agents ask for, injected by the service.
     pub runs: std::sync::RwLock<Option<Arc<dyn crate::runs::RunHost>>>,
+    /// What stores the documents of the tasks, injected by the service.
+    pub documents: std::sync::RwLock<Option<Arc<dyn crate::documents::DocumentHost>>>,
     /// The host of the concierge's tools (§17), injected by the service.
     pub concierge: std::sync::RwLock<Option<Arc<dyn crate::concierge::ConciergeHost>>>,
 }
@@ -60,6 +62,13 @@ pub(crate) struct Services {
 impl Services {
     pub fn run_host(&self) -> Option<Arc<dyn crate::runs::RunHost>> {
         self.runs
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn document_host(&self) -> Option<Arc<dyn crate::documents::DocumentHost>> {
+        self.documents
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
@@ -248,7 +257,6 @@ pub(crate) struct ExecutionCtx {
     claims: Mutex<BTreeMap<String, BTreeSet<AgentId>>>,
     loop_exits: Mutex<HashSet<StepId>>,
     feedback_target: Mutex<Option<StepId>>,
-    pub scratchpad_lock: Mutex<()>,
     /// Held while the agent tree changes shape (see `team`).
     pub spawn_lock: Mutex<()>,
     pub abort: Mutex<Option<AbortHandle>>,
@@ -296,7 +304,6 @@ impl ExecutionCtx {
             claims: Mutex::new(BTreeMap::new()),
             loop_exits: Mutex::new(HashSet::new()),
             feedback_target: Mutex::new(None),
-            scratchpad_lock: Mutex::new(()),
             spawn_lock: Mutex::new(()),
             abort: Mutex::new(None),
             done: watch::Sender::new(false),
@@ -834,6 +841,7 @@ impl ExecutionCtx {
                     parent,
                     label,
                     worktree: place.worktree.clone(),
+                    progress: None,
                 },
                 slot: Arc::clone(&slot),
                 scope: scope.clone(),
@@ -861,6 +869,29 @@ impl ExecutionCtx {
     /// so their ids (`dev-3`) never collide.
     pub fn skip_agent_ids(&self, used: u64) {
         self.next_agent.fetch_max(used + 1, Ordering::SeqCst);
+    }
+
+    /// Journals where the agent is in its work, when it moved.
+    pub fn set_agent_progress(
+        &self,
+        id: &AgentId,
+        progress: honeypot_core::Progress,
+    ) -> Result<(), EngineError> {
+        let step = self
+            .with_agent(id, |e| {
+                let moved = e.info.progress.as_ref() != Some(&progress);
+                e.info.progress = Some(progress.clone());
+                moved.then(|| e.info.step.clone())
+            })
+            .flatten();
+        match step {
+            Some(step) => self.append(ExecutionEvent::AgentProgress {
+                step,
+                agent: id.to_string(),
+                progress,
+            }),
+            None => Ok(()),
+        }
     }
 
     pub fn set_agent_status(&self, id: &AgentId, status: AgentStatus) {
@@ -1048,16 +1079,5 @@ impl ExecutionCtx {
             .iter()
             .map(|(p, s)| (p.clone(), s.iter().cloned().collect()))
             .collect()
-    }
-
-    pub fn scratchpad_path(&self, project: bool) -> PathBuf {
-        if project {
-            self.services
-                .layout
-                .project_dir(&self.project)
-                .join("scratchpad.md")
-        } else {
-            self.folder.run_dir(&self.id).join("scratchpad.md")
-        }
     }
 }
