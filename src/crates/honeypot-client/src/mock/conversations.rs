@@ -1,0 +1,235 @@
+//! The demo's agent sessions and chats.
+
+use super::*;
+use crate::mock::board;
+use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId};
+use jiff::Timestamp;
+
+impl MockClient {
+    pub(super) fn demo_send_message(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        message: OutgoingMessage,
+    ) -> ClientResult<MessageDelivery> {
+        let mut s = self.lock();
+        let entries = s
+            .agent_chats
+            .iter_mut()
+            .find(|(id, _)| id == agent)
+            .map(|(_, entries)| entries)
+            .ok_or_else(|| ClientError::NotFound(agent.to_owned()))?;
+        converse(entries, &message, "(réponse simulée de l'agent)");
+        let entry = LogEntry {
+            time: clock(s.log.len()),
+            kind: LogKind::You,
+            text: format!("« {} » ({agent})", message.text),
+            fact: LogFact::Instruction,
+            ..Default::default()
+        };
+        s.log.push(entry.clone());
+        let event = ServiceEvent::Log {
+            execution: execution.clone(),
+            entry,
+        };
+        s.subscribers.retain(|tx| tx.send(event.clone()).is_ok());
+        s.changed();
+        Ok(MessageDelivery::Immediate)
+    }
+
+    pub(super) fn demo_sessions(&self, execution: &ExecutionId) -> ClientResult<Vec<AgentSession>> {
+        let task = task_of_exec(execution);
+        let s = self.lock();
+        if task.as_str() == board::BIG_TASK {
+            return Ok(board::sessions(&s));
+        }
+        if task.as_str() != LIVE_TASK {
+            return Ok(Vec::new());
+        }
+        Ok(azure_lanes()
+            .into_iter()
+            .map(|lane| {
+                let entries = s
+                    .agent_chats
+                    .iter()
+                    .find(|(id, _)| id == &lane.name)
+                    .map_or(0, |(_, e)| e.len());
+                let (harness, model) = lane
+                    .harness
+                    .split_once(" · ")
+                    .map_or((lane.harness.clone(), None), |(h, m)| {
+                        (h.to_owned(), Some(m.to_owned()))
+                    });
+                AgentSession {
+                    name: lane
+                        .name
+                        .trim_end_matches(|c: char| c.is_ascii_digit() || c == '-')
+                        .into(),
+                    agent: lane.name,
+                    step: "implementation".into(),
+                    harness,
+                    model,
+                    messages: entries,
+                    live: (lane.status != LaneStatus::Finished).then_some(LiveSession {
+                        busy: lane.status == LaneStatus::Writing,
+                        accepts_images: true,
+                        queues_mid_turn: false,
+                    }),
+                }
+            })
+            .collect())
+    }
+
+    pub(super) fn demo_transcript(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+    ) -> ClientResult<AgentTranscript> {
+        let live = self
+            .sessions(execution)?
+            .into_iter()
+            .find(|s| s.agent == agent)
+            .ok_or_else(|| ClientError::NotFound(agent.to_owned()))?
+            .live;
+        let entries = self
+            .lock()
+            .agent_chats
+            .iter()
+            .find(|(id, _)| id == agent)
+            .map(|(_, e)| e.clone())
+            .unwrap_or_default();
+        Ok(AgentTranscript {
+            agent: agent.to_owned(),
+            live,
+            entries,
+        })
+    }
+
+    pub(super) fn demo_chats(&self, _project: &ProjectId) -> ClientResult<Vec<ChatSummary>> {
+        Ok(self
+            .lock()
+            .chats
+            .iter()
+            .map(|c| c.summary.clone())
+            .collect())
+    }
+
+    pub(super) fn demo_chat(&self, chat: &ChatId) -> ClientResult<ChatDetail> {
+        self.lock()
+            .chats
+            .iter()
+            .find(|c| &c.summary.id == chat)
+            .cloned()
+            .ok_or_else(|| ClientError::NotFound(chat.to_string()))
+    }
+
+    pub(super) fn demo_create_chat(
+        &self,
+        _project: &ProjectId,
+        options: NewChat,
+    ) -> ClientResult<ChatId> {
+        let mut s = self.lock();
+        let id = ChatId::from(format!("chat-new-{}", s.next_id));
+        s.next_id += 1;
+        // The demo project has a `chat` agent on claude · sonnet.
+        let harness = options.harness.as_deref().unwrap_or("claude");
+        let model = options
+            .model
+            .as_deref()
+            .or(options.harness.is_none().then_some("sonnet"));
+        s.chats.insert(
+            0,
+            ChatDetail {
+                summary: ChatSummary {
+                    id: id.clone(),
+                    title: String::new(),
+                    agent: api::harness_label(harness, model),
+                    agent_def: "chat".into(),
+                    minutes_ago: 0,
+                },
+                entries: Vec::new(),
+                live: None,
+                writing: None,
+                home: "~/HoneyPot/projects/honeypot".into(),
+                changed: Vec::new(),
+            },
+        );
+        s.changed();
+        Ok(id)
+    }
+
+    pub(super) fn demo_send_chat(
+        &self,
+        chat: &ChatId,
+        message: OutgoingMessage,
+    ) -> ClientResult<MessageDelivery> {
+        let mut s = self.lock();
+        let detail = s
+            .chats
+            .iter_mut()
+            .find(|c| &c.summary.id == chat)
+            .ok_or_else(|| ClientError::NotFound(chat.to_string()))?;
+        if detail.summary.title.is_empty() {
+            detail.summary.title = message.text.chars().take(48).collect();
+        }
+        converse(
+            &mut detail.entries,
+            &message,
+            "(réponse simulée du faux agent)",
+        );
+        detail.live = Some(LiveSession {
+            busy: false,
+            accepts_images: true,
+            queues_mid_turn: false,
+        });
+        detail.summary.minutes_ago = 0;
+        s.changed();
+        Ok(MessageDelivery::Immediate)
+    }
+
+    pub(super) fn demo_answer_chat(
+        &self,
+        chat: &ChatId,
+        request: &RequestId,
+        allow: bool,
+    ) -> ClientResult<()> {
+        let mut s = self.lock();
+        let detail = s
+            .chats
+            .iter_mut()
+            .find(|c| &c.summary.id == chat)
+            .ok_or_else(|| ClientError::NotFound(chat.to_string()))?;
+        for entry in &mut detail.entries {
+            if let TranscriptItem::Permission {
+                request: r,
+                decision,
+                answered_at,
+                ..
+            } = &mut entry.item
+                && r == request
+            {
+                *answered_at = Some(Timestamp::now());
+                *decision = Some(if allow {
+                    honeypot_core::PermissionDecision::AllowOnce
+                } else {
+                    honeypot_core::PermissionDecision::Deny
+                });
+            }
+        }
+        s.changed();
+        Ok(())
+    }
+
+    pub(super) fn demo_stop_chat(&self, chat: &ChatId) -> ClientResult<()> {
+        let mut s = self.lock();
+        let detail = s
+            .chats
+            .iter_mut()
+            .find(|c| &c.summary.id == chat)
+            .ok_or_else(|| ClientError::NotFound(chat.to_string()))?;
+        detail.live = None;
+        detail.writing = None;
+        s.changed();
+        Ok(())
+    }
+}

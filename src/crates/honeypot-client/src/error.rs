@@ -1,0 +1,55 @@
+//! Why a client call failed, with the translated text of the error banner.
+
+use std::fmt;
+
+/// Why a client call failed. [`fmt::Display`] gives the translated text of the error banner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientError {
+    /// The service cannot be reached.
+    Unavailable(String),
+    /// The service refused the token.
+    Unauthorized,
+    /// The service answered with an error: its stable `code` and English `message`.
+    Api {
+        code: String,
+        message: String,
+    },
+    /// The answer could not be read.
+    BadResponse(String),
+    NotFound(String),
+    /// Not in the cache yet: a background fetch is on its way (nothing to show to the user).
+    Loading,
+    /// A date and time typed by the user could not be read (the text as typed).
+    BadDate(String),
+}
+
+impl fmt::Display for ClientError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let tr = honeypot_i18n::translate;
+        let text = match self {
+            Self::Unavailable(why) => tr("ui.error.unavailable", &[("detail", why.clone())]),
+            Self::Unauthorized => tr("ui.error.unauthorized", &[]),
+            Self::Api { code, .. } => {
+                // The service's codes are translated in the `api.error.*` catalogue.
+                let key = format!("api.error.{code}");
+                let known = tr(&key, &[]);
+                if known == key {
+                    // A code this app does not know (a newer service): a translated sentence
+                    // with the code; the English message is for the logs.
+                    tr("ui.error.api_unknown", &[("code", code.clone())])
+                } else {
+                    tr("ui.error.api", &[("detail", known)])
+                }
+            }
+            Self::BadResponse(why) => tr("ui.error.bad_response", &[("detail", why.clone())]),
+            Self::NotFound(what) => tr("ui.error.not_found", &[("what", what.clone())]),
+            Self::Loading => tr("ui.error.loading", &[]),
+            Self::BadDate(text) => tr("ui.error.bad_date", &[("value", text.clone())]),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for ClientError {}
+
+pub type ClientResult<T> = Result<T, ClientError>;

@@ -1,0 +1,179 @@
+//! [`BoardClient`](super::BoardClient) over the service's HTTP API.
+
+use super::*;
+use crate::http::{HttpClient, segment};
+use crate::{ClientError, ClientResult, OutgoingMessage, api};
+use honeypot_core::{AgentRef, ItemStatus, ProjectId, RequestId, TaskId};
+use reqwest::Method;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::json;
+
+fn task_path(task: &TaskId) -> String {
+    format!("/tasks/{}", segment(task.as_str()))
+}
+
+fn item_path(task: &TaskId, document: &str, item: &str) -> String {
+    format!(
+        "{}/documents/{}/items/{}",
+        task_path(task),
+        segment(document),
+        segment(item)
+    )
+}
+
+/// How many thread entries a screen shows; what waits for the human comes whatever its age.
+const THREAD_LIMIT: usize = 300;
+
+#[derive(Deserialize)]
+struct Created {
+    id: TaskId,
+}
+
+#[derive(Deserialize)]
+struct Accepted {
+    task: TaskId,
+}
+
+fn parse<T: DeserializeOwned>(text: &str) -> ClientResult<T> {
+    serde_json::from_str(text).map_err(|e| ClientError::BadResponse(e.to_string()))
+}
+
+impl BoardClient for HttpClient {
+    fn board(&self) -> ClientResult<Vec<BoardTask>> {
+        self.get("/tasks?include_closed=true")
+    }
+
+    fn board_task(&self, task: &TaskId) -> ClientResult<BoardTask> {
+        self.get(&task_path(task))
+    }
+
+    fn add_task(&self, new: NewTask) -> ClientResult<TaskId> {
+        let body = json!({
+            "title": new.title,
+            "description": new.description,
+            "projects": new.projects,
+        });
+        let text = self.send(Method::POST, "/tasks", Some(&body))?;
+        Ok(parse::<Created>(&text)?.id)
+    }
+
+    fn change_task(&self, task: &TaskId, change: TaskChange) -> ClientResult<()> {
+        let mut body = serde_json::Map::new();
+        if let Some(title) = change.title {
+            body.insert("title".into(), json!(title));
+        }
+        if let Some(description) = change.description {
+            body.insert("description".into(), json!(description));
+        }
+        if let Some(criteria) = change.criteria {
+            body.insert("success_criteria".into(), json!(criteria));
+        }
+        self.send(Method::PATCH, &task_path(task), Some(&body.into()))?;
+        Ok(())
+    }
+
+    fn accept_proposal(&self, proposal: &RequestId) -> ClientResult<TaskId> {
+        let path = format!("/proposals/{}/accept", segment(proposal.as_str()));
+        let text = self.send(Method::POST, &path, Some(&json!({})))?;
+        Ok(parse::<Accepted>(&text)?.task)
+    }
+
+    fn link_projects(&self, task: &TaskId, projects: Vec<ProjectId>) -> ClientResult<()> {
+        self.send(
+            Method::PUT,
+            &format!("{}/projects", task_path(task)),
+            Some(&json!({ "projects": projects })),
+        )?;
+        Ok(())
+    }
+
+    fn schedule_task(
+        &self,
+        task: &TaskId,
+        at: &str,
+        options: crate::LaunchOptions,
+    ) -> ClientResult<()> {
+        self.schedule(task, at, &options)
+    }
+
+    fn unschedule_task(&self, task: &TaskId) -> ClientResult<()> {
+        self.send(
+            Method::DELETE,
+            &format!("{}/schedule", task_path(task)),
+            None,
+        )?;
+        Ok(())
+    }
+
+    fn add_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        let path = format!("{}/dependencies/{}", task_path(task), segment(on.as_str()));
+        self.send(Method::PUT, &path, None)?;
+        Ok(())
+    }
+
+    fn remove_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        let path = format!("{}/dependencies/{}", task_path(task), segment(on.as_str()));
+        self.send(Method::DELETE, &path, None)?;
+        Ok(())
+    }
+
+    fn deletion_preview(&self, task: &TaskId) -> ClientResult<DeletionPreview> {
+        self.get(&format!("{}/deletion", task_path(task)))
+    }
+
+    fn delete_task(&self, task: &TaskId, token: &str) -> ClientResult<DeletionReport> {
+        let path = format!("{}?confirm={}", task_path(task), segment(token));
+        parse(&self.send(Method::DELETE, &path, None)?)
+    }
+
+    fn thread(&self, task: &TaskId) -> ClientResult<TaskThread> {
+        self.get(&format!("{}/thread?limit={THREAD_LIMIT}", task_path(task)))
+    }
+
+    fn write_to_task(
+        &self,
+        task: &TaskId,
+        message: OutgoingMessage,
+        to: Option<AgentRef>,
+    ) -> ClientResult<Written> {
+        let mut body = api::message_body(&message);
+        if let Some(to) = to {
+            body["to"] = json!(to);
+        }
+        let path = format!("{}/messages", task_path(task));
+        parse(&self.send(Method::POST, &path, Some(&body))?)
+    }
+
+    fn task_agents(&self, task: &TaskId) -> ClientResult<Vec<RunAgents>> {
+        self.get(&format!("{}/agents", task_path(task)))
+    }
+
+    fn documents(&self, task: &TaskId) -> ClientResult<Vec<DocumentSummary>> {
+        self.get(&format!("{}/documents", task_path(task)))
+    }
+
+    fn document(&self, task: &TaskId, name: &str) -> ClientResult<DocumentDetail> {
+        self.get(&format!("{}/documents/{}", task_path(task), segment(name)))
+    }
+
+    fn set_item(
+        &self,
+        task: &TaskId,
+        document: &str,
+        item: &str,
+        status: ItemStatus,
+        note: Option<String>,
+    ) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            &item_path(task, document, item),
+            Some(&json!({ "status": status, "note": note })),
+        )?;
+        Ok(())
+    }
+
+    fn notes(&self, task: &TaskId) -> ClientResult<Vec<TaskNote>> {
+        self.get(&format!("{}/notes", task_path(task)))
+    }
+}

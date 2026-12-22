@@ -1,0 +1,238 @@
+//! Decisions, alerts and proposals of the inbox, verdicts and answers.
+
+use super::*;
+use honeypot_core::{RequestId, StepId, TaskId};
+use jiff::Timestamp;
+use serde_json::{Value, json};
+
+/// Short text of a tool input: the command, the file, or the compact JSON.
+pub fn input_summary(input: Option<&Value>) -> String {
+    let Some(input) = input else {
+        return String::new();
+    };
+    for key in ["command", "file_path", "path", "url", "pattern", "query"] {
+        if let Some(text) = input.get(key).and_then(Value::as_str) {
+            return text.to_owned();
+        }
+    }
+    match input {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
+    let p = &item.pending;
+    let prompt = p.prompt.clone().unwrap_or_default();
+    let body = match p.kind.as_str() {
+        "permission" => DecisionBody::Permission {
+            agent: p.agent.clone().unwrap_or_default(),
+            command: {
+                let tool = p.tool.clone().unwrap_or_default();
+                let input = input_summary(p.input.as_ref());
+                if input.is_empty() {
+                    tool
+                } else {
+                    format!("{tool}: {input}")
+                }
+            },
+            // Claude Code's tools carry a one-line `description` of what the call is for.
+            reason: p
+                .input
+                .as_ref()
+                .and_then(|i| i.get("description"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            tool: p.tool.clone().unwrap_or_default(),
+            input: p.input.clone().unwrap_or(Value::Null),
+        },
+        "review" => DecisionBody::DiffReview {
+            summary: prompt,
+            files: 0,
+        },
+        "step_failure" | "loop_max" => DecisionBody::StepFailure {
+            agent: p.agent.clone(),
+            error: prompt,
+        },
+        _ => DecisionBody::Question {
+            text: prompt,
+            options: p.options.clone(),
+        },
+    };
+    Decision {
+        id: p.request.clone(),
+        execution: item.execution.clone(),
+        task: item.task.clone(),
+        task_title: item.task_title.clone().unwrap_or_default(),
+        project: item.project.clone(),
+        project_name: item.project_name.clone().unwrap_or_default(),
+        step: p.step.clone(),
+        minutes_ago: minutes_between(p.requested_at, now),
+        body,
+        overdue: item.overdue,
+        concierge_until: item.concierge_until,
+    }
+}
+
+/// A stall alert as an inbox decision (its id is the alert id). `None` for a rule this client
+/// does not know (a newer service): the card would say nothing useful.
+pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
+    let rule = match item.rule.as_str() {
+        "no_progress" => StallRule::NoProgress,
+        "repeated_error" => StallRule::RepeatedError,
+        "loop_near_max" => StallRule::LoopNearMax,
+        _ => return None,
+    };
+    Some(Decision {
+        id: RequestId::from(item.id.as_str()),
+        execution: item.execution.clone(),
+        task: item.task.clone(),
+        task_title: item.task_title.clone().unwrap_or_default(),
+        project: item.project.clone(),
+        project_name: item.project_name.clone().unwrap_or_default(),
+        step: item.step.clone().unwrap_or_else(|| StepId::from("")),
+        minutes_ago: minutes_between(item.since, now),
+        body: DecisionBody::StuckAlert {
+            rule,
+            agent: item.agent.clone().filter(|a| !a.is_empty()),
+            details: StallDetails {
+                minutes: item.details.minutes,
+                count: item.details.count,
+                error: item.details.error.clone(),
+                iteration: item.details.iteration,
+                max_iterations: item.details.max_iterations,
+            },
+        },
+        overdue: false,
+        concierge_until: None,
+    })
+}
+
+/// A task proposal as an inbox decision (its id is the proposal id).
+pub fn proposal_decision(item: &ApiProposalItem, now: Timestamp) -> Decision {
+    Decision {
+        id: RequestId::from(item.id.as_str()),
+        execution: item.execution.clone(),
+        task: item.task.clone().unwrap_or_else(|| TaskId::from("")),
+        task_title: item.task_title.clone().unwrap_or_default(),
+        project: item.project.clone(),
+        project_name: item.project_name.clone().unwrap_or_default(),
+        step: item.proposal.step.clone(),
+        minutes_ago: minutes_between(item.proposed_at, now),
+        body: DecisionBody::TaskProposal {
+            title: item.proposal.title.clone(),
+            description: item.proposal.description.clone(),
+            criteria: item.proposal.success_criteria.clone(),
+            proposed_by: item.proposal.proposed_by.clone(),
+        },
+        overdue: false,
+        concierge_until: None,
+    }
+}
+
+/// The call that answers a proposal: its path and body. `None` for the other answers.
+pub fn proposal_call(id: &RequestId, answer: &Answer) -> Option<(String, Value)> {
+    let base = format!("/proposals/{}", id.as_str());
+    match answer {
+        Answer::AcceptProposal(edits) => Some((
+            format!("{base}/accept"),
+            json!({
+                "title": edits.title,
+                "description": edits.description,
+                "success_criteria": edits.criteria,
+            }),
+        )),
+        Answer::DismissProposal => Some((format!("{base}/dismiss"), json!({}))),
+        _ => None,
+    }
+}
+
+/// Reads the `verdict` artifact (JSON written by `submit_verdict`). `None` when it cannot be
+/// understood: the screen then shows no verdict rather than a made-up one.
+pub fn parse_verdict(json: &str) -> Option<VerdictView> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let kind = match v.get("verdict")?.as_str()? {
+        "approved" => VerdictKind::Approved,
+        "changes_requested" => VerdictKind::ChangesRequested,
+        _ => return None,
+    };
+    let agent = v
+        .get("agent")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let points = v
+        .get("points")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let criteria = v
+        .get("criteria")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| {
+                    let met = c.get("met").and_then(Value::as_bool)?;
+                    Some(CriterionView {
+                        text: c.get("criterion")?.as_str()?.to_owned(),
+                        proof: if met {
+                            Proof::VerifiedBy(agent.clone())
+                        } else {
+                            Proof::NotMet(agent.clone())
+                        },
+                        checked: met,
+                        comment: c
+                            .get("comment")
+                            .and_then(Value::as_str)
+                            .filter(|t| !t.trim().is_empty())
+                            .map(str::to_owned),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(VerdictView {
+        kind,
+        agent,
+        points,
+        criteria,
+    })
+}
+
+/// Name of the most recent `verdict` artifact (`verdict`, or `<scope>/verdict` in a
+/// sub-orchestration).
+pub fn verdict_artifact(artifacts: &[ApiArtifact]) -> Option<String> {
+    artifacts
+        .iter()
+        .rev()
+        .find(|a| a.name == "verdict" || a.name.ends_with("/verdict"))
+        .map(|a| a.name.clone())
+}
+
+/// JSON body of `POST /inbox/{request}/answer`. `None` for [`Answer::PauseTask`]: nothing is
+/// answered, the execution is paused instead (the request waits).
+pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
+    let comment = answer.comment.clone().filter(|c| !c.trim().is_empty());
+    Some(match &answer.answer {
+        Answer::Allow(PermissionScope::Once) => json!({ "decision": "allow_once" }),
+        Answer::Allow(PermissionScope::Project) => json!({ "decision": "allow_always_project" }),
+        Answer::Allow(PermissionScope::Agent) => json!({ "decision": "allow_always_agent" }),
+        Answer::Deny => json!({ "decision": "deny" }),
+        Answer::Reply(text) => json!({ "kind": "reply", "text": text }),
+        Answer::Approve => json!({ "kind": "approve", "comment": comment }),
+        Answer::RequestChanges => {
+            json!({ "kind": "reject", "feedback": comment.unwrap_or_default() })
+        }
+        Answer::Retry => json!({ "kind": "retry" }),
+        Answer::Skip => json!({ "kind": "skip" }),
+        Answer::Abort => json!({ "kind": "abort" }),
+        // Pausing and answering a proposal do not go through this route.
+        Answer::PauseTask | Answer::AcceptProposal(_) | Answer::DismissProposal => return None,
+    })
+}

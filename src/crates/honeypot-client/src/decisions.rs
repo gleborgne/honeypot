@@ -1,0 +1,130 @@
+//! What waits for the human, and the answers sent back.
+
+use honeypot_core::{ExecutionId, ProjectId, RequestId, StepId, TaskId};
+use jiff::Timestamp;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DecisionBody {
+    Permission {
+        agent: String,
+        command: String,
+        reason: String,
+        /// The tool the agent asked for (`Bash`, `Edit`…), as the service sent it.
+        tool: String,
+        /// The tool input, as the service sent it (`Null` when absent).
+        input: serde_json::Value,
+    },
+    Question {
+        text: String,
+        options: Vec<String>,
+    },
+    PlanReview {
+        plan_file: String,
+        author: String,
+        title: String,
+        steps: Vec<String>,
+        criteria: Vec<String>,
+    },
+    DiffReview {
+        summary: String,
+        files: u32,
+    },
+    StepFailure {
+        agent: Option<String>,
+        error: String,
+    },
+    /// A task an agent proposed (`propose_task`); `Decision::id` is the proposal id.
+    TaskProposal {
+        title: String,
+        description: String,
+        criteria: Vec<String>,
+        proposed_by: String,
+    },
+    /// A stall rule fired on a running execution (`alerts` of the inbox, spec §17). Its id is
+    /// the alert id; the human reads it, acts elsewhere, or dismisses it.
+    StuckAlert {
+        rule: StallRule,
+        /// The agent the human can message, when the service knows which one.
+        agent: Option<String>,
+        details: StallDetails,
+    },
+}
+
+/// The stall rules without an LLM (spec §17, "Règles de blocage").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StallRule {
+    /// No durable event for a while on a running execution.
+    NoProgress,
+    /// The same tool or command error again and again in one step.
+    RepeatedError,
+    /// A loop starts its last allowed turn without an `approved` verdict.
+    LoopNearMax,
+}
+
+/// What the rule saw; only the keys of the rule are set.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StallDetails {
+    pub minutes: Option<u32>,
+    pub count: Option<u32>,
+    pub error: Option<String>,
+    pub iteration: Option<u32>,
+    pub max_iterations: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decision {
+    pub id: RequestId,
+    pub execution: ExecutionId,
+    /// Task the request belongs to (empty when the service could not tell).
+    pub task: TaskId,
+    pub task_title: String,
+    pub project: ProjectId,
+    /// Name of the project, empty when the service does not know it.
+    pub project_name: String,
+    pub step: StepId,
+    pub minutes_ago: u32,
+    pub body: DecisionBody,
+    /// The decision waits for longer than the human-wait threshold (`stall_alerts`).
+    pub overdue: bool,
+    /// The concierge tries to answer it until then; the human may answer anyway.
+    pub concierge_until: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionScope {
+    Once,
+    /// Remembered for every agent of the project.
+    Project,
+    /// Remembered for this agent, in every project.
+    Agent,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    Allow(PermissionScope),
+    Deny,
+    Reply(String),
+    PauseTask,
+    Approve,
+    RequestChanges,
+    Retry,
+    Skip,
+    Abort,
+    /// Accept a task proposal (with the edits of the human) and create the task.
+    AcceptProposal(ProposalEdits),
+    DismissProposal,
+}
+
+/// What the human wrote in the proposal before accepting it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProposalEdits {
+    pub title: String,
+    pub description: String,
+    pub criteria: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnswerRequest {
+    pub answer: Answer,
+    pub comment: Option<String>,
+}

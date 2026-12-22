@@ -1,0 +1,175 @@
+//! What several service calls share: journal and lanes, views, tasks and catalog.
+
+use super::*;
+use crate::api::{self, ApiCatalogEntry, ApiExecution, ApiTask};
+use honeypot_core::{ExecutionId, ProjectId, RequestId, TaskId};
+use jiff::Timestamp;
+use reqwest::Method;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+impl HttpClient {
+    // ------------------------------------------------------------ execution control, planning
+
+    /// Reads the journal events not read yet into the log cache.
+    pub(super) fn read_journal(&self, execution: &ExecutionId) -> ClientResult<()> {
+        let from = lock(&self.logs).get(execution).map_or(0, |l| l.seq) + 1;
+        let fresh: api::ApiEvents = self.get(&format!(
+            "/executions/{}/events?from={from}",
+            segment(execution.as_str())
+        ))?;
+        let mut logs = lock(&self.logs);
+        let log = logs.entry(execution.clone()).or_default();
+        for envelope in &fresh.events {
+            if envelope.seq <= log.seq {
+                continue;
+            }
+            log.seq = envelope.seq;
+            log.activity.record(&envelope.event);
+            log.entries.extend(api::log_entry(envelope));
+        }
+        Ok(())
+    }
+
+    /// Lanes of a live execution: its agents and their tool calls. Empty when it ended or the
+    /// service is older than the route.
+    pub(super) fn lanes(&self, exec: &ApiExecution) -> Vec<LaneView> {
+        if exec.is_final() {
+            return Vec::new();
+        }
+        let Ok(agents) = self
+            .get::<api::ApiAgents>(&format!("/executions/{}/agents", segment(exec.id.as_str())))
+        else {
+            return Vec::new();
+        };
+        // The lanes are as fresh as the log.
+        let _ = self.read_journal(&exec.id);
+        let waiting: Vec<String> = exec
+            .pending
+            .iter()
+            .filter(|p| p.kind == "permission")
+            .filter_map(|p| p.agent.clone())
+            .collect();
+        let logs = lock(&self.logs);
+        let activity = logs.get(&exec.id).map(|l| l.activity.clone());
+        api::lanes(&agents.agents, &activity.unwrap_or_default(), &waiting)
+    }
+
+    /// Plans the launch of a task at a time typed by the user.
+    pub(crate) fn schedule(
+        &self,
+        task: &TaskId,
+        at: &str,
+        options: &LaunchOptions,
+    ) -> ClientResult<()> {
+        let at = api::parse_local_time(at, Timestamp::now())?;
+        let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
+        self.send(
+            Method::PUT,
+            &format!("/tasks/{}/schedule", segment(task.as_str())),
+            Some(&json!({
+                "at": at.to_string(),
+                "orchestration": options.orchestration,
+                "mode": mode_name(options.mode),
+                "repos": repos,
+            })),
+        )?;
+        Ok(())
+    }
+
+    /// Pauses the execution that asked `request` (the inbox's "pause the task").
+    pub(super) fn pause_for(&self, request: &RequestId) -> ClientResult<()> {
+        let inbox: api::ApiInbox = self.get("/inbox")?;
+        let item = inbox
+            .items
+            .iter()
+            .find(|i| &i.pending.request == request)
+            .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
+        self.control(&item.execution, ControlAction::Pause)
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    pub(super) fn all_tasks(&self) -> ClientResult<Vec<ApiTask>> {
+        Ok(self.get::<api::ApiKanban>("/kanban")?.tasks())
+    }
+
+    pub(crate) fn task_detail(&self, task: &TaskId) -> ClientResult<ApiTask> {
+        self.get(&format!("/tasks/{}", segment(task.as_str())))
+    }
+
+    /// The execution changed: read it again next time.
+    pub(crate) fn forget(&self, id: &ExecutionId) {
+        lock(&self.finished).remove(id);
+    }
+
+    /// The cockpit view of any execution of a project.
+    pub(crate) fn view_of(
+        &self,
+        project: &ProjectId,
+        id: &ExecutionId,
+    ) -> ClientResult<ExecutionView> {
+        let exec = self.api_execution(id)?;
+        let defs = self.definitions(project);
+        let mut view = api::execution_view(&exec, defs.get(&exec.orchestration), Timestamp::now());
+        view.lanes = self.lanes(&exec);
+        // The header counts the changed files and lines; no diff yet (no worktree) counts zero.
+        if let Ok(diff) = self.diff(id) {
+            view.diff_stats = api::diff_stats(&diff);
+        }
+        Ok(view)
+    }
+
+    pub(super) fn api_execution(&self, id: &ExecutionId) -> ClientResult<ApiExecution> {
+        if let Some(exec) = lock(&self.finished).get(id) {
+            return Ok(exec.clone());
+        }
+        let exec: ApiExecution = self.get(&format!("/executions/{}", segment(id.as_str())))?;
+        if exec.is_final() {
+            lock(&self.finished).insert(id.clone(), exec.clone());
+        }
+        Ok(exec)
+    }
+
+    /// Catalog entries seen from a project (the root ones when the project left the root folder).
+    pub(super) fn catalog(
+        &self,
+        kind: &str,
+        project: Option<&ProjectId>,
+    ) -> ClientResult<Vec<ApiCatalogEntry>> {
+        if let Some(project) = project {
+            let scoped = self.get(&format!(
+                "/catalog/{kind}?project={}",
+                segment(project.as_str())
+            ));
+            match scoped {
+                Err(ClientError::Api { code, .. }) if code == "unknown_project" => {}
+                other => return other,
+            }
+        }
+        self.get(&format!("/catalog/{kind}"))
+    }
+
+    pub(super) fn definitions(&self, project: &ProjectId) -> HashMap<String, Value> {
+        self.catalog("orchestrations", Some(project))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| (e.name, e.definition))
+            .collect()
+    }
+
+    pub(super) fn start_in(
+        &self,
+        task: &TaskId,
+        options: &LaunchOptions,
+    ) -> ClientResult<ExecutionId> {
+        let mode = mode_name(options.mode);
+        // No repo listed means "all of them" for the service.
+        let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
+        let exec: ApiExecution = self.post(
+            &format!("/tasks/{}/executions", segment(task.as_str())),
+            &json!({ "orchestration": options.orchestration, "mode": mode, "repos": repos }),
+        )?;
+        Ok(exec.id)
+    }
+}

@@ -1,0 +1,112 @@
+//! [`BoardClient`](super::BoardClient) of the cached client: reads from the snapshot.
+
+use super::*;
+use crate::cache::{CachedClient, Key, Value};
+use crate::{ClientResult, OutgoingMessage};
+use honeypot_core::{AgentRef, ItemStatus, ProjectId, RequestId, TaskId};
+
+/// Reads a value of the cache; the last argument is a variant of [`Value`].
+macro_rules! cached {
+    ($client:expr, $key:expr, $variant:ident) => {
+        $client.read($key, |v| match v {
+            Value::$variant(x) => Some(x.clone()),
+            _ => None,
+        })
+    };
+}
+
+impl BoardClient for CachedClient {
+    fn board(&self) -> ClientResult<Vec<BoardTask>> {
+        cached!(self, Key::Board, Board)
+    }
+
+    fn board_task(&self, task: &TaskId) -> ClientResult<BoardTask> {
+        cached!(self, Key::BoardTask(task.clone()), BoardTask).map(|t| *t)
+    }
+
+    fn add_task(&self, new: NewTask) -> ClientResult<TaskId> {
+        self.wrote(self.inner().add_task(new))
+    }
+
+    fn change_task(&self, task: &TaskId, change: TaskChange) -> ClientResult<()> {
+        self.wrote(self.inner().change_task(task, change))
+    }
+
+    fn accept_proposal(&self, proposal: &RequestId) -> ClientResult<TaskId> {
+        self.wrote(self.inner().accept_proposal(proposal))
+    }
+
+    fn link_projects(&self, task: &TaskId, projects: Vec<ProjectId>) -> ClientResult<()> {
+        self.wrote(self.inner().link_projects(task, projects))
+    }
+
+    fn schedule_task(
+        &self,
+        task: &TaskId,
+        at: &str,
+        options: crate::LaunchOptions,
+    ) -> ClientResult<()> {
+        self.wrote(self.inner().schedule_task(task, at, options))
+    }
+
+    fn unschedule_task(&self, task: &TaskId) -> ClientResult<()> {
+        self.wrote(self.inner().unschedule_task(task))
+    }
+
+    fn add_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        self.wrote(self.inner().add_dependency(task, on))
+    }
+
+    fn remove_dependency(&self, task: &TaskId, on: &TaskId) -> ClientResult<()> {
+        self.wrote(self.inner().remove_dependency(task, on))
+    }
+
+    /// Always fresh: the human decides on it (call it off the UI thread).
+    fn deletion_preview(&self, task: &TaskId) -> ClientResult<DeletionPreview> {
+        self.inner().deletion_preview(task)
+    }
+
+    fn delete_task(&self, task: &TaskId, token: &str) -> ClientResult<DeletionReport> {
+        self.wrote(self.inner().delete_task(task, token))
+    }
+
+    fn thread(&self, task: &TaskId) -> ClientResult<TaskThread> {
+        cached!(self, Key::Thread(task.clone()), Thread).map(|t| *t)
+    }
+
+    fn write_to_task(
+        &self,
+        task: &TaskId,
+        message: OutgoingMessage,
+        to: Option<AgentRef>,
+    ) -> ClientResult<Written> {
+        self.wrote(self.inner().write_to_task(task, message, to))
+    }
+
+    fn task_agents(&self, task: &TaskId) -> ClientResult<Vec<RunAgents>> {
+        cached!(self, Key::TaskAgents(task.clone()), TaskAgents)
+    }
+
+    fn documents(&self, task: &TaskId) -> ClientResult<Vec<DocumentSummary>> {
+        cached!(self, Key::Documents(task.clone()), Documents)
+    }
+
+    fn document(&self, task: &TaskId, name: &str) -> ClientResult<DocumentDetail> {
+        cached!(self, Key::Document(task.clone(), name.to_owned()), Document).map(|d| *d)
+    }
+
+    fn set_item(
+        &self,
+        task: &TaskId,
+        document: &str,
+        item: &str,
+        status: ItemStatus,
+        note: Option<String>,
+    ) -> ClientResult<()> {
+        self.wrote(self.inner().set_item(task, document, item, status, note))
+    }
+
+    fn notes(&self, task: &TaskId) -> ClientResult<Vec<TaskNote>> {
+        cached!(self, Key::Notes(task.clone()), Notes)
+    }
+}
