@@ -1,0 +1,277 @@
+//! The [`DocumentHost`] given to the engine: what agents do with documents.
+
+use crate::api::runs::api_to_tool;
+use crate::core::{Core, TaskRuntime, lock};
+use crate::error::{ApiError, ApiResult};
+use honeypot_core::projection::TaskState;
+use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemStatus, TaskEvent, TaskId};
+use honeypot_engine::documents::excerpt;
+use honeypot_engine::tools::ToolError;
+use honeypot_engine::{
+    DocumentBrief, DocumentCaller, DocumentHost, ItemKey, NewDocument, Published,
+};
+use std::sync::{Arc, Weak};
+
+use super::{
+    adopt_edits, check_content, check_rewrite, check_status, clean, document, is_same, item,
+    may_decide, name_of, normalized, refused, store_version, text_of,
+};
+
+struct Host {
+    core: Weak<Core>,
+}
+
+/// Injects the host into the engine (at startup).
+pub(crate) fn install(core: &Arc<Core>) {
+    core.engine.set_document_host(Arc::new(Host {
+        core: Arc::downgrade(core),
+    }));
+}
+
+impl Host {
+    /// Runs `f` with the documents of the task up to date, one caller at a time.
+    fn with<T>(
+        &self,
+        task: &TaskId,
+        f: impl FnOnce(&Core, &TaskRuntime, &TaskState) -> ApiResult<T>,
+    ) -> Result<T, ToolError> {
+        let core = self
+            .core
+            .upgrade()
+            .ok_or_else(|| ToolError::refused("the service is stopping"))?;
+        with_documents(&core, task, |runtime, state| f(&core, runtime, state)).map_err(api_to_tool)
+    }
+}
+
+pub(super) fn with_documents<T>(
+    core: &Core,
+    task: &TaskId,
+    f: impl FnOnce(&TaskRuntime, &TaskState) -> ApiResult<T>,
+) -> ApiResult<T> {
+    let runtime = core.task(task)?;
+    let _guard = lock(&runtime.documents);
+    let state = adopt_edits(core, task, &runtime)?;
+    f(&runtime, &state)
+}
+
+/// What the concierge of the task reads: one document or a part of it; the list without a name.
+pub(crate) fn part(
+    core: &Core,
+    task: &TaskId,
+    name: Option<&str>,
+    section: Option<&str>,
+    item: Option<&str>,
+) -> ApiResult<serde_json::Value> {
+    with_documents(core, task, |runtime, state| {
+        let view = match name {
+            None => serde_json::to_value(briefs(state)),
+            Some(name) => {
+                let name = name_of(name)?;
+                let record = document(state, &name)?;
+                let text = text_of(runtime, &name, record.version)?;
+                let found = excerpt(name, record, &text, section, item)
+                    .map_err(|e| ApiError::invalid("invalid_document", e.message))?;
+                serde_json::to_value(found)
+            }
+        };
+        view.map_err(ApiError::internal)
+    })
+}
+
+/// The stored name and the current text of a document.
+pub(crate) fn text(core: &Core, task: &TaskId, name: &str) -> ApiResult<(String, String)> {
+    with_documents(core, task, |runtime, state| {
+        let name = name_of(name)?;
+        let version = document(state, &name)?.version;
+        let text = text_of(runtime, &name, version)?;
+        Ok((name, text))
+    })
+}
+
+fn briefs(state: &TaskState) -> Vec<DocumentBrief> {
+    let documents = state.documents.iter();
+    documents
+        .map(|(name, d)| DocumentBrief {
+            name: name.clone(),
+            kind: d.kind,
+            title: d.title.clone(),
+            summary: d.summary.clone(),
+            version: d.version,
+            items: d.counts(),
+        })
+        .collect()
+}
+
+impl DocumentHost for Host {
+    fn list(&self, task: &TaskId) -> Vec<DocumentBrief> {
+        self.with(task, |_, _, state| Ok(briefs(state)))
+            .unwrap_or_default()
+    }
+
+    fn read(&self, task: &TaskId, name: &str) -> Result<(DocumentRecord, String), ToolError> {
+        self.with(task, |_, runtime, state| {
+            let name = name_of(name)?;
+            let record = document(state, &name)?;
+            Ok((record.clone(), text_of(runtime, &name, record.version)?))
+        })
+    }
+
+    fn publish(&self, by: &DocumentCaller, new: NewDocument) -> Result<Published, ToolError> {
+        self.with(&by.task, |core, runtime, state| {
+            publish_for_agent(core, runtime, state, by, new)
+        })
+    }
+
+    fn update_item(
+        &self,
+        by: &DocumentCaller,
+        key: &ItemKey,
+        status: ItemStatus,
+        note: Option<String>,
+    ) -> Result<(), ToolError> {
+        self.with(&by.task, |core, _, state| {
+            let found = item(state, key)?;
+            let note = clean(note);
+            let agent = check_status(core, by, key, found, status, note.as_deref())?;
+            let event = TaskEvent::ItemUpdated {
+                document: key.document.clone(),
+                item: found.id.clone(),
+                status,
+                by: Actor::Agent(by.agent.clone()),
+                note,
+                agent,
+            };
+            core.append_task(&by.task, event).map(|_| ())
+        })
+    }
+
+    fn assignable(&self, by: &DocumentCaller, items: &[ItemKey]) -> Result<Vec<String>, ToolError> {
+        self.with(&by.task, |core, _, state| {
+            items
+                .iter()
+                .map(|key| check_assign(core, by, state, key).map(|i| i.title.clone()))
+                .collect()
+        })
+    }
+
+    fn assign(
+        &self,
+        by: &DocumentCaller,
+        to: &AgentRef,
+        items: &[ItemKey],
+    ) -> Result<(), ToolError> {
+        self.with(&by.task, |core, _, state| {
+            let mut ids = Vec::new();
+            for key in items {
+                ids.push(check_assign(core, by, state, key)?.id.clone());
+            }
+            for (key, item) in items.iter().zip(ids) {
+                let event = TaskEvent::ItemUpdated {
+                    document: key.document.clone(),
+                    item,
+                    status: ItemStatus::Doing,
+                    by: Actor::Agent(by.agent.clone()),
+                    note: None,
+                    agent: Some(to.clone()),
+                };
+                core.append_task(&by.task, event)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn unfinished(&self, agent: &DocumentCaller) -> Vec<(ItemKey, String)> {
+        self.with(&agent.task, |_, _, state| {
+            let mut out = Vec::new();
+            for (name, record) in &state.documents {
+                for item in &record.items {
+                    if item.status == ItemStatus::Doing && item.agent.as_ref() == Some(&agent.agent)
+                    {
+                        let key = ItemKey {
+                            document: name.clone(),
+                            item: item.id.clone(),
+                        };
+                        out.push((key, item.title.clone()));
+                    }
+                }
+            }
+            Ok(out)
+        })
+        .unwrap_or_default()
+    }
+}
+
+fn check_assign<'a>(
+    core: &Core,
+    by: &DocumentCaller,
+    state: &'a TaskState,
+    key: &ItemKey,
+) -> ApiResult<&'a ItemRecord> {
+    let found = item(state, key)?;
+    if found.status.is_handled() {
+        return Err(refused(format!(
+            "`{key}` is already `{}`: set it back to `todo` first, with the reason",
+            found.status.as_str()
+        )));
+    }
+    if let Some(owner) = &found.agent
+        && !may_decide(core, by, owner)
+    {
+        return Err(refused(format!(
+            "`{key}` is already in the hands of {}",
+            owner.agent
+        )));
+    }
+    Ok(found)
+}
+
+fn publish_for_agent(
+    core: &Core,
+    runtime: &TaskRuntime,
+    state: &TaskState,
+    by: &DocumentCaller,
+    mut new: NewDocument,
+) -> ApiResult<Published> {
+    if new.artifact {
+        // Two runs of one task often use the same recipe, so the same names.
+        let board = core.board();
+        let origin = board
+            .tasks
+            .get(&by.task)
+            .and_then(|t| t.execution(&by.agent.execution))
+            .and_then(|run| run.origin.as_ref());
+        if let Some(origin) = origin {
+            new.name = format!("{}-{}", origin.key, new.name);
+        }
+    }
+    new.name = name_of(&new.name)?;
+    new.title = new.title.trim().to_owned();
+    new.summary = new.summary.trim().to_owned();
+    check_content(&new)?;
+    if new.summary.is_empty() && !new.artifact {
+        return Err(ApiError::invalid(
+            "invalid_document",
+            "the summary is empty: one or two sentences for whoever does not open the document",
+        ));
+    }
+    let current = state.documents.get(&new.name);
+    new.items = normalized(new.items, current);
+    let version = match current {
+        None => 1,
+        Some(record) => {
+            let text = text_of(runtime, &new.name, record.version)?;
+            if is_same(record, &new, &text) {
+                return Ok(Published {
+                    name: new.name,
+                    version: record.version,
+                });
+            }
+            check_rewrite(core, by, &new, record)?;
+            record.version + 1
+        }
+    };
+    let name = new.name.clone();
+    let author = Actor::Agent(by.agent.clone());
+    store_version(core, &by.task, runtime, author, version, new)?;
+    Ok(Published { name, version })
+}

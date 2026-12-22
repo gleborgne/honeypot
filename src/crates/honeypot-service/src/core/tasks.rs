@@ -1,0 +1,188 @@
+//! The tasks and their board.
+
+use crate::error::{ApiError, ApiResult};
+use honeypot_core::{
+    DocumentKind, EventEnvelope, ItemCounts, ProjectId, TaskBoard, TaskEvent, TaskId, TaskState,
+};
+use honeypot_store::TaskLayout;
+use std::sync::{Arc, Mutex};
+
+use super::{Core, Frame, Journal, lock};
+
+/// A task: its folder and its journal.
+pub struct TaskRuntime {
+    pub folder: TaskLayout,
+    /// Held while the task is launched, resumed or deleted: one at a time.
+    pub gate: tokio::sync::Mutex<()>,
+    /// Held while the documents are read or written: their files and the journal agree.
+    pub documents: Mutex<()>,
+    pub(super) journal: Mutex<Journal<TaskState>>,
+}
+
+impl TaskRuntime {
+    pub fn state(&self) -> TaskState {
+        lock(&self.journal).state().clone()
+    }
+
+    /// How many documents the task has, their items, and those of its plans only.
+    pub fn documents_summary(&self) -> (usize, ItemCounts, ItemCounts) {
+        let journal = lock(&self.journal);
+        let documents = &journal.state().documents;
+        let items = documents.values().flat_map(|d| &d.items);
+        let plans = documents.values().filter(|d| d.kind == DocumentKind::Plan);
+        (
+            documents.len(),
+            ItemCounts::of(items),
+            ItemCounts::of(plans.flat_map(|d| &d.items)),
+        )
+    }
+}
+
+/// What a new task starts with.
+#[derive(Debug, Default)]
+pub struct NewTask {
+    pub title: String,
+    /// Linked projects, the main one first.
+    pub projects: Vec<ProjectId>,
+    pub description: String,
+    pub success_criteria: Vec<String>,
+    pub ticket_url: Option<String>,
+}
+
+impl Core {
+    // -- tasks --------------------------------------------------------------
+
+    /// Every task, of every project.
+    pub fn board(&self) -> Arc<TaskBoard> {
+        Arc::clone(&lock(&self.board))
+    }
+
+    /// The board, for a request about `project`: refused when it is not added. It still
+    /// holds the tasks of the other projects (dependencies cross them).
+    pub fn project_board(&self, project: &ProjectId) -> ApiResult<Arc<TaskBoard>> {
+        self.project(project)?;
+        Ok(self.board())
+    }
+
+    /// Called after every write, once its journal is released. The lock is held while the
+    /// states are read, so a board never replaces a more recent one.
+    pub(super) fn refresh_board(&self) {
+        let mut board = lock(&self.board);
+        let runtimes: Vec<Arc<TaskRuntime>> = lock(&self.tasks).values().cloned().collect();
+        let order = lock(&self.global).state().todo_order.clone();
+        *board = Arc::new(TaskBoard::new(runtimes.iter().map(|t| t.state()), &order));
+    }
+
+    pub fn task(&self, id: &TaskId) -> ApiResult<Arc<TaskRuntime>> {
+        lock(&self.tasks)
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::not_found("unknown_task", format!("no task {id}")))
+    }
+
+    /// Creates the folder of a task and writes its first event.
+    pub fn create_task(&self, new: NewTask) -> ApiResult<TaskId> {
+        for project in &new.projects {
+            self.project(project)?;
+        }
+        let task = TaskId::new();
+        let folder = self.layout.new_task(&task, &new.title);
+        let (journal, _) =
+            Journal::<TaskState>::open(folder.events(), folder.snapshots(), self.policy)?;
+        lock(&self.tasks).insert(
+            task.clone(),
+            Arc::new(TaskRuntime {
+                folder,
+                gate: tokio::sync::Mutex::default(),
+                documents: Mutex::default(),
+                journal: Mutex::new(journal),
+            }),
+        );
+        let created = self.append_task(
+            &task,
+            TaskEvent::TaskCreated {
+                task: task.clone(),
+                title: new.title,
+                projects: new.projects,
+                description: new.description,
+                success_criteria: new.success_criteria,
+                ticket_url: new.ticket_url,
+                external_content: false,
+            },
+        );
+        if let Err(e) = created {
+            lock(&self.tasks).remove(&task);
+            return Err(e);
+        }
+        Ok(task)
+    }
+
+    pub fn append_task(
+        &self,
+        id: &TaskId,
+        event: TaskEvent,
+    ) -> ApiResult<EventEnvelope<TaskEvent>> {
+        let runtime = self.task(id)?;
+        let (envelope, projects) = {
+            let mut journal = lock(&runtime.journal);
+            if journal.state().deleting {
+                return Err(ApiError::not_found(
+                    "unknown_task",
+                    format!("task {id} is being deleted"),
+                ));
+            }
+            let envelope = journal.append(event)?;
+            let projects = journal
+                .state()
+                .record
+                .as_ref()
+                .map(|r| r.projects.clone())
+                .unwrap_or_default();
+            (envelope, projects)
+        };
+        self.refresh_board();
+        let value = serde_json::to_value(&envelope).map_err(ApiError::internal)?;
+        self.publish(Frame::TaskEvent {
+            task: id.clone(),
+            projects,
+            envelope: value,
+        });
+        Ok(envelope)
+    }
+
+    /// Forgets a task whose folder is gone.
+    pub(crate) fn drop_task(&self, id: &TaskId) {
+        let Some(runtime) = lock(&self.tasks).remove(id) else {
+            return;
+        };
+        let projects = runtime.state().record.map_or(Vec::new(), |r| r.projects);
+        let mut execs = lock(&self.execs);
+        let mut cache = lock(&self.exec_cache);
+        execs.retain(|execution, exec| {
+            let keep = exec.task != *id;
+            if !keep {
+                cache.remove(execution);
+                lock(&self.threads).remove(execution);
+            }
+            keep
+        });
+        drop((execs, cache));
+        self.desks.forget(id);
+        self.refresh_board();
+        self.publish(Frame::TaskDeleted {
+            task: id.clone(),
+            projects,
+        });
+    }
+
+    /// The tasks whose deletion was cut by a stop of the service.
+    pub(crate) fn deleting_tasks(&self) -> Vec<TaskId> {
+        let runtimes: Vec<Arc<TaskRuntime>> = lock(&self.tasks).values().cloned().collect();
+        runtimes
+            .iter()
+            .map(|t| t.state())
+            .filter(|s| s.deleting)
+            .filter_map(|s| s.task)
+            .collect()
+    }
+}

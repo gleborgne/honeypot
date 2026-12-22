@@ -1,0 +1,203 @@
+//! Startup of the core: journals, projections, recovery.
+
+use crate::config::{Clock, SnapshotPolicy};
+use crate::task_concierge::{Desks, Timings};
+use honeypot_core::{GlobalState, ProjectId, ProjectState, TaskBoard, TaskId, TaskState};
+use honeypot_engine::{Engine, EngineConfig, HarnessRegistry};
+use honeypot_store::{DataLayout, StallAlertSettings, StoreError, TaskLayout};
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use tokio::sync::{broadcast, watch};
+
+use super::{
+    Core, ExecRef, FRAME_CHANNEL_CAPACITY, Journal, ProjectRuntime, TaskRuntime, load_catalog, lock,
+};
+
+/// What startup did, for `GET /api/v1/status`.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct StartupReport {
+    /// Snapshot the global state was restored from.
+    pub global_snapshot: Option<u64>,
+    /// Snapshot each project state was restored from (`null` = full replay).
+    pub project_snapshots: BTreeMap<String, Option<u64>>,
+    /// The same for each task.
+    pub task_snapshots: BTreeMap<String, Option<u64>>,
+    /// Executions marked `interrupted` at startup.
+    pub interrupted: Vec<String>,
+}
+
+impl Core {
+    /// Startup (spec §3): load the root folder, open the journals, restore the
+    /// projections, mark unfinished executions `Interrupted`, create the engine.
+    pub fn open(
+        layout: DataLayout,
+        root: PathBuf,
+        harnesses: HarnessRegistry,
+        policy: SnapshotPolicy,
+        clock: Clock,
+        time_zone: jiff::tz::TimeZone,
+        concierge_timings: Timings,
+    ) -> anyhow::Result<Arc<Self>> {
+        use anyhow::Context;
+        std::fs::create_dir_all(layout.root()).context("creating the data folder")?;
+        let catalog = load_catalog(&root);
+        if catalog.has_errors() {
+            tracing::warn!(
+                diagnostics = catalog.diagnostics.len(),
+                "the root folder has validation errors (see /api/v1/catalog/diagnostics)"
+            );
+        }
+
+        let migrated = honeypot_store::migrate_to_task_folders(&layout)
+            .context("moving the tasks to one folder per task")?;
+        if migrated.tasks > 0 {
+            tracing::info!(?migrated, "the tasks now have one folder each");
+        }
+
+        let (global, global_snapshot) =
+            Journal::<GlobalState>::open(layout.global_events(), layout.global_snapshots(), policy)
+                .context("reading the global journal")?;
+        // The internal MCP server listens on loopback, on a free port chosen by the OS:
+        // every agent session gets its URL and a session token from the engine.
+        let mcp_addr = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        let engine =
+            Engine::try_new(EngineConfig::new(layout.clone(), harnesses).with_mcp(mcp_addr))
+                .context("starting the engine and its MCP server")?;
+        let concierge = crate::concierge::ConciergeRuntime::open(&layout, clock.now(), time_zone)
+            .context("reading the concierge journal")?;
+        let (frames, _) = broadcast::channel(FRAME_CHANNEL_CAPACITY);
+        let (shutdown, _) = watch::channel(false);
+
+        let mut core = Self {
+            layout,
+            root,
+            engine,
+            policy,
+            catalog: RwLock::new(Arc::new(catalog)),
+            global: Mutex::new(global),
+            projects: Mutex::new(HashMap::new()),
+            tasks: Mutex::new(BTreeMap::new()),
+            board: Mutex::new(Arc::new(TaskBoard::default())),
+            execs: Mutex::new(HashMap::new()),
+            exec_cache: Mutex::new(HashMap::new()),
+            threads: Mutex::default(),
+            frames,
+            shutdown,
+            startup: StartupReport {
+                global_snapshot,
+                ..StartupReport::default()
+            },
+            watcher: Mutex::new(None),
+            clock,
+            stall_settings: RwLock::new(StallAlertSettings::default()),
+            concierge,
+            desks: Desks::new(concierge_timings),
+        };
+
+        let added: Vec<ProjectId> = lock(&core.global)
+            .state()
+            .projects
+            .keys()
+            .cloned()
+            .collect();
+        for id in added {
+            match core.open_project(&id) {
+                Ok(snapshot) => {
+                    core.startup
+                        .project_snapshots
+                        .insert(id.to_string(), snapshot);
+                }
+                Err(e) => {
+                    tracing::error!(project = %id, error = %e, "cannot open the project journal")
+                }
+            }
+        }
+
+        let folders = core
+            .layout
+            .task_folders()
+            .context("listing the task folders")?;
+        for folder in folders {
+            match core.open_task(&folder) {
+                Ok(Some((task, snapshot))) => {
+                    core.startup
+                        .task_snapshots
+                        .insert(task.to_string(), snapshot);
+                }
+                Ok(None) => {
+                    tracing::warn!(folder = %folder.dir().display(), "a task folder without a task is ignored");
+                }
+                Err(e) => {
+                    tracing::error!(folder = %folder.dir().display(), error = %e, "cannot open the task journal");
+                }
+            }
+            // Unfinished executions were cut by the stop of the service (§14).
+            match core.engine.recover_interrupted(&folder) {
+                Ok(ids) => core
+                    .startup
+                    .interrupted
+                    .extend(ids.into_iter().map(|i| i.to_string())),
+                Err(e) => {
+                    tracing::error!(folder = %folder.dir().display(), error = %e, "recovery failed");
+                }
+            }
+        }
+        core.refresh_board();
+        if !core.startup.interrupted.is_empty() {
+            tracing::warn!(executions = ?core.startup.interrupted, "executions marked interrupted");
+        }
+        Ok(Arc::new(core))
+    }
+
+    pub(super) fn open_project(&self, id: &ProjectId) -> Result<Option<u64>, StoreError> {
+        let (journal, snapshot) = Journal::<ProjectState>::open(
+            self.layout.project_events(id),
+            self.layout.project_snapshots(id),
+            self.policy,
+        )?;
+        lock(&self.projects).insert(
+            id.clone(),
+            Arc::new(ProjectRuntime {
+                journal: Mutex::new(journal),
+            }),
+        );
+        Ok(snapshot)
+    }
+
+    /// Opens the journal of a task folder. `None` when it holds no task: its creation was
+    /// cut before the first event.
+    fn open_task(&self, folder: &TaskLayout) -> Result<Option<(TaskId, Option<u64>)>, StoreError> {
+        let (journal, snapshot) =
+            Journal::<TaskState>::open(folder.events(), folder.snapshots(), self.policy)?;
+        let (Some(task), Some(record)) = (&journal.state().task, &journal.state().record) else {
+            return Ok(None);
+        };
+        let task = task.clone();
+        {
+            let mut execs = lock(&self.execs);
+            for e in &record.executions {
+                execs.insert(
+                    e.execution.clone(),
+                    ExecRef {
+                        project: e.project.clone(),
+                        task: task.clone(),
+                        folder: folder.clone(),
+                        orchestration: e.orchestration.clone(),
+                    },
+                );
+            }
+        }
+        lock(&self.tasks).insert(
+            task.clone(),
+            Arc::new(TaskRuntime {
+                folder: folder.clone(),
+                gate: tokio::sync::Mutex::default(),
+                documents: Mutex::default(),
+                journal: Mutex::new(journal),
+            }),
+        );
+        Ok(Some((task, snapshot)))
+    }
+}

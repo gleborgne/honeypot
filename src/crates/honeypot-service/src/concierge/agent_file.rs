@@ -1,0 +1,109 @@
+//! The agent file of the concierge, and the agent that runs it.
+
+use crate::core::Core;
+use honeypot_config::model::AgentDef;
+use honeypot_config::resolve::ResolvedAgent;
+use honeypot_config::{Catalog, Severity};
+use honeypot_core::ToolSelection;
+use honeypot_core::concierge::CONCIERGE_AGENT;
+use std::path::PathBuf;
+
+/// What the root folder says about the concierge agent.
+pub struct AgentFile {
+    pub path: PathBuf,
+    pub exists: bool,
+    /// The definition, when it loaded.
+    pub def: Option<AgentDef>,
+    /// Its validation errors.
+    pub errors: Vec<honeypot_config::Diagnostic>,
+}
+
+impl AgentFile {
+    pub fn valid(&self) -> bool {
+        self.def.is_some() && self.errors.is_empty()
+    }
+}
+
+/// Where the concierge agent file is: the root-level agent named `concierge`, else
+/// `agents/concierge.yaml`.
+pub fn agent_file(core: &Core) -> AgentFile {
+    let catalog = core.catalog();
+    let (path, def) = match catalog.agents.get(CONCIERGE_AGENT) {
+        Some(file) => (file.path.clone(), Some(file.value.clone())),
+        None => (
+            catalog
+                .root
+                .join("agents")
+                .join(format!("{CONCIERGE_AGENT}.yaml")),
+            None,
+        ),
+    };
+    let errors: Vec<_> = catalog
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error && d.path == path)
+        .cloned()
+        .collect();
+    AgentFile {
+        exists: path.is_file(),
+        path,
+        def,
+        errors,
+    }
+}
+
+/// The agent as its sessions run it: no built-in tool, no MCP server, no personal settings
+/// (spec §17), whatever the file says.
+fn concierge_agent(def: &AgentDef, fallback: Option<ResolvedAgent>) -> ResolvedAgent {
+    ResolvedAgent {
+        name: def.name.clone(),
+        harness: def.harness,
+        model: def.model.clone(),
+        effort: def.effort,
+        instructions: def.instructions.clone(),
+        skills: Vec::new(),
+        skill_dirs: Default::default(),
+        tools: ToolSelection {
+            allow: Some(Vec::new()),
+            deny: None,
+        },
+        permissions: def.permissions.clone(),
+        mcp_servers: Vec::new(),
+        user_settings: false,
+        fallback: fallback.map(Box::new),
+    }
+}
+
+/// The resolved concierge and its fallback (a root-level agent, run the same way).
+pub(super) fn resolved(catalog: &Catalog, def: &AgentDef) -> ResolvedAgent {
+    let fallback = def
+        .fallback
+        .as_deref()
+        .and_then(|name| catalog.agents.get(name))
+        .map(|f| concierge_agent(&f.value, None));
+    concierge_agent(def, fallback)
+}
+
+/// Is the concierge on: a valid agent file and the settings allow it.
+pub(super) fn enabled(core: &Core, file: &AgentFile) -> bool {
+    file.valid() && core.concierge.settings().enabled
+}
+
+/// The agent to run now: the concierge, or its fallback when the concierge's quota is
+/// exhausted. `None` when both are out of quota.
+pub(super) fn usable(core: &Core, agent: ResolvedAgent) -> Option<ResolvedAgent> {
+    if !core.engine.quota_paused(agent.harness) {
+        return Some(agent);
+    }
+    agent
+        .fallback
+        .map(|f| *f)
+        .filter(|f| !core.engine.quota_paused(f.harness))
+}
+
+/// The concierge or its fallback, whichever can run now.
+pub(crate) fn agent_now(core: &Core) -> Option<ResolvedAgent> {
+    let file = agent_file(core);
+    let def = file.def.as_ref().filter(|_| enabled(core, &file))?;
+    usable(core, resolved(&core.catalog(), def))
+}

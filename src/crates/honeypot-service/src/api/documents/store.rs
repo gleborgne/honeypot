@@ -1,0 +1,110 @@
+//! Versions of a document on disk, and the edits made with another editor.
+
+use crate::core::{Core, TaskRuntime};
+use crate::error::{ApiError, ApiResult};
+use honeypot_core::projection::TaskState;
+use honeypot_core::{Actor, TaskEvent, TaskId};
+use honeypot_engine::NewDocument;
+use honeypot_engine::documents::MAX_DOCUMENT_BYTES;
+use std::path::Path as FsPath;
+
+/// Replaces a file in one go.
+fn write_file(path: &FsPath, text: &str) -> ApiResult<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(ApiError::internal)?;
+    }
+    let temp = path.with_extension("md.tmp");
+    std::fs::write(&temp, text).map_err(ApiError::internal)?;
+    std::fs::rename(&temp, path).map_err(ApiError::internal)
+}
+
+/// An editor that only changed the line endings changed nothing.
+pub(super) fn same_text(a: &str, b: &str) -> bool {
+    a == b || a.lines().eq(b.lines())
+}
+
+/// Files first, journal last: a version that is journaled always has its text.
+pub(super) fn store_version(
+    core: &Core,
+    task: &TaskId,
+    runtime: &TaskRuntime,
+    by: Actor,
+    version: u32,
+    new: NewDocument,
+) -> ApiResult<()> {
+    write_file(
+        &runtime.folder.document_version(&new.name, version),
+        &new.text,
+    )?;
+    write_file(&runtime.folder.document(&new.name), &new.text)?;
+    let event = TaskEvent::DocumentPublished {
+        document: new.name,
+        kind: new.kind,
+        title: new.title,
+        summary: new.summary,
+        version,
+        by,
+        items: new.items,
+    };
+    core.append_task(task, event)?;
+    Ok(())
+}
+
+/// Takes in what the human changed in the files. The caller holds the lock of the documents.
+pub(super) fn adopt_edits(
+    core: &Core,
+    task: &TaskId,
+    runtime: &TaskRuntime,
+) -> ApiResult<TaskState> {
+    let state = runtime.state();
+    if state.deleting {
+        return Err(crate::api::tasks::unknown_task(task));
+    }
+    let mut changed = false;
+    for (name, record) in &state.documents {
+        let latest = runtime.folder.document(name);
+        let version = runtime.folder.document_version(name, record.version);
+        let Ok(known) = std::fs::read_to_string(&version) else {
+            tracing::warn!(document = %name, version = record.version, "a version has no text");
+            continue;
+        };
+        let text = match std::fs::read_to_string(&latest) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                write_file(&latest, &known)?;
+                continue;
+            }
+            // Being written, or not text any more: the last version stands.
+            Err(e) => {
+                tracing::warn!(document = %name, error = %e, "cannot read a document");
+                continue;
+            }
+        };
+        if same_text(&text, &known) || text.len() > MAX_DOCUMENT_BYTES {
+            continue;
+        }
+        let new = NewDocument {
+            name: name.clone(),
+            kind: record.kind,
+            title: record.title.clone(),
+            summary: record.summary.clone(),
+            text,
+            ..NewDocument::default()
+        };
+        store_version(core, task, runtime, Actor::Human, record.version + 1, new)?;
+        changed = true;
+    }
+    Ok(if changed { runtime.state() } else { state })
+}
+
+pub(super) fn text_of(runtime: &TaskRuntime, name: &str, version: u32) -> ApiResult<String> {
+    std::fs::read_to_string(runtime.folder.document_version(name, version)).map_err(|e| {
+        match e.kind() {
+            std::io::ErrorKind::NotFound => ApiError::not_found(
+                "unknown_document_version",
+                format!("the document {name} has no version {version}"),
+            ),
+            _ => ApiError::internal(e),
+        }
+    })
+}
