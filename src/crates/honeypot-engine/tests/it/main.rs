@@ -1,0 +1,20 @@
+//! The integration tests, in one program: linking one binary per file was most of the build.
+//! A new test file is a new `mod` here.
+
+#![allow(clippy::unwrap_used)]
+
+mod chat;
+mod common;
+mod control;
+mod engine;
+mod lanes;
+#[cfg(windows)]
+mod long_paths;
+mod mcp_e2e;
+mod messages;
+mod run_checks;
+mod runs;
+mod task_attachments;
+mod team;
+mod workspace;
+mod worktrees;

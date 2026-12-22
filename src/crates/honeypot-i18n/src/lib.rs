@@ -18,6 +18,11 @@
 //! assert_eq!(honeypot_i18n::translate_in("fr", "config.severity.error", &[]), "erreur");
 //! ```
 //!
+//! # Changing a string
+//!
+//! A debug build reads the catalogs of the source tree at startup: edit the text, restart the
+//! program, nothing to compile. A release build embeds them.
+//!
 //! # Adding a string
 //!
 //! 1. Pick a key (see the naming convention below).
@@ -46,7 +51,11 @@
 //! [`init_from_env`] picks, in order: the `HONEYPOT_LANG` environment variable, the system
 //! locale, then `en`. [`set_locale`] overrides it (e.g. the CLI `--lang` option or a UI setting).
 
-rust_i18n::i18n!("locales", fallback = "en");
+mod catalog;
+
+use std::sync::RwLock;
+
+static LOCALE: RwLock<&'static str> = RwLock::new(DEFAULT_LOCALE);
 
 /// Environment variable that forces the language (`en`, `fr`, `fr-FR`...).
 pub const LANG_ENV: &str = "HONEYPOT_LANG";
@@ -56,12 +65,7 @@ pub const DEFAULT_LOCALE: &str = "en";
 
 /// Languages that have a catalogue, sorted.
 pub fn supported_locales() -> Vec<String> {
-    let mut v: Vec<String> = _rust_i18n_available_locales()
-        .into_iter()
-        .map(|l| l.into_owned())
-        .collect();
-    v.sort();
-    v
+    catalog::LOCALES.map(str::to_owned).to_vec()
 }
 
 /// Maps a language tag (`fr`, `fr-FR`, `fr_FR.UTF-8`, `FR`) to a supported locale code.
@@ -88,20 +92,24 @@ pub fn detect_locale() -> String {
 
 /// Sets the current locale from [`detect_locale`]. Call once at startup.
 pub fn init_from_env() {
-    rust_i18n::set_locale(&detect_locale());
+    set_locale(&detect_locale());
 }
 
 /// Sets the current locale. An unsupported tag falls back to `en`.
 /// Returns the locale code actually selected.
 pub fn set_locale(tag: &str) -> String {
-    let locale = normalize_locale(tag).unwrap_or_else(|| DEFAULT_LOCALE.to_owned());
-    rust_i18n::set_locale(&locale);
-    locale
+    let wanted = normalize_locale(tag);
+    let locale = catalog::LOCALES
+        .into_iter()
+        .find(|l| Some(*l) == wanted.as_deref())
+        .unwrap_or(DEFAULT_LOCALE);
+    *LOCALE.write().unwrap_or_else(|p| p.into_inner()) = locale;
+    locale.to_owned()
 }
 
 /// The current locale code.
 pub fn current_locale() -> String {
-    rust_i18n::locale().to_string()
+    LOCALE.read().unwrap_or_else(|p| p.into_inner()).to_string()
 }
 
 /// Translates `key` in the current locale, substituting `%{name}` placeholders.
@@ -140,16 +148,14 @@ fn plural_count(text: &str, args: &[(&str, String)]) -> Option<i64> {
 
 /// The raw catalogue text of `key`, with plural forms: a key written as a map
 /// `{one: ..., other: ...}` resolves through [`plural_category`] of the count in `args`.
-fn lookup(locale: &str, key: &str, args: &[(&str, String)]) -> Option<String> {
-    if let Some(text) = _rust_i18n_try_translate(locale, key) {
-        return Some(text.into_owned());
+fn lookup(locale: &str, key: &str, args: &[(&str, String)]) -> Option<&'static str> {
+    if let Some(text) = catalog::text(locale, key) {
+        return Some(text);
     }
-    let other = _rust_i18n_try_translate(locale, format!("{key}.other"))?;
-    let count = plural_count(&other, args).unwrap_or(0);
+    let other = catalog::text(locale, &format!("{key}.other"))?;
+    let count = plural_count(other, args).unwrap_or(0);
     let category = plural_category(locale, count);
-    _rust_i18n_try_translate(locale, format!("{key}.{category}"))
-        .or_else(|| _rust_i18n_try_translate(locale, format!("{key}.other")))
-        .map(|t| t.into_owned())
+    catalog::text(locale, &format!("{key}.{category}")).or(Some(other))
 }
 
 /// Translates `key` in an explicit locale (falls back to English, then to the key itself).
@@ -158,7 +164,7 @@ fn lookup(locale: &str, key: &str, args: &[(&str, String)]) -> Option<String> {
 /// count in `args` (`n`, `count`, or the first integer argument).
 pub fn translate_in(locale: &str, key: &str, args: &[(&str, String)]) -> String {
     let mut text = match lookup(locale, key, args) {
-        Some(t) => t,
+        Some(t) => t.to_owned(),
         None => return key.to_owned(),
     };
     for (name, value) in args {

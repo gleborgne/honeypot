@@ -1,0 +1,230 @@
+//! The thread of a task (§8): what it keeps of the runs, and which agent gets a message the
+//! human writes to the task.
+
+use std::sync::Arc;
+
+use crate::common::puppet::Puppets;
+use crate::common::*;
+use honeypot_core::HarnessKind;
+use honeypot_engine::HarnessRegistry;
+use honeypot_service::HarnessSetup;
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+
+const LEAD: &str = "name: lead\nharness: fake\ninstructions: You lead the work.\n";
+
+const TEAM: &str = r#"
+name: team
+steps:
+  - id: build
+    type: supervised
+    supervisor: lead
+    allowed_agents: [fake-analyst]
+"#;
+
+/// A 1x1 PNG.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+struct Setup {
+    service: Running,
+    puppets: Puppets,
+    task: String,
+}
+
+impl Setup {
+    async fn new(env: &Env) -> Self {
+        std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
+        std::fs::write(env.root.join("orchestrations/team.yaml"), TEAM).unwrap();
+        let puppets = Puppets::default();
+        let mut config = env.config();
+        let mut registry = HarnessRegistry::new();
+        registry.register(HarnessKind::Fake, Arc::new(puppets.clone()));
+        config.harnesses = HarnessSetup::Custom(registry);
+        let service = Running::start(config);
+        let task = service.new_task("Speed up the site").await;
+        Self {
+            service,
+            puppets,
+            task,
+        }
+    }
+
+    async fn start(&self) -> String {
+        let path = format!("/projects/{PROJECT}/tasks/{}/executions", self.task);
+        let run = self
+            .service
+            .post(&path, json!({ "orchestration": "team" }))
+            .await;
+        run["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn thread(&self) -> Value {
+        self.service
+            .get(&format!("/tasks/{}/thread", self.task))
+            .await
+    }
+
+    /// The entries of one kind, oldest first.
+    async fn entries(&self, kind: &str) -> Vec<Value> {
+        let thread = self.thread().await;
+        let entries = thread["entries"].as_array().unwrap().iter();
+        entries.filter(|e| e["kind"] == kind).cloned().collect()
+    }
+
+    fn messages(&self) -> String {
+        format!("/tasks/{}/messages", self.task)
+    }
+
+    async fn refused(&self, body: Value) -> (StatusCode, Value) {
+        let (status, error) = self
+            .service
+            .call(Method::POST, &self.messages(), Some(body))
+            .await;
+        (status, error["error"]["code"].clone())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_to_the_task_reaches_the_agent_in_charge() {
+    let env = Env::new();
+    let s = Setup::new(&env).await;
+    assert_eq!(s.thread().await["recipient"], Value::Null);
+    let nobody = s.refused(json!({ "text": "Hello?" })).await;
+    assert_eq!(nobody, (StatusCode::CONFLICT, json!("nobody_to_write_to")));
+
+    let run = s.start().await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok(
+        "spawn_agent",
+        json!({ "profile": "fake-analyst", "task": "Measure the pages." }),
+    )
+    .await;
+    let analyst = s.puppets.wait("fake-analyst", 0).await;
+
+    let chief = json!({ "execution": run, "agent": "lead-1" });
+    assert_eq!(s.thread().await["recipient"], chief);
+    let sent = s
+        .service
+        .post(
+            &s.messages(),
+            json!({ "text": "Start with the home page." }),
+        )
+        .await;
+    assert_eq!(sent["to"], chief);
+    assert_eq!(sent.get("answered"), None);
+    wait_for("the message at the lead", || async {
+        let prompts = lead.prompts();
+        prompts
+            .iter()
+            .any(|p| p.contains("home page"))
+            .then_some(())
+    })
+    .await;
+
+    // Someone else is named: the message goes there.
+    let runs = s.service.get(&format!("/tasks/{}/agents", s.task)).await;
+    assert_eq!(runs[0]["execution"], json!(run));
+    let agents = runs[0]["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 2, "{runs}");
+    let child = agents.iter().find(|a| a["name"] == "fake-analyst").unwrap();
+    let to = json!({ "execution": run, "agent": child["id"] });
+    s.service
+        .post(&s.messages(), json!({ "text": "Mobile too.", "to": to }))
+        .await;
+    wait_for("the message at the analyst", || async {
+        let prompts = analyst.prompts();
+        prompts
+            .iter()
+            .any(|p| p.contains("Mobile too"))
+            .then_some(())
+    })
+    .await;
+    let elsewhere = json!({ "text": "x", "to": { "execution": "other", "agent": "lead-1" } });
+    let unknown = s.refused(elsewhere).await;
+    assert_eq!(unknown, (StatusCode::NOT_FOUND, json!("unknown_execution")));
+
+    // Both written messages show, then the answer of the analyst, which read one of them.
+    analyst.end_turn();
+    let answers = wait_for("the answer of the analyst", || async {
+        let answers = s.entries("agent_message").await;
+        (!answers.is_empty()).then_some(answers)
+    })
+    .await;
+    assert_eq!(answers[0]["from"], to);
+    let written = s.entries("message").await;
+    assert_eq!(written.len(), 2, "{written:?}");
+    assert_eq!(written[0]["from"], json!({ "by": "human" }));
+    assert_eq!(written[1]["to"], to);
+
+    let short = s
+        .service
+        .get(&format!("/tasks/{}/thread?limit=1", s.task))
+        .await;
+    assert_eq!(short["entries"].as_array().unwrap().len(), 1, "{short}");
+    assert!(short["total"].as_u64().unwrap() > 1, "{short}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_answers_the_question_its_agent_waits_on() {
+    let env = Env::new();
+    let s = Setup::new(&env).await;
+    let run = s.start().await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let asking = tokio::spawn({
+        let lead = lead.clone();
+        async move {
+            let question = json!({ "question": "Which cache?", "options": ["Redis", "Memory"] });
+            lead.ok("ask_human", question).await
+        }
+    });
+    let question = wait_for("the question in the thread", || async {
+        s.entries("question").await.pop()
+    })
+    .await;
+    assert_eq!(question["agent"], "lead-1");
+    assert_eq!(question["prompt"], "Which cache?");
+    assert_eq!(question["options"], json!(["Redis", "Memory"]));
+    assert_eq!(question["answer"], Value::Null);
+    // The inbox carries the same question; a short thread keeps what waits for the human.
+    let item = s.service.wait_for_inbox().await;
+    assert_eq!(item["options"], question["options"]);
+    assert_eq!(item["agent"], "lead-1");
+    let short = s
+        .service
+        .get(&format!("/tasks/{}/thread?limit=0", s.task))
+        .await;
+    assert_eq!(short["entries"].as_array().unwrap().len(), 1, "{short}");
+
+    let image = json!({ "media_type": "image/png", "data": PNG });
+    let sent = s
+        .service
+        .post(
+            &s.messages(),
+            json!({ "text": "Redis, see the graph.", "images": [image] }),
+        )
+        .await;
+    assert_eq!(sent["answered"], question["request"]);
+    assert_eq!(sent["attachments"].as_array().unwrap().len(), 1);
+    let answer = asking.await.unwrap();
+    assert!(
+        answer.to_string().contains("Redis, see the graph."),
+        "{answer}"
+    );
+
+    let question = s.entries("question").await.pop().unwrap();
+    assert_eq!(question["answer"]["by"], json!({ "by": "human" }));
+    assert_eq!(
+        question["answer"]["answer"]["text"],
+        "Redis, see the graph."
+    );
+    assert_eq!(s.service.get("/inbox").await["items"], json!([]));
+
+    lead.ok("complete_step", json!({ "summary": "Done." }))
+        .await;
+    lead.end_turn();
+    s.service.wait_for_status(&run, "succeeded").await;
+    assert_eq!(s.entries("run_ended").await[0]["status"], "succeeded");
+    assert_eq!(s.thread().await["recipient"], Value::Null);
+    s.service.shutdown();
+}

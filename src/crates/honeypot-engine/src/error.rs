@@ -75,6 +75,18 @@ pub enum EngineError {
     NotInterrupted(ExecutionId),
 }
 
+impl From<honeypot_workspace::WorkspaceError> for EngineError {
+    fn from(error: honeypot_workspace::WorkspaceError) -> Self {
+        use honeypot_workspace::WorkspaceError as W;
+        match error {
+            W::Git(e) => Self::Git(e),
+            W::Io { path, source } => Self::Io { path, source },
+            W::UnknownRepo(name) => Self::UnknownRepo(name),
+            W::Invalid(why) => Self::Invalid(why),
+        }
+    }
+}
+
 impl EngineError {
     pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
         Self::Io {

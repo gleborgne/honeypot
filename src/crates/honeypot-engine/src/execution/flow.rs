@@ -11,8 +11,9 @@ use honeypot_config::resolve::{ResolvedLoopStep, ResolvedStep, ResolvedSubOrches
 use honeypot_core::{ExecutionStatus, HumanAnswer, HumanRequestKind, StepId, StepState};
 use honeypot_i18n::translate;
 
-use crate::actions::{PrRequest, PushRequest, run_locked_check, run_shell};
+use crate::actions::{PrRequest, PushRequest, run_shell};
 use crate::artifacts::{EXECUTION_DIFF, HUMAN_FEEDBACK_MD, SUMMARY_MD, TASK_MD, json_field};
+use crate::checks::run_locked_check;
 use crate::error::EngineError;
 
 use super::ExecutionOutcome;
@@ -72,6 +73,12 @@ pub(crate) enum StepFail {
 
 impl From<EngineError> for StepFail {
     fn from(e: EngineError) -> Self {
+        Self::Failed(e.to_string())
+    }
+}
+
+impl From<honeypot_workspace::WorkspaceError> for StepFail {
+    fn from(e: honeypot_workspace::WorkspaceError) -> Self {
         Self::Failed(e.to_string())
     }
 }

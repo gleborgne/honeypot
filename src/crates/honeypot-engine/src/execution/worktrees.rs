@@ -191,6 +191,7 @@ fn create_blocking(
                 },
                 &ctx.folder.run_dir(&ctx.id),
             )
+            .map_err(crate::error::EngineError::from)
         });
     match result {
         Ok(workspace) => {

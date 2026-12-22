@@ -11,30 +11,29 @@
 //!
 //! Everything is testable with the fake harness (`honeypot_harness::fake`).
 
-pub mod actions;
 pub mod artifacts;
 pub mod chat;
-pub mod commands;
+pub mod checks;
 pub mod concierge;
 pub mod documents;
 pub mod error;
 pub mod events;
 mod execution;
-pub mod git_env;
 mod journal;
 pub mod mcp;
 pub mod messages;
 pub mod notes;
-pub mod permissions;
 pub mod recovery;
 pub mod registry;
-pub mod release;
 pub mod runs;
-pub mod scheduler;
 mod slot;
 mod sync;
 pub mod tools;
-pub mod workspace;
+
+// The parts of the engine that live in their own crate, under their engine names.
+pub use honeypot_permissions as permissions;
+pub use honeypot_scheduler as scheduler;
+pub use honeypot_workspace::{actions, git_env, release, workspace};
 
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
 pub use concierge::{ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError};

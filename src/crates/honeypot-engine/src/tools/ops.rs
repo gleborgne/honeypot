@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use honeypot_core::{ExecutionId, HumanRequestKind, Progress};
 
-use crate::actions::run_locked_check;
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
+use crate::checks::run_locked_check;
 use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};

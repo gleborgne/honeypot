@@ -1,0 +1,24 @@
+//! The integration tests, in one program: linking one binary per file was most of the build.
+//! A new test file is a new `mod` here.
+
+#![allow(clippy::unwrap_used)]
+
+mod api;
+mod close;
+mod common;
+mod concierge;
+mod config;
+mod control;
+mod deletion;
+mod documents;
+mod error_codes;
+mod lifecycle;
+mod messages;
+mod proposals;
+mod runs;
+mod settings;
+mod stall_alerts;
+mod task_attachments;
+mod task_concierge;
+mod task_routes;
+mod thread;

@@ -489,6 +489,7 @@ impl Engine {
             },
             &run_dir,
         )
+        .map_err(EngineError::from)
         .and_then(|workspace| {
             let root = ArtifactScope::root(folder.run_artifacts(&id));
             let written = crate::artifacts::sync_task_attachments(&folder.files(), &root, &task)

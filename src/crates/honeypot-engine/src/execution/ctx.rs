@@ -773,7 +773,7 @@ impl ExecutionCtx {
             }
             bases
         });
-        self.workspace.diff(&bases)
+        Ok(self.workspace.diff(&bases)?)
     }
 
     /// Writes the virtual artifacts among `names` that are computed on demand.

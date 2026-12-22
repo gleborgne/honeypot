@@ -22,6 +22,9 @@ honeypot-git = { path = "crates/honeypot-git" }
 honeypot-mcp = { path = "crates/honeypot-mcp" }
 honeypot-process = { path = "crates/honeypot-process" }
 honeypot-harness = { path = "crates/honeypot-harness" }
+honeypot-scheduler = { path = "crates/honeypot-scheduler" }
+honeypot-permissions = { path = "crates/honeypot-permissions" }
+honeypot-workspace = { path = "crates/honeypot-workspace" }
 honeypot-engine = { path = "crates/honeypot-engine" }
 honeypot-service = { path = "crates/honeypot-service" }
 
@@ -37,7 +40,6 @@ libc = "0.2.178"
 notify = "8.2.0"
 jiff = { version = "1.0.3", features = ["serde"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
-rust-i18n = "4.2.4"
 schemars = "1.2.3"
 sha2 = "0.10.9"
 serde = { version = "1.0.229", features = ["derive"] }

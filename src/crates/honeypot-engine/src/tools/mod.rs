@@ -593,6 +593,12 @@ impl ToolError {
     }
 }
 
+impl From<honeypot_workspace::WorkspaceError> for ToolError {
+    fn from(e: honeypot_workspace::WorkspaceError) -> Self {
+        crate::error::EngineError::from(e).into()
+    }
+}
+
 impl From<crate::error::EngineError> for ToolError {
     fn from(e: crate::error::EngineError) -> Self {
         use crate::error::EngineError as E;
