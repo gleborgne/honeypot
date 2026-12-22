@@ -14,7 +14,7 @@ use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::layout::{self, Breakpoint};
 use crate::screens::conversation::{self, Composer};
-use crate::screens::inbox;
+use crate::screens::decisions;
 use crate::screens::lifecycle::{self, LifecycleState};
 use crate::screens::{pickers, prepare};
 use crate::store::Store;
@@ -491,16 +491,7 @@ fn decision_cards(
         } else {
             div().max_w(px(960.))
         };
-        cards = cards.child(slot.child(inbox::decision_card(
-            shell,
-            decision,
-            inbox::CardOptions {
-                selected: false,
-                links: false,
-            },
-            window,
-            cx,
-        )));
+        cards = cards.child(slot.child(decisions::decision_card(shell, decision, window, cx)));
     }
     Some(band.child(cards))
 }
@@ -522,7 +513,7 @@ fn other_decisions(
             trf("ui.calm.other_decisions", &[("n", others.to_string())]),
             BtnKind::Ghost,
         )
-        .on_click(cx.listener(|this, _, window, cx| this.go(Route::Inbox, window, cx))),
+        .on_click(cx.listener(|this, _, window, cx| this.go(Route::Board, window, cx))),
     )
 }
 

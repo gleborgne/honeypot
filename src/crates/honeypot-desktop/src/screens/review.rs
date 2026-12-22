@@ -8,15 +8,15 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::*;
 use honeypot_core::{RequestId, TaskId};
 
-use crate::app::{Route, Shell};
+use crate::app::Shell;
 use crate::client::*;
 use crate::components::*;
 use crate::editor;
 use crate::i18n::{tr, trf};
 use crate::layout;
 use crate::screens::cockpit::diff_row_element;
+use crate::screens::decisions;
 use crate::screens::diff_split::{self, SplitRow, split_row_element};
-use crate::screens::inbox;
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::viewmodel;
@@ -121,7 +121,7 @@ fn decide(shell: &mut Shell, answer: Answer, window: &mut Window, cx: &mut Conte
         cx.notify();
         return;
     }
-    inbox::answer(
+    decisions::answer(
         shell,
         &request,
         answer,
@@ -129,7 +129,7 @@ fn decide(shell: &mut Shell, answer: Answer, window: &mut Window, cx: &mut Conte
         window,
         cx,
     );
-    shell.go(Route::Inbox, window, cx);
+    shell.open_task(&task, window, cx);
 }
 
 /// "Ask for changes": the first press opens the message field right in the action bar, filled
@@ -159,12 +159,12 @@ pub fn ask_changes(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     cx.notify();
 }
 
-/// Goes back to the latest save, then returns to the inbox.
+/// Goes back to the latest save, then returns to the task.
 fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some((execution, save)) = shell.review.review.as_ref().and_then(|r| {
+    let Some((task, execution, save)) = shell.review.review.as_ref().and_then(|r| {
         r.rollback
             .as_ref()
-            .map(|s| (r.execution.clone(), s.id.clone()))
+            .map(|s| (r.task.clone(), r.execution.clone(), s.id.clone()))
     }) else {
         return;
     };
@@ -173,7 +173,7 @@ fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         window,
         cx,
         move |client| client.rewind(&execution, &save, false),
-        |this, _, window, cx| this.go(Route::Inbox, window, cx),
+        move |this, _, window, cx| this.open_task(&task, window, cx),
     );
 }
 

@@ -448,10 +448,6 @@ impl ServiceClient for CachedClient {
         })
     }
 
-    fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId> {
-        self.wrote(self.inner.create_task(request))
-    }
-
     fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {
         self.read(Key::ClosedTasks, |v| match v {
             Value::ClosedTasks(x) => Some(x.clone()),
@@ -469,10 +465,6 @@ impl ServiceClient for CachedClient {
 
     fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
         self.inner.task_fields(task)
-    }
-
-    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
-        self.wrote(self.inner.update_task(task, edit))
     }
 
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
@@ -798,9 +790,6 @@ mod tests {
             fn kanban(&self) -> ClientResult<Vec<TaskCard>> {
                 unimplemented!()
             }
-            fn create_task(&self, _: NewTaskRequest) -> ClientResult<TaskId> {
-                unimplemented!()
-            }
             fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {
                 unimplemented!()
             }
@@ -811,9 +800,6 @@ mod tests {
                 unimplemented!()
             }
             fn task_fields(&self, _: &TaskId) -> ClientResult<TaskFields> {
-                unimplemented!()
-            }
-            fn update_task(&self, _: &TaskId, _: TaskEdit) -> ClientResult<()> {
                 unimplemented!()
             }
             fn start_execution(&self, _: &TaskId, _: LaunchOptions) -> ClientResult<ExecutionId> {

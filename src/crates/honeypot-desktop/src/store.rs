@@ -112,14 +112,4 @@ impl Store {
             .find(|p| &p.id == id)
             .map_or_else(|| id.to_string(), ProjectSummary::label)
     }
-
-    /// Decisions of the project filter (`None` = all projects).
-    pub fn inbox_of<'a>(
-        &'a self,
-        project: Option<&'a ProjectId>,
-    ) -> impl Iterator<Item = &'a Decision> {
-        self.inbox
-            .iter()
-            .filter(move |d| project.is_none_or(|p| &d.project == p))
-    }
 }

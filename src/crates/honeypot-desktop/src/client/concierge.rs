@@ -101,6 +101,9 @@ pub struct ConciergeView {
     pub status_reason: Option<String>,
     pub wakeups_today: u32,
     pub max_wakeups_per_day: u32,
+    /// The same two numbers for the concierges of the tasks.
+    pub task_wakeups_today: u32,
+    pub max_task_wakeups_per_day: u32,
     pub next_digest_at: Option<Timestamp>,
     pub last_digest: Option<Digest>,
 }
@@ -138,6 +141,10 @@ struct RawView {
     #[serde(default)]
     max_wakeups_per_day: u32,
     #[serde(default)]
+    task_wakeups_today: u32,
+    #[serde(default)]
+    max_task_wakeups_per_day: u32,
+    #[serde(default)]
     next_digest_at: Option<String>,
     #[serde(default)]
     last_digest: Option<RawDigest>,
@@ -172,6 +179,8 @@ pub fn parse_view(text: &str) -> ClientResult<ConciergeView> {
         status_reason: raw.status_reason.filter(|r| !r.trim().is_empty()),
         wakeups_today: raw.wakeups_today,
         max_wakeups_per_day: raw.max_wakeups_per_day,
+        task_wakeups_today: raw.task_wakeups_today,
+        max_task_wakeups_per_day: raw.max_task_wakeups_per_day,
         next_digest_at: time(&raw.next_digest_at),
         last_digest,
     })
@@ -469,6 +478,8 @@ impl MockState {
             status_reason: None,
             wakeups_today: 3,
             max_wakeups_per_day: 20,
+            task_wakeups_today: 12,
+            max_task_wakeups_per_day: 200,
             next_digest_at: Some(now(-(21 * 3600 + 35 * 60))),
             last_digest: Some(digest),
         };
@@ -516,6 +527,7 @@ mod tests {
         "agent": {"harness": "claude", "model": "haiku", "effort": null, "fallback": null},
         "agent_error": null, "status": "idle", "status_reason": null,
         "wakeups_today": 3, "max_wakeups_per_day": 20,
+        "task_wakeups_today": 7, "max_task_wakeups_per_day": 200,
         "next_digest_at": "2026-12-04T08:00:00Z",
         "last_digest": {"text": "Bonjour **toi**", "published_at": "2026-12-03T08:00:00Z",
             "covers_since": "2026-12-02T08:00:00Z", "harness": "claude", "model": "haiku"}
@@ -528,6 +540,8 @@ mod tests {
         assert_eq!(view.status, ConciergeStatus::Idle);
         assert_eq!(view.agent.as_ref().unwrap().model.as_deref(), Some("haiku"));
         assert_eq!(view.wakeups_today, 3);
+        assert_eq!(view.task_wakeups_today, 7);
+        assert_eq!(view.max_task_wakeups_per_day, 200);
         let digest = view.last_digest.unwrap();
         assert_eq!(digest.text, "Bonjour **toi**");
         assert!(digest.covers_since.is_some());

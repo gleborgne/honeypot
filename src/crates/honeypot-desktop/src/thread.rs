@@ -882,12 +882,15 @@ pub fn work(entries: &[TranscriptEntry], now: Timestamp) -> Vec<Work> {
     out
 }
 
+/// A catalog key and the calls it counts.
+type ToolKind = (&'static str, fn(&ToolUse) -> bool);
+
 /// "Edits loader.ts" for one call, "Reads 3 files, runs 2 commands" for several.
 fn tools_title(lines: &[ToolLine]) -> String {
     if let [only] = lines {
         return viewmodel::tool_use_text(&only.tool);
     }
-    let kinds: [(&str, fn(&ToolUse) -> bool); 5] = [
+    let kinds: [ToolKind; 5] = [
         ("ui.thread.tools.read", |t| matches!(t, ToolUse::Read(_))),
         ("ui.thread.tools.write", |t| matches!(t, ToolUse::Write(_))),
         ("ui.thread.tools.command", |t| {

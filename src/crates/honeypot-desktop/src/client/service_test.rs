@@ -14,6 +14,7 @@ use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_service::{HarnessSetup, Service, ServiceConfig};
 use honeypot_store::DataLayout;
 
+use super::board::{BoardClient, NewTask, TaskChange};
 use super::http::{HttpClient, ServiceAddress};
 use super::*;
 
@@ -153,6 +154,25 @@ fn wait_event(rx: &mpsc::Receiver<ServiceEvent>, want: impl Fn(&ServiceEvent) ->
     }
 }
 
+/// A task of `project`, not started.
+fn new_task(client: &HttpClient, project: &ProjectId, title: &str, description: &str) -> TaskId {
+    client
+        .add_task(NewTask {
+            title: title.into(),
+            description: description.into(),
+            projects: vec![project.clone()],
+        })
+        .unwrap()
+}
+
+fn fake_flow() -> LaunchOptions {
+    LaunchOptions {
+        orchestration: "fake-flow".into(),
+        mode: WorkMode::Worktree,
+        repos: Vec::new(),
+    }
+}
+
 #[test]
 fn lists_projects_and_follows_events_of_the_real_service() {
     let tmp = tempfile::tempdir().unwrap();
@@ -210,23 +230,13 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     client.reload_catalog().unwrap();
 
     // A task created through the client shows on the board and as a live event.
-    let task = client
-        .create_task(NewTaskRequest {
-            project: projects[0].id.clone(),
-            title: "Say hello".into(),
-            ticket: None,
-            description: "Print hello on start.".into(),
-            criteria: vec!["the greeting is printed".into()],
-            attachments: Vec::new(),
-            depends_on: None,
-            launch: LaunchWhen::Now,
-            options: LaunchOptions {
-                orchestration: "fake-flow".into(),
-                mode: WorkMode::Worktree,
-                repos: Vec::new(),
-            },
-        })
-        .unwrap();
+    let task = new_task(
+        &client,
+        &projects[0].id,
+        "Say hello",
+        "Print hello on start.",
+    );
+    client.start_execution(&task, fake_flow()).unwrap();
     wait_event(&events, |e| *e == ServiceEvent::Changed);
     let cards = client.kanban().unwrap();
     assert!(cards.iter().any(|c| c.id == task), "{cards:?}");
@@ -235,13 +245,12 @@ fn lists_projects_and_follows_events_of_the_real_service() {
     let fields = client.task_fields(&task).unwrap();
     assert_eq!(fields.description, "Print hello on start.");
     client
-        .update_task(
+        .change_task(
             &task,
-            TaskEdit {
-                title: "Say hello twice".into(),
-                description: "Print hello, twice.".into(),
-                criteria: vec!["two greetings".into(), "no crash".into()],
-                depends_on: None,
+            TaskChange {
+                title: Some("Say hello twice".into()),
+                description: Some("Print hello, twice.".into()),
+                criteria: Some(vec!["two greetings".into(), "no crash".into()]),
             },
         )
         .unwrap();
@@ -303,28 +312,15 @@ fn lists_projects_and_follows_events_of_the_real_service() {
         std::thread::sleep(Duration::from_millis(100));
     }
 
-    // Planning of the "To do" column: the order, and a launch at a given time.
-    let todo = |title: &str, launch: LaunchWhen| {
-        client.create_task(NewTaskRequest {
-            project: projects[0].id.clone(),
-            title: title.into(),
-            ticket: None,
-            description: String::new(),
-            criteria: Vec::new(),
-            attachments: Vec::new(),
-            depends_on: None,
-            launch,
-            options: LaunchOptions {
-                orchestration: "fake-flow".into(),
-                mode: WorkMode::Worktree,
-                repos: Vec::new(),
-            },
-        })
-    };
-    todo("First", LaunchWhen::Todo).unwrap();
-    let later = todo("Later", LaunchWhen::At("2099-01-01 08:00".into())).unwrap();
+    // A task that waits, and a launch at a given time.
+    let project = &projects[0].id;
+    new_task(&client, project, "First", "");
+    let later = new_task(&client, project, "Later", "");
+    client
+        .schedule_task(&later, "2099-01-01 08:00", fake_flow())
+        .unwrap();
     assert_eq!(
-        todo("Bad", LaunchWhen::At("someday".into())),
+        client.schedule_task(&later, "someday", fake_flow()),
         Err(ClientError::BadDate("someday".into()))
     );
     let cards = client.kanban().unwrap();
@@ -374,23 +370,8 @@ fn opens_agents_and_free_chats_of_the_real_service() {
     client.add_project(&project).unwrap();
 
     // The agent of a task: its session, then its transcript once it is done.
-    let task = client
-        .create_task(NewTaskRequest {
-            project: project.clone(),
-            title: "Say hello".into(),
-            ticket: None,
-            description: "Print hello on start.".into(),
-            criteria: Vec::new(),
-            attachments: Vec::new(),
-            depends_on: None,
-            launch: LaunchWhen::Now,
-            options: LaunchOptions {
-                orchestration: "fake-flow".into(),
-                mode: WorkMode::Worktree,
-                repos: Vec::new(),
-            },
-        })
-        .unwrap();
+    let task = new_task(&client, &project, "Say hello", "Print hello on start.");
+    client.start_execution(&task, fake_flow()).unwrap();
     poll("the review gate", || {
         client.inbox().unwrap().into_iter().next()
     });
@@ -598,24 +579,22 @@ fn cancels_relaunches_and_reads_the_history_of_a_task_of_the_real_service() {
     });
     let project = ProjectId::from(PROJECT);
     client.add_project(&project).unwrap();
-    let options = LaunchOptions {
-        orchestration: "fake-flow".into(),
-        mode: WorkMode::Worktree,
-        repos: Vec::new(),
-    };
-    let task = client
-        .create_task(NewTaskRequest {
-            project: project.clone(),
-            title: "Say hello".into(),
-            ticket: Some("https://example.com/T-1".into()),
-            description: "Print hello on start.".into(),
-            criteria: vec!["the greeting is printed".into()],
-            attachments: Vec::new(),
-            depends_on: None,
-            launch: LaunchWhen::Now,
-            options: options.clone(),
-        })
+    // The app sets no ticket: create the task as another client of the API would.
+    let created = client
+        .send(
+            reqwest::Method::POST,
+            &format!("/projects/{PROJECT}/tasks"),
+            Some(&serde_json::json!({
+                "title": "Say hello",
+                "description": "Print hello on start.",
+                "success_criteria": ["the greeting is printed"],
+                "ticket_url": "https://example.com/T-1",
+            })),
+        )
         .unwrap();
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    let task = TaskId::from(created["id"].as_str().expect("an id"));
+    client.start_execution(&task, fake_flow()).unwrap();
     poll("the review gate", || {
         client.inbox().unwrap().into_iter().next()
     });
@@ -648,7 +627,7 @@ fn cancels_relaunches_and_reads_the_history_of_a_task_of_the_real_service() {
     assert!(client.cancel_execution(&first.id).is_err());
 
     // Relaunch the ended task: a second execution; the first stays readable.
-    let second = client.start_execution(&task, options).unwrap();
+    let second = client.start_execution(&task, fake_flow()).unwrap();
     assert_ne!(second, first.id);
     let info = poll("the second execution", || {
         let info = client.task_info(&task).unwrap();

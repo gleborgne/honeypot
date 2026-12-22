@@ -11,7 +11,7 @@ use honeypot_core::{ExecutionId, ExecutionStatus};
 use crate::app::{Route, Shell};
 use crate::client::*;
 use crate::components::*;
-use crate::i18n::{tr, trf, trn};
+use crate::i18n::{tr, trf};
 use crate::screens::launch::LaunchDialog;
 use crate::screens::{pickers, thread};
 use crate::store::Store;
@@ -614,25 +614,6 @@ pub fn task_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 }));
         }
         section = section.child(row);
-    }
-    let waiting = shell
-        .cockpit
-        .selected
-        .as_ref()
-        .map(|task| shell.store.inbox.iter().filter(|d| &d.task == task).count())
-        .unwrap_or(0);
-    if waiting > 0 {
-        section = section.child(
-            div()
-                .id("open-inbox")
-                .text_size(px(theme::TEXT_META))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(c(theme::LINK))
-                .cursor_pointer()
-                .hover(|s| s.text_color(c(theme::LINK_HOVER)))
-                .on_click(cx.listener(|this, _, window, cx| this.go(Route::Inbox, window, cx)))
-                .child(trn("ui.lifecycle.action.open_inbox", waiting)),
-        );
     }
     section
 }

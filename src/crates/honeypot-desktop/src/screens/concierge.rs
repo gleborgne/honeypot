@@ -24,6 +24,8 @@ use crate::screens::global_settings::{
 use crate::theme::{self, c};
 use crate::viewmodel;
 
+/// One press on the budget of the concierges of the tasks.
+const TASK_WAKEUPS_STEP: u32 = 50;
 /// The efforts the agent file accepts; `None` is the harness default.
 const EFFORTS: [Option<&str>; 5] = [None, Some("low"), Some("medium"), Some("high"), Some("max")];
 
@@ -312,15 +314,15 @@ fn open_agent_file(shell: &mut Shell) {
 
 // ------------------------------------------------------------------ the Board panel
 
-/// The task a digest link opens: only tasks the Board knows (a closed task is not a link).
+/// The task a digest link opens: only tasks the Board knows (a closed task is not a link). The
+/// project of the link is not compared: the links of a task change after the digest is written.
 fn open_digest_link(
     weak: WeakEntity<Shell>,
-    known: Vec<(String, String)>,
+    known: Vec<TaskId>,
 ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
     move |url, _, window, cx| {
-        if let Some((project, task)) = vm::parse_task_link(url) {
-            if known.iter().any(|(p, t)| p == project && t == task) {
-                let task = TaskId::from(task);
+        if let Some(task) = vm::parse_task_link(url).map(TaskId::from) {
+            if known.contains(&task) {
                 let weak = weak.clone();
                 window.defer(cx, move |window, cx| {
                     let _ = weak.update(cx, |shell, cx| shell.open_task(&task, window, cx));
@@ -438,12 +440,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
     let mut body = div().flex().flex_col().gap_2();
     match panel.digest {
         Some(digest) if !folded => {
-            let known = shell
-                .store
-                .tasks
-                .iter()
-                .map(|t| (t.project.to_string(), t.id.to_string()))
-                .collect();
+            let known = shell.store.tasks.iter().map(|t| t.id.clone()).collect();
             body = body.child(
                 TextView::markdown("digest-text", digest.text.clone())
                     .selectable(true)
@@ -841,6 +838,7 @@ fn schedule_card(
 
     let wakeups = settings.max_wakeups_per_day;
     let minutes = settings.max_wake_minutes;
+    let task_wakeups = settings.max_task_wakeups_per_day;
     page_card("ui.concierge.settings.schedule")
         .child(switch_row(
             "ui.concierge.settings.switch",
@@ -882,6 +880,31 @@ fn schedule_card(
                 move |shell, window, cx| {
                     save_settings(shell, window, cx, move |s| {
                         s.max_wakeups_per_day = (wakeups + 1).min(MAX_WAKEUPS_PER_DAY)
+                    })
+                },
+                cx,
+            ),
+        ))
+        .child(stepper_row(
+            "ui.concierge.settings.max_task_wakeups",
+            "ui.concierge.settings.max_task_wakeups_help",
+            stepper(
+                "concierge-task-wakeups",
+                if task_wakeups == 0 {
+                    tr("ui.concierge.settings.max_task_wakeups_none")
+                } else {
+                    trn("ui.concierge.settings.max_wakeups_value", task_wakeups)
+                },
+                live,
+                move |shell, window, cx| {
+                    save_settings(shell, window, cx, move |s| {
+                        s.max_task_wakeups_per_day = task_wakeups.saturating_sub(TASK_WAKEUPS_STEP)
+                    })
+                },
+                move |shell, window, cx| {
+                    save_settings(shell, window, cx, move |s| {
+                        s.max_task_wakeups_per_day =
+                            (task_wakeups + TASK_WAKEUPS_STEP).min(MAX_TASK_WAKEUPS_PER_DAY)
                     })
                 },
                 cx,
@@ -952,6 +975,20 @@ fn state_card(view: &ConciergeView) -> Div {
                     ("max", view.max_wakeups_per_day.to_string()),
                 ],
             ),
+        ))
+        .child(state_line(
+            "ui.concierge.settings.task_wakeups_today",
+            if view.max_task_wakeups_per_day == 0 {
+                tr("ui.concierge.settings.max_task_wakeups_none")
+            } else {
+                trf(
+                    "ui.concierge.settings.wakeups_today_value",
+                    &[
+                        ("used", view.task_wakeups_today.to_string()),
+                        ("max", view.max_task_wakeups_per_day.to_string()),
+                    ],
+                )
+            },
         ))
         .child(state_line("ui.concierge.settings.next_digest", next))
         .child(state_line("ui.concierge.settings.last_digest", last))

@@ -215,41 +215,10 @@ pub enum WorkMode {
     CurrentBranch,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LaunchWhen {
-    Now,
-    /// Free text date and time (`2026-12-02 09:00`).
-    At(String),
-    /// Create only; the task stays in "To do".
-    Todo,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct NewTaskRequest {
-    pub project: ProjectId,
-    pub title: String,
-    pub ticket: Option<String>,
-    pub description: String,
-    pub criteria: Vec<String>,
-    pub attachments: Vec<String>,
-    pub depends_on: Option<TaskId>,
-    pub launch: LaunchWhen,
-    pub options: LaunchOptions,
-}
-
 /// What the edit form shows of an existing task.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskFields {
     pub project: ProjectId,
-    pub title: String,
-    pub description: String,
-    pub criteria: Vec<String>,
-    pub depends_on: Option<TaskId>,
-}
-
-/// What the edit form saves (`PATCH` of the task, then its dependency).
-#[derive(Debug, Clone, PartialEq)]
-pub struct TaskEdit {
     pub title: String,
     pub description: String,
     pub criteria: Vec<String>,
@@ -973,11 +942,8 @@ pub trait ServiceClient:
 
     /// All tasks of all projects, in priority order (the "To do" order matters).
     fn kanban(&self) -> ClientResult<Vec<TaskCard>>;
-    fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId>;
     /// Title, description, criteria and dependency of a task, to fill the edit form.
     fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields>;
-    /// Saves the edit form of a task.
-    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()>;
     /// Opens the launch of an execution for an existing task.
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId>;
     /// Closed tasks of all projects, most recently closed first.

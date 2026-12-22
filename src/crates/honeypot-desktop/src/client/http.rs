@@ -586,40 +586,6 @@ impl ServiceClient for HttpClient {
         Ok(cards)
     }
 
-    fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId> {
-        let project = request.project.clone();
-        let base = format!("/projects/{}/tasks", segment(project.as_str()));
-        let task: ApiTask = self.post(
-            &base,
-            &json!({
-                "title": request.title,
-                "description": request.description,
-                "success_criteria": request.criteria,
-                "ticket_url": request.ticket,
-            }),
-        )?;
-        if let Some(dependency) = &request.depends_on {
-            self.send(
-                Method::PUT,
-                &format!(
-                    "{base}/{}/dependencies/{}",
-                    segment(task.id.as_str()),
-                    segment(dependency.as_str())
-                ),
-                None,
-            )?;
-        }
-        match &request.launch {
-            LaunchWhen::Now => {
-                self.start_in(&task.id, &request.options)?;
-            }
-            // The service starts it at that time; the task waits in "To do".
-            LaunchWhen::At(at) => self.schedule(&task.id, at, &request.options)?,
-            LaunchWhen::Todo => {}
-        }
-        Ok(task.id)
-    }
-
     fn task_fields(&self, task: &TaskId) -> ClientResult<TaskFields> {
         let detail = self.task_detail(task)?;
         Ok(TaskFields {
@@ -630,44 +596,6 @@ impl ServiceClient for HttpClient {
             // The form picks one dependency.
             depends_on: detail.depends_on.first().cloned(),
         })
-    }
-
-    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
-        let detail = self.task_detail(task)?;
-        let base = format!("/tasks/{}", segment(task.as_str()));
-        self.send(
-            Method::PATCH,
-            &base,
-            Some(&json!({
-                "title": edit.title,
-                "description": edit.description,
-                "success_criteria": edit.criteria,
-            })),
-        )?;
-        // Align the dependencies on the choice of the form.
-        for old in detail
-            .depends_on
-            .iter()
-            .filter(|d| Some(*d) != edit.depends_on.as_ref())
-        {
-            self.send(
-                Method::DELETE,
-                &format!("{base}/dependencies/{}", segment(old.as_str())),
-                None,
-            )?;
-        }
-        if let Some(new) = edit
-            .depends_on
-            .as_ref()
-            .filter(|d| !detail.depends_on.contains(d))
-        {
-            self.send(
-                Method::PUT,
-                &format!("{base}/dependencies/{}", segment(new.as_str())),
-                None,
-            )?;
-        }
-        Ok(())
     }
 
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {

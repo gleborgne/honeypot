@@ -16,7 +16,7 @@ use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::board::proposal_view;
 use crate::screens::conversation::{self, Composer};
-use crate::screens::inbox::{self, CardOptions};
+use crate::screens::decisions;
 use crate::screens::lifecycle;
 use crate::theme::{self, c};
 use crate::thread::{self as model, Block};
@@ -587,7 +587,7 @@ fn question(
             .flex_shrink_1()
             .whitespace_normal()
             .on_click(cx.listener(move |this, _, window, cx| {
-                inbox::answer(
+                decisions::answer(
                     this,
                     &request,
                     Answer::Reply(reply.clone()),
@@ -642,7 +642,7 @@ fn question(
     }
 }
 
-/// The card the inbox shows, for everything that is not a plain question.
+/// The decision card, for everything that is not a plain question.
 fn decision_view(
     shell: &mut Shell,
     decision: &Decision,
@@ -674,20 +674,16 @@ fn decision_view(
                     BtnKind::Primary,
                 ))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    inbox::run_choice(this, &review, Choice::OpenReview, window, cx);
+                    decisions::run_choice(this, &review, Choice::OpenReview, window, cx);
                 })),
             )
             .into_any_element();
     }
-    let options = CardOptions {
-        selected: false,
-        links: false,
-    };
     div()
         .max_w(px(TEXT_WIDTH + 60.))
         .rounded(theme::radius_section())
         .border_1()
         .border_color(c(theme::ACCENT))
-        .child(inbox::decision_card(shell, decision, options, window, cx))
+        .child(decisions::decision_card(shell, decision, window, cx))
         .into_any_element()
 }

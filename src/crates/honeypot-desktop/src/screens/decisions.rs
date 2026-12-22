@@ -1,0 +1,693 @@
+//! What waits for the human, as a card: the board, the thread and the technical page share it.
+//!
+//! A card says what is asked, by which agent, on which task and project, since when, what
+//! happens if the human says yes, and gives the context needed to decide (the exact command,
+//! the question and its options, the plan).
+
+use std::collections::HashMap;
+
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::*;
+use honeypot_core::{AgentRef, RequestId};
+
+use crate::app::{Route, Shell};
+use crate::client::*;
+use crate::components::*;
+use crate::i18n::{tr, trf, trn};
+use crate::screens::board::proposal_view;
+use crate::screens::cockpit::Tab;
+use crate::screens::thread::{self, Panel};
+use crate::theme::{self, c};
+use crate::viewmodel::{self, Choice, DecisionKind, TagKind};
+
+#[derive(Default)]
+pub struct DecisionsState {
+    /// One reply box per question, created when first shown.
+    replies: HashMap<String, Entity<InputState>>,
+}
+
+impl DecisionsState {
+    fn reply_input(
+        &mut self,
+        id: &RequestId,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Entity<InputState> {
+        self.replies
+            .entry(id.to_string())
+            .or_insert_with(|| {
+                cx.new(|cx| {
+                    InputState::new(window, cx).placeholder(tr("ui.inbox.reply.placeholder"))
+                })
+            })
+            .clone()
+    }
+
+    /// The optional message of "Have the agents fix it", one per failed step.
+    fn fix_input(
+        &mut self,
+        id: &RequestId,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Entity<InputState> {
+        self.replies
+            .entry(id.to_string())
+            .or_insert_with(|| {
+                cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(tr("ui.inbox.failure.message_placeholder"))
+                })
+            })
+            .clone()
+    }
+}
+
+/// Sends an answer off the UI thread; the decision leaves the list when the service confirms.
+pub fn answer(
+    shell: &mut Shell,
+    id: &RequestId,
+    answer: Answer,
+    comment: Option<String>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let id = id.clone();
+    shell.call(
+        window,
+        cx,
+        move |client| client.answer(&id, AnswerRequest { answer, comment }),
+        |_, _, _, _| {},
+    );
+}
+
+/// Gives one answer to a decision: a click on its button.
+pub fn run_choice(
+    shell: &mut Shell,
+    decision: &Decision,
+    choice: Choice,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let id = &decision.id;
+    let reply = match choice {
+        Choice::AllowOnce => Answer::Allow(PermissionScope::Once),
+        Choice::AllowProject => Answer::Allow(PermissionScope::Project),
+        Choice::AllowAgent => Answer::Allow(PermissionScope::Agent),
+        Choice::Deny => Answer::Deny,
+        Choice::Option(ix) => match &decision.body {
+            DecisionBody::Question { options, .. } => match options.get(ix) {
+                Some(option) => Answer::Reply(option.clone()),
+                None => return,
+            },
+            _ => return,
+        },
+        Choice::PauseTask => Answer::PauseTask,
+        Choice::ApprovePlan => Answer::Approve,
+        Choice::PlanChanges => Answer::RequestChanges,
+        Choice::OpenReview => {
+            shell.go(Route::Review(decision.task.clone()), window, cx);
+            return;
+        }
+        Choice::FixIt => {
+            // The message is optional: the failure itself goes back to the agents.
+            let text = match shell.decisions.replies.get(&id.to_string()) {
+                Some(input) => {
+                    let text = input.read(cx).value().trim().to_string();
+                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                    text
+                }
+                None => String::new(),
+            };
+            Answer::Reply(text)
+        }
+        Choice::Retry => Answer::Retry,
+        Choice::Skip => Answer::Skip,
+        Choice::Abort => Answer::Abort,
+        Choice::DismissProposal => Answer::DismissProposal,
+        Choice::DismissAlert => {
+            let alert = id.clone();
+            shell.call(
+                window,
+                cx,
+                move |client| client.dismiss_alert(&alert),
+                |_, _, _, _| {},
+            );
+            return;
+        }
+    };
+    answer(shell, id, reply, None, window, cx);
+}
+
+fn kind_icon(kind: DecisionKind) -> AppIcon {
+    match kind {
+        DecisionKind::Permission => AppIcon::Permission,
+        DecisionKind::Question => AppIcon::Question,
+        DecisionKind::Plan => AppIcon::Plan,
+        DecisionKind::Diff => AppIcon::Diff,
+        DecisionKind::Failure => AppIcon::Failure,
+        DecisionKind::Proposal => AppIcon::Proposal,
+        DecisionKind::Stuck => AppIcon::Stuck,
+    }
+}
+
+/// The title a decision shows: its task's.
+fn task_title(decision: &Decision) -> Option<String> {
+    Some(decision.task_title.clone()).filter(|t| !t.is_empty())
+}
+
+fn kind_colors(kind: DecisionKind) -> (u32, u32) {
+    match kind {
+        DecisionKind::Permission => (theme::ACCENT, theme::TEXT),
+        DecisionKind::Question => (theme::KIND_QUESTION_BG, theme::RUNNING_TEXT),
+        DecisionKind::Plan | DecisionKind::Diff => (theme::KIND_REVIEW_BG, theme::LINK),
+        DecisionKind::Failure => (theme::DANGER_BG, theme::DANGER),
+        DecisionKind::Proposal => (theme::SUCCESS_BG, theme::SUCCESS_TEXT),
+        DecisionKind::Stuck => (theme::DANGER_BG, theme::DANGER),
+    }
+}
+
+/// The agent behind a decision, when the service says which one.
+pub fn agent_of(decision: &Decision) -> Option<String> {
+    match &decision.body {
+        DecisionBody::Permission { agent, .. } => Some(agent.clone()),
+        DecisionBody::StepFailure { agent, .. } => agent.clone(),
+        DecisionBody::TaskProposal { proposed_by, .. } => Some(proposed_by.clone()),
+        DecisionBody::StuckAlert { agent, .. } => agent.clone(),
+        _ => None,
+    }
+    .filter(|a| !a.is_empty())
+}
+
+/// Name of the project, falling back to its id.
+pub fn project_label(decision: &Decision) -> String {
+    if decision.project_name.is_empty() {
+        decision.project.to_string()
+    } else {
+        decision.project_name.clone()
+    }
+}
+
+/// The card of one decision, with its answer buttons. Every button gives its answer through
+/// [`run_choice`].
+pub fn decision_card(
+    shell: &mut Shell,
+    decision: &Decision,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
+    if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
+        return card().child(proposal_view(decision, cx));
+    }
+    let kind = viewmodel::decision_kind(decision);
+    let (bg, fg) = kind_colors(kind);
+    // Who, where, when: the agent, the project by name and the step, then the age.
+    let mut meta = Vec::new();
+    if let Some(agent) = agent_of(decision) {
+        meta.push(trf("ui.inbox.by", &[("agent", agent)]).to_string());
+    }
+    meta.push(project_label(decision));
+    meta.push(decision.step.to_string());
+    let meta: Vec<String> = meta.into_iter().filter(|m| !m.trim().is_empty()).collect();
+    let title = match task_title(decision) {
+        Some(task) => format!("{} · {}", tr(kind.label_key()), task),
+        None => tr(kind.label_key()).to_string(),
+    };
+    let head = div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(icon_badge(kind_icon(kind), bg, fg))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(
+                    div()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(meta.join(" · ")),
+                ),
+        )
+        .children(decision.overdue.then(|| overdue_marker(decision)))
+        .child(div().flex_none().child(muted(trf(
+            // A failed step did not ask anything: it failed. An alert is raised, not asked.
+            match decision.body {
+                DecisionBody::StepFailure { .. } => "ui.inbox.failed_ago",
+                DecisionBody::StuckAlert { .. } => "ui.stall.since",
+                _ => "ui.inbox.since",
+            },
+            &[("age", viewmodel::format_age(decision.minutes_ago))],
+        ))));
+    let body = match &decision.body {
+        DecisionBody::Permission {
+            agent,
+            command,
+            reason,
+            tool,
+            input,
+        } => {
+            let workdir = workdir_of(shell, decision);
+            let facts = viewmodel::permission_facts(tool, input, workdir.as_deref());
+            let mut tags = div().flex().flex_wrap().items_center().gap_1p5();
+            for category in &facts.categories {
+                tags = tags.child(tag(tr(category.label_key()), TagKind::Info));
+            }
+            if facts.outside {
+                tags = tags.child(tag(tr("ui.permission.outside"), TagKind::Bad));
+            }
+            if facts.irreversible {
+                tags = tags.child(tag(tr("ui.permission.irreversible"), TagKind::Bad));
+            }
+            let target = facts.target.clone().unwrap_or_else(|| command.clone());
+            let mut body = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().text_size(px(theme::TEXT_SECONDARY)).child(trf(
+                    "ui.inbox.permission.wants",
+                    &[("agent", agent.clone())],
+                )))
+                .child(mono_block(target))
+                .child(tags);
+            if let Some(dir) = &facts.workdir {
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .min_w_0()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(icon_colored(
+                            AppIcon::Worktree,
+                            ICON_SMALL,
+                            theme::TEXT_SUBTLE,
+                        ))
+                        .child(tr("ui.permission.workdir"))
+                        .child(div().min_w_0().truncate().font_family(theme::MONO).child(
+                            viewmodel::display_path(dir, viewmodel::user_home().as_deref()),
+                        )),
+                );
+            }
+            body.child(muted(if reason.is_empty() {
+                tr("ui.inbox.permission.no_reason").to_string()
+            } else {
+                trf("ui.inbox.permission.why", &[("reason", reason.clone())]).to_string()
+            }))
+            .child(choice_row(decision, &facts.rules, cx))
+            .child(rule_line(&facts.rules))
+        }
+        DecisionBody::Question { text, .. } => {
+            let input = shell.decisions.reply_input(&decision.id, window, cx);
+            let reply_id = decision.id.clone();
+            let reply_input = input.clone();
+            let key = decision.id.to_string();
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().child(text.clone()))
+                .child(choice_row(decision, &[], cx))
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(div().flex_1().child(Input::new(&input)))
+                        .child(
+                            with_tooltip(
+                                button_with_icon(
+                                    format!("reply-{key}"),
+                                    AppIcon::Send,
+                                    tr("ui.inbox.reply.send"),
+                                    BtnKind::Secondary,
+                                ),
+                                tr("ui.inbox.tip.reply"),
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    let text = reply_input.read(cx).value().trim().to_string();
+                                    if text.is_empty() {
+                                        return;
+                                    }
+                                    reply_input
+                                        .update(cx, |input, cx| input.set_value("", window, cx));
+                                    answer(this, &reply_id, Answer::Reply(text), None, window, cx);
+                                },
+                            )),
+                        ),
+                )
+        }
+        DecisionBody::PlanReview {
+            plan_file,
+            author,
+            title,
+            steps,
+            criteria,
+        } => {
+            let mut list = div().flex().flex_col().gap_1();
+            for (ix, step) in steps.iter().enumerate() {
+                list = list.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(18.))
+                                .text_color(c(theme::TEXT_SUBTLE))
+                                .child(format!("{}.", ix + 1)),
+                        )
+                        .child(step.clone()),
+                );
+            }
+            let mut crit = div().flex().flex_col().gap_1();
+            for item in criteria {
+                crit = crit.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .items_center()
+                        .child(icon_colored(AppIcon::Check, ICON_SMALL, theme::SUCCESS))
+                        .child(item.clone()),
+                );
+            }
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(muted(trf(
+                    "ui.inbox.plan.by",
+                    &[("file", plan_file.clone()), ("author", author.clone())],
+                )))
+                .child(div().font_weight(FontWeight::MEDIUM).child(title.clone()))
+                .child(list)
+                .child(section_label(tr("ui.inbox.plan.criteria")))
+                .child(crit)
+                .child(choice_row(decision, &[], cx))
+        }
+        DecisionBody::DiffReview { summary, files } => div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().child(summary.clone()))
+            .child(muted(trn("ui.inbox.diff.files", files)))
+            .child(choice_row(decision, &[], cx)),
+        DecisionBody::StepFailure { agent, error } => {
+            // No empty line above the error when the agent is unknown.
+            let who = agent
+                .clone()
+                .filter(|a| !a.is_empty())
+                .map(|a| muted(trf("ui.inbox.failure.agent", &[("agent", a)])));
+            let input = shell.decisions.fix_input(&decision.id, window, cx);
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .children(who)
+                .child(mono_block(error.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(section_label(tr("ui.inbox.failure.message")))
+                        .child(Input::new(&input)),
+                )
+                .child(choice_row(decision, &[], cx))
+        }
+        // Shown above, in its own form.
+        DecisionBody::TaskProposal { .. } => div(),
+        DecisionBody::StuckAlert {
+            rule,
+            agent,
+            details,
+        } => stuck_body(decision, *rule, agent.as_deref(), details, cx),
+    };
+
+    card().gap_3().p_4().child(head).child(body)
+}
+
+/// "overdue": the decision waits longer than the delay of the stall settings.
+fn overdue_marker(decision: &Decision) -> Stateful<Div> {
+    alert_pill(
+        format!("overdue-{}", decision.id),
+        AppIcon::Overdue,
+        tr("ui.inbox.overdue"),
+        tr("ui.inbox.overdue_tip"),
+    )
+}
+
+/// A stuck task: why in one sentence, then compact actions. Opening the execution and messaging
+/// the agent are the same destinations as elsewhere in the app; nothing here cancels the run.
+fn stuck_body(
+    decision: &Decision,
+    rule: StallRule,
+    agent: Option<&str>,
+    details: &StallDetails,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let key = decision.id.to_string();
+    let mut body = div().flex().flex_col().gap_2().child(
+        div()
+            .font_weight(FontWeight::MEDIUM)
+            .child(viewmodel::stall_sentence(rule, details)),
+    );
+    // The excerpt in the sentence is cut: the whole error is one click away, in full.
+    if let Some(error) = details
+        .error
+        .as_ref()
+        .filter(|e| rule == StallRule::RepeatedError && e.trim().lines().count() > 1)
+    {
+        body = body.child(mono_block(error.clone()));
+    }
+    let task = decision.task.clone();
+    let open = icon_button(
+        format!("stuck-open-{key}"),
+        AppIcon::OpenTask,
+        tr("ui.stall.open"),
+        IconBtnKind::Ghost,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        this.open_details(&task, Tab::Activity, window, cx);
+    }));
+    let mut actions = div().flex().items_center().gap_0p5().child(open);
+    if let Some(agent) = agent.filter(|a| !a.is_empty()) {
+        let task = decision.task.clone();
+        let name = agent.to_owned();
+        let agent = AgentRef {
+            execution: decision.execution.clone(),
+            agent: agent.to_owned(),
+        };
+        actions = actions.child(
+            icon_button(
+                format!("stuck-chat-{key}"),
+                AppIcon::Chat,
+                trf("ui.stall.message", &[("agent", name)]),
+                IconBtnKind::Ghost,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_task(&task, window, cx);
+                thread::open_panel(this, Panel::Agent(agent.clone()), cx);
+            })),
+        );
+    }
+    let mut lines = vec![tr("ui.stall.dismiss")];
+    lines.extend(choice_tips(decision, Choice::DismissAlert, &[]));
+    let target = decision.clone();
+    actions = actions.child(
+        icon_button_lines(
+            format!("stuck-dismiss-{key}"),
+            AppIcon::DismissAlert,
+            lines,
+            IconBtnKind::Ghost,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            run_choice(this, &target, Choice::DismissAlert, window, cx)
+        })),
+    );
+    body.child(actions)
+}
+
+/// The folder the agent of a decision works in: the first working folder of its run, when the
+/// client cache has it.
+fn workdir_of(shell: &mut Shell, decision: &Decision) -> Option<String> {
+    if decision.task.as_str().is_empty() {
+        return None;
+    }
+    let result = shell.store.client.execution(&decision.task);
+    shell
+        .store
+        .keep(result)
+        .flatten()
+        .filter(|exec| exec.id == decision.execution)
+        .and_then(|exec| exec.workdirs.first().cloned())
+}
+
+/// "“Always” saves: run_commands: ["npm test"]": the exact rule the two "Always" buttons write.
+fn rule_line(rules: &[String]) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1p5()
+        .text_size(px(theme::TEXT_META))
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(tr("ui.permission.always_saves"))
+        .child(
+            div()
+                .font_family(theme::MONO)
+                .text_color(c(theme::TEXT_STRONG_MUTED))
+                .child(rules.join(", ")),
+        )
+}
+
+/// The label of an answer button.
+fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
+    let agent = agent_of(decision).unwrap_or_default();
+    match choice {
+        Choice::AllowOnce => tr("ui.inbox.permission.once"),
+        Choice::AllowProject => tr("ui.inbox.permission.always_project"),
+        Choice::AllowAgent => trf("ui.inbox.permission.always_agent", &[("agent", agent)]),
+        Choice::Deny => tr("ui.inbox.permission.no"),
+        Choice::Option(ix) => match &decision.body {
+            DecisionBody::Question { options, .. } => {
+                options.get(ix).cloned().unwrap_or_default().into()
+            }
+            _ => SharedString::default(),
+        },
+        Choice::PauseTask => tr("ui.inbox.reply.pause"),
+        Choice::ApprovePlan => tr("ui.inbox.plan.approve"),
+        Choice::PlanChanges => tr("ui.inbox.plan.changes"),
+        Choice::OpenReview => tr("ui.inbox.diff.open"),
+        Choice::FixIt => tr("ui.inbox.failure.fix"),
+        Choice::Retry => tr("ui.inbox.failure.retry"),
+        Choice::Skip => tr("ui.inbox.failure.skip"),
+        Choice::Abort => tr("ui.inbox.failure.abort"),
+        Choice::DismissProposal => tr("ui.inbox.proposal.dismiss"),
+        Choice::DismissAlert => tr("ui.stall.dismiss"),
+    }
+}
+
+/// What an answer does, for its tooltip.
+fn choice_tips(decision: &Decision, choice: Choice, rules: &[String]) -> Vec<SharedString> {
+    let agent = agent_of(decision).unwrap_or_default();
+    let rule = || {
+        trf(
+            "ui.permission.always_saves_tip",
+            &[("rule", rules.join(", "))],
+        )
+    };
+    match choice {
+        Choice::AllowOnce => vec![tr("ui.inbox.tip.allow")],
+        Choice::AllowProject => vec![
+            trf(
+                "ui.inbox.permission.always_project_note",
+                &[("project", project_label(decision))],
+            ),
+            rule(),
+        ],
+        Choice::AllowAgent => vec![
+            trf("ui.inbox.permission.always_agent_note", &[("agent", agent)]),
+            rule(),
+        ],
+        Choice::Deny => vec![tr("ui.inbox.tip.deny")],
+        Choice::ApprovePlan => vec![tr("ui.inbox.tip.plan_approve")],
+        Choice::PlanChanges => vec![tr("ui.inbox.tip.plan_changes")],
+        Choice::OpenReview => vec![tr("ui.inbox.tip.review")],
+        Choice::FixIt => vec![tr("ui.inbox.tip.fix")],
+        Choice::Retry => vec![tr("ui.inbox.tip.retry")],
+        Choice::Skip => vec![tr("ui.inbox.tip.skip")],
+        Choice::Abort => vec![tr("ui.inbox.tip.abort")],
+        Choice::DismissProposal => vec![tr("ui.inbox.tip.dismiss")],
+        Choice::DismissAlert => vec![tr("ui.stall.dismiss_tip")],
+        Choice::Option(_) | Choice::PauseTask => vec![],
+    }
+}
+
+/// The answer buttons of a decision, in the order of [`viewmodel::decision_choices`].
+fn choice_row(decision: &Decision, rules: &[String], cx: &mut Context<Shell>) -> Div {
+    let key = decision.id.to_string();
+    let mut row = div().flex().flex_wrap().gap_2();
+    for (ix, choice) in viewmodel::decision_choices(&decision.body)
+        .into_iter()
+        .enumerate()
+    {
+        let btn = button(
+            format!("choice-{key}-{ix}"),
+            choice_label(decision, choice),
+            viewmodel::choice_style(choice),
+        );
+        let tips = choice_tips(decision, choice, rules);
+        let btn = if tips.is_empty() {
+            btn
+        } else {
+            with_tooltip_lines(btn, tips)
+        };
+        let target = decision.clone();
+        row =
+            row.child(btn.on_click(cx.listener(move |this, _, window, cx| {
+                run_choice(this, &target, choice, window, cx)
+            })));
+    }
+    row
+}
+
+#[cfg(test)]
+mod tests {
+    // Explicit imports: the glob of gpui_kit would shadow the std test attribute.
+    use super::{agent_of, project_label};
+    use crate::client::{Decision, DecisionBody};
+
+    fn decision(body: DecisionBody) -> Decision {
+        Decision {
+            id: "r1".into(),
+            execution: "e1".into(),
+            task: "t1".into(),
+            task_title: "Add login".into(),
+            project: "demo".into(),
+            project_name: String::new(),
+            step: "s1".into(),
+            minutes_ago: 3,
+            body,
+            overdue: false,
+            concierge_until: None,
+        }
+    }
+
+    #[test]
+    fn the_project_is_shown_by_name_when_known() {
+        let mut d = decision(DecisionBody::Question {
+            text: "?".into(),
+            options: vec![],
+        });
+        assert_eq!(project_label(&d), "demo");
+        d.project_name = "Demo app".into();
+        assert_eq!(project_label(&d), "Demo app");
+    }
+
+    #[test]
+    fn the_agent_comes_from_the_permission_failure_or_proposal() {
+        let permission = decision(DecisionBody::Permission {
+            agent: "dev-2".into(),
+            command: "Bash: ls".into(),
+            reason: String::new(),
+            tool: "Bash".into(),
+            input: serde_json::json!({"command": "ls"}),
+        });
+        assert_eq!(agent_of(&permission).as_deref(), Some("dev-2"));
+        let proposal = decision(DecisionBody::TaskProposal {
+            title: "t".into(),
+            description: String::new(),
+            criteria: vec![],
+            proposed_by: "reviewer".into(),
+        });
+        assert_eq!(agent_of(&proposal).as_deref(), Some("reviewer"));
+        let question = decision(DecisionBody::Question {
+            text: "?".into(),
+            options: vec![],
+        });
+        assert_eq!(agent_of(&question), None);
+    }
+}

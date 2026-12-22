@@ -402,10 +402,6 @@ pub trait BoardClient {
     fn link_projects(&self, _task: &TaskId, _projects: Vec<ProjectId>) -> ClientResult<()> {
         unknown()
     }
-    /// Sets the order of the tasks not started.
-    fn order_tasks(&self, _tasks: Vec<TaskId>) -> ClientResult<()> {
-        unknown()
-    }
     /// Plans the launch of a task; `at` as the human typed it (`09:00`, `2026-12-02 09:00`).
     fn schedule_task(
         &self,
@@ -465,15 +461,6 @@ pub trait BoardClient {
         _item: &str,
         _status: ItemStatus,
         _note: Option<String>,
-    ) -> ClientResult<()> {
-        unknown()
-    }
-    fn comment_item(
-        &self,
-        _task: &TaskId,
-        _document: &str,
-        _item: &str,
-        _text: &str,
     ) -> ClientResult<()> {
         unknown()
     }
@@ -563,11 +550,6 @@ impl BoardClient for HttpClient {
         Ok(())
     }
 
-    fn order_tasks(&self, tasks: Vec<TaskId>) -> ClientResult<()> {
-        self.send(Method::PUT, "/todo-order", Some(&json!({ "tasks": tasks })))?;
-        Ok(())
-    }
-
     fn schedule_task(
         &self,
         task: &TaskId,
@@ -653,21 +635,6 @@ impl BoardClient for HttpClient {
         Ok(())
     }
 
-    fn comment_item(
-        &self,
-        task: &TaskId,
-        document: &str,
-        item: &str,
-        text: &str,
-    ) -> ClientResult<()> {
-        self.send(
-            Method::POST,
-            &format!("{}/comments", item_path(task, document, item)),
-            Some(&json!({ "text": text })),
-        )?;
-        Ok(())
-    }
-
     fn notes(&self, task: &TaskId) -> ClientResult<Vec<TaskNote>> {
         self.get(&format!("{}/notes", task_path(task)))
     }
@@ -708,10 +675,6 @@ impl BoardClient for CachedClient {
 
     fn link_projects(&self, task: &TaskId, projects: Vec<ProjectId>) -> ClientResult<()> {
         self.wrote(self.inner().link_projects(task, projects))
-    }
-
-    fn order_tasks(&self, tasks: Vec<TaskId>) -> ClientResult<()> {
-        self.wrote(self.inner().order_tasks(tasks))
     }
 
     fn schedule_task(
@@ -778,16 +741,6 @@ impl BoardClient for CachedClient {
         note: Option<String>,
     ) -> ClientResult<()> {
         self.wrote(self.inner().set_item(task, document, item, status, note))
-    }
-
-    fn comment_item(
-        &self,
-        task: &TaskId,
-        document: &str,
-        item: &str,
-        text: &str,
-    ) -> ClientResult<()> {
-        self.wrote(self.inner().comment_item(task, document, item, text))
     }
 
     fn notes(&self, task: &TaskId) -> ClientResult<Vec<TaskNote>> {

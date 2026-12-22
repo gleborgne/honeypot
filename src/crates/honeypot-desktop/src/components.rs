@@ -49,45 +49,6 @@ pub fn button_with_icon(
         .child(label)
 }
 
-/// A text button that shows its keyboard key (`1`, `2`…) after the label, as a small key cap.
-pub fn button_with_key(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    kind: BtnKind,
-    key: Option<impl Into<SharedString>>,
-) -> Stateful<Div> {
-    let label = label.into();
-    let base = button_base(id, kind)
-        .aria_label(label.clone())
-        .gap_2()
-        .child(label);
-    let Some(key) = key else {
-        return base;
-    };
-    let fg = match kind {
-        BtnKind::Primary => c(theme::SURFACE),
-        BtnKind::Danger => c(theme::DANGER),
-        _ => c(theme::TEXT_SUBTLE),
-    };
-    base.child(
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .min_w(px(16.))
-            .h(px(16.))
-            .px(px(3.))
-            .rounded(px(4.))
-            .border_1()
-            .border_color(fg.opacity(0.45))
-            .text_size(px(theme::TEXT_META - 1.))
-            .font_family(theme::MONO)
-            .font_weight(FontWeight::NORMAL)
-            .text_color(fg.opacity(0.85))
-            .child(key.into()),
-    )
-}
-
 /// How a [`square_button`] looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SquareKind {

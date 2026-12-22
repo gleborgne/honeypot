@@ -47,11 +47,6 @@ pub fn clamp_width(viewport: f32, min: f32, pct: f32, max: f32) -> f32 {
     (viewport * pct / 100.).clamp(min, max)
 }
 
-/// Width of a list rail on the left of a screen (task list): clamp(260, 20%, 380).
-pub fn list_rail(window: &Window) -> Pixels {
-    px(clamp_width(viewport_width(window), 260., 20., 380.))
-}
-
 /// Width of a detail panel on the right of a screen: clamp(260, 22%, 400).
 pub fn side_panel(window: &Window) -> Pixels {
     px(clamp_width(viewport_width(window), 260., 22., 400.))
@@ -80,14 +75,13 @@ pub fn claim_focus(
         return;
     }
     let screens = [
-        Some(&shell.cockpit.focus),
-        Some(&shell.thread.focus),
-        shell.inbox.focus.as_ref(),
-        Some(&shell.review.focus),
+        &shell.cockpit.focus,
+        &shell.thread.focus,
+        &shell.review.focus,
     ];
-    let stale = window.focused(cx).is_some_and(|focused| {
-        &focused != handle && screens.iter().flatten().any(|s| **s == focused)
-    });
+    let stale = window
+        .focused(cx)
+        .is_some_and(|focused| &focused != handle && screens.iter().any(|s| **s == focused));
     if stale {
         window.focus(handle, cx);
     } else {

@@ -152,12 +152,13 @@ pub fn failure_text(failure: Failure<'_>) -> String {
     }
 }
 
-/// `task:<project>/<task>` as `(project, task)`. `None` for any other link, or a malformed one.
-pub fn parse_task_link(url: &str) -> Option<(&str, &str)> {
+/// The task of `task:<project>/<task>` (`-` for a task without a project). `None` for any other
+/// link, or a malformed one.
+pub fn parse_task_link(url: &str) -> Option<&str> {
     let rest = url.trim().strip_prefix("task:")?;
     let (project, task) = rest.split_once('/')?;
     let ok = |part: &str| !part.is_empty() && !part.contains(['/', ' ']);
-    (ok(project) && ok(task)).then_some((project, task))
+    (ok(project) && ok(task)).then_some(task)
 }
 
 #[cfg(test)]
@@ -242,14 +243,9 @@ mod tests {
 
     #[test]
     fn task_links_are_read_strictly() {
-        assert_eq!(
-            parse_task_link("task:api/t-dates"),
-            Some(("api", "t-dates"))
-        );
-        assert_eq!(
-            parse_task_link(" task:honeypot/t1 "),
-            Some(("honeypot", "t1"))
-        );
+        assert_eq!(parse_task_link("task:api/t-dates"), Some("t-dates"));
+        assert_eq!(parse_task_link(" task:honeypot/t1 "), Some("t1"));
+        assert_eq!(parse_task_link("task:-/t2"), Some("t2"));
         for bad in [
             "https://example.com",
             "task:",

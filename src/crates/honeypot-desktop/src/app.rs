@@ -12,8 +12,8 @@ use crate::client::*;
 use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::screens::{
-    agents, board, chats, close_task, cockpit, concierge, config, delete_task, global_settings,
-    inbox, launch, lifecycle, new_task, onboarding, orchestrations, pickers, prepare,
+    agents, board, chats, close_task, cockpit, concierge, config, decisions, delete_task,
+    global_settings, launch, lifecycle, new_task, onboarding, orchestrations, pickers, prepare,
     remove_project, review, settings, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
@@ -58,8 +58,7 @@ macro_rules! primary {
 #[allow(unused_imports)] // for the screens' own bindings
 pub(crate) use primary;
 
-/// Registers the app's key bindings. A screen with its own shortcuts adds its bindings here
-/// (`cx.bind_keys(inbox::key_bindings())`).
+/// Registers the app's key bindings. A screen with its own shortcuts adds its bindings here.
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(KEY_CONTEXT);
     cx.bind_keys([
@@ -70,7 +69,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", CloseDialog, ctx),
     ]);
     cx.bind_keys(crate::screens::thread::key_bindings());
-    cx.bind_keys(crate::screens::inbox::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
     cx.bind_keys(crate::screens::description::key_bindings());
 }
@@ -108,7 +106,7 @@ impl NavTarget {
     /// The section a route belongs to (`None` for "New task", reached from its button).
     pub fn of(route: &Route) -> Option<Self> {
         match route {
-            Route::Board | Route::Inbox => Some(Self::Board),
+            Route::Board => Some(Self::Board),
             Route::Thread | Route::Cockpit | Route::Review(_) => Some(Self::Thread),
             Route::Settings
             | Route::GlobalSettings
@@ -136,7 +134,6 @@ pub enum Route {
     Thread,
     /// The technical details of the run of a task: steps, log, changes.
     Cockpit,
-    Inbox,
     NewTask,
     Review(TaskId),
     Orchestrations,
@@ -153,7 +150,7 @@ impl Route {
     /// Name used by `--screen` on the command line.
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
-            "board" | "home" | "home-empty" | "kanban" => Self::Board,
+            "board" | "home" | "home-empty" | "kanban" | "inbox" => Self::Board,
             name if crate::client::concierge::MockCase::of_screen(name)
                 .is_some_and(|_| name.starts_with("home-")) =>
             {
@@ -162,7 +159,6 @@ impl Route {
             "thread" | "tasks" => Self::Thread,
             "cockpit" => Self::Cockpit,
             "config" => Self::Settings,
-            "inbox" | "inbox-empty" => Self::Inbox,
             // The mock demo has one review waiting (`t-theme`).
             "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
             "new-task" => Self::NewTask,
@@ -212,7 +208,7 @@ pub struct Shell {
     pub last_config: Route,
     /// `--screen tooltips` (mock): the tooltips drawn side by side, to review them.
     pub tooltip_gallery: bool,
-    pub inbox: inbox::InboxState,
+    pub decisions: decisions::DecisionsState,
     pub new_task: new_task::NewTaskState,
     /// The page of a task never started.
     pub prepare: prepare::PrepareState,
@@ -264,7 +260,7 @@ impl Shell {
             board: board::BoardState::default(),
             last_config: Route::Settings,
             tooltip_gallery: false,
-            inbox: inbox::InboxState::default(),
+            decisions: decisions::DecisionsState::default(),
             new_task: new_task::NewTaskState::new(window, cx),
             prepare: prepare::PrepareState::new(window, cx),
             review: review::ReviewState::new(window, cx),
@@ -365,7 +361,7 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => self.new_task.fill(&self.store),
-            Route::Board | Route::Inbox | Route::GlobalSettings => {}
+            Route::Board | Route::GlobalSettings => {}
         }
         cx.notify();
     }
@@ -453,7 +449,7 @@ impl Shell {
                 self.new_task.prepare(self.project.clone(), &self.store);
                 self.new_task.focus(window, cx);
             }
-            Route::Board | Route::Inbox => {}
+            Route::Board => {}
         }
     }
 
@@ -572,7 +568,7 @@ impl Shell {
         self.prepare = prepare::PrepareState::new(window, cx);
         self.review = review::ReviewState::new(window, cx);
         self.chats = chats::ChatsState::new(window, cx);
-        self.inbox = inbox::InboxState::default();
+        self.decisions = decisions::DecisionsState::default();
         let ready = self.startup.ready;
         self.startup = onboarding::StartupState::new(window, cx);
         self.startup.ready = ready;
@@ -1012,7 +1008,6 @@ impl Render for Shell {
                 Route::Board => board::render(self, window, cx),
                 Route::Thread => thread::render(self, window, cx),
                 Route::Cockpit => cockpit::render(self, window, cx),
-                Route::Inbox => inbox::render(self, window, cx),
                 Route::NewTask => new_task::render(self, window, cx),
                 Route::Review(_) => review::render(self, window, cx),
                 // The Configuration section: its sub-navigation, then the page.

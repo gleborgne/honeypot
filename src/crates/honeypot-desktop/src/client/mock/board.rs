@@ -1305,14 +1305,6 @@ impl BoardClient for MockClient {
         Ok(())
     }
 
-    fn order_tasks(&self, tasks: Vec<TaskId>) -> ClientResult<()> {
-        let mut s = self.lock();
-        s.tasks
-            .sort_by_key(|card| tasks.iter().position(|t| t == &card.id));
-        s.changed();
-        Ok(())
-    }
-
     fn schedule_task(&self, task: &TaskId, at: &str, options: LaunchOptions) -> ClientResult<()> {
         let at = api::parse_local_time(at, Timestamp::now())?;
         let mut s = self.lock();
@@ -1498,23 +1490,6 @@ impl BoardClient for MockClient {
                 by: Author::default(),
                 status: Some(status),
                 text: note,
-            });
-        })
-    }
-
-    fn comment_item(
-        &self,
-        _task: &TaskId,
-        document: &str,
-        item: &str,
-        text: &str,
-    ) -> ClientResult<()> {
-        self.change_item(document, item, |found| {
-            found.log.push(ItemLog {
-                at: Timestamp::now(),
-                by: Author::default(),
-                status: None,
-                text: Some(text.to_owned()),
             });
         })
     }

@@ -32,11 +32,43 @@ else the user data folder).
 | `--url <url>` | Service URL, overrides the discovery (e.g. `http://127.0.0.1:7420`). |
 | `--token <token>` | Bearer token, overrides the token file. |
 | `--lang fr\|en` | Initial language (otherwise `honeypot_i18n::init_from_env()`). |
-| `--screen <name>` | Start on `cockpit`, `inbox`, `kanban`, `new-task`, `orchestrations`, `chats`, `settings`. |
+| `--screen <name>` | Start on `board`, `thread`, `cockpit` (technical details), `new-task`, `review`, `chats`, `orchestrations`, `agents`, `settings`, `global-settings`, `concierge-settings`. |
+| `--task <id> [--execution <id>]` | Open this task at start, and one of its older executions. |
+| `--window <W>x<H>` | Initial window size (default 1360x860). |
+
+### Demo screens (`--mock`)
+
+`--screen` also takes a screen in a given state, to review or capture it:
+
+- Thread: `thread-simple`, `thread-done`, `thread-agent`, `thread-agents-inbox`, `thread-description`,
+  `thread-document`, `thread-report`, `thread-item`.
+- Tasks: `home-empty`, `task-waiting`, `task-failed-fix`, `task-not-started`, `task-not-started-options`,
+  `task-activity`, `task-log-filtered`, `task-description`, `task-description-edit`,
+  `task-description-empty`.
+- Dialogs and menus: `dialog-delete-task`, `dialog-new-task-paste`, `dialog-launch`, `menu-launcher`,
+  `menu-project`, `tooltips`.
+
+The other names (start-up, concierge, configuration, other dialogs) are listed in the module doc of
+`src/main.rs` and in `src/demo.rs`.
+
+## Screens
+
+The header switches between two views of the tasks, with the settings and "New task" on the right. A
+project is a label and a filter. See `DESIGN.md` at the repository root.
+
+- **Board** (default): one list of all tasks, what waits for you first as cards you can answer on the spot.
+- **Thread**: the task list, the agents of the open task (tree or inbox), and its conversation or
+  description and documents. An agent's work opens in place of the conversation, with a way back.
+- **New task**: one box; create for later, or create and launch.
+- **Prepare**: the page of a task never launched, shown in the Thread.
+- **Delete the task**: a dialog that shows what would be lost.
+- **Technical details** (cockpit): steps, agents, log, diff, checkpoints of a run; opened from the Thread.
+- **Configuration**: projects, agents, orchestrations, chats, this machine, concierge.
 
 ## Architecture
 
-- `client/`: `ServiceClient` trait and DTOs.
+- `client/`: `ServiceClient` trait and DTOs, split by domain (`board.rs`, `config.rs`, `settings.rs`,
+  `lifecycle.rs`, `concierge.rs`, `task_attachments.rs`).
   - `http.rs`: `HttpClient` (REST, Bearer, blocking calls on its own tokio runtime) and
     `ServiceAddress` discovery. The token file is read again after a 401.
   - `api.rs`: service JSON to DTOs (pure, unit-tested).
@@ -45,13 +77,25 @@ else the user data folder).
   - `cache.rs`: `CachedClient`, so the UI thread never waits on the network. Reads answer from a
     snapshot (or `Loading`), worker threads fetch, events and writes invalidate it, `Changed` tells
     the screens to read again.
-  - `mock.rs`: demo data, live log thread.
-- `store.rs`: projects, counters, tasks and inbox of the shell, plus the error and connection banners.
-- `app.rs`: `Shell` (header, routing, project filter, launch overlay, event pump, `call` to run a
-  write off the UI thread, `reload_live`).
-- `screens/`: one module per screen (cockpit, inbox, kanban, new_task, review, orchestrations, settings, chats, launch).
+  - `mock.rs` and `mock/`: demo data, live log thread.
+- `store.rs`: what the shell reads (projects, tasks, the board, pending decisions) and the error and
+  connection banners.
+- `app.rs`: `Shell` (header, routing, project filter, dialogs, event pump, `call` to run a write off the
+  UI thread, `reload_live`).
+- `screens/`: one module per screen or dialog.
+  - Tasks: `board`, `thread` (with `thread/talk`, `thread/agent`, `thread/documents`), `new_task`,
+    `prepare`, `cockpit`, `review`.
+  - Shared by the tasks: `pickers` (who does the work, projects), `description`, `conversation`,
+    `lifecycle` (run actions, confirmations), `launch`, `close_task`, `delete_task`, and the decision
+    cards in `decisions`.
+  - Configuration: `config` (sub-navigation), `settings`, `agents`, `orchestrations`, `chats`,
+    `global_settings`, `concierge`.
+  - `onboarding`: first launch and connection screens.
+- `board.rs`: pure logic of the Board and the task list (groups, one sentence per task, progress).
+- `thread.rs`: pure logic of the Thread (agent groups, conversation blocks, document points).
 - `components.rs`: shared widgets. `theme.rs`: colors and spacing (DESIGN.md token names).
-- `viewmodel.rs`: pure, tested logic (kanban columns, drop rules, log rows, diff, ages).
+- `demo.rs`: the `--screen` demo states.
+- `viewmodel.rs`: other pure, tested logic (task states, log rows, diff, ages).
 - `i18n.rs`: `tr`/`trf`/`trn`; the `ui.*` keys live in `honeypot-i18n/locales/{en,fr}.yml`.
 - `fonts.rs` + `assets/fonts/`: IBM Plex Sans and Mono, embedded with `include_bytes!` (SIL OFL, see `OFL.txt`).
 
@@ -60,16 +104,8 @@ else the user data folder).
 Gaps of the service API v1. The screens degrade: the action shows a "not available with this version
 of the service" banner, or the panel stays empty.
 
-- Chats: no harness or model choice (the root folder's `chat` agent, else Claude), no stop button,
-  no image thumbnails (a count per message), no "files changed by the chat".
 - A launch "when the quota comes back" does not exist: only a launch at a given time (`2026-12-02
   09:00`, local time) is planned by the service.
 - Lanes exist only while the execution runs in the service process (its agents are not journaled).
-- No raw YAML of an orchestration (the file at `path` is read when local, else pretty JSON); no repo
-  `setup`, rules or notification settings.
-- A project is added from the project menu of the header (projects of the root folder not added
-  yet); removing one is not in the UI.
-- Task proposals and streaming `delta` frames are not shown. The kanban fetches each latest execution
-  (ended ones are kept in memory).
-
-Also: new task attachments are not implemented; Orchestrations and Settings are read-only.
+- No repo rules in the project page.
+- Streaming `delta` frames are not shown.

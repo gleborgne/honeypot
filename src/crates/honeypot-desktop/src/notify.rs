@@ -22,6 +22,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
+use jiff::Timestamp;
 
 use crate::client::{Decision, DecisionBody, NotificationSettings, ServiceClient, TaskCard};
 use crate::viewmodel;
@@ -77,13 +78,22 @@ impl Tracker {
     }
 
     /// Toasts for the inbox items that appeared since the last call. The first call only
-    /// records the baseline.
+    /// records the baseline. An item the concierge still looks at counts as not there yet: it
+    /// is notified when the concierge leaves it to the human.
     pub fn observe_inbox(
         &mut self,
         lang: &str,
         items: &[Decision],
         prefs: &NotifyPrefs,
+        now: Timestamp,
     ) -> Vec<Toast> {
+        let items: Vec<&Decision> = items
+            .iter()
+            .filter(|d| {
+                d.concierge_until.is_none_or(|until| until <= now)
+                    || self.inbox.as_ref().is_some_and(|seen| seen.contains(&d.id))
+            })
+            .collect();
         let current: HashSet<RequestId> = items.iter().map(|d| d.id.clone()).collect();
         let now_overdue: HashSet<RequestId> = items
             .iter()
@@ -279,7 +289,7 @@ pub fn poll_once(
     let lang = honeypot_i18n::current_locale();
     let mut toasts = Vec::new();
     if let Ok(items) = client.inbox() {
-        toasts.extend(tracker.observe_inbox(&lang, &items, prefs));
+        toasts.extend(tracker.observe_inbox(&lang, &items, prefs, Timestamp::now()));
     }
     if let Ok(cards) = client.kanban() {
         toasts.extend(tracker.observe_tasks(&lang, &cards, prefs));
@@ -384,24 +394,33 @@ mod tests {
     #[test]
     fn items_present_at_start_are_not_notified_but_new_ones_are_once() {
         let mut tracker = Tracker::new();
-        let first = tracker.observe_inbox("en", &[permission("r1")], &all_on());
+        let first =
+            tracker.observe_inbox("en", &[permission("r1")], &all_on(), Timestamp::UNIX_EPOCH);
         assert!(first.is_empty());
         let both = [permission("r1"), permission("r2")];
-        let toasts = tracker.observe_inbox("en", &both, &all_on());
+        let toasts = tracker.observe_inbox("en", &both, &all_on(), Timestamp::UNIX_EPOCH);
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].title, "HoneyPot — Permission requested");
         assert_eq!(toasts[0].body, "demo · Add login — Bash: cargo test");
         // Same list again (a refresh, a reconnect): nothing.
-        assert!(tracker.observe_inbox("en", &both, &all_on()).is_empty());
+        assert!(
+            tracker
+                .observe_inbox("en", &both, &all_on(), Timestamp::UNIX_EPOCH)
+                .is_empty()
+        );
     }
 
     #[test]
     fn an_empty_first_read_is_a_baseline_too() {
         let mut tracker = Tracker::new();
-        assert!(tracker.observe_inbox("en", &[], &all_on()).is_empty());
+        assert!(
+            tracker
+                .observe_inbox("en", &[], &all_on(), Timestamp::UNIX_EPOCH)
+                .is_empty()
+        );
         assert_eq!(
             tracker
-                .observe_inbox("en", &[permission("r1")], &all_on())
+                .observe_inbox("en", &[permission("r1")], &all_on(), Timestamp::UNIX_EPOCH)
                 .len(),
             1
         );
@@ -456,7 +475,7 @@ mod tests {
     #[test]
     fn the_switches_filter_by_kind() {
         let mut tracker = Tracker::new();
-        tracker.observe_inbox("en", &[], &all_on());
+        tracker.observe_inbox("en", &[], &all_on(), Timestamp::UNIX_EPOCH);
         let question = |id: &str| {
             decision(
                 id,
@@ -472,7 +491,7 @@ mod tests {
             question: false,
             ..all_on()
         };
-        let toasts = tracker.observe_inbox("en", &items, &no_questions);
+        let toasts = tracker.observe_inbox("en", &items, &no_questions, Timestamp::UNIX_EPOCH);
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].title, "HoneyPot — Permission requested");
         let no_approvals = NotifyPrefs {
@@ -480,11 +499,15 @@ mod tests {
             ..all_on()
         };
         let later = [permission("r3"), question("r4")];
-        let toasts = tracker.observe_inbox("en", &later, &no_approvals);
+        let toasts = tracker.observe_inbox("en", &later, &no_approvals, Timestamp::UNIX_EPOCH);
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].title, "HoneyPot — Question from an agent");
         // A muted item is still remembered: it does not toast later when the switch flips.
-        assert!(tracker.observe_inbox("en", &later, &all_on()).is_empty());
+        assert!(
+            tracker
+                .observe_inbox("en", &later, &all_on(), Timestamp::UNIX_EPOCH)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -572,25 +595,33 @@ mod tests {
         // Alerts present at start-up are the baseline.
         assert!(
             tracker
-                .observe_inbox("en", &[alert("a0")], &all_on())
+                .observe_inbox("en", &[alert("a0")], &all_on(), Timestamp::UNIX_EPOCH)
                 .is_empty()
         );
         let list = [alert("a0"), alert("a1")];
-        let toasts = tracker.observe_inbox("en", &list, &all_on());
+        let toasts = tracker.observe_inbox("en", &list, &all_on(), Timestamp::UNIX_EPOCH);
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].title, "HoneyPot — A task looks stuck");
         assert_eq!(
             toasts[0].body,
             "demo · Add login — Same error 4 times: test x failed"
         );
-        assert!(tracker.observe_inbox("en", &list, &all_on()).is_empty());
+        assert!(
+            tracker
+                .observe_inbox("en", &list, &all_on(), Timestamp::UNIX_EPOCH)
+                .is_empty()
+        );
         // Switched off: no toast.
         let off = NotifyPrefs {
             stalled: false,
             ..all_on()
         };
         let more = [alert("a0"), alert("a1"), alert("a2")];
-        assert!(tracker.observe_inbox("en", &more, &off).is_empty());
+        assert!(
+            tracker
+                .observe_inbox("en", &more, &off, Timestamp::UNIX_EPOCH)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -601,8 +632,8 @@ mod tests {
             d
         };
         let mut tracker = Tracker::new();
-        tracker.observe_inbox("en", &[late(false)], &all_on());
-        let toasts = tracker.observe_inbox("en", &[late(true)], &all_on());
+        tracker.observe_inbox("en", &[late(false)], &all_on(), Timestamp::UNIX_EPOCH);
+        let toasts = tracker.observe_inbox("en", &[late(true)], &all_on(), Timestamp::UNIX_EPOCH);
         assert_eq!(toasts.len(), 1);
         assert_eq!(
             toasts[0].title,
@@ -612,12 +643,12 @@ mod tests {
         // Still overdue at the next polls: nothing more.
         assert!(
             tracker
-                .observe_inbox("en", &[late(true)], &all_on())
+                .observe_inbox("en", &[late(true)], &all_on(), Timestamp::UNIX_EPOCH)
                 .is_empty()
         );
         assert!(
             tracker
-                .observe_inbox("en", &[late(true)], &all_on())
+                .observe_inbox("en", &[late(true)], &all_on(), Timestamp::UNIX_EPOCH)
                 .is_empty()
         );
     }
@@ -629,12 +660,12 @@ mod tests {
         let mut tracker = Tracker::new();
         assert!(
             tracker
-                .observe_inbox("en", &[late.clone()], &all_on())
+                .observe_inbox("en", &[late.clone()], &all_on(), Timestamp::UNIX_EPOCH)
                 .is_empty()
         );
         assert!(
             tracker
-                .observe_inbox("en", &[late.clone()], &all_on())
+                .observe_inbox("en", &[late.clone()], &all_on(), Timestamp::UNIX_EPOCH)
                 .is_empty()
         );
 
@@ -643,8 +674,52 @@ mod tests {
             ..all_on()
         };
         let mut tracker = Tracker::new();
-        tracker.observe_inbox("en", &[permission("r1")], &off);
-        assert!(tracker.observe_inbox("en", &[late], &off).is_empty());
+        tracker.observe_inbox("en", &[permission("r1")], &off, Timestamp::UNIX_EPOCH);
+        assert!(
+            tracker
+                .observe_inbox("en", &[late], &off, Timestamp::UNIX_EPOCH)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_question_the_concierge_reads_is_notified_when_it_leaves_it_to_the_human() {
+        let at = |s: i64| Timestamp::from_second(s).unwrap();
+        let mut held = permission("r1");
+        held.concierge_until = Some(at(100));
+        let mut tracker = Tracker::new();
+        let items = [held];
+        // Held at start, then still held: nothing, and it is not part of the baseline.
+        assert!(
+            tracker
+                .observe_inbox("en", &items, &all_on(), at(10))
+                .is_empty()
+        );
+        assert!(
+            tracker
+                .observe_inbox("en", &items, &all_on(), at(50))
+                .is_empty()
+        );
+        // The concierge did not answer in time: one toast, once.
+        assert_eq!(
+            tracker
+                .observe_inbox("en", &items, &all_on(), at(100))
+                .len(),
+            1
+        );
+        assert!(
+            tracker
+                .observe_inbox("en", &items, &all_on(), at(101))
+                .is_empty()
+        );
+        // Answered by the concierge in the meantime: never a toast.
+        let mut tracker = Tracker::new();
+        tracker.observe_inbox("en", &items, &all_on(), at(10));
+        assert!(
+            tracker
+                .observe_inbox("en", &[], &all_on(), at(200))
+                .is_empty()
+        );
     }
 
     struct Recorder(Arc<Mutex<Vec<Toast>>>);

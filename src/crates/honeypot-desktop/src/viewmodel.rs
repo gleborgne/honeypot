@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use honeypot_core::{ExecutionStatus, KanbanColumn, ProjectId, StepState};
+use honeypot_core::{ExecutionStatus, ProjectId, StepState};
 
 use crate::client::*;
 use crate::components::AppIcon;
@@ -47,10 +47,6 @@ pub fn format_span(seconds: u64) -> String {
 
 // ---------------------------------------------------------------- tasks
 
-pub fn column_of(card: &TaskCard) -> KanbanColumn {
-    KanbanColumn::from_execution(card.status)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TagKind {
     Wait,
@@ -82,84 +78,6 @@ pub fn running_executions(tasks: &[TaskCard], project: &ProjectId) -> usize {
         .count()
 }
 
-// ---------------------------------------------------------------- task list (cockpit, left column)
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaskGroup {
-    WaitingForYou,
-    /// Failed, interrupted or paused on a quota: the human picks it up (resume, retry, relaunch).
-    Attention,
-    InProgress,
-    Todo,
-    Other,
-}
-
-impl TaskGroup {
-    pub fn title_key(self) -> &'static str {
-        match self {
-            Self::InProgress => "ui.tasks.group.in_progress",
-            Self::WaitingForYou => "ui.tasks.group.waiting",
-            Self::Attention => "ui.tasks.group.attention",
-            Self::Todo => "ui.tasks.group.todo",
-            Self::Other => "ui.tasks.group.other",
-        }
-    }
-}
-
-/// The group of a task in the task list. `inbox` holds the open decisions: a task with one
-/// waits for you whatever its status (the same rule as [`waits_for_you`]).
-pub fn task_group(card: &TaskCard, inbox: &[Decision]) -> TaskGroup {
-    if waits_for_you(card, inbox) {
-        return TaskGroup::WaitingForYou;
-    }
-    match column_of(card) {
-        KanbanColumn::InProgress => TaskGroup::InProgress,
-        KanbanColumn::WaitingAnswer | KanbanColumn::ToReview => TaskGroup::WaitingForYou,
-        KanbanColumn::Failed | KanbanColumn::Interrupted | KanbanColumn::PausedQuota => {
-            TaskGroup::Attention
-        }
-        KanbanColumn::Todo => TaskGroup::Todo,
-        _ => TaskGroup::Other,
-    }
-}
-
-/// The groups of the cockpit list, "Waiting for you" first (the default selection comes from it).
-pub fn group_tasks(
-    tasks: &[TaskCard],
-    inbox: &[Decision],
-    project: Option<&str>,
-) -> Vec<(TaskGroup, Vec<TaskCard>)> {
-    [
-        TaskGroup::WaitingForYou,
-        TaskGroup::Attention,
-        TaskGroup::InProgress,
-        TaskGroup::Todo,
-        TaskGroup::Other,
-    ]
-    .into_iter()
-    .map(|group| {
-        let cards = tasks
-            .iter()
-            .filter(|t| {
-                project.is_none_or(|p| t.project.as_str() == p) && task_group(t, inbox) == group
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        (group, cards)
-    })
-    .filter(|(_, cards)| !cards.is_empty())
-    .collect()
-}
-
-/// Dot of a task in a list: `Some(color)` = filled, `None` = ring ("to do").
-pub fn task_dot(card: &TaskCard) -> Option<u32> {
-    match task_state(card) {
-        TaskState::Todo => None,
-        state => Some(state.family().color()),
-    }
-}
-
-/// Second line of a task in a list.
 /// Joins the non-empty parts of a meta line with " · ", so an empty part never leaves a
 /// dangling separator ("honeypot ·").
 pub fn join_meta<I, S>(parts: I) -> String
@@ -175,28 +93,6 @@ where
         })
         .collect::<Vec<_>>()
         .join(" \u{b7} ")
-}
-
-pub fn task_meta(card: &TaskCard) -> String {
-    if let Some(title) = &card.depends_on_title {
-        return trf("ui.tasks.meta.depends_on", &[("title", title.clone())]).to_string();
-    }
-    if let Some(Badge::Scheduled(when)) = card
-        .badges
-        .iter()
-        .find(|b| matches!(b, Badge::Scheduled(_)))
-    {
-        return trf(
-            "ui.tasks.meta.scheduled",
-            &[("when", scheduled_when(*when))],
-        )
-        .to_string();
-    }
-    match (&card.current_step, card.minutes) {
-        (Some(step), Some(min)) => format!("{step} · {}", trn("ui.kanban.badge.minutes", min)),
-        (Some(step), None) => step.clone(),
-        _ => crate::screens::pickers::launcher_name(&card.orchestration).to_owned(),
-    }
 }
 
 // ---------------------------------------------------------------- state families
@@ -241,7 +137,7 @@ impl StateFamily {
 }
 
 /// The state of a task as the screens tell it: the status of its latest execution, refined
-/// (a queued execution waits for a slot, a permission is not a question).
+/// (a queued execution waits for a slot).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskState {
     Todo,
@@ -252,8 +148,6 @@ pub enum TaskState {
     PausedQuota,
     /// Waits for an answer (question, plan, failed step).
     Answer,
-    /// Waits for a permission.
-    Permission,
     /// Waits for the human review.
     Review,
     Done,
@@ -284,7 +178,7 @@ impl TaskState {
     pub fn family(self) -> StateFamily {
         match self {
             Self::Running => StateFamily::Runs,
-            Self::Answer | Self::Permission | Self::Review => StateFamily::YourTurn,
+            Self::Answer | Self::Review => StateFamily::YourTurn,
             Self::Done => StateFamily::Done,
             Self::Todo | Self::WaitingSlot | Self::Paused | Self::PausedQuota | Self::Cancelled => {
                 StateFamily::Waiting
@@ -292,70 +186,6 @@ impl TaskState {
             Self::Failed | Self::Interrupted => StateFamily::Problem,
         }
     }
-
-    /// The shape of the state: color is never the only signal.
-    pub fn icon(self) -> AppIcon {
-        match self {
-            Self::Todo => AppIcon::CircleTodo,
-            Self::WaitingSlot => AppIcon::StateWaitingSlot,
-            Self::Running => AppIcon::StateRunning,
-            Self::Paused => AppIcon::StatePaused,
-            Self::PausedQuota => AppIcon::StatePausedQuota,
-            Self::Answer => AppIcon::HumanGate,
-            Self::Permission => AppIcon::Permission,
-            Self::Review => AppIcon::Diff,
-            Self::Done => AppIcon::CircleCheck,
-            Self::Failed => AppIcon::CircleX,
-            Self::Interrupted => AppIcon::CircleAlert,
-            Self::Cancelled => AppIcon::StateCancelled,
-        }
-    }
-}
-
-/// The state of a task: the one function every list, card and counter reads.
-pub fn task_state(card: &TaskCard) -> TaskState {
-    match TaskState::of_status(card.status, card.activity.waiting_slot.is_some()) {
-        TaskState::Answer if card.badges.contains(&Badge::PermissionAsked) => TaskState::Permission,
-        state => state,
-    }
-}
-
-// ---------------------------------------------------------------- counts (one number, one definition)
-
-/// True when the task waits for the human: an open decision, or a status that waits for them.
-pub fn waits_for_you(card: &TaskCard, inbox: &[Decision]) -> bool {
-    task_state(card).family() == StateFamily::YourTurn || inbox.iter().any(|d| d.task == card.id)
-}
-
-/// Tasks that work on their own and tasks that wait for a harness slot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct LiveCounts {
-    pub running: usize,
-    pub waiting_slot: usize,
-}
-
-/// The header counters count with this function.
-pub fn live_counts(tasks: &[TaskCard], project: Option<&str>) -> LiveCounts {
-    let mut counts = LiveCounts::default();
-    for card in tasks
-        .iter()
-        .filter(|t| project.is_none_or(|p| t.project.as_str() == p))
-    {
-        match task_state(card) {
-            TaskState::Running => counts.running += 1,
-            TaskState::WaitingSlot => counts.waiting_slot += 1,
-            _ => {}
-        }
-    }
-    counts
-}
-
-/// "2 actifs", "2 en attente" (header counters, never "+2").
-pub fn live_counts_texts(counts: LiveCounts) -> (String, String) {
-    (
-        trn("ui.count.active", counts.running).to_string(),
-        trn("ui.count.waiting_slot", counts.waiting_slot).to_string(),
-    )
 }
 
 // ---------------------------------------------------------------- stall alerts and dates
@@ -658,64 +488,7 @@ pub fn status_colors(status: ExecutionStatus) -> (u32, u32, u32) {
     (bg, fg, family.color())
 }
 
-// ---------------------------------------------------------------- inbox
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DecisionGroup {
-    /// Stuck tasks (stall alerts): urgent, above everything.
-    Stuck,
-    BlocksAgent,
-    Validation,
-    Proposals,
-}
-
-impl DecisionGroup {
-    pub fn title_key(self) -> &'static str {
-        match self {
-            Self::Stuck => "ui.inbox.group.stuck",
-            Self::BlocksAgent => "ui.inbox.group.blocks_agent",
-            Self::Validation => "ui.inbox.group.validations",
-            Self::Proposals => "ui.inbox.group.proposals",
-        }
-    }
-}
-
-pub fn decision_group(decision: &Decision) -> DecisionGroup {
-    match decision.body {
-        DecisionBody::Permission { .. }
-        | DecisionBody::Question { .. }
-        | DecisionBody::StepFailure { .. } => DecisionGroup::BlocksAgent,
-        DecisionBody::PlanReview { .. } | DecisionBody::DiffReview { .. } => {
-            DecisionGroup::Validation
-        }
-        DecisionBody::TaskProposal { .. } => DecisionGroup::Proposals,
-        DecisionBody::StuckAlert { .. } => DecisionGroup::Stuck,
-    }
-}
-
-/// Blocked agents come first; inside a group the oldest... the most recent request first, as in
-/// the mockup (the service already sorts, this only groups).
-pub fn group_decisions(inbox: &[Decision]) -> Vec<(DecisionGroup, Vec<Decision>)> {
-    [
-        DecisionGroup::Stuck,
-        DecisionGroup::BlocksAgent,
-        DecisionGroup::Validation,
-        DecisionGroup::Proposals,
-    ]
-    .into_iter()
-    .map(|g| {
-        (
-            g,
-            inbox
-                .iter()
-                .filter(|d| decision_group(d) == g)
-                .cloned()
-                .collect::<Vec<_>>(),
-        )
-    })
-    .filter(|(_, items)| !items.is_empty())
-    .collect()
-}
+// ---------------------------------------------------------------- decisions
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecisionKind {
@@ -756,8 +529,7 @@ impl DecisionKind {
 
 // ------------------------------------------------------- answer choices
 
-/// One answer the human can give to a decision, in the order the card shows them. The digit
-/// keys 1, 2, 3… pick them in that order.
+/// One answer the human can give to a decision, in the order the card shows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {
     AllowOnce,
@@ -775,8 +547,6 @@ pub enum Choice {
     Retry,
     Skip,
     Abort,
-    AcceptProposal,
-    EditProposal,
     DismissProposal,
     /// Dismiss a stall alert until the situation changes.
     DismissAlert,
@@ -800,11 +570,7 @@ pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
         DecisionBody::StepFailure { .. } => {
             vec![Choice::FixIt, Choice::Retry, Choice::Skip, Choice::Abort]
         }
-        DecisionBody::TaskProposal { .. } => vec![
-            Choice::AcceptProposal,
-            Choice::EditProposal,
-            Choice::DismissProposal,
-        ],
+        DecisionBody::TaskProposal { .. } => vec![Choice::DismissProposal],
         DecisionBody::StuckAlert { .. } => vec![Choice::DismissAlert],
     }
 }
@@ -814,40 +580,13 @@ pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
 pub fn choice_style(choice: Choice) -> crate::components::BtnKind {
     use crate::components::BtnKind;
     match choice {
-        Choice::AllowOnce
-        | Choice::ApprovePlan
-        | Choice::OpenReview
-        | Choice::FixIt
-        | Choice::AcceptProposal => BtnKind::Primary,
+        Choice::AllowOnce | Choice::ApprovePlan | Choice::OpenReview | Choice::FixIt => {
+            BtnKind::Primary
+        }
         Choice::Deny | Choice::Abort => BtnKind::Danger,
         Choice::PauseTask | Choice::DismissProposal | Choice::DismissAlert => BtnKind::Ghost,
         _ => BtnKind::Secondary,
     }
-}
-
-/// The digit key of the choice at `index` (1 to 9), `None` past the ninth.
-pub fn choice_digit(index: usize) -> Option<usize> {
-    (index < 9).then_some(index + 1)
-}
-
-/// The choice picked by the digit `digit` (1-based) on a decision.
-pub fn choice_for_digit(body: &DecisionBody, digit: usize) -> Option<Choice> {
-    digit
-        .checked_sub(1)
-        .and_then(|ix| decision_choices(body).get(ix).copied())
-        .filter(|_| digit <= 9)
-}
-
-/// Where the selection goes once `answered` leaves the list: the decision after it, or the one
-/// before it when it was the last. `None` when nothing else waits.
-pub fn next_selection(
-    ids: &[honeypot_core::RequestId],
-    answered: &honeypot_core::RequestId,
-) -> Option<honeypot_core::RequestId> {
-    let ix = ids.iter().position(|id| id == answered)?;
-    ids.get(ix + 1)
-        .or_else(|| ix.checked_sub(1).and_then(|p| ids.get(p)))
-        .cloned()
 }
 
 // ----------------------------------------------------- permission facts
@@ -1069,19 +808,6 @@ pub fn permission_facts(
         facts.rules.push(format!("tools: [{tool}]"));
     }
     facts
-}
-
-/// The changed file a permission is about, matched on its path: the diff lists paths relative
-/// to the worktree, the agent may ask with an absolute one.
-pub fn diff_file_for<'a>(diff: &'a DiffData, path: &str) -> Option<&'a DiffFile> {
-    let path = slashed(path).to_ascii_lowercase();
-    if path.is_empty() {
-        return None;
-    }
-    diff.files.iter().find(|file| {
-        let file_path = slashed(&file.path).to_ascii_lowercase();
-        !file_path.is_empty() && (file_path == path || path.ends_with(&format!("/{file_path}")))
-    })
 }
 
 /// A YAML double-quoted scalar.
@@ -2583,11 +2309,8 @@ mod tests {
     }
 
     #[test]
-    fn stuck_alerts_come_first_and_dismiss_is_their_only_choice() {
+    fn dismiss_is_the_only_choice_of_a_stuck_alert() {
         let alert = stuck("a", "t1", StallRule::NoProgress, StallDetails::default());
-        let inbox = vec![question("t2", 1), alert.clone()];
-        let groups = group_decisions(&inbox);
-        assert_eq!(groups[0].0, DecisionGroup::Stuck);
         assert_eq!(decision_kind(&alert), DecisionKind::Stuck);
         assert_eq!(decision_choices(&alert.body), vec![Choice::DismissAlert]);
     }
@@ -2720,47 +2443,6 @@ mod tests {
     }
 
     #[test]
-    fn tasks_are_grouped_like_the_cockpit_list() {
-        let tasks = vec![
-            card("a", None),
-            card("b", Some(ExecutionStatus::Running)),
-            card("c", Some(ExecutionStatus::WaitingReview)),
-            card("d", Some(ExecutionStatus::Failed)),
-        ];
-        let groups: Vec<TaskGroup> = group_tasks(&tasks, &[], None)
-            .into_iter()
-            .map(|(g, _)| g)
-            .collect();
-        assert_eq!(
-            groups,
-            [
-                TaskGroup::WaitingForYou,
-                TaskGroup::Attention,
-                TaskGroup::InProgress,
-                TaskGroup::Todo,
-            ]
-        );
-        let tasks = vec![
-            card("a", Some(ExecutionStatus::Running)),
-            card("b", Some(ExecutionStatus::Succeeded)),
-            card("c", Some(ExecutionStatus::Interrupted)),
-            card("d", Some(ExecutionStatus::PausedQuota)),
-        ];
-        let groups: Vec<(TaskGroup, usize)> = group_tasks(&tasks, &[], None)
-            .into_iter()
-            .map(|(g, cards)| (g, cards.len()))
-            .collect();
-        assert_eq!(
-            groups,
-            [
-                (TaskGroup::Attention, 2),
-                (TaskGroup::InProgress, 1),
-                (TaskGroup::Other, 1)
-            ]
-        );
-    }
-
-    #[test]
     fn the_action_bar_puts_the_likely_next_action_first() {
         use ExecutionStatus::*;
         assert_eq!(primary_action(Interrupted, 0), Some(PrimaryAction::Resume));
@@ -2810,48 +2492,6 @@ mod tests {
         assert!(format_duration(130).contains('2'));
     }
 
-    #[test]
-    fn decisions_are_grouped_blocking_first() {
-        let decision = |body| Decision {
-            id: "r".into(),
-            execution: "e".into(),
-            task: "t".into(),
-            task_title: "T".into(),
-            project: "p".into(),
-            project_name: "P".into(),
-            step: "s".into(),
-            minutes_ago: 1,
-            body,
-            overdue: false,
-            concierge_until: None,
-        };
-        let inbox = vec![
-            decision(DecisionBody::DiffReview {
-                summary: String::new(),
-                files: 1,
-            }),
-            decision(DecisionBody::StepFailure {
-                agent: None,
-                error: String::new(),
-            }),
-            decision(DecisionBody::Question {
-                text: String::new(),
-                options: vec![],
-            }),
-            decision(DecisionBody::TaskProposal {
-                title: String::new(),
-                description: String::new(),
-                criteria: vec![],
-                proposed_by: "dev".into(),
-            }),
-        ];
-        let groups = group_decisions(&inbox);
-        assert_eq!(groups[0].0, DecisionGroup::BlocksAgent);
-        assert_eq!(groups[0].1.len(), 2);
-        assert_eq!(groups[1].0, DecisionGroup::Validation);
-        assert_eq!(groups[2].0, DecisionGroup::Proposals);
-    }
-
     /// An open question of `task`, asked `minutes_ago`.
     fn question(task: &str, minutes_ago: u32) -> Decision {
         Decision {
@@ -2873,29 +2513,23 @@ mod tests {
     }
 
     #[test]
-    fn one_function_maps_a_state_to_its_family_color_and_icon() {
-        let slot = |mut card: TaskCard| {
-            card.activity.waiting_slot = Some("claude".into());
-            card
-        };
-        assert_eq!(task_state(&card("a", None)), TaskState::Todo);
+    fn one_function_maps_a_state_to_its_family_and_color() {
+        let state = |status, waits_slot| TaskState::of_status(Some(status), waits_slot);
+        assert_eq!(TaskState::of_status(None, false), TaskState::Todo);
         // Queued, or running with every agent waiting for a harness slot: not running.
-        let queued = card("q", Some(ExecutionStatus::Queued));
-        assert_eq!(task_state(&queued), TaskState::WaitingSlot);
-        let held = slot(card("h", Some(ExecutionStatus::Running)));
-        assert_eq!(task_state(&held), TaskState::WaitingSlot);
+        let queued = state(ExecutionStatus::Queued, false);
+        assert_eq!(queued, TaskState::WaitingSlot);
+        let held = state(ExecutionStatus::Running, true);
+        assert_eq!(held, TaskState::WaitingSlot);
         assert_eq!(TaskState::WaitingSlot.family(), StateFamily::Waiting);
-        assert_ne!(TaskState::WaitingSlot.icon(), TaskState::Running.icon());
 
-        let running = card("r", Some(ExecutionStatus::Running));
-        assert_eq!(task_state(&running), TaskState::Running);
-        assert_eq!(task_state(&running).family().color(), theme::RUNNING);
+        let running = state(ExecutionStatus::Running, false);
+        assert_eq!(running, TaskState::Running);
+        assert_eq!(running.family().color(), theme::RUNNING);
 
-        let mut asked = card("p", Some(ExecutionStatus::WaitingAnswer));
-        assert_eq!(task_state(&asked), TaskState::Answer);
-        asked.badges.push(Badge::PermissionAsked);
-        assert_eq!(task_state(&asked), TaskState::Permission);
-        assert_eq!(task_state(&asked).family().color(), theme::ACCENT);
+        let asked = state(ExecutionStatus::WaitingAnswer, false);
+        assert_eq!(asked, TaskState::Answer);
+        assert_eq!(asked.family().color(), theme::ACCENT);
 
         assert_eq!(StateFamily::Done.color(), theme::SUCCESS);
         assert_eq!(StateFamily::Waiting.color(), theme::TEXT_SUBTLE);
@@ -2906,42 +2540,6 @@ mod tests {
         assert_ne!(
             status_colors(ExecutionStatus::Queued),
             status_colors(ExecutionStatus::Running)
-        );
-    }
-
-    #[test]
-    fn a_task_waits_for_you_with_a_decision_or_a_review() {
-        let running = card("a", Some(ExecutionStatus::Running));
-        let inbox = vec![question("a", 3)];
-        assert!(waits_for_you(&running, &inbox));
-        assert!(!waits_for_you(&running, &[]));
-        // A review without decision still waits for the user.
-        let review = card("b", Some(ExecutionStatus::WaitingReview));
-        assert!(waits_for_you(&review, &[]));
-    }
-
-    #[test]
-    fn live_counts_never_count_a_queued_task_as_running() {
-        honeypot_i18n::set_locale("en");
-        let mut held = card("h", Some(ExecutionStatus::Running));
-        held.activity.waiting_slot = Some("codex".into());
-        let tasks = vec![
-            card("r", Some(ExecutionStatus::Running)),
-            card("q", Some(ExecutionStatus::Queued)),
-            held,
-            card("w", Some(ExecutionStatus::WaitingAnswer)),
-        ];
-        let counts = live_counts(&tasks, None);
-        assert_eq!(
-            counts,
-            LiveCounts {
-                running: 1,
-                waiting_slot: 2
-            }
-        );
-        assert_eq!(
-            live_counts_texts(counts),
-            ("1 active".to_owned(), "2 waiting".to_owned())
         );
     }
 
@@ -3513,32 +3111,17 @@ mod tests {
             decision_choices(&question),
             [Choice::Option(0), Choice::Option(1), Choice::PauseTask]
         );
-        assert_eq!(choice_for_digit(&question, 2), Some(Choice::Option(1)));
-        assert_eq!(choice_for_digit(&question, 4), None);
-        assert_eq!(choice_for_digit(&question, 0), None);
         // No answer is amber: the accent only marks "your turn".
         for choice in [
             Choice::AllowOnce,
             Choice::ApprovePlan,
             Choice::FixIt,
             Choice::OpenReview,
-            Choice::AcceptProposal,
         ] {
             assert_eq!(choice_style(choice), BtnKind::Primary);
         }
         assert_eq!(choice_style(Choice::Retry), BtnKind::Secondary);
         assert_eq!(choice_style(Choice::Deny), BtnKind::Danger);
-        assert_eq!(choice_digit(0), Some(1));
-        assert_eq!(choice_digit(9), None);
-    }
-
-    #[test]
-    fn the_selection_moves_to_the_next_decision() {
-        let ids: Vec<honeypot_core::RequestId> = ["a", "b", "c"].map(Into::into).to_vec();
-        assert_eq!(next_selection(&ids, &"a".into()), Some("b".into()));
-        assert_eq!(next_selection(&ids, &"c".into()), Some("b".into()));
-        assert_eq!(next_selection(&ids[..1], &"a".into()), None);
-        assert_eq!(next_selection(&ids, &"z".into()), None);
     }
 
     #[test]
@@ -3669,29 +3252,6 @@ mod tests {
             changes_message(&["Use UTC".into(), "  ".into(), " Add a test ".into()]),
             "- Use UTC\n- Add a test"
         );
-    }
-
-    #[test]
-    fn a_permission_finds_its_file_in_the_diff() {
-        let file = |path: &str| DiffFile {
-            path: path.into(),
-            added: 1,
-            removed: 0,
-            lines: vec![],
-        };
-        let diff = DiffData {
-            files: vec![file("src/a.rs"), file("src/dates.ts")],
-        };
-        assert_eq!(
-            diff_file_for(&diff, "C:\\work\\tree\\src\\dates.ts").map(|f| f.path.as_str()),
-            Some("src/dates.ts")
-        );
-        assert_eq!(
-            diff_file_for(&diff, "src/a.rs").map(|f| f.path.as_str()),
-            Some("src/a.rs")
-        );
-        assert!(diff_file_for(&diff, "other/b.rs").is_none());
-        assert!(diff_file_for(&diff, "").is_none());
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! screens themselves (`project-delete`, `orch-new`…), under a `dialog-` name.
 
 use gpui_kit::*;
-use honeypot_core::{ProjectId, RequestId, TaskId};
+use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::client::{HarnessHealth, ReleaseOutcome, ReleasedLine};
@@ -14,7 +14,6 @@ use crate::components::tooltip_body;
 use crate::i18n::{tr, trf};
 use crate::screens::close_task::CloseTaskDialog;
 use crate::screens::cockpit::Tab;
-use crate::screens::inbox;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
 use crate::screens::onboarding::Step;
@@ -110,12 +109,10 @@ const OWN: &[(&str, &str)] = &[
     ("menu-project", "board"),
     ("tooltips", "cockpit"),
     // Decide fast and safely: the decision card on the task screen, the review asking for
-    // changes, a permission and a failure chosen in the inbox.
+    // changes.
     ("task-waiting", "cockpit"),
     ("task-failed-fix", "cockpit"),
     ("review-changes", "review"),
-    ("inbox-permission", "inbox"),
-    ("inbox-failure", "inbox"),
     // Calm task screen: a task not started, the activity summary, the raw log filtered, and
     // the confirmation of "Stop".
     ("task-not-started", "cockpit"),
@@ -240,8 +237,6 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         // The agent reviewer of the mock asks for changes: open the message field.
         "review-changes" => crate::screens::review::ask_changes(shell, window, cx),
-        "inbox-permission" => inbox::select(shell, RequestId::from("req-perm")),
-        "inbox-failure" => inbox::select(shell, RequestId::from("req-failure")),
         "task-description" => {
             shell.open_details(&TaskId::from(RUNNING), Tab::Description, window, cx);
         }

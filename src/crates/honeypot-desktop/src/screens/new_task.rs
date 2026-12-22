@@ -277,7 +277,7 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         window,
         cx,
         move |client| create(client, new, files, launch),
-        |shell, result, window, cx| finish(shell, result, window, cx),
+        finish,
     );
     cx.notify();
 }

@@ -104,16 +104,12 @@ fn attachments_path(task: &TaskId) -> String {
     format!("/tasks/{}/attachments", segment(task.as_str()))
 }
 
-/// The error of a refused upload. `413` and `415` may come without a JSON body (a limit of the
-/// HTTP layer): they get a code of their own.
+/// The error of a refused upload. `413` may come without a JSON body (a limit of the HTTP layer):
+/// it gets a code of its own.
 pub fn upload_error(status: u16, body: &str) -> ClientError {
     match api::error_from(status, body) {
         ClientError::BadResponse(_) if status == 413 => ClientError::Api {
             code: "attachment_too_large".into(),
-            message: format!("HTTP {status}"),
-        },
-        ClientError::BadResponse(_) if status == 415 => ClientError::Api {
-            code: "unsupported_media_type".into(),
             message: format!("HTTP {status}"),
         },
         other => other,
@@ -246,14 +242,10 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_413_or_415_gets_a_code() {
+    fn a_bare_413_gets_a_code() {
         assert!(matches!(
             upload_error(413, "Payload Too Large"),
             ClientError::Api { code, .. } if code == "attachment_too_large"
-        ));
-        assert!(matches!(
-            upload_error(415, ""),
-            ClientError::Api { code, .. } if code == "unsupported_media_type"
         ));
         assert!(matches!(
             upload_error(409, r#"{"error":{"code":"attachment_exists","message":"x"}}"#),

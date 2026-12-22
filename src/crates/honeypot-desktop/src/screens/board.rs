@@ -14,7 +14,7 @@ use crate::components::*;
 use crate::i18n::{tr, trf, trn};
 use crate::layout::viewport_width;
 use crate::screens::launch::LaunchDialog;
-use crate::screens::{concierge, inbox, lifecycle};
+use crate::screens::{concierge, decisions, lifecycle};
 use crate::theme::{self, c};
 use crate::viewmodel::{Choice, TaskState};
 
@@ -342,7 +342,7 @@ fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
         tall(button(format!("act-{slot}-{id}"), label, kind))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                inbox::run_choice(this, &decision, choice, window, cx);
+                decisions::run_choice(this, &decision, choice, window, cx);
             }))
             .into_any_element()
     };
@@ -723,12 +723,12 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
             SquareKind::Ghost,
         )
         .on_click(cx.listener(move |this, _, window, cx| {
-            inbox::run_choice(this, &decision, Choice::DismissProposal, window, cx);
+            decisions::run_choice(this, &decision, Choice::DismissProposal, window, cx);
         }))
     };
     let project = linked(&decision.project)
         .first()
-        .map(|_| mono_label(inbox::project_label(decision)));
+        .map(|_| mono_label(decisions::project_label(decision)));
     div()
         .flex()
         .items_center()

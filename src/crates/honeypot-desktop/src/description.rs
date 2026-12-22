@@ -195,7 +195,6 @@ pub fn upload_error_key(error: &ClientError) -> &'static str {
             "attachment_too_large" | "payload_too_large" | "too_large" => {
                 "ui.description.error.too_large"
             }
-            "unsupported_media_type" | "attachment_type" => "ui.description.error.type",
             "task_closed" => "ui.description.error.closed",
             "attachment_exists" => "ui.description.error.exists",
             _ => "ui.description.error.upload",
@@ -343,10 +342,6 @@ mod tests {
         assert_eq!(
             upload_error_key(&api("attachment_too_large")),
             "ui.description.error.too_large"
-        );
-        assert_eq!(
-            upload_error_key(&api("unsupported_media_type")),
-            "ui.description.error.type"
         );
         assert_eq!(
             upload_error_key(&api("task_closed")),

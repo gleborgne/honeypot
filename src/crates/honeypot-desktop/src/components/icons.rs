@@ -66,16 +66,10 @@ app_icons! {
     CircleTodo => Circle,
     CircleAlert => CircleAlert,
     Kept => CircleMinus,
-    // Task states (`viewmodel::TaskState::icon`): one shape per state.
-    StateRunning => CirclePlay,
     StateWaitingSlot => Hourglass,
-    StatePaused => CirclePause,
-    StatePausedQuota => Clock,
-    StateCancelled => CircleSlash,
     Quiet => BellOff,
     // Row actions.
     OpenTask => SquareArrowOutUpRight,
-    Log => ScrollText,
     Ide => CodeXml,
     Terminal => SquareTerminal,
     FolderOpen => FolderOpen,
@@ -123,7 +117,6 @@ app_icons! {
     FormView => Form,
     YamlView => Code,
     Save => Save,
-    Settings => Settings,
     Back => ArrowLeft,
     External => ExternalLink,
     // Agent and orchestration editors.
@@ -145,7 +138,6 @@ app_icons! {
     Asking => CircleQuestionMark,
     Verified => BadgeCheck,
     Doing => CircleDashed,
-    Note => StickyNote,
     // Configuration sub-navigation.
     Folder => Folder,
     Machine => Monitor,
@@ -155,10 +147,8 @@ app_icons! {
     // Task description.
     Preview => Eye,
     Discard => Undo,
-    Image => Image,
     ImageUpload => ImageUp,
     ImageMissing => ImageOff,
-    Unlinked => Unlink,
     // Concierge (spec §17): its settings page and the Board panel.
     Concierge => ConciergeBell,
     ChevronUp => ChevronUp,

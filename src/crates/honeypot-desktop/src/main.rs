@@ -33,8 +33,7 @@
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the
-//!   agent reviewer asks for changes, the message field open), `inbox-permission` and
-//!   `inbox-failure` (the inbox with that decision chosen; add `--window 1280x800`…).
+//!   agent reviewer asks for changes, the message field open).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
 //!
@@ -225,13 +224,12 @@ fn main() {
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = demo::startup_service(args.screen.as_deref());
         harness_check::set_fixed(demo::mock_harnesses(args.screen.as_deref()));
-        // Some screens need a demo in a given state (the empty inbox, a review without verdict).
+        // Some screens need a demo in a given state (nothing waits, a review without verdict).
         args.screen = args.screen.map(|s| demo::canonical(&s).to_owned());
         screens::catalog_kit::set_demo(args.screen.clone());
         let mock = MockClient::new();
         prefs::keep_in_memory();
         let mock = match args.screen.as_deref() {
-            Some("inbox-empty") => mock.without_decisions(),
             Some("home-empty") => mock.without_waiting(),
             Some("review-bare") => mock.without_verdict(),
             Some("project-empty" | "onboarding-project") => mock.without_projects(),

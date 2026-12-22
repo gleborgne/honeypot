@@ -111,8 +111,8 @@ impl MockClient {
             .collect()
     }
 
-    /// A demo where nothing waits for the human (the empty inbox).
-    pub fn without_decisions(self) -> Self {
+    /// A demo without any decision.
+    fn without_decisions(self) -> Self {
         {
             let mut s = self.lock();
             s.decisions.clear();
@@ -741,53 +741,6 @@ impl ServiceClient for MockClient {
         Ok(self.lock().tasks.clone())
     }
 
-    fn create_task(&self, request: NewTaskRequest) -> ClientResult<TaskId> {
-        let mut s = self.lock();
-        let id = TaskId::from(format!("t-new-{}", s.next_id));
-        s.next_id += 1;
-        let steps_total = s
-            .orchestrations
-            .iter()
-            .find(|o| o.id == request.options.orchestration)
-            .map_or(1, |o| o.steps.len());
-        let start = matches!(request.launch, LaunchWhen::Now);
-        s.details.insert(
-            id.clone(),
-            (request.description.clone(), request.criteria.clone()),
-        );
-        s.tasks.push(TaskCard {
-            id: id.clone(),
-            project_name: mock_project_name(request.project.as_str()),
-            project: request.project,
-            title: request.title,
-            orchestration: request.options.orchestration,
-            status: start.then_some(ExecutionStatus::Running),
-            steps_total,
-            steps_done: 0,
-            human_step: None,
-            current_step: None,
-            minutes: start.then_some(0),
-            badges: match request.launch {
-                LaunchWhen::At(when) => api::parse_local_time(&when, Timestamp::now())
-                    .map(|at| vec![Badge::Scheduled(at)])
-                    .unwrap_or_default(),
-                _ => Vec::new(),
-            },
-            ticket: request.ticket,
-            depends_on: request.depends_on.into_iter().collect(),
-            depends_on_title: None,
-            activity: TaskActivity {
-                step_number: start.then_some(1),
-                step_started_at: start.then(Timestamp::now),
-                last_event_at: start.then(Timestamp::now),
-                started_at: start.then(Timestamp::now),
-                ..Default::default()
-            },
-        });
-        s.changed();
-        Ok(id)
-    }
-
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
         let mut s = self.lock();
         let steps_total = s
@@ -894,18 +847,6 @@ impl ServiceClient for MockClient {
             criteria,
             depends_on,
         })
-    }
-
-    fn update_task(&self, task: &TaskId, edit: TaskEdit) -> ClientResult<()> {
-        let mut s = self.lock();
-        let card = s.task_mut(task)?;
-        card.title = edit.title;
-        card.depends_on = edit.depends_on.into_iter().collect();
-        card.depends_on_title = None;
-        s.details
-            .insert(task.clone(), (edit.description, edit.criteria));
-        s.changed();
-        Ok(())
     }
 
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
@@ -1422,6 +1363,7 @@ impl ServiceClient for MockClient {
         let view = &mut s.concierge.view;
         view.enabled = settings.enabled;
         view.max_wakeups_per_day = settings.max_wakeups_per_day;
+        view.max_task_wakeups_per_day = settings.max_task_wakeups_per_day;
         view.status = match (settings.enabled, view.status) {
             (false, _) => ConciergeStatus::Disabled,
             (true, ConciergeStatus::Disabled) => ConciergeStatus::Idle,
@@ -2989,6 +2931,7 @@ fn sample_chats() -> Vec<ChatDetail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::board::{BoardClient, TaskChange};
     use honeypot_core::KanbanColumn;
 
     #[test]
@@ -3006,15 +2949,17 @@ mod tests {
         let before = client.task_fields(&task).unwrap();
         assert_eq!(before.depends_on, Some(TaskId::from("t-quota")));
         client
-            .update_task(
+            .change_task(
                 &task,
-                TaskEdit {
-                    title: "Nouveau titre".into(),
-                    description: "Détails".into(),
-                    criteria: vec!["a".into(), "b".into()],
-                    depends_on: None,
+                TaskChange {
+                    title: Some("Nouveau titre".into()),
+                    description: Some("Détails".into()),
+                    criteria: Some(vec!["a".into(), "b".into()]),
                 },
             )
+            .unwrap();
+        client
+            .remove_dependency(&task, &TaskId::from("t-quota"))
             .unwrap();
         let after = client.task_fields(&task).unwrap();
         assert_eq!(after.title, "Nouveau titre");
@@ -3029,13 +2974,11 @@ mod tests {
             .unwrap();
         assert_eq!(card.title, "Nouveau titre");
         assert!(matches!(
-            client.update_task(
+            client.change_task(
                 &TaskId::from("nope"),
-                TaskEdit {
-                    title: "x".into(),
-                    description: String::new(),
-                    criteria: vec![],
-                    depends_on: None,
+                TaskChange {
+                    title: Some("x".into()),
+                    ..TaskChange::default()
                 }
             ),
             Err(ClientError::NotFound(_))
