@@ -21,7 +21,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row};
 use honeypot_view::branches::Step;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::Fold;
+use honeypot_view::thread::{Fold, Side, fit};
 
 mod agent;
 mod agent_controls;
@@ -43,6 +43,7 @@ mod home;
 mod page_parts;
 mod panes;
 mod reading;
+mod side_edge;
 mod state;
 mod tab_bar;
 mod talk;
@@ -443,10 +444,23 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .selected
         .as_ref()
         .and_then(|task| board(shell, false).find(task).cloned());
+    let side = |side, folded, narrow| {
+        if folded {
+            (narrow, false)
+        } else {
+            (prefs::side_width(side), true)
+        }
+    };
+    let (tasks_width, column_width) = fit(
+        width,
+        side(Side::Tasks, folds.tasks, task_rail::WIDTH),
+        side(Side::Task, folds.column, drawers::STRIP_WIDTH),
+    );
     let tasks = if folds.tasks {
         task_rail::task_rail(shell, cx)
     } else {
-        task_list::task_list(shell, 290., cx)
+        let list = task_list::task_list(shell, tasks_width, cx);
+        side_edge::with_edge(Side::Tasks, tasks_width, list, cx)
     };
     let page = div().size_full().flex().key_context("Thread").child(tasks);
     let Some(row) = row else {
@@ -469,7 +483,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     let column = if folds.column {
         drawers::strip(shell, cx)
     } else {
-        drawers::column(shell, &row, cx)
+        let column = drawers::column(shell, &row, column_width, cx);
+        side_edge::with_edge(Side::Task, column_width, column, cx)
     };
     panes::on_keys(page, cx)
         .child(column)

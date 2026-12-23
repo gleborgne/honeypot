@@ -422,7 +422,7 @@ fn file_row(
     };
     let selected = *shell.thread.tabs().active() == tab;
     let (folder, name) = split(&file.path);
-    let mut label = div().flex_none().max_w(px(180.)).truncate();
+    let mut label = div().flex_none().max_w(relative(0.65)).truncate();
     if file.change == PlaceFileChange::Deleted {
         label = label.line_through();
     }

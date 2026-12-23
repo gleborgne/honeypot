@@ -15,6 +15,9 @@ use honeypot_view::board::Row;
 use honeypot_view::branches;
 use honeypot_view::thread::{self as model, AgentGroup, AgentState};
 
+/// The folded column.
+pub(super) const STRIP_WIDTH: f32 = 57.;
+
 /// A section of the column. Its place in [`Drawer::ALL`] is its place in the preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Drawer {
@@ -99,7 +102,7 @@ fn git_note(shell: &Shell) -> Option<Note> {
     })
 }
 
-pub(super) fn column(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
+pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shell>) -> Div {
     let head = div()
         .flex()
         .flex_none()
@@ -143,7 +146,7 @@ pub(super) fn column(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(300.))
+        .w(px(width))
         .h_full()
         .bg(c(theme::SURFACE_SOFT))
         .border_r_1()
@@ -271,7 +274,7 @@ pub(super) fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         .flex_none()
         .items_center()
         .gap_1p5()
-        .w(px(57.))
+        .w(px(STRIP_WIDTH))
         .h_full()
         .pt_3()
         .bg(c(theme::SURFACE_SOFT))

@@ -111,6 +111,9 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   the conversation), then the agents either as a **tree** (without a worktree, one group per
   worktree, finished, earlier runs) or as an **inbox** (who asks you first, then latest
   activity). An agent that asks has an amber background.
+- **Widths**: the right edge of the task list and of the open task's column can be dragged (220 to
+  640), or moved with the arrow keys; a double-click gives the usual width back. The widths are kept
+  between runs. In a small window the columns shrink, so that the conversation keeps its room.
 - **Agents, Git and Files** are the sections of the column of the open task. One is open at a time:
   it takes all the height, and the headings of the others stay in sight. A closed Git section says
   what waits ("5 files not committed").

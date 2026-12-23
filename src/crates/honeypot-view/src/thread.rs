@@ -9,6 +9,7 @@ mod edit_diff;
 mod pieces;
 mod progress;
 pub mod session;
+mod side;
 mod talk;
 mod tool_line;
 mod width;
@@ -29,6 +30,7 @@ pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_t
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments, task_segments, task_summary};
 pub use session::Note;
+pub use side::{Side, fit};
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, talk};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
 pub use width::ReadingWidth;

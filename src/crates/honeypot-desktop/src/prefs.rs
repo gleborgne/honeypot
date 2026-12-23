@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use honeypot_view::board::Group;
-use honeypot_view::thread::ReadingWidth;
+use honeypot_view::thread::{ReadingWidth, Side};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -26,6 +26,9 @@ struct Prefs {
     column_folded: Option<bool>,
     /// The open section of that column (agents, git, files); `None`: they are all closed.
     drawer: Option<usize>,
+    /// How wide the list of the tasks and that column are; `None`: the usual width.
+    tasks_width: Option<f32>,
+    column_width: Option<f32>,
     /// How wide the conversations are.
     reading_width: ReadingWidth,
     /// The last place read in the conversation of each agent, the latest read at the end.
@@ -43,6 +46,8 @@ impl Default for Prefs {
             tasks_folded: None,
             column_folded: None,
             drawer: Some(0),
+            tasks_width: None,
+            column_width: None,
             reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
             // For later, and finished earlier.
@@ -183,6 +188,33 @@ pub fn set_drawer_open(ix: usize, open: bool) {
         st.prefs.drawer = None;
     }
     save(&st);
+}
+
+/// How wide the human wants this column.
+pub fn side_width(side: Side) -> f32 {
+    let mut st = state();
+    load(&mut st);
+    let width = match side {
+        Side::Tasks => st.prefs.tasks_width,
+        Side::Task => st.prefs.column_width,
+    };
+    Side::allowed(width.unwrap_or(side.usual()))
+}
+
+/// Not written yet: it changes with each move of the mouse. See [`keep_side_widths`].
+pub fn set_side_width(side: Side, width: f32) {
+    let mut st = state();
+    load(&mut st);
+    let width = Some(Side::allowed(width));
+    match side {
+        Side::Tasks => st.prefs.tasks_width = width,
+        Side::Task => st.prefs.column_width = width,
+    }
+}
+
+/// Writes the widths, once the mouse let the edge go.
+pub fn keep_side_widths() {
+    save(&state());
 }
 
 pub fn reading_width() -> ReadingWidth {

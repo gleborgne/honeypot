@@ -13,6 +13,8 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, initials};
 
+pub(super) const WIDTH: f32 = 60.;
+
 pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let board = board(shell, true);
     let rows = in_rail(shell, &board);
@@ -40,7 +42,7 @@ pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
     for row in &rows {
         list = list.child(ring(row, selected.as_ref() == Some(&row.task.id), cx));
     }
-    frame(shell, 60., cx)
+    frame(shell, WIDTH, cx)
         .child(
             div()
                 .flex()
