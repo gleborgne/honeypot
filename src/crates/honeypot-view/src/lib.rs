@@ -3,6 +3,7 @@
 //! compiles fast.
 
 pub mod board;
+pub mod board_top;
 pub mod branches;
 pub mod catalog_draft;
 pub mod chat_layout;

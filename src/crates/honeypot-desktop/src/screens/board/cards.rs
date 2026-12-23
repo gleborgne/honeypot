@@ -3,7 +3,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{counts, group_color, mono_label};
+use super::{Ruler, counts, group_color, mono_label};
 use crate::app::{Route, Shell};
 use crate::screens::{decisions, lifecycle};
 use honeypot_client::{ControlAction, Decision, DecisionBody, TaskCard};
@@ -42,21 +42,30 @@ pub(super) fn columns(content: f32) -> u16 {
     }
 }
 
-pub(super) fn grid(rows: &[Row], content: f32, cx: &mut Context<Shell>) -> Div {
+pub(super) fn grid(rows: &[Row], content: f32, ruler: &Ruler, cx: &mut Context<Shell>) -> Div {
     let mut cards = div().grid().grid_cols(columns(content)).gap(px(14.));
-    for row in rows {
-        cards = cards.child(card(row, cx));
+    for (ix, row) in rows.iter().enumerate() {
+        let first = ix < usize::from(columns(content));
+        cards = cards.child(card(row, first.then_some((ruler, ix)), cx));
     }
     cards
 }
 
-/// One task: where it stands and, when it waits for the human, the answers.
-fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// The place of the buttons among the children of a card.
+const BUTTONS: usize = 3;
+
+/// One task: where it stands and, when it waits for the human, the answers. `first`: its place
+/// in the first row, whose buttons must stay in view.
+fn card(row: &Row, first: Option<(&Ruler, usize)>, cx: &mut Context<Shell>) -> Stateful<Div> {
     let task = &row.task;
     let id = task.id.clone();
     let yours = row.group == Group::YourTurn;
     let alert = !yours && row.tone == Tone::Alert;
-    let shape = div()
+    let shape = match first.filter(|_| yours) {
+        Some((ruler, ix)) => ruler.card(div(), ix, BUTTONS),
+        None => div(),
+    };
+    let shape = shape
         .id(format!("card-{}", task.id))
         .flex()
         .flex_col()

@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 struct Prefs {
     /// The `published_at` (RFC 3339) of the digest the user folded: a newer digest opens again.
     folded_digest: Option<String>,
+    /// The same for the one the user opened, whatever room it takes.
+    opened_digest: Option<String>,
     /// The orchestration launched last: the first choice of the next launch.
     last_recipe: Option<String>,
     /// The Agents column shows its inbox view, not the tree.
@@ -45,6 +47,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             folded_digest: None,
+            opened_digest: None,
             last_recipe: None,
             agents_inbox: false,
             tasks_folded: None,
@@ -102,18 +105,30 @@ pub fn keep_in_memory() {
     st.loaded = true;
 }
 
-/// Is the digest published at `published_at` (RFC 3339) the one the user folded?
-pub fn digest_is_folded(published_at: &str) -> bool {
+/// Did the user fold (`true`) or open (`false`) the digest published at `published_at` (RFC
+/// 3339)? `None`: neither, the room of the page decides.
+pub fn digest_choice(published_at: &str) -> Option<bool> {
     let mut st = state();
     load(&mut st);
-    st.prefs.folded_digest.as_deref() == Some(published_at)
+    if st.prefs.folded_digest.as_deref() == Some(published_at) {
+        Some(true)
+    } else if st.prefs.opened_digest.as_deref() == Some(published_at) {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// Folds (or opens again) the digest published at `published_at`.
 pub fn set_digest_folded(published_at: &str, folded: bool) {
     let mut st = state();
     load(&mut st);
-    st.prefs.folded_digest = folded.then(|| published_at.to_owned());
+    let (now, before) = (published_at.to_owned(), None);
+    (st.prefs.folded_digest, st.prefs.opened_digest) = if folded {
+        (Some(now), before)
+    } else {
+        (before, Some(now))
+    };
     save(&st);
 }
 
@@ -345,14 +360,14 @@ mod tests {
     }
 
     #[test]
-    fn a_folded_digest_is_remembered_until_a_newer_one_comes() {
+    fn the_choice_made_for_a_digest_lasts_until_a_newer_one_comes() {
         keep_in_memory();
-        assert!(!digest_is_folded("2026-12-03T08:00:00Z"));
+        assert_eq!(digest_choice("2026-12-03T08:00:00Z"), None);
         set_digest_folded("2026-12-03T08:00:00Z", true);
-        assert!(digest_is_folded("2026-12-03T08:00:00Z"));
-        // A newer digest is not the folded one: it shows open.
-        assert!(!digest_is_folded("2026-12-04T08:00:00Z"));
+        assert_eq!(digest_choice("2026-12-03T08:00:00Z"), Some(true));
         set_digest_folded("2026-12-03T08:00:00Z", false);
-        assert!(!digest_is_folded("2026-12-03T08:00:00Z"));
+        assert_eq!(digest_choice("2026-12-03T08:00:00Z"), Some(false));
+        // Nothing was chosen for a newer digest.
+        assert_eq!(digest_choice("2026-12-04T08:00:00Z"), None);
     }
 }
