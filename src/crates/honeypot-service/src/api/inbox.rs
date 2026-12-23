@@ -341,12 +341,17 @@ pub async fn watch_stall_alerts(core: Arc<Core>) {
 }
 
 /// Answer to a human request (`{"kind": "approve" | "reject" | ...}`) or to a
-/// permission request (`{"decision": "allow_once" | "allow_always_project" | "allow_always_agent" | "deny"}`).
+/// permission request (`{"decision": "allow_once" | "allow_always_project" | "allow_always_agent" | "deny"}`,
+/// with the `folder` an "always" covers instead of the only file asked).
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub enum AnswerBody {
     Human(HumanAnswer),
-    Permission { decision: PermissionDecision },
+    Permission {
+        decision: PermissionDecision,
+        #[serde(default)]
+        folder: Option<String>,
+    },
 }
 
 fn answer_in(
@@ -368,9 +373,15 @@ fn answer_in(
         (PendingKind::Human { .. }, AnswerBody::Human(answer)) => {
             core.engine.answer_human(execution, request, answer)?;
         }
-        (PendingKind::Permission { .. }, AnswerBody::Permission { decision }) => {
-            core.engine
-                .answer_permission(execution, request, decision)?;
+        (PendingKind::Permission { .. }, AnswerBody::Permission { decision, folder }) => {
+            match folder {
+                Some(folder) => core
+                    .engine
+                    .answer_permission_in_folder(execution, request, decision, &folder)?,
+                None => core
+                    .engine
+                    .answer_permission(execution, request, decision)?,
+            }
         }
         _ => {
             return Err(ApiError::invalid(

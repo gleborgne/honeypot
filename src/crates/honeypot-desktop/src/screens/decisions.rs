@@ -29,6 +29,8 @@ pub struct DecisionsState {
     replies: HashMap<String, Entity<InputState>>,
     /// The permission cards that show their command whole.
     unfolded: HashSet<String>,
+    /// The folder picked for "Always", by request. None: only the file asked.
+    folders: HashMap<String, String>,
 }
 
 impl DecisionsState {
@@ -85,6 +87,14 @@ pub fn answer(
     );
 }
 
+/// "Always", for the folder picked on the card when there is one.
+fn allow_always(shell: &Shell, id: &RequestId, scope: PermissionScope) -> Answer {
+    match shell.decisions.folders.get(&id.to_string()) {
+        Some(folder) => Answer::AllowFolder(scope, folder.clone()),
+        None => Answer::Allow(scope),
+    }
+}
+
 /// Gives one answer to a decision: a click on its button.
 pub fn run_choice(
     shell: &mut Shell,
@@ -96,8 +106,8 @@ pub fn run_choice(
     let id = &decision.id;
     let reply = match choice {
         Choice::AllowOnce => Answer::Allow(PermissionScope::Once),
-        Choice::AllowProject => Answer::Allow(PermissionScope::Project),
-        Choice::AllowAgent => Answer::Allow(PermissionScope::Agent),
+        Choice::AllowProject => allow_always(shell, id, PermissionScope::Project),
+        Choice::AllowAgent => allow_always(shell, id, PermissionScope::Agent),
         Choice::Deny => Answer::Deny,
         Choice::Option(ix) => match &decision.body {
             DecisionBody::Question { options, .. } => match options.get(ix) {

@@ -670,7 +670,7 @@ impl<'a> Resolver<'a> {
                 .filter_map(|s| Some((s.clone(), self.skills.get(s.as_str())?.dir.clone())))
                 .collect(),
             tools: def.tools.clone(),
-            permissions: def.permissions.with_learned(&def.learned_permissions),
+            permissions: def.permissions.taught(&def.learned_permissions),
             mcp_servers: def.mcp_servers.clone(),
             user_settings: def.user_settings,
             fallback: None,
@@ -682,7 +682,7 @@ impl<'a> Resolver<'a> {
         if let Some(rule) = project.agents.get(name) {
             apply_override(&mut agent, rule);
         }
-        agent.permissions = agent.permissions.with_learned(&project.learned_permissions);
+        agent.permissions = agent.permissions.taught(&project.learned_permissions);
 
         // 3. Child orchestration (its own overrides, then the step's), 4. parents, nearest first.
         if let Some(rule) = orch.overrides.get(name) {

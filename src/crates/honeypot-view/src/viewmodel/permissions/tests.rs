@@ -80,6 +80,29 @@ fn permission_facts_say_what_and_where() {
     assert_eq!(unknown.always, Always::Tool("mystery".into()));
 }
 
+#[test]
+fn a_file_elsewhere_offers_its_folders() {
+    let sep = std::path::MAIN_SEPARATOR_STR;
+    let root = if cfg!(windows) { "C:" } else { "" };
+    let at = |path: &str| format!("{root}{}", path.replace('/', sep));
+    let edit = |path: &str| {
+        permission_facts(
+            "Edit",
+            &serde_json::json!({ "file_path": at(path) }),
+            Some(&at("/srv/tree")),
+        )
+    };
+    let facts = edit("/srv/other/a/x.py");
+    assert_eq!(facts.folders, [at("/srv/other/a"), at("/srv/other")]);
+    assert!(folder_label(&facts.folders[1]).contains("other"));
+    assert_eq!(facts.always_in(None), facts.always);
+    assert_eq!(
+        facts.always_in(Some(&facts.folders[1])),
+        Always::These(vec![at("/srv/other/*")])
+    );
+    assert!(edit("/srv/tree/src/x.py").folders.is_empty());
+}
+
 fn bash(line: &str) -> PermissionFacts {
     permission_facts("Bash", &serde_json::json!({ "command": line }), None)
 }

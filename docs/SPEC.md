@@ -256,6 +256,10 @@ A permission request offers three positive answers:
 - **Always in this project** → the rule is added to the project's policy;
 - **Always for this agent** → the rule is added to the agent's definition.
 
+When the request edits a file outside the working folder, the human also picks how far "always" goes: this file, its folder, or a wider one (the folder of temporary files, else the folder above). The rule is then a pattern such as `C:\Temp\*` in `edit_files`: the agents may edit **and read** everything in it. A drive, the home folder and what contains it are never offered, and are refused by the service. Commands are not covered: they keep their own rule.
+
+Learning about a file elsewhere keeps the workspace free: in a list of patterns, `workspace` stands for it.
+
 The inbox empties over time. Learned rules are written into the YAML files of the root folder (`learned_permissions` of `project.yaml` or of the agent), visible and revocable from the interface or by hand.
 
 ### What permissions protect (and what they do not)

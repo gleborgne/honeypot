@@ -208,7 +208,9 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
     on by themselves afterwards.
 - **Permission card**: one sentence (who wants to do what), why, then the command, one simple
   command per row. The rows that act stand out; the ones that only read are grey, and folded when
-  there are many. Under the buttons, exactly what "Always" will remember.
+  there are many. For a file outside the working folder, a row above the buttons says how far
+  "Always" goes: this file, its folder, or a wider one. Under the buttons, exactly what "Always"
+  will remember.
 - **The request**: the description, the success criteria (a list, changed in place), the linked
   projects and groups, and a quiet red "Delete the task".
 - **Document**: opens in place: its points to handle, or its text.

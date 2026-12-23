@@ -421,6 +421,50 @@ async fn orchestrations_text_validation_and_used_by() {
     );
 }
 
+/// "Always" for the folder of a file: the folder goes into `project.yaml`, a folder that is too
+/// wide is refused and leaves the request open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn always_allow_for_a_folder_is_written() {
+    let env = Env::new();
+    let folder = std::env::temp_dir().join("hp-always");
+    let file = folder.join("deep").join("docs.py");
+    let script = format!(
+        r#"
+turns:
+  - events:
+      - {{ type: permission_requested, request_id: p1, tool: Edit, input: {{ file_path: {} }} }}
+      - {{ type: message, text: "Plan written." }}
+"#,
+        json!(file)
+    );
+    let service = Running::start(env.config_with_script(&script));
+    let task = service.new_task("Learn a folder").await;
+    service.run(&task).await;
+    let item = service.wait_for_inbox().await;
+    let path = format!("/inbox/{}/answer", item["request"].as_str().unwrap());
+    let answer = |folder: &std::path::Path| {
+        Some(json!({ "decision": "allow_always_project", "folder": folder }))
+    };
+
+    let drive = file.ancestors().last().unwrap();
+    let (status, body) = call(&service, Method::POST, &path, answer(drive)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = call(&service, Method::POST, &path, answer(&folder)).await;
+    assert!(status.is_success(), "{status} {body}");
+
+    let learned = wait_for("the learned folder in project.yaml", || async {
+        let learned = service
+            .get(&format!("/projects/{PROJECT}/learned-permissions"))
+            .await;
+        (!learned["project"]["rules"]["edit_files"].is_null()).then_some(learned)
+    })
+    .await;
+    assert_eq!(
+        learned["project"]["rules"]["edit_files"],
+        json!([folder.join("*")])
+    );
+}
+
 /// The agent asks to run `npm test`; "always allow for the project" writes the rule into
 /// `project.yaml`, and it can be revoked.
 const PERMISSION_SCRIPT: &str = r#"

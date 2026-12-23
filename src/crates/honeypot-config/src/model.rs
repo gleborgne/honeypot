@@ -120,6 +120,18 @@ impl PermissionPolicy {
         *self == Self::default()
     }
 
+    /// The rules an agent runs with: `self`, then what "always" taught. Unlike
+    /// [`Self::with_learned`], an unset `edit_files` counts as its default (free inside the
+    /// workspace): learning about one file elsewhere must not take that away.
+    #[must_use]
+    pub fn taught(&self, learned: &Self) -> Self {
+        let mut base = self.clone();
+        if base.edit_files.is_none() && learned.edit_files.is_some() {
+            base.edit_files = Some(PermissionRule::Mode(PermissionMode::Workspace));
+        }
+        base.with_learned(learned)
+    }
+
     /// Adds learned rules on top of `self` (see [`PermissionRule::merge_learned`]).
     pub fn with_learned(&self, learned: &Self) -> Self {
         let merge = |base: &Option<PermissionRule>, l: &Option<PermissionRule>| match (base, l) {
@@ -162,15 +174,19 @@ pub enum PermissionRule {
     Patterns(Vec<String>),
 }
 
+/// In a list of patterns: free inside the workspace, as [`PermissionMode::Workspace`].
+pub const WORKSPACE_PATTERN: &str = "workspace";
+
 impl PermissionRule {
     /// Merges a learned rule into this one:
     /// - `deny` is never loosened by a learned rule, and a learned `deny` always wins;
     /// - `allow` stays `allow`;
     /// - two pattern lists are united (sorted, without duplicates);
+    /// - `workspace` stays, as a pattern next to the learned ones ([`WORKSPACE_PATTERN`]);
     /// - otherwise the learned rule replaces `ask` / `workspace` / a pattern list.
     #[must_use]
     pub fn merge_learned(&self, learned: &Self) -> Self {
-        use PermissionMode::{Allow, Deny};
+        use PermissionMode::{Allow, Deny, Workspace};
         match (self, learned) {
             (_, Self::Mode(Deny)) | (Self::Mode(Deny), _) => Self::Mode(Deny),
             (Self::Mode(Allow), _) => Self::Mode(Allow),
@@ -179,6 +195,9 @@ impl PermissionRule {
                 all.sort();
                 all.dedup();
                 Self::Patterns(all)
+            }
+            (Self::Mode(Workspace), Self::Patterns(_)) => {
+                Self::Patterns(vec![WORKSPACE_PATTERN.to_owned()]).merge_learned(learned)
             }
             (_, learned) => learned.clone(),
         }
@@ -617,6 +636,28 @@ fallback: dev-codex
         let agent: AgentDef =
             serde_yaml_ng::from_str("name: dev\nharness: claude\nuser_settings: false\n").unwrap();
         assert!(!agent.user_settings);
+    }
+
+    #[test]
+    fn learning_about_a_file_keeps_the_workspace_free() {
+        let learned = PermissionPolicy {
+            edit_files: Some(PermissionRule::Patterns(vec!["/tmp/*".into()])),
+            ..Default::default()
+        };
+        let both = Some(PermissionRule::Patterns(vec![
+            "/tmp/*".into(),
+            WORKSPACE_PATTERN.into(),
+        ]));
+        let unset = PermissionPolicy::default();
+        assert_eq!(unset.taught(&learned).edit_files, both);
+        let set = PermissionPolicy {
+            edit_files: Some(PermissionRule::Mode(PermissionMode::Workspace)),
+            ..Default::default()
+        };
+        assert_eq!(set.taught(&learned).edit_files, both);
+        // What is learned is written down as it is.
+        assert_eq!(unset.with_learned(&learned), learned);
+        assert!(unset.taught(&unset).is_empty());
     }
 
     #[test]

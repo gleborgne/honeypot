@@ -66,7 +66,21 @@ impl Engine {
         request: &RequestId,
         decision: PermissionDecision,
     ) -> Result<(), EngineError> {
-        self.live(execution)?.answer_permission(request, decision)
+        self.live(execution)?
+            .answer_permission(request, decision, None)
+    }
+
+    /// The same, where "always" covers `folder` and not only the file asked. Refused when the
+    /// request does not edit a file of this folder, or when the folder is too wide.
+    pub fn answer_permission_in_folder(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        decision: PermissionDecision,
+        folder: &str,
+    ) -> Result<(), EngineError> {
+        self.live(execution)?
+            .answer_permission(request, decision, Some(folder))
     }
 
     /// The human asks a loop to stop after its current step (`until: human`).

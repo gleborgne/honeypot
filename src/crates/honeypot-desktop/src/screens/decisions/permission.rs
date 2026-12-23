@@ -53,8 +53,53 @@ pub(super) fn body(
     if let Some(dir) = &facts.workdir {
         body = body.child(workdir_line(dir));
     }
-    body.child(choice_row(decision, Some(&facts.always), cx))
-        .child(always_line(&facts.always))
+    let picked = shell.decisions.folders.get(&decision.id.to_string());
+    let always = facts.always_in(picked.map(String::as_str));
+    body.children(reach_row(decision, facts, picked, cx))
+        .child(choice_row(decision, Some(&always), cx))
+        .child(always_line(&always))
+}
+
+/// How far "Always" goes: the file asked, or one of its folders.
+fn reach_row(
+    decision: &Decision,
+    facts: &PermissionFacts,
+    picked: Option<&String>,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    if facts.folders.is_empty() {
+        return None;
+    }
+    let key = decision.id.to_string();
+    let mut row = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_1p5()
+        .min_w_0()
+        .child(muted(tr("ui.permission.always.reach")));
+    let reaches = std::iter::once(None).chain(facts.folders.iter().map(Some));
+    for (ix, folder) in reaches.enumerate() {
+        let id = format!("reach-{key}-{ix}");
+        let selected = folder == picked;
+        let chip = match folder {
+            Some(folder) => with_tooltip(
+                choice(id, viewmodel::folder_label(folder), selected),
+                folder.clone().into(),
+            ),
+            None => choice(id, tr("ui.permission.always.file"), selected),
+        };
+        let (key, folder) = (key.clone(), folder.cloned());
+        row = row.child(chip.on_click(cx.listener(move |shell, _, _, cx| {
+            let folders = &mut shell.decisions.folders;
+            match &folder {
+                Some(folder) => folders.insert(key.clone(), folder.clone()),
+                None => folders.remove(&key),
+            };
+            cx.notify();
+        })));
+    }
+    Some(row)
 }
 
 /// The command, one simple command per row, with the button that shows it whole.

@@ -33,7 +33,7 @@ pub enum ChatMessage {
         request: honeypot_core::RequestId,
         tool: ToolUse,
         /// What the request is about (category, exact target, hints).
-        facts: PermissionFacts,
+        facts: Box<PermissionFacts>,
         decision: Option<bool>,
         /// When it was answered.
         answered_at: Option<jiff::Timestamp>,
@@ -97,7 +97,7 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
                 out.push(ChatMessage::Permission {
                     request: request.clone(),
                     tool: tool_use(tool, input),
-                    facts: permission_facts(tool, input, None),
+                    facts: Box::new(permission_facts(tool, input, None)),
                     decision: decision.map(|d| d != honeypot_core::PermissionDecision::Deny),
                     answered_at: *answered_at,
                 });

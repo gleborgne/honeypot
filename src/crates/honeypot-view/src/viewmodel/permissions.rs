@@ -4,6 +4,7 @@ use honeypot_client::*;
 use honeypot_config::model::PermissionRule;
 use honeypot_i18n::{tr, trf};
 use honeypot_permissions::commands::{self, Dialect};
+use honeypot_permissions::folders::{self, Places};
 use honeypot_permissions::{Category, categorize, learned_rules};
 
 use super::slashed;
@@ -100,6 +101,29 @@ pub struct PermissionFacts {
     pub irreversible: bool,
     /// What the "Always" answers remember.
     pub always: Always,
+    /// The folders "Always" may cover instead of the only file asked, nearest first. Empty when
+    /// the file is in the working folder, or when it is not about a file.
+    pub folders: Vec<String>,
+}
+
+impl PermissionFacts {
+    /// What "Always" remembers once the human picked `folder`, or the file alone.
+    pub fn always_in(&self, folder: Option<&str>) -> Always {
+        match folder {
+            Some(folder) => Always::These(vec![folders::pattern(folder)]),
+            None => self.always.clone(),
+        }
+    }
+}
+
+/// The name of a folder "Always" may cover: its last part.
+pub fn folder_label(folder: &str) -> String {
+    let path = slashed(folder);
+    let name = path.trim_end_matches('/').rsplit('/').next();
+    trf(
+        "ui.permission.always.folder",
+        &[("folder", name.unwrap_or_default().to_owned())],
+    )
 }
 
 /// True when `path` leaves `workdir`: it climbs with `..`, or it is absolute and not under it.
@@ -233,6 +257,10 @@ pub fn permission_facts(
     match (facts.categories.first(), facts.target.as_deref()) {
         (Some(PermissionCategory::EditFiles), Some(path)) => {
             facts.outside = outside_of(path, workdir);
+            if facts.outside || facts.workdir.is_none() {
+                let places = Places::here(facts.workdir.as_deref());
+                facts.folders = folders::offered(tool, input, &places);
+            }
         }
         (Some(PermissionCategory::RunCommands), Some(line)) => {
             facts.steps = command_steps(line, Dialect::of_tool(tool));

@@ -228,6 +228,14 @@ fn answers_map_to_the_api_bodies() {
         json!({"decision": "allow_always_agent"})
     );
     assert_eq!(
+        body(
+            Answer::AllowFolder(PermissionScope::Project, "/tmp".into()),
+            None
+        )
+        .unwrap(),
+        json!({"decision": "allow_always_project", "folder": "/tmp"})
+    );
+    assert_eq!(
         body(Answer::RequestChanges, Some("redo")).unwrap(),
         json!({"kind": "reject", "feedback": "redo"})
     );

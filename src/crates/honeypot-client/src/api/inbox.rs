@@ -215,14 +215,23 @@ pub fn verdict_artifact(artifacts: &[ApiArtifact]) -> Option<String> {
         .map(|a| a.name.clone())
 }
 
+fn allow_decision(scope: PermissionScope) -> &'static str {
+    match scope {
+        PermissionScope::Once => "allow_once",
+        PermissionScope::Project => "allow_always_project",
+        PermissionScope::Agent => "allow_always_agent",
+    }
+}
+
 /// JSON body of `POST /inbox/{request}/answer`. `None` for [`Answer::PauseTask`]: nothing is
 /// answered, the execution is paused instead (the request waits).
 pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
     let comment = answer.comment.clone().filter(|c| !c.trim().is_empty());
     Some(match &answer.answer {
-        Answer::Allow(PermissionScope::Once) => json!({ "decision": "allow_once" }),
-        Answer::Allow(PermissionScope::Project) => json!({ "decision": "allow_always_project" }),
-        Answer::Allow(PermissionScope::Agent) => json!({ "decision": "allow_always_agent" }),
+        Answer::Allow(scope) => json!({ "decision": allow_decision(*scope) }),
+        Answer::AllowFolder(scope, folder) => {
+            json!({ "decision": allow_decision(*scope), "folder": folder })
+        }
         Answer::Deny => json!({ "decision": "deny" }),
         Answer::Reply(text) => json!({ "kind": "reply", "text": text }),
         Answer::Approve => json!({ "kind": "approve", "comment": comment }),

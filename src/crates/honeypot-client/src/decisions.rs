@@ -102,6 +102,8 @@ pub enum PermissionScope {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     Allow(PermissionScope),
+    /// Allow, and remember it for every file of this folder.
+    AllowFolder(PermissionScope, String),
     Deny,
     Reply(String),
     PauseTask,

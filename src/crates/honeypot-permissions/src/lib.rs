@@ -26,11 +26,12 @@
 
 pub mod access;
 pub mod commands;
+pub mod folders;
 pub mod learning;
 
 use std::path::{Component, Path, PathBuf};
 
-use honeypot_config::model::{PermissionMode, PermissionPolicy, PermissionRule};
+use honeypot_config::model::{PermissionMode, PermissionPolicy, PermissionRule, WORKSPACE_PATTERN};
 use serde_json::Value;
 
 use crate::commands::Dialect;
@@ -305,12 +306,32 @@ fn inside(path: &str, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| within(path, root))
 }
 
+/// `path` with the short names of Windows (`C:\Users\LONGNA~1`) written in full, as far as it
+/// exists. The folder of temporary files is often given that way.
+fn long_names(path: &Path) -> std::borrow::Cow<'_, Path> {
+    if !path.to_string_lossy().contains('~') {
+        return path.into();
+    }
+    for known in path.ancestors() {
+        let Ok(full) = known.canonicalize() else {
+            continue;
+        };
+        // `canonicalize` answers with the `\\?\` form.
+        let text = full.to_string_lossy();
+        let full = Path::new(text.strip_prefix(r"\\?\").unwrap_or(&text));
+        let rest = path.strip_prefix(known).unwrap_or(Path::new(""));
+        return full.join(rest).into();
+    }
+    path.into()
+}
+
 /// True when absolute `path` is `root` or below it. Case-insensitive on Windows,
-/// where `C:/a` and `c:\A` name the same folder.
+/// where `C:/a` and `c:\A` name the same folder, and so do a long name and its short form.
 fn within(path: &Path, root: &Path) -> bool {
     if cfg!(windows) {
         let lower = |p: &Path| -> Vec<String> {
-            p.components()
+            long_names(p)
+                .components()
                 .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
                 .collect()
         };
@@ -326,15 +347,21 @@ fn inside_absolute(path: &str, roots: &[PathBuf]) -> bool {
     Path::new(path).is_absolute() && inside(path, roots)
 }
 
-/// Verdict of a read-only tool: allowed when what it reads is in the workspace or
-/// the artifacts folder (no path: the working directory).
-fn judge_read(tool: &str, input: &Value, dirs: &Dirs<'_>) -> PolicyVerdict {
-    let readable: Vec<PathBuf> = dirs
+/// Verdict of a read-only tool: allowed when what it reads is in the workspace, the
+/// artifacts folder or a folder `policy` opens for editing (no path: the working directory).
+fn judge_read(
+    policy: &PermissionPolicy,
+    tool: &str,
+    input: &Value,
+    dirs: &Dirs<'_>,
+) -> PolicyVerdict {
+    let mut readable: Vec<PathBuf> = dirs
         .workspace
         .iter()
         .chain(dirs.artifacts)
         .cloned()
         .collect();
+    readable.extend(folders::opened(policy));
     let path = PATH_FIELDS.iter().find_map(|f| str_field(input, f));
     let path_ok = match path {
         Some(path) => inside(path, &readable),
@@ -400,15 +427,23 @@ fn judge(
     }
     let mode = match rule {
         Some(PermissionRule::Patterns(patterns)) => {
+            let matches = if touch.category == Category::EditFiles {
+                folders::covers
+            } else {
+                glob_match
+            };
             let matched = touch
                 .subject
                 .as_deref()
-                .is_some_and(|s| patterns.iter().any(|p| glob_match(p, s)));
-            return if matched {
-                PolicyVerdict::Allow
-            } else {
-                PolicyVerdict::Ask
-            };
+                .is_some_and(|s| patterns.iter().any(|p| matches(p, s)));
+            if matched {
+                return PolicyVerdict::Allow;
+            }
+            // The free workspace, kept next to what was learned.
+            if !patterns.iter().any(|p| p == WORKSPACE_PATTERN) {
+                return PolicyVerdict::Ask;
+            }
+            PermissionMode::Workspace
         }
         Some(PermissionRule::Mode(mode)) => *mode,
         None => touch.category.default_mode(),
@@ -456,7 +491,7 @@ pub fn evaluate(
         if allows(policy, Category::RunCommands) {
             return PolicyVerdict::Allow;
         }
-        return judge_read(tool, input, dirs);
+        return judge_read(policy, tool, input, dirs);
     }
     let touches = categorize(tool, input);
     if touches.is_empty() {
@@ -488,6 +523,10 @@ pub fn evaluate(
 /// True when every category the request touches has a rule in `learned` that
 /// allows it (unset categories do not fall back to the defaults).
 pub fn allowed_by(learned: &PermissionPolicy, tool: &str, input: &Value, dirs: &Dirs<'_>) -> bool {
+    if READ_TOOLS.contains(&tool) {
+        return !folders::opened(learned).is_empty()
+            && judge_read(learned, tool, input, dirs) == PolicyVerdict::Allow;
+    }
     let touches = categorize(tool, input);
     let dialect = Dialect::of_tool(tool);
     !touches.is_empty()

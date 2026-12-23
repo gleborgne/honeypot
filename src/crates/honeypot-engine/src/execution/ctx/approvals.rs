@@ -2,13 +2,13 @@
 
 use std::collections::HashSet;
 
-use honeypot_config::model::PermissionPolicy;
+use honeypot_config::model::{PermissionPolicy, PermissionRule};
 use honeypot_core::{ExecutionEvent, LearnScope, PermissionDecision, RequestId, StepId};
 use tokio::sync::oneshot;
 
 use crate::error::EngineError;
 use crate::events::EngineEvent;
-use crate::permissions::{self, PolicyVerdict};
+use crate::permissions::{self, Category, PolicyVerdict, folders};
 use crate::scheduler::WaitReason;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
@@ -144,19 +144,33 @@ impl ExecutionCtx {
         decision.map_err(|_| EngineError::Invalid(format!("request {request} was dropped")))
     }
 
+    /// Answers a request. `folder`: "always" covers this folder, not only the file asked.
     pub fn answer_permission(
         &self,
         request: &RequestId,
         decision: PermissionDecision,
+        folder: Option<&str>,
     ) -> Result<(), EngineError> {
         let mut pending = lock(&self.pending);
-        match pending.get(request).map(|p| &p.tx) {
+        let asked = match pending.get(request) {
             None => return Err(EngineError::UnknownRequest(request.clone())),
-            Some(PendingTx::Human(_)) => {
+            Some(p) if matches!(p.tx, PendingTx::Human(_)) => {
                 return Err(EngineError::WrongAnswerKind(request.clone()));
             }
-            Some(PendingTx::Permission(_)) => {}
-        }
+            Some(p) => p.permission.as_ref(),
+        };
+        // Judged before the answer is written: a refused folder leaves the request open.
+        let rules = match (asked, folder) {
+            (Some((tool, input)), Some(folder)) => {
+                let places = folders::Places::here(None);
+                let rule = folders::rule(tool, input, folder, &places).ok_or_else(|| {
+                    EngineError::Invalid(format!("folder {folder} cannot be allowed here"))
+                })?;
+                vec![rule]
+            }
+            (Some((tool, input)), None) => permissions::learned_rules(tool, input),
+            (None, _) => Vec::new(),
+        };
         self.append(ExecutionEvent::PermissionAnswered {
             request: request.clone(),
             decision,
@@ -166,9 +180,9 @@ impl ExecutionCtx {
         };
         drop(pending);
         if let Some(scope) = decision.learn_scope()
-            && let (Some(agent), Some((tool, input))) = (&entry.agent, &entry.permission)
+            && let (Some(agent), Some((tool, _))) = (&entry.agent, &entry.permission)
         {
-            self.learn(&entry.step, agent, tool, input, scope);
+            self.learn(&entry.step, agent, tool, rules, scope);
         }
         if let PendingTx::Permission(tx) = entry.tx {
             let _ = tx.send(decision);
@@ -184,13 +198,13 @@ impl ExecutionCtx {
         step: &StepId,
         agent: &AgentId,
         tool: &str,
-        input: &serde_json::Value,
+        rules: Vec<(Category, PermissionRule)>,
         scope: LearnScope,
     ) {
         let Some(name) = self.with_agent(agent, |e| e.info.name.clone()) else {
             return;
         };
-        let rule = permissions::learned_rules(tool, input)
+        let rule = rules
             .into_iter()
             .fold(PermissionPolicy::default(), |policy, (category, rule)| {
                 policy.with_learned(&category.policy_with(rule))

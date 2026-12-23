@@ -44,7 +44,7 @@ pub use lifecycle::{
 pub use log::{LogFilter, LogRow, filter_log, log_kind_color, log_kind_key, log_row, log_to_text};
 pub use permissions::{
     Always, CommandStep, PermissionCategory, PermissionFacts, always_text, clipped, folded_steps,
-    permission_facts, permission_lines, wants_text,
+    folder_label, permission_facts, permission_lines, wants_text,
 };
 pub use review::{ReviewButton, changes_message, producer_label, proof_text, review_buttons};
 pub use slash::{slash_matches, slash_query, slash_step, slash_summary, slash_text};

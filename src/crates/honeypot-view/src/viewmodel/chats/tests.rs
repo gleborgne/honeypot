@@ -95,11 +95,11 @@ fn a_transcript_folds_into_bubbles() {
             ChatMessage::Permission {
                 request: honeypot_core::RequestId::from("p1"),
                 tool: ToolUse::Command("cargo test".into()),
-                facts: permission_facts(
+                facts: Box::new(permission_facts(
                     "Bash",
                     &serde_json::json!({ "command": "cargo test" }),
                     None
-                ),
+                )),
                 decision: Some(true),
                 answered_at: Some(jiff::Timestamp::UNIX_EPOCH),
             },
