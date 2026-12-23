@@ -36,11 +36,11 @@ pub(super) fn learned_section(form: &AgentForm, cx: &mut Context<Shell>) -> Opti
 fn rule_row(ix: usize, rule: LearnedRule, cx: &mut Context<Shell>) -> Div {
     let what = match &rule.pattern {
         Some(pattern) => div()
-            .font_family(theme::MONO)
-            .text_size(px(theme::TEXT_LOG))
+            .font_family(theme::mono())
+            .text_size(theme::text_log())
             .child(pattern.clone()),
         None => div()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(tr(rule.choice.key())),
     };
     div()
@@ -51,7 +51,7 @@ fn rule_row(ix: usize, rule: LearnedRule, cx: &mut Context<Shell>) -> Div {
             div()
                 .w(px(190.))
                 .flex_none()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(tr(draft::category_key(rule.category))),
         )

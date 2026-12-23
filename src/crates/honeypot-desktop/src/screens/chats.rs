@@ -368,7 +368,7 @@ fn drawer(
         .flex()
         .flex_col()
         .bg(c(theme::BG))
-        .shadow_lg()
+        .shadow(theme::shadow_floating())
         .role(Role::Group)
         .aria_label(name)
         .child(head)
@@ -382,7 +382,7 @@ fn drawer(
                 .occlude()
                 .absolute()
                 .size_full()
-                .bg(gpui_kit::black().opacity(0.18))
+                .bg(theme::scrim())
                 .on_click(cx.listener(move |this, _, _, cx| close(this, cx))),
         )
         .child(match open {
@@ -404,7 +404,7 @@ fn empty_conversation() -> impl IntoElement {
         .p_8()
         .child(
             div()
-                .text_size(px(18.))
+                .text_size(theme::text_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr("ui.chats.empty_title")),
         )

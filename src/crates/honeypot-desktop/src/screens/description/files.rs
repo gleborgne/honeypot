@@ -109,7 +109,7 @@ fn tile(
     let caption = div()
         .w(px(72.))
         .truncate()
-        .text_size(px(theme::TEXT_META - 1.))
+        .text_size(theme::text_tiny())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(file.to_owned());
     let mut framed = div().relative().child(picture);
@@ -165,7 +165,7 @@ pub fn failures_box(shell: &Shell, task: &TaskId, cx: &mut Context<Shell>) -> Op
             .rounded(theme::radius_small())
             .bg(c(theme::DANGER_BG))
             .text_color(c(theme::DANGER))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(icon(AppIcon::CircleAlert, ICON))
             .child(lines)
             .child(
@@ -197,8 +197,8 @@ pub fn file_chip(id: impl Into<ElementId>, name: &str, image: Option<Arc<Image>>
         .border_1()
         .border_color(c(theme::BORDER))
         .bg(c(theme::SURFACE))
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_SECONDARY));
+        .font_family(theme::mono())
+        .text_size(theme::text_secondary());
     let chip = match image {
         Some(image) => chip.py(px(5.)).pl(px(6.)).child(
             div()
@@ -206,7 +206,7 @@ pub fn file_chip(id: impl Into<ElementId>, name: &str, image: Option<Arc<Image>>
                 .h(px(50.))
                 .flex_none()
                 .overflow_hidden()
-                .rounded(px(5.))
+                .rounded(theme::radius_tiny())
                 .border_1()
                 .border_color(c(theme::BORDER))
                 .child(img(image).size_full().object_fit(ObjectFit::Cover)),
@@ -313,7 +313,7 @@ pub(super) fn strip(
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(icon(AppIcon::ImageUpload, ICON_SMALL))
                 .child(trf(

@@ -74,6 +74,7 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
+            Route::Appearance => self.appearance.enter(cx),
             Route::Board | Route::Projects => {}
         }
     }

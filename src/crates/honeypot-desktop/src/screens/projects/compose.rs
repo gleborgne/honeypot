@@ -153,11 +153,11 @@ pub(super) fn form(shell: &Shell, depth: usize, node: &Node, cx: &mut Context<Sh
     let (label, name, font) = match node {
         Node::Group(id) => {
             let name = shell.store.tree.name(id).unwrap_or_default().to_owned();
-            (tr("ui.tree.compose.group"), name, theme::SANS)
+            (tr("ui.tree.compose.group"), name, theme::sans())
         }
         Node::Project(id) => {
             let name = shell.store.project_name(id);
-            (tr("ui.tree.compose.project"), name, theme::MONO)
+            (tr("ui.tree.compose.project"), name, theme::mono())
         }
         Node::Loose => return div(),
     };
@@ -207,7 +207,7 @@ pub(super) fn form(shell: &Shell, depth: usize, node: &Node, cx: &mut Context<Sh
         .flex()
         .items_center()
         .gap_2()
-        .child(left.flex_1().min_w_0().text_size(px(theme::TEXT_SECONDARY)))
+        .child(left.flex_1().min_w_0().text_size(theme::text_secondary()))
         .child(
             square_button(
                 "tree-more",

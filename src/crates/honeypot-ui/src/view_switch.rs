@@ -73,7 +73,7 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
             .h(px(26.))
             .px(px(10.))
             .rounded(theme::radius_small())
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .font_weight(FontWeight::MEDIUM)
             .role(Role::Tab)
             .aria_label(label.clone())
@@ -83,7 +83,7 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
             seg = seg
                 .bg(c(theme::SURFACE))
                 .text_color(c(theme::TEXT))
-                .shadow_sm();
+                .shadow(theme::shadow_raised());
         } else {
             seg = focusable(seg)
                 .text_color(c(theme::TEXT_SUBTLE))
@@ -150,7 +150,7 @@ pub fn diagnostics_list(diagnostics: &[ConfigDiagnostic]) -> Div {
             .flex()
             .items_start()
             .gap_2()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(color))
             .child(
                 div()
@@ -162,8 +162,8 @@ pub fn diagnostics_list(diagnostics: &[ConfigDiagnostic]) -> Div {
             row = row.child(
                 div()
                     .flex_none()
-                    .font_family(theme::MONO)
-                    .text_size(px(theme::TEXT_META))
+                    .font_family(theme::mono())
+                    .text_size(theme::text_meta())
                     .pt(px(1.))
                     .child(trf("ui.view_switch.line", &[("line", line.to_string())])),
             );

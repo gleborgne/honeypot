@@ -2,7 +2,7 @@
 //!
 //! An agent says it twice: `rawOutput`, in the words of the tool, and `content`, for a client to
 //! show. HoneyPot keeps the first, except when only the second holds a picture. A picture may
-//! also be named by its file (`codex-acp`: `savedPath`, or a resource link), or by nothing at all
+//! also be named by its file (`savedPath`, or a resource link), or by nothing at all
 //! ([`super::ToolTranslator::drawn`]).
 
 use std::path::Path;

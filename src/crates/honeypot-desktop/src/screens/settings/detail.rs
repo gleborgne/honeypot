@@ -113,7 +113,7 @@ pub(super) fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_PAGE_TITLE))
+                        .text_size(theme::text_page_title())
                         .font_weight(FontWeight::SEMIBOLD)
                         .overflow_hidden()
                         .text_ellipsis()

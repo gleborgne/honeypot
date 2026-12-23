@@ -65,7 +65,7 @@ pub fn stored_image(
             .p_1()
             .rounded(theme::radius_small())
             .bg(c(theme::SURFACE_MUTED))
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .overflow_hidden()
             .child(image.file.clone())

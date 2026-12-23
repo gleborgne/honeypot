@@ -23,7 +23,7 @@ pub const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HarnessHealth {
     pub harness: HarnessKind,
-    /// The command HoneyPot launches (`claude`, `codex-acp`, `agy`).
+    /// The command HoneyPot launches (`claude`, `codex`, `agy`).
     pub program: String,
     /// The command was found.
     pub installed: bool,
@@ -53,22 +53,17 @@ pub async fn check_all() -> Vec<HarnessHealth> {
 /// Checks one harness; `None` for a harness without a connector.
 pub async fn check(kind: HarnessKind) -> Option<HarnessHealth> {
     let home = home_dir();
-    let (program, version_program, logged_in) = match kind {
-        HarnessKind::Claude => (
-            "claude",
-            "claude",
-            ClaudeAccount::shared().signed_in().await,
-        ),
-        // HoneyPot runs `codex-acp`; the `codex` CLI gives the version.
-        HarnessKind::Codex => ("codex-acp", "codex", codex_logged_in(home.as_deref())),
+    let (program, logged_in) = match kind {
+        HarnessKind::Claude => ("claude", ClaudeAccount::shared().signed_in().await),
+        HarnessKind::Codex => ("codex", codex_logged_in(home.as_deref())),
         // Where `agy` keeps its login cannot be told without running it.
-        HarnessKind::Antigravity => ("agy", "agy", None),
+        HarnessKind::Antigravity => ("agy", None),
         _ => return None,
     };
     let path = find_program(program);
-    let version = match find_program(version_program) {
-        Some(bin) if path.is_some() => version_of(&bin).await,
-        _ => None,
+    let version = match &path {
+        Some(bin) => version_of(bin).await,
+        None => None,
     };
     Some(HarnessHealth {
         harness: kind,

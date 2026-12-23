@@ -48,21 +48,21 @@ pub fn reason_panel(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>
         .border_color(border)
         .child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(fg)
                 .child(tr(title)),
         )
         .child(
             div()
-                .text_size(px(theme::TEXT_SECONDARY))
-                .font_family(theme::MONO)
+                .text_size(theme::text_secondary())
+                .font_family(theme::mono())
                 .child(reason),
         );
     if let Some(help) = help {
         panel = panel.child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(tr(help)),
         );
@@ -79,7 +79,7 @@ pub fn reason_panel(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(theme::TEXT_SECONDARY))
+                            .text_size(theme::text_secondary())
                             .font_weight(FontWeight::MEDIUM)
                             .child(trf(
                                 "ui.lifecycle.quota.paused",

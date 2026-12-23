@@ -79,7 +79,7 @@ pub(super) fn render(store: &Store, cx: &mut Context<Shell>) -> Option<Div> {
             .py(px(6.))
             .bg(c(theme::DANGER_BG))
             .text_color(c(theme::DANGER))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(line)
             .children(problem.detail.filter(|_| open).map(|text| detail(text, cx))),
     )

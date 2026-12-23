@@ -282,7 +282,7 @@ fn to_the_end(scroll: ScrollHandle, cx: &mut Context<Shell>) -> Div {
             )
             .rounded_full()
             .bg(c(theme::SURFACE))
-            .shadow_md()
+            .shadow(theme::shadow_floating())
             .occlude()
             .on_click(cx.listener(move |_, _, _, cx| {
                 scroll.scroll_to_bottom();
@@ -532,7 +532,7 @@ fn place_line(reader: &Reader, agent: &TaskAgent) -> Div {
                 div()
                     .min_w_0()
                     .truncate()
-                    .when(mono, |d| d.font_family(theme::MONO))
+                    .when(mono, |d| d.font_family(theme::mono()))
                     .child(text),
             )
     };
@@ -555,7 +555,7 @@ fn place_line(reader: &Reader, agent: &TaskAgent) -> Div {
         .gap_y_1()
         .pt(px(10.))
         .px(px(10.))
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE));
     for place in reader.places() {
         let name = place

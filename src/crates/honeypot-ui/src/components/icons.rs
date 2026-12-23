@@ -143,6 +143,9 @@ app_icons! {
     // Configuration sub-navigation.
     Folder => Folder,
     Machine => Monitor,
+    Appearance => Palette,
+    Import => Upload,
+    Export => Download,
     // Diff layouts (review).
     DiffUnified => Rows2,
     DiffSplit => Columns2,
@@ -202,7 +205,7 @@ pub fn icon(name: AppIcon, size: f32) -> Icon {
 }
 
 /// An icon in a given color token.
-pub fn icon_colored(name: AppIcon, size: f32, color: u32) -> Icon {
+pub fn icon_colored(name: AppIcon, size: f32, color: theme::Color) -> Icon {
     icon(name, size).text_color(c(color))
 }
 
@@ -239,12 +242,12 @@ pub fn tooltip_body(lines: &[SharedString]) -> Div {
         .px(px(8.))
         .py(px(4.))
         .rounded(theme::radius_small())
-        .bg(c(theme::TEXT))
-        .text_color(c(theme::SURFACE))
-        .font_family(theme::SANS)
-        .text_size(px(theme::TEXT_META))
+        .bg(c(theme::INVERSE))
+        .text_color(c(theme::ON_INVERSE))
+        .font_family(theme::sans())
+        .text_size(theme::text_meta())
         .font_weight(FontWeight::MEDIUM)
-        .shadow_md();
+        .shadow(theme::shadow_floating());
     // Short labels stay on one line; long ones wrap at a fixed width.
     let mut body = if long {
         body.w(px(TOOLTIP_WIDTH))
@@ -256,7 +259,7 @@ pub fn tooltip_body(lines: &[SharedString]) -> Div {
         body = body.child(if i == 0 && lines.len() > 1 {
             row.font_weight(FontWeight::SEMIBOLD)
         } else if i > 0 {
-            row.text_color(c(theme::BORDER_STRONG))
+            row.text_color(c(theme::INVERSE_MUTED))
         } else {
             row
         });
@@ -356,7 +359,7 @@ pub fn icon_button_disabled(
 }
 
 /// A round colored badge with an icon (decision kinds, orchestration step kinds).
-pub fn icon_badge(name: AppIcon, bg: u32, fg: u32) -> Div {
+pub fn icon_badge(name: AppIcon, bg: theme::Color, fg: theme::Color) -> Div {
     div()
         .flex()
         .flex_none()

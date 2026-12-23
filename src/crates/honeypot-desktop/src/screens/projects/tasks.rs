@@ -86,14 +86,14 @@ pub(super) fn row(
                 .flex_none()
                 .max_w(px(220.))
                 .gap_1()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(div().flex_none().child(tr("ui.tree.also")))
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_family(theme::MONO)
+                        .font_family(theme::mono())
                         .child(name),
                 ),
             line.also.join(", ").into(),

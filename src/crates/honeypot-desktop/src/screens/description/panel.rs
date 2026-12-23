@@ -59,7 +59,7 @@ fn toolbar(
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(icon(AppIcon::Archive, ICON_SMALL))
                 .child(tr("ui.description.read_only")),
@@ -104,7 +104,7 @@ fn toolbar(
         bar = bar.child(
             div()
                 .min_w_0()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(tr("ui.description.hint")),
         );
@@ -118,7 +118,7 @@ fn toolbar(
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(unsaved_dot())
                 .child(tr("ui.description.unsaved")),

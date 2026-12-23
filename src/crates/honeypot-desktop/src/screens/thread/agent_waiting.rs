@@ -67,7 +67,7 @@ pub(super) fn card(reader: &Reader, talk: Option<&Talk>, cx: &mut Context<Shell>
             .bg(c(theme::SURFACE_SOFT))
             .child(
                 div()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(tr("ui.talk.waiting")),
             )

@@ -79,7 +79,17 @@ impl OwnCommand {
 pub fn with_own(harness: &[SlashCommand], reach: &Reach) -> Vec<SlashCommand> {
     let own = OwnCommand::ALL.into_iter().filter(|own| reach.can(*own));
     let theirs = harness.iter().filter(|c| OwnCommand::of(&c.name).is_none());
-    own.map(OwnCommand::listed).chain(theirs.cloned()).collect()
+    own.map(OwnCommand::listed)
+        .chain(theirs.cloned().map(described))
+        .collect()
+}
+
+/// A command its harness does without saying what it is, in our words when we know it.
+fn described(mut command: SlashCommand) -> SlashCommand {
+    if command.description.is_empty() && matches!(command.name.as_str(), "compact" | "review") {
+        command.description = tr(&format!("ui.commands.harness.{}", command.name));
+    }
+    command
 }
 
 /// The command of HoneyPot this message is, with what is written after its name.
@@ -256,6 +266,20 @@ mod tests {
         let all = with_own(&theirs, &reach(SessionControls::ALL));
         assert_eq!(names(&all), ["model", "effort", "clear", "review"]);
         assert!(all[..3].iter().all(|c| c.description != "of the harness"));
+    }
+
+    #[test]
+    fn a_known_command_without_description_gets_ours() {
+        let silent = |name: &str| SlashCommand {
+            description: String::new(),
+            ..command(name)
+        };
+        let theirs = [silent("compact"), command("review"), silent("other")];
+        let all = with_own(&theirs, &Reach::default());
+        assert_eq!(all[0].description, tr("ui.commands.harness.compact"));
+        assert!(!all[0].description.starts_with("ui."));
+        assert_eq!(all[1].description, "of the harness");
+        assert_eq!(all[2].description, "");
     }
 
     #[test]

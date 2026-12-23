@@ -56,7 +56,7 @@ impl Shell {
                 .px(px(14.))
                 .rounded(theme::radius_small())
                 .border_1()
-                .text_size(px(theme::TEXT_BODY))
+                .text_size(theme::text_body())
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .role(Role::Tab)
@@ -86,29 +86,30 @@ impl Shell {
     /// The service chip, only when the service has a problem (DESIGN.md "Navigation"): its state
     /// in words, the details in the tooltip. A service that works says nothing.
     fn service_chip(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let (color, label, long): (u32, SharedString, SharedString) = match self.service.state() {
-            ServiceState::Running { .. } if self.store.connection.is_none() => return None,
-            ServiceState::Running { .. } => (
-                theme::DANGER,
-                tr("ui.header.service_unreachable"),
-                tr("ui.app.connection_lost"),
-            ),
-            ServiceState::Connecting => (
-                theme::RUNNING,
-                tr("ui.service.connecting"),
-                tr("ui.service.connecting"),
-            ),
-            ServiceState::NeedsRoot => (
-                theme::ACCENT,
-                tr("ui.service.needs_root"),
-                tr("ui.service.needs_root"),
-            ),
-            ServiceState::Failed(_) => (
-                theme::DANGER,
-                tr("ui.service.stopped"),
-                tr("ui.service.stopped"),
-            ),
-        };
+        let (color, label, long): (theme::Color, SharedString, SharedString) =
+            match self.service.state() {
+                ServiceState::Running { .. } if self.store.connection.is_none() => return None,
+                ServiceState::Running { .. } => (
+                    theme::DANGER,
+                    tr("ui.header.service_unreachable"),
+                    tr("ui.app.connection_lost"),
+                ),
+                ServiceState::Connecting => (
+                    theme::RUNNING,
+                    tr("ui.service.connecting"),
+                    tr("ui.service.connecting"),
+                ),
+                ServiceState::NeedsRoot => (
+                    theme::ACCENT,
+                    tr("ui.service.needs_root"),
+                    tr("ui.service.needs_root"),
+                ),
+                ServiceState::Failed(_) => (
+                    theme::DANGER,
+                    tr("ui.service.stopped"),
+                    tr("ui.service.stopped"),
+                ),
+            };
         let mut lines = vec![long];
         if let Some(url) = self.service.url() {
             lines.push(trf("ui.header.service_url", &[("url", url)]));
@@ -134,7 +135,7 @@ impl Shell {
             .px_2()
             .rounded(theme::radius_small())
             .whitespace_nowrap()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .cursor_pointer()
             .role(Role::Button)
@@ -191,7 +192,7 @@ impl Shell {
                     .child(img(honeypot_ui::logo::header_logo()).size(px(26.)))
                     .child(
                         div()
-                            .text_size(px(17.))
+                            .text_size(theme::text_heading())
                             .font_weight(FontWeight::BOLD)
                             .child("HoneyPot"),
                     ),

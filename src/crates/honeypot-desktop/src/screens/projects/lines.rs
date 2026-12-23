@@ -161,7 +161,7 @@ fn columns(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
         .h(px(36.))
         .pl(px(LEFT))
         .pr(px(RIGHT))
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(div().flex_1().min_w_0().child(name))
         .children(COLUMNS.map(|(key, width)| {
@@ -220,8 +220,10 @@ fn head_row(
     let quiet = !is_group && !head.live();
     let name = div().flex_none().max_w(relative(0.6)).truncate();
     let name = match node {
-        Node::Group(_) => name.text_size(px(15.)).font_weight(FontWeight::SEMIBOLD),
-        Node::Project(_) => name.font_family(theme::MONO),
+        Node::Group(_) => name
+            .text_size(theme::text_lead())
+            .font_weight(FontWeight::SEMIBOLD),
+        Node::Project(_) => name.font_family(theme::mono()),
         Node::Loose => name,
     };
     let name = if quiet {
@@ -300,7 +302,7 @@ fn head_row(
                         .min_w_0()
                         .pl_1()
                         .truncate()
-                        .text_size(px(theme::TEXT_SECONDARY))
+                        .text_size(theme::text_secondary())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(note),
                 ),
@@ -342,11 +344,12 @@ fn count_cells(key: &str, counts: &Counts, open: bool) -> Vec<Div> {
             .min_w(px(26.))
             .px_2()
             .rounded_full()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(n.to_string());
         let number = match (ix, open) {
             (0, false) => number
                 .bg(c(theme::ACCENT))
+                .text_color(c(theme::ON_ACCENT))
                 .font_weight(FontWeight::SEMIBOLD),
             (0, true) => number.font_weight(FontWeight::SEMIBOLD),
             (1, false) => number

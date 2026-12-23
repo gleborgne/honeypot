@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! honeypot-desktop [--mock] [--url http://127.0.0.1:7420] [--token <token>] [--lang fr|en] [--screen <name>]
-//!                  [--task <id> [--execution <id>]] [--window <W>x<H>] [--quiet]
+//!                  [--task <id> [--execution <id>]] [--window <W>x<H>] [--theme system|light|dark] [--quiet]
 //! ```
 //!
 //! `--quiet` is for the checks run on a hidden desktop (`quiet.rs`).
@@ -46,6 +46,7 @@
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the
 //!   agent reviewer asks for changes, the message field open).
+//! - Appearance: `appearance`, `appearance-themes` (two imported themes and a broken file).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
 //!
@@ -56,6 +57,7 @@
 //! screens at several sizes). Without it the window opens at 1360x860.
 
 mod app;
+mod appearance;
 mod code_colors;
 mod conversation_commands;
 mod demo;
@@ -85,6 +87,8 @@ use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::mock::MockClient;
 use honeypot_ui::i18n::tr;
+use honeypot_view::appearance::Appearance;
+use honeypot_view::theme_library::ThemeLibrary;
 use screens::thread::Leave;
 use service_process::Supervisor;
 
@@ -117,6 +121,8 @@ struct Args {
     url: Option<String>,
     token: Option<String>,
     lang: Option<String>,
+    /// `--theme`: the look for this run, instead of the one this machine remembers.
+    theme: Option<Appearance>,
     screen: Option<String>,
     task: Option<String>,
     execution: Option<String>,
@@ -140,6 +146,10 @@ fn parse_args() -> Args {
             "--url" => args.url = it.next(),
             "--token" => args.token = it.next(),
             "--lang" => args.lang = it.next(),
+            "--theme" => match it.next().as_deref().and_then(Appearance::from_name) {
+                Some(theme) => args.theme = Some(theme),
+                None => eprintln!("honeypot-desktop: `--theme` expects system, light or dark"),
+            },
             "--screen" => args.screen = it.next(),
             "--task" => args.task = it.next(),
             "--execution" => args.execution = it.next(),
@@ -204,6 +214,7 @@ fn show_window(cx: &mut App) {
             cx.set_global(MainShell(shell.downgrade()));
             let asked = shell.downgrade();
             let _ = handle.update(cx, |_, window, cx| {
+                appearance::follow(window, cx);
                 window.on_window_should_close(cx, move |_, cx| {
                     let may = asked.update(cx, |shell, cx| {
                         screens::thread::may_leave(shell, Leave::Window, cx)
@@ -309,6 +320,11 @@ fn main() {
                 .map(honeypot_core::ExecutionId::from),
         )
     });
+    let themes = match service_process::data_layout() {
+        Some(layout) if !args.mock => ThemeLibrary::new(layout.themes_dir()),
+        _ => appearance::mock_library(args.screen.as_deref()),
+    };
+    let mock = args.mock;
     let on_quit = service.clone();
     let screen = args.screen.clone();
     let (width, height) = args.window.unwrap_or((1360., 860.));
@@ -327,8 +343,17 @@ fn main() {
         .with_quit_mode(quit_mode)
         .run(move |cx| {
             gpui_kit::init(cx);
-            code_colors::set_editor_colors(cx);
             honeypot_ui::fonts::register(cx);
+            // The pictures of the mock screens must not depend on the system.
+            let theme = args.theme.or(args.mock.then_some(Appearance::Light));
+            appearance::start(theme.unwrap_or_else(prefs::appearance), themes, cx);
+            if mock {
+                cx.on_app_quit(|_| {
+                    appearance::remove_mock_library();
+                    async {}
+                })
+                .detach();
+            }
             // Ctrl+N, Ctrl+1 … Ctrl+4, Esc, and the shortcuts of each screen.
             app::bind_keys(cx);
             cx.set_global(Config {

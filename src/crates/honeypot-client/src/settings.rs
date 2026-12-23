@@ -128,7 +128,7 @@ pub(super) fn mock_health() -> Vec<HarnessHealth> {
         },
         HarnessHealth {
             harness: "codex".into(),
-            program: "codex-acp".into(),
+            program: "codex".into(),
             installed: false,
             path: None,
             version: None,

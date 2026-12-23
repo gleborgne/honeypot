@@ -563,7 +563,7 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
             .items_center()
             .gap_2()
             .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(icon(AppIcon::CircleAlert, ICON_SMALL))
             .child(div().min_w_0().child(text))
     });

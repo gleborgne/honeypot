@@ -70,7 +70,7 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
-            Route::Board | Route::Projects | Route::GlobalSettings => {}
+            Route::Board | Route::Projects | Route::GlobalSettings | Route::Appearance => {}
         }
         cx.notify();
     }

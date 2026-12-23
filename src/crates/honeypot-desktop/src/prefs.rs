@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+use honeypot_view::appearance::Appearance;
 use honeypot_view::board::Group;
 use honeypot_view::thread::{ReadingWidth, Side};
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Prefs {
+    /// The look of the app.
+    appearance: Appearance,
     /// The `published_at` (RFC 3339) of the digest the user folded: a newer digest opens again.
     folded_digest: Option<String>,
     /// The same for the one the user opened, whatever room it takes.
@@ -46,6 +49,7 @@ struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            appearance: Appearance::default(),
             folded_digest: None,
             opened_digest: None,
             last_recipe: None,
@@ -136,6 +140,19 @@ fn save(st: &State) {
     if let (Some(path), Ok(text)) = (&st.path, serde_json::to_string(&st.prefs)) {
         let _ = std::fs::write(path, text);
     }
+}
+
+pub fn appearance() -> Appearance {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.appearance.clone()
+}
+
+pub fn set_appearance(choice: Appearance) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.appearance = choice;
+    save(&st);
 }
 
 pub fn last_recipe() -> Option<String> {

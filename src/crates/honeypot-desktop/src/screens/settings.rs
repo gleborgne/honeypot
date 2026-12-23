@@ -158,8 +158,8 @@ fn scroll(id: &'static str, handle: &ScrollHandle, page: Div) -> Stateful<Div> {
 
 fn mono_meta(text: impl Into<SharedString>) -> Div {
     div()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .overflow_hidden()
         .text_ellipsis()

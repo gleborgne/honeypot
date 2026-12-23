@@ -136,6 +136,9 @@ app_icons! {
     // Configuration sub-navigation.
     Folder,
     Machine,
+    Appearance,
+    Import,
+    Export,
     // Diff layouts (review).
     DiffUnified,
     DiffSplit,

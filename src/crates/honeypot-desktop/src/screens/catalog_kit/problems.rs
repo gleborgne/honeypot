@@ -86,7 +86,7 @@ pub fn problem_list(
             .px_2()
             .py_1()
             .rounded(theme::radius_small())
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(div().pt(px(2.)).child(icon_colored(
                 if p.warning {
                     AppIcon::Failure
@@ -108,7 +108,7 @@ pub fn problem_list(
                 .child(
                     div()
                         .flex_none()
-                        .font_family(theme::MONO)
+                        .font_family(theme::mono())
                         .text_color(c(theme::LINK))
                         .child(trf(
                             "ui.catalog.problem.line",

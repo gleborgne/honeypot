@@ -110,11 +110,11 @@ fn rule_row(
     let confirming = st.confirm.as_ref() == Some(&rule);
     let what = match &rule.pattern {
         Some(p) => div()
-            .font_family(theme::MONO)
-            .text_size(px(theme::TEXT_LOG))
+            .font_family(theme::mono())
+            .text_size(theme::text_log())
             .child(p.clone()),
         None => div()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .child(match note {
                 Some(mode) => trf("ui.project.learned_mode", &[("mode", mode)]),
@@ -132,7 +132,7 @@ fn rule_row(
             div()
                 .w(px(170.))
                 .flex_none()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .child(category_label(&rule.category)),
         )
         .child(div().flex_1().min_w_0().child(what));
@@ -154,7 +154,7 @@ fn rule_row(
             .bg(c(theme::DANGER_BG))
             .child(
                 div()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::DANGER))
                     .child(tr("ui.project.revoke_question")),
             )

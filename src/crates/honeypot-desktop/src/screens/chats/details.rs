@@ -34,7 +34,7 @@ pub(super) fn side_panel(
             .flex()
             .items_center()
             .gap_1p5()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .font_weight(FontWeight::SEMIBOLD)
             .child(icon_colored(name, ICON_SMALL, theme::TEXT_SUBTLE))
             .child(text)
@@ -65,8 +65,8 @@ pub(super) fn side_panel(
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .font_family(theme::MONO)
-                        .text_size(px(theme::TEXT_META))
+                        .font_family(theme::mono())
+                        .text_size(theme::text_meta())
                         .child(viewmodel::display_path(
                             &detail.home,
                             viewmodel::user_home().as_deref(),
@@ -135,8 +135,8 @@ pub(super) fn side_panel(
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
-                        .font_family(theme::MONO)
-                        .text_size(px(theme::TEXT_META))
+                        .font_family(theme::mono())
+                        .text_size(theme::text_meta())
                         .child(name.clone()),
                 )
                 .child(tag(tr(key), kind)),
@@ -172,7 +172,7 @@ pub(super) fn side_panel(
             .flex()
             .items_center()
             .gap_1p5()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .font_weight(FontWeight::SEMIBOLD)
             .child(icon_colored(
                 AppIcon::Shield,
@@ -184,14 +184,14 @@ pub(super) fn side_panel(
     );
     let mut permissions = block().child(shield).child(
         div()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .child(summary),
     );
     permissions = permissions.child(
         div()
             .id("chat-perm-settings")
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::LINK))
             .cursor_pointer()
             .hover(|s| s.text_color(c(theme::LINK_HOVER)))

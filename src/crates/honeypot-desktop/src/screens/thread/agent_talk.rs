@@ -61,7 +61,7 @@ impl Reader<'_> {
     }
 
     /// The outline of the block when the search found something in it: black for the match shown.
-    pub(super) fn outline(&self, piece: &Piece) -> Option<u32> {
+    pub(super) fn outline(&self, piece: &Piece) -> Option<theme::Color> {
         let reading = &self.page().reading;
         let search = reading.search.as_ref()?;
         if matches!(piece, Piece::Summary { open: true, .. }) {
@@ -92,7 +92,7 @@ pub(super) fn toggles(
 
 fn meta(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text.into())
 }
@@ -132,7 +132,7 @@ fn new_line() -> Div {
         .child(
             div()
                 .flex_none()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr("ui.talk.new")),
         )
@@ -434,7 +434,7 @@ pub(super) fn files_card(reader: &Reader, talk: &Talk, cx: &mut Context<Shell>) 
 
 /// "+18 −6"; `aligned`: each in its column.
 fn counts(added: u32, removed: u32, aligned: bool) -> Div {
-    let number = |sign: &str, n: u32, color: u32| {
+    let number = |sign: &str, n: u32, color: theme::Color| {
         let number = div()
             .flex()
             .flex_none()
@@ -450,8 +450,8 @@ fn counts(added: u32, removed: u32, aligned: bool) -> Div {
         .flex()
         .flex_none()
         .gap_2()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .child(number("+", added, theme::SUCCESS_TEXT))
         .child(number("−", removed, theme::DANGER))
 }
@@ -471,8 +471,8 @@ fn file_row(
         .gap(px(10.))
         .h(px(32.))
         .px_2()
-        .rounded(px(6.))
-        .text_size(px(theme::TEXT_SECONDARY))
+        .rounded(theme::radius_tiny())
+        .text_size(theme::text_secondary())
         .child(icon_colored(
             AppIcon::FileRead,
             ICON_SMALL,

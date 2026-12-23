@@ -70,7 +70,7 @@ fn mark_view(row: &Row) -> Div {
             place
                 .rounded_full()
                 .bg(c(color))
-                .child(icon_colored(name, 13., theme::TEXT))
+                .child(icon_colored(name, 13., theme::ON_ACCENT))
         }
         // Slow and few frames: it stays on screen as long as the agents work.
         MarkLook::Turning => place.child(
@@ -112,7 +112,7 @@ fn card(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
                 // A question may take two lines: it is what the human comes to read.
                 .line_clamp(if yours { 2 } else { 1 })
                 .text_ellipsis()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(match row.tone {
                     Tone::Plain if yours => theme::TEXT,
                     Tone::Plain => theme::TEXT_STRONG_MUTED,
@@ -183,7 +183,7 @@ fn line(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
         .group(group.clone())
         .items_center()
         .h(px(LINE))
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(if waiting || selected {
             theme::TEXT
         } else {
@@ -229,7 +229,7 @@ fn line(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
 fn meta_text(text: SharedString) -> Div {
     div()
         .whitespace_nowrap()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text)
 }

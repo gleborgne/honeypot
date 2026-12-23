@@ -52,7 +52,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .py_2()
             .bg(theme::accent_soft())
             .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(icon(AppIcon::SignIn, ICON))
             .children(content),
     )

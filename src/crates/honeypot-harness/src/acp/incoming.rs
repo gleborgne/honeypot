@@ -1,12 +1,10 @@
 //! What the agent sends, turned into harness events.
 
-use std::time::Duration;
-
 use serde_json::{Value, json};
 
 use super::commands::read_update;
-use super::wire::Incoming;
 use super::{AcpSession, PendingPermission};
+use crate::json_rpc::{Incoming, error_text, exit_code};
 use crate::{
     HarnessEvent, HarnessSession, PermissionDecision, PlanStatus, PlanStep, TokenUsage, pictures,
 };
@@ -202,14 +200,7 @@ impl AcpSession {
         self.closed = true;
         self.turn = None;
         self.permissions.clear();
-        let code = match &mut self.child {
-            Some(child) => tokio::time::timeout(Duration::from_secs(2), child.wait())
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .and_then(|s| s.code()),
-            None => None,
-        };
+        let code = exit_code(self.child.as_mut()).await;
         self.flush_message();
         self.events.push_back(HarnessEvent::Exited { code });
     }
@@ -223,15 +214,6 @@ fn plan_step(entry: &Value) -> Option<PlanStep> {
         title: title.to_owned(),
         status: PlanStatus::from_wire(status),
     })
-}
-
-pub(super) fn error_text(err: &Value) -> String {
-    let message = err.get("message").and_then(Value::as_str).unwrap_or("");
-    match err.get("data") {
-        Some(Value::String(s)) => format!("{message} ({s})"),
-        Some(Value::Null) | None => message.to_owned(),
-        Some(data) => format!("{message} ({data})"),
-    }
 }
 
 fn error_event(err: &Value) -> HarnessEvent {

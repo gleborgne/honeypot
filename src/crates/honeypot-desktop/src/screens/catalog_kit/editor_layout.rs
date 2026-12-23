@@ -17,13 +17,17 @@ pub fn doc_meta(doc: &Doc) -> Div {
         .flex_wrap()
         .items_center()
         .gap_2()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(tag(
             scope_label(doc.scope, doc.location.as_ref()),
             TagKind::Info,
         ))
-        .child(div().font_family(theme::MONO).child(short_path(&doc.path)))
+        .child(
+            div()
+                .font_family(theme::mono())
+                .child(short_path(&doc.path)),
+        )
 }
 
 /// The status next to Save: problems to fix first, else unsaved changes, else "Saved".
@@ -33,7 +37,7 @@ pub fn save_status(dirty: bool, saved: bool, problems: usize) -> Option<Div> {
             .flex()
             .items_center()
             .gap_1p5()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
     };
     if problems > 0 {
         return Some(
@@ -115,7 +119,7 @@ pub fn editor_head(
                                             div()
                                                 .min_w_0()
                                                 .truncate()
-                                                .text_size(px(22.))
+                                                .text_size(theme::text_headline())
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .child(name),
                                         ),
@@ -185,7 +189,7 @@ pub fn saved_note() -> Div {
         .flex()
         .items_center()
         .gap_1()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(theme::SUCCESS_TEXT))
         .child(icon(AppIcon::CircleCheck, ICON_SMALL))
         .child(tr("ui.catalog.saved"))
@@ -277,7 +281,7 @@ pub fn list_row(
         .child(head)
         .child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .truncate()
                 .child(subtitle),

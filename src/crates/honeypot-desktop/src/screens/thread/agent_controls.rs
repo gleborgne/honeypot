@@ -107,7 +107,7 @@ fn menu_button(
         .items_center()
         .gap_1p5()
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .cursor_pointer()
         .role(Role::Button)
         .aria_label(tip.clone())
@@ -142,7 +142,7 @@ pub(super) fn choice(
     name: String,
     hint: Option<String>,
     on: bool,
-    color: u32,
+    color: theme::Color,
 ) -> Stateful<Div> {
     let row = div()
         .id(SharedString::from(id))
@@ -152,7 +152,7 @@ pub(super) fn choice(
         .px_2()
         .py(px(7.))
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .cursor_pointer()
         .role(Role::MenuItem)
         .aria_label(name.clone())
@@ -171,7 +171,7 @@ pub(super) fn choice(
                 )
                 .children(hint.map(|hint| {
                     div()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(hint)
                 })),
@@ -186,7 +186,7 @@ pub(super) fn choice(
     focusable(row)
 }
 
-fn mode_color(mode: AccessMode) -> u32 {
+fn mode_color(mode: AccessMode) -> theme::Color {
     match mode {
         AccessMode::Full => theme::DANGER,
         _ => theme::TEXT,
@@ -356,7 +356,7 @@ fn gauge(state: &ConversationState) -> Option<AnyElement> {
         .items_center()
         .gap_1p5()
         .px_1()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(div().size(px(ICON)).child(ring))
         .child(format!("{percent}\u{a0}%"));

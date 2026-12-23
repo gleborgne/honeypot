@@ -39,7 +39,7 @@ pub(super) fn action_bar(
     if let Some(error) = &shell.review.message_error {
         bar = bar.child(
             div()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::DANGER))
                 .child(error.clone()),
         );

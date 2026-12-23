@@ -258,7 +258,7 @@ pub fn field_error(message: impl Into<SharedString>) -> Div {
         .flex()
         .items_center()
         .gap_1()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::DANGER))
         .child(icon(AppIcon::Failure, 12.))
         .child(message.into())
@@ -277,7 +277,7 @@ pub fn labelled(
         .gap_1()
         .child(
             div()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .font_weight(FontWeight::MEDIUM)
                 .child(label),
         )
@@ -285,7 +285,7 @@ pub fn labelled(
     if let Some(help) = help {
         col = col.child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(help),
         );
@@ -300,7 +300,7 @@ pub fn labelled(
 fn repo_status_line(status: &RepoStatus) -> Div {
     let meta = |text: SharedString| {
         div()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(text)
     };
@@ -317,10 +317,10 @@ fn repo_status_line(status: &RepoStatus) -> Div {
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(icon(AppIcon::Branch, 12.))
-                .child(div().font_family(theme::MONO).child(branch.clone())),
+                .child(div().font_family(theme::mono()).child(branch.clone())),
         );
     }
     match status.dirty {
@@ -328,7 +328,7 @@ fn repo_status_line(status: &RepoStatus) -> Div {
         Some(n) => {
             line = line.child(
                 div()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
                     .child(trn("ui.project.repo_dirty", n)),
             )
@@ -426,13 +426,13 @@ pub fn render_fields(
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(theme::TEXT_SECONDARY))
+                            .text_size(theme::text_secondary())
                             .font_weight(FontWeight::MEDIUM)
                             .child(tr("ui.project.repos")),
                     )
                     .child(
                         div()
-                            .text_size(px(theme::TEXT_META))
+                            .text_size(theme::text_meta())
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child(tr("ui.project.repos_help")),
                     ),
@@ -460,7 +460,7 @@ pub fn render_fields(
                 .border_1()
                 .border_dashed()
                 .border_color(c(theme::BORDER_STRONG))
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(tr("ui.project.repos_empty")),
         );
@@ -560,7 +560,7 @@ pub fn render_fields(
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(icon(AppIcon::YamlView, 12.))
                 .child(trf("ui.project.other_keys", &[("keys", keys.join(", "))])),

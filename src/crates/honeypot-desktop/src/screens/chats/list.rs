@@ -34,7 +34,7 @@ pub(super) fn list(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                 .px_1()
                 .pb_1()
                 .min_w_0()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(icon_colored(
                     AppIcon::Worktree,
@@ -91,14 +91,14 @@ pub(super) fn list(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
             .child(
                 div()
                     .truncate()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .font_weight(FontWeight::MEDIUM)
                     .child(title(chat)),
             )
             .child(
                 div()
                     .truncate()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(format!(
                         "{} · {}",

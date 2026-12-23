@@ -9,7 +9,10 @@ pub(super) fn tool_kind(tool: &str) -> LogKind {
     let lower = tool.to_ascii_lowercase();
     if lower.starts_with("mcp") {
         LogKind::Mcp
-    } else if matches!(lower.as_str(), "bash" | "shell" | "run_check" | "exec") {
+    } else if matches!(
+        lower.as_str(),
+        "bash" | "powershell" | "shell" | "run_check" | "exec"
+    ) {
         LogKind::Command
     } else if [
         "write",

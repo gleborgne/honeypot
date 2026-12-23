@@ -86,7 +86,7 @@ fn mode_row(mode: SafetyMode, selected: bool) -> Stateful<Div> {
                 )
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(tr(mode.hint_key())),
                 ),

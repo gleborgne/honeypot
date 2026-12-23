@@ -55,7 +55,7 @@ pub(super) fn search_bar(
                 .flex_none()
                 .min_w(px(70.))
                 .px_1()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(count),
         )

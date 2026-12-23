@@ -62,7 +62,7 @@ pub fn home_panel(
         head = head.child(with_tooltip_lines(
             div()
                 .id("digest-published")
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(vm::published_text(digest, now)),
             shared(vm::published_tooltip(digest, now, &tz)),
@@ -74,7 +74,7 @@ pub fn home_panel(
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(author),
             );
@@ -150,7 +150,7 @@ pub fn home_panel(
             let known = shell.store.tasks.iter().map(|t| t.id.clone()).collect();
             let text = markdown("digest-text", digest.text.clone())
                 .selectable(true)
-                .text_size(px(theme::TEXT_BODY))
+                .text_size(theme::text_body())
                 .on_link_click(open_digest_link(cx.entity().downgrade(), known));
             body = body.child(ruler.digest(text, folded));
         }
@@ -165,7 +165,7 @@ pub fn home_panel(
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(icon(AppIcon::CircleAlert, ICON_SMALL))
                 .child(vm::failure_text(failure)),

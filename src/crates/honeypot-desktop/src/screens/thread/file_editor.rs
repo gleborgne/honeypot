@@ -361,7 +361,7 @@ pub(super) fn controls(tab: &Tab, draft: &Draft, cx: &mut Context<Shell>) -> Vec
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(unsaved_dot())
                 .child(tr("ui.thread.file.unsaved"))

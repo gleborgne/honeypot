@@ -139,7 +139,7 @@ fn panel(
         .border_1()
         .border_color(c(theme::BORDER))
         .bg(c(theme::SURFACE))
-        .shadow_lg()
+        .shadow(theme::shadow_floating())
         .children(marks.iter().map(|mark| {
             let here = current == Some(mark.seq);
             let text = match &mark.text {
@@ -175,7 +175,7 @@ fn panel(
                         .child(
                             div()
                                 .flex_none()
-                                .text_size(px(theme::TEXT_META))
+                                .text_size(theme::text_meta())
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(model::stamp(mark.at, reader.now)),
                         ),

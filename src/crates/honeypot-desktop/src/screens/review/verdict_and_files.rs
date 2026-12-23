@@ -33,7 +33,7 @@ pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
                 div()
                     .flex()
                     .gap_2()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .child(bullet())
                     .child(div().flex_1().min_w_0().child(point.clone())),
             );
@@ -92,7 +92,7 @@ pub(super) fn file_list(
                 .py_1()
                 .cursor_pointer()
                 .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .child(
                     div()
                         .flex_1()

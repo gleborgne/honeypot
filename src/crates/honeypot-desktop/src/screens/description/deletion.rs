@@ -129,7 +129,7 @@ pub fn delete_dialog(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElemen
                 .py_2()
                 .rounded(theme::radius_small())
                 .bg(c(theme::SURFACE_MUTED))
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .child(icon(AppIcon::Info, ICON))
                 .child(div().flex_1().child(tr("ui.description.delete_referenced"))),
         );

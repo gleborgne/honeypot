@@ -116,21 +116,21 @@ fn error_line(text: &str) -> Div {
         .border_1()
         .border_color(c(theme::DANGER_BORDER))
         .text_color(c(theme::DANGER))
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .child(text.to_owned())
 }
 
 fn mono_meta(text: impl Into<SharedString>) -> Div {
     div()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text.into())
 }
 
 fn panel_title(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(18.))
+        .text_size(theme::text_title())
         .font_weight(FontWeight::SEMIBOLD)
         .child(text.into())
 }
@@ -155,7 +155,7 @@ fn stepper(current: Step) -> Div {
             .justify_center()
             .size(px(22.))
             .rounded_full()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::SEMIBOLD);
         let number = (i + 1).to_string();
         let (marker, label) = if step < current {
@@ -191,7 +191,7 @@ fn stepper(current: Step) -> Div {
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .child(marker)
                 .child(label.child(tr(key))),
         );

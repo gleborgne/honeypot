@@ -70,7 +70,7 @@ pub fn tree_menu(shell: &Shell, id: &'static str, rows: Div) -> Stateful<Div> {
         .border_1()
         .border_color(c(theme::BORDER_STRONG))
         .rounded(theme::radius_menu())
-        .shadow_lg()
+        .shadow(theme::shadow_floating())
         .child(search)
         .child(
             div()
@@ -101,13 +101,13 @@ pub fn tree_row(
         .pl(px(8. + depth as f32 * STEP))
         .pr_2()
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .child(icon_colored(mark, ICON_SMALL, theme::TEXT_SUBTLE))
         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
         .children((!hint.is_empty()).then(|| {
             div()
                 .flex_none()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(hint)
         }));
@@ -222,7 +222,7 @@ fn chip(
         .border_1()
         .border_color(c(theme::BORDER))
         .bg(c(theme::SURFACE))
-        .text_size(px(theme::TEXT_SECONDARY));
+        .text_size(theme::text_secondary());
     let chip = match size {
         Some(size) => with_tooltip(
             chip.child(icon_colored(
@@ -236,7 +236,7 @@ fn chip(
                 n => trn("ui.tree.projects", n),
             },
         ),
-        None => chip.child(label.font_family(theme::MONO)),
+        None => chip.child(label.font_family(theme::mono())),
     };
     chip.child(
         icon_button(

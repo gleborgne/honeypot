@@ -37,7 +37,7 @@ pub fn logo() -> Div {
             // "Pot" in the brand gold: a logo, the accent rule does not apply.
             div()
                 .flex()
-                .text_size(px(16.))
+                .text_size(theme::text_heading())
                 .font_weight(FontWeight::BOLD)
                 .child("Honey")
                 .child(div().text_color(c(theme::ACCENT)).child("Pot")),
@@ -47,7 +47,7 @@ pub fn logo() -> Div {
 /// Status dot and text of the service, with the root folder name once it runs.
 pub fn service_chip_content(shell: &Shell) -> Div {
     let state = shell.service.state();
-    let (color, text): (u32, SharedString) = match &state {
+    let (color, text): (theme::Color, SharedString) = match &state {
         ServiceState::Running { .. } => {
             let name = shell.global.view.as_ref().and_then(|v| {
                 v.active_root
@@ -68,7 +68,7 @@ pub fn service_chip_content(shell: &Shell) -> Div {
         .flex()
         .items_center()
         .gap_1p5()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(status_dot(Some(color)))
         .child(text)

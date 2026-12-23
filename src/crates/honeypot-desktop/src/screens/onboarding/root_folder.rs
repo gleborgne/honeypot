@@ -121,7 +121,7 @@ fn choice_card(shell: &Shell, target: Target, cx: &mut Context<Shell>) -> Div {
         .gap_3()
         .child(
             div()
-                .text_size(px(16.))
+                .text_size(theme::text_heading())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr(title)),
         )
@@ -134,7 +134,7 @@ fn choice_card(shell: &Shell, target: Target, cx: &mut Context<Shell>) -> Div {
                 .child(
                     div()
                         .flex_1()
-                        .font_family(theme::MONO)
+                        .font_family(theme::mono())
                         .child(Input::new(input)),
                 )
                 .child(

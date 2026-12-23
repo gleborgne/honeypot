@@ -67,7 +67,7 @@ HoneyPot makes tasks the main unit of work and tracking, not agents or git repos
                 └─────────┬─────────┘
                           │ launches / drives
         ┌─────────────────┼──────────────────┐
-     claude CLI       codex (ACP)         agy (Antigravity)  …
+     claude CLI     codex app-server      agy (Antigravity)  …
 ```
 
 - **Central service** in Rust, separate process. Tasks keep running when the desktop app is closed. The desktop app and the webapp are only clients.
@@ -276,7 +276,7 @@ Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Cl
 | Harness | Connector | Mid-turn message | Permission request | Resume |
 |---|---|---|---|---|
 | **Claude Code** | **In-house connector** that drives the unmodified official `claude` binary (`-p --input-format stream-json --output-format stream-json`, `--permission-prompt-tool` pointing to the HoneyPot MCP, `--mcp-config`). **No third-party ACP adapter** (Anthropic's terms). | Yes | Yes | `--resume` |
-| **Codex** | **ACP through `codex-acp`** in V1: first ACP connector, model for OpenCode and Pi. Fallback to `codex app-server` (bidirectional JSON-RPC) possible if ACP lacks a feature. | Yes | Yes | Yes (threads) |
+| **Codex** | **In-house connector** that talks directly to the official `codex app-server` (bidirectional JSON-RPC over stdio). No ACP adapter, no Node program in between. | Yes | Yes | Yes (threads) |
 | **Antigravity** (`agy`) | **ACP through `agy acp --process-per-session`**, run in the agent's session folder with a HoneyPot agent definition. | No: delivered at the end of the turn | Yes: a `PreToolUse` hook of the session folder makes it ask for every tool, whatever the user's settings are | `session/resume` |
 | OpenCode (later) | native ACP or `opencode serve` | Yes | Yes | Yes |
 | Pi (later) | `pi --mode rpc` or `pi-acp` | Yes | No (Pi does not ask) | Yes |
@@ -288,10 +288,10 @@ An agent's YAML stays neutral; each connector translates what its harness can do
 
 | Option | Claude Code | Codex | Antigravity | OpenCode | Pi |
 |---|---|---|---|---|---|
-| `mcp_servers` | Yes (`--mcp-config`) | Yes (ACP `mcpServers`) | Yes (ACP `mcpServers`) | No (no connector; ACP allows it) | No (no connector; `mcp.json` only) |
+| `mcp_servers` | Yes (`--mcp-config`) | Yes (`mcp_servers` of the conversation) | Yes (ACP `mcpServers`) | No (no connector; ACP allows it) | No (no connector; `mcp.json` only) |
 | `skills` | Yes (copy + `--add-dir`) | No (only read in the repository and the home directory) | No | No (no connector) | No (no connector; `--skill` exists) |
 | `tools.allow` | Yes (`--tools`) | No (no tool list) | Yes (`tools` of the agent definition) | No | No (no connector; `--tools` exists) |
-| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (`-c` options) | Yes for built-in tools (removed from the definition), not for the tools of an MCP server | No | No (no connector; `--exclude-tools` exists) |
+| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (config of the conversation) | Yes for built-in tools (removed from the definition), not for the tools of an MCP server | No | No (no connector; `--exclude-tools` exists) |
 | `user_settings: false` | Yes (`--setting-sources project,local`) | No (moving `CODEX_HOME` would lose the login) | No | No | No |
 
 The fake harness accepts everything (it records the session request for tests).
@@ -312,7 +312,8 @@ Real sessions can be recorded from the event journal to become test scenarios: a
 - **The conversation is read from the journal**: human messages, agent messages and tool calls, end of turns, errors. It stays readable after the agent ends, and you can still write to it (§8 "Thread of a task").
 - **Mid-turn message**, depending on the harness:
   - Claude Code (JSON stream): the message is sent **right away**, the agent reads it during its turn;
-  - ACP harnesses (Codex…): a turn receives nothing new; the message **waits for the end of the turn** then starts the next turn. The interface says so before sending and shows "waiting for end of turn" on the bubble until it is delivered.
+  - Codex (`turn/steer`): the message is given to the running turn; one that comes too late starts the next turn;
+  - ACP harnesses (Antigravity…): a turn receives nothing new; the message **waits for the end of the turn** then starts the next turn. The interface says so before sending and shows "waiting for end of turn" on the bubble until it is delivered.
 - **Images**: paste a screenshot (clipboard) or choose files. png, jpeg, gif or webp; **at most 4 images per message, at most 5 MB per image**. They are kept in the data folder next to the journal, never in the root folder. A harness that cannot read images refuses the message (the interface warns before sending).
 - **Limits**: an empty message is refused; refused messages are not journaled.
 
@@ -679,7 +680,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 ## 15. Scope
 
 ### V1 (MVP)
-- Harnesses: **Claude Code** (in-house connector) and **Codex** (through ACP: first ACP connector), plus the test **fake harness**.
+- Harnesses: **Claude Code** (in-house connector) and **Codex** (in-house connector, `codex app-server`), plus the test **fake harness**.
 - Central service + file storage (versioned JSONL + snapshots, no database) + configurable root folder + isolated session directories + **direct launch inside a repository** (`workdir`, `spawn_agent` with `repo`) + worktree `setup` command.
 - **Event journal** as the core of the system (durable `fsync` events + ephemeral streaming deltas), **config frozen at launch**; two-level **scheduler** (global + per project), deadlock-free (a waiting agent gives up its slot), limits per harness / account.
 - **Artifacts** between steps (`write_artifact`, virtual artifacts `task.md`, `execution.diff`, `human_feedback.md`) and **`summary.md` report**; **step completion** (`complete_step`) and **failure handling** (`on_error`); **git checkpoints** (untracked files included, safety snapshot, rollback blocked if another run is running on the branch); build/test guard via MCP `run_check`.
@@ -688,6 +689,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 - Tasks: success criteria, attachments, **dependencies**, **scheduled launch**, link to a hand-pasted ticket.
 - Quotas: `Paused (quota)`, return detection, replacement (`fallback`) that restarts the step.
 - GPUI desktop app: kanban (global / per project; drag-and-drop to prioritize and launch), an agent's chat view (live log), inbox, `summary.md` + **read-only diff view** + global comment + "Open in IDE / terminal", free chat + "create a task", "Turn into a test" button.
+- Visual **themes** of the desktop app: light, dark or as the system; export and import of a theme as a YAML file, kept in `themes/` of the data folder (they belong to the machine, not to the root folder). Format: `DESIGN.md`.
 - Session-authenticated internal MCP: documents, notes, messages between agents, `ask_human`, permissions, `run_check`, `spawn_agent`, `complete_step`, `write_artifact`, `submit_verdict`, `propose_task`.
 - Worktree or current branch at launch; choice of repositories.
 
@@ -725,7 +727,7 @@ The desktop interface stays GPUI; the web page is only for the phone.
 2. **Engine without interface**: versioned event journal, frozen config, fake harness, YAML orchestrations (6 step types, `on_reject` + `rollback`, `on_error`, `complete_step`, `until` evaluation after each step), artifacts, JSON schema + `honeypot validate`, scheduler (global + per-project limit, deadlock-free). Fully tested with the fake harness, driven by a small interactive CLI (which lets you answer `human_gate` and `ask_human` in the terminal).
 3. **First real harness**: Claude Code connector + authenticated internal MCP (`ask_human`, permissions, `run_check`, documents, notes, messages, `submit_verdict`, `spawn_agent`) + isolated session directories **and** direct launch inside a repository (compare the quality of both) + git checkpoints + Windows Job Objects + `summary.md` report. → The engine becomes **usable for dogfooding** from this milestone through the CLI.
 4. **GPUI desktop app**: kanban, inbox, `summary.md` + read-only diff view (+ "Open in IDE"), an agent's chat view, free chat, "Open in my editor" for the YAML files. → HoneyPot becomes usable daily in the GUI (and can be used to build itself).
-5. **Codex via ACP**, per harness/account limits in the global scheduler, quota handling (pause / return detection / replacement), scheduled launch. → **End of V1.**
+5. **Codex**, per harness/account limits in the global scheduler, quota handling (pause / return detection / replacement), scheduled launch. → **End of V1.**
 6. **Antigravity** → done, through `agy acp`.
 7. **Mobile**: light web page, QR code pairing, API/LAN security, ntfy notifications → V1.2.
 

@@ -19,7 +19,7 @@ pub fn log_kind_key(kind: LogKind) -> &'static str {
     }
 }
 
-pub fn log_kind_color(kind: LogKind) -> u32 {
+pub fn log_kind_color(kind: LogKind) -> theme::Color {
     match kind {
         LogKind::Read => theme::TEXT_SUBTLE,
         LogKind::Write => theme::WRITE,
@@ -40,7 +40,7 @@ pub struct LogRow {
     pub text: String,
     pub time: Range<usize>,
     pub kind: Range<usize>,
-    pub kind_color: u32,
+    pub kind_color: theme::Color,
     /// The agent column (empty range when the line names no agent).
     pub agent: Range<usize>,
 }

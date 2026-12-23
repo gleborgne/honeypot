@@ -1,0 +1,15 @@
+version: 1
+name: Paper
+base: light
+colors:
+  bg: "#EFE6D2"
+  surface: "#FBF5E6"
+  surface-soft: "#F6EEDB"
+  surface-muted: "#EADFC6"
+  border: "#D8CAA9"
+  border-strong: "#BFAE88"
+fonts:
+  sans: Georgia
+text_sizes:
+  secondary: 14
+  body: 15

@@ -18,9 +18,9 @@ use super::terminal_mouse::{Pointer, follow, paint_link};
 use super::terminal_search::TerminalSearch;
 use crate::app::primary;
 use honeypot_ui::i18n::{tr, trf};
-use honeypot_ui::theme::{self, c};
+use honeypot_ui::theme::{self, c, raw};
+use honeypot_view::theme::active;
 
-const TEXT_SIZE: f32 = 13.;
 pub(super) const LINE: f32 = 21.;
 pub(super) const SIDE: f32 = 24.;
 const TOP: f32 = 14.;
@@ -29,21 +29,24 @@ const FRAME: Duration = Duration::from_millis(16);
 /// How often to ask whether a command runs.
 const LOOK: Duration = Duration::from_secs(1);
 
-const PALETTE: Palette = Palette {
-    text: theme::TEXT,
-    background: theme::SURFACE,
-    selection: theme::BUBBLE_YOU,
-    found: theme::YOUR_TURN_BG,
-    found_here: theme::ACCENT,
-    ansi: [
-        theme::TEXT,
+/// The colours of the active theme.
+fn palette() -> Palette {
+    let theme = active();
+    // What a program calls black and white, in a window that is light or dark.
+    let (black, white, bright_white) = if theme.dark {
+        (theme::BORDER, theme::TEXT_STRONG_MUTED, theme::TEXT)
+    } else {
+        (theme::TEXT, theme::BORDER, theme::SURFACE)
+    };
+    let ansi = [
+        black,
         theme::DANGER,
         theme::SUCCESS_TEXT,
         theme::LINK,
         theme::WRITE,
         theme::CODE_TYPE,
         theme::CODE_FUNCTION,
-        theme::BORDER,
+        white,
         theme::TEXT_SUBTLE,
         theme::DANGER,
         theme::SUCCESS,
@@ -51,9 +54,17 @@ const PALETTE: Palette = Palette {
         theme::RUNNING,
         theme::CODE_TYPE,
         theme::CODE_FUNCTION,
-        theme::SURFACE,
-    ],
-};
+        bright_white,
+    ];
+    Palette {
+        text: theme.color(theme::TEXT),
+        background: theme.color(theme::SURFACE),
+        selection: theme.color(theme::BUBBLE_YOU),
+        found: theme.color(theme::YOUR_TURN_BG),
+        found_here: theme.color(theme::ACCENT),
+        ansi: ansi.map(|color| theme.color(color)),
+    }
+}
 
 /// The keys of the app that belong to the shell while it has the keyboard. Closing the tab moves
 /// to Ctrl+Shift+W; Ctrl+F, Ctrl+T, Ctrl+Tab and Ctrl+1 to 4 stay with the app. A program that
@@ -216,7 +227,7 @@ impl TerminalScreen {
         let started = Session::start(Start {
             folder: &self.folder,
             size: grid,
-            palette: PALETTE,
+            palette,
             changed: Box::new(move || changed.notify_one()),
         });
         match started {
@@ -497,8 +508,10 @@ impl Render for TerminalScreen {
                 canvas(
                     move |area, window, cx| {
                         let text = window.text_system().clone();
-                        let id = text.resolve_font(&font(theme::MONO));
-                        let cell = text.ch_advance(id, px(TEXT_SIZE)).unwrap_or(px(8.));
+                        let id = text.resolve_font(&font(theme::mono()));
+                        let cell = text
+                            .ch_advance(id, theme::text_secondary())
+                            .unwrap_or(px(8.));
                         fitted.update(cx, |this, _| this.fit(area, cell))
                     },
                     move |area, screen, window, cx| paint(&painted, area, &screen, window, cx),
@@ -526,7 +539,7 @@ fn paint(
     for (y, row) in screen.rows.iter().enumerate() {
         for band in &row.fills {
             let place = cells(origin, cell, y, band.column, band.columns);
-            window.paint_quad(fill(place, c(band.color)));
+            window.paint_quad(fill(place, raw(band.color)));
         }
         for piece in &row.pieces {
             let at = cells(origin, cell, y, piece.column, piece.columns).origin;
@@ -580,7 +593,7 @@ fn paint_thumb(area: Bounds<Pixels>, screen: &Screen, window: &mut Window) {
         point(area.right() + px(SIDE - 10.), area.top() + top),
         size(px(6.), length),
     );
-    window.paint_quad(fill(place, c(theme::BORDER_STRONG)).corner_radii(px(3.)));
+    window.paint_quad(fill(place, c(theme::BORDER_STRONG)).corner_radii(theme::radius_tiny()));
 }
 
 fn paint_piece(piece: &Piece, at: Point<Pixels>, cell: Pixels, window: &mut Window, cx: &mut App) {
@@ -588,8 +601,8 @@ fn paint_piece(piece: &Piece, at: Point<Pixels>, cell: Pixels, window: &mut Wind
         .runs
         .iter()
         .map(|run| {
-            let color = c(run.color);
-            let mut face = font(theme::MONO);
+            let color = raw(run.color);
+            let mut face = font(theme::mono());
             if run.bold {
                 face.weight = FontWeight::BOLD;
             }
@@ -618,14 +631,20 @@ fn paint_piece(piece: &Piece, at: Point<Pixels>, cell: Pixels, window: &mut Wind
     let text = piece.text.clone().into();
     let line = window
         .text_system()
-        .shape_line(text, px(TEXT_SIZE), &runs, step);
+        .shape_line(text, theme::text_secondary(), &runs, step);
     let _ = line.paint(at, px(LINE), TextAlign::Left, None, window, cx);
 }
 
-fn paint_text(text: &str, color: u32, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+fn paint_text(
+    text: &str,
+    color: theme::Color,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let run = TextRun {
         len: text.len(),
-        font: font(theme::MONO),
+        font: font(theme::mono()),
         color: c(color),
         background_color: None,
         underline: None,
@@ -634,7 +653,7 @@ fn paint_text(text: &str, color: u32, at: Point<Pixels>, window: &mut Window, cx
     let text = text.to_owned().into();
     let line = window
         .text_system()
-        .shape_line(text, px(TEXT_SIZE), &[run], None);
+        .shape_line(text, theme::text_secondary(), &[run], None);
     let _ = line.paint(at, px(LINE), TextAlign::Left, None, window, cx);
 }
 

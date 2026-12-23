@@ -181,9 +181,9 @@ fn task_title(decision: &Decision) -> Option<String> {
     Some(decision.task_title.clone()).filter(|t| !t.is_empty())
 }
 
-pub(crate) fn kind_colors(kind: DecisionKind) -> (u32, u32) {
+pub(crate) fn kind_colors(kind: DecisionKind) -> (theme::Color, theme::Color) {
     match kind {
-        DecisionKind::Permission => (theme::ACCENT, theme::TEXT),
+        DecisionKind::Permission => (theme::ACCENT, theme::ON_ACCENT),
         DecisionKind::Question => (theme::KIND_QUESTION_BG, theme::RUNNING_TEXT),
         DecisionKind::Plan | DecisionKind::Diff => (theme::KIND_REVIEW_BG, theme::LINK),
         DecisionKind::Failure => (theme::DANGER_BG, theme::DANGER),
@@ -252,7 +252,7 @@ pub fn decision_card(
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(meta.join(" · ")),
                 ),

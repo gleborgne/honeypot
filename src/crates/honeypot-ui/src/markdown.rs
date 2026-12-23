@@ -10,6 +10,8 @@ use gpui_kit::component::text::{
     TextView, markdown_ast as ast,
 };
 use gpui_kit::*;
+use honeypot_mermaid::Paper;
+use honeypot_view::theme::active;
 
 use crate::components::{focusable, mono_block, muted, with_tooltip};
 use crate::i18n::{tr, trf};
@@ -64,31 +66,31 @@ enum Drawing {
     Failed(String),
 }
 
-/// The diagrams drawn so far, by source.
+/// The diagrams drawn so far, by source and paper.
 #[derive(Default)]
 struct Drawings {
-    slots: HashMap<String, (Drawing, u64)>,
+    slots: HashMap<(String, Paper), (Drawing, u64)>,
     /// Counts the reads: the diagram not read for the longest time goes first.
     clock: u64,
 }
 
 impl Drawings {
-    fn get(&mut self, source: &str) -> Option<Drawing> {
+    fn get(&mut self, diagram: &(String, Paper)) -> Option<Drawing> {
         self.clock += 1;
-        let (drawing, read) = self.slots.get_mut(source)?;
+        let (drawing, read) = self.slots.get_mut(diagram)?;
         *read = self.clock;
         Some(drawing.clone())
     }
 
-    fn put(&mut self, source: &str, drawing: Drawing) {
+    fn put(&mut self, diagram: (String, Paper), drawing: Drawing) {
         self.clock += 1;
-        if self.slots.len() >= KEPT && !self.slots.contains_key(source) {
+        if self.slots.len() >= KEPT && !self.slots.contains_key(&diagram) {
             let oldest = self.slots.iter().min_by_key(|(_, (_, read))| *read);
-            if let Some(oldest) = oldest.map(|(source, _)| source.clone()) {
+            if let Some(oldest) = oldest.map(|(diagram, _)| diagram.clone()) {
                 self.slots.remove(&oldest);
             }
         }
-        self.slots.insert(source.to_owned(), (drawing, self.clock));
+        self.slots.insert(diagram, (drawing, self.clock));
     }
 }
 
@@ -99,14 +101,19 @@ fn drawings() -> MutexGuard<'static, Drawings> {
 
 /// The drawing of a diagram; the first time, starts it off the UI thread.
 fn drawing(source: &str, cx: &mut App) -> Drawing {
-    let known = drawings().get(source);
+    let theme = active();
+    let paper = Paper {
+        color: theme.color(theme::SURFACE),
+        dark: theme.dark,
+    };
+    let diagram = (source.to_owned(), paper);
+    let known = drawings().get(&diagram);
     if let Some(drawing) = known {
         return drawing;
     }
-    drawings().put(source, Drawing::Pending);
-    let text = source.to_owned();
+    drawings().put(diagram.clone(), Drawing::Pending);
     let work = cx.background_executor().spawn(async move {
-        let drawing = match honeypot_mermaid::draw(&text) {
+        let drawing = match honeypot_mermaid::draw(&diagram.0, paper) {
             Ok(picture) => Drawing::Ready {
                 image: Arc::new(Image::from_bytes(ImageFormat::Png, picture.png)),
                 width: picture.width,
@@ -114,7 +121,7 @@ fn drawing(source: &str, cx: &mut App) -> Drawing {
             },
             Err(why) => Drawing::Failed(why),
         };
-        drawings().put(&text, drawing);
+        drawings().put(diagram, drawing);
     });
     cx.spawn(async move |cx| {
         work.await;
@@ -172,7 +179,7 @@ impl MarkdownPlugin for Mermaid {
                 .gap_1p5()
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_SECONDARY))
+                        .text_size(theme::text_secondary())
                         .text_color(c(theme::DANGER))
                         .child(trf("ui.markdown.not_drawn", &[("why", why)])),
                 )
@@ -217,7 +224,11 @@ fn picture(source: &str, image: Arc<Image>, width: f32, height: f32) -> Stateful
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it would bring GPUI's own `test` macro over `#[test]`.
-    use super::{Drawing, Drawings, KEPT, is_diagram, shown_size};
+    use super::{Drawing, Drawings, KEPT, Paper, is_diagram, shown_size};
+
+    fn on(dark: bool, source: &str) -> (String, Paper) {
+        (source.to_owned(), Paper { color: 0, dark })
+    }
 
     #[test]
     fn only_a_closed_mermaid_block_is_a_diagram() {
@@ -239,11 +250,15 @@ mod tests {
     fn the_diagram_not_seen_for_the_longest_time_is_forgotten_first() {
         let mut all = Drawings::default();
         for n in 0..KEPT {
-            all.put(&n.to_string(), Drawing::Failed(String::new()));
+            all.put(on(false, &n.to_string()), Drawing::Failed(String::new()));
         }
-        assert!(all.get("0").is_some());
-        all.put("new", Drawing::Pending);
+        assert!(all.get(&on(false, "0")).is_some());
+        assert!(
+            all.get(&on(true, "0")).is_none(),
+            "drawn for the other theme"
+        );
+        all.put(on(false, "new"), Drawing::Pending);
         assert_eq!(all.slots.len(), KEPT);
-        assert!(all.get("0").is_some() && all.get("1").is_none());
+        assert!(all.get(&on(false, "0")).is_some() && all.get(&on(false, "1")).is_none());
     }
 }

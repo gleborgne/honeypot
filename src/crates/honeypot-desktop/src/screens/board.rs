@@ -67,7 +67,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(
             div()
                 .min_w_0()
-                .text_size(px(28.))
+                .text_size(theme::text_page_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(board.title()),
         )
@@ -124,7 +124,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(group_heading(group, rows.len(), cx).text_size(px(16.)))
+                        .child(
+                            group_heading(group, rows.len(), cx).text_size(theme::text_heading()),
+                        )
                         .children(tools),
                 )
                 .children(body),
@@ -193,8 +195,8 @@ pub fn mono_label(text: impl Into<SharedString>) -> Div {
     div()
         .min_w_0()
         .truncate()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text.into())
 }
@@ -218,7 +220,7 @@ pub fn counts(task: &BoardTask) -> Div {
         .flex_none()
         .items_center()
         .gap_3()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(part(
             "agents",

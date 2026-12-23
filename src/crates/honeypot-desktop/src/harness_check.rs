@@ -183,8 +183,7 @@ pub fn label(harness: &str) -> &str {
 pub fn install_command(harness: &str) -> Option<&'static str> {
     match harness {
         "claude" => Some("npm install -g @anthropic-ai/claude-code"),
-        // HoneyPot drives Codex through `codex-acp`; `codex` itself gives the login.
-        "codex" => Some("npm install -g @openai/codex @zed-industries/codex-acp"),
+        "codex" => Some("npm install -g @openai/codex"),
         // No npm package: Google's own installer.
         "antigravity" if cfg!(windows) => {
             Some("irm https://antigravity.google/cli/install.ps1 | iex")
