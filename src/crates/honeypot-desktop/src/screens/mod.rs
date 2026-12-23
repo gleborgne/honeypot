@@ -1,5 +1,6 @@
 //! One module per screen. Each owns its state struct (held by the `Shell`) and a `render`.
 
+pub mod add_folder;
 pub mod agents;
 pub mod board;
 pub mod catalog_kit;

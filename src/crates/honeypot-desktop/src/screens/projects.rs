@@ -28,6 +28,7 @@ mod naming;
 mod tasks;
 
 pub use demos::demo;
+pub use moving::show_added;
 
 /// How long the last action stays said at the bottom of the screen.
 const SAID_FOR: Duration = Duration::from_secs(10);
@@ -59,7 +60,7 @@ pub struct TreeState {
     said: usize,
     /// The line being dragged, and the place under the mouse (`None` inside: out of the groups).
     lifted: Option<Node>,
-    over: Option<Option<GroupId>>,
+    pub over: Option<Option<GroupId>>,
 }
 
 /// The group whose name is being written.

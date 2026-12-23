@@ -9,7 +9,7 @@ use honeypot_core::{ProjectId, TaskId};
 
 use super::editing::{discard, is_closed, save, saved_text, start_writing, sync};
 use super::files::{image_of, strip};
-use super::incoming::{dropped, incoming};
+use super::incoming::{incoming, take_drop};
 use super::uploads::paste;
 use super::{KEY_CONTEXT, Mode, SaveDescription};
 use crate::app::Shell;
@@ -286,10 +286,7 @@ pub fn panel(
         root = root
             .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(c(theme::SURFACE_SOFT)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                let images = dropped(paths);
-                if !images.is_empty() {
-                    paste(this, images, window, cx);
-                }
+                take_drop(this, paths, paste, window, cx)
             }));
     }
     root = root.child(toolbar).child(body).children(strip);

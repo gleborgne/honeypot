@@ -483,6 +483,7 @@ steps:
 
 - **Tasks** live in HoneyPot. A task is linked to **zero, one or several projects** (the first is the main one, which gives the orchestrations and agents). A run can work on the repositories of all the linked projects.
 - **Groups of projects**: the projects are arranged in a tree of groups. The tree is kept in the global journal, not in the root folder. A task can be linked to a **group** instead of a project, or to both: it covers every project inside the group and its sub-groups, also those that join later. A run keeps the projects it was launched with. A task that covers no project (an empty group) cannot be launched. Undoing a group moves its content up one level; the tasks linked to it stay linked to the projects they covered.
+- **A folder dropped on the app** is proposed as a project: HoneyPot asks for its name and its group, then creates the project with this folder as its only repository. The folder is neither moved nor copied.
 - Creation:
   - by hand;
   - **from a GitHub or Azure DevOps ticket**: **[MVP]** you paste the link, the task keeps it (title and description copied by hand); **[Later]** automatic import of the ticket content;

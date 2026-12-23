@@ -118,6 +118,14 @@ const OWN: &[(&str, &str)] = &[
     ("tree-naming", "tree"),
     ("tree-search", "tree"),
     ("tree-first", "tree"),
+    // A folder of the computer over the window, then dropped.
+    ("drop-over", "board"),
+    ("drop-one", "board"),
+    ("drop-many", "board"),
+    ("drop-file", "board"),
+    ("drop-task", "new-task"),
+    ("drop-group-over", "tree"),
+    ("drop-group", "tree"),
     ("tooltips", "cockpit"),
     // The error banner with its detail, and the tasks put away.
     ("banner", "board"),
@@ -254,6 +262,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             window,
             cx,
         ),
+        name if name.starts_with("drop-") => crate::screens::add_folder::demo(name, window, cx),
         name if name.starts_with("tree-") => {
             crate::screens::projects::demo(shell, name, window, cx)
         }

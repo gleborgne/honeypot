@@ -10,9 +10,9 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId, TaskId};
 
 use crate::screens::{
-    agents, board, chats, close_task, cockpit, concierge, decisions, delete_task, global_settings,
-    launch, link_picker, new_task, onboarding, orchestrations, pickers, prepare, projects as tree,
-    remove_project, review, settings, sign_in, thread,
+    add_folder, agents, board, chats, close_task, cockpit, concierge, decisions, delete_task,
+    global_settings, launch, link_picker, new_task, onboarding, orchestrations, pickers, prepare,
+    projects as tree, remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -191,6 +191,8 @@ pub struct Shell {
     /// Projects of the root folder that can be added (read when the project menu opens).
     pub addable_projects: Vec<ProjectId>,
     pub launch: Option<launch::LaunchDialog>,
+    /// A folder dropped on the window, to add as a project.
+    pub add_folder: add_folder::AddFolderState,
     /// Confirmation of "remove the project" (project settings).
     pub remove_project: Option<remove_project::RemoveProjectDialog>,
     /// "Close the task" dialog, with its report once closed.
@@ -261,6 +263,7 @@ impl Shell {
             project_menu: false,
             addable_projects: Vec::new(),
             launch: None,
+            add_folder: add_folder::AddFolderState::default(),
             remove_project: None,
             close_task: None,
             delete_task: None,
@@ -347,6 +350,9 @@ impl Shell {
             return true;
         }
         if self.open_menu.take().is_some() {
+            return true;
+        }
+        if add_folder::close(self) {
             return true;
         }
         if self.thread.leaving.take().is_some() {

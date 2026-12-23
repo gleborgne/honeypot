@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::screens::add_folder;
 use honeypot_client::description as model;
 use honeypot_ui::i18n::tr;
 use honeypot_view::viewmodel;
@@ -105,13 +106,30 @@ pub fn incoming(item: &ClipboardItem) -> Vec<Incoming> {
 }
 
 /// The files among dropped or copied paths; folders are left out.
-pub fn dropped(paths: &ExternalPaths) -> Vec<Incoming> {
+fn dropped(paths: &ExternalPaths) -> Vec<Incoming> {
     paths
         .paths()
         .iter()
         .filter(|p| !p.is_dir())
         .map(|p| Incoming::File(p.clone()))
         .collect()
+}
+
+/// Files dropped on a screen that takes them. Folders alone are for the window: it asks to add
+/// them as projects.
+pub fn take_drop(
+    shell: &mut Shell,
+    paths: &ExternalPaths,
+    receive: Receive,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let files = dropped(paths);
+    if files.is_empty() {
+        add_folder::propose(shell, paths, None, window, cx);
+    } else {
+        receive(shell, files, window, cx);
+    }
 }
 
 /// Opens the system file picker and hands over the chosen files.

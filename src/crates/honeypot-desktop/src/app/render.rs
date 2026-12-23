@@ -7,9 +7,9 @@ use super::{
     Shell,
 };
 use crate::screens::{
-    agents, board, chats, close_task, cockpit, concierge, config, delete_task, global_settings,
-    launch, lifecycle, new_task, onboarding, orchestrations, projects, remove_project, review,
-    settings, sign_in, thread,
+    add_folder, agents, board, chats, close_task, cockpit, concierge, config, delete_task,
+    global_settings, launch, lifecycle, new_task, onboarding, orchestrations, projects,
+    remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::ServiceState;
 use honeypot_ui::i18n::tr;
@@ -63,6 +63,7 @@ impl Render for Shell {
                 .child(onboarding::minimal_header(self))
                 .child(div().flex_1().min_h_0().child(startup));
         }
+        root = add_folder::target(root, cx);
         let body = if self.startup.ready {
             onboarding::render_ready(self, cx)
         } else {
@@ -104,6 +105,7 @@ impl Render for Shell {
         root = root.children(super::banner::render(&self.store, cx));
         root = root.children(sign_in::render(self, window, cx));
         root = root.child(div().flex_1().min_h_0().child(body));
+        root = root.children(add_folder::hint(self, cx));
         if self.project_menu {
             // The menu itself is drawn by the filter button, above this.
             root = root.child(
@@ -154,6 +156,7 @@ impl Render for Shell {
                     ),
             );
         }
+        root = root.children(add_folder::render(self, cx));
         if self.remove_project.is_some() {
             root = root.child(remove_project::render(self, cx));
         }

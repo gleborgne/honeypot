@@ -32,8 +32,8 @@ mod list;
 mod loading;
 mod saving;
 
-pub use create::open_create;
 use create::render_create;
+pub use create::{open_create, open_create_with};
 pub use demos::{DEMOS, demo};
 use detail::render_detail;
 pub use guard::{guard_overlay, hold};

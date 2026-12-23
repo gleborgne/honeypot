@@ -30,6 +30,8 @@ pub enum Menu {
     Launcher(Place),
     /// The groups and the projects to link (`link_picker.rs`).
     Projects(Place),
+    /// The group of a dropped folder (`add_folder.rs`).
+    FolderGroup,
     /// What an agent may do alone, by the message box it stands in.
     Rights(EntityId),
     /// The model and the effort of an agent.

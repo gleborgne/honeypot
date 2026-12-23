@@ -244,7 +244,7 @@ pub fn render(
         .bg(c(theme::BG))
         .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(c(theme::SURFACE_SOFT)))
         .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-            receive(this, description::dropped(paths), window, cx)
+            description::take_drop(this, paths, receive, window, cx)
         }))
         .child(
             div()

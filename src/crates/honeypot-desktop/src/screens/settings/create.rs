@@ -2,12 +2,13 @@
 
 use gpui_kit::component::input::Textarea;
 use gpui_kit::*;
+use honeypot_core::GroupId;
 
 use super::guard::hold;
 use super::{Create, Pending, page};
 use crate::app::{Route, Shell};
 use crate::screens::project_form::{self, FormTarget, field_error, labelled};
-use honeypot_client::config::WriteOutcome;
+use honeypot_client::config::{ProjectConfigDraft, WriteOutcome};
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -33,6 +34,27 @@ pub fn open_create(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     }
     shell.settings.create = Some(Create::new(window, cx));
     cx.notify();
+}
+
+/// Opens the creation form filled with `draft`, for a project that will go in `group`.
+/// `false`: unsaved changes hold the page, and the human is asked first.
+pub fn open_create_with(
+    shell: &mut Shell,
+    draft: &ProjectConfigDraft,
+    group: Option<GroupId>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> bool {
+    if hold(shell, Pending::CloseCreate, cx) {
+        return false;
+    }
+    open_create(shell, window, cx);
+    let Some(create) = shell.settings.create.as_mut() else {
+        return false;
+    };
+    create.form.fill(draft, window, cx);
+    create.group = group;
+    true
 }
 
 fn close_create(shell: &mut Shell, cx: &mut Context<Shell>) {

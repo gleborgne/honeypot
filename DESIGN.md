@@ -119,6 +119,11 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **Moving**: drag a line onto a group, or "Move to…", which shows the tree without the impossible
   places. **Undoing a group** destroys nothing: its content goes up one level. Both answer with a
   notice at the bottom that offers "Undo".
+- **A folder dropped on the window**, on any page, is proposed as a project. While it is over the
+  window, a frame and one dark line at the bottom say so. The dialog asks for the name (that of the
+  folder) and the group; dropped on a group of the tree, that group is already chosen. Several
+  folders make one project each, in the same group. "More options" opens the full form with the same
+  values. Files alone do nothing, except where a task takes attachments.
 
 ## Thread
 

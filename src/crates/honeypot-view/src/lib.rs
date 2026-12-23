@@ -6,6 +6,7 @@ pub mod board;
 pub mod branches;
 pub mod catalog_draft;
 pub mod concierge;
+pub mod dropped_folder;
 pub mod engine_choice;
 pub mod explorer;
 pub mod markdown_file;

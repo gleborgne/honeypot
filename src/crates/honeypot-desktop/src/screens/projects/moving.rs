@@ -5,11 +5,12 @@ use gpui_kit::*;
 use honeypot_core::GroupId;
 
 use super::{Undo, fold, say};
-use crate::app::Shell;
+use crate::app::{Route, Shell};
+use crate::screens::add_folder;
 use crate::screens::link_picker::mark;
 use honeypot_client::{ClientResult, ServiceClient};
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::trf;
+use honeypot_ui::i18n::{trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::project_picker::{can_move, place_of};
 use honeypot_view::project_tree::Node;
@@ -71,7 +72,7 @@ pub(super) fn target(
     place: Option<GroupId>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let dropped = place.clone();
+    let (dropped, folder, held) = (place.clone(), place.clone(), place.clone());
     row.on_drag_move(
         cx.listener(move |this, event: &DragMoveEvent<Lifted>, _, cx| {
             if !event.bounds.contains(&event.event.position) {
@@ -93,6 +94,45 @@ pub(super) fn target(
         cx.notify();
         move_to(this, lifted.node.clone(), dropped.clone(), window, cx);
     }))
+    // A folder of the computer, to add as a project there.
+    .on_drag_move(
+        cx.listener(move |this, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+            if this.add_folder.holds_folder() && event.bounds.contains(&event.event.position) {
+                this.tree.over = Some(held.clone());
+                cx.notify();
+            }
+        }),
+    )
+    .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+        add_folder::propose(this, paths, folder.clone(), window, cx);
+    }))
+}
+
+/// Shows projects just added, in the group they went to, and says it.
+pub fn show_added(
+    shell: &mut Shell,
+    names: Vec<String>,
+    group: Option<GroupId>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.store.refresh();
+    shell.go(Route::Projects, window, cx);
+    let tree = &shell.store.tree;
+    let above: Vec<GroupId> = group.iter().flat_map(|g| tree.path(g)).cloned().collect();
+    for id in above {
+        fold(Node::Group(id).key(), true, cx);
+    }
+    let into = group.map(|id| name_of(shell, &Node::Group(id)));
+    let text = match (names.as_slice(), into) {
+        ([name], Some(group)) => trf(
+            "ui.folder.added_in",
+            &[("name", name.clone()), ("group", group)],
+        ),
+        ([name], None) => trf("ui.folder.added", &[("name", name.clone())]),
+        (many, _) => trn("ui.folder.added_many", many.len()),
+    };
+    say(shell, text, None, window, cx);
 }
 
 fn put(client: &dyn ServiceClient, node: &Node, group: Option<&GroupId>) -> ClientResult<()> {

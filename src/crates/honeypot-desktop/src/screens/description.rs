@@ -34,7 +34,7 @@ mod uploads;
 pub use deletion::{close_dialog, delete_dialog};
 pub(crate) use editing::spawn;
 pub use files::{chips, failures_box, file_chip};
-pub use incoming::{Incoming, dropped, incoming, pick_files};
+pub use incoming::{Incoming, incoming, pick_files, take_drop};
 pub use panel::{demo_write, panel, unsaved_dot};
 pub use uploads::{attach, fail, upload};
 

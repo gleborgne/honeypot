@@ -36,6 +36,9 @@
 //! - Projects view: `tree`, `tree-open` (a project unfolded), `tree-menu`, `tree-menu-group`,
 //!   `tree-move`, `tree-moved` (with the notice), `tree-compose`, `tree-naming`,
 //!   `tree-search`, `tree-first` (no group yet).
+//! - A folder of the computer (the one the app starts in): `drop-over` (held over the window),
+//!   `drop-one`, `drop-many`, `drop-file` (nothing happens), `drop-task` (on the New task
+//!   page), `drop-group-over`, `drop-group` (on a line of the Projects view).
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
