@@ -422,6 +422,35 @@ fn errors_keep_the_api_code() {
 }
 
 #[test]
+fn a_run_that_cannot_finish_says_which_step_where_and_what_is_missing() {
+    let refusal = |missing: &str, name: &str| {
+        let body = json!({"error": {"code": "cannot_finish", "message": "in English",
+            "step": "review.pr", "repo": "web", "missing": missing, "name": name}});
+        error_from(422, &body.to_string()).to_string()
+    };
+    for (missing, name) in [
+        ("no_remote", ""),
+        ("local_folder", ""),
+        ("unsupported_host", "gitlab.com"),
+        ("missing_program", "gh"),
+        ("repo_left_out", ""),
+    ] {
+        let text = refusal(missing, name);
+        for part in ["review.pr", "web", name] {
+            assert!(text.contains(part), "{missing}: {text}");
+        }
+        assert!(!text.contains("%{"), "{text}");
+    }
+    assert!(refusal("wait_ci", "").contains("review.pr"));
+    // A reason of a newer service: a general sentence, never the English message.
+    let unknown = refusal("moon_phase", "");
+    assert!(
+        !unknown.contains("in English") && !unknown.contains("moon"),
+        "{unknown}"
+    );
+}
+
+#[test]
 fn journal_events_become_log_lines() {
     let envelope: EventEnvelope<ExecutionEvent> = serde_json::from_value(json!({
         "v": 1, "seq": 3, "ts": "2026-12-01T10:00:00Z",

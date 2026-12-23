@@ -7,15 +7,14 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use honeypot_config::ResolveError;
 use honeypot_core::{GlobalEvent, ProjectId, TaskBoard, TaskEvent, TaskId, WorkMode};
 use honeypot_engine::WorkspaceMode;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::executions::{StartBody, launch};
+use super::executions::{StartBody, add_linked_repos, launch, resolve};
 use super::tasks::{TaskPath, TaskView, find_task, is_active, unknown_task, view_of};
-use super::{ApiJson, project_id};
+use super::{ApiJson, preflight, project_id};
 use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -147,20 +146,12 @@ pub async fn schedule(
         ));
     }
     // Refuse at once what could never start; the configuration is frozen at launch.
-    honeypot_config::resolve(&core.catalog(), project.as_str(), &body.orchestration).map_err(
-        |e| match &e {
-            ResolveError::UnknownProject(_) => {
-                ApiError::not_found("unknown_project", e.message_in("en"))
-            }
-            ResolveError::UnknownOrchestration { .. } => {
-                ApiError::not_found("unknown_orchestration", e.message_in("en"))
-            }
-            ResolveError::InvalidCatalog(_) => {
-                ApiError::invalid("invalid_orchestration", e.message_in("en"))
-            }
-        },
-    )?;
-    let mode = match body.mode.unwrap_or(WorkspaceMode::Worktree) {
+    let catalog = core.catalog();
+    let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
+    add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
+    let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
+    preflight::check(core, &resolved, mode, body.repos.as_deref()).await?;
+    let mode = match mode {
         WorkspaceMode::Worktree => WorkMode::Worktree,
         WorkspaceMode::CurrentBranch => WorkMode::CurrentBranch,
     };

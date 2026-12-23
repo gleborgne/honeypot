@@ -132,6 +132,7 @@ cli:
 
 api:
   error:
+    cannot_finish: "une étape de la recette est sûre d’échouer : rien n’a démarré"
     task_closed: "la tâche est fermée : rouvre-la d'abord"
     project_required: "lie un projet à la tâche avant de la lancer, ou un groupe qui en contient un"
     unsupported_media_type: "l'image doit être un fichier PNG, JPEG, GIF ou WebP"
@@ -294,6 +295,17 @@ config:
     name_change: "le nom ne peut pas changer ici (« %{name} ») : duplique le fichier, puis supprime l'ancien"
 
 engine:
+  git_host:
+    folder: "le dépôt distant est un dossier : une pull request passe par GitHub ou Azure DevOps"
+    no_program: "le programme `%{program}` n’est pas installé : installe-le, connecte-toi, puis réessaie"
+    no_remote: "le dépôt n’a pas de dépôt distant (« remote »)"
+    not_committed:
+      one: "%{n} fichier modifié n’est pas dans un commit, et la branche n’en a aucun : demande à l’agent de faire un commit, puis réessaie"
+      other: "%{n} fichiers modifiés ne sont pas dans un commit, et la branche n’en a aucun : demande à l’agent de faire un commit, puis réessaie"
+    nothing_to_propose: "rien à proposer : l’exécution n’a fait aucun commit"
+    too_long: "%{program} n’a pas répondu en %{seconds} s"
+    unreadable: "réponse illisible : %{text}"
+    unsupported: "%{host} n’est pas pris en charge : une pull request passe par GitHub ou Azure DevOps"
   human:
     review: "Relecture demandée pour l'étape « %{step} » : %{artifacts}"
     question: "Décision demandée pour l'étape « %{step} » : %{artifacts}"
@@ -1189,6 +1201,12 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "config.diag.serde.unreadable": "YAML illisible : %{detail}"
 "api.error.invalid_agent": "cet agent ne peut pas être utilisé ici"
 "api.error.invalid_body": "la requête n'est pas valide"
+"ui.cannot_finish.local_folder": "Rien n’a démarré. L’étape « %{step} » échouerait : le dépôt distant de « %{repo} » est un dossier, et une pull request passe par GitHub ou Azure DevOps. Choisis une recette sans cette étape."
+"ui.cannot_finish.missing_program": "Rien n’a démarré. L’étape « %{step} » échouerait dans le dépôt « %{repo} » : le programme `%{name}` n’est pas installé. Installe-le, connecte-toi, puis relance."
+"ui.cannot_finish.no_remote": "Rien n’a démarré. L’étape « %{step} » échouerait : le dépôt « %{repo} » n’a pas de dépôt distant (« remote »). Ajoutes-en un, ou choisis une recette sans cette étape."
+"ui.cannot_finish.repo_left_out": "Rien n’a démarré. L’étape « %{step} » travaille dans le dépôt « %{repo} », que cette exécution laisse de côté. Coche-le, ou choisis une autre recette."
+"ui.cannot_finish.unsupported_host": "Rien n’a démarré. L’étape « %{step} » échouerait : le dépôt « %{repo} » est sur %{name}, et une pull request passe par GitHub ou Azure DevOps. Choisis une recette sans cette étape."
+"ui.cannot_finish.wait_ci": "Rien n’a démarré. L’étape « %{step} » attend la CI (les vérifications automatiques du dépôt), et HoneyPot ne sait pas encore le faire. Choisis une recette sans cette étape."
 "ui.error.api_unknown": "le service a refusé la demande (code %{code})"
 "ui.log.checkpoint": "%{step} · point de reprise de %{repo}"
 "ui.log.step_state.queued": "en file"

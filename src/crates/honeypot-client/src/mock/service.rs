@@ -1,9 +1,13 @@
 //! [`ServiceClient`] of the mock.
 
 use super::*;
+use crate::cannot_finish::CannotFinish;
 use honeypot_core::{ChatId, ExecutionId, ExecutionStatus, ProjectId, RequestId, StepId, TaskId};
 use jiff::Timestamp;
 use std::sync::mpsc::{Receiver, channel};
+
+/// The demo recipes with a step that waits for the CI: one of the runs, one of the root folder.
+const WAITS_FOR_CI: [&str; 2] = ["surveiller-ci", "watch-ci"];
 
 impl ServiceClient for MockClient {
     fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
@@ -118,6 +122,15 @@ impl ServiceClient for MockClient {
 
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
         let mut s = self.lock();
+        // Like the service: a step that waits for the CI can only fail.
+        if WAITS_FOR_CI.contains(&options.orchestration.as_str()) {
+            return Err(ClientError::CannotFinish(Box::new(CannotFinish {
+                step: "attendre-ci".into(),
+                repo: options.repos.first().cloned().unwrap_or_default(),
+                missing: "wait_ci".into(),
+                name: String::new(),
+            })));
+        }
         let steps_total = s
             .orchestrations
             .iter()

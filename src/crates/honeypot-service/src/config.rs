@@ -6,12 +6,13 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use honeypot_core::HarnessKind;
-use honeypot_engine::HarnessRegistry;
+use honeypot_engine::{GitHost, HarnessRegistry};
 use honeypot_harness::antigravity::AntigravityHarness;
 use honeypot_harness::claude::ClaudeHarness;
 use honeypot_harness::codex::CodexHarness;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_store::{DataLayout, MachineSettings};
+use honeypot_workspace::git_host::CliGitHost;
 
 use crate::sign_in::SignInSetup;
 use crate::task_concierge::Timings;
@@ -90,6 +91,8 @@ pub struct ServiceConfig {
     pub root: PathBuf,
     pub addr: SocketAddr,
     pub harnesses: HarnessSetup,
+    /// What pushes the branches and opens the pull requests.
+    pub git_host: Arc<dyn GitHost>,
     pub snapshots: SnapshotPolicy,
     /// Watch the root folder and reload the catalog on change.
     pub watch_root: bool,
@@ -160,6 +163,7 @@ impl ServiceConfig {
             root: root.into(),
             addr: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
             harnesses: HarnessSetup::Real { fake: None },
+            git_host: Arc::new(CliGitHost::default()),
             snapshots: SnapshotPolicy::default(),
             watch_root: true,
             root_source: RootSource::Override,

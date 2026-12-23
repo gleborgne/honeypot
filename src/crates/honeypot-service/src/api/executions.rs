@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use super::inbox::{PendingView, pending_views};
 use super::runs::{OriginView, started_by, task_spec};
 use super::tasks::{ExecutionSummary, TaskPath, find_task, is_active};
-use super::{ApiJson, ApiQuery, execution_id};
+use super::{ApiJson, ApiQuery, execution_id, preflight};
 use crate::AppState;
 use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
@@ -285,13 +285,15 @@ pub(crate) async fn launch(
     let catalog = core.catalog();
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
     add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
+    let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
+    preflight::check(&core, &resolved, mode, body.repos.as_deref()).await?;
     let run = NewRun {
         project,
         orchestration: body.orchestration,
         folder: runtime.folder.clone(),
         spec: task_spec(&task, record, None),
         resolved,
-        mode: body.mode.unwrap_or(WorkspaceMode::Worktree),
+        mode,
         repos: body.repos,
         start_from: Vec::new(),
         origin: None,

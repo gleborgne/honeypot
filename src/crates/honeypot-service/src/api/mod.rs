@@ -16,6 +16,7 @@ mod inbox;
 mod place_files;
 mod places;
 mod planning;
+mod preflight;
 mod projects;
 mod runs;
 mod sessions;

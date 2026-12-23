@@ -132,6 +132,7 @@ cli:
 
 api:
   error:
+    cannot_finish: "a step of the recipe is certain to fail: nothing was started"
     task_closed: "the task is closed: reopen it first"
     project_required: "link a project to the task before starting it, or a group that holds one"
     unsupported_media_type: "the image must be a PNG, JPEG, GIF or WebP file"
@@ -294,6 +295,17 @@ config:
     name_change: "the name cannot change here (\"%{name}\"): duplicate the file, then delete the old one"
 
 engine:
+  git_host:
+    folder: "the remote is a folder: a pull request needs GitHub or Azure DevOps"
+    no_program: "the program `%{program}` is not installed: install it, sign in, then try again"
+    no_remote: "the repository has no remote"
+    not_committed:
+      one: "%{n} changed file is not committed, and the branch has no commit: ask the agent to commit, then retry"
+      other: "%{n} changed files are not committed, and the branch has no commit: ask the agent to commit, then retry"
+    nothing_to_propose: "nothing to propose: the run made no commit"
+    too_long: "%{program} gave no answer in %{seconds} s"
+    unreadable: "the answer could not be read: %{text}"
+    unsupported: "%{host} is not supported: a pull request needs GitHub or Azure DevOps"
   human:
     review: "Review requested for step \"%{step}\": %{artifacts}"
     question: "Decision requested for step \"%{step}\": %{artifacts}"
@@ -1189,6 +1201,12 @@ ui.settings.no_project.title: "No project yet"
 "config.diag.serde.unreadable": "YAML not readable: %{detail}"
 "api.error.invalid_agent": "this agent cannot be used here"
 "api.error.invalid_body": "the request is not valid"
+"ui.cannot_finish.local_folder": "Nothing was started. The step “%{step}” would fail: the remote of the repository “%{repo}” is a folder, and a pull request needs GitHub or Azure DevOps. Choose a recipe without this step."
+"ui.cannot_finish.missing_program": "Nothing was started. The step “%{step}” would fail in the repository “%{repo}”: the program `%{name}` is not installed. Install it, sign in, then launch again."
+"ui.cannot_finish.no_remote": "Nothing was started. The step “%{step}” would fail: the repository “%{repo}” has no remote. Add one, or choose a recipe without this step."
+"ui.cannot_finish.repo_left_out": "Nothing was started. The step “%{step}” works in the repository “%{repo}”, which this run leaves out. Tick it, or choose another recipe."
+"ui.cannot_finish.unsupported_host": "Nothing was started. The step “%{step}” would fail: the repository “%{repo}” is on %{name}, and a pull request needs GitHub or Azure DevOps. Choose a recipe without this step."
+"ui.cannot_finish.wait_ci": "Nothing was started. The step “%{step}” waits for the CI, and HoneyPot cannot do that yet. Choose a recipe without this step."
 "ui.error.api_unknown": "the service refused the request (code %{code})"
 "ui.log.checkpoint": "%{step} · checkpoint of %{repo}"
 "ui.log.step_state.queued": "queued"

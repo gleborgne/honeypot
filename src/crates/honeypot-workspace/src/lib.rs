@@ -3,7 +3,8 @@
 //! - [`workspace`]: one directory (or worktree) per repository, and the checkpoints (§8);
 //! - [`release`]: what a finished or deleted run leaves behind, and the work at risk;
 //! - [`places`], [`place_files`]: the directories of a task and their files, for a client;
-//! - [`actions`]: shell commands and the git host (push, pull request);
+//! - [`actions`]: shell commands and the contract of the git host (push, pull request);
+//! - [`git_host`], [`remote`]: the real one, and which site a remote is on;
 //! - [`git_env`]: the git settings given to the processes started there.
 //!
 //! No agent, no scheduler, no journal here: the engine decides *when*, this crate does it.
@@ -12,9 +13,11 @@
 pub mod actions;
 pub mod error;
 pub mod git_env;
+pub mod git_host;
 pub mod place_files;
 pub mod places;
 pub mod release;
+pub mod remote;
 pub mod workspace;
 
 pub use error::WorkspaceError;

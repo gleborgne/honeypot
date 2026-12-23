@@ -210,3 +210,48 @@ steps:
         StepState::Succeeded
     );
 }
+
+const DELIVER: &str = r#"
+name: deliver
+steps:
+  - id: send
+    type: action
+    action: git_push
+"#;
+
+const PUBLISHING: &str = r#"
+name: publishing
+steps:
+  - id: work
+    type: agent
+    agent: dev
+  - id: deliver
+    type: orchestration
+    use: deliver
+"#;
+
+/// The push only sends the commits: the agents of a recipe that publishes are told to commit,
+/// also when the push sits in a nested recipe.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_agents_of_a_recipe_that_publishes_are_told_to_commit() {
+    let f = Fixture::new(
+        &[("dev", ""), ("reviewer", "")],
+        &[
+            ("publishing", PUBLISHING),
+            ("deliver", DELIVER),
+            ("review-loop", REVIEW_LOOP),
+        ],
+        None,
+    );
+    f.router.script("dev", DEV_OK);
+    f.router.script("reviewer", &verdict_script("approved"));
+    finish(f.start("publishing", WorkspaceMode::Worktree)).await;
+    finish(f.start("review-loop", WorkspaceMode::Worktree)).await;
+    let told: Vec<bool> = f
+        .router
+        .sessions_of("dev")
+        .iter()
+        .map(|s| s.prompts[0].contains("commit your work"))
+        .collect();
+    assert_eq!(told, [true, false]);
+}

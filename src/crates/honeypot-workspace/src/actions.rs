@@ -7,6 +7,7 @@ use std::process::Stdio;
 
 use async_trait::async_trait;
 use honeypot_core::ExecutionId;
+use honeypot_i18n::{tr, trf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::WorkspaceError;
@@ -122,12 +123,57 @@ pub struct PrInfo {
     pub url: String,
 }
 
-/// Remote git operations. The real implementation (git CLI + GitHub / Azure DevOps)
-/// lives outside the engine; tests use [`FakeGitHost`].
+/// What a run may ask of the remote of a repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteAction {
+    Push,
+    PullRequest,
+}
+
+/// What is missing for a [`RemoteAction`] to ever work.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Lack {
+    #[error("the repository has no remote")]
+    NoRemote,
+    #[error("the remote is a folder: a pull request needs GitHub or Azure DevOps")]
+    LocalFolder,
+    #[error("{host} is not supported: a pull request needs GitHub or Azure DevOps")]
+    UnsupportedHost { host: String },
+    /// The command line tool of the site.
+    #[error("the program {program} is not installed")]
+    MissingProgram { program: &'static str },
+}
+
+impl Lack {
+    /// In the words of the human.
+    pub fn text(&self) -> String {
+        match self {
+            Self::NoRemote => tr("engine.git_host.no_remote"),
+            Self::LocalFolder => tr("engine.git_host.folder"),
+            Self::UnsupportedHost { host } => {
+                trf("engine.git_host.unsupported", &[("host", host.clone())])
+            }
+            Self::MissingProgram { program } => trf(
+                "engine.git_host.no_program",
+                &[("program", (*program).to_owned())],
+            ),
+        }
+    }
+}
+
+/// Remote git operations. The real one is [`crate::git_host::CliGitHost`]; tests use
+/// [`FakeGitHost`].
 #[async_trait]
 pub trait GitHost: Send + Sync {
     async fn push(&self, request: &PushRequest) -> Result<(), String>;
-    async fn create_pr(&self, request: &PrRequest) -> Result<PrInfo, String>;
+    /// `None` when the run changed nothing in this repository. A pull request already open for
+    /// the branch is given back, never doubled.
+    async fn create_pr(&self, request: &PrRequest) -> Result<Option<PrInfo>, String>;
+    /// Why this action is certain to fail in `repo`, known before any agent starts.
+    /// `own_branch`: the run will work on a branch of its own.
+    fn lacks(&self, _action: RemoteAction, _repo: &Path, _own_branch: bool) -> Option<Lack> {
+        None
+    }
 }
 
 /// Default host: every remote operation fails with a clear message.
@@ -140,7 +186,7 @@ impl GitHost for UnconfiguredGitHost {
         Err("no git host is configured".into())
     }
 
-    async fn create_pr(&self, _request: &PrRequest) -> Result<PrInfo, String> {
+    async fn create_pr(&self, _request: &PrRequest) -> Result<Option<PrInfo>, String> {
         Err("no git host is configured".into())
     }
 }
@@ -195,12 +241,12 @@ impl GitHost for FakeGitHost {
         }
     }
 
-    async fn create_pr(&self, request: &PrRequest) -> Result<PrInfo, String> {
+    async fn create_pr(&self, request: &PrRequest) -> Result<Option<PrInfo>, String> {
         let mut calls = lock(&self.calls);
         calls.push(GitHostCall::CreatePr(request.clone()));
-        Ok(PrInfo {
+        Ok(Some(PrInfo {
             url: format!("https://example.invalid/pr/{}", calls.len()),
-        })
+        }))
     }
 }
 

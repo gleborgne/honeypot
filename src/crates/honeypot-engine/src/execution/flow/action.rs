@@ -97,7 +97,13 @@ pub(super) async fn action_step(
                     .create_pr(&request)
                     .await
                     .map_err(|e| StepFail::Failed(format!("pull request of {}: {e}", repo.name)))?;
-                urls.push(pr.url);
+                urls.extend(pr.map(|pr| pr.url));
+            }
+            if urls.is_empty() {
+                return Err(StepFail::Failed(translate(
+                    "engine.git_host.nothing_to_propose",
+                    &[],
+                )));
             }
             if let Some(name) = action.output.iter().next() {
                 ctx.put_artifact(scope, id, name, urls.join("\n").as_bytes())?;
