@@ -10,9 +10,9 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId, TaskId};
 
 use crate::screens::{
-    add_folder, agents, board, chats, close_task, cockpit, concierge, decisions, delete_task,
-    global_settings, launch, link_picker, new_task, onboarding, orchestrations, pickers, prepare,
-    projects as tree, remove_project, review, settings, sign_in, thread,
+    add_folder, agents, appearance, board, chats, close_task, cockpit, concierge, decisions,
+    delete_task, global_settings, launch, link_picker, new_task, onboarding, orchestrations,
+    pickers, prepare, projects as tree, remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -169,7 +169,7 @@ impl Route {
             "settings" => Self::Settings,
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "global-settings" => Self::GlobalSettings,
-            "appearance" => Self::Appearance,
+            "appearance" | "appearance-themes" => Self::Appearance,
             "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
                 Self::Concierge
             }
@@ -231,6 +231,7 @@ pub struct Shell {
     /// First launch, connection and failed start screens.
     pub startup: onboarding::StartupState,
     pub global: global_settings::GlobalSettingsState,
+    pub appearance: appearance::AppearanceState,
     /// An image of a conversation shown large, over the screen.
     pub lightbox: Option<Arc<Image>>,
     /// The Description tab of the task screen: its drafts and uploads.
@@ -291,6 +292,7 @@ impl Shell {
             service,
             startup: onboarding::StartupState::new(window, cx),
             global: global_settings::GlobalSettingsState::default(),
+            appearance: appearance::AppearanceState::default(),
             lightbox: None,
             description: crate::screens::description::DescriptionState::new(window, cx),
             events,
@@ -391,6 +393,7 @@ impl Shell {
         if agents::close_dialog(self)
             || orchestrations::close_dialog(self)
             || settings::close_dialog(self)
+            || appearance::close_dialog(self)
             || tree::close(self, cx)
         {
             return true;

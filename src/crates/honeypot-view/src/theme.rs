@@ -116,6 +116,14 @@ impl Theme {
     pub fn color(&self, color: Color) -> u32 {
         self.colors[color.index()]
     }
+
+    pub(crate) fn set_color(&mut self, color: Color, value: u32) {
+        self.colors[color.index()] = value;
+    }
+
+    pub fn has_the_colors_of(&self, other: &Self) -> bool {
+        self.colors == other.colors
+    }
 }
 
 static ACTIVE: LazyLock<RwLock<Arc<Theme>>> =

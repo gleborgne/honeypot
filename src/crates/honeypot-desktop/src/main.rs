@@ -46,6 +46,7 @@
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the
 //!   agent reviewer asks for changes, the message field open).
+//! - Appearance: `appearance`, `appearance-themes` (two imported themes and a broken file).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.
 //!
@@ -87,6 +88,7 @@ use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::mock::MockClient;
 use honeypot_ui::i18n::tr;
 use honeypot_view::appearance::Appearance;
+use honeypot_view::theme_library::ThemeLibrary;
 use screens::thread::Leave;
 use service_process::Supervisor;
 
@@ -318,6 +320,11 @@ fn main() {
                 .map(honeypot_core::ExecutionId::from),
         )
     });
+    let themes = match service_process::data_layout() {
+        Some(layout) if !args.mock => ThemeLibrary::new(layout.themes_dir()),
+        _ => appearance::mock_library(args.screen.as_deref()),
+    };
+    let mock = args.mock;
     let on_quit = service.clone();
     let screen = args.screen.clone();
     let (width, height) = args.window.unwrap_or((1360., 860.));
@@ -339,7 +346,14 @@ fn main() {
             honeypot_ui::fonts::register(cx);
             // The pictures of the mock screens must not depend on the system.
             let theme = args.theme.or(args.mock.then_some(Appearance::Light));
-            appearance::start(theme.unwrap_or_else(prefs::appearance), cx);
+            appearance::start(theme.unwrap_or_else(prefs::appearance), themes, cx);
+            if mock {
+                cx.on_app_quit(|_| {
+                    appearance::remove_mock_library();
+                    async {}
+                })
+                .detach();
+            }
             // Ctrl+N, Ctrl+1 … Ctrl+4, Esc, and the shortcuts of each screen.
             app::bind_keys(cx);
             cx.set_global(Config {

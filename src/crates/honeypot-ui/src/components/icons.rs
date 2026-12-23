@@ -144,6 +144,8 @@ app_icons! {
     Folder => Folder,
     Machine => Monitor,
     Appearance => Palette,
+    Import => Upload,
+    Export => Download,
     // Diff layouts (review).
     DiffUnified => Rows2,
     DiffSplit => Columns2,

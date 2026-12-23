@@ -92,7 +92,7 @@ impl Render for Shell {
                     config::render(self, page, window, cx)
                 }
                 Route::Appearance => {
-                    let page = crate::screens::appearance::render(cx);
+                    let page = crate::screens::appearance::render(self, cx);
                     config::render(self, page, window, cx)
                 }
                 Route::Concierge => {
@@ -167,6 +167,7 @@ impl Render for Shell {
         // A folder can be dropped beside the new task, and a picture enlarged from it.
         root = root.children(add_folder::hint(self, cx));
         root = root.children(add_folder::render(self, cx));
+        root = root.children(crate::screens::appearance::render_dialog(self, cx));
         if let Some(image) = self.lightbox.clone() {
             // Click anywhere closes it.
             root = root.child(

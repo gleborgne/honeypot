@@ -26,5 +26,7 @@ pub mod tabs;
 pub mod task_mark;
 pub mod text_search;
 pub mod theme;
+pub mod theme_file;
+pub mod theme_library;
 pub mod thread;
 pub mod viewmodel;

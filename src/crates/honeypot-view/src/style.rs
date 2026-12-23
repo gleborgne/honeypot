@@ -137,6 +137,8 @@ app_icons! {
     Folder,
     Machine,
     Appearance,
+    Import,
+    Export,
     // Diff layouts (review).
     DiffUnified,
     DiffSplit,

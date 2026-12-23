@@ -6,28 +6,67 @@ use gpui_kit::*;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::appearance::Appearance;
 use honeypot_view::theme::{Theme, active, set_active};
+use honeypot_view::theme_library::ThemeLibrary;
 
 use crate::{code_colors, prefs};
 
-/// The look the app has now.
-struct Chosen(Appearance);
+/// The look the app has now, and where the imported ones are.
+struct Look {
+    chosen: Appearance,
+    library: ThemeLibrary,
+}
 
-impl Global for Chosen {}
+impl Global for Look {}
 
 pub fn chosen(cx: &App) -> Appearance {
-    cx.global::<Chosen>().0.clone()
+    cx.global::<Look>().chosen.clone()
+}
+
+pub fn library(cx: &App) -> ThemeLibrary {
+    cx.global::<Look>().library.clone()
+}
+
+fn mock_folder() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("honeypot-mock-themes-{}", std::process::id()))
+}
+
+/// When the mock ends: its themes go with it.
+pub fn remove_mock_library() {
+    let _ = std::fs::remove_dir_all(mock_folder());
+}
+
+/// The library of the mock: a folder of its own, with samples for `--screen appearance-themes`.
+pub fn mock_library(screen: Option<&str>) -> ThemeLibrary {
+    let folder = mock_folder();
+    if screen == Some("appearance-themes") {
+        let _ = std::fs::create_dir_all(&folder);
+        for (id, text) in [
+            ("theme-ocean", include_str!("../assets/themes/ocean.yaml")),
+            ("theme-paper", include_str!("../assets/themes/paper.yaml")),
+            ("theme-broken", include_str!("../assets/themes/broken.yaml")),
+        ] {
+            let _ = std::fs::write(folder.join(format!("{id}.yaml")), text);
+        }
+    }
+    ThemeLibrary::new(folder)
 }
 
 /// Gives the app its first look, before any window opens.
-pub fn start(choice: Appearance, cx: &mut App) {
-    cx.set_global(Chosen(choice));
+pub fn start(chosen: Appearance, library: ThemeLibrary, cx: &mut App) {
+    // Its file is gone or broken: "System" is what the human sees, so it is the one chosen.
+    let chosen = match chosen.theme(false, &library) {
+        Some(_) => chosen,
+        None => Appearance::System,
+    };
+    cx.set_global(Look { chosen, library });
     apply_chosen(cx);
 }
 
 /// The human chose a look: it shows at once, and this machine remembers it.
 pub fn choose(choice: Appearance, window: &Window, cx: &mut App) {
     prefs::set_appearance(choice.clone());
-    start(choice, cx);
+    cx.global_mut::<Look>().chosen = choice;
+    apply_chosen(cx);
     title_bar(window);
 }
 
@@ -36,7 +75,11 @@ fn apply_chosen(cx: &mut App) {
         cx.window_appearance(),
         WindowAppearance::Dark | WindowAppearance::VibrantDark
     );
-    apply(chosen(cx).theme(system_is_dark), cx);
+    let library = library(cx);
+    let theme = chosen(cx)
+        .theme(system_is_dark, &library)
+        .or_else(|| Appearance::System.theme(system_is_dark, &library));
+    apply(theme.unwrap_or_else(Theme::light), cx);
     cx.refresh_windows();
 }
 
@@ -59,7 +102,7 @@ fn dress(kit: &mut KitTheme) {
     kit.font_family = theme::sans();
     kit.mono_font_family = theme::mono();
     // The light theme of the kit is the one the screens were drawn with.
-    if !active().dark {
+    if active().has_the_colors_of(&Theme::light()) {
         return;
     }
     let colors = &mut kit.colors;
