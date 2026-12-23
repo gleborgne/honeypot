@@ -103,7 +103,20 @@ impl Default for MockConfig {
                 (None, analyst),
                 (None, agent("supervisor", "claude", "opus", "You split the plan and delegate.")),
                 (None, reviewer),
-                (None, agent("dev", "claude", "sonnet", "You implement the plan.")),
+                (
+                    None,
+                    with(
+                        agent("dev", "claude", "sonnet", "You implement the plan."),
+                        // The same rules as `agent_learned` below.
+                        json!({"learned_permissions": {
+                            "run_commands": [
+                                "npm run lint",
+                                "cargo clippy --workspace --all-targets -- -D warnings",
+                            ],
+                            "network": "allow",
+                        }}),
+                    ),
+                ),
                 (
                     None,
                     with(

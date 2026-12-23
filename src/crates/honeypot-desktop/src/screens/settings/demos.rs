@@ -173,17 +173,17 @@ pub(super) fn apply_demo(
         "project-learned" => shell.settings.scroll.scroll_to_bottom(),
         "project-revoke" => {
             shell.settings.scroll.scroll_to_bottom();
-            shell.settings.learned.confirm = shell
-                .settings
-                .learned
-                .data
-                .as_ref()
-                .and_then(|l| l.agents.first())
-                .map(|a| config::RevokeRule {
-                    category: "run_commands".into(),
-                    pattern: Some("npm run lint".into()),
-                    agent: Some(a.name.clone()),
-                });
+            shell.settings.learned.confirm =
+                shell
+                    .settings
+                    .learned
+                    .data
+                    .as_ref()
+                    .map(|_| config::RevokeRule {
+                        category: "run_commands".into(),
+                        pattern: Some("cargo test".into()),
+                        agent: None,
+                    });
         }
         "project-delete" | "project-delete-busy" | "project-delete-blocked" => {
             open_remove(shell, cx);

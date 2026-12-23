@@ -7,6 +7,7 @@ use super::saving::{cancel_edits, cancel_prompt, reload, save, save_prompt, swit
 use super::{Detail, SAVED_FOR, mono_meta};
 use crate::app::{Route, Shell};
 use crate::screens::project_form::{self, FormTarget, field_error};
+use honeypot_client::Scope;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -267,7 +268,17 @@ pub(super) fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
     panel.child(bar)
 }
 
-pub(super) fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
+/// The agents defined in the folder of the project; `None` when it has none. Those of every
+/// project are on the Agents page only.
+pub(super) fn project_agents_card(d: &Detail, cx: &mut Context<Shell>) -> Option<Div> {
+    let own: Vec<_> = d
+        .agents
+        .iter()
+        .filter(|a| a.scope == Scope::Project)
+        .collect();
+    if own.is_empty() {
+        return None;
+    }
     let mut panel = card().p_5().gap_2().child(
         div()
             .flex()
@@ -285,10 +296,7 @@ pub(super) fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                 .on_click(cx.listener(|this, _, window, cx| this.go(Route::Agents, window, cx))),
             ),
     );
-    if d.agents.is_empty() {
-        return panel.child(muted(tr("ui.project.agents_none")));
-    }
-    for agent in &d.agents {
+    for agent in own {
         let model = match &agent.model {
             Some(m) => format!("{} · {m}", agent.harness),
             None => agent.harness.clone(),
@@ -316,12 +324,8 @@ pub(super) fn agents_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                         .flex_1()
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(model),
-                )
-                .child(tag(
-                    tr(honeypot_view::viewmodel::scope_key(agent.scope)),
-                    honeypot_view::viewmodel::TagKind::Run,
-                )),
+                ),
         );
     }
-    panel
+    Some(panel)
 }

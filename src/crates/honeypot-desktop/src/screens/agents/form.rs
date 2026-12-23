@@ -13,7 +13,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_view::catalog_draft::{self as draft, PermissionChoice};
 
 /// The form view of one agent. `base` is the definition it was filled from: the fields the
-/// form does not show (MCP servers, learned permissions) travel in it untouched.
+/// form does not show (MCP servers) travel in it untouched.
 pub(super) struct AgentForm {
     pub(super) base: AgentDef,
     pub(super) harness: HarnessKind,
@@ -22,6 +22,8 @@ pub(super) struct AgentForm {
     pub(super) fallback: Option<String>,
     /// One per [`PERMISSION_CATEGORIES`]: the choice and its patterns.
     pub(super) permissions: Vec<(PermissionChoice, Entity<InputState>)>,
+    /// What "Always allow" remembered for this agent, less the rules taken out here.
+    pub(super) learned: PermissionPolicy,
     pub(super) model: Entity<InputState>,
     pub(super) instructions: Entity<TextareaState>,
     pub(super) skills: Entity<InputState>,
@@ -93,6 +95,7 @@ impl AgentForm {
             user_settings: def.user_settings,
             fallback: def.fallback.clone(),
             permissions,
+            learned: def.learned_permissions.clone(),
             model,
             instructions,
             skills,
@@ -132,6 +135,7 @@ impl AgentForm {
             draft::set_policy_rule(&mut policy, category, rule);
         }
         def.permissions = policy;
+        def.learned_permissions = self.learned.clone();
         def
     }
 

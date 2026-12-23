@@ -19,6 +19,7 @@ use honeypot_view::viewmodel::TagKind;
 mod detail;
 mod form;
 mod form_view;
+mod learned;
 mod new_delete;
 mod opening;
 mod safety;

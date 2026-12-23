@@ -236,7 +236,7 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
 fn form_notes(d: &AgentDoc, base_text: &str) -> Vec<Div> {
     let mut notes = Vec::new();
     if let Some(form) = &d.form
-        && (!form.base.mcp_servers.is_empty() || !form.base.learned_permissions.is_empty())
+        && !form.base.mcp_servers.is_empty()
     {
         notes.push(quiet_line(tr("ui.catalog.agent.yaml_only")));
     }

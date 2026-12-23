@@ -57,6 +57,22 @@ pub fn open_create_with(
     true
 }
 
+/// Goes to the list of the projects, from a project or from the creation form. Unsaved
+/// changes ask first.
+pub fn to_list(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    if hold(shell, Pending::Project(None), cx) {
+        return;
+    }
+    shell.settings.create = None;
+    shell.set_project(None, window, cx);
+}
+
+/// The arrow before a page title, back to the list of the projects.
+pub(super) fn back_button(id: &'static str, cx: &mut Context<Shell>) -> impl IntoElement {
+    icon_button(id, AppIcon::Back, tr("ui.project.back"), IconBtnKind::Ghost)
+        .on_click(cx.listener(|this, _, window, cx| to_list(this, window, cx)))
+}
+
 fn close_create(shell: &mut Shell, cx: &mut Context<Shell>) {
     if hold(shell, Pending::CloseCreate, cx) {
         return;
@@ -192,15 +208,7 @@ pub(super) fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(
-                    icon_button(
-                        "project-create-back",
-                        AppIcon::Back,
-                        tr("ui.project.back"),
-                        IconBtnKind::Ghost,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| close_create(this, cx))),
-                )
+                .child(back_button("project-create-back", cx))
                 .child(page_title(tr("ui.project.new_title"))),
         )
         .child(muted(tr("ui.project.new_help")))

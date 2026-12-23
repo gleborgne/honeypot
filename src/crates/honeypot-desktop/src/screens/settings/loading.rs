@@ -15,6 +15,9 @@ use honeypot_client::*;
 pub fn enter(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     match shell.project.clone() {
         None => {
+            if shell.settings.detail.is_some() {
+                shell.settings.scroll.set_offset(point(px(0.), px(0.)));
+            }
             shell.settings.detail = None;
             shell.settings.learned = Default::default();
         }
@@ -22,6 +25,8 @@ pub fn enter(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             if shell.settings.detail.as_ref().map(|d| &d.id) != Some(&project) {
                 shell.settings.detail = Some(Detail::new(project.clone(), window, cx));
                 shell.settings.learned = Default::default();
+                // The list shares this scroll: a project opens at its top.
+                shell.settings.scroll.set_offset(point(px(0.), px(0.)));
             }
             read_project(shell, true, window, cx);
         }

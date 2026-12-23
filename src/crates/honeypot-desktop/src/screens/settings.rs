@@ -3,9 +3,9 @@
 //! (language, notifications, harnesses) are in `global_settings.rs`.
 //!
 //! - All projects (header filter on "All projects"): the list, or how to create the first one.
-//! - One project: its repositories with their git state, what runs, its agents, its
-//!   configuration (form or YAML, one draft, one Save), its instructions and the permissions it
-//!   learned. Leaving with unsaved changes asks first; a file changed elsewhere meanwhile is
+//! - One project: its configuration (form or YAML, one draft, one Save) with its repositories
+//!   and their git state, its instructions, the agents of its own folder and the permissions it
+//!   learned. A back arrow goes to the list. Leaving with unsaved changes asks first; a file changed elsewhere meanwhile is
 //!   said, with the choice to reload it or to keep this version.
 
 use std::time::{Duration, Instant};
@@ -33,7 +33,7 @@ mod loading;
 mod saving;
 
 use create::render_create;
-pub use create::{open_create, open_create_with};
+pub use create::{open_create, open_create_with, to_list};
 pub use demos::{DEMOS, demo};
 use detail::render_detail;
 pub use guard::{guard_overlay, hold};

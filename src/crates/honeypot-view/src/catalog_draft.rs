@@ -200,6 +200,37 @@ pub fn set_policy_rule(
     }
 }
 
+/// One rule remembered by "Always allow".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnedRule {
+    pub category: &'static str,
+    pub choice: PermissionChoice,
+    /// One pattern of a list; `None`: the rule is about the whole category.
+    pub pattern: Option<String>,
+}
+
+/// The learned rules one by one: each of them can be revoked alone.
+pub fn learned_rules(policy: &PermissionPolicy) -> Vec<LearnedRule> {
+    let mut rules = Vec::new();
+    for category in writer::PERMISSION_CATEGORIES {
+        let Some(rule) = policy_rule(policy, category) else {
+            continue;
+        };
+        let (choice, patterns) = PermissionChoice::of(Some(rule));
+        let row = |pattern| LearnedRule {
+            category,
+            choice,
+            pattern,
+        };
+        if choice == PermissionChoice::Patterns {
+            rules.extend(patterns.into_iter().map(|p| row(Some(p))));
+        } else {
+            rules.push(row(None));
+        }
+    }
+    rules
+}
+
 /// Human label of a permission category.
 pub fn category_key(category: &str) -> &'static str {
     match category {
@@ -562,6 +593,39 @@ mod tests {
             back, orch.steps,
             "the loop keeps its inner steps and conditions"
         );
+    }
+
+    #[test]
+    fn a_learned_rule_is_listed_and_revoked_alone() {
+        let text = "name: dev\nharness: claude\nlearned_permissions:\n  run_commands: [\"npm test\", \"npm run lint\"]\n  network: allow\n";
+        let mut def = parse_agent(text).unwrap();
+        let shown = |def: &AgentDef| -> Vec<(&str, Option<String>)> {
+            learned_rules(&def.learned_permissions)
+                .into_iter()
+                .map(|r| (r.category, r.pattern))
+                .collect()
+        };
+        assert_eq!(
+            shown(&def),
+            [
+                ("run_commands", Some("npm test".to_owned())),
+                ("run_commands", Some("npm run lint".to_owned())),
+                ("network", None),
+            ]
+        );
+        writer::revoke_rule(
+            &mut def.learned_permissions,
+            "run_commands",
+            Some("npm test"),
+        );
+        writer::revoke_rule(&mut def.learned_permissions, "network", None);
+        let saved = parse_agent(&render(text, &def)).unwrap();
+        assert_eq!(
+            shown(&saved),
+            [("run_commands", Some("npm run lint".to_owned()))]
+        );
+        writer::revoke_rule(&mut def.learned_permissions, "run_commands", None);
+        assert!(!render(text, &def).contains("learned_permissions"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! The permissions HoneyPot learned ("Always allow" in the inbox): for the project, and for an
-//! agent everywhere. Each rule can be revoked, after a confirmation.
+//! The permissions HoneyPot learned for the project ("Always allow" in the inbox). Each rule can
+//! be revoked, after a confirmation. Those of an agent are on the page of the agent.
 
 use gpui_kit::*;
 
@@ -30,7 +30,7 @@ pub fn category_label(category: &str) -> SharedString {
 }
 
 /// `(rule, what it allows)` for every rule of a set.
-fn rows(rules: &LearnedRules, agent: Option<&str>) -> Vec<(RevokeRule, Option<String>)> {
+fn rows(rules: &LearnedRules) -> Vec<(RevokeRule, Option<String>)> {
     let mut out = Vec::new();
     for (category, value) in rules {
         match value {
@@ -38,7 +38,7 @@ fn rows(rules: &LearnedRules, agent: Option<&str>) -> Vec<(RevokeRule, Option<St
                 RevokeRule {
                     category: category.clone(),
                     pattern: None,
-                    agent: agent.map(str::to_owned),
+                    agent: None,
                 },
                 Some(mode.clone()).filter(|m| m != "allow"),
             )),
@@ -48,7 +48,7 @@ fn rows(rules: &LearnedRules, agent: Option<&str>) -> Vec<(RevokeRule, Option<St
                         RevokeRule {
                             category: category.clone(),
                             pattern: Some(p.clone()),
-                            agent: agent.map(str::to_owned),
+                            agent: None,
                         },
                         None,
                     ));
@@ -188,29 +188,6 @@ fn rule_row(
     row
 }
 
-fn group(title: SharedString, help: SharedString) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_0p5()
-        .pt_2()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .text_size(px(theme::TEXT_SECONDARY))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_size(px(theme::TEXT_META))
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(help),
-        )
-}
-
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let st = &shell.settings.learned;
     let mut panel = card().p_4().gap_2().child(
@@ -225,56 +202,12 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let Some(data) = &st.data else {
         return panel.child(muted(tr("ui.project.loading")));
     };
-    let mut ix = 0;
-    let project_rows = rows(&data.project.rules, None);
-    panel = panel.child(group(
-        tr("ui.project.learned_project"),
-        tr("ui.project.learned_project_help"),
-    ));
-    if project_rows.is_empty() {
-        panel = panel.child(
-            div()
-                .px_3()
-                .text_size(px(theme::TEXT_SECONDARY))
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(tr("ui.project.learned_none")),
-        );
+    let rules = rows(&data.project.rules);
+    if rules.is_empty() {
+        panel = panel.child(muted(tr("ui.project.learned_none")));
     }
-    for (rule, note) in project_rows {
+    for (ix, (rule, note)) in rules.into_iter().enumerate() {
         panel = panel.child(rule_row(st, ix, rule, note, cx));
-        ix += 1;
-    }
-    let agents: Vec<_> = data.agents.iter().filter(|a| !a.rules.is_empty()).collect();
-    panel = panel.child(group(
-        tr("ui.project.learned_agents"),
-        tr("ui.project.learned_agents_help"),
-    ));
-    if agents.is_empty() {
-        panel = panel.child(
-            div()
-                .px_3()
-                .text_size(px(theme::TEXT_SECONDARY))
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(tr("ui.project.learned_none")),
-        );
-    }
-    for agent in agents {
-        panel = panel.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .px_3()
-                .pt_1()
-                .text_size(px(theme::TEXT_SECONDARY))
-                .font_weight(FontWeight::MEDIUM)
-                .child(icon(AppIcon::Agent, 14.))
-                .child(agent.name.clone()),
-        );
-        for (rule, note) in rows(&agent.rules, Some(&agent.name)) {
-            panel = panel.child(rule_row(st, ix, rule, note, cx));
-            ix += 1;
-        }
     }
     if let Some(e) = &st.error {
         panel = panel.child(super::project_form::field_error(e.clone()));

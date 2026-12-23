@@ -417,9 +417,11 @@ pub fn render_fields(
         div()
             .flex()
             .items_center()
+            .gap_3()
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(

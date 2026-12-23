@@ -6,6 +6,7 @@ use honeypot_config::model::Effort;
 use honeypot_core::HarnessKind;
 
 use super::form::AgentForm;
+use super::learned::learned_section;
 use super::safety::safety_modes;
 use crate::app::Shell;
 use crate::screens::catalog_kit::*;
@@ -275,6 +276,7 @@ pub(super) fn form_view(
         .gap_4()
         .child(engine)
         .child(permissions)
+        .children(learned_section(form, cx))
         .child(instructions)
         .child(tools)
         .child(more)

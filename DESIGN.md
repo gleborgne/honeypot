@@ -255,7 +255,7 @@ the wheel moves the page.
 | Human review | Diff + artifacts, approve or reject with comments | `Relecture.dc.html` |
 | Configuration: chats | Free chats | `Chat.dc.html` |
 | Configuration: orchestrations | Browse and edit orchestrations | `Orchestrations.dc.html` |
-| Configuration: projects | Repos, harnesses, limits, permissions | `Projet.dc.html` |
+| Configuration: projects | List of the projects, then one project: only what is its own (name, limit, repos, instructions, its own agents, permissions learned for it), with a back arrow to the list | `Projet.dc.html` |
 | Header | Logo, Board/Thread/Projects switch, settings, "New task" | `Header.dc.html` (older) |
 
 The mockups predate the Identity, Navigation, Board and Thread sections above. Where they

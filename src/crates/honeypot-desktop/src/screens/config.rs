@@ -6,6 +6,7 @@
 use gpui_kit::*;
 
 use crate::app::{Route, Shell};
+use crate::screens::settings;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layout::Breakpoint;
@@ -128,7 +129,14 @@ pub fn render(
             .cursor_pointer()
             .role(Role::Tab)
             .aria_label(label.clone())
-            .on_click(cx.listener(move |this, _, window, cx| this.go(route.clone(), window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Pressed again from a project, "Projects" goes back to their list.
+                if route == Route::Settings && this.route == route {
+                    settings::to_list(this, window, cx)
+                } else {
+                    this.go(route.clone(), window, cx)
+                }
+            }))
             .child(icon(name, ICON))
             .child(
                 div()
