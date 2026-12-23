@@ -111,31 +111,40 @@ fn conflict_box(
 }
 
 pub(super) fn config_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
-    let mut panel = card().p_5().gap_4().child(
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .child(section_label(tr("ui.project.config")))
-                    .child(mono_meta(
-                        d.file
-                            .as_ref()
-                            .map(|f| f.path.display().to_string())
-                            .unwrap_or_default(),
-                    )),
-            )
-            .child(view_switch::view_switch(
-                "project-view",
-                d.mode,
-                cx,
-                switch_view,
-            )),
-    );
+    let head = div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .child(section_label(tr("ui.project.config")))
+                .child(mono_meta(
+                    d.file
+                        .as_ref()
+                        .map(|f| f.path.display().to_string())
+                        .unwrap_or_default(),
+                )),
+        )
+        .child(view_switch::view_switch(
+            "project-view",
+            d.mode,
+            cx,
+            switch_view,
+        ));
+    card()
+        .p_5()
+        .gap_4()
+        .child(head)
+        .child(config_fields(d, cx))
+        .child(save_bar(d, cx))
+}
+
+/// The configuration as it is typed, with what is wrong in it.
+pub(super) fn config_fields(d: &Detail, cx: &mut Context<Shell>) -> Div {
+    let mut panel = div().flex().flex_col().gap_4();
     if let Some(conflict) = &d.conflict {
         let over = conflict.current.clone();
         panel = panel.child(conflict_box(
@@ -184,7 +193,7 @@ pub(super) fn config_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
     if let Some(e) = &d.error {
         panel = panel.child(field_error(e.clone()));
     }
-    panel.child(save_bar(d, cx))
+    panel
 }
 
 pub(super) fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {

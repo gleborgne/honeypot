@@ -7,8 +7,9 @@ use super::lines::{indented, marked};
 use crate::app::Shell;
 use crate::screens::board::{counts, group_color};
 use crate::screens::launch::LaunchDialog;
+use crate::screens::prepare;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Tone};
@@ -132,6 +133,11 @@ pub(super) fn row(
                 .into_any_element()
         });
 
+    // A closed task is only read.
+    let open = task.closed_at.is_none();
+    let edit = open.then(|| edit_button(&line.owner, row, cx));
+    let edit = div().flex_none().size(px(34.)).children(edit);
+
     let band = focusable(
         div()
             .id(SharedString::from(format!(
@@ -175,7 +181,8 @@ pub(super) fn row(
                 .children(also)
                 .child(progress)
                 .children(numbers)
-                .child(end),
+                .child(end)
+                .child(edit),
         )
 }
 
@@ -192,6 +199,27 @@ fn launch(owner: &Node, row: &honeypot_view::board::Row, cx: &mut Context<Shell>
         cx.stop_propagation();
         this.launch = Some(LaunchDialog::for_task(&id, &this.store));
         cx.notify();
+    }))
+}
+
+/// Changes the task in a window, over the tree.
+fn edit_button(
+    owner: &Node,
+    row: &honeypot_view::board::Row,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let id = row.task.id.clone();
+    let title = row.task.title.clone();
+    square_button(
+        SharedString::from(format!("tree-edit-{}-{id}", owner.key())),
+        AppIcon::Edit,
+        vec![trf("ui.tree.edit_task", &[("name", title)])],
+        SquareKind::Ghost,
+    )
+    .size(px(34.))
+    .on_click(cx.listener(move |this, _, _, cx| {
+        cx.stop_propagation();
+        prepare::dialog::open(this, id.clone(), cx);
     }))
 }
 

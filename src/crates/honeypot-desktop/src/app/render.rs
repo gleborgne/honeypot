@@ -122,6 +122,8 @@ impl Render for Shell {
         if self.launch.is_some() {
             root = root.child(launch::render(self, cx));
         }
+        root = root.children(settings::render_dialog(self, cx));
+        root = root.children(crate::screens::prepare::dialog::render(self, window, cx));
         if let Some(image) = self.lightbox.clone() {
             // Click anywhere closes it.
             root = root.child(

@@ -28,6 +28,8 @@ impl Shell {
             self.last_config = route.clone();
         }
         self.route = route;
+        self.settings.dialog = false;
+        crate::screens::prepare::dialog::close(self);
         self.project_menu = false;
         self.open_menu = None;
         self.enter_route(window, cx);

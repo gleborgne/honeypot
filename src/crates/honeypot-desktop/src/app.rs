@@ -295,6 +295,13 @@ impl Shell {
             tick: 0,
             store,
         };
+        // What had the keyboard is gone (the search of a menu that closed): what is around it takes
+        // the keyboard, or Esc and the shortcuts would do nothing until the next click.
+        cx.on_focus_lost(window, |shell, window, cx| {
+            let around = window.focus_lost_restore_target(cx);
+            window.focus(&around.unwrap_or_else(|| shell.focus.clone()), cx);
+        })
+        .detach();
         shell.enter_route(window, cx);
         if matches!(shell.service_seen, ServiceState::Running { .. }) {
             global_settings::load(&mut shell, window, cx);
@@ -373,6 +380,9 @@ impl Shell {
             self.remove_project = None;
             return true;
         }
+        if prepare::dialog::close(self) {
+            return true;
+        }
         if self.cockpit.life.confirm.is_some() && self.cockpit.life.busy.is_none() {
             self.cockpit.life.confirm = None;
             return true;
@@ -382,7 +392,7 @@ impl Shell {
         }
         if agents::close_dialog(self)
             || orchestrations::close_dialog(self)
-            || settings::close_dialog(self)
+            || settings::close_dialog(self, cx)
             || tree::close(self, cx)
         {
             return true;

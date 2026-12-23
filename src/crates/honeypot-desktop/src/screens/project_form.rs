@@ -396,13 +396,13 @@ pub fn render_fields(
             .child(div().flex_1().child(labelled(
                 tr("ui.project.name"),
                 Some(tr("ui.project.name_help")),
-                Input::new(&form.name),
+                Input::new(&form.name).aria_label(tr("ui.project.name")),
                 errs(Field::Name),
             )))
             .child(div().w(px(200.)).flex_none().child(labelled(
                 tr("ui.project.max_agents"),
                 Some(tr("ui.project.max_agents_help")),
-                Input::new(&form.max_agents),
+                Input::new(&form.max_agents).aria_label(tr("ui.project.max_agents")),
                 max_errors,
             ))),
     );
@@ -417,9 +417,11 @@ pub fn render_fields(
         div()
             .flex()
             .items_center()
+            .gap_3()
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(
@@ -442,6 +444,7 @@ pub fn render_fields(
                     tr("ui.project.repo_add"),
                     BtnKind::Secondary,
                 )
+                .flex_none()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(form) = super::settings::form_mut(this, target) {
                         form.add_repo(RepoDraft::default(), window, cx);

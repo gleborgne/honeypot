@@ -21,6 +21,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 
 mod autosave;
+pub mod dialog;
 mod fields;
 mod launching;
 mod options_card;
@@ -37,6 +38,8 @@ const SAVE_AFTER: Duration = Duration::from_millis(700);
 
 pub struct PrepareState {
     task: Option<TaskId>,
+    /// The task shown in the window over the Projects view (`dialog.rs`).
+    dialog: Option<TaskId>,
     title: Entity<InputState>,
     text: Entity<TextareaState>,
     criteria: Entity<TextareaState>,
@@ -95,6 +98,7 @@ impl PrepareState {
         .detach();
         Self {
             task: None,
+            dialog: None,
             title,
             text,
             criteria,
@@ -168,18 +172,10 @@ fn criteria(shell: &Shell) -> Div {
         .child(muted(tr("ui.prepare.criteria_hint")))
 }
 
-/// The page of a task never started.
-pub fn render(
-    shell: &mut Shell,
-    task: &BoardTask,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
-    sync(shell, task, window, cx);
-    let shell: &Shell = shell;
-    let st = &shell.prepare;
+/// What to do; a pasted picture or file joins the files of the task.
+fn text_box(shell: &Shell, cx: &mut Context<Shell>) -> Textarea {
     let weak = cx.weak_entity();
-    let text = Textarea::new(&st.text)
+    Textarea::new(&shell.prepare.text)
         .aria_label(tr("ui.prepare.what"))
         .on_paste(move |item, window, app| {
             let files = description::incoming(item);
@@ -192,7 +188,10 @@ pub fn render(
                 let _ = weak.update(app, |shell, cx| receive(shell, files, window, cx));
             });
             true
-        });
+        })
+}
+
+fn files_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
     let chips = shell
         .store
         .task(&task.id)
@@ -214,6 +213,10 @@ pub fn render(
         )
         .children(chips)
         .child(muted(tr("ui.files.hint")));
+    block("ui.prepare.files", files).children(description::failures_box(shell, &task.id, cx))
+}
+
+fn links_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
     let projects = div()
         .flex()
         .flex_col()
@@ -226,16 +229,26 @@ pub fn render(
             cx,
         ))
         .child(muted(tr("ui.thread.projects.hint")));
+    block("ui.prepare.projects", projects)
+}
+
+/// The page of a task never started.
+pub fn render(
+    shell: &mut Shell,
+    task: &BoardTask,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    sync(shell, task, window, cx);
+    let shell: &Shell = shell;
+    let st = &shell.prepare;
     let what = card()
         .rounded(theme::radius_section())
         .gap(px(22.))
         .p_6()
-        .child(block("ui.prepare.what", text))
-        .child(
-            block("ui.prepare.files", files)
-                .children(description::failures_box(shell, &task.id, cx)),
-        )
-        .child(block("ui.prepare.projects", projects));
+        .child(block("ui.prepare.what", text_box(shell, cx)))
+        .child(files_block(shell, task, cx))
+        .child(links_block(shell, task, cx));
     let notice = st.notice.map(|key| note(AppIcon::CircleAlert, tr(key)));
     div()
         .id("prepare")

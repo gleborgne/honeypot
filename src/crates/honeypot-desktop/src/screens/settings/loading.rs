@@ -35,7 +35,7 @@ pub fn refresh(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) 
         return;
     }
     let loaded = st.detail.as_ref().is_some_and(|d| d.file.is_some());
-    if shell.project.is_some() && loaded {
+    if loaded {
         read_project(shell, false, window, cx);
     }
 }
@@ -59,9 +59,10 @@ pub(super) fn read_project(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let Some(project) = shell.project.clone() else {
+    let Some(project) = shell.settings.detail.as_ref().map(|d| d.id.clone()) else {
         return;
     };
+    let read = project.clone();
     shell.settings.in_flight = true;
     shell.settings.last_read = Some(Instant::now());
     shell.call(
@@ -77,6 +78,10 @@ pub(super) fn read_project(
         },
         move |shell, (file, repos, learned, agents), window, cx| {
             shell.settings.in_flight = false;
+            // Another project was opened meanwhile.
+            if shell.settings.detail.as_ref().map(|d| &d.id) != Some(&read) {
+                return;
+            }
             apply_read(shell, fresh, file, repos, learned, agents, window, cx);
         },
     );
@@ -96,9 +101,6 @@ fn apply_read(
     let Some(d) = shell.settings.detail.as_mut() else {
         return;
     };
-    if Some(&d.id) != shell.project.as_ref() {
-        return;
-    }
     d.repos = repos;
     d.agents = agents;
     if learned.is_some() {

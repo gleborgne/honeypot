@@ -68,6 +68,7 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => self.new_task.fill(&self.store),
+            Route::Projects if self.settings.dialog => settings::refresh(self, window, cx),
             Route::Board | Route::Projects | Route::GlobalSettings => {}
         }
         cx.notify();

@@ -88,18 +88,17 @@ fn actions(node: &Node, cx: &mut Context<Shell>) -> Stateful<Div> {
     };
     match node.clone() {
         Node::Project(id) => {
-            let (tuned, folder, removed) = (id.clone(), id.clone(), id);
+            let (edited, folder, removed) = (id.clone(), id.clone(), id);
             menu.child(write)
                 .child(board)
                 .child(elsewhere)
                 .child(item(
-                    "settings",
-                    AppIcon::Tune,
-                    "ui.tree.menu.settings",
+                    "edit",
+                    AppIcon::Edit,
+                    "ui.tree.menu.edit",
                     cx,
                     move |shell, window, cx| {
-                        shell.go(Route::Settings, window, cx);
-                        shell.set_project(Some(tuned.clone()), window, cx);
+                        settings::open_dialog(shell, edited.clone(), window, cx)
                     },
                 ))
                 .child(item(

@@ -26,6 +26,7 @@ mod cards;
 mod create;
 mod demos;
 mod detail;
+mod dialog;
 mod drafts;
 mod guard;
 mod list;
@@ -36,6 +37,7 @@ use create::render_create;
 pub use create::{open_create, open_create_with};
 pub use demos::{DEMOS, demo};
 use detail::render_detail;
+pub use dialog::{open_dialog, render_dialog};
 pub use guard::{guard_overlay, hold};
 use list::render_list;
 pub use loading::{enter, project_name, refresh};
@@ -52,6 +54,10 @@ pub enum Pending {
     Project(Option<ProjectId>),
     /// Leave the creation form.
     CloseCreate,
+    /// Close the window over the Projects view.
+    CloseDialog,
+    /// From that window to the page of the project.
+    Page(ProjectId),
 }
 
 /// The file changed elsewhere since it was read.
@@ -104,6 +110,8 @@ pub struct Create {
 pub struct SettingsState {
     detail: Option<Detail>,
     create: Option<Create>,
+    /// `detail` is shown in a window over the Projects view (`dialog.rs`).
+    pub dialog: bool,
     pub learned: project_learned::LearnedState,
     guard: Option<Pending>,
     in_flight: bool,
@@ -189,10 +197,14 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .into_any_element()
 }
 
-/// Esc: closes the "unsaved changes" question (staying on the page), else cancels the
-/// revocation of a learned permission. `true` when something closed.
-pub fn close_dialog(shell: &mut Shell) -> bool {
+/// Esc: closes the "unsaved changes" question (staying on the page), else the window
+/// of a project, else cancels the revocation of a learned permission. `true` when something closed.
+pub fn close_dialog(shell: &mut Shell, cx: &App) -> bool {
     if shell.settings.guard.take().is_some() {
+        return true;
+    }
+    if shell.settings.dialog {
+        dialog::close(shell, cx);
         return true;
     }
     shell.route == Route::Settings

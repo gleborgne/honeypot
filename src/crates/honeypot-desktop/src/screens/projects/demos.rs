@@ -6,6 +6,7 @@ use super::{compose, menu, moving, naming};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::project_form::set_text;
+use crate::screens::settings;
 use honeypot_view::project_tree::Node;
 
 /// Puts the view in the state `name` stands for. Does nothing for another name.
@@ -21,6 +22,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
         "tree-naming" => naming::start_new(shell, Some("g-inwink".into()), window, cx),
         "tree-moved" => moving::move_to(shell, project, Some("g-inwink".into()), window, cx),
         "tree-search" => set_text(&shell.tree.search, "site", window, cx),
+        "tree-edit" => settings::open_dialog(shell, "honeypot".into(), window, cx),
         "tree-first" => {
             let groups: Vec<_> = shell.store.tree.groups.keys().cloned().collect();
             for id in groups {

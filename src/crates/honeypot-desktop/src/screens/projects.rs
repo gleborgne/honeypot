@@ -28,7 +28,7 @@ mod naming;
 mod tasks;
 
 pub use demos::demo;
-pub use moving::show_added;
+pub use moving::{show_added, show_changed};
 
 /// How long the last action stays said at the bottom of the screen.
 const SAID_FOR: Duration = Duration::from_secs(10);

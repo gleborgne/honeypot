@@ -115,7 +115,12 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **"+" on a project** opens a box under it: Create, or Create and launch. "More options" opens the
   New task page with the same text and links.
 - **"…" menus** hold the rest. Group: new task, its tasks on the Board, new project here, new group
-  inside, rename, move, undo. Project: its tasks, settings, move, remove from HoneyPot.
+  inside, rename, move, undo. Project: new task, its tasks, move, edit, open the folder, remove from
+  HoneyPot.
+- **Editing stays on the page**, in a dialog. A project ("Edit the project…" in its menu): name, agents at
+  once, repositories; saved with a button, and closing with unsaved changes asks first. "All settings"
+  opens its page. A task (the pencil at the end of its line, not on a finished one): name, what to do,
+  files, links, criteria; saved by itself as on its page.
 - **Moving**: drag a line onto a group, or "Move to…", which shows the tree without the impossible
   places. **Undoing a group** destroys nothing: its content goes up one level. Both answer with a
   notice at the bottom that offers "Undo".
