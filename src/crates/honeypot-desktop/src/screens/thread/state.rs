@@ -6,10 +6,13 @@ use std::collections::{HashMap, HashSet};
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
+use super::file_page::Source;
+use super::files_drawer::Explorer;
+use super::git_actions::GitWork;
 use crate::app::Shell;
 use crate::screens::conversation::{Composer, WriteTo};
-use honeypot_client::AgentTranscript;
 use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
+use honeypot_client::{AgentTranscript, TaskPlace};
 use honeypot_ui::i18n::tr;
 use honeypot_view::tabs::{MAX_PANES, Tab, Tabs};
 use honeypot_view::thread::{ItemFilter, Place};
@@ -19,6 +22,7 @@ use honeypot_view::thread::{ItemFilter, Place};
 pub struct Page {
     pub(super) transcript: Option<AgentTranscript>,
     pub(super) document: Option<DocumentDetail>,
+    pub(super) source: Source,
     /// Long texts and tool calls unfolded, by place in the journal.
     pub(super) opened: HashSet<u64>,
     /// The whole conversation, not its last part only.
@@ -39,11 +43,13 @@ pub struct Page {
     pub(super) seen: (usize, usize),
 }
 
-/// The tabs of one task and their pages.
+/// The tabs of one task and their pages, and how the human left the sections of the column.
 #[derive(Default)]
 struct Work {
     tabs: Tabs,
     pages: HashMap<Tab, Page>,
+    explorer: Explorer,
+    git: GitWork,
 }
 
 pub struct ThreadState {
@@ -55,6 +61,9 @@ pub struct ThreadState {
     pub(super) runs: Vec<RunAgents>,
     pub(super) documents: Vec<DocumentSummary>,
     pub(super) notes: Vec<TaskNote>,
+    /// The folders where the task works, with the state of their branch.
+    pub(super) places: Vec<TaskPlace>,
+    pub(super) places_read: bool,
 
     work: Work,
     /// The tabs of the other tasks.
@@ -83,6 +92,8 @@ impl ThreadState {
             runs: Vec::new(),
             documents: Vec::new(),
             notes: Vec::new(),
+            places: Vec::new(),
+            places_read: false,
             work: Work::default(),
             kept: HashMap::new(),
             blank: Page::default(),
@@ -105,6 +116,7 @@ impl ThreadState {
             for page in left.pages.values_mut() {
                 page.transcript = None;
                 page.document = None;
+                page.source.forget();
             }
             self.kept.insert(last, left);
         }
@@ -114,15 +126,40 @@ impl ThreadState {
         self.runs.clear();
         self.documents.clear();
         self.notes.clear();
+        self.places.clear();
+        self.places_read = false;
         self.toggled.clear();
     }
 
-    /// The message boxes keep their hint from their creation: made again in the new language.
+    /// The text fields keep their hint from their creation: made again in the new language.
     pub fn forget_composers(&mut self) {
-        let works = self.kept.values_mut().chain([&mut self.work]);
-        for page in works.flat_map(|work| work.pages.values_mut()) {
-            page.message = None;
+        for work in self.kept.values_mut().chain([&mut self.work]) {
+            work.explorer.forget_search();
+            work.git.forget_form();
+            for page in work.pages.values_mut() {
+                page.message = None;
+            }
         }
+    }
+
+    pub(super) fn git(&self) -> &GitWork {
+        &self.work.git
+    }
+
+    pub(super) fn git_mut(&mut self) -> &mut GitWork {
+        &mut self.work.git
+    }
+
+    pub(super) fn git_of(&mut self, task: &TaskId) -> Option<&mut GitWork> {
+        Some(&mut self.work_of(task)?.git)
+    }
+
+    pub(super) fn explorer(&self) -> &Explorer {
+        &self.work.explorer
+    }
+
+    pub(super) fn explorer_mut(&mut self) -> &mut Explorer {
+        &mut self.work.explorer
     }
 
     pub(super) fn tabs(&self) -> &Tabs {
@@ -150,13 +187,16 @@ impl ThreadState {
         self.work.pages.entry(tab.clone()).or_default()
     }
 
-    fn page_of(&mut self, task: &TaskId, tab: &Tab) -> Option<&mut Page> {
-        let work = if self.task.as_ref() == Some(task) {
-            &mut self.work
+    fn work_of(&mut self, task: &TaskId) -> Option<&mut Work> {
+        if self.task.as_ref() == Some(task) {
+            Some(&mut self.work)
         } else {
-            self.kept.get_mut(task)?
-        };
-        work.pages.get_mut(tab)
+            self.kept.get_mut(task)
+        }
+    }
+
+    fn page_of(&mut self, task: &TaskId, tab: &Tab) -> Option<&mut Page> {
+        self.work_of(task)?.pages.get_mut(tab)
     }
 
     /// The message box of a tab; `None` when the tab was closed.

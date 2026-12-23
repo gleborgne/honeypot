@@ -3,9 +3,12 @@
 //! compiles fast.
 
 pub mod board;
+pub mod branches;
 pub mod catalog_draft;
 pub mod concierge;
+pub mod explorer;
 pub mod palette;
+pub mod source;
 pub mod style;
 pub mod tabs;
 pub mod thread;

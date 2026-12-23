@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use super::{agent, documents, home, open_tab, reload, tab_bar};
+use super::{agent, documents, file_page, home, open_tab, reload, tab_bar};
 use crate::app::{Shell, primary};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
@@ -92,7 +92,7 @@ fn pane_view(
         Tab::Home => home::render(shell, row, window, cx),
         Tab::Agent(agent) => agent::render(shell, row, agent, window, cx),
         Tab::Document(name) => documents::document(shell, row, name, cx),
-        Tab::File { .. } => div().into_any_element(),
+        Tab::File { place, path } => file_page::render(shell, &tab, place, path, cx),
     };
     div()
         .id(("pane", pane))

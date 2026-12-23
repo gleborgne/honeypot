@@ -17,12 +17,17 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row};
+use honeypot_view::branches::Step;
 use honeypot_view::tabs::Tab;
 
 mod agent;
 mod agent_list;
 mod documents;
 mod drawers;
+mod file_page;
+mod files_drawer;
+mod git_actions;
+mod git_drawer;
 mod home;
 mod page_parts;
 mod panes;
@@ -32,6 +37,7 @@ mod talk;
 mod task_list;
 mod task_rail;
 
+use drawers::Drawer;
 use page_parts::agent_chip;
 pub use state::{ThreadState, send};
 
@@ -64,6 +70,7 @@ pub fn reload(shell: &mut Shell) {
     }
     let visible: Vec<Tab> = st.tabs().visible().cloned().collect();
     for tab in visible {
+        let st = &mut shell.thread;
         match &tab {
             Tab::Home => {
                 if st.page(&tab).show_description
@@ -83,8 +90,15 @@ pub fn reload(shell: &mut Shell) {
                     st.page_mut(&tab).document = Some(document);
                 }
             }
-            Tab::File { .. } => {}
+            Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
         }
+    }
+    if let Some(places) = shell.store.keep(client.places(&task)) {
+        shell.thread.places = places;
+        shell.thread.places_read = true;
+    }
+    if Drawer::Files.is_open() {
+        files_drawer::read(shell, &task);
     }
 }
 
@@ -168,6 +182,48 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
             open_tab(shell, Tab::Home, cx);
         }
         "thread-folded" => prefs::set_tasks_folded(true),
+        "thread-files" | "thread-files-search" | "thread-file" | "thread-file-whole" => {
+            demo_drawer(shell, Drawer::Files);
+            for folder in ["", "src", "src/sessions"] {
+                shell.thread.explorer_mut().unfold("w-lot-6", folder);
+            }
+            reload(shell);
+            if name == "thread-files-search" {
+                files_drawer::look_for(shell, "loader".into(), cx);
+            } else if name != "thread-files" {
+                let file = Tab::File {
+                    place: "w-lot-6".into(),
+                    path: "src/sessions/loader.ts".into(),
+                };
+                open_tab(shell, file.clone(), cx);
+                if name == "thread-file-whole" {
+                    shell.thread.page_mut(&file).source.show_whole();
+                }
+            }
+        }
+        "thread-git" => demo_drawer(shell, Drawer::Git),
+        "thread-git-commit" | "thread-git-push" => {
+            demo_drawer(shell, Drawer::Git);
+            let step = if name == "thread-git-push" {
+                Step::Push
+            } else {
+                Step::Commit
+            };
+            git_actions::ask(shell, "w-lot-5", step, window, cx);
+        }
+        // The steps before the conflict, as a human would do them.
+        "thread-git-conflict" => {
+            demo_drawer(shell, Drawer::Git);
+            let (task, client) = (
+                TaskId::from(honeypot_client::mock::board::BIG_TASK),
+                shell.store.client.clone(),
+            );
+            let _ = client.commit_place(&task, "w-lot-5", "Wip");
+            let _ = client.push_place(&task, "w-lot-5");
+            reload(shell);
+            git_actions::ask(shell, "w-lot-5", Step::Merge, window, cx);
+            git_actions::run(shell, window, cx);
+        }
         "thread-agents-inbox" => prefs::set_agents_inbox(true),
         "thread-description" => open_description(shell, cx),
         "thread-document" => open_tab(shell, document, cx),
@@ -186,6 +242,15 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
         }
         _ => {}
     }
+}
+
+/// Only this section of the column is open.
+fn demo_drawer(shell: &mut Shell, drawer: Drawer) {
+    prefs::set_column_folded(false);
+    for (ix, one) in Drawer::ALL.into_iter().enumerate() {
+        prefs::set_drawer_open(ix, one == drawer);
+    }
+    reload(shell);
 }
 
 /// Everything, filtered by project for the list or not.
@@ -252,6 +317,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             )
             .into_any_element();
     };
+    if !folds.column && Drawer::Files.is_open() {
+        files_drawer::prepare(shell, window, cx);
+    }
     let column = if folds.column {
         drawers::strip(shell, cx)
     } else {

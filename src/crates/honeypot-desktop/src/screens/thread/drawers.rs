@@ -4,7 +4,7 @@
 use gpui_kit::*;
 use jiff::Timestamp;
 
-use super::agent_list;
+use super::{agent_list, files_drawer, git_actions, git_drawer, reload};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::{mono_label, projects_text};
@@ -12,26 +12,40 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
+use honeypot_view::branches;
 use honeypot_view::thread::{self as model, AgentGroup, AgentState};
 
 /// A section of the column. Its place in [`Drawer::ALL`] is its place in the preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Drawer {
+pub(super) enum Drawer {
     Agents,
+    Git,
+    Files,
 }
 
 impl Drawer {
-    const ALL: [Self; 1] = [Self::Agents];
+    pub(super) const ALL: [Self; 3] = [Self::Agents, Self::Git, Self::Files];
+
+    pub(super) fn is_open(self) -> bool {
+        Self::ALL
+            .iter()
+            .position(|drawer| *drawer == self)
+            .is_some_and(prefs::drawer_open)
+    }
 
     fn title(self) -> SharedString {
         match self {
             Self::Agents => tr("ui.thread.agents.title"),
+            Self::Git => tr("ui.thread.git.title"),
+            Self::Files => tr("ui.thread.files.title"),
         }
     }
 
     fn icon(self) -> AppIcon {
         match self {
             Self::Agents => AppIcon::Agent,
+            Self::Git => AppIcon::Branch,
+            Self::Files => AppIcon::Folder,
         }
     }
 }
@@ -69,6 +83,14 @@ fn agents_note(groups: &[AgentGroup]) -> Option<Note> {
     } else {
         None
     }
+}
+
+fn git_note(shell: &Shell) -> Option<Note> {
+    let note = branches::note(&shell.thread.places, git_actions::conflict_count(shell))?;
+    Some(Note {
+        text: note.text.into(),
+        alert: note.alert,
+    })
 }
 
 pub(super) fn column(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
@@ -129,6 +151,12 @@ pub(super) fn column(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
                 open.then(|| agent_list::agents(shell, &groups, cx)),
                 open.then(|| view_button(cx)),
             ),
+            Drawer::Git => (
+                git_note(shell).filter(|_| !open),
+                open.then(|| git_drawer::git(shell, cx)),
+                None,
+            ),
+            Drawer::Files => (None, open.then(|| files_drawer::files(shell, cx)), None),
         };
         let section = div()
             .flex()
@@ -177,8 +205,9 @@ fn heading(
             .role(Role::Button)
             .aria_label(drawer.title())
             .aria_expanded(open)
-            .on_click(cx.listener(move |_, _, _, cx| {
+            .on_click(cx.listener(move |this, _, _, cx| {
                 prefs::set_drawer_open(ix, !open);
+                reload(this);
                 cx.notify();
             })),
     )
@@ -245,6 +274,8 @@ pub(super) fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     for (ix, drawer) in Drawer::ALL.into_iter().enumerate() {
         let note = match drawer {
             Drawer::Agents => agents_note(&groups),
+            Drawer::Git => git_note(shell),
+            Drawer::Files => None,
         };
         let alert = note.as_ref().is_some_and(|note| note.alert);
         let mut lines = vec![drawer.title()];
@@ -254,9 +285,10 @@ pub(super) fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 .relative()
                 .child(
                     square_button(("strip", ix), drawer.icon(), lines, SquareKind::Ghost).on_click(
-                        cx.listener(move |_, _, _, cx| {
+                        cx.listener(move |this, _, _, cx| {
                             prefs::set_column_folded(false);
                             prefs::set_drawer_open(ix, true);
+                            reload(this);
                             cx.notify();
                         }),
                     ),

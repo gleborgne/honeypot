@@ -137,6 +137,15 @@ const OWN: &[(&str, &str)] = &[
     ("thread-tabs", "thread"),
     ("thread-panes", "thread"),
     ("thread-folded", "thread"),
+    // The sections of its column: the files, the branches and the steps on them.
+    ("thread-files", "thread"),
+    ("thread-files-search", "thread"),
+    ("thread-file", "thread"),
+    ("thread-file-whole", "thread"),
+    ("thread-git", "thread"),
+    ("thread-git-commit", "thread"),
+    ("thread-git-push", "thread"),
+    ("thread-git-conflict", "thread"),
 ];
 
 /// `dialog-` names of the dialogs a screen demo already opens.

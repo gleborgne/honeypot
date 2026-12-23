@@ -1,4 +1,5 @@
-//! Opens a worktree in the user's IDE or in a terminal, and a ticket link in the browser.
+//! Opens a worktree or a file in the user's IDE, a worktree in a terminal, and a ticket link in
+//! the browser.
 //!
 //! The service runs on this machine, so the directories it reports are local. Nothing waits for
 //! the program it starts; the error is a short reason for the banner.
@@ -29,24 +30,69 @@ pub fn ide_command(
 /// Opens `dir` in the user's IDE.
 pub fn open_in_ide(dir: &str) -> Result<(), String> {
     exists(dir)?;
-    let configured = std::env::var("HONEYPOT_IDE").ok();
-    let visual = std::env::var("VISUAL").ok();
-    let editor = std::env::var("EDITOR").ok();
-    let has_code = on_path("code");
+    let (program, args) = chosen_ide(dir);
+    spawn(&program, &args, None)
+}
+
+/// Opens the file `path` of `dir` in the user's IDE. Without one, shows it in its folder: the
+/// program the system would choose could run it.
+pub fn open_file_in_ide(dir: &str, path: &str) -> Result<(), String> {
+    let file: PathBuf = Path::new(dir).join(path).components().collect();
+    let name = file.display().to_string();
+    if !file.is_file() {
+        return Err(format!("{name}: not found"));
+    }
+    if has_ide() {
+        let (program, args) = chosen_ide(&name);
+        return spawn(&program, &args, None);
+    }
+    show_in_folder(&file)
+}
+
+fn ide_settings() -> [Option<String>; 3] {
+    ["HONEYPOT_IDE", "VISUAL", "EDITOR"].map(|name| std::env::var(name).ok())
+}
+
+fn has_ide() -> bool {
+    let set = |v: &Option<String>| v.as_deref().is_some_and(|v| !v.trim().is_empty());
+    ide_settings().iter().any(set) || on_path("code").is_some()
+}
+
+fn chosen_ide(target: &str) -> (String, Vec<String>) {
+    let [configured, visual, editor] = ide_settings();
     let (program, args) = ide_command(
-        dir,
+        target,
         configured.as_deref(),
         visual.as_deref(),
         editor.as_deref(),
-        has_code,
+        on_path("code").is_some(),
     );
-    // On Windows `code` is a `.cmd` script: run it through `cmd`.
-    if cfg!(windows) && program == "code" {
-        let mut all = vec!["/C".to_owned(), "code".to_owned()];
-        all.extend(args);
-        return spawn("cmd", &all, None);
-    }
-    spawn(&program, &args, None)
+    // On Windows `code` is a `.cmd` script. Started by its full path, not through `cmd /C`: a
+    // file named `a&b.ts` would else end the command and start another.
+    let program = on_path(&program).map_or(program, |found| found.display().to_string());
+    (program, args)
+}
+
+#[cfg(windows)]
+fn show_in_folder(file: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    Command::new("explorer")
+        // The file explorer has its own way to read quotes.
+        .raw_arg(format!("/select,\"{}\"", file.display()))
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("explorer: {e}"))
+}
+
+#[cfg(not(windows))]
+fn show_in_folder(file: &Path) -> Result<(), String> {
+    let folder = file.parent().unwrap_or(file).display().to_string();
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    spawn(program, &[folder], None)
 }
 
 /// Opens a terminal in `dir`.
@@ -79,17 +125,20 @@ fn exists(dir: &str) -> Result<(), String> {
     }
 }
 
-/// `name` (or `name.exe` / `name.cmd` on Windows) is in a directory of the `PATH`.
-fn on_path(name: &str) -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
-    let names: Vec<String> = if cfg!(windows) {
+/// Where `name` (or `name.exe` / `name.cmd` on Windows) is in the directories of the `PATH`.
+fn on_path(name: &str) -> Option<PathBuf> {
+    if Path::new(name).components().count() > 1 {
+        return None;
+    }
+    let names: Vec<String> = if cfg!(windows) && Path::new(name).extension().is_none() {
         vec![format!("{name}.exe"), format!("{name}.cmd")]
     } else {
         vec![name.to_owned()]
     };
-    std::env::split_paths(&path).any(|dir: PathBuf| names.iter().any(|n| dir.join(n).is_file()))
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
+        .find(|file| file.is_file())
 }
 
 fn spawn(program: &str, args: &[String], dir: Option<&Path>) -> Result<(), String> {
@@ -105,8 +154,9 @@ fn spawn(program: &str, args: &[String], dir: Option<&Path>) -> Result<(), Strin
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // No console window flashing for `cmd` itself (`start` opens the visible one).
-        if program == "cmd" || program == "rundll32" {
+        // No console window flashing for `cmd` itself (`start` opens the visible one), nor for a
+        // script.
+        if program == "cmd" || program == "rundll32" || program.ends_with(".cmd") {
             command.creation_flags(0x0800_0000);
         }
     }
@@ -130,6 +180,18 @@ mod tests {
         assert_eq!((program.as_str(), args), ("code", vec!["/w".to_owned()]));
         let (program, _) = ide_command("/w", None, None, None, false);
         assert!(["cmd", "open", "xdg-open"].contains(&program.as_str()));
+    }
+
+    #[test]
+    fn a_missing_file_is_a_short_error() {
+        let error = open_file_in_ide("/no/such/dir", "src/a.rs").unwrap_err();
+        assert!(error.contains("not found"), "{error}");
+    }
+
+    #[test]
+    fn a_program_is_looked_for_by_name_only() {
+        assert_eq!(on_path("no-such-honeypot-program"), None);
+        assert_eq!(on_path("dir/program"), None);
     }
 
     #[test]
