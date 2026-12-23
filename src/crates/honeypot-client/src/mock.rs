@@ -15,6 +15,7 @@ use honeypot_core::{ExecutionId, ExecutionStatus, ProjectId, TaskId};
 use super::*;
 
 pub mod board;
+mod places;
 pub mod task_attachments;
 
 mod concierge_calls;
@@ -65,6 +66,8 @@ struct State {
     concierge: super::concierge::MockState,
     /// Threads, agents and documents of the tasks.
     board: board::Demo,
+    /// Where the demo tasks work: folders, commits, files.
+    places: places::Demo,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -218,6 +221,7 @@ impl MockClient {
                 mock_ago,
             ),
             board: board::Demo::new(),
+            places: places::Demo::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);

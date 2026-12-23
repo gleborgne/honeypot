@@ -132,7 +132,7 @@ pub(super) fn board_task(
         progress: progress(state, card),
         agents,
         worktrees: match (card.id.as_str(), card.status) {
-            (BIG_TASK, _) => 2,
+            (BIG_TASK, _) => 3,
             (_, Some(ExecutionStatus::Succeeded | ExecutionStatus::Cancelled) | None) => 0,
             _ => 1,
         },
@@ -159,7 +159,10 @@ pub(super) fn runs(card: &TaskCard) -> Vec<TaskRun> {
 }
 
 impl State {
-    pub(super) fn card(&self, task: &TaskId) -> ClientResult<(&TaskCard, Option<Timestamp>)> {
+    pub(in crate::mock) fn card(
+        &self,
+        task: &TaskId,
+    ) -> ClientResult<(&TaskCard, Option<Timestamp>)> {
         self.tasks
             .iter()
             .map(|card| (card, None))

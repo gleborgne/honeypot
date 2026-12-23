@@ -20,6 +20,7 @@ pub mod facts;
 pub mod http;
 pub mod lifecycle;
 pub mod mock;
+pub mod places;
 pub mod settings;
 pub mod task_attachments;
 pub mod ws;
@@ -73,5 +74,9 @@ pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
 pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
     TaskInfo,
+};
+pub use places::{
+    ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile, MergeOutcome,
+    PlaceCommit, PlaceGit, PlaceKind, PlacesClient, TaskPlace,
 };
 pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};

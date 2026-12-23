@@ -1,5 +1,5 @@
 //! The demo's board. The tasks are the cards of the demo; one of them ([`BIG_TASK`], the task
-//! of the mockups) has everything: a thread, seven agents in two worktrees, documents with
+//! of the mockups) has everything: a thread, seven agents in their worktrees, documents with
 //! their items, notes. The texts are user content, in French like the mockups.
 
 use std::collections::BTreeMap;
@@ -18,8 +18,8 @@ mod documents;
 mod tasks;
 mod thread;
 
-use agents::{LOT_5, LOT_6, big_agents, runs_of};
-pub(super) use agents::{sample_agent_chats, sessions};
+pub(super) use agents::{LOT_4, LOT_5, LOT_6, sample_agent_chats, sessions};
+use agents::{big_agents, runs_of};
 use documents::{count, sample_documents, sample_notes};
 use tasks::{board_task, runs};
 use thread::{asking_agent, sample_thread, thread};
@@ -33,7 +33,7 @@ pub(super) struct Demo {
     /// Entries of the threads, besides the ones read from the cards and the decisions.
     threads: Vec<(TaskId, ThreadEntry)>,
     /// Links changed in the demo, or tasks linked to several projects.
-    links: BTreeMap<TaskId, Vec<ProjectId>>,
+    pub(super) links: BTreeMap<TaskId, Vec<ProjectId>>,
     next_entry: u32,
 }
 

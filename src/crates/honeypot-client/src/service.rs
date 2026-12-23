@@ -26,6 +26,7 @@ pub trait ServiceClient:
     + board::BoardClient
     + LifecycleClient
     + TaskAttachmentClient
+    + PlacesClient
     + Send
     + Sync
     + 'static
