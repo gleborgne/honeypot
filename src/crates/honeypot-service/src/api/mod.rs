@@ -25,6 +25,7 @@ mod thread;
 mod ws;
 
 pub(crate) use chats::resume_signed_out as resume_signed_out_chats;
+pub(crate) use control::reopen_gates;
 pub(crate) use documents::{
     install as install_document_host, part as document_part, text as document_text,
 };

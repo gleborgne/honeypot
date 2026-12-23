@@ -18,7 +18,7 @@ fn code(error: &Value) -> &str {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_interrupted_execution_resumes_from_the_step_that_did_not_finish() {
+async fn a_run_that_waited_for_a_review_asks_again_after_a_restart() {
     let env = Env::new();
     let service = env.start();
     let task = service.new_task("Resumes after a crash").await;
@@ -28,21 +28,16 @@ async fn an_interrupted_execution_resumes_from_the_step_that_did_not_finish() {
 
     let service = env.start();
     let view = service.get(&format!("/executions/{execution}")).await;
-    assert_eq!(view["status"], "interrupted");
+    assert_eq!(view["live"], true, "{view}");
+    assert_ne!(view["status"], "interrupted");
     // Each step says who works on it, with which harness and model.
     assert_eq!(view["step_agents"]["spec"][0]["name"], "fake-analyst");
     assert_eq!(view["step_agents"]["spec"][0]["harness"], "fake");
     assert_eq!(view["step_agents"]["spec"][0]["role"], "step");
     assert!(view["queue"].as_array().unwrap().is_empty());
 
-    let view = service
-        .post(&format!("/executions/{execution}/resume"), json!({}))
-        .await;
-    assert_eq!(view["live"], true, "{view}");
-    assert_ne!(view["status"], "interrupted");
-
-    // `spec` succeeded before the crash: the run starts again at the review gate,
-    // which asks again (a new request: the old one was withdrawn).
+    // `spec` succeeded before the crash: only the review gate starts again, with a new
+    // request (the old one was withdrawn).
     let item = service.wait_for_inbox().await;
     assert_eq!(item["execution"], execution.as_str());
     assert_ne!(item["request"], before["request"]);
@@ -70,6 +65,29 @@ async fn an_interrupted_execution_resumes_from_the_step_that_did_not_finish() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{error}");
     assert_eq!(code(&error), "not_running");
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_review_asked_again_after_two_restarts_ends_the_run() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Restarted twice").await;
+    let execution = service.run(&task).await;
+    service.wait_for_status(&execution, "waiting_review").await;
+    service.crash();
+    env.start().shutdown();
+
+    let service = env.start();
+    service.wait_for_status(&execution, "waiting_review").await;
+    let request = service.wait_for_inbox().await["request"].clone();
+    service
+        .post(
+            &format!("/inbox/{}/answer", request.as_str().unwrap()),
+            json!({ "kind": "approve" }),
+        )
+        .await;
+    service.wait_for_status(&execution, "succeeded").await;
     service.shutdown();
 }
 

@@ -142,6 +142,8 @@ impl Service {
         concierge::install(&core);
         tokio::spawn(api::finish_deletions(Arc::clone(&core)));
         api::apply_machine_settings(&core);
+        // Before the API answers: nobody sees these runs as interrupted.
+        api::reopen_gates(&core).await;
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));

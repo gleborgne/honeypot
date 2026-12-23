@@ -343,11 +343,18 @@ async fn websocket_streams_events_with_catch_up() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_after_a_crash_marks_the_running_execution_interrupted() {
     let env = Env::new();
-    let service = env.start();
+    let service = Running::start(env.config_with_script(
+        "turns: [{ events: [{ type: message, text: Working. }], hang: true }]",
+    ));
     let task = service.new_task("Survives a crash").await;
     let execution = service.run(&task).await;
-    service.wait_for_inbox().await;
-    // The service dies while the execution waits for a review.
+    let events = format!("/executions/{execution}/events");
+    wait_for("the agent at work", || async {
+        let events = service.get(&events).await.to_string();
+        events.contains("Working.").then_some(())
+    })
+    .await;
+    // The service dies while the agent works.
     service.crash();
 
     let service = env.start();

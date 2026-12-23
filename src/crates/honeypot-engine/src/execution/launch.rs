@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
+use honeypot_config::resolve::ResolvedStep;
 use honeypot_core::{
     ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, ProjectId, StepId, StepState,
     WorkMode, WorkspaceRepo,
@@ -236,6 +237,28 @@ impl Engine {
             ctx,
             join,
         })
+    }
+
+    /// Whether an `Interrupted` execution was only waiting for the human at a top-level
+    /// gate: resuming it asks again, and starts no agent.
+    pub fn stopped_at_gate(state: &ExecutionState) -> bool {
+        if state.lifecycle != ExecutionStatus::Interrupted {
+            return false;
+        }
+        let Ok(resolved) =
+            serde_json::from_value::<ResolvedOrchestration>(state.resolved_config.clone())
+        else {
+            return false;
+        };
+        first_unfinished(&resolved, state)
+            .and_then(|at| resolved.root.steps.get(at))
+            .is_some_and(|step| {
+                matches!(step, ResolvedStep::HumanGate(_))
+                    && state
+                        .steps
+                        .get(&StepId::from(step.id()))
+                        .is_some_and(|r| r.state == StepState::WaitingHuman)
+            })
     }
 
     /// Resumes an execution the service left `Interrupted` (a crash or a stop while it
