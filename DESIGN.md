@@ -134,6 +134,8 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   Folded into its rail, the list shows the tasks in progress and the open one.
   A task that waits for you says since when, not its progress. A permission request takes **Allow**
   and **Deny** on the spot; the tooltip of Allow holds the exact command.
+  Resting the pointer on a task that waits for you opens a light card beside it, in the rail too:
+  the whole title, then the request (commands, question and answers, steps of the plan, error).
 - **A permission request reads as a sentence**, on the Board too: what the agent says it is for, else
   the programs it runs, never the raw command line. A deletion or a push is always said first; in
   the task list it is in red.

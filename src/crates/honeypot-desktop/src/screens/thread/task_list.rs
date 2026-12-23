@@ -4,6 +4,7 @@
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
+use super::request_tip::with_request_tip;
 use super::{board, tasks_folded};
 use crate::app::Shell;
 use crate::prefs;
@@ -14,6 +15,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row, Tone};
+use honeypot_view::request_preview::request_preview;
 use honeypot_view::request_summary::tooltip_lines;
 use honeypot_view::viewmodel::Choice;
 
@@ -312,6 +314,11 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
             .mt_1()
             .ml(px(17.))
     }));
+    // The buttons keep their own tooltip: GPUI shows the innermost one.
+    let item = match request_preview(row) {
+        Some(preview) => with_request_tip(item, preview),
+        None => item,
+    };
     match (selected, yours) {
         (true, _) => item.bg(c(theme::SURFACE)).border_color(c(theme::TEXT)),
         (false, true) => item.bg(c(theme::SURFACE)).border_color(c(theme::ACCENT)),

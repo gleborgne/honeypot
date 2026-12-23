@@ -4,6 +4,7 @@ use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::*;
 
 use super::board;
+use super::request_tip::with_request_tip;
 use super::task_list::{frame, in_rail};
 use crate::app::Shell;
 use crate::prefs;
@@ -12,6 +13,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, initials};
+use honeypot_view::request_preview::request_preview;
 
 pub(super) const WIDTH: f32 = 60.;
 
@@ -116,6 +118,9 @@ fn ring(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
             .border_color(gpui_kit::transparent_black())
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
     };
+    if let Some(preview) = request_preview(row) {
+        return with_request_tip(place, preview);
+    }
     let mut lines: Vec<SharedString> = vec![task.title.clone().into()];
     for line in [&row.progress, &row.sentence] {
         if !line.is_empty() {

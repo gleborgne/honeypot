@@ -45,6 +45,7 @@ mod home_status;
 mod page_parts;
 mod panes;
 mod reading;
+mod request_tip;
 mod side_edge;
 mod state;
 mod tab_bar;

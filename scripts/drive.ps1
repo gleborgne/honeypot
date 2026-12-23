@@ -20,6 +20,9 @@
 #                            real mouse does not move; <pattern>#2 the second
 #   clickat:<x>,<y>          post a left click at that point of the window's client area, in screen pixels as the
 #                            shot: pictures are (their top-left corner is 0,0), for what has no accessible name
+#   hover:<pattern>          move the pointer over the first element whose name matches, as a message to the
+#                            application's window, and leave it there: a tooltip opens after half a second. The
+#                            real mouse does not move; <pattern>#2 the second
 #   drag:<x>,<y>,<x2>,<y2>   post a drag of the left button from one point of the window's client area to another, in
 #                            the same screen pixels, for an edge that resizes
 #   key:<key>                post a key press to the application's window (WM_KEYDOWN then WM_KEYUP): escape, enter,
@@ -209,6 +212,17 @@ try {
         [void][WinF]::ScreenToClient($main, [ref]$pt)
         PostClick $pt.X $pt.Y
         "clicked: $($b.Current.Name) at $($pt.X),$($pt.Y)"
+      }
+      'hover' {
+        $nth = 1; if ($rest -match '^(.*)#(\d+)$') { $rest = $Matches[1]; $nth = [int]$Matches[2] }
+        $b = Target $rest $nth
+        if (-not $b) { "NOT FOUND: $rest"; break }
+        if (OutOfView $b) { "OUT OF VIEW: $($b.Current.Name)"; break }
+        $r = $b.Current.BoundingRectangle
+        $pt = New-Object WinF+POINT; $pt.X = [int]($r.X + $r.Width / 2); $pt.Y = [int]($r.Y + $r.Height / 2)
+        [void][WinF]::ScreenToClient($main, [ref]$pt)
+        [void][WinF]::PostMessage($main, 0x0200, [IntPtr]::Zero, [IntPtr](($pt.Y -shl 16) -bor ($pt.X -band 0xFFFF)))   # WM_MOUSEMOVE
+        "hovered: $($b.Current.Name) at $($pt.X),$($pt.Y)"
       }
       'clickat' {
         if ($rest -notmatch '^(\d+),(\d+)$') { "BAD POINT: $rest (clickat:<x>,<y>)"; break }

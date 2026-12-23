@@ -13,6 +13,7 @@ pub mod markdown_file;
 pub mod palette;
 pub mod project_picker;
 pub mod project_tree;
+pub mod request_preview;
 pub mod request_summary;
 pub mod row_actions;
 pub mod safety_mode;

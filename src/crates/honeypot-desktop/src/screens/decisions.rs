@@ -143,7 +143,7 @@ pub fn run_choice(
     answer(shell, id, reply, None, window, cx);
 }
 
-fn kind_icon(kind: DecisionKind) -> AppIcon {
+pub(crate) fn kind_icon(kind: DecisionKind) -> AppIcon {
     match kind {
         DecisionKind::Permission => AppIcon::Permission,
         DecisionKind::Question => AppIcon::Question,
@@ -160,7 +160,7 @@ fn task_title(decision: &Decision) -> Option<String> {
     Some(decision.task_title.clone()).filter(|t| !t.is_empty())
 }
 
-fn kind_colors(kind: DecisionKind) -> (u32, u32) {
+pub(crate) fn kind_colors(kind: DecisionKind) -> (u32, u32) {
     match kind {
         DecisionKind::Permission => (theme::ACCENT, theme::TEXT),
         DecisionKind::Question => (theme::KIND_QUESTION_BG, theme::RUNNING_TEXT),
