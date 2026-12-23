@@ -689,6 +689,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 - Tasks: success criteria, attachments, **dependencies**, **scheduled launch**, link to a hand-pasted ticket.
 - Quotas: `Paused (quota)`, return detection, replacement (`fallback`) that restarts the step.
 - GPUI desktop app: kanban (global / per project; drag-and-drop to prioritize and launch), an agent's chat view (live log), inbox, `summary.md` + **read-only diff view** + global comment + "Open in IDE / terminal", free chat + "create a task", "Turn into a test" button.
+- Visual **themes** of the desktop app: light, dark or as the system; export and import of a theme as a YAML file, kept in `themes/` of the data folder (they belong to the machine, not to the root folder). Format: `DESIGN.md`.
 - Session-authenticated internal MCP: documents, notes, messages between agents, `ask_human`, permissions, `run_check`, `spawn_agent`, `complete_step`, `write_artifact`, `submit_verdict`, `propose_task`.
 - Worktree or current branch at launch; choice of repositories.
 

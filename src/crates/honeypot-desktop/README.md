@@ -32,8 +32,9 @@ else the user data folder).
 | `--url <url>` | Service URL, overrides the discovery (e.g. `http://127.0.0.1:7420`). |
 | `--token <token>` | Bearer token, overrides the token file. |
 | `--lang fr\|en` | Initial language (otherwise `honeypot_i18n::init_from_env()`). |
-| `--screen <name>` | Start on `board`, `thread`, `cockpit` (technical details), `new-task`, `review`, `chats`, `orchestrations`, `agents`, `settings`, `global-settings`, `concierge-settings`. |
+| `--screen <name>` | Start on `board`, `thread`, `cockpit` (technical details), `new-task`, `review`, `chats`, `orchestrations`, `agents`, `settings`, `global-settings`, `appearance`, `concierge-settings`. |
 | `--task <id> [--execution <id>]` | Open this task at start, and one of its older executions. |
+| `--theme system\|light\|dark` | The look for this run, instead of the one this machine remembers (`--mock`: light). |
 | `--window <W>x<H>` | Initial window size (default 1360x860). |
 | `--quiet` | For checks: no tray icon, no toast, opens no other program, closing the window quits. Set by `scripts/drive-hidden.ps1`, which runs the app on an invisible desktop. |
 
@@ -49,6 +50,7 @@ else the user data folder).
 - Tasks: `home-empty`, `task-waiting`, `task-failed-fix`, `task-not-started`, `task-not-started-options`,
   `task-activity`, `task-log-filtered`, `task-description`, `task-description-edit`,
   `task-description-empty`.
+- Appearance: `appearance-themes` (two imported themes and a broken file).
 - Dialogs and menus: `dialog-delete-task`, `dialog-new-task-paste`, `dialog-launch`, `menu-launcher`,
   `menu-project`, `tooltips`.
 
@@ -67,7 +69,7 @@ project is a label and a filter. See `DESIGN.md` at the repository root.
 - **Prepare**: the page of a task never launched, shown in the Thread.
 - **Delete the task**: a dialog that shows what would be lost.
 - **Technical details** (cockpit): steps, agents, log, diff, checkpoints of a run; opened from the Thread.
-- **Configuration**: projects, agents, orchestrations, chats, this machine, concierge.
+- **Configuration**: projects, agents, orchestrations, chats, this machine, appearance, concierge.
 
 ## Architecture
 
@@ -89,6 +91,8 @@ with the main workspace (`src/`).
   - `thread`: the Thread (agent groups, conversation blocks, document points).
   - `viewmodel`: other logic (task states, log rows, diff, ages).
   - `palette`, `style`: the colors and the icons, as names.
+  - `theme`: the light and the dark theme. `theme_file`: a theme as a YAML file. `theme_library`:
+    the imported ones, in `themes/` of the data folder.
   - `tests/service.rs`: the client against the real service, with the fake harness.
 - `honeypot-ui`: the visual toolbox. `components`: shared widgets. `theme`: colors and spacing
   (DESIGN.md token names). `i18n`: `tr`/`trf`/`trn`; the `ui.*` keys live in

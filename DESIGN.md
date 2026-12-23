@@ -69,7 +69,7 @@ service chip (only when the service has a problem), the settings button and "New
 | **Tableau / Board** (default) | `Board` | Every task at a glance, what waits for you first. |
 | **Fil / Thread** | `Thread` | One task: its conversation, its agents, its description and documents. |
 | **Projets / Projects** | `Projects` | The tree of the groups and the projects, with the tasks under each project. |
-| **Configuration** (icon button) | `Settings` and siblings | Projects, agents, orchestrations, chats, this machine, concierge (sub-navigation on the left). Comes back to the page you left. |
+| **Configuration** (icon button) | `Settings` and siblings | Projects, agents, orchestrations, chats, this machine, appearance, concierge (sub-navigation on the left). Comes back to the page you left. |
 
 Shortcuts Ctrl+1 … Ctrl+4 follow this order; Ctrl+N is "New task". The review and the technical
 details of a run are reached from a task; they are not header entries.
@@ -302,12 +302,51 @@ the wheel moves the page.
 | Configuration: chats | Free chats | `Chat.dc.html` |
 | Configuration: orchestrations | Browse and edit orchestrations | `Orchestrations.dc.html` |
 | Configuration: projects | List of the projects, then one project: only what is its own (name, limit, repos, instructions, its own agents, permissions learned for it), with a back arrow to the list | `Projet.dc.html` |
+| Configuration: appearance | Choose the theme, import, export and delete one | none |
 | Header | Logo, Board/Thread/Projects switch, settings, "New task" | `Header.dc.html` (older) |
 
 The mockups predate the Identity, Navigation, Board and Thread sections above. Where they
 disagree, this file wins.
 
+## Themes
+
+A theme holds every color, font, text size, radius and shadow of the app. HoneyPot has two, light
+and dark, and "System" follows the computer. The human picks one on the Appearance page; it applies
+at once and this machine remembers it.
+
+- **A screen never writes a color, a size or a radius.** It names a role (`theme::SURFACE`,
+  `theme::text_body()`, `theme::radius()`). The test `honeypot-view/tests/styles.rs` refuses a
+  value written by hand. Spacing is not part of a theme.
+- **A new role gets a value in both themes** (`honeypot-view/src/palette.rs`). A test checks that
+  every text reads on what is behind it, with a contrast of 4.5 at least.
+- **Dark is warm, like light.** Near-black browns, never a blue grey. A surface above another is
+  lighter. The primary button is light on dark, and honey still means "your turn" and nothing else.
+- **Check a new screen in both**: `--mock --screen <name> --theme dark`, then `light`.
+
+A theme can be exported to a YAML file, changed, and imported:
+
+```yaml
+version: 1
+name: Ocean
+base: dark          # light or dark: gives everything the file does not say
+colors:
+  bg: "#0B1620"     # always between quotes
+fonts:
+  sans: Georgia     # a font installed on the computer
+text_sizes:
+  body: 15
+radii:
+  card: 4
+shadows:
+  scrim: 0.6
+```
+
+A wrong file is refused with its line. An export has every value, so it is also the list of the
+names. Importing a theme with the name of another one replaces it.
+
 ## Color tokens
+
+The values are those of the light theme; `palette.rs` has the dark ones beside them.
 
 | Token | Value | Use |
 |-------|-------|-----|
@@ -335,6 +374,8 @@ disagree, this file wins.
 | `code-type` / `code-function` | `#6B3FA0` / `#0B5F6E` | Types and functions in source code. The other words reuse a token: keywords `write`, strings `success` text, comments `text-subtle`, values `link`, properties `running` text |
 
 ## Typography
+
+The values of HoneyPot's own themes; an imported one may change them.
 
 - **Sans:** IBM Plex Sans 400/500/600/700. Body 14px, line-height 1.5.
 - **Mono:** IBM Plex Mono 400/500. Code-like names (13px), log (12.5px), quotas (12px).
