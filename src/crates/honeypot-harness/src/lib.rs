@@ -41,6 +41,7 @@ pub mod claude;
 pub mod codex;
 pub mod doctor;
 pub mod fake;
+pub mod models;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

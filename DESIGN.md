@@ -102,6 +102,11 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
 - **Task list**: the project filter, then the groups of the Board, with the same folds, and the
   drawer **For later** at the bottom. J / K move to the next or previous task of the open groups.
   Folded into its rail, the list shows the tasks in progress and the open one.
+  A task that waits for you says since when, not its progress. A permission request takes **Allow**
+  and **Deny** on the spot; the tooltip of Allow holds the exact command.
+- **A permission request reads as a sentence**, on the Board too: what the agent says it is for, else
+  the programs it runs, never the raw command line. A deletion or a push is always said first; in
+  the task list it is in red.
 - **Agents**: shown when the task has more than one, and foldable. "The task" comes first (back to
   the conversation), then the agents either as a **tree** (without a worktree, one group per
   worktree, finished, earlier runs) or as an **inbox** (who asks you first, then latest

@@ -72,11 +72,7 @@ pub fn concierge_agent(
         text.push_str(&format!("model: {quoted}\n"));
     }
     if let Some(effort) = effort {
-        let name = serde_json::to_value(effort)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default();
-        text.push_str(&format!("effort: {name}\n"));
+        text.push_str(&format!("effort: {effort}\n"));
     }
     text.push_str(
         "tools:\n  allow: []\n\
@@ -129,12 +125,13 @@ mod tests {
 
     #[test]
     fn the_concierge_template_parses_with_no_tools() {
-        let text = concierge_agent(HarnessKind::Claude, Some("haiku: x"), Some(Effort::Low));
+        let low = Effort::new("low").unwrap();
+        let text = concierge_agent(HarnessKind::Claude, Some("haiku: x"), Some(low.clone()));
         let def: AgentDef = serde_yaml_ng::from_str(&text).unwrap();
         assert_eq!(def.name, CONCIERGE_AGENT);
         assert_eq!(def.harness, HarnessKind::Claude);
         assert_eq!(def.model.as_deref(), Some("haiku: x"));
-        assert_eq!(def.effort, Some(Effort::Low));
+        assert_eq!(def.effort, Some(low));
         assert_eq!(def.tools.allow, Some(Vec::new()));
         assert!(def.mcp_servers.is_empty());
         let instructions = def.instructions.unwrap();

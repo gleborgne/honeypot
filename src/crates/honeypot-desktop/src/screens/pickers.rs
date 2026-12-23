@@ -1,5 +1,5 @@
 //! What the forms of a task share: who does the work (one agent, or a recipe) and the projects
-//! of the task. One menu is open at a time ([`Shell::open_menu`]); a click outside or Esc
+//! of the task. The parts of a menu also serve the other forms. One menu is open at a time ([`Shell::open_menu`]); a click outside or Esc
 //! closes it.
 
 use gpui_kit::*;
@@ -7,6 +7,7 @@ use honeypot_config::{SINGLE_AGENT_PREFIX, single_agent};
 use honeypot_core::ProjectId;
 
 use crate::app::Shell;
+use crate::screens::engine_fields::ModelPlace;
 use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -36,6 +37,8 @@ pub enum Menu {
     Model(EntityId),
     /// How wide the conversations are, from the page of this agent.
     Width(u64),
+    /// The models of a harness.
+    Models(ModelPlace),
 }
 
 type PickLauncher = fn(&mut Shell, String, &mut Window, &mut Context<Shell>);
@@ -154,7 +157,7 @@ pub fn menu_title(text: SharedString) -> Div {
         .child(text)
 }
 
-fn menu_row(id: String, name: String, hint: String, selected: bool) -> Stateful<Div> {
+pub(super) fn menu_row(id: String, name: String, hint: String, selected: bool) -> Stateful<Div> {
     let row = div()
         .id(SharedString::from(id))
         .flex()

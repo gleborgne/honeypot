@@ -59,7 +59,7 @@ fn concierge_agent(def: &AgentDef, fallback: Option<ResolvedAgent>) -> ResolvedA
         name: def.name.clone(),
         harness: def.harness,
         model: def.model.clone(),
-        effort: def.effort,
+        effort: def.effort.clone(),
         instructions: def.instructions.clone(),
         skills: Vec::new(),
         skill_dirs: Default::default(),

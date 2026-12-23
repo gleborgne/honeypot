@@ -1,7 +1,7 @@
 //! Free chat (Chat.dc.html, §9): a conversation with an agent in the project's home folder,
 //! outside any task. Text and images; the agent's permission requests are answered here.
 
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use honeypot_core::{ChatId, ProjectId, RequestId};
 
@@ -13,6 +13,8 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel::{self, TagKind};
+
+mod new_chat;
 
 pub struct ChatsState {
     project: Option<ProjectId>,
@@ -156,139 +158,6 @@ fn title(summary: &ChatSummary) -> String {
     }
 }
 
-/// The panel of a new chat: agent, harness and model (§9: fixed at creation).
-fn new_chat_form(
-    st: &ChatsState,
-    usage: &[HarnessUsage],
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
-    let harnesses = viewmodel::chat_harnesses(usage);
-    let has_chat_agent = st.has_chat_agent();
-
-    let mut agents = div().flex().flex_wrap().gap_1p5().child(
-        choice(
-            "nc-agent-default",
-            tr("ui.chats.new_agent_default"),
-            st.form_agent.is_none(),
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.chats.form_agent = None;
-            cx.notify();
-        })),
-    );
-    for name in &st.agents {
-        let pick = name.clone();
-        agents = agents.child(
-            choice(
-                format!("nc-agent-{name}"),
-                name.clone(),
-                st.form_agent.as_deref() == Some(name.as_str()),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.chats.form_agent = Some(pick.clone());
-                cx.notify();
-            })),
-        );
-    }
-
-    let mut harness = div().flex().flex_wrap().gap_1p5();
-    // Without a `chat` agent there is no harness to take from the agent by default.
-    if has_chat_agent || st.form_agent.is_some() {
-        harness = harness.child(
-            choice(
-                "nc-harness-agent",
-                tr("ui.chats.new_harness_agent"),
-                st.form_harness.is_none(),
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.chats.form_harness = None;
-                cx.notify();
-            })),
-        );
-    }
-    for name in &harnesses {
-        let pick = name.clone();
-        harness = harness.child(
-            choice(
-                format!("nc-harness-{name}"),
-                name.clone(),
-                st.form_harness.as_deref() == Some(name.as_str()),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.chats.form_harness = Some(pick.clone());
-                cx.notify();
-            })),
-        );
-    }
-
-    let field = |label: SharedString, content: AnyElement| {
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(section_label(label))
-            .child(content)
-    };
-    let mut panel = card().p_3().gap_3().mb_1();
-    if !has_chat_agent {
-        panel = panel.child(muted(tr("ui.chats.new_no_agent")));
-    }
-    panel
-        .child(field(tr("ui.chats.new_agent"), agents.into_any_element()))
-        .child(field(
-            tr("ui.chats.new_harness"),
-            harness.into_any_element(),
-        ))
-        .child(field(
-            tr("ui.chats.new_model"),
-            Input::new(&st.form_model).into_any_element(),
-        ))
-        .child(
-            div()
-                .flex()
-                .gap_2()
-                .child(
-                    button("nc-create", tr("ui.chats.new_create"), BtnKind::Primary)
-                        .on_click(cx.listener(|this, _, window, cx| create_chat(this, window, cx))),
-                )
-                .child(
-                    button("nc-cancel", tr("ui.chats.new_cancel"), BtnKind::Ghost).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.chats.form_open = false;
-                            cx.notify();
-                        }),
-                    ),
-                ),
-        )
-}
-
-fn create_chat(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let st = &shell.chats;
-    let Some(project) = st.project.clone() else {
-        return;
-    };
-    let request = viewmodel::new_chat(
-        st.form_agent.as_deref(),
-        st.form_harness.as_deref(),
-        &st.form_model.read(cx).value(),
-        st.has_chat_agent(),
-        &viewmodel::chat_harnesses(&shell.store.counters.harnesses),
-    );
-    shell.call(
-        window,
-        cx,
-        move |client| client.create_chat(&project, request),
-        |shell, id, window, cx| {
-            shell.chats.selected = Some(id);
-            shell.chats.form_open = false;
-            shell
-                .chats
-                .form_model
-                .update(cx, |input, cx| input.set_value("", window, cx));
-        },
-    );
-}
-
 fn stop_chat(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(chat) = shell.chats.selected.clone() else {
         return;
@@ -365,7 +234,12 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         })),
     );
     if st.form_open {
-        list = list.child(new_chat_form(st, &shell.store.counters.harnesses, cx));
+        list = list.child(new_chat::form(
+            st,
+            &shell.store.counters.harnesses,
+            shell.open_menu,
+            cx,
+        ));
     }
     for chat in &st.list {
         let id = chat.id.clone();

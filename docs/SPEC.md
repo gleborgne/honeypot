@@ -227,9 +227,19 @@ user_settings: true      # load the user's personal settings for the harness (de
 - **Default policy**: free modification of workspace files; ask for the rest (network, deletion, git push).
 - **Overrides**: a single priority order, rightmost wins → `agent definition` < `project rules` (in `project.yaml`, including the permissions learned "in this project") < `child orchestration` < `parent orchestration`. An orchestration can change an agent's harness, model, permission policy and tools (`tools`) for one step; for `tools`, each defined field (`allow`, `deny`) replaces the one of the lower level. `skills` and `mcp_servers` are part of the agent definition and are not overridden (use another agent). Nothing is redefined when a task is launched.
 - **`tools`**: decides which built-in tools **exist** for the agent, not which are **authorized** (that is the role of `permissions`). Claude Code: `allow` → `--tools` (does not affect MCP tools; empty list = no built-in tool), `deny` → `--disallowedTools`. Never `--allowedTools`, which would pre-authorize. The tools of the HoneyPot MCP (`mcp__honeypot__*`) cannot be removed: `honeypot validate` refuses a `deny` that would hide them. With `skills` and an `allow` list, add `Skill` (warning otherwise).
-- **`mcp_servers`**: `name` (unique, `honeypot` is reserved), `type` (`stdio` by default, `http`, `sse`), then `command`/`args`/`env` (stdio) or `url`/`headers` (http, sse). They are added to the HoneyPot server; their tools are **not** pre-authorized: each call goes through the permission policy (unknown tool = ask).
+- **`mcp_servers`**: `name` (unique, `honeypot` is reserved), `type` (`stdio` by default, `http`, `sse`), then `command`/`args`/`env` (stdio) or `url`/`headers` (http, sse). They are added to the HoneyPot server; their tools are **not** pre-authorized: each call goes through the permission policy (unknown tool = ask, except with full access).
 - **`skills`**: names of `skills/<name>/` folders containing a `SKILL.md`, searched in the project then at root; an unknown name is a `honeypot validate` error. See §4 for installation.
 - **`user_settings`** (default `true`): `true` = the harness behaves as when the user launches it by hand (personal settings loaded); `false` = they are set aside and only the repository's apply (Claude Code: `--setting-sources project,local`). No effect for harnesses with no equivalent; specific to the agent, an orchestration does not override it.
+- **Safety modes**: the agent form offers four ready-made settings that fill the five rules at once. A mode is not stored: it is read back from the rules, and rules that match none show as a custom setting.
+
+  | Mode | `edit_files` | `run_commands` | `network` | `delete_files` | `git_push` |
+  |---|---|---|---|---|---|
+  | Ask for approval | `ask` | `ask` | `ask` | `ask` | `deny` |
+  | Accept edits (default) | `workspace` | `ask` | `ask` | `ask` | `deny` |
+  | Work alone | `workspace` | `allow` | `allow` | `ask` | `deny` |
+  | Full access | `allow` | `allow` | `allow` | `allow` | `allow` |
+
+  `run_commands: allow` also lets the read-only tools read outside the workspace. Full access never asks, not even for a tool the policy does not know (extra MCP servers).
 - Permission requests not covered by the policy go up to the **inbox**.
 
 ### Permissions that learn **[MVP, simple version]**

@@ -15,6 +15,12 @@
 //!   `run_commands` is not `deny`. A compound line is split and allowed only when each
 //!   of its parts is (by the built-in list or a pattern of the rule).
 //!
+//! Two policies open more than their rules say:
+//! - `run_commands: allow` also lets the read-only tools read outside the workspace: a
+//!   command could read the same file;
+//! - **full access** (the five categories on `allow`) never asks, not even for a tool the
+//!   policy cannot categorize.
+//!
 //! Permissions are a guard rail against honest mistakes, not a sandbox (§5): the
 //! categorization is heuristic (tool names of Claude Code, a `command` field…).
 
@@ -422,6 +428,23 @@ fn judge(
     }
 }
 
+fn allows(policy: &PermissionPolicy, category: Category) -> bool {
+    category.rule(policy) == Some(&PermissionRule::Mode(PermissionMode::Allow))
+}
+
+/// Every category is on `allow`: nothing is left to ask.
+fn is_full_access(policy: &PermissionPolicy) -> bool {
+    [
+        Category::EditFiles,
+        Category::RunCommands,
+        Category::Network,
+        Category::DeleteFiles,
+        Category::GitPush,
+    ]
+    .into_iter()
+    .all(|category| allows(policy, category))
+}
+
 /// Judges a request against `policy`.
 pub fn evaluate(
     policy: &PermissionPolicy,
@@ -430,10 +453,16 @@ pub fn evaluate(
     dirs: &Dirs<'_>,
 ) -> PolicyVerdict {
     if READ_TOOLS.contains(&tool) {
+        if allows(policy, Category::RunCommands) {
+            return PolicyVerdict::Allow;
+        }
         return judge_read(tool, input, dirs);
     }
     let touches = categorize(tool, input);
     if touches.is_empty() {
+        if is_full_access(policy) {
+            return PolicyVerdict::Allow;
+        }
         return PolicyVerdict::Ask;
     }
     let dialect = Dialect::of_tool(tool);

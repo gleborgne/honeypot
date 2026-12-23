@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use honeypot_core::HarnessKind;
 use honeypot_harness::antigravity::AntigravityHarness;
 use honeypot_harness::{Harness, HarnessEvent, HarnessSession, PermissionDecision, SessionSpec};
 use serde_json::{Value, json};
@@ -270,4 +271,24 @@ async fn stop_kills_the_worker_processes() {
     let after = size();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(size(), after, "the worker is still running");
+}
+
+#[tokio::test]
+async fn the_models_come_with_the_levels_of_each() {
+    let found = honeypot_harness::models::list_with(HarnessKind::Antigravity, Path::new(FAKE))
+        .await
+        .expect("models");
+    let efforts = |id: &str| found.find(id).and_then(|m| m.efforts.clone());
+    assert_eq!(found.models.len(), 2);
+    assert_eq!(efforts("neon"), Some(vec!["low".into(), "xhigh".into()]));
+    assert_eq!(efforts("team"), Some(vec![]));
+    // The default model is `neon`, with its levels.
+    assert_eq!(efforts(""), efforts("neon"));
+}
+
+#[tokio::test]
+async fn a_cli_that_stops_without_answering_is_an_error() {
+    // Asked as `opencode models`, the fake prints nothing and ends.
+    let found = honeypot_harness::models::list_with(HarnessKind::Opencode, Path::new(FAKE)).await;
+    assert!(found.is_err());
 }

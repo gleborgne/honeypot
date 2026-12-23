@@ -8,10 +8,14 @@ use super::{board, tasks_folded};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::{counts, group_color, group_heading, mono_label, projects_text};
+use crate::screens::decisions;
+use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::tr;
+use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row, Tone};
+use honeypot_view::request_summary::tooltip_lines;
+use honeypot_view::viewmodel::Choice;
 
 actions!(thread, [NextTask, PreviousTask]);
 
@@ -259,7 +263,8 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
                     .flex_none()
                     .text_size(px(theme::TEXT_META))
                     .text_color(c(theme::TEXT_SUBTLE))
-                    .child(if running {
+                    // On the human's side, how long it waits says more than the progress.
+                    .child(if running && !yours {
                         row.progress.clone()
                     } else {
                         row.when.clone()
@@ -280,6 +285,7 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
             }))
             .child(row.sentence.clone()),
     )
+    .children(permission_actions(row, cx))
     .child(
         div()
             .flex()
@@ -288,9 +294,9 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
             .gap_2()
             .pl(px(17.))
             .child(mono_label(projects_text(task)))
-            .children(running.then(|| counts(task))),
+            .children((running && !yours).then(|| counts(task))),
     )
-    .children(running.then(|| {
+    .children((running && (!yours || row.done > 0.)).then(|| {
         progress_bar(row.done, group_color(row.group))
             .h(px(3.))
             .mt_1()
@@ -303,4 +309,63 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
             .border_color(gpui_kit::transparent_black())
             .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
     }
+}
+
+/// The longest command a tooltip shows.
+const TIP_LINES: usize = 12;
+const TIP_WIDTH: usize = 110;
+
+/// "Allow" and "Deny" under a permission request: the agent goes on without opening the task. The
+/// tooltip of "Allow" holds the exact command.
+fn permission_actions(row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
+    let decision = row.decision.as_ref()?;
+    let DecisionBody::Permission { command, .. } = &decision.body else {
+        return None;
+    };
+    let mut tip = vec![tr("ui.board.ask.allow_tip")];
+    tip.extend(
+        tooltip_lines(command, TIP_WIDTH, TIP_LINES)
+            .into_iter()
+            .map(SharedString::from),
+    );
+    let act = |name: &str,
+               label: SharedString,
+               kind: BtnKind,
+               choice: Choice,
+               cx: &mut Context<Shell>| {
+        let decision: Decision = decision.clone();
+        button(format!("list-{name}-{}", row.task.id), label, kind).on_click(cx.listener(
+            move |this, _, window, cx| {
+                cx.stop_propagation();
+                decisions::run_choice(this, &decision, choice, window, cx);
+            },
+        ))
+    };
+    Some(
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .pl(px(17.))
+            .py_1()
+            .child(with_tooltip_lines(
+                act(
+                    "allow",
+                    tr("ui.board.act.allow"),
+                    BtnKind::Primary,
+                    Choice::AllowOnce,
+                    cx,
+                ),
+                tip,
+            ))
+            .child(act(
+                "deny",
+                tr("ui.board.act.deny"),
+                BtnKind::Secondary,
+                Choice::Deny,
+                cx,
+            ))
+            .children((row.more > 0).then(|| muted(trn("ui.board.more", row.more)))),
+    )
 }

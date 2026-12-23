@@ -17,6 +17,7 @@
 //! - [`usage`]: what refers to an agent or orchestration ("used by").
 //! - [`templates`]: starting points for new agents and orchestrations.
 
+pub mod effort;
 pub mod loader;
 pub mod model;
 pub mod resolve;

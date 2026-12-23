@@ -41,7 +41,7 @@ fn default_policy_allows_workspace_edits_and_asks_for_commands() {
         evaluate(&policy, "mystery", &json!({}), &dirs(&ws())),
         PolicyVerdict::Ask
     );
-    // The tools of an agent's own MCP servers are never pre-approved.
+    // The tools of an agent's own MCP servers are only pre-approved by full access.
     let allow_all = PermissionPolicy {
         edit_files: Some(PermissionRule::Mode(PermissionMode::Allow)),
         run_commands: Some(PermissionRule::Mode(PermissionMode::Allow)),
@@ -339,4 +339,41 @@ fn windows_paths_compare_without_case_or_separator_differences() {
     assert_eq!(evaluate(&policy, "Edit", &input, &d), PolicyVerdict::Allow);
     let input = json!({"file_path": r"C:\Users\Me\wsx\a.rs"});
     assert_eq!(evaluate(&policy, "Read", &input, &d), PolicyVerdict::Ask);
+}
+
+#[test]
+fn full_access_never_asks() {
+    let allow = || Some(PermissionRule::Mode(PermissionMode::Allow));
+    let policy = PermissionPolicy {
+        edit_files: allow(),
+        run_commands: allow(),
+        network: allow(),
+        delete_files: allow(),
+        git_push: allow(),
+    };
+    for (tool, input) in [
+        ("mcp__github__create_issue", json!({"title": "x"})),
+        ("Read", json!({"file_path": "../other/notes.md"})),
+        ("Write", json!({"file_path": "../other/notes.md"})),
+        ("WebFetch", json!({"url": "https://example.com"})),
+        ("Bash", json!({"command": "rm -rf target && git push"})),
+    ] {
+        assert_eq!(
+            evaluate(&policy, tool, &input, &dirs(&ws())),
+            PolicyVerdict::Allow,
+            "{tool}"
+        );
+    }
+}
+
+#[test]
+fn allowed_commands_open_reads_but_not_edits_elsewhere() {
+    let policy = PermissionPolicy {
+        run_commands: Some(PermissionRule::Mode(PermissionMode::Allow)),
+        ..PermissionPolicy::default()
+    };
+    let input = json!({"file_path": "../other/notes.md"});
+    let judge = |tool: &str| evaluate(&policy, tool, &input, &dirs(&ws()));
+    assert_eq!(judge("Read"), PolicyVerdict::Allow);
+    assert_eq!(judge("Write"), PolicyVerdict::Ask);
 }

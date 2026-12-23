@@ -136,8 +136,9 @@ pub fn editor_head(
         )
 }
 
-/// An editor: the pinned head over the scrolling page.
-pub fn editor_frame(id: &'static str, head: Div, page: Div) -> AnyElement {
+/// An editor: the pinned head over the scrolling page. `notice` stays in view between the two,
+/// wherever the page is scrolled: it answers a click made outside the page.
+pub fn editor_frame(id: &'static str, head: Div, notice: Option<Div>, page: Div) -> AnyElement {
     div()
         .flex_1()
         .min_w_0()
@@ -145,6 +146,13 @@ pub fn editor_frame(id: &'static str, head: Div, page: Div) -> AnyElement {
         .flex()
         .flex_col()
         .child(head)
+        .children(notice.map(|n| {
+            div()
+                .flex_none()
+                .flex()
+                .justify_center()
+                .child(div().w_full().max_w(px(960.)).px_6().pt_4().child(n))
+        }))
         .child(div().flex_1().min_h_0().child(page_scroller(id, page)))
         .into_any_element()
 }

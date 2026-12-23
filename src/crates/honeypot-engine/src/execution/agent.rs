@@ -104,10 +104,7 @@ fn role_name(role: Role) -> &'static str {
 }
 
 pub(crate) fn effort_name(agent: &ResolvedAgent) -> Option<String> {
-    agent
-        .effort
-        .and_then(|e| serde_json::to_value(e).ok())
-        .and_then(|v| v.as_str().map(str::to_owned))
+    agent.effort.clone().map(String::from)
 }
 
 /// Refuses the messages written once the agent is over, however it ends.

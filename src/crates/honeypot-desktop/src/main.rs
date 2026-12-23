@@ -51,6 +51,7 @@ mod demo;
 mod editor;
 mod focus;
 mod harness_check;
+mod harness_models;
 mod notify;
 mod opener;
 mod prefs;
@@ -216,6 +217,7 @@ fn main() {
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = demo::startup_service(args.screen.as_deref());
         harness_check::set_fixed(demo::mock_harnesses(args.screen.as_deref()));
+        harness_models::set_mock();
         // Some screens need a demo in a given state (nothing waits, a review without verdict).
         args.screen = args.screen.map(|s| demo::canonical(&s).to_owned());
         screens::catalog_kit::set_demo(args.screen.clone());

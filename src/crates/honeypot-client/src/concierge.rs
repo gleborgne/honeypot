@@ -69,7 +69,7 @@ pub struct ConciergeAgent {
     pub harness: String,
     #[serde(default)]
     pub model: Option<String>,
-    /// `low`, `medium`, `high`, `max`.
+    /// A level of the harness: `low`, `high`, `xhigh`…
     #[serde(default)]
     pub effort: Option<String>,
     /// The name of another agent.

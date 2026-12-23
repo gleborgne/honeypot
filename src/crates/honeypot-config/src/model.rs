@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+pub use crate::effort::Effort;
 use honeypot_core::HarnessKind;
 pub use honeypot_core::{McpServer, McpTransport, ToolSelection};
 use schemars::JsonSchema;
@@ -59,7 +60,7 @@ pub struct AgentDef {
     pub harness: HarnessKind,
     #[serde(default)]
     pub model: Option<String>,
-    /// Effort level, if the harness supports it.
+    /// Effort level, if the harness supports it. The levels are those of the harness.
     #[serde(default)]
     pub effort: Option<Effort>,
     #[serde(default)]
@@ -95,15 +96,6 @@ pub struct AgentDef {
 
 fn default_true() -> bool {
     true
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Effort {
-    Low,
-    Medium,
-    High,
-    Max,
 }
 
 /// Permission policy. A missing field = unspecified (the next level decides).

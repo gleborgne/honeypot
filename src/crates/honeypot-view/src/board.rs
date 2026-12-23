@@ -5,6 +5,7 @@
 use honeypot_core::{ExecutionStatus, KanbanColumn, ProjectId, TaskId};
 use jiff::Timestamp;
 
+use crate::request_summary::{irreversible, permission_sentence};
 use crate::viewmodel::{self, TaskState};
 use honeypot_client::board::{BoardTask, TaskProgress};
 use honeypot_client::{Decision, DecisionBody, TaskCard};
@@ -227,8 +228,11 @@ fn row(
     let (group, sentence, tone) = if task.closed_at.is_some() {
         (Group::DoneEarlier, tr("ui.board.say.closed"), Tone::Plain)
     } else if let Some(first) = yours.first() {
-        let tone = match first.body {
+        let tone = match &first.body {
             DecisionBody::StepFailure { .. } => Tone::Alert,
+            DecisionBody::Permission { tool, input, .. } if irreversible(tool, input) => {
+                Tone::Alert
+            }
             _ => Tone::Plain,
         };
         (Group::YourTurn, decision_text(first), tone)
@@ -374,10 +378,13 @@ fn working(task: &BoardTask) -> String {
 /// What the human reads on the card of a request.
 pub fn decision_text(decision: &Decision) -> String {
     let text: String = match &decision.body {
-        DecisionBody::Permission { agent, command, .. } => trf(
-            "ui.board.ask.permission",
-            &[("agent", agent.clone()), ("command", first_line(command))],
-        ),
+        DecisionBody::Permission {
+            agent,
+            command,
+            reason,
+            tool,
+            input,
+        } => permission_sentence(agent, tool, input, command, reason),
         DecisionBody::Question { text, .. } => text.trim().to_owned(),
         DecisionBody::PlanReview { steps, .. } => match steps.len() {
             0 => tr("ui.board.ask.plan"),
