@@ -18,9 +18,10 @@
 //!
 //! Projects:
 //! - `POST /projects` `{id?, config: ProjectConfig}`: creates `projects/<id>/project.yaml` and an
-//!   empty `AGENTS.md`, then adds the project. `id` defaults to a slug of `config.name`.
-//!   201 `{id, created: true, path, hash}`; 409 `config_exists`. (`{id}` alone adds an existing
-//!   project, as before.)
+//!   empty `AGENTS.md`, then adds the project. Without `id`, a free one is made from
+//!   `config.name` (`apis`, `apis-2`…): names may repeat, ids do not.
+//!   201 `{id, created: true, path, hash}`; 409 `config_exists` when the given `id` is used.
+//!   (`{id}` alone adds an existing project, as before.)
 //! - `GET /projects/{p}/config`: `{id, path, hash, text, config, prompt: {path, hash|null, text}}`.
 //! - `PUT /projects/{p}/config` `{hash, config}`: `Saved`. Top-level keys that did not change
 //!   keep their text and comments; comments inside a changed key are lost.

@@ -34,9 +34,17 @@ impl ConfigClient for MockClient {
         id: Option<&str>,
         config: &ProjectConfigDraft,
     ) -> ClientResult<WriteOutcome<ProjectId>> {
-        let id = ProjectId::from(id.map_or_else(|| slug(&config.name), str::to_owned));
-        {
+        let id = {
             let mut s = self.config_state();
+            // As the service: without an id, a free one is made from the name.
+            let base = slug(&config.name);
+            let free = || {
+                let numbered = (2..).map(|n| format!("{base}-{n}"));
+                let mut ids = std::iter::once(base.clone()).chain(numbered);
+                ids.find(|id| !s.projects.contains_key(&ProjectId::from(id.as_str())))
+            };
+            let id = id.map(str::to_owned).or_else(free).unwrap_or_default();
+            let id = ProjectId::from(id);
             if s.projects.contains_key(&id) {
                 return Err(ClientError::Api {
                     code: "config_exists".into(),
@@ -52,7 +60,8 @@ impl ConfigClient for MockClient {
             }
             s.projects
                 .insert(id.clone(), (config.clone(), String::new()));
-        }
+            id
+        };
         self.add_mock_project(&id);
         Ok(WriteOutcome::Saved(id))
     }

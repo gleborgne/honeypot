@@ -19,6 +19,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::dropped_folder::{folders, in_git, name_of, same_folder};
+use honeypot_view::namesakes;
 use honeypot_view::project_picker;
 use honeypot_view::project_tree::Node;
 
@@ -135,7 +136,7 @@ fn look_at(shell: &mut Shell, paths: Vec<PathBuf>, window: &mut Window, cx: &mut
         .store
         .projects
         .iter()
-        .map(|p| (p.id.clone(), p.label()))
+        .map(|p| (p.id.clone(), shell.store.project_name(&p.id)))
         .collect();
     shell.call(
         window,
@@ -199,15 +200,23 @@ fn add(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     cx.notify();
-    let mut nameless = false;
-    let mut wanted = Vec::new();
+    let (projects, tree) = (&shell.store.projects, &shell.store.tree);
+    let mut wanted: Vec<(String, PathBuf)> = Vec::new();
     for folder in &mut dialog.folders {
         let name = folder.name.read(cx).value().trim().to_owned();
-        folder.error = name.is_empty().then(|| tr("ui.folder.need_name"));
-        nameless |= name.is_empty();
+        let twin = |(other, _): &(String, PathBuf)| other.to_lowercase() == name.to_lowercase();
+        folder.error = if name.is_empty() {
+            Some(tr("ui.folder.need_name"))
+        } else if wanted.iter().any(twin)
+            || namesakes::is_taken(&name, dialog.group.as_ref(), projects, tree)
+        {
+            Some(tr("ui.folder.name_taken"))
+        } else {
+            None
+        };
         wanted.push((name, folder.path.clone()));
     }
-    if nameless {
+    if dialog.folders.iter().any(|f| f.error.is_some()) {
         return;
     }
     dialog.busy = true;

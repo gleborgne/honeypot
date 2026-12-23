@@ -42,12 +42,7 @@ pub fn refresh(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) 
 
 /// The name of a project (`project.yaml`), as the service lists it; its id while unknown.
 pub fn project_name(shell: &Shell, project: &ProjectId) -> String {
-    shell
-        .store
-        .projects
-        .iter()
-        .find(|p| &p.id == project)
-        .map_or_else(|| project.to_string(), ProjectSummary::label)
+    shell.store.project_name(project)
 }
 
 type ProjectRead = (

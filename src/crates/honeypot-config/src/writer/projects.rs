@@ -5,11 +5,30 @@ use std::path::{Path, PathBuf};
 
 use super::{
     Candidate, FileKind, RootWriter, SCHEMA_HEADER, Saved, WriteError, check_unchanged,
-    content_hash, is_valid_name, parse_text, write_atomic,
+    content_hash, is_valid_name, parse_text, slugify, write_atomic,
 };
 use crate::model::ProjectConfig;
 
 impl RootWriter<'_> {
+    /// A free folder name for a project called `name`: `apis`, else `apis-2`, `apis-3`…
+    /// Two projects may have the same name, in different groups.
+    pub fn free_project_key(&self, name: &str) -> String {
+        let base = slugify(name);
+        if !is_valid_name(&base) || !self.project_dir(&base).exists() {
+            return base;
+        }
+        // Room for the number: a key has at most 64 characters, all ASCII here.
+        let short = base[..base.len().min(58)].trim_end_matches('-');
+        let mut number = 2;
+        loop {
+            let key = format!("{short}-{number}");
+            if !self.project_dir(&key).exists() {
+                return key;
+            }
+            number += 1;
+        }
+    }
+
     /// Creates `projects/<key>/` with `project.yaml` and an empty `AGENTS.md`.
     pub fn create_project(&self, key: &str, config: &ProjectConfig) -> Result<Saved, WriteError> {
         if !is_valid_name(key) {

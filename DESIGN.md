@@ -124,6 +124,9 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   folder) and the group; dropped on a group of the tree, that group is already chosen. Several
   folders make one project each, in the same group. "More options" opens the full form with the same
   values. Files alone do nothing, except where a task takes attachments.
+- **Two projects may have the same name**, in different groups. Where the group is not in sight (cards,
+  chips, filter), such a project says it: "master / apis". The same name twice in one group is refused
+  when a folder is dropped.
 
 ## Thread
 
