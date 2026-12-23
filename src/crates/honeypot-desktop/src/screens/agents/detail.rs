@@ -115,7 +115,8 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(harness_label(&harness)),
         );
-        if let Some(model) = form.base.model.clone() {
+        let model = form.model.read(cx).value().trim().to_owned();
+        if !model.is_empty() {
             meta = meta.child(div().child(model));
         }
         meta = meta.children(harness_health_tag(&harness, &health));

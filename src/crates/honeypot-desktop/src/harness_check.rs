@@ -157,11 +157,14 @@ pub fn notice(missing: &[String]) -> Option<SharedString> {
     }
 }
 
-/// `claude-code` and other spellings of the YAML (`HarnessKind` names win).
+/// `claude-code` and other spellings of the YAML, and the product name shown on screen
+/// (`HarnessKind` names win).
 pub fn normalize(name: &str) -> String {
     let name = name.trim().to_ascii_lowercase();
     match name.as_str() {
-        "claude-code" | "claude_code" | "claudecode" => HarnessKind::Claude.to_string(),
+        "claude-code" | "claude_code" | "claude code" | "claudecode" => {
+            HarnessKind::Claude.to_string()
+        }
         _ => name,
     }
 }
@@ -220,6 +223,13 @@ mod tests {
             missing_among(&[health("claude", false)], &["claude-code"]),
             ["claude"]
         );
+    }
+
+    #[test]
+    fn the_product_name_is_understood_too() {
+        for harness in KNOWN {
+            assert_eq!(normalize(label(harness)), harness);
+        }
     }
 
     #[test]

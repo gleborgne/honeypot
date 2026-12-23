@@ -184,6 +184,13 @@ The interface can create, modify and delete projects (`project.yaml`, `AGENTS.md
 - Comments are kept as far as possible (unchanged keys keep their text; the orchestration editor works on the raw text).
 - Deleting an agent or orchestration that is still used asks for confirmation, with the list of what uses it. Deleting a project **never** touches its repositories; also erasing its home folder is an explicit choice.
 
+### Models and effort
+The forms (agent, concierge, new chat) ask **the harness itself** for its models and the effort levels of each: no list is written in HoneyPot.
+- The CLI is run in the temporary folder, with **no LLM call**, and killed after its answer. The answer is kept for the life of the app; opening the list reads it again after 10 minutes, or at once after a failure.
+- The model stays a free text: a name absent from the list is accepted. No list (harness not installed, no answer): the name is typed by hand and the usual levels are offered (low, medium, high, max).
+- Changing the harness puts the model back to its default, and the effort too when the new model does not offer it.
+- `effort` accepts any lowercase word. `honeypot validate` cannot tell a typo from a new level: the harness decides.
+
 ### System prompt and skills
 HoneyPot **translates**: you write once (`AGENTS.md` + skills in `SKILL.md` format), and at launch HoneyPot generates the prompt and skills where each harness expects them (e.g. `CLAUDE.md` / `.claude/skills` for Claude, `AGENTS.md` for Codex…) **in the agent's session directory** (by copy or through dedicated CLI flags — no Windows symlinks, no write in the shared home folder nor in git repositories). So several agents with different skills can run in parallel on the same project without collision.
 
@@ -198,7 +205,7 @@ An agent is defined in YAML:
 name: dev
 harness: claude          # claude | codex | antigravity | opencode | pi
 model: sonnet
-effort: medium           # if the harness supports it
+effort: medium           # a level of the harness and model (low, high, xhigh…), if it has any
 instructions: |
   You are a developer. You implement the part of the plan that is entrusted to you…
 skills: [tdd, project-conventions]   # folders skills/<name>/SKILL.md (root or project)
@@ -561,7 +568,7 @@ when it was not the human.
 
 ## 9. Free chat
 
-- Open a chat in a project by choosing **harness + model** (fixed at creation: a conversation does not transfer from one harness to another).
+- Open a chat in a project by choosing **harness + model** (the list of §4, "Models and effort"; fixed at creation: a conversation does not transfer from one harness to another).
 - A chat always belongs to a project: its **home folder is the project's** (`AGENTS.md` prompt, skills).
 - **Exception to the session-directory rule**: the chat agent **starts directly in the home folder**. It has access to the project's repositories (additional directories) and works on the **current branch**.
 - As for direct launch inside a repository, the harness-specific config (prompt, skills, MCP, permissions) goes through CLI options: HoneyPot writes no generated file (`CLAUDE.md`, `.claude/skills`…) in the home folder.
@@ -841,7 +848,7 @@ Rules of the `act` mode:
 - **Inbox**: the concierge's note above each decision, with "Take this answer"; the "Stuck task" alerts.
 - **"Ask the concierge" panel**: a question field and the answers, modeled on the free chat (§9).
 - **Task activity**: the concierge's actions, with their icon and reason.
-- **Settings**: a Concierge page: enable / turn off, **harness and model** (lists, as when creating a chat, §9), effort, replacement, level, actions, digest time, budget, thresholds, today's consumption. An "Open in my editor" link opens `agents/concierge.yaml` for the instructions.
+- **Settings**: a Concierge page: enable / turn off, **harness and model** (lists, as when creating a chat, §9), effort (the levels of that model), replacement, level, actions, digest time, budget, thresholds, today's consumption. An "Open in my editor" link opens `agents/concierge.yaml` for the instructions.
 - **Mobile [V1.2]**: the daily digest becomes the first view.
 
 ### Breakdown (each step is usable on its own)
