@@ -75,7 +75,7 @@ pub struct Row {
     pub done: f32,
     /// The progress in words: `≈ 55 %`, "step 2 of 5", "not started".
     pub progress: String,
-    /// Since when, or at what time for a finished task.
+    /// Since when, at what time for a finished task, or how long ago a draft was written.
     pub when: String,
 }
 
@@ -321,6 +321,11 @@ fn row(
         Group::YourTurn if !yours.is_empty() => viewmodel::format_duration(yours[0].minutes_ago),
         Group::Closed => span(task.closed_at.unwrap_or(task.updated_at), now),
         Group::Moving => span(started.unwrap_or(task.created_at), now),
+        // Nothing runs: a bare "24 s" would read as a stopwatch. Say when it was last written.
+        Group::Later => {
+            let minutes = viewmodel::seconds_since(task.updated_at, now) / 60;
+            viewmodel::format_age(minutes.min(u32::MAX as u64) as u32)
+        }
         _ => span(task.updated_at, now),
     };
     Row {
@@ -580,6 +585,24 @@ mod tests {
         let later = view(&data, None).later;
         let row = later.iter().find(|r| r.task.id.as_str() == "t-certificats");
         assert_eq!(row.unwrap().sentence, tr("ui.board.say.title_only"));
+    }
+
+    #[test]
+    fn a_draft_says_its_age_not_a_running_time() {
+        let mut data = data();
+        let id = TaskId::from("t-certificats");
+        let at = data.tasks.iter().position(|t| t.id == id).unwrap();
+        let now = Timestamp::now();
+        let mut when = |seconds: i64| {
+            data.tasks[at].updated_at = now - jiff::SignedDuration::from_secs(seconds);
+            let b = board(&data.tasks, &data.cards, &data.inbox, None, now);
+            let row = b.find(&id).unwrap();
+            assert_eq!(row.group, Group::Later);
+            row.when.clone()
+        };
+        assert_eq!(when(24), tr("ui.time.now"));
+        assert_eq!(when(5 * 60), trn("ui.time.minutes_ago", 5u32));
+        assert_eq!(when(2 * 86_400), trn("ui.time.days_ago", 2u32));
     }
 
     #[test]

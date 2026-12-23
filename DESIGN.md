@@ -97,8 +97,9 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first.
 - **For later** is a drawer at the bottom, outside the scroll: one line when folded, half of the page
-  at most when open. It holds the tasks not started (the last line written in them, a launch icon),
-  then the tasks the agents propose.
+  at most when open. It holds the tasks not started (the last line written in them, how long ago,
+  a launch icon), then the tasks the agents propose. The age reads "just now" or "5 min ago", never
+  a bare count of seconds: nothing runs, so nothing must look like a stopwatch.
 - Tasks stopped together offer one "resume all" button.
 
 ## Projects
