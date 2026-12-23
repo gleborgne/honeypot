@@ -104,6 +104,12 @@ pub fn open_terminal(dir: &str) -> Result<(), String> {
     crate::editor::open_terminal(dir)
 }
 
+/// Opens a terminal in the folder `folder` of `dir` (`/` between names, empty for `dir` itself).
+pub fn open_terminal_in(dir: &str, folder: &str) -> Result<(), String> {
+    let path: PathBuf = Path::new(dir).join(folder).components().collect();
+    open_terminal(&path.display().to_string())
+}
+
 /// Opens a file or a folder with the program the system chooses.
 pub fn open_with_system(path: &Path, cx: &gpui_kit::App) {
     if !crate::quiet::skips_opening(&path.display().to_string()) {
@@ -193,6 +199,12 @@ mod tests {
         assert_eq!((program.as_str(), args), ("code", vec!["/w".to_owned()]));
         let (program, _) = ide_command("/w", None, None, None, false);
         assert!(["cmd", "open", "xdg-open"].contains(&program.as_str()));
+    }
+
+    #[test]
+    fn a_terminal_in_a_missing_folder_is_a_short_error() {
+        let error = open_terminal_in("/no/such/dir", "src/app").unwrap_err();
+        assert!(error.ends_with("app: not found"), "{error}");
     }
 
     #[test]

@@ -274,10 +274,15 @@ fn row_view(shell: &Shell, ix: usize, row: &FileRow, cx: &mut Context<Shell>) ->
     });
     // A file lines up with the icon of the folders beside it, not with their chevron.
     let blank = (file && row.at.is_none()).then(|| div().flex_none().w(px(ICON_SMALL)));
+    let group = SharedString::from(format!("file-row-{ix}"));
+    let terminal = (!file)
+        .then(|| terminal_icon(shell, ix, row, &group, cx))
+        .flatten();
     let spot = row.spot.clone();
     let mut item = focusable(
         div()
             .id(("file-row", ix))
+            .group(group)
             .flex()
             .w_full()
             .items_center()
@@ -316,6 +321,7 @@ fn row_view(shell: &Shell, ix: usize, row: &FileRow, cx: &mut Context<Shell>) ->
             .text_color(c(theme::TEXT_SUBTLE))
             .child(at)
     }))
+    .children(terminal)
     .children(end.map(|end| end.flex_none().text_size(px(theme::TEXT_META))));
     if !file {
         item = item.aria_expanded(row.open);
@@ -326,4 +332,39 @@ fn row_view(shell: &Shell, ix: usize, row: &FileRow, cx: &mut Context<Shell>) ->
     } else {
         item.hover(|s| s.bg(c(theme::SURFACE_MUTED)))
     }
+}
+
+/// Opens a terminal in the folder of a line. Always there on a place; on a folder inside it, only
+/// under the pointer or with the focus.
+fn terminal_icon(
+    shell: &Shell,
+    ix: usize,
+    row: &FileRow,
+    group: &SharedString,
+    cx: &mut Context<Shell>,
+) -> Option<Stateful<Div>> {
+    let (place, folder) = &row.spot;
+    let place = shell.thread.places.iter().find(|p| p.id == *place)?;
+    let (dir, folder) = (place.path.clone(), folder.clone());
+    let button = icon_button(
+        ("file-terminal", ix),
+        AppIcon::Terminal,
+        tr("ui.icons.open_terminal"),
+        IconBtnKind::Ghost,
+    )
+    .on_click(cx.listener(move |this, _, _, cx| {
+        // Not a click on the line: the folder stays as it is.
+        cx.stop_propagation();
+        this.store.error = crate::opener::open_terminal_in(&dir, &folder)
+            .err()
+            .map(Into::into);
+        cx.notify();
+    }));
+    Some(match row.kind {
+        RowKind::Place(_) => button,
+        _ => button
+            .opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
+    })
 }
