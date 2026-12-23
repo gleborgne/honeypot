@@ -1,5 +1,5 @@
-//! What the task is about: its description, the documents the agents publish, their notes, the
-//! linked projects. And one document: the points to handle, or its text.
+//! Parts of the first page: the documents the agents publish, their notes, the linked projects.
+//! And one document: the points to handle, or its text.
 
 use gpui_kit::*;
 use honeypot_core::{Actor, ItemStatus, TaskId};
@@ -8,8 +8,8 @@ use jiff::Timestamp;
 use super::open_tab;
 use super::page_parts::{COLUMN, PAGE_SIDE, agent_chip, page_choice, page_heading, segment_line};
 use crate::app::Shell;
+use crate::screens::link_picker;
 use crate::screens::pickers::Place;
-use crate::screens::{description, link_picker, prepare};
 use honeypot_client::Links;
 use honeypot_client::board::{DocumentDetail, DocumentItem, DocumentSummary};
 use honeypot_ui::components::*;
@@ -29,7 +29,7 @@ fn signature(document: &DocumentSummary) -> String {
     )
 }
 
-fn heading(text: SharedString) -> Div {
+pub(super) fn heading(text: SharedString) -> Div {
     div()
         .text_size(px(15.))
         .font_weight(FontWeight::SEMIBOLD)
@@ -40,41 +40,23 @@ fn section(title: SharedString) -> Div {
     div().flex().flex_col().gap_3().child(heading(title))
 }
 
-// ---------------------------------------------------------------- the description
+// ---------------------------------------------------------------- on the first page
 
-/// What the unfolded description shows on the first page.
-pub(super) fn description(
-    shell: &mut Shell,
-    row: &Row,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> Div {
-    let text = match shell.store.task(&row.task.id).cloned() {
-        Some(card) => description::panel(shell, &card, window, cx),
-        // A closed task: nothing to write any more.
-        None => markdown("closed-description", row.task.description.clone())
-            .selectable(true)
-            .into_any_element(),
-    };
-    let mut column = div().flex().flex_col().w_full().gap(px(28.)).child(text);
-    if !shell.thread.documents.is_empty() {
-        let mut list = card().overflow_hidden();
-        for (ix, document) in shell.thread.documents.iter().enumerate() {
-            let line = document_row(document, cx);
-            list = list.child(if ix > 0 {
-                line.border_t_1().border_color(c(theme::BORDER))
-            } else {
-                line
-            });
-        }
-        column = column.child(section(tr("ui.thread.documents")).child(list));
+/// The documents the agents published.
+pub(super) fn published(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    if shell.thread.documents.is_empty() {
+        return None;
     }
-    if !shell.thread.notes.is_empty() {
-        column = column.child(notes(shell, cx));
+    let mut list = card().overflow_hidden();
+    for (ix, document) in shell.thread.documents.iter().enumerate() {
+        let line = document_row(document, cx);
+        list = list.child(if ix > 0 {
+            line.border_t_1().border_color(c(theme::BORDER))
+        } else {
+            line
+        });
     }
-    column
-        .child(projects(shell, row, cx))
-        .child(prepare::details(shell, &row.task, window, cx))
+    Some(section(tr("ui.thread.documents")).child(list))
 }
 
 fn document_row(document: &DocumentSummary, cx: &mut Context<Shell>) -> Stateful<Div> {
@@ -90,8 +72,10 @@ fn document_row(document: &DocumentSummary, cx: &mut Context<Shell>) -> Stateful
         }
         div()
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap_3()
+            .gap_x_3()
+            .gap_y_1()
             .pt_1p5()
             .children(
                 (counts.total <= 30)
@@ -156,7 +140,10 @@ fn document_row(document: &DocumentSummary, cx: &mut Context<Shell>) -> Stateful
 }
 
 /// What the agents wrote for each other: folded, it is not meant for the human.
-fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+pub(super) fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    if shell.thread.notes.is_empty() {
+        return None;
+    }
     let open = shell.thread.page(&Tab::Home).show_notes;
     let title = trn("ui.thread.notes", shell.thread.notes.len());
     let head = focusable(
@@ -209,7 +196,7 @@ fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             );
         }
     }
-    column
+    Some(column)
 }
 
 fn set_links(shell: &mut Shell, links: Links, window: &mut Window, cx: &mut Context<Shell>) {
@@ -224,7 +211,7 @@ fn set_links(shell: &mut Shell, links: Links, window: &mut Window, cx: &mut Cont
 }
 
 /// The groups and projects of the task: remove one, add one. A closed task only names them.
-fn projects(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
+pub(super) fn projects(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let linked = row.task.links();
     let block = section(tr("ui.thread.projects"));
     if row.task.closed_at.is_some() {

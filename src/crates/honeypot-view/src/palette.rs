@@ -49,5 +49,8 @@ pub const CODE_PROPERTY: u32 = RUNNING_TEXT;
 /// Decision inbox: question and review icon backgrounds.
 pub const KIND_QUESTION_BG: u32 = 0xE3ECFF;
 pub const KIND_REVIEW_BG: u32 = 0xEDE6FF;
+/// What is said to the human, then what the human says, in the conversation of a task.
+pub const BUBBLE: u32 = SURFACE_MUTED;
+pub const BUBBLE_YOU: u32 = 0xDCE8FF;
 /// Card of a task that waits for the human ("your-turn").
 pub const YOUR_TURN_BG: u32 = 0xFDF1DB;

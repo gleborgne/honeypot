@@ -113,7 +113,7 @@ fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Sta
 }
 
 /// The state of an agent, as a small sign.
-fn state_icon(row: &AgentRow) -> AnyElement {
+pub(super) fn state_icon(row: &AgentRow) -> AnyElement {
     let sign = |name: AppIcon, color: u32| icon_colored(name, ICON, color).into_any_element();
     match row.state {
         AgentState::Asks => sign(AppIcon::Asking, theme::ACCENT_TEXT_ON_SOFT),

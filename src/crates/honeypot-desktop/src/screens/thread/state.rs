@@ -34,8 +34,10 @@ pub struct Page {
     /// The whole conversation, not its last part only.
     pub(super) show_all: bool,
     pub(super) show_steps: bool,
-    /// Home tab: the description is unfolded.
-    pub(super) show_description: bool,
+    /// Home tab in one column: the request is unfolded.
+    pub(super) show_request: bool,
+    /// Home tab: every changed file, not the first ones only.
+    pub(super) show_files: bool,
     pub(super) show_notes: bool,
     /// The report of a document, instead of its points.
     pub(super) report: bool,
@@ -47,6 +49,9 @@ pub struct Page {
     /// Agent tab: the waiting message being changed.
     pub(super) editing: Option<Editing>,
     pub(super) scroll: ScrollHandle,
+    /// Home tab: the column of the request when it has its own, and the one at the right.
+    pub(super) request_scroll: ScrollHandle,
+    pub(super) side_scroll: ScrollHandle,
     /// Home tab: the blocks and the questions of the last draw, to notice the new ones.
     pub(super) seen: (usize, usize),
 }

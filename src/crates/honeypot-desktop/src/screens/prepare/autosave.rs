@@ -116,6 +116,8 @@ pub(super) fn sync(
         st.saving = false;
         st.failed = false;
         st.starting = false;
+        st.naming = false;
+        st.listing = false;
         st.launcher = None;
         st.mode = WorkMode::Worktree;
         st.without.clear();

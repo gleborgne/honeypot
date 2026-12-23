@@ -154,10 +154,26 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   the black one, and its question opens right under it. A file reads name first, then folder, then
   what changed. Eight lines per list, then "show the others". With several branches, each one folds
   to its name and one line; the branch in conflict, else the first with something to do, is open.
-- **Task header**: title, project, run actions, "technical details" icon, progress and one
-  sentence, then two tabs: **Conversation** and **Description**.
+- **Task header**: title (a pencil changes it in place), project, run actions, "technical
+  details" icon, at the top of the column of the open task.
+- **Home of the task**: the state bar over the whole width, then columns that follow the width of
+  the page, not of the window:
+
+  | Width | Columns, left to right |
+  |-------|------------------------|
+  | under 1080 | one: "The request" folded to a card, then the conversation |
+  | 1080 to 1699 | the conversation, then one column: "Where it stands", then "The request" |
+  | 1700 and more | "The request", the conversation, "Where it stands", each with its own scroll |
+
 - **Conversation**: one thread for the whole task (you, the concierge, the agents, documents,
-  questions and their answers). Decisions are answered in place. A message box writes to the task.
+  questions and their answers), as a chat. The concierge and the agents speak in bubbles at left
+  (`bubble`) with a round sign, you in bubbles at right (`bubble-you`); who and when in small text.
+  What happened (a launch, a step) is a small centred line. Open questions are on top, in amber,
+  and answered in place; once answered, they stay as a quote with the answer. The box at the bottom
+  writes to the task.
+- **Where it stands**: the agents at work, the documents they published, the files changed and not
+  committed, the notes (folded). A click opens each one in place. In one column, the documents and
+  the notes are in the card of the request.
 - **Agent**: its work opens in a tab, next to the conversation or beside another agent.
   - Head: its state, its steps ("Step 3 of 5, …", a click lists them all), the pictures only, the
     search (Ctrl+F; Enter goes to the match before, Shift+Enter to the next one, Escape closes),
@@ -181,9 +197,9 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **Permission card**: one sentence (who wants to do what), why, then the command, one simple
   command per row. The rows that act stand out; the ones that only read are grey, and folded when
   there are many. Under the buttons, exactly what "Always" will remember.
-- **Description**: the description, then the documents the agents published, their notes
-  (folded), the linked projects and groups, the name and criteria, and "Delete the task". A document opens in
-  place too: its points to handle, or its text.
+- **The request**: the description, the success criteria (a list, changed in place), the linked
+  projects and groups, and a quiet red "Delete the task".
+- **Document**: opens in place: its points to handle, or its text.
 
 ## New task, preparation, deletion
 
@@ -220,10 +236,11 @@ the wheel moves the page.
 
 ## Task description
 
-- The description is Markdown. It is the **Description** tab of the Thread, and the first tab of
+- The description is Markdown. It is in **The request** of the Thread, and the first tab of
   the technical details (where **Activity** stays the default). It opens on **Preview**
   (rendered Markdown, inline images, readable width ~760 px).
-- Toolbar: two icon buttons, `pencil` (Write) and `eye` (Preview). In Write mode they are
+- Toolbar: two icon buttons, `pencil` (Write) and `eye` (Preview). In the Thread, the preview
+  shows the pencil alone, beside the title "The request". In Write mode they are
   followed by a hint, an unsaved dot with its label, then `undo` (discard the changes) and
   `save` (Ctrl+S), which is disabled while nothing has changed.
 - Empty: a short invitation and a "Write the description" button.
@@ -269,6 +286,8 @@ disagree, this file wins.
 | `surface` | `#FFFFFF` | Main column, cards, inputs |
 | `surface-soft` | `#FCFBF8` | Tab bars, form footers, pill buttons |
 | `surface-muted` | `#F1EFE9` | Neutral chips |
+| `bubble` | `#F1EFE9` | Chat bubble of the concierge or an agent (same as `surface-muted`) |
+| `bubble-you` | `#DCE8FF` | Chat bubble of the person |
 | `text` | `#1C1B19` | Body text, primary button background, selected border |
 | `text-strong-muted` | `#3D3A34` | Chip text, icons |
 | `text-muted` | `#5F5C55` | Secondary text |

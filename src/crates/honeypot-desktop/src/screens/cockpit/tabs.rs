@@ -93,7 +93,9 @@ pub(super) fn tabs_panel(
                 .child(
                     div()
                         .max_w(px(760.))
-                        .child(crate::screens::description::panel(shell, &card, window, cx)),
+                        .child(crate::screens::description::panel(
+                            shell, &card, None, window, cx,
+                        )),
                 )
                 .into_any_element(),
             None => div().into_any_element(),

@@ -43,6 +43,7 @@ fn toolbar(
     task: &TaskId,
     read_only: bool,
     dirty: bool,
+    heading: Option<AnyElement>,
     cx: &mut Context<Shell>,
 ) -> Div {
     let st = &shell.description;
@@ -53,6 +54,8 @@ fn toolbar(
         .items_center()
         .gap_2()
         .min_h(px(40.));
+    let titled = heading.is_some();
+    bar = bar.children(heading);
     if read_only {
         return bar.child(
             div()
@@ -66,7 +69,7 @@ fn toolbar(
         );
     }
     let write_task = task.clone();
-    bar = bar.child(
+    let modes = (!titled).then(|| {
         div()
             .flex()
             .items_center()
@@ -97,8 +100,9 @@ fn toolbar(
                     this.description.mode = Mode::Preview;
                     cx.notify();
                 })),
-            ),
-    );
+            )
+    });
+    bar = bar.children(modes);
     if st.mode == Mode::Write {
         bar = bar.child(
             div()
@@ -145,6 +149,20 @@ fn toolbar(
         } else {
             icon_button_disabled("description-save", AppIcon::Save, tr("ui.description.save"))
         });
+    }
+    if titled && st.mode == Mode::Preview {
+        let task = task.clone();
+        bar = bar.child(
+            icon_button(
+                "description-write",
+                AppIcon::Edit,
+                tr("ui.description.write"),
+                IconBtnKind::Ghost,
+            )
+            .on_click(
+                cx.listener(move |this, _, window, cx| start_writing(this, &task, window, cx)),
+            ),
+        );
     }
     bar
 }
@@ -219,10 +237,12 @@ fn empty(task: &TaskId, read_only: bool, cx: &mut Context<Shell>) -> Div {
     column
 }
 
-/// The Description panel of a task, as tall as its text: the page around it scrolls.
+/// The Description panel of a task, as tall as its text: the page around it scrolls. With a
+/// `heading`, a single pencil at its right replaces the choice between writing and reading.
 pub fn panel(
     shell: &mut Shell,
     card: &TaskCard,
+    heading: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -273,7 +293,7 @@ pub fn panel(
         (_, Some(text)) => preview(shell, &project, &task, text),
     };
     let strip = strip(shell, &project, &task, read_only, cx);
-    let toolbar = toolbar(shell, &task, read_only, dirty, cx);
+    let toolbar = toolbar(shell, &task, read_only, dirty, heading, cx);
     let mut root = div()
         .id("description")
         .key_context(KEY_CONTEXT)

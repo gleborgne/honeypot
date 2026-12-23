@@ -281,7 +281,7 @@ fn pile_view(
     let rows: Vec<AnyElement> = if step == Step::Commit {
         let files = branch.git.files.iter().take(limit).enumerate();
         files
-            .map(|(ix, file)| file_row(shell, branch, ix, file, cx).into_any_element())
+            .map(|(ix, file)| file_row(shell, &branch.place.id, ix, file, cx).into_any_element())
             .collect()
     } else {
         let commits = branch.commits(step).into_iter().take(limit);
@@ -409,15 +409,15 @@ fn form_view(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
 }
 
 /// The name first, then its folder: the names are what the eye looks for.
-fn file_row(
+pub(super) fn file_row(
     shell: &Shell,
-    branch: &Branch,
+    place: &str,
     ix: usize,
     file: &ChangedFile,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let tab = Tab::File {
-        place: branch.place.id.clone(),
+        place: place.to_owned(),
         path: file.path.clone(),
     };
     let selected = *shell.thread.tabs().active() == tab;
@@ -446,10 +446,7 @@ fn file_row(
             .child(change_label(file.change)),
     };
     let row = focusable(with_tooltip(
-        div().id(SharedString::from(format!(
-            "git-file-{}-{ix}",
-            branch.place.id
-        ))),
+        div().id(SharedString::from(format!("git-file-{place}-{ix}"))),
         file.path.clone().into(),
     ))
     .flex()

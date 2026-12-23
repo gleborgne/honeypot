@@ -1,6 +1,6 @@
 //! The page of a task never started: its name, what to do, its files, its projects, then the
 //! rarer options folded under them. What is typed is saved on its own, a moment after the last
-//! key. The name and the criteria are edited the same way on a started task ([`details`]).
+//! key. On a started task, [`started`] changes the name and the criteria the same way.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -10,7 +10,6 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use crate::app::Shell;
-use crate::screens::delete_task;
 use crate::screens::description::{self};
 use crate::screens::link_picker;
 use crate::screens::pickers::Place;
@@ -24,12 +23,14 @@ mod autosave;
 mod fields;
 mod launching;
 mod options_card;
+mod started;
 mod top_bar;
 
 use autosave::{edited, sync};
 use fields::{Fields, lines};
 use launching::{receive, set_links};
 use options_card::{label, options_card};
+pub use started::{criteria_section, name, name_input, start_naming};
 use top_bar::{blocked, note, top_bar};
 
 /// Pause in the typing before it is saved.
@@ -53,6 +54,9 @@ pub struct PrepareState {
     starting: bool,
     launcher: Option<String>,
     mode: WorkMode,
+    /// On a started task: its name is being changed, or its criteria.
+    naming: bool,
+    listing: bool,
     /// Repos left out of the run.
     without: HashSet<String>,
     options_open: bool,
@@ -106,6 +110,8 @@ impl PrepareState {
             starting: false,
             launcher: None,
             mode: WorkMode::Worktree,
+            naming: false,
+            listing: false,
             without: HashSet::new(),
             options_open: false,
             when,
@@ -122,6 +128,7 @@ impl PrepareState {
         cx: &mut Context<Shell>,
     ) {
         edited(shell, event, window, cx);
+        started::end_naming(shell, event, window, cx);
     }
 
     fn typed_area(
@@ -132,6 +139,7 @@ impl PrepareState {
         cx: &mut Context<Shell>,
     ) {
         edited(shell, event, window, cx);
+        started::end_listing(shell, event, cx);
     }
 
     fn fields(&self, cx: &App) -> Fields {
@@ -273,38 +281,6 @@ pub fn render(
                 .child(options_card(shell, task, cx)),
         )
         .into_any_element()
-}
-
-/// The name and the criteria of a task already started, saved as they are typed; then
-/// "delete". At the end of its Description page.
-pub fn details(
-    shell: &mut Shell,
-    task: &BoardTask,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> Div {
-    let mut column = div().flex().flex_col().gap(px(28.));
-    if task.closed_at.is_none() {
-        sync(shell, task, window, cx);
-        let name = Input::new(&shell.prepare.title).aria_label(tr("ui.prepare.title"));
-        column = column
-            .child(block("ui.prepare.title", name))
-            .child(block("ui.prepare.criteria", criteria(shell)));
-    }
-    let (id, title) = (task.id.clone(), task.title.clone());
-    column.child(
-        div().flex().child(
-            tall(button_with_icon(
-                "details-delete",
-                AppIcon::Trash,
-                tr("ui.delete_task.button"),
-                BtnKind::Secondary,
-            ))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                delete_task::ask(this, &id, &title, window, cx)
-            })),
-        ),
-    )
 }
 
 /// Demo: the page with its options unfolded.

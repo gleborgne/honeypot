@@ -40,6 +40,8 @@ mod files_drawer;
 mod git_actions;
 mod git_drawer;
 mod home;
+mod home_request;
+mod home_status;
 mod page_parts;
 mod panes;
 mod reading;
@@ -88,9 +90,7 @@ pub fn reload(shell: &mut Shell) {
         let st = &mut shell.thread;
         match &tab {
             Tab::Home => {
-                if st.page(&tab).show_description
-                    && let Some(notes) = shell.store.keep(client.notes(&task))
-                {
+                if let Some(notes) = shell.store.keep(client.notes(&task)) {
                     st.notes = notes;
                 }
             }
@@ -130,12 +130,17 @@ pub fn open_tab(shell: &mut Shell, tab: Tab, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
-/// Opens the first page of the task with its description unfolded.
+/// Opens the first page of the task on what was asked.
 pub fn open_description(shell: &mut Shell, cx: &mut Context<Shell>) {
     open_tab(shell, Tab::Home, cx);
     let page = shell.thread.page_mut(&Tab::Home);
-    page.show_description = true;
-    page.scroll.set_offset(point(px(0.), px(0.)));
+    page.show_request = true;
+    let top = point(px(0.), px(0.));
+    page.request_scroll.set_offset(top);
+    // In one column, or under "where it stands".
+    page.scroll.set_offset(top);
+    page.side_scroll
+        .scroll_to_top_of_item(home::REQUEST_UNDER_STATUS);
     reload(shell);
 }
 
@@ -487,8 +492,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         let column = drawers::column(shell, &row, column_width, cx);
         side_edge::with_edge(Side::Task, column_width, column, cx)
     };
+    let room = width - tasks_width - column_width;
     panes::on_keys(page, cx)
         .child(column)
-        .child(panes::panes(shell, &row, folds.column, window, cx))
+        .child(panes::panes(shell, &row, folds.column, room, window, cx))
         .into_any_element()
 }

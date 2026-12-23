@@ -33,6 +33,17 @@ pub(super) fn image_of(shell: &Shell, project: &ProjectId, task: &TaskId, file: 
     )
 }
 
+/// The first image of a description, once it is read.
+pub fn first_image(shell: &Shell, card: &TaskCard, text: &str) -> Option<Arc<Image>> {
+    let file = model::referenced_files(text)
+        .into_iter()
+        .find(|file| viewmodel::image_media_type(file).is_some())?;
+    match image_of(shell, &card.project, &card.id, &file) {
+        Thumb::Ready(image) => Some(image),
+        Thumb::Loading | Thumb::Failed => None,
+    }
+}
+
 /// One file of the strip: its thumbnail or an icon, its name, its delete button.
 fn tile(
     shell: &Shell,

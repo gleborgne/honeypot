@@ -9,6 +9,7 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::mono_label;
 use crate::screens::launch::LaunchDialog;
+use crate::screens::prepare;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -104,6 +105,38 @@ fn git_note(shell: &Shell) -> Option<Note> {
     })
 }
 
+/// The name of the task; the pencil changes it in place.
+fn title(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
+    let line = div().flex().items_start().gap_1().min_w_0();
+    if let Some(input) = prepare::name_input(shell, &row.task, cx) {
+        return line.child(input);
+    }
+    let name = div()
+        .flex_1()
+        .min_w_0()
+        .text_size(px(16.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .line_clamp(2)
+        .text_ellipsis()
+        .child(prepare::name(shell, &row.task, cx));
+    // Never started, its own page has the name.
+    if row.task.latest_execution.is_none() || row.task.closed_at.is_some() {
+        return line.child(name);
+    }
+    let task = row.task.clone();
+    line.child(name).child(
+        icon_button(
+            "rename-task",
+            AppIcon::Edit,
+            tr("ui.thread.rename"),
+            IconBtnKind::Ghost,
+        )
+        .on_click(
+            cx.listener(move |this, _, window, cx| prepare::start_naming(this, &task, window, cx)),
+        ),
+    )
+}
+
 pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shell>) -> Div {
     let head = div()
         .flex()
@@ -121,14 +154,7 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
                 .flex_1()
                 .min_w_0()
                 .gap_1()
-                .child(
-                    div()
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(row.task.title.clone()),
-                )
+                .child(title(shell, row, cx))
                 .child(mono_label(honeypot_view::board::linked_text(&row.task))),
         )
         .child(

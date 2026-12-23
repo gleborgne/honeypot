@@ -1,5 +1,5 @@
-//! The conversation of a task: what the human, the concierge and the agents said, the documents,
-//! the questions with their answers.
+//! The conversation of a task, as in a messenger: what the concierge and the agents said in
+//! bubbles at left, the human at right; the documents, the questions with their answers.
 
 use gpui_kit::*;
 use honeypot_core::event::Attachment;
@@ -35,8 +35,25 @@ fn said(who: String, stamp: &str) -> Div {
         .child(format!("{who}, {stamp}"))
 }
 
+/// What is said, in its bubble: at left to the human, at right by the human. The corner next to
+/// the name is sharp.
+fn bubble(mine: bool) -> Div {
+    let bubble = div()
+        .max_w(px(text_width()))
+        .min_w_0()
+        .px_4()
+        .py(px(10.))
+        .rounded(px(16.))
+        .text_size(px(15.));
+    if mine {
+        bubble.rounded_tr(px(4.)).bg(c(theme::BUBBLE_YOU))
+    } else {
+        bubble.rounded_tl(px(4.)).bg(c(theme::BUBBLE))
+    }
+}
+
 fn text_of(id: &str, text: String) -> Div {
-    div().max_w(px(text_width())).min_w_0().child(
+    bubble(false).child(
         markdown(SharedString::from(format!("say-{id}")), text)
             .selectable(true)
             .text_size(px(15.)),
@@ -45,6 +62,79 @@ fn text_of(id: &str, text: String) -> Div {
 
 fn stack() -> Div {
     div().flex().flex_col().items_start().min_w_0().gap_1p5()
+}
+
+/// Something said to the human: the sign of who speaks, the name and the time, then the bubble.
+fn to_you(sign: AppIcon, who: impl IntoElement, content: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_start()
+        .gap(px(10.))
+        .w_full()
+        // A gap at the other side: one sees at once who speaks.
+        .pr(px(40.))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .mt(px(22.))
+                .size(px(32.))
+                .rounded_full()
+                .bg(c(theme::SURFACE_MUTED))
+                .child(icon_colored(sign, ICON_SMALL, theme::TEXT_STRONG_MUTED)),
+        )
+        .child(stack().flex_1().child(who).child(content))
+}
+
+/// Something the human said, at right.
+fn from_you(who: Div) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_end()
+        .gap_1p5()
+        .w_full()
+        .pl(px(82.))
+        .child(who)
+}
+
+/// "Audit, 9:14": a click on the name opens the work of the agent.
+fn agent_said(
+    id: &str,
+    shell: &Shell,
+    agent: &AgentRef,
+    stamp: &str,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let title = model::agent_title(&shell.thread.runs, agent);
+    let agent = agent.clone();
+    div()
+        .flex()
+        .max_w_full()
+        .text_size(px(theme::TEXT_META))
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(
+            focusable(
+                div()
+                    .id(SharedString::from(format!("from-{id}")))
+                    .min_w_0()
+                    .truncate()
+                    .rounded(theme::radius_small())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(c(theme::TEXT_STRONG_MUTED))
+                    .cursor_pointer()
+                    .role(Role::Link)
+                    .aria_label(title.clone())
+                    .hover(|s| s.underline())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        open_tab(this, Tab::Agent(agent.clone()), cx);
+                    })),
+            )
+            .child(title),
+        )
+        .child(div().flex_none().child(format!(", {stamp}")))
 }
 
 pub(super) fn block_view(
@@ -58,6 +148,7 @@ pub(super) fn block_view(
         Block::Event { text, alert, .. } => div()
             .flex()
             .items_center()
+            .justify_center()
             .gap_2()
             .text_size(px(theme::TEXT_SECONDARY))
             .text_color(c(if alert {
@@ -77,25 +168,23 @@ pub(super) fn block_view(
             to,
             waiting,
         } => human(shell, &id, text, &stamp, &files, execution, to, waiting, cx).into_any_element(),
-        Block::Concierge { id, text, stamp } => stack()
-            .child(said(tr("ui.thread.concierge").into(), &stamp))
-            .child(text_of(&id, text))
-            .into_any_element(),
+        Block::Concierge { id, text, stamp } => to_you(
+            AppIcon::Concierge,
+            said(tr("ui.thread.concierge").into(), &stamp),
+            text_of(&id, text),
+        )
+        .into_any_element(),
         Block::Agent {
             id,
             from,
             text,
             stamp,
-        } => stack()
-            .child(said(tr("ui.thread.task").into(), &stamp))
-            .child(text_of(&id, text))
-            .child(agent_chip(
-                SharedString::from(format!("from-{id}")),
-                shell,
-                &from,
-                cx,
-            ))
-            .into_any_element(),
+        } => to_you(
+            AppIcon::Agent,
+            agent_said(&id, shell, &from, &stamp, cx),
+            text_of(&id, text),
+        )
+        .into_any_element(),
         Block::Document {
             id,
             name,
@@ -115,20 +204,11 @@ pub(super) fn block_view(
             } else {
                 summary
             };
-            let author = match &by {
-                Actor::Agent(agent) => Some(agent_chip(
-                    SharedString::from(format!("from-{id}")),
-                    shell,
-                    agent,
-                    cx,
-                )),
-                _ => None,
+            let (sign, who) = match &by {
+                Actor::Agent(agent) => (AppIcon::Agent, agent_said(&id, shell, agent, &stamp, cx)),
+                _ => (AppIcon::FileRead, said(tr("ui.thread.task").into(), &stamp)),
             };
-            stack()
-                .child(said(tr("ui.thread.task").into(), &stamp))
-                .child(document_card(&id, name, title, line, cx))
-                .children(author)
-                .into_any_element()
+            to_you(sign, who, document_card(&id, name, title, line, cx)).into_any_element()
         }
         Block::Ask {
             id,
@@ -159,51 +239,44 @@ pub(super) fn block_view(
             source,
             stamp,
         } => {
-            let who = match by {
-                Actor::Concierge => tr("ui.thread.concierge").to_string(),
-                Actor::Agent(agent) => model::agent_title(&shell.thread.runs, &agent),
-                Actor::Human => tr("ui.thread.you").to_string(),
+            let mine = by == Actor::Human;
+            // The question first, as a quote: one reads what the answer is about.
+            let quote = |text: String| {
+                div()
+                    .pl_3()
+                    .border_l_2()
+                    .border_color(c(theme::PANE_LINE))
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_color(c(theme::TEXT_STRONG_MUTED))
+                    .line_clamp(3)
+                    .text_ellipsis()
+                    .child(text)
             };
-            stack()
+            let content = bubble(mine)
                 .id(SharedString::from(format!("answered-{id}")))
-                .max_w(px(text_width()))
-                .px_4()
-                .py_3()
-                .rounded(theme::radius())
-                .border_1()
-                .border_color(c(theme::BORDER))
-                .child(muted(prompt))
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap_2()
-                        .child(div().flex_none().mt(px(2.)).child(icon_colored(
-                            AppIcon::Check,
-                            ICON,
-                            theme::SUCCESS,
-                        )))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_size(px(15.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(answer),
-                        ),
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(quote(prompt))
+                .child(div().font_weight(FontWeight::MEDIUM).child(answer))
+                .children(source.filter(|s| !s.is_empty()).map(quote));
+            match by {
+                Actor::Human => from_you(said(tr("ui.thread.you").into(), &stamp))
+                    .child(content)
+                    .into_any_element(),
+                Actor::Concierge => to_you(
+                    AppIcon::Concierge,
+                    said(tr("ui.thread.concierge").into(), &stamp),
+                    content,
                 )
-                .child(said(who, &stamp))
-                .children(source.filter(|s| !s.is_empty()).map(|quote| {
-                    div()
-                        .pl_3()
-                        .border_l_2()
-                        .border_color(c(theme::BORDER_STRONG))
-                        .text_size(px(theme::TEXT_SECONDARY))
-                        .text_color(c(theme::TEXT_STRONG_MUTED))
-                        .line_clamp(3)
-                        .text_ellipsis()
-                        .child(quote)
-                }))
-                .into_any_element()
+                .into_any_element(),
+                Actor::Agent(agent) => to_you(
+                    AppIcon::Agent,
+                    agent_said(&id, shell, &agent, &stamp, cx),
+                    content,
+                )
+                .into_any_element(),
+            }
         }
         Block::Proposal {
             id,
@@ -292,23 +365,9 @@ fn human(
         ),
         _ => tr("ui.thread.you"),
     };
-    let mut column = div()
-        .flex()
-        .flex_col()
-        .items_end()
-        .gap_1p5()
-        .child(said(who.into(), stamp));
+    let mut column = from_you(said(who.into(), stamp));
     if !text.is_empty() {
-        column = column.child(
-            div()
-                .max_w(px(text_width() - 60.))
-                .px_4()
-                .py(px(10.))
-                .rounded(theme::radius())
-                .bg(c(theme::SURFACE_MUTED))
-                .text_size(px(15.))
-                .child(text),
-        );
+        column = column.child(bubble(true).child(text));
     }
     if !files.is_empty() {
         let mut row = div().flex().flex_wrap().justify_end().gap_2();

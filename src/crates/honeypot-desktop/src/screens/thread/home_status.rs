@@ -1,0 +1,191 @@
+//! "Where it stands", on the first page of a task: who works and on what, the documents, the
+//! changed files.
+
+use gpui_kit::*;
+use jiff::Timestamp;
+
+use super::agent_list::state_icon;
+use super::documents::{heading, notes, published};
+use super::git_drawer::file_row;
+use super::open_tab;
+use crate::app::Shell;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::tabs::Tab;
+use honeypot_view::thread::{self as model, AgentRow};
+
+/// Files listed before "show the others".
+const SHORT: usize = 8;
+/// Never more, a task may change thousands of files.
+const MOST: usize = 200;
+
+/// The title of a column of the page.
+pub(super) fn column_title(text: SharedString) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .min_h(px(40.))
+        .text_size(px(16.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text)
+}
+
+/// A heading with how many things are under it.
+fn counted(title: SharedString, count: usize) -> Div {
+    div()
+        .flex()
+        .items_baseline()
+        .gap_2()
+        .child(heading(title))
+        .children((count > 0).then(|| muted(count.to_string())))
+}
+
+pub(super) fn status(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let live: Vec<AgentRow> =
+        model::agent_groups(&shell.thread.runs, &shell.thread.thread, Timestamp::now())
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .filter(AgentRow::is_live)
+            .collect();
+    let mut working = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .child(counted(tr("ui.thread.status.working"), live.len()));
+    if live.is_empty() {
+        working = working.child(muted(tr("ui.thread.status.quiet")));
+    }
+    for row in &live {
+        working = working.child(agent_card(row, cx));
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(26.))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(column_title(tr("ui.thread.status")))
+                .child(working),
+        )
+        .children(published(shell, cx))
+        .children(changes(shell, cx))
+        .children(notes(shell, cx))
+}
+
+/// An agent at work: its name, its step, its last words. A click opens its work.
+fn agent_card(row: &AgentRow, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let agent = row.agent.clone();
+    focusable(
+        div()
+            .id(SharedString::from(format!(
+                "status-{}-{}",
+                agent.execution, agent.agent
+            )))
+            .flex()
+            .items_start()
+            .gap(px(10.))
+            .px(px(14.))
+            .py(px(12.))
+            .rounded(theme::radius())
+            .border_1()
+            .border_color(c(theme::BORDER))
+            .bg(c(theme::SURFACE))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(row.title.clone())
+            .hover(|s| s.border_color(c(theme::PANE_LINE)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                open_tab(this, Tab::Agent(agent.clone()), cx);
+            })),
+    )
+    .child(div().flex_none().mt(px(2.)).child(state_icon(row)))
+    .child(
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap_0p5()
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(row.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(theme::TEXT_META))
+                            .text_color(c(theme::TEXT_SUBTLE))
+                            .child(row.age.clone()),
+                    ),
+            )
+            .children((!row.line.is_empty()).then(|| {
+                div()
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_color(c(theme::TEXT_STRONG_MUTED))
+                    .child(row.line.clone())
+            }))
+            .children(
+                row.last
+                    .clone()
+                    .map(|last| muted(last).line_clamp(2).text_ellipsis()),
+            ),
+    )
+}
+
+/// The files changed and not committed; a click opens the changes.
+fn changes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    let files = model::changed_files(&shell.thread.places);
+    if files.is_empty() {
+        return None;
+    }
+    let whole = shell.thread.page(&Tab::Home).show_files;
+    let limit = if whole { MOST } else { SHORT };
+    let mut list = card().py(px(6.));
+    for (ix, (place, file)) in files.iter().take(limit).enumerate() {
+        list = list.child(file_row(shell, &place.id, ix, file, cx));
+    }
+    let hidden = files.len().saturating_sub(limit);
+    if hidden > 0 && whole {
+        list = list.child(muted(trn("ui.thread.git.more", hidden)).px(px(14.)).py_1());
+    } else if hidden > 0 {
+        let label = trn("ui.thread.git.show_more", hidden);
+        list = list.child(
+            focusable(
+                div()
+                    .id("status-more-files")
+                    .flex()
+                    .items_center()
+                    .h(px(30.))
+                    .mx(px(6.))
+                    .px(px(8.))
+                    .rounded(theme::radius_small())
+                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_color(c(theme::TEXT_STRONG_MUTED))
+                    .cursor_pointer()
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.thread.page_mut(&Tab::Home).show_files = true;
+                        cx.notify();
+                    })),
+            )
+            .child(label),
+        );
+    }
+    let title = counted(tr("ui.thread.git.pile.files"), files.len());
+    Some(div().flex().flex_col().gap_3().child(title).child(list))
+}
