@@ -15,7 +15,13 @@ Prerequisites: stable Rust ([rustup](https://rustup.rs)), Git, and at least one 
 installed and logged in (for example `claude`).
 
 HoneyPot has two programs: a **service** that runs the agents in the background, and a
-**desktop app** that talks to it. Start the service first, then the app.
+**desktop app** that talks to it.
+
+On Windows, double-click `start.cmd` at the top of the repository, or run it from a terminal. It
+builds both and opens the app, which starts the service itself. Options go to the app:
+`.\start.cmd --mock`.
+
+By hand, or on another system, start the service first, then the app:
 
 ```sh
 # 1. Build the CLI (from src/)

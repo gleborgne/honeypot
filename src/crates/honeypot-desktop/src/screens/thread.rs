@@ -428,11 +428,16 @@ struct Folds {
     column: bool,
 }
 
+/// The list of the tasks is folded into its rail.
+fn tasks_folded(window: &Window) -> bool {
+    prefs::tasks_folded().unwrap_or(viewport_width(window) < 1300.)
+}
+
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     crate::focus::claim_focus(shell, &shell.thread.focus, window, cx);
     let width = viewport_width(window);
     let folds = Folds {
-        tasks: prefs::tasks_folded().unwrap_or(width < 1300.),
+        tasks: tasks_folded(window),
         column: prefs::column_folded().unwrap_or(width < 1000.),
     };
     let row: Option<Row> = shell

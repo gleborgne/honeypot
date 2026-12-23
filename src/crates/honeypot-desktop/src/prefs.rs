@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+use honeypot_view::board::Group;
 use honeypot_view::thread::ReadingWidth;
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,8 @@ struct Prefs {
     reading_width: ReadingWidth,
     /// The last place read in the conversation of each agent, the latest read at the end.
     last_seen: Vec<(String, u64)>,
+    /// The folded groups of tasks, on the Board and in the list, in the order of `Group::ALL`.
+    groups_folded: [bool; 6],
 }
 
 impl Default for Prefs {
@@ -42,6 +45,8 @@ impl Default for Prefs {
             drawers: [true, false, false],
             reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
+            // For later, and finished earlier.
+            groups_folded: [false, false, false, true, false, true],
         }
     }
 }
@@ -209,6 +214,24 @@ pub fn set_last_seen(agent: &str, at: u64) {
     seen.push((agent.to_owned(), at));
     let extra = seen.len().saturating_sub(SEEN_AGENTS);
     seen.drain(..extra);
+    save(&st);
+}
+
+fn group_place(group: Group) -> usize {
+    Group::ALL.iter().position(|g| *g == group).unwrap_or(0)
+}
+
+/// Is this group of tasks open? The Board and the list of the tasks share the answer.
+pub fn group_open(group: Group) -> bool {
+    let mut st = state();
+    load(&mut st);
+    !st.prefs.groups_folded[group_place(group)]
+}
+
+pub fn set_group_open(group: Group, open: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.groups_folded[group_place(group)] = !open;
     save(&st);
 }
 

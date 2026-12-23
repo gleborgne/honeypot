@@ -1,12 +1,13 @@
-//! The column of the tasks, and J / K to move in it.
+//! The column of the tasks, in the groups of the Board, and J / K to move in it. "For later" is a
+//! drawer at the bottom: one line when it is folded.
 
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
-use super::board;
+use super::{board, tasks_folded};
 use crate::app::Shell;
 use crate::prefs;
-use crate::screens::board::{counts, group_color, mono_label, projects_text};
+use crate::screens::board::{counts, group_color, group_heading, mono_label, projects_text};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -24,10 +25,17 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 }
 
 fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut Context<Shell>) {
-    let tasks: Vec<TaskId> = listed(shell, &board(shell, true))
-        .into_iter()
-        .flat_map(|(_, rows)| rows.into_iter().map(|row| row.task.id))
-        .collect();
+    let board = board(shell, true);
+    let rows = if tasks_folded(window) {
+        in_rail(shell, &board)
+    } else {
+        GROUPS
+            .into_iter()
+            .filter(|group| prefs::group_open(*group))
+            .flat_map(|group| board.rows(group).to_vec())
+            .collect()
+    };
+    let tasks: Vec<TaskId> = rows.into_iter().map(|row| row.task.id).collect();
     let at = shell
         .cockpit
         .selected
@@ -42,92 +50,72 @@ fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut 
     }
 }
 
-/// The unfolded parts of the list, in display order.
-pub(super) fn listed(shell: &Shell, board: &Board) -> Vec<(ListPart, Vec<Row>)> {
-    let rows = |groups: &[Group]| -> Vec<Row> {
-        groups
-            .iter()
-            .flat_map(|group| board.rows(*group).to_vec())
-            .collect()
-    };
-    let mut parts = vec![(
-        ListPart::Open,
-        rows(&[Group::YourTurn, Group::Moving, Group::Waiting]),
-    )];
-    if shell.thread.show_later {
-        parts.push((ListPart::Later, rows(&[Group::Later])));
+/// The groups from top to bottom: the drawer comes last.
+const GROUPS: [Group; 6] = [
+    Group::YourTurn,
+    Group::Moving,
+    Group::Waiting,
+    Group::DoneToday,
+    Group::DoneEarlier,
+    Group::Later,
+];
+
+/// The tasks of the folded column: the ones in progress, folded group or not, since the rail has
+/// no title to unfold them; then the open task when it is another one.
+pub(super) fn in_rail(shell: &Shell, board: &Board) -> Vec<Row> {
+    let mut rows: Vec<Row> = [Group::YourTurn, Group::Moving, Group::Waiting]
+        .into_iter()
+        .flat_map(|group| board.rows(group).to_vec())
+        .collect();
+    if let Some(open) = shell.cockpit.selected.as_ref().and_then(|t| board.find(t))
+        && !rows.iter().any(|row| row.task.id == open.task.id)
+    {
+        rows.push(open.clone());
     }
-    if shell.thread.show_done {
-        parts.push((
-            ListPart::Done,
-            rows(&[Group::DoneToday, Group::DoneEarlier]),
-        ));
-    }
-    parts
+    rows
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ListPart {
-    Open,
-    Later,
-    Done,
-}
-
-/// Unfolds the part of the list that holds the task just opened, and scrolls to it. `titles`:
-/// the titles of the parts are lines of the list too, folded or not.
-pub(super) fn reveal(shell: &mut Shell, board: &Board, titles: bool) {
-    let Some(task) = shell
-        .cockpit
-        .selected
-        .clone()
-        .filter(|_| shell.thread.reveal)
-    else {
+/// Scrolls to the task just opened. A group the human folded stays folded.
+fn reveal(shell: &mut Shell, board: &Board) {
+    if !shell.thread.reveal {
+        return;
+    }
+    let Some(row) = shell.cockpit.selected.as_ref().and_then(|t| board.find(t)) else {
         return;
     };
-    let holds = |groups: &[Group]| {
-        groups
-            .iter()
-            .any(|group| board.rows(*group).iter().any(|row| row.task.id == task))
-    };
-    shell.thread.show_later |= holds(&[Group::Later]);
-    shell.thread.show_done |= holds(&[Group::DoneToday, Group::DoneEarlier]);
-    let mut line = 0;
-    for (part, rows) in listed(shell, board) {
-        line += match part {
-            _ if !titles => 0,
-            ListPart::Open => 0,
-            ListPart::Later => usize::from(!board.later.is_empty()),
-            ListPart::Done => {
-                let folded_later = !shell.thread.show_later && !board.later.is_empty();
-                1 + usize::from(folded_later)
-            }
-        };
-        if let Some(ix) = rows.iter().position(|row| row.task.id == task) {
-            shell.thread.list_scroll.scroll_to_item(line + ix);
-            shell.thread.reveal = false;
-            return;
-        }
-        line += rows.len();
+    shell.thread.reveal = false;
+    if !prefs::group_open(row.group) {
+        return;
     }
+    let at = board
+        .rows(row.group)
+        .iter()
+        .position(|r| r.task.id == row.task.id)
+        .unwrap_or(0);
+    if row.group == Group::Later {
+        shell.thread.later_scroll.scroll_to_item(at);
+        return;
+    }
+    // The title of each group is a line of the list too.
+    let above: usize = GROUPS
+        .into_iter()
+        .take_while(|group| *group != row.group)
+        .filter(|group| !board.rows(*group).is_empty())
+        .map(|group| {
+            let rows = board.rows(group).len();
+            1 + if prefs::group_open(group) { rows } else { 0 }
+        })
+        .sum();
+    shell.thread.list_scroll.scroll_to_item(above + 1 + at);
 }
 
 pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) -> Div {
     let board = board(shell, true);
-    reveal(shell, &board, true);
-    let mut parts = listed(shell, &board);
-    let mut take = |part: ListPart| {
-        parts
-            .iter()
-            .position(|(p, _)| *p == part)
-            .map(|ix| parts.swap_remove(ix).1)
-            .unwrap_or_default()
-    };
-    let (open, later, done) = (
-        take(ListPart::Open),
-        take(ListPart::Later),
-        take(ListPart::Done),
-    );
+    reveal(shell, &board);
     let selected = shell.cockpit.selected.clone();
+    let item = |row: &Row, cx: &mut Context<Shell>| {
+        task_item(row, selected.as_ref() == Some(&row.task.id), cx)
+    };
     let mut list = div()
         .id("task-list")
         .flex()
@@ -135,55 +123,52 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
         .flex_1()
         .min_h_0()
         .w_full()
-        .gap_0p5()
+        .gap_1()
         .px_3()
         .pb_4()
         .overflow_y_scroll()
         .track_scroll(&shell.thread.list_scroll);
-    let item = |row: &Row, cx: &mut Context<Shell>| {
-        task_item(row, selected.as_ref() == Some(&row.task.id), cx)
-    };
-    for row in &open {
-        list = list.child(item(row, cx));
-    }
-    let later_count = board.later.len();
-    if later_count > 0 {
-        list = list.child(
-            list_fold(
-                "list-later",
-                AppIcon::Later,
-                tr("ui.thread.list.later"),
-                later_count,
-                shell.thread.show_later,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.thread.show_later = !this.thread.show_later;
-                cx.notify();
-            })),
-        );
-        for row in &later {
-            list = list.child(item(row, cx));
+    for group in GROUPS {
+        let rows = board.rows(group);
+        if group == Group::Later || rows.is_empty() {
+            continue;
+        }
+        list = list.child(group_heading(group, rows.len(), cx).pl_1());
+        if prefs::group_open(group) {
+            for row in rows {
+                list = list.child(item(row, cx));
+            }
         }
     }
-    let done_count = board.done_today.len() + board.done_earlier.len();
-    if done_count > 0 {
-        list = list.child(
-            list_fold(
-                "list-done",
-                AppIcon::Check,
-                tr("ui.thread.list.done"),
-                done_count,
-                shell.thread.show_done,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.thread.show_done = !this.thread.show_done;
-                cx.notify();
-            })),
-        );
-        for row in &done {
-            list = list.child(item(row, cx));
+    let later = (!board.later.is_empty()).then(|| {
+        let mut drafts = div()
+            .id("task-list-later")
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap_1()
+            .px_3()
+            .pb_3()
+            .overflow_y_scroll()
+            .track_scroll(&shell.thread.later_scroll);
+        for row in &board.later {
+            drafts = drafts.child(item(row, cx));
         }
-    }
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .max_h(relative(0.5))
+            .bg(c(theme::SURFACE))
+            .border_t_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .child(
+                group_heading(Group::Later, board.later.len(), cx)
+                    .h(px(44.))
+                    .pl_4(),
+            )
+            .children(prefs::group_open(Group::Later).then_some(drafts))
+    });
     frame(shell, width, cx)
         .child(
             div()
@@ -194,7 +179,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                 .gap_2()
                 .px_3()
                 .pt_4()
-                .pb_3()
+                .pb_2()
                 .child(shell.project_filter(false, cx))
                 .child(
                     square_button(
@@ -211,6 +196,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                 ),
         )
         .child(list)
+        .children(later)
 }
 
 /// The column of the tasks, wide or folded: J and K work in it.
@@ -233,41 +219,12 @@ pub(super) fn frame(shell: &Shell, width: f32, cx: &mut Context<Shell>) -> Div {
         )
 }
 
-/// "For later 4": opens the part of the list under it.
-fn list_fold(
-    id: &'static str,
-    name: AppIcon,
-    label: SharedString,
-    count: usize,
-    open: bool,
-) -> Stateful<Div> {
-    focusable(
-        div()
-            .id(id)
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .h(px(TALL))
-            .mt_1()
-            .px_3()
-            .rounded(theme::radius_small())
-            .cursor_pointer()
-            .role(Role::Button)
-            .aria_label(label.clone())
-            .aria_expanded(open)
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
-    )
-    .child(icon(name, ICON_SMALL))
-    .child(div().flex_1().child(label))
-    .child(muted(count.to_string()))
-}
-
 fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let task = &row.task;
     let id = task.id.clone();
     let running = matches!(row.group, Group::YourTurn | Group::Moving | Group::Waiting);
-    let mut item = focusable(
+    let yours = row.group == Group::YourTurn;
+    let item = focusable(
         div()
             .id(format!("task-{}", task.id))
             .flex()
@@ -297,20 +254,27 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(task.title.clone()),
             )
-            .children(running.then(|| {
+            .child(
                 div()
                     .flex_none()
                     .text_size(px(theme::TEXT_META))
                     .text_color(c(theme::TEXT_SUBTLE))
-                    .child(row.progress.clone())
-            })),
+                    .child(if running {
+                        row.progress.clone()
+                    } else {
+                        row.when.clone()
+                    }),
+            ),
     )
     .child(
         div()
             .pl(px(17.))
-            .truncate()
+            // A question may take two lines: it is what the human comes to read.
+            .line_clamp(if yours { 2 } else { 1 })
+            .text_ellipsis()
             .text_size(px(theme::TEXT_SECONDARY))
             .text_color(c(match row.tone {
+                Tone::Plain if yours => theme::TEXT,
                 Tone::Plain => theme::TEXT_STRONG_MUTED,
                 Tone::Alert => theme::DANGER,
             }))
@@ -325,12 +289,18 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
             .pl(px(17.))
             .child(mono_label(projects_text(task)))
             .children(running.then(|| counts(task))),
-    );
-    item = if selected {
-        item.bg(c(theme::SURFACE)).border_color(c(theme::TEXT))
-    } else {
-        item.border_color(gpui_kit::transparent_black())
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-    };
-    item
+    )
+    .children(running.then(|| {
+        progress_bar(row.done, group_color(row.group))
+            .h(px(3.))
+            .mt_1()
+            .ml(px(17.))
+    }));
+    match (selected, yours) {
+        (true, _) => item.bg(c(theme::SURFACE)).border_color(c(theme::TEXT)),
+        (false, true) => item.bg(c(theme::SURFACE)).border_color(c(theme::ACCENT)),
+        (false, false) => item
+            .border_color(gpui_kit::transparent_black())
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED))),
+    }
 }
