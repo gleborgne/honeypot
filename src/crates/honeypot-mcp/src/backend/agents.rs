@@ -104,7 +104,7 @@ pub struct WaitAgentRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WaitAgentResponse {
     /// Final status of the agent: `done` or `failed`. `running`: it still works, the wait
-    /// ended because of `failed_meanwhile`. Call again to go on waiting.
+    /// ended because of `failed_meanwhile` or `requests`. Call again to go on waiting.
     pub status: String,
     /// The agent's final report, if any.
     #[serde(default)]
@@ -112,6 +112,10 @@ pub struct WaitAgentResponse {
     /// Other agents of yours that failed while you were waiting.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed_meanwhile: Vec<FailedAgent>,
+    /// Requests of other agents: answer them with `send_message`, one of them may be the agent
+    /// you wait for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<super::AgentMessage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

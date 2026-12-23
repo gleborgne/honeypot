@@ -88,7 +88,7 @@ pub(crate) struct Team {
     children: Mutex<BTreeMap<AgentId, Child>>,
     /// Wakes the agent while it sleeps: a child ended or a message arrived.
     pub wake: Notify,
-    /// Moves each time a child ends, for the calls of `wait_agent`.
+    /// Moves each time there is news, for the tool calls that wait.
     changes: watch::Sender<u64>,
     /// The agent is over: it creates nothing any more.
     closed: AtomicBool,
@@ -120,10 +120,15 @@ impl Team {
             .map(|c| c.ending.result.borrow().clone())
     }
 
-    /// A child has just ended: its parent may sleep or wait for it.
-    pub fn child_ended(&self) {
+    /// A child has just ended, or another agent expects something: the agent may sleep or wait
+    /// for it.
+    pub fn has_news(&self) {
         self.changes.send_modify(|n| *n += 1);
         self.wake.notify_one();
+    }
+
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
     }
 
     pub fn mark_told(&self, ids: impl IntoIterator<Item = AgentId>) {
@@ -263,7 +268,7 @@ impl Team {
         if let Some(c) = lock(&self.children).get(child) {
             c.ending.publish(result);
         }
-        self.child_ended();
+        self.has_news();
     }
 
     /// The run or the step is over: every child task stops, nobody reads the results.

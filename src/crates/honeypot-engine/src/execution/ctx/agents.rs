@@ -62,6 +62,8 @@ pub(crate) struct AgentEntry {
     pub place: Place,
     pub workdir: PathBuf,
     pub mailbox: Vec<AgentMail>,
+    /// The agent whose answer it waits for, in `send_message`.
+    pub asks: Option<AgentId>,
     /// The agents it created.
     pub team: Arc<Team>,
     /// What it may create.
@@ -166,6 +168,7 @@ impl ExecutionCtx {
                 scope: scope.clone(),
                 place,
                 workdir: workdir.clone(),
+                asks: None,
                 mailbox: saved.map_or_else(Vec::new, |s| self.waiting_mail(s.id.as_str())),
                 team: Arc::clone(&team),
                 crew,

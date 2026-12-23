@@ -1,7 +1,7 @@
 # Internal orchestration, progress and concierges
 
-Status: phase A is implemented, and the core of phase B (see "State of the implementation" just
-below). Phases C and D are still proposals: nothing of them runs.
+Status: phase A is implemented, the core of phase B and two parts of phase C (see "State of the
+implementation" just below). The rest of C and phase D are still proposals: nothing of them runs.
 
 ### State of the implementation
 
@@ -9,7 +9,7 @@ below). Phases C and D are still proposals: nothing of them runs.
 |---|---|
 | A: trust and visibility | Done, with the gaps below. |
 | B: dependable coordination | Early failures and tracked agent mail done. The rest is listed below. |
-| C: useful assistance | Not started. |
+| C: useful assistance | Two parts done: questions that wait for their answer, facts in the prompt of the task concierge. |
 | D: measured refinement | Not started. |
 
 Done in A: outcomes per concierge request (5.3), `AgentPulse` (4.1, 4.2), native plan before
@@ -56,14 +56,34 @@ Gaps of B:
 - After a restart, unread mail reaches its reader again when its run goes on. No test covers it.
 - No `any` mode for `wait_agent`, and no per-completion wake for pipelines (6.1).
 
+Done in C:
+
+- Questions between agents (6.2): `wait_seconds` in `send_message` waits for the answer, 120 seconds
+  at most, and gives the slot back meanwhile. One question at a time. Refused when the other agent
+  already waits for the caller, directly or through others. No answer in time: the caller is told so
+  (`unanswered`). `wait_agent` ends early when another agent asks something, so a parent can answer
+  the child it waits for. Acceptance scenario 10 is covered by tests.
+- The prompt of the task concierge gives, for each agent, what its events show (7.1, 7.3): running
+  actions, known wait, last file, last check, requests, last sign. It is told not to write to an
+  agent only to learn where it is.
+
+Gaps of C:
+
+- An unanswered question is not shown to the human as a blocker of its own: the Thread only counts it
+  among the requests that wait. The caller decides to use `ask_human`.
+- An agent in the middle of a turn receives a question when its turn ends, or in `wait_agent`: a long
+  turn makes the question run out of time.
+- A question to an agent of another run cannot be waited for.
+- The global digest does not have the facts of each agent yet.
+- The size of the prompt is neither measured nor limited to the 2,000 tokens of 7.3.
+- Nothing of the optional narrative updates (`write_note` with an audience, 7.4 second layer).
+
 Next, in this order:
 
-1. C, questions that wait for their answer (6.2): `send_message` with a bounded wait of 120 s, the
-   caller giving its slot back, and a refusal of known cycles. The ids and `reply_to` exist.
-2. C, pulse facts in the prompt of the task concierge (7.1, 7.3), then the optional narrative update
-   (7.4, second layer).
+1. C, optional narrative updates (7.4, second layer): `write_note` with an audience and a kind.
+2. C, the same facts for the global digest (7.1).
 3. B leftovers: `any` in `wait_agent`, mail joined to tool results where the harness allows it.
-4. D: toolsets filtered by capability (8.1), after a baseline of usage. No baseline was measured yet.
+4. D: a baseline of usage first (8.2), then toolsets filtered by capability (8.1).
 
 Section 2 describes the code as it was before phase A.
 

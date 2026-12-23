@@ -56,6 +56,12 @@ pub enum ToolResponse {
     },
     MessageSent {
         recipients: Vec<AgentId>,
+        /// Id of the message, when it has one reader.
+        #[serde(default)]
+        id: Option<String>,
+        /// The answer the caller waited for. It did not wait, or it did not come: nothing.
+        #[serde(default)]
+        answer: Option<AgentMail>,
     },
     Agents {
         agents: Vec<AgentInfo>,
@@ -109,6 +115,9 @@ pub enum ToolResponse {
         /// short, `results` may lack some agents.
         #[serde(default)]
         failed: Vec<SubAgentResult>,
+        /// Other agents expect something of the caller. Not empty: the wait was cut short.
+        #[serde(default)]
+        requests: Vec<AgentMail>,
     },
     ArtifactWritten {
         name: String,

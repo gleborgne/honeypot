@@ -94,6 +94,9 @@ pub enum ToolRequest {
         /// The request it answers.
         #[serde(default)]
         reply_to: Option<String>,
+        /// Wait so long for the answer, two minutes at most. It is then a request.
+        #[serde(default)]
+        wait_seconds: Option<u32>,
     },
     ReadMessages,
     ListAgents,

@@ -98,8 +98,17 @@ impl ToolBackend for Fake {
     ) -> ToolResult<Ack> {
         Ok(Ack::ok())
     }
-    async fn send_message(&self, _: &CallerIdentity, _: SendMessageRequest) -> ToolResult<Ack> {
-        Ok(Ack::ok())
+    async fn send_message(
+        &self,
+        _: &CallerIdentity,
+        _: SendMessageRequest,
+    ) -> ToolResult<SendMessageResponse> {
+        Ok(SendMessageResponse {
+            ok: true,
+            id: None,
+            answer: None,
+            unanswered: false,
+        })
     }
     async fn read_messages(
         &self,

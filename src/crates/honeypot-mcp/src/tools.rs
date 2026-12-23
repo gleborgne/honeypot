@@ -145,8 +145,9 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "send_message",
             "Send a message to another agent of this execution. Use list_agents to find ids. By \
              default it is news, read when the agent next stops. Set `needs_reply` for a \
-             question or a request; its answer reaches you as a message between two turns. For \
-             a decision of the human, use ask_human.",
+             question or a request; its answer reaches you as a message between two turns, as long \
+             as you still work. Set `wait_seconds` when you need the answer now. For a decision \
+             of the human, use ask_human.",
         ),
         spec::<ReadMessagesRequest>(
             "read_messages",
@@ -198,7 +199,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Wait until an agent you created finishes and return its final status and report. \
              Blocks, possibly for a long time: when you have nothing else to do, end your turn \
              instead, you are woken up with the results. Returns early, with status `running`, \
-             when another of your agents fails.",
+             when another of your agents fails or when an agent asks you something.",
         ),
         spec::<ReadResultRequest>(
             "read_result",

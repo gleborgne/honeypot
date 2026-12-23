@@ -267,6 +267,7 @@ turns:
                 text: "Half way.".into(),
                 needs_reply: true,
                 reply_to: None,
+                wait_seconds: None,
             },
         )
         .await

@@ -11,14 +11,14 @@ use honeypot_mcp::{
     PublishDocumentRequest, PublishedDocument, ReadDocumentRequest, ReadMessagesRequest,
     ReadMessagesResponse, ReadNotesRequest, ReadNotesResponse, ReadResultRequest,
     ReadResultResponse, ReleaseFileRequest, ReportProgressRequest, Role as McpRole,
-    RunCheckRequest, RunCheckResponse, SendMessageRequest, SpawnAgentRequest, SpawnAgentResponse,
-    StartRunRequest, StartRunResponse, StopAgentRequest, StopAgentResponse, SubmitVerdictRequest,
-    ToolBackend, ToolError as McpToolError, ToolResult, UpdateItemRequest, VerdictKind,
-    WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse,
+    RunCheckRequest, RunCheckResponse, SendMessageRequest, SendMessageResponse, SpawnAgentRequest,
+    SpawnAgentResponse, StartRunRequest, StartRunResponse, StopAgentRequest, StopAgentResponse,
+    SubmitVerdictRequest, ToolBackend, ToolError as McpToolError, ToolResult, UpdateItemRequest,
+    VerdictKind, WaitAgentRequest, WaitAgentResponse, WriteArtifactRequest, WriteArtifactResponse,
     WriteNoteRequest,
 };
 
-use crate::tools::{AgentId, RepoMerge, ToolRequest, ToolResponse, Verdict};
+use crate::tools::{AgentId, AgentMail, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
     answer_text, note_scope, progress_line, published, role_name, status_name, unexpected,
@@ -229,14 +229,24 @@ impl ToolBackend for McpBackend {
         &self,
         caller: &CallerIdentity,
         req: SendMessageRequest,
-    ) -> ToolResult<Ack> {
+    ) -> ToolResult<SendMessageResponse> {
+        let waits = req.wait_seconds.is_some_and(|s| s > 0);
         let request = ToolRequest::SendMessage {
             to: req.to,
             text: req.body,
             needs_reply: req.needs_reply,
             reply_to: req.reply_to,
+            wait_seconds: req.wait_seconds,
         };
-        self.call_ack(caller, request).await
+        match self.call(caller, request).await? {
+            ToolResponse::MessageSent { id, answer, .. } => Ok(SendMessageResponse {
+                ok: true,
+                id,
+                unanswered: waits && answer.is_none(),
+                answer: answer.map(agent_message),
+            }),
+            other => Err(unexpected(&other)),
+        }
     }
 
     /// Messages are consumed when read, so `unread_only` is always honoured.
@@ -247,17 +257,7 @@ impl ToolBackend for McpBackend {
     ) -> ToolResult<ReadMessagesResponse> {
         match self.call(caller, ToolRequest::ReadMessages).await? {
             ToolResponse::Messages { messages } => Ok(ReadMessagesResponse {
-                messages: messages
-                    .into_iter()
-                    .map(|m| AgentMessage {
-                        id: m.mail.id,
-                        from: m.mail.from,
-                        body: m.mail.text,
-                        sent_at: m.sent_at.to_string(),
-                        needs_reply: m.mail.needs_reply,
-                        reply_to: m.mail.reply_to,
-                    })
-                    .collect(),
+                messages: messages.into_iter().map(agent_message).collect(),
             }),
             other => Err(unexpected(&other)),
         }
@@ -437,7 +437,11 @@ impl ToolBackend for McpBackend {
             agents: vec![AgentId::from(req.agent_id)],
         };
         match self.call(caller, request).await? {
-            ToolResponse::Waited { results, failed } => {
+            ToolResponse::Waited {
+                results,
+                failed,
+                requests,
+            } => {
                 let failed_meanwhile: Vec<FailedAgent> = failed
                     .into_iter()
                     .map(|r| FailedAgent {
@@ -448,13 +452,16 @@ impl ToolBackend for McpBackend {
                 let (status, result) = match results.into_iter().next() {
                     Some(r) if r.succeeded => ("done", r.message),
                     Some(r) => ("failed", r.error),
-                    None if !failed_meanwhile.is_empty() => ("running", None),
+                    None if !failed_meanwhile.is_empty() || !requests.is_empty() => {
+                        ("running", None)
+                    }
                     None => return Err(McpToolError::NotFound("no such sub-agent".to_owned())),
                 };
                 Ok(WaitAgentResponse {
                     status: status.to_owned(),
                     result,
                     failed_meanwhile,
+                    requests: requests.into_iter().map(agent_message).collect(),
                 })
             }
             other => Err(unexpected(&other)),
@@ -622,5 +629,16 @@ impl ToolBackend for McpBackend {
                 crate::concierge::ConciergeToolError::NotFound(m) => McpToolError::NotFound(m),
                 crate::concierge::ConciergeToolError::Failed(m) => McpToolError::Failed(m),
             })
+    }
+}
+
+fn agent_message(m: AgentMail) -> AgentMessage {
+    AgentMessage {
+        id: m.mail.id,
+        from: m.mail.from,
+        body: m.mail.text,
+        sent_at: m.sent_at.to_string(),
+        needs_reply: m.mail.needs_reply,
+        reply_to: m.mail.reply_to,
     }
 }

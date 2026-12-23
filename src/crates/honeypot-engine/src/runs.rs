@@ -247,7 +247,7 @@ impl Following {
             .unwrap_or_else(|e| SubAgentResult::failed(id, name, e.to_string()));
         if ending.claim() {
             ending.publish(result);
-            team.child_ended();
+            team.has_news();
         }
     }
 

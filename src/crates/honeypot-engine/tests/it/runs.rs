@@ -216,11 +216,12 @@ turns:
                 text: "Keep it short.".into(),
                 needs_reply: false,
                 reply_to: None,
+                wait_seconds: None,
             },
         )
         .await
         .unwrap();
-    assert!(matches!(sent, ToolResponse::MessageSent { recipients } if recipients.len() == 1));
+    assert!(matches!(sent, ToolResponse::MessageSent { recipients, .. } if recipients.len() == 1));
 
     f.engine
         .answer_permission(&child, &asked, PermissionDecision::AllowOnce)

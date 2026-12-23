@@ -28,6 +28,18 @@ turns:
       - { type: message, text: "All done." }
 "#;
 
+/// Its first turn goes on until its permission is given.
+const BUSY_LEAD: &str = r#"
+turns:
+  - events:
+      - { type: tool_call, id: s1, name: spawn_agent, input: { agent: helper, prompt: "part A" } }
+      - { type: permission_requested, request_id: p0, tool: Bash, input: { command: "npm ci" } }
+  - events:
+      - { type: message, text: "Understood." }
+  - events:
+      - { type: message, text: "All done." }
+"#;
+
 /// Blocks on a permission in each of its two turns.
 const HELPER: &str = r#"
 turns:
@@ -79,6 +91,7 @@ fn message(to: &str, text: &str, needs_reply: bool, reply_to: Option<&str>) -> T
         text: text.into(),
         needs_reply,
         reply_to: reply_to.map(str::to_owned),
+        wait_seconds: None,
     }
 }
 
@@ -200,4 +213,98 @@ turns:
         allow(&f, &id, request);
     }
     assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+}
+
+fn question(to: &str, text: &str, seconds: u32) -> ToolRequest {
+    ToolRequest::SendMessage {
+        to: to.into(),
+        text: text.into(),
+        needs_reply: false,
+        reply_to: None,
+        wait_seconds: Some(seconds),
+    }
+}
+
+fn answer_of(response: ToolResponse) -> Option<String> {
+    match response {
+        ToolResponse::MessageSent { answer, .. } => answer.map(|a| a.mail.text),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The lead waits for its helper with `wait_agent`, and the helper needs an answer of the lead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_waits_for_the_answer_of_the_one_that_waits_for_it() {
+    let f = fixture(BUSY_LEAD);
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let both = [asked(&mut rx, &id).await, asked(&mut rx, &id).await];
+
+    let asks = call(&f, &id, "helper-2", question("dev-1", "Which port?", 60));
+    let leads = async {
+        let wait = ToolRequest::WaitAgent {
+            agents: vec![AgentId::from("helper-2")],
+        };
+        let ToolResponse::Waited {
+            results, requests, ..
+        } = call(&f, &id, "dev-1", wait).await.unwrap()
+        else {
+            panic!("not a wait");
+        };
+        assert!(results.is_empty());
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].mail.text, "Which port?");
+        // Each would wait for the other.
+        let back = call(&f, &id, "dev-1", question("helper-2", "Why?", 60)).await;
+        assert_eq!(back.unwrap_err().code, ToolErrorCode::InvalidInput);
+        let answer = message("helper-2", "8080", false, Some(&requests[0].mail.id));
+        call(&f, &id, "dev-1", answer).await.unwrap();
+    };
+    let (asked, ()) = tokio::join!(asks, leads);
+    assert_eq!(answer_of(asked.unwrap()).as_deref(), Some("8080"));
+    let state = handle.state();
+    assert_eq!(outcomes(&state), [Some(MailOutcome::Answered)]);
+
+    // Nobody answers: it is told so, and the question stays with its reader.
+    let silent = call(&f, &id, "helper-2", question("dev-1", "And the host?", 1)).await;
+    assert_eq!(answer_of(silent.unwrap()), None);
+    assert_eq!(handle.state().requests_to("dev-1").waiting, 1);
+    for request in &both {
+        allow(&f, &id, request);
+    }
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+    let prompts = f.router.sessions_of("dev")[0].prompts.join("\n");
+    assert!(prompts.contains("And the host?"), "{prompts}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_question_to_an_agent_that_ends_does_not_wait_for_nothing() {
+    let f = fixture(BUSY_LEAD);
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let both = [asked(&mut rx, &id).await, asked(&mut rx, &id).await];
+    let asks = call(&f, &id, "dev-1", question("helper-2", "Which port?", 60));
+    let stops = async {
+        while handle.state().requests_to("helper-2").waiting == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let stop = ToolRequest::StopAgent {
+            agent: AgentId::from("helper-2"),
+        };
+        call(&f, &id, "dev-1", stop).await.unwrap();
+    };
+    let (asked, ()) = tokio::join!(asks, stops);
+    let told = answer_of(asked.unwrap()).unwrap();
+    assert!(told.contains("ended without having received"), "{told}");
+    // The request of the helper went away with it.
+    for request in &both {
+        let _ = f
+            .engine
+            .answer_permission(&id, request, PermissionDecision::AllowOnce);
+    }
+    let state = finish(handle).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+    assert_eq!(state.requests_to("helper-2").lost, 1);
 }

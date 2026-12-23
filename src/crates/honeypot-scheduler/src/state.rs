@@ -179,7 +179,7 @@ impl SchedulerLimits {
 /// Why a working agent gave its slot back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WaitReason {
-    /// Agent in `wait_agent`, or asleep until the agents and the runs it started finish.
+    /// Agent in `wait_agent`, waiting for the answer of another agent, or asleep until the agents and the runs it started finish.
     SubAgents,
     /// Agent in `ask_human`.
     Human,

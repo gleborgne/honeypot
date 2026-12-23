@@ -109,7 +109,7 @@ pub trait ToolBackend: Send + Sync + 'static {
         &self,
         caller: &CallerIdentity,
         req: SendMessageRequest,
-    ) -> ToolResult<Ack>;
+    ) -> ToolResult<SendMessageResponse>;
     async fn read_messages(
         &self,
         caller: &CallerIdentity,

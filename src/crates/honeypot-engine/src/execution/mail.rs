@@ -8,8 +8,17 @@ use crate::tools::{AgentId, AgentInfo, AgentMail, ToolError, ToolErrorCode};
 
 use super::ctx::ExecutionCtx;
 
+pub(crate) mod question;
+
 /// Longest start of a lost message quoted to its author.
 const MAX_QUOTE_CHARS: usize = 200;
+
+/// A message that waits for its reader.
+#[derive(Debug, Clone)]
+pub(crate) struct Delivered {
+    pub reader: AgentId,
+    pub id: String,
+}
 
 /// A message to deliver.
 #[derive(Debug, Clone, Default)]
@@ -22,14 +31,9 @@ pub(crate) struct NewMail {
 }
 
 impl ExecutionCtx {
-    /// Delivers a message to the live agent whose id is `to`, or whose name is `to` when it is
-    /// the only one with this name. Returns the readers: empty, nobody was found.
-    pub fn deliver(
-        &self,
-        from: &AgentInfo,
-        to: &str,
-        mail: &NewMail,
-    ) -> Result<Vec<AgentId>, ToolError> {
+    /// The live agent whose id is `to`, or whose name is `to` when it is the only one with this
+    /// name.
+    pub fn reader(&self, from: &AgentInfo, to: &str) -> Result<Option<AgentId>, ToolError> {
         let live: Vec<AgentInfo> = self
             .agents()
             .into_iter()
@@ -40,11 +44,8 @@ impl ExecutionCtx {
             None => live.iter().filter(|a| a.name == to).collect(),
         };
         match named.as_slice() {
-            [] => Ok(Vec::new()),
-            [reader] => {
-                let sent = self.post(from.id.as_str(), &from.name, &reader.id, mail)?;
-                Ok(sent.then(|| reader.id.clone()).into_iter().collect())
-            }
+            [] => Ok(None),
+            [reader] => Ok(Some(reader.id.clone())),
             several => {
                 let ids: Vec<&str> = several.iter().map(|a| a.id.as_str()).collect();
                 Err(ToolError::invalid(format!(
@@ -55,29 +56,38 @@ impl ExecutionCtx {
         }
     }
 
+    /// Delivers a message. `None`: the reader ended meanwhile.
+    pub fn deliver(
+        &self,
+        from: &AgentInfo,
+        reader: &AgentId,
+        mail: &NewMail,
+    ) -> Result<Option<Delivered>, ToolError> {
+        self.post(from.id.as_str(), &from.name, reader, mail)
+    }
+
     /// Delivers a message from another run of the task to the first agents of this one.
-    /// Returns the readers.
-    pub fn deliver_from_run(&self, from: &str, mail: &NewMail) -> Result<Vec<AgentId>, ToolError> {
+    pub fn deliver_from_run(
+        &self,
+        from: &str,
+        mail: &NewMail,
+    ) -> Result<Vec<Delivered>, ToolError> {
         let mut readers = Vec::new();
         for agent in self.agents() {
-            if agent.parent.is_none()
-                && agent.status.is_live()
-                && self.post(from, from, &agent.id, mail)?
-            {
-                readers.push(agent.id);
+            if agent.parent.is_none() && agent.status.is_live() {
+                readers.extend(self.post(from, from, &agent.id, mail)?);
             }
         }
         Ok(readers)
     }
 
-    /// False: the reader ended meanwhile.
     fn post(
         &self,
         from: &str,
         from_name: &str,
         to: &AgentId,
         mail: &NewMail,
-    ) -> Result<bool, ToolError> {
+    ) -> Result<Option<Delivered>, ToolError> {
         let sent = AgentMailSent {
             id: new_message_id(),
             to: to.to_string(),
@@ -101,7 +111,7 @@ impl ExecutionCtx {
                         sent_at: jiff::Timestamp::now(),
                     });
                     if pressing {
-                        e.team.wake.notify_one();
+                        e.team.has_news();
                     }
                 }
                 live
@@ -109,8 +119,10 @@ impl ExecutionCtx {
             .unwrap_or(false);
         if !received {
             self.settle_mail(&id, MailOutcome::Undelivered);
+            return Ok(None);
         }
-        Ok(received)
+        let reader = to.clone();
+        Ok(Some(Delivered { reader, id }))
     }
 
     fn settle_mail(&self, id: &str, outcome: MailOutcome) {
@@ -142,8 +154,12 @@ impl ExecutionCtx {
 
     /// Everything that waits for `id`, handed over now.
     pub fn take_mail(&self, id: &AgentId) -> Vec<AgentMail> {
-        let mail = self
-            .with_agent(id, |e| std::mem::take(&mut e.mailbox))
+        self.take_mail_that(id, |_| true)
+    }
+
+    fn take_mail_that(&self, id: &AgentId, wanted: impl Fn(&AgentMail) -> bool) -> Vec<AgentMail> {
+        let mail: Vec<AgentMail> = self
+            .with_agent(id, |e| e.mailbox.extract_if(.., |m| wanted(m)).collect())
             .unwrap_or_default();
         for m in &mail {
             self.settle_mail(&m.mail.id, MailOutcome::Submitted);

@@ -17,6 +17,25 @@ pub struct SendMessageRequest {
     /// Id of the request this message answers.
     #[serde(default)]
     pub reply_to: Option<String>,
+    /// Wait for the answer, this many seconds (120 at most). Use it when you cannot go on, or
+    /// would finish, without the answer.
+    #[serde(default)]
+    pub wait_seconds: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SendMessageResponse {
+    pub ok: bool,
+    /// Id of your message: the answer has it in `reply_to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The answer, when you waited for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<AgentMessage>,
+    /// You waited and no answer came. It may still come later. Go on without it, or ask the
+    /// human if only they can decide.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unanswered: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use honeypot_core::{ExecutionId, HumanRequestKind, Progress};
 
@@ -10,7 +11,7 @@ use crate::checks::run_locked_check;
 use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
-use crate::execution::mail::NewMail;
+use crate::execution::mail::{Delivered, NewMail};
 use crate::execution::team::{Crew, SpawnSpec, Team, Waited, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
@@ -189,23 +190,39 @@ async fn run(
             text,
             needs_reply,
             reply_to,
+            wait_seconds,
         } => {
+            let wait = wait_seconds.filter(|s| *s > 0);
             let mail = NewMail {
                 text,
-                needs_reply,
+                needs_reply: needs_reply || wait.is_some(),
                 reply_to: reply_to.filter(|id| !id.trim().is_empty()),
             };
             if let Some(request) = &mail.reply_to {
                 ctx.check_request(&me.id, request)?;
             }
-            let mut recipients = ctx.deliver(me, &to, &mail)?;
-            if recipients.is_empty()
+            let reader = ctx.reader(me, &to)?;
+            // Refused before the message leaves.
+            let _asking = match (&reader, wait) {
+                (Some(reader), Some(_)) => Some(ctx.asking(&me.id, reader)?),
+                _ => None,
+            };
+            let mut sent: Vec<Delivered> = match &reader {
+                Some(reader) => ctx.deliver(me, reader, &mail)?.into_iter().collect(),
+                None => Vec::new(),
+            };
+            if sent.is_empty()
                 && let Some(run) = ctx.services.execution(&ExecutionId::from(to.as_str()))
                 && run.task.id == ctx.task.id
             {
-                recipients = run.deliver_from_run(&format!("{} of {}", me.id, ctx.id), &mail)?;
+                if wait.is_some() {
+                    return Err(ToolError::invalid(
+                        "waiting for an answer only works with an agent of your own run",
+                    ));
+                }
+                sent = run.deliver_from_run(&format!("{} of {}", me.id, ctx.id), &mail)?;
             }
-            if recipients.is_empty() {
+            if sent.is_empty() {
                 return Err(ToolError::not_found(format!(
                     "no live agent or run called {to:?}"
                 )));
@@ -213,7 +230,24 @@ async fn run(
             if let Some(request) = &mail.reply_to {
                 ctx.mail_answered(request);
             }
-            Ok(ToolResponse::MessageSent { recipients })
+            let id = match sent.as_slice() {
+                [one] => Some(one.id.clone()),
+                _ => None,
+            };
+            let answer = match (&id, wait) {
+                (Some(id), Some(seconds)) => {
+                    let limit = Duration::from_secs(seconds.into());
+                    let answer = ctx.answer_to(&me.id, id, limit);
+                    // The place in the queue is given back meanwhile.
+                    caller.slot.wait(WaitReason::SubAgents, answer).await
+                }
+                _ => None,
+            };
+            Ok(ToolResponse::MessageSent {
+                recipients: sent.into_iter().map(|d| d.reader).collect(),
+                id,
+                answer,
+            })
         }
         ToolRequest::ReadMessages => {
             let messages = ctx.take_mail(&me.id);
@@ -292,9 +326,21 @@ async fn run(
         }
         ToolRequest::WaitAgent { agents } => {
             // The place in the queue is given back meanwhile.
-            let wait = caller.team.wait_for(agents);
-            let Waited { results, failed } = caller.slot.wait(WaitReason::SubAgents, wait).await?;
-            Ok(ToolResponse::Waited { results, failed })
+            let wait = async {
+                tokio::select! {
+                    biased;
+                    waited = caller.team.wait_for(agents) => waited.map(|w| (w, Vec::new())),
+                    // One of the agents waited for may be the one that asks.
+                    requests = ctx.requests(&me.id) => Ok((Waited::default(), requests)),
+                }
+            };
+            let (Waited { results, failed }, requests) =
+                caller.slot.wait(WaitReason::SubAgents, wait).await?;
+            Ok(ToolResponse::Waited {
+                results,
+                failed,
+                requests,
+            })
         }
         ToolRequest::ReadResult { agent } => {
             let result = team_of(ctx, me, &agent)?.result(&agent).flatten();
