@@ -32,5 +32,6 @@ pub mod remove_project;
 pub mod review;
 pub mod row_actions;
 pub mod settings;
+pub mod side_edge;
 pub mod sign_in;
 pub mod thread;

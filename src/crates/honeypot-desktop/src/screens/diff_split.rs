@@ -116,8 +116,20 @@ fn pair_lines(lines: &[DiffLine], first: usize, rows: &mut Vec<SplitRow>) {
     flush(&mut removed, &mut added, rows);
 }
 
-/// One row of the side-by-side diff, as tall as a unified diff row.
-pub fn split_row_element(row: &SplitRow, colors: &CodeColors) -> Div {
+/// One row of the side-by-side diff, as tall as a unified diff row. `place` finishes each cell, from
+/// its line in the flat diff and `true` on the side of the new file.
+pub fn split_row_element(
+    row: &SplitRow,
+    colors: &CodeColors,
+    place: &dyn Fn(usize, bool, Div) -> AnyElement,
+) -> Div {
+    let half = |cell: &Option<SplitCell>, newer| {
+        let half = side(cell.as_ref(), colors);
+        match cell {
+            Some(cell) => place(cell.flat, newer, half),
+            None => half.into_any_element(),
+        }
+    };
     let base = div()
         .h(px(theme::ROW_HEIGHT))
         .w_full()
@@ -135,9 +147,9 @@ pub fn split_row_element(row: &SplitRow, colors: &CodeColors) -> Div {
                 .child(text.clone())
         }
         SplitRow::Pair { old, new } => base
-            .child(side(old.as_ref(), colors))
+            .child(half(old, false))
             .child(div().w(px(1.)).h_full().flex_none().bg(c(theme::BORDER)))
-            .child(side(new.as_ref(), colors)),
+            .child(half(new, true)),
     }
 }
 

@@ -3,15 +3,21 @@
 //!
 //! Nothing is invented: without a verdict from a reviewer agent the screen says so instead of
 //! showing counters.
+//!
+//! The comments on the changes and the message are kept until they are sent, also when the human
+//! goes to another screen and comes back.
+
+use std::collections::HashMap;
 
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::*;
-use honeypot_core::TaskId;
+use honeypot_core::{ExecutionId, StepId, TaskId};
 
-use crate::app::Shell;
+use crate::app::{CloseDialog, Route, Shell};
 use crate::code_colors::CodeColors;
-use crate::screens::cockpit::diff_row_element;
-use crate::screens::diff_split::{self, SplitRow, split_row_element};
+use crate::prefs;
+use crate::screens::diff_split::{self, SplitRow};
+use crate::screens::side_edge;
 use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -19,27 +25,50 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::layout;
 use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::review_comments::ReviewComments;
+use honeypot_view::thread::{Side, fit_files};
 use honeypot_view::viewmodel;
 
 mod action_bar;
 mod answers;
+mod comments;
 mod verdict_and_files;
 
 use action_bar::action_bar;
 use answers::{ApproveReview, RequestChanges};
 pub use answers::{ask_changes, key_bindings, open_in};
 use answers::{on_key, pending_request};
+use comments::{CommentState, comment_list, diff_row};
 use verdict_and_files::{file_list, layout_toggle, verdict_banner};
 
+/// The step that asks for the review. Its next review starts without the comments of this one.
+type Round = (ExecutionId, StepId);
+
+/// What the human wrote on a review and did not send yet.
+#[derive(Default)]
+struct Draft {
+    round: Option<Round>,
+    comments: ReviewComments,
+    message: String,
+}
+
 pub struct ReviewState {
+    /// The task of the review on screen, known before the review itself.
+    task: Option<TaskId>,
+    round: Option<Round>,
+    /// The screen the human came from: "Go back" returns to it.
+    pub from: Option<Route>,
+    /// The other reviews left with something written.
+    drafts: HashMap<TaskId, Draft>,
+    comments: CommentState,
     review: Option<ReviewView>,
     diff_lines: Vec<DiffLine>,
     /// The colours of `diff_lines`, also for the side by side view.
     diff_colors: CodeColors,
-    diff_scroll: UniformListScrollHandle,
+    diff_scroll: ListState,
     /// The same diff, side by side (wide windows).
     split_rows: Vec<SplitRow>,
-    split_scroll: UniformListScrollHandle,
+    split_scroll: ListState,
     /// First line of each file in `diff_lines`, then in `split_rows` (file list jumps).
     unified_starts: Vec<usize>,
     split_starts: Vec<usize>,
@@ -61,13 +90,20 @@ pub struct ReviewState {
 
 impl ReviewState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        // Rows with a comment are taller than the others.
+        let rows = || ListState::new(0, ListAlignment::Top, px(200.));
         Self {
+            task: None,
+            round: None,
+            from: None,
+            drafts: HashMap::new(),
+            comments: CommentState::new(window, cx),
             review: None,
             diff_lines: vec![],
             diff_colors: CodeColors::default(),
-            diff_scroll: UniformListScrollHandle::new(),
+            diff_scroll: rows(),
             split_rows: vec![],
-            split_scroll: UniformListScrollHandle::new(),
+            split_scroll: rows(),
             unified_starts: vec![],
             split_starts: vec![],
             prefer_unified: false,
@@ -95,25 +131,118 @@ impl ReviewState {
         self.confirm_override = false;
         self.message_error = None;
         self.asking_changes = false;
+        self.put_away(cx);
+        let draft = self.drafts.remove(task).unwrap_or_default();
+        self.task = Some(task.clone());
+        self.round.clone_from(&draft.round);
+        self.comments.list = draft.comments;
         self.reload(task, store);
+        self.measure_again();
+        // A message written for an earlier review says nothing about this one.
+        let message = if draft.round == self.round {
+            draft.message
+        } else {
+            String::new()
+        };
         self.comment
-            .update(cx, |input, cx| input.set_value("", window, cx));
+            .update(cx, |input, cx| input.set_value(message, window, cx));
+    }
+
+    /// Sets aside what is written on the review on screen.
+    fn put_away(&mut self, cx: &App) {
+        self.keep_comment(cx);
+        let Some(task) = self.task.take() else {
+            return;
+        };
+        let draft = Draft {
+            round: self.round.take(),
+            comments: std::mem::take(&mut self.comments.list),
+            message: self.comment.read(cx).value().to_string(),
+        };
+        if !draft.comments.is_empty() || !draft.message.trim().is_empty() {
+            self.drafts.insert(task, draft);
+        }
+    }
+
+    /// The review of `task` was answered: what was written is sent, or has no use any more.
+    fn forget(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+        self.drafts.remove(task);
+        if self.task.as_ref() == Some(task) {
+            self.comments.clear();
+            self.measure_again();
+            self.comment
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+    }
+
+    /// The same state for another language: the fields are new, what is written stays.
+    pub fn rebuilt(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        self.put_away(cx);
+        Self {
+            drafts: std::mem::take(&mut self.drafts),
+            from: self.from.take(),
+            ..Self::new(window, cx)
+        }
+    }
+
+    /// Scrolls the changes to a row of the view on screen.
+    fn show_row(&self, row: usize, split: bool) {
+        let rows = if split {
+            &self.split_scroll
+        } else {
+            &self.diff_scroll
+        };
+        rows.scroll_to(ListOffset {
+            item_ix: row,
+            offset_in_item: px(0.),
+        });
     }
 
     /// Reads the review again (service events); the comment being typed stays.
     pub fn reload(&mut self, task: &TaskId, store: &mut Store) {
         let result = store.client.review(task);
         let review = store.keep(result);
-        if review != self.review {
-            let diff = review.as_ref().map(|r| &r.diff);
+        if let Some(review) = &review {
+            let round = Some((review.execution.clone(), review.step.clone()));
+            if self.round.is_some() && self.round != round {
+                self.comments.clear();
+            }
+            self.round = round;
+        }
+        let diff = review.as_ref().map(|r| &r.diff);
+        if diff != self.review.as_ref().map(|r| &r.diff) {
             self.diff_lines = diff.map(viewmodel::flatten_diff).unwrap_or_default();
             self.diff_colors = diff.map(CodeColors::of_diff).unwrap_or_default();
             self.unified_starts = diff.map(diff_split::unified_starts).unwrap_or_default();
             (self.split_rows, self.split_starts) =
                 diff.map(diff_split::split_rows).unwrap_or_default();
-            self.review = review;
+            let row = px(theme::ROW_HEIGHT);
+            self.diff_scroll
+                .reset_with_uniform_height(self.diff_lines.len(), row);
+            self.split_scroll
+                .reset_with_uniform_height(self.split_rows.len(), row);
         }
+        self.review = review;
     }
+}
+
+/// Returns to the screen the human came from, the task when there is none. What is written stays.
+fn go_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    match (shell.review.from.take(), shell.review.task.clone()) {
+        (Some(route), _) => shell.go(route, window, cx),
+        (None, Some(task)) => shell.open_task(&task, window, cx),
+        (None, None) => shell.go(Route::Board, window, cx),
+    }
+}
+
+fn back_button(cx: &mut Context<Shell>) -> Stateful<Div> {
+    square_button(
+        "review-back",
+        AppIcon::Back,
+        vec![tr("ui.review.back")],
+        SquareKind::Outline,
+    )
+    .on_click(cx.listener(|this, _, window, cx| go_back(this, window, cx)))
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -122,10 +251,15 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         return div()
             .size_full()
             .flex()
+            .flex_col()
+            .child(div().flex().p_5().child(back_button(cx)))
             .child(empty_state_icon(AppIcon::Diff, tr("ui.review.none")))
             .into_any_element();
     };
     let can_answer = pending_request(shell, &review.task).is_some();
+    // Side by side only where both halves keep a readable width.
+    let wide = layout::Breakpoint::of(window) == layout::Breakpoint::Wide;
+    let split = wide && !shell.review.prefer_unified;
 
     let summary = markdown("review-summary", review.summary_md.clone()).selectable(true);
 
@@ -244,17 +378,26 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(
             div()
                 .flex()
-                .flex_col()
-                .gap_1()
-                .child(page_title(review.title.clone()))
-                .child(muted(trf(
-                    "ui.review.step",
-                    &[
-                        ("project", review.project.to_string()),
-                        ("n", (review.step_index + 1).to_string()),
-                        ("total", review.steps_total.to_string()),
-                    ],
-                ))),
+                .items_start()
+                .gap_3()
+                .child(back_button(cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(page_title(review.title.clone()))
+                        .child(muted(trf(
+                            "ui.review.step",
+                            &[
+                                ("project", review.project.to_string()),
+                                ("n", (review.step_index + 1).to_string()),
+                                ("total", review.steps_total.to_string()),
+                            ],
+                        ))),
+                ),
         )
         .child(verdict_banner(review.verdict.as_ref()))
         .child(section_label(tr("ui.review.summary_by")))
@@ -269,58 +412,39 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .child(section_label(tr("ui.review.worktree")))
             .child(worktrees);
     }
+    content = content.children(comment_list(&shell.review, can_answer, split, cx));
     // While asking for changes the message field sits in the action bar instead.
     if can_answer && !shell.review.asking_changes {
         content = content
             .child(section_label(tr("ui.review.message")))
             .child(Textarea::new(&shell.review.comment));
     }
-    let width = px(layout::clamp_width(
-        layout::viewport_width(window),
-        380.,
-        30.,
-        520.,
-    ));
+    let window_width = layout::viewport_width(window);
+    let width = layout::clamp_width(window_width, 380., 30., 520.);
     let left = div()
         .flex()
         .flex_col()
         .flex_none()
-        .w(width)
+        .w(px(width))
         .h_full()
         .border_r_1()
         .border_color(c(theme::BORDER))
         .child(content)
         .child(action_bar(shell, &review, can_answer, cx));
 
-    // Side by side only where both halves keep a readable width.
-    let wide = layout::Breakpoint::of(window) == layout::Breakpoint::Wide;
-    let split = wide && !shell.review.prefer_unified;
     shell.review.diff_colors.start(cx);
     let view = cx.entity();
-    let diff = (if split {
-        let count = shell.review.split_rows.len();
-        uniform_list("review-diff-split", count, move |range, _, cx| {
-            let review = &view.read(cx).review;
-            range
-                .filter_map(|ix| review.split_rows.get(ix))
-                .map(|row| split_row_element(row, &review.diff_colors))
-                .collect::<Vec<_>>()
-        })
-        .track_scroll(&shell.review.split_scroll)
+    let rows = if split {
+        &shell.review.split_scroll
     } else {
-        let count = shell.review.diff_lines.len();
-        uniform_list("review-diff", count, move |range, _, cx| {
-            let review = &view.read(cx).review;
-            let row = |ix| {
-                let line = review.diff_lines.get(ix)?;
-                Some(diff_row_element(ix, line, &review.diff_colors))
-            };
-            range.filter_map(row).collect::<Vec<_>>()
-        })
-        .track_scroll(&shell.review.diff_scroll)
+        &shell.review.diff_scroll
+    };
+    let diff = list(rows.clone(), move |ix, _, cx| {
+        diff_row(&view, ix, split, cx)
     })
     .flex_1()
     .min_w_0()
+    .h_full()
     .font_family(theme::mono())
     .text_size(theme::text_log());
     let totals = viewmodel::diff_totals(&review.diff);
@@ -330,7 +454,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     } else {
         shell.review.unified_starts.clone()
     };
-    let files = (review.diff.files.len() > 1).then(|| file_list(&review, &starts, split, cx));
+    let files = (review.diff.files.len() > 1).then(|| {
+        let files_width = fit_files(window_width - width, prefs::side_width(Side::ReviewFiles));
+        let files = file_list(shell, &review, &starts, split, cx).w(px(files_width));
+        let column = div().h_full().child(files);
+        side_edge::with_edge(Side::ReviewFiles, files_width, column, cx)
+    });
     let right = div()
         .flex_1()
         .min_w_0()
@@ -365,6 +494,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .flex()
         .key_context("Review")
         .track_focus(&shell.review.focus)
+        .on_action(cx.listener(|this, _: &CloseDialog, window, cx| {
+            if !comments::cancel(this, window, cx) {
+                cx.propagate();
+            }
+        }))
         .on_action(cx.listener(|this, _: &ApproveReview, window, cx| {
             on_key(this, Answer::Approve, window, cx)
         }))

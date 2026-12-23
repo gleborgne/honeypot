@@ -7,6 +7,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::review_comments::file_name;
 
 pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
     let Some(verdict) = verdict else {
@@ -58,17 +59,17 @@ pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
 
 /// The changed files with their counts; a click jumps to the file in the diff.
 pub(super) fn file_list(
+    shell: &Shell,
     review: &ReviewView,
     starts: &[usize],
     split: bool,
     cx: &mut Context<Shell>,
-) -> impl IntoElement {
+) -> Stateful<Div> {
     let mut list = div()
         .id("review-files")
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(240.))
         .h_full()
         .py_2()
         .border_r_1()
@@ -76,12 +77,18 @@ pub(super) fn file_list(
         .overflow_y_scroll();
     for (ix, file) in review.diff.files.iter().enumerate() {
         let line = starts.get(ix).copied().unwrap_or_default();
-        let name = file
-            .path
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(&file.path)
-            .to_owned();
+        let name = file_name(&file.path).to_owned();
+        let count = shell.review.comments.list.in_file(&file.path);
+        let commented = (count > 0).then(|| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .text_color(c(theme::LINK))
+                .child(icon(AppIcon::Chat, ICON_SMALL))
+                .child(count.to_string())
+        });
         list = list.child(with_tooltip(
             div()
                 .id(("review-file", ix))
@@ -101,6 +108,7 @@ pub(super) fn file_list(
                         .text_color(c(theme::TEXT))
                         .child(name),
                 )
+                .children(commented)
                 .child(
                     div()
                         .flex_none()
@@ -114,12 +122,7 @@ pub(super) fn file_list(
                         .child(format!("−{}", file.removed)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let scroll = if split {
-                        &this.review.split_scroll
-                    } else {
-                        &this.review.diff_scroll
-                    };
-                    scroll.scroll_to_item(line, ScrollStrategy::Top);
+                    this.review.show_row(line, split);
                     cx.notify();
                 })),
             file.path.clone().into(),

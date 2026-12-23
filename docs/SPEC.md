@@ -641,7 +641,8 @@ Both start from a message the human picks in the conversation of an agent, or in
 
 ### Reviewing the result
 - **[MVP]** In HoneyPot: **`summary.md`** report above a **read-only diff view** (`execution.diff`), **global comment** field, **"Open in IDE / terminal"** button (on the right worktree or branch), and **"send back to the agents"** button that restarts the target step (via `on_reject` + `human_feedback.md`). The PR is only created at the end, when the human is satisfied.
-- **[Later]** Inline comments on lines in the diff view, and automatic detection of changes made by hand in the IDE before resuming.
+- **[MVP]** Comments on lines and files in the diff view: they are sent with the global comment, each with its file, its line and its code.
+- **[Later]** Automatic detection of changes made by hand in the IDE before resuming.
 
 #### Review by success criterion **[Later]**
 

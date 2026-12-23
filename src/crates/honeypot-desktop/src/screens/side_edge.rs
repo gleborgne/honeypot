@@ -1,5 +1,6 @@
-//! The right edge of the two columns at the left: drag it to change the width of the column,
-//! double-click it to get the usual width back. With the keyboard: Tab, then left and right.
+//! The right edge of a column (the tasks, the open task, the files of a review): drag it to change
+//! the width of the column, double-click it to get the usual width back. With the keyboard: Tab,
+//! then left and right.
 
 use gpui_kit::*;
 
@@ -34,10 +35,11 @@ impl Drop for Ghost {
 }
 
 /// `column`, `width` wide, with an edge to drag.
-pub(super) fn with_edge(side: Side, width: f32, column: Div, cx: &mut Context<Shell>) -> Div {
+pub fn with_edge(side: Side, width: f32, column: Div, cx: &mut Context<Shell>) -> Div {
     let (name, label) = match side {
         Side::Tasks => ("edge-tasks", "ui.thread.edge.tasks"),
         Side::Task => ("edge-task", "ui.thread.edge.task"),
+        Side::ReviewFiles => ("edge-review-files", "ui.review.files_edge"),
     };
     let edge = focusable(with_tooltip(div().id(name), tr("ui.thread.edge.tip")))
         .group(name)

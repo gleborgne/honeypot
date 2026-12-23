@@ -5,7 +5,6 @@ use honeypot_core::{RequestId, TaskId};
 
 use crate::app::Shell;
 use crate::editor;
-use crate::screens::decisions;
 use honeypot_client::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_view::viewmodel;
@@ -32,19 +31,22 @@ pub(super) fn decide(
     let Some(request) = pending_request(shell, &task) else {
         return;
     };
-    let comment = shell.review.comment.read(cx).value().trim().to_string();
+    shell.review.keep_comment(cx);
+    let message = shell.review.comment.read(cx).value().to_string();
+    let comment = shell.review.comments.list.message(&message);
     if matches!(answer, Answer::RequestChanges) && comment.is_empty() {
         shell.review.message_error = Some(tr("ui.review.changes_need_message").to_string());
         cx.notify();
         return;
     }
-    decisions::answer(
-        shell,
-        &request,
-        answer,
-        (!comment.is_empty()).then_some(comment),
+    let comment = (!comment.is_empty()).then_some(comment);
+    let answered = task.clone();
+    // Refused by the service, the message and the comments are still there.
+    shell.call(
         window,
         cx,
+        move |client| client.answer(&request, AnswerRequest { answer, comment }),
+        move |this, _, window, cx| this.review.forget(&answered, window, cx),
     );
     shell.open_task(&task, window, cx);
 }
@@ -90,7 +92,10 @@ pub(super) fn roll_back(shell: &mut Shell, window: &mut Window, cx: &mut Context
         window,
         cx,
         move |client| client.rewind(&execution, &save, false),
-        move |this, _, window, cx| this.open_task(&task, window, cx),
+        move |this, _, window, cx| {
+            this.review.forget(&task, window, cx);
+            this.open_task(&task, window, cx);
+        },
     );
 }
 

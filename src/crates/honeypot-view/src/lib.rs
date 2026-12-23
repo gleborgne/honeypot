@@ -20,6 +20,7 @@ pub mod project_picker;
 pub mod project_tree;
 pub mod request_preview;
 pub mod request_summary;
+pub mod review_comments;
 pub mod row_actions;
 pub mod safety_mode;
 pub mod source;

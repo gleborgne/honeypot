@@ -34,7 +34,7 @@ pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments, task_segments, task_summary};
 pub use pulse::{Doing, Facts};
 pub use session::Note;
-pub use side::{Side, fit};
+pub use side::{Side, fit, fit_files};
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, talk};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
 pub use width::ReadingWidth;

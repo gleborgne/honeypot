@@ -331,7 +331,7 @@ impl Shell {
         self.tree = tree::TreeState::new(window, cx);
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.prepare = prepare::PrepareState::new(window, cx);
-        self.review = review::ReviewState::new(window, cx);
+        self.review = self.review.rebuilt(window, cx);
         self.chats = chats::ChatsState::new(window, cx);
         self.decisions = decisions::DecisionsState::default();
         let ready = self.startup.ready;

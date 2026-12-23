@@ -9,6 +9,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::review_comments::sent_with_text;
 use honeypot_view::viewmodel;
 
 /// The tooltip of a decision button: what it does, then its key.
@@ -87,6 +88,10 @@ pub(super) fn action_bar(
                         })),
                     ),
             );
+    }
+    let comments = shell.review.comments.list.len();
+    if comments > 0 {
+        bar = bar.child(muted(sent_with_text(comments)));
     }
     let rule = verdict_rule(review);
     // The A key on a work with a blocker: what blocks, then an explicit answer.
@@ -170,9 +175,9 @@ pub(super) fn action_bar(
             );
     }
     // The main answer follows the agent reviewer: when it asks for changes, "Ask for changes"
-    // leads and approving is still possible, as "Approve anyway".
+    // leads and approving is still possible, as "Approve anyway". So do the human's own comments.
     let mut row = div().flex().flex_wrap().gap_2();
-    for (which, kind) in viewmodel::review_buttons(rule.is_blocked()) {
+    for (which, kind) in viewmodel::review_buttons(rule.is_blocked() || comments > 0) {
         row =
             row.child(match which {
                 viewmodel::ReviewButton::Approve | viewmodel::ReviewButton::ApproveAnyway => {

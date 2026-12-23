@@ -269,6 +269,21 @@ Under the task header, the page scrolls as a whole; the message bar stays in vie
 scrolls on its own. The raw log and the diff keep a fixed height and their own scroll: at their end,
 the wheel moves the page.
 
+## Review
+
+- Left: the title, the verdict of the agent reviewer, the report, the human's comments, the message
+  and the decisions, pinned at the bottom. Right: the files, then the changes.
+- **Go back**: a square button before the title returns to the screen the human came from, the task
+  when there is none.
+- **Files**: the right edge of the list is dragged like the other columns of the Thread ("Widths"),
+  and its width is kept between runs. The changes keep their room in a small window.
+- **Comments**: a click on a line, or on the path of a file, opens an editor under it. Enter keeps
+  the comment, Shift+Enter starts a new line, Escape or Cancel drops what is typed. One comment per
+  place. It shows under its line and in the left column, where a click goes to the line; the file
+  list counts them. "Ask for changes" then leads.
+- The comments leave with the answer, after the message, each with its file, its line and its code.
+  Until then they and the message stay when the human goes elsewhere, but not when the app closes.
+
 ## Task description
 
 - The description is Markdown. It is in **The request** of the Thread, and the first tab of

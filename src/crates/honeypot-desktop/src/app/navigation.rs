@@ -36,6 +36,10 @@ impl Shell {
         if self.route == Route::Thread && route != Route::Thread {
             thread::let_go(self, window, cx);
         }
+        let is_review = |route: &Route| matches!(route, Route::Review(_));
+        if is_review(&route) && !is_review(&self.route) {
+            self.review.from = Some(self.route.clone());
+        }
         self.route = route;
         self.project_menu = false;
         self.open_menu = None;
