@@ -1,30 +1,38 @@
-//! Human messages to the running agents of an execution (§6 "Mode chat").
+//! What the human does with one running agent of an execution (§6 "Mode chat"): write to it,
+//! change or take back what waits, stop its turn, change its settings.
 //!
-//! The message is checked, its images are written to the execution's `attachments/`
-//! folder, it is journaled as `HumanMessage`, then handed to the agent's live session
-//! through its inbox (see `agent::play_turn`, which delivers it mid-turn or at the turn
-//! end depending on the harness).
+//! A message is checked, its images are written to the execution's `attachments/` folder, it
+//! is journaled as `HumanMessage`, then left in the agent's [`Mailbox`] (see `agent::turn`,
+//! which delivers it mid-turn or at the turn end depending on the harness).
 
-use honeypot_core::{Actor, ExecutionEvent, ExecutionId};
-use honeypot_harness::UserMessage;
+use std::sync::Arc;
+
+use honeypot_core::{
+    Actor, ExecutionEvent, ExecutionId, MessageDelivery, SessionSettings, SettingsChange, StepId,
+};
+use honeypot_harness::{MidTurn, UserMessage};
 
 use super::Engine;
 use super::ctx::ExecutionCtx;
 use crate::error::EngineError;
-use crate::messages::{self, InboxMessage, SentMessage, SessionInfo};
-use crate::tools::AgentId;
+use crate::mailbox::{InboxMessage, Mailbox};
+use crate::messages::{self, SentMessage, SessionInfo};
+use crate::tools::{AgentId, AgentStatus};
+use crate::turns::{check_change, wanted};
 
 impl Engine {
     /// Sends a message from the human to `agent` (its id, `dev-1`) of a live execution.
-    /// Fails when the agent has no running session (queued, parked or finished).
+    /// `hold`: it waits for the end of the running turn, even when the harness could take it
+    /// at once. Fails when the agent has no session (queued or finished).
     pub fn send_message(
         &self,
         execution: &ExecutionId,
         agent: &str,
         message: UserMessage,
+        hold: bool,
     ) -> Result<SentMessage, EngineError> {
         self.live(execution)?
-            .send_human_message(agent, message, Actor::Human)
+            .send_human_message(agent, message, Actor::Human, hold)
     }
 
     /// The same, from the concierge of the task. The agent is told who writes.
@@ -35,62 +43,214 @@ impl Engine {
         text: String,
     ) -> Result<SentMessage, EngineError> {
         self.live(execution)?
-            .send_human_message(agent, text.into(), Actor::Concierge)
+            .send_human_message(agent, text.into(), Actor::Concierge, false)
     }
 
-    /// The live session of `agent`, if it runs one now.
+    /// Changes the text of a message the agent has not read yet.
+    /// [`EngineError::MessageDelivered`]: too late.
+    pub fn edit_message(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        message: &str,
+        text: String,
+    ) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        let (step, inbox) = ctx.writable(agent)?;
+        inbox.edit(message, text.clone(), || {
+            ctx.append(ExecutionEvent::HumanMessageEdited {
+                step,
+                agent: agent.to_owned(),
+                message: message.to_owned(),
+                text,
+            })
+        })
+    }
+
+    /// Takes back a message the agent has not read yet.
+    pub fn remove_message(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        message: &str,
+    ) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        let (step, inbox) = ctx.writable(agent)?;
+        inbox.remove(message, || {
+            ctx.append(ExecutionEvent::HumanMessageRemoved {
+                step,
+                agent: agent.to_owned(),
+                message: message.to_owned(),
+            })
+        })
+    }
+
+    /// Stops the running turn and delivers this waiting message at once.
+    pub fn send_message_now(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        message: &str,
+    ) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        let (_, inbox) = ctx.writable(agent)?;
+        if inbox.turn_runs() {
+            ctx.stoppable(agent)?;
+        }
+        inbox.send_now(message)
+    }
+
+    /// Stops the running turn of `agent`, which then waits for a message: its session and
+    /// the messages not delivered yet are kept.
+    pub fn stop_turn(&self, execution: &ExecutionId, agent: &str) -> Result<(), EngineError> {
+        let ctx = self.live(execution)?;
+        let (_, inbox) = ctx.writable(agent)?;
+        ctx.stoppable(agent)?;
+        inbox.stop_turn()
+    }
+
+    /// Changes the access mode, the model or the effort of a live agent. The model and the
+    /// effort apply at once when the harness can, or from the next turn.
+    pub fn change_settings(
+        &self,
+        execution: &ExecutionId,
+        agent: &str,
+        change: &SettingsChange,
+    ) -> Result<SessionSettings, EngineError> {
+        self.live(execution)?.change_settings(agent, change)
+    }
+
+    /// The live session of `agent`, if it has one now.
     pub fn agent_session(&self, execution: &ExecutionId, agent: &str) -> Option<SessionInfo> {
         let ctx = self.services.execution(execution)?;
         ctx.with_agent(&AgentId::from(agent.to_owned()), |e| {
-            e.live.as_ref().map(|l| l.info(true))
+            let live = e.live?;
+            let runs = wanted(&e.settings, &e.defaults);
+            Some(SessionInfo {
+                busy: e.inbox.turn_runs(),
+                accepts_images: live.accepts_images,
+                queues_mid_turn: live.mid_turn == MidTurn::Queue,
+                controls: e.controls,
+                settings: e.settings.clone(),
+                model: runs.model,
+                effort: runs.effort,
+                context: e.context.now(),
+                signed_out: e.info.status == AgentStatus::WaitingSignIn,
+            })
         })
         .flatten()
     }
 }
 
 impl ExecutionCtx {
+    /// The step and the mailbox of an agent with a session.
+    fn writable(&self, agent: &str) -> Result<(StepId, Arc<Mailbox>), EngineError> {
+        self.with_agent(&AgentId::from(agent), |e| {
+            e.live
+                .is_some()
+                .then(|| (e.info.step.clone(), Arc::clone(&e.inbox)))
+        })
+        .ok_or_else(|| EngineError::UnknownAgent(agent.to_owned()))?
+        .ok_or_else(|| EngineError::AgentNotRunning(agent.to_owned()))
+    }
+
+    fn stoppable(&self, agent: &str) -> Result<(), EngineError> {
+        match self.with_agent(&AgentId::from(agent), |e| e.controls.stop_turn) {
+            Some(true) => Ok(()),
+            _ => Err(EngineError::NotSupported("stop a turn")),
+        }
+    }
+
     pub fn send_human_message(
         &self,
         agent: &str,
-        mut message: UserMessage,
+        message: UserMessage,
         by: Actor,
+        hold: bool,
     ) -> Result<SentMessage, EngineError> {
-        let id = AgentId::from(agent.to_owned());
-        let (step, live) = self
-            .with_agent(&id, |e| (e.info.step.clone(), e.live.clone()))
-            .ok_or_else(|| EngineError::UnknownAgent(agent.to_owned()))?;
-        let live = live.ok_or_else(|| EngineError::AgentNotRunning(agent.to_owned()))?;
+        let (step, inbox) = self.writable(agent)?;
+        let live = self
+            .with_agent(&AgentId::from(agent), |e| e.live)
+            .flatten()
+            .ok_or_else(|| EngineError::AgentNotRunning(agent.to_owned()))?;
         messages::validate(&message, live.accepts_images)?;
-        let message_id = messages::new_message_id();
+        let id = messages::new_message_id();
         let dir = self.folder.run_attachments(&self.id);
-        let attachments = messages::store_attachments(&dir, &message_id, &message.images)?;
-        let delivery = live.delivery();
-        self.append(ExecutionEvent::HumanMessage {
-            step: step.clone(),
+        let attachments = messages::store_attachments(&dir, &id, &message.images)?;
+        let (delivery, hold) = live.delivery(&inbox, hold);
+        let event = ExecutionEvent::HumanMessage {
+            step,
             agent: agent.to_owned(),
-            id: message_id.clone(),
+            id: id.clone(),
             text: message.text.clone(),
             attachments: attachments.clone(),
             delivery,
             by: by.clone(),
-        })?;
-        message.text = messages::for_agent(&by, message.text);
-        let sent = InboxMessage {
-            id: message_id.clone(),
-            message,
         };
-        if live.inbox.send(sent).is_err() {
-            self.append(ExecutionEvent::AgentError {
-                step,
-                agent: agent.to_owned(),
-                message: "the session ended before the message was delivered".to_owned(),
-            })?;
-            return Err(EngineError::AgentNotRunning(agent.to_owned()));
-        }
+        let sent = InboxMessage {
+            id: id.clone(),
+            message,
+            attachments: attachments.clone(),
+            by,
+            delivery,
+            hold,
+        };
+        inbox.push(sent, || self.append(event))?;
         Ok(SentMessage {
-            id: message_id,
+            id,
             delivery,
             attachments,
         })
+    }
+
+    fn change_settings(
+        &self,
+        agent: &str,
+        change: &SettingsChange,
+    ) -> Result<SessionSettings, EngineError> {
+        let id = AgentId::from(agent);
+        let (step, live, controls, before, inbox) = self
+            .with_agent(&id, |e| {
+                (
+                    e.info.step.clone(),
+                    e.info.status.is_live(),
+                    e.controls,
+                    e.settings.clone(),
+                    Arc::clone(&e.inbox),
+                )
+            })
+            .ok_or_else(|| EngineError::UnknownAgent(agent.to_owned()))?;
+        if !live {
+            return Err(EngineError::AgentNotRunning(agent.to_owned()));
+        }
+        check_change(change, controls)?;
+        let settings = before.with(change);
+        if settings == before {
+            return Ok(settings);
+        }
+        // Journal first: a mode must never be wider than what the journal says.
+        self.append(ExecutionEvent::AgentSettingsChanged {
+            step,
+            agent: agent.to_owned(),
+            settings: settings.clone(),
+        })?;
+        self.with_agent(&id, |e| e.settings = settings.clone());
+        inbox.nudge();
+        Ok(settings)
+    }
+}
+
+impl messages::LiveSession {
+    /// How a message sent now arrives, and whether it waits for the end of a turn because
+    /// the human wants it so.
+    pub fn delivery(self, inbox: &Mailbox, hold: bool) -> (MessageDelivery, bool) {
+        let turn = inbox.turn_runs();
+        let at_once = turn && !hold && !inbox.is_stop_asked() && self.mid_turn == MidTurn::Deliver;
+        let delivery = if at_once {
+            MessageDelivery::Immediate
+        } else {
+            MessageDelivery::NextTurn
+        };
+        (delivery, hold && turn)
     }
 }

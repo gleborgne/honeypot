@@ -12,6 +12,7 @@ pub mod harness;
 pub mod ids;
 pub mod plan;
 pub mod projection;
+pub mod session;
 pub mod stall;
 pub mod status;
 
@@ -33,5 +34,6 @@ pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
 pub use plan::{PlanStatus, PlanStep};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
+pub use session::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};
 pub use stall::{StallAlert, StallDetails, StallRule, StallThresholds, stall_alerts};
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};

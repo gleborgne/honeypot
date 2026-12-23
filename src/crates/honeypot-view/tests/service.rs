@@ -399,7 +399,7 @@ fn opens_agents_and_free_chats_of_the_real_service() {
         &session.agent,
         OutgoingMessage {
             text: "late".into(),
-            images: Vec::new(),
+            ..OutgoingMessage::default()
         },
     );
     assert!(
@@ -419,6 +419,7 @@ fn opens_agents_and_free_chats_of_the_real_service() {
                     media_type: "image/png".into(),
                     bytes: PNG.to_vec(),
                 }],
+                hold: false,
             },
         )
         .unwrap();
@@ -446,6 +447,8 @@ fn opens_agents_and_free_chats_of_the_real_service() {
             .any(|m| matches!(m, honeypot_view::viewmodel::ChatMessage::Agent { text, .. } if text.iter().any(|t| t == "Plan written."))),
         "{detail:?}"
     );
+    commands_a_conversation(&client, &chat);
+
     let chats = client.chats(&project).unwrap();
     assert_eq!(chats.len(), 1, "{chats:?}");
     assert_eq!(chats[0].id, chat);
@@ -469,6 +472,57 @@ fn opens_agents_and_free_chats_of_the_real_service() {
 
     drop(client);
     drop(service);
+}
+
+/// The commands on a chat whose turn is over, on the routes of the real service.
+fn commands_a_conversation(client: &HttpClient, chat: &honeypot_core::ChatId) {
+    fn code<T: std::fmt::Debug>(result: ClientResult<T>) -> String {
+        match result {
+            Err(ClientError::Api { code, .. }) => code,
+            other => panic!("{other:?}"),
+        }
+    }
+    let talk = ConversationRef::Chat(chat.clone());
+    let detail = client.chat(chat).unwrap();
+    assert!(detail.conversation.controls.stop_turn, "{detail:?}");
+    let settings = client
+        .change_settings(
+            &talk,
+            &SettingsChange {
+                mode: Some(AccessMode::EditFreely),
+                ..SettingsChange::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(settings.mode, AccessMode::EditFreely);
+    let detail = client.chat(chat).unwrap();
+    assert_eq!(detail.conversation.settings, settings);
+
+    let sent = detail
+        .entries
+        .iter()
+        .find_map(|e| match &e.item {
+            TranscriptItem::HumanMessage { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .expect("the human message");
+    assert_eq!(code(client.stop_turn(&talk)), "no_turn");
+    assert_eq!(
+        code(client.edit_message(&talk, &sent, "Too late")),
+        "message_delivered"
+    );
+    assert_eq!(
+        code(client.remove_message(&talk, &sent)),
+        "message_delivered"
+    );
+    assert_eq!(
+        code(client.send_message_now(&talk, &sent)),
+        "message_delivered"
+    );
+
+    // Never `claude` here: this service would ask the CLI of this machine.
+    assert_eq!(code(client.sign_in("codex")), "sign_in_unsupported");
+    assert_eq!(code(client.start_sign_in("codex")), "sign_in_unsupported");
 }
 
 #[test]

@@ -18,6 +18,7 @@
 //! Permissions are a guard rail against honest mistakes, not a sandbox (§5): the
 //! categorization is heuristic (tool names of Claude Code, a `command` field…).
 
+pub mod access;
 pub mod commands;
 
 use std::path::{Component, Path, PathBuf};
@@ -289,7 +290,9 @@ fn inside(path: &str, roots: &[PathBuf]) -> bool {
     if path.components().any(|c| c == Component::ParentDir) {
         return false;
     }
-    if path.is_relative() {
+    // On Windows `/etc/a` and `C:a` are "relative" too, but not to the working directory.
+    let rooted = path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_)));
+    if !rooted {
         return true;
     }
     roots.iter().any(|root| within(path, root))

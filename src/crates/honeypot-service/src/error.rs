@@ -98,6 +98,10 @@ impl From<EngineError> for ApiError {
             EngineError::UnknownAgent(_) => Self::not_found("unknown_agent", e.to_string()),
             EngineError::UnknownChat(_) => Self::not_found("unknown_chat", e.to_string()),
             EngineError::AgentNotRunning(_) => Self::conflict("agent_not_running", e.to_string()),
+            EngineError::NoTurn(_) => Self::conflict("no_turn", e.to_string()),
+            EngineError::MessageDelivered(_) => Self::conflict("message_delivered", e.to_string()),
+            EngineError::NotSupported(_) => Self::invalid("not_supported", e.to_string()),
+            EngineError::InvalidSetting(_) => Self::invalid("invalid_setting", e.to_string()),
             EngineError::EmptyMessage => Self::invalid("empty_message", e.to_string()),
             EngineError::TooManyImages { .. } => Self::invalid("too_many_images", e.to_string()),
             EngineError::ImageTooLarge { .. } => Self::new(

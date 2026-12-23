@@ -5,6 +5,7 @@ mod chats;
 mod concierge;
 mod config;
 mod control;
+mod conversation;
 mod deletion;
 mod documents;
 mod executions;
@@ -16,11 +17,13 @@ mod projects;
 mod runs;
 mod sessions;
 mod settings;
+mod sign_in;
 mod task_attachments;
 mod tasks;
 mod thread;
 mod ws;
 
+pub(crate) use chats::resume_signed_out as resume_signed_out_chats;
 pub(crate) use documents::{
     install as install_document_host, part as document_part, text as document_text,
 };
@@ -174,6 +177,8 @@ pub fn routes() -> Router<AppState> {
         // WebSocket
         .route("/events", get(ws::events))
         .merge(control_and_planning_routes())
+        .merge(conversation::routes())
+        .merge(sign_in::routes())
         .merge(settings_routes())
 }
 

@@ -146,6 +146,18 @@ impl ExecutionCtx {
         ids
     }
 
+    /// Withdraws every request of the agent run `agent`, and says it.
+    pub fn withdraw_requests_of(&self, agent: &AgentId, reason: &str) -> Result<(), EngineError> {
+        let requests = self.withdraw_requests(|_, asked| asked == Some(agent));
+        if requests.is_empty() {
+            return Ok(());
+        }
+        self.append(ExecutionEvent::RequestsWithdrawn {
+            requests,
+            reason: Some(reason.to_owned()),
+        })
+    }
+
     /// True when the agent run `agent` waits on an `ask_human` of its own.
     pub fn has_human_requests(&self, agent: &AgentId) -> bool {
         lock(&self.pending)

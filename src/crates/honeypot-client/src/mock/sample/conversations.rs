@@ -1,7 +1,8 @@
 //! The demo conversations, chats and image.
 
 use super::*;
-use honeypot_core::{ChatId, RequestId};
+use crate::mock::conversation_calls::conversation;
+use honeypot_core::{ChatId, RequestId, SessionSettings};
 
 /// A transcript entry of the demo (sequence numbers follow the vector).
 pub(in crate::mock) fn entry(entries: &[TranscriptEntry], item: TranscriptItem) -> TranscriptEntry {
@@ -197,6 +198,7 @@ pub(in crate::mock) fn sample_chats() -> Vec<ChatDetail> {
         summary: s,
         entries: Vec::new(),
         live: None,
+        conversation: conversation("claude", Some("sonnet"), SessionSettings::default()),
         writing: None,
         home: "~/HoneyPot/projects/honeypot".into(),
         changed: Vec::new(),
@@ -260,8 +262,9 @@ pub(in crate::mock) fn sample_chats() -> Vec<ChatDetail> {
             live: Some(LiveSession {
                 busy: true,
                 accepts_images: true,
-                queues_mid_turn: false,
+                ..LiveSession::default()
             }),
+            conversation: conversation("claude", Some("sonnet"), SessionSettings::default()),
             writing: Some("plan-v1.md".into()),
             home: "~/HoneyPot/projects/honeypot".into(),
             changed: vec![

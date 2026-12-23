@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::mock::board;
-use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId};
+use crate::mock::conversation_calls::conversation;
+use honeypot_core::{AgentRef, ChatId, ExecutionId, ProjectId, RequestId, SessionSettings};
 use jiff::Timestamp;
 
 impl MockClient {
@@ -12,7 +13,15 @@ impl MockClient {
         agent: &str,
         message: OutgoingMessage,
     ) -> ClientResult<MessageDelivery> {
+        let conversation = ConversationRef::Agent(AgentRef {
+            execution: execution.clone(),
+            agent: agent.to_owned(),
+        });
+        if self.hold(&conversation, &message)? {
+            return Ok(MessageDelivery::NextTurn);
+        }
         let mut s = self.lock();
+        s.conversations.woken(agent);
         let entries = s
             .agent_chats
             .iter_mut()
@@ -61,6 +70,15 @@ impl MockClient {
                         (h.to_owned(), Some(m.to_owned()))
                     });
                 AgentSession {
+                    live: (lane.status != LaneStatus::Finished).then_some(LiveSession {
+                        busy: lane.status == LaneStatus::Writing
+                            && !s.conversations.is_stopped(&lane.name),
+                        accepts_images: true,
+                        ..LiveSession::default()
+                    }),
+                    conversation: s
+                        .conversations
+                        .state_of(&lane.name, &harness, model.as_deref()),
                     name: lane
                         .name
                         .trim_end_matches(|c: char| c.is_ascii_digit() || c == '-')
@@ -70,11 +88,6 @@ impl MockClient {
                     harness,
                     model,
                     messages: entries,
-                    live: (lane.status != LaneStatus::Finished).then_some(LiveSession {
-                        busy: lane.status == LaneStatus::Writing,
-                        accepts_images: true,
-                        queues_mid_turn: false,
-                    }),
                 }
             })
             .collect())
@@ -85,12 +98,11 @@ impl MockClient {
         execution: &ExecutionId,
         agent: &str,
     ) -> ClientResult<AgentTranscript> {
-        let live = self
+        let session = self
             .sessions(execution)?
             .into_iter()
             .find(|s| s.agent == agent)
-            .ok_or_else(|| ClientError::NotFound(agent.to_owned()))?
-            .live;
+            .ok_or_else(|| ClientError::NotFound(agent.to_owned()))?;
         let entries = self
             .lock()
             .agent_chats
@@ -100,7 +112,8 @@ impl MockClient {
             .unwrap_or_default();
         Ok(AgentTranscript {
             agent: agent.to_owned(),
-            live,
+            live: session.live,
+            conversation: session.conversation,
             entries,
         })
     }
@@ -149,6 +162,7 @@ impl MockClient {
                 },
                 entries: Vec::new(),
                 live: None,
+                conversation: conversation(harness, model, SessionSettings::default()),
                 writing: None,
                 home: "~/HoneyPot/projects/honeypot".into(),
                 changed: Vec::new(),
@@ -163,6 +177,9 @@ impl MockClient {
         chat: &ChatId,
         message: OutgoingMessage,
     ) -> ClientResult<MessageDelivery> {
+        if self.hold(&ConversationRef::Chat(chat.clone()), &message)? {
+            return Ok(MessageDelivery::NextTurn);
+        }
         let mut s = self.lock();
         let detail = s
             .chats
@@ -180,7 +197,7 @@ impl MockClient {
         detail.live = Some(LiveSession {
             busy: false,
             accepts_images: true,
-            queues_mid_turn: false,
+            ..LiveSession::default()
         });
         detail.summary.minutes_ago = 0;
         s.changed();

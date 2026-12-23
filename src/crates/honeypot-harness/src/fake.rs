@@ -20,19 +20,24 @@
 //! turn's events are played inside the running turn, which still ends with one
 //! `turn_completed`. `queue_mid_turn: true` makes the session ask callers to hold such
 //! messages until the turn ends; `refuse_images: true` makes it reject images. Every message
-//! sent is recorded ([`FakeHarness::sent`]).
+//! sent is recorded ([`FakeHarness::sent`]), and every start ([`FakeHarness::started`]).
+//!
+//! `hang: true` on a turn leaves it running after its events until it is interrupted, or a
+//! message sent meanwhile plays the next turn. `resumed` gives the turns of the sessions that
+//! resume another one (`turns` otherwise). `fixed_settings: true` makes sessions refuse
+//! another model or effort while they run.
 
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use honeypot_core::HarnessKind;
+use honeypot_core::{HarnessKind, SessionControls};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
-    UserMessage,
+    Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
+    SessionSpec, UserMessage,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -44,11 +49,28 @@ pub struct FakeScript {
     /// The session does not accept images.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refuse_images: bool,
+    /// The turns of the sessions that resume another one. Absent: `turns`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumed: Option<Vec<FakeTurn>>,
+    /// The sessions do not take another model or effort while they run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed_settings: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FakeTurn {
     pub events: Vec<HarnessEvent>,
+    /// The turn does not end by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hang: bool,
+    /// Messages of the turn reported as not read when it is interrupted.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unread: usize,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl FakeScript {
@@ -66,6 +88,8 @@ impl FakeScript {
 pub struct FakeHarness {
     script: FakeScript,
     sent: Arc<Mutex<Vec<UserMessage>>>,
+    started: Arc<Mutex<Vec<SessionSpec>>>,
+    configured: Arc<Mutex<Vec<LiveSettings>>>,
 }
 
 impl FakeHarness {
@@ -73,7 +97,22 @@ impl FakeHarness {
         Self {
             script,
             sent: Arc::default(),
+            started: Arc::default(),
+            configured: Arc::default(),
         }
+    }
+
+    /// Every session started or resumed, in order.
+    pub fn started(&self) -> Vec<SessionSpec> {
+        self.started.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+
+    /// The settings changed in running sessions, in order.
+    pub fn configured(&self) -> Vec<LiveSettings> {
+        self.configured
+            .lock()
+            .map(|v| v.clone())
+            .unwrap_or_default()
     }
 
     /// Every message sent to the sessions of this harness, in order.
@@ -88,7 +127,18 @@ impl Harness for FakeHarness {
         HarnessKind::Fake
     }
 
+    fn controls(&self) -> SessionControls {
+        SessionControls::ALL
+    }
+
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
+        if let Ok(mut started) = self.started.lock() {
+            started.push(spec.clone());
+        }
+        let turns = match &self.script.resumed {
+            Some(resumed) if spec.resume.is_some() => resumed.clone(),
+            _ => self.script.turns.clone(),
+        };
         let session_id = spec
             .resume
             .unwrap_or_else(|| format!("fake-{}", std::process::id()));
@@ -98,7 +148,11 @@ impl Harness for FakeHarness {
         });
         Ok(Box::new(FakeSession {
             session_id,
-            turns: self.script.turns.clone().into(),
+            turns: turns.into(),
+            hanging: false,
+            unread: 0,
+            fixed_settings: self.script.fixed_settings,
+            configured: Arc::clone(&self.configured),
             pending,
             waiting_permission: None,
             closed: false,
@@ -116,6 +170,11 @@ impl Harness for FakeHarness {
 struct FakeSession {
     session_id: String,
     turns: VecDeque<FakeTurn>,
+    /// The running turn waits to be interrupted.
+    hanging: bool,
+    unread: usize,
+    fixed_settings: bool,
+    configured: Arc<Mutex<Vec<LiveSettings>>>,
     /// Events of the current turn, not yet emitted.
     pending: VecDeque<HarnessEvent>,
     /// Pending permission request: nothing more is emitted before the answer.
@@ -162,9 +221,13 @@ impl HarnessSession for FakeSession {
         }
         match self.turns.pop_front() {
             Some(turn) => {
+                self.hanging = turn.hang;
+                self.unread = turn.unread;
                 self.pending.extend(turn.events);
-                self.pending
-                    .push_back(HarnessEvent::TurnCompleted { usage: None });
+                if !turn.hang {
+                    self.pending
+                        .push_back(HarnessEvent::TurnCompleted { usage: None });
+                }
             }
             None => self.pending.push_back(HarnessEvent::Error {
                 message: "scenario finished: no turns left".into(),
@@ -176,6 +239,9 @@ impl HarnessSession for FakeSession {
     async fn next_event(&mut self) -> Option<HarnessEvent> {
         if self.closed || self.waiting_permission.is_some() {
             return None;
+        }
+        if self.pending.is_empty() && self.hanging {
+            std::future::pending::<()>().await;
         }
         let event = self.pending.pop_front()?;
         if let HarnessEvent::PermissionRequested { request_id, .. } = &event {
@@ -197,6 +263,35 @@ impl HarnessSession for FakeSession {
             self.pending.push_front(HarnessEvent::Message {
                 text: format!("Permission {request_id} denied."),
             });
+        }
+        Ok(())
+    }
+
+    async fn interrupt(&mut self) -> Result<(), HarnessError> {
+        // A turn that just ended stays ended.
+        let ended = self.waiting_permission.is_none()
+            && matches!(
+                self.pending.back(),
+                Some(HarnessEvent::TurnCompleted { .. })
+            )
+            && self.pending.len() == 1;
+        if !ended && (self.hanging || !self.pending.is_empty()) {
+            self.pending.clear();
+            self.waiting_permission = None;
+            self.hanging = false;
+            self.pending.push_back(HarnessEvent::TurnStopped {
+                unread: self.unread,
+            });
+        }
+        Ok(())
+    }
+
+    async fn configure(&mut self, settings: LiveSettings) -> Result<(), HarnessError> {
+        if self.fixed_settings {
+            return Err(HarnessError::Unsupported("live settings".into()));
+        }
+        if let Ok(mut configured) = self.configured.lock() {
+            configured.push(settings);
         }
         Ok(())
     }
@@ -227,6 +322,30 @@ turns:
             out.push(e);
         }
         out
+    }
+
+    #[tokio::test]
+    async fn a_hanging_turn_ends_when_it_is_interrupted() {
+        let script =
+            "turns:\n  - { events: [{ type: message, text: a }], hang: true, unread: 1 }\n";
+        let harness = FakeHarness::new(FakeScript::from_yaml(script).unwrap());
+        let mut session = harness.start(SessionSpec::default()).await.unwrap();
+        session.send("go".into()).await.unwrap();
+        for _ in 0..2 {
+            session.next_event().await.unwrap();
+        }
+        let wait = std::time::Duration::from_millis(20);
+        assert!(
+            tokio::time::timeout(wait, session.next_event())
+                .await
+                .is_err()
+        );
+        session.interrupt().await.unwrap();
+        assert_eq!(
+            session.next_event().await,
+            Some(HarnessEvent::TurnStopped { unread: 1 })
+        );
+        assert_eq!(session.next_event().await, None);
     }
 
     #[tokio::test]

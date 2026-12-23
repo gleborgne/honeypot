@@ -1,4 +1,5 @@
 use super::*;
+use honeypot_core::McpServer;
 
 #[test]
 fn args_for_full_spec() {

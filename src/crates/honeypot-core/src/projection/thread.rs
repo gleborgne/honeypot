@@ -56,6 +56,9 @@ pub enum ThreadItem {
         attachments: Vec<Attachment>,
         /// False while the message waits for the end of the running turn.
         delivered: bool,
+        /// Its id in the conversation of its agent; absent when it was written to the task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
     },
     /// What an agent answered to the human, or its last word if it leads its run.
     AgentMessage {
@@ -150,6 +153,7 @@ pub fn task_thread(events: &[EventEnvelope<TaskEvent>]) -> Vec<ThreadEntry> {
                 text: text.clone(),
                 attachments: Vec::new(),
                 delivered: true,
+                message: None,
             },
             TaskEvent::DocumentPublished {
                 document,
@@ -223,6 +227,26 @@ pub fn task_thread(events: &[EventEnvelope<TaskEvent>]) -> Vec<ThreadEntry> {
     out
 }
 
+impl ThreadEntry {
+    /// Whether the message this entry shows reached its agent.
+    fn delivered_mut(&mut self) -> Option<&mut bool> {
+        match &mut self.item {
+            ThreadItem::Message { delivered, .. } => Some(delivered),
+            _ => None,
+        }
+    }
+}
+
+/// The entry of the message `id`, from the entries by message.
+fn message_entry<'a>(
+    entries: &'a mut [ThreadEntry],
+    by_message: &BTreeMap<&str, String>,
+    id: &str,
+) -> Option<&'a mut ThreadEntry> {
+    let entry = by_message.get(id)?;
+    entries.iter_mut().find(|e| e.id == *entry)
+}
+
 /// What the journal of run `execution` brings to the thread.
 pub fn run_thread(
     execution: &ExecutionId,
@@ -234,8 +258,8 @@ pub fn run_thread(
     let mut last_words: BTreeMap<&str, ThreadEntry> = BTreeMap::new();
     // Agents that read a message of the human in their running turn.
     let mut answering: BTreeSet<&str> = BTreeSet::new();
-    // Messages that wait for the end of a turn, with their entry.
-    let mut held: BTreeMap<&str, String> = BTreeMap::new();
+    // The entry of each message of the human.
+    let mut messages: BTreeMap<&str, String> = BTreeMap::new();
     let at = |agent: &str| AgentRef {
         execution: execution.clone(),
         agent: agent.to_owned(),
@@ -258,6 +282,30 @@ pub fn run_thread(
                         text: text.clone(),
                     }),
                 );
+            }
+            ExecutionEvent::AgentTurnStopped { agent, waiting, .. } => {
+                for message in waiting {
+                    if let Some(delivered) =
+                        message_entry(&mut out, &messages, message).and_then(|e| e.delivered_mut())
+                    {
+                        *delivered = false;
+                    }
+                }
+                if answering.remove(agent.as_str()) {
+                    out.extend(last_words.remove(agent.as_str()));
+                }
+            }
+            ExecutionEvent::HumanMessageEdited { message, text, .. } => {
+                if let Some(entry) = message_entry(&mut out, &messages, message)
+                    && let ThreadItem::Message { text: t, .. } = &mut entry.item
+                {
+                    t.clone_from(text);
+                }
+            }
+            ExecutionEvent::HumanMessageRemoved { message, .. } => {
+                if let Some(id) = messages.remove(message.as_str()) {
+                    out.retain(|e| e.id != id);
+                }
             }
             ExecutionEvent::AgentTurnCompleted { agent, .. } => {
                 if answering.remove(agent.as_str()) {
@@ -286,19 +334,18 @@ pub fn run_thread(
                     text: text.clone(),
                     attachments: attachments.clone(),
                     delivered,
+                    message: Some(id.clone()),
                 });
                 if delivered {
                     answering.insert(agent);
-                } else {
-                    held.insert(id, entry.id.clone());
                 }
+                messages.insert(id, entry.id.clone());
                 out.push(entry);
             }
             ExecutionEvent::HumanMessageDelivered { agent, message, .. } => {
                 answering.insert(agent);
-                if let Some(id) = held.remove(message.as_str())
-                    && let Some(entry) = out.iter_mut().find(|e| e.id == id)
-                    && let ThreadItem::Message { delivered, .. } = &mut entry.item
+                if let Some(delivered) =
+                    message_entry(&mut out, &messages, message).and_then(|e| e.delivered_mut())
                 {
                     *delivered = true;
                 }
@@ -542,6 +589,41 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_message_that_waits_is_named_edited_and_taken_back() {
+        let held = |id: &str| human("dev-1", id, MessageDelivery::NextTurn);
+        let items = run(vec![
+            held("m1"),
+            held("m2"),
+            ExecutionEvent::HumanMessageEdited {
+                step: "s".into(),
+                agent: "dev-1".into(),
+                message: "m1".into(),
+                text: "Better".into(),
+            },
+            ExecutionEvent::HumanMessageRemoved {
+                step: "s".into(),
+                agent: "dev-1".into(),
+                message: "m2".into(),
+            },
+        ]);
+        let [
+            ThreadItem::Message {
+                message,
+                text,
+                delivered,
+                ..
+            },
+        ] = items.as_slice()
+        else {
+            panic!("{items:?}");
+        };
+        assert_eq!(
+            (message.as_deref(), text.as_str(), *delivered),
+            (Some("m1"), "Better", false)
+        );
     }
 
     #[test]

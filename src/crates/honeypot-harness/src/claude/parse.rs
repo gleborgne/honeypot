@@ -6,8 +6,9 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
+use super::signed_out::is_signed_out;
 use super::todo::TodoList;
-use crate::{HarnessEvent, TokenUsage};
+use crate::{ContextUse, HarnessEvent, TokenUsage};
 
 /// State carried between lines.
 #[derive(Debug, Default)]
@@ -17,11 +18,24 @@ pub struct Parser {
     quota_reported: bool,
     /// The main agent's to-do list, rebuilt from its to-do tool calls.
     todos: TodoList,
+    /// Claude does not use the claude.ai sign-in: a refused key is an ordinary error.
+    external_auth: bool,
+    /// The sign-out was already reported for the current turn (like the quota).
+    signed_out: bool,
+    /// Model of the last message of the main agent.
+    model: Option<String>,
+    context: ContextUse,
 }
 
 impl Parser {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Tells whether Claude is authenticated by something else than its own sign-in.
+    pub fn external_auth(mut self, external: bool) -> Self {
+        self.external_auth = external;
+        self
     }
 
     /// Translates one stdout line into zero or more events. Never fails: blank, non-JSON
@@ -57,9 +71,24 @@ impl Parser {
             v.get("subtype").and_then(Value::as_str),
             v.get("session_id").and_then(Value::as_str),
         ) {
-            (Some("init"), Some(id)) => vec![HarnessEvent::SessionStarted {
-                session_id: id.to_owned(),
-            }],
+            (Some("init"), Some(id)) => {
+                self.on_model(v.get("model"));
+                vec![HarnessEvent::SessionStarted {
+                    session_id: id.to_owned(),
+                }]
+            }
+            (Some("compact_boundary"), _) => {
+                let tokens = |key: &str| {
+                    v.get("compact_metadata")
+                        .and_then(|m| m.get(key))
+                        .and_then(Value::as_u64)
+                };
+                self.context.tokens = tokens("post_tokens");
+                vec![HarnessEvent::Compacted {
+                    tokens_before: tokens("pre_tokens"),
+                    tokens_after: self.context.tokens,
+                }]
+            }
             _ => {
                 tracing::debug!("claude: ignoring system line");
                 Vec::new()
@@ -67,11 +96,67 @@ impl Parser {
         }
     }
 
+    /// Another model has another window.
+    fn on_model(&mut self, model: Option<&Value>) {
+        let Some(model) = model.and_then(Value::as_str) else {
+            return;
+        };
+        if self.model.as_deref() != Some(model) {
+            self.context.window = None;
+            self.model = Some(model.to_owned());
+        }
+    }
+
+    /// What the context holds after an answer of the main agent: all it read, and what it
+    /// wrote.
+    fn context_of_answer(&mut self, v: &Value) -> Option<HarnessEvent> {
+        // Messages the CLI writes itself (errors) count no tokens.
+        let usage = token_usage(v.pointer("/message/usage")?);
+        if !is_main_agent(v) || usage.input_tokens == 0 {
+            return None;
+        }
+        let before = self.context;
+        self.on_model(v.pointer("/message/model"));
+        self.context.tokens = Some(usage.input_tokens + usage.output_tokens);
+        (self.context != before).then_some(HarnessEvent::ContextUse {
+            context: self.context,
+        })
+    }
+
+    /// The window of the model of the main agent, told at the end of a turn.
+    fn context_of_result(&mut self, v: &Value) -> Option<HarnessEvent> {
+        let models = v.get("modelUsage")?.as_object()?;
+        let entry = match self.model.as_deref().and_then(|m| models.get(m)) {
+            Some(entry) => entry,
+            // One model only: it is the one of the main agent, under another name.
+            None if models.len() == 1 => models.values().next()?,
+            None => return None,
+        };
+        let window = entry.get("contextWindow").and_then(Value::as_u64)?;
+        if window == 0 || self.context.window == Some(window) {
+            return None;
+        }
+        self.context.window = Some(window);
+        Some(HarnessEvent::ContextUse {
+            context: self.context,
+        })
+    }
+
     fn assistant(&mut self, v: &Value) -> Vec<HarnessEvent> {
         let mut out = Vec::new();
         let Some(content) = v.pointer("/message/content").and_then(Value::as_array) else {
             return out;
         };
+        if is_error_message(v) {
+            let text: String = content
+                .iter()
+                .filter_map(|b| b.get("text").and_then(Value::as_str))
+                .collect();
+            if is_signed_out(v, &text, self.external_auth) {
+                self.sign_out(&mut out, &text);
+                return out;
+            }
+        }
         let errored_with_quota = v.get("error").and_then(Value::as_str) == Some("rate_limit");
         for block in content {
             match block.get("type").and_then(Value::as_str) {
@@ -107,7 +192,17 @@ impl Parser {
                 _ => {}
             }
         }
+        out.extend(self.context_of_answer(v));
         out
+    }
+
+    fn sign_out(&mut self, out: &mut Vec<HarnessEvent>, text: &str) {
+        if !self.signed_out {
+            self.signed_out = true;
+            out.push(HarnessEvent::SignedOut {
+                message: text.to_owned(),
+            });
+        }
     }
 
     fn user(&mut self, v: &Value) -> Vec<HarnessEvent> {
@@ -145,6 +240,14 @@ impl Parser {
         let is_error = v.get("is_error").and_then(Value::as_bool).unwrap_or(false);
         let subtype = v.get("subtype").and_then(Value::as_str).unwrap_or("");
         let text = v.get("result").and_then(Value::as_str).unwrap_or("");
+        out.extend(self.context_of_result(v));
+        if is_error && is_signed_out(v, text, self.external_auth) {
+            self.sign_out(&mut out, text);
+        }
+        if std::mem::take(&mut self.signed_out) {
+            // The turn is over, but not answered.
+            return out;
+        }
         let already = std::mem::take(&mut self.quota_reported);
         if is_error && (already || is_quota_text(text)) {
             if !already {
@@ -198,13 +301,31 @@ pub fn is_replayed_user_message(line: &str) -> bool {
     if v.get("type").and_then(Value::as_str) != Some("user") {
         return false;
     }
+    // Lines Claude Code writes itself, such as the note after an interruption.
+    if v.get("isSynthetic").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
     match v.pointer("/message/content") {
-        Some(Value::String(_)) => true,
-        Some(Value::Array(blocks)) => !blocks
-            .iter()
-            .any(|b| b.get("type").and_then(Value::as_str) == Some("tool_result")),
+        Some(Value::String(text)) => !is_interruption_note(text),
+        Some(Value::Array(blocks)) => !blocks.iter().any(|b| {
+            b.get("type").and_then(Value::as_str) == Some("tool_result")
+                || b.get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_interruption_note)
+        }),
         _ => false,
     }
+}
+
+fn is_interruption_note(text: &str) -> bool {
+    text.starts_with("[Request interrupted by user")
+}
+
+/// Whether an `assistant` line is an error of the CLI and not words of the model.
+fn is_error_message(v: &Value) -> bool {
+    ["error", "api_error", "apiError"]
+        .iter()
+        .any(|key| v.get(key).is_some_and(|e| !e.is_null()))
 }
 
 /// Lines of Claude's own sub-agents carry the id of the tool call that started them.
@@ -268,7 +389,11 @@ mod tests {
 
     fn parse_all(fixture: &str) -> Vec<HarnessEvent> {
         let mut p = Parser::new();
-        fixture.lines().flat_map(|l| p.parse_line(l)).collect()
+        fixture
+            .lines()
+            .flat_map(|l| p.parse_line(l))
+            .filter(|e| !matches!(e, HarnessEvent::ContextUse { .. }))
+            .collect()
     }
 
     #[test]

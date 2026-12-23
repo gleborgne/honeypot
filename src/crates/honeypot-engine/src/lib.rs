@@ -20,15 +20,19 @@ pub mod error;
 pub mod events;
 mod execution;
 mod journal;
+mod mailbox;
 pub mod mcp;
 pub mod messages;
 pub mod notes;
 pub mod recovery;
 pub mod registry;
 pub mod runs;
+mod sign_in;
 mod slot;
 mod sync;
 pub mod tools;
+mod turns;
+mod unread;
 
 // The parts of the engine that live in their own crate, under their engine names.
 pub use honeypot_permissions as permissions;
@@ -47,5 +51,6 @@ pub use execution::{
 pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;
 pub use runs::{RunHost, RunRequest, RunStarted};
+pub use sign_in::SignedOut;
 pub use tools::{Caller, EngineTools, ToolError, ToolRequest, ToolResponse};
 pub use workspace::WorkspaceMode;

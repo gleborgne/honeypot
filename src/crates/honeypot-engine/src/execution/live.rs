@@ -187,14 +187,38 @@ impl Engine {
     /// `Cancelled` is journaled.
     pub async fn cancel(&self, execution: &ExecutionId) -> Result<(), EngineError> {
         let ctx = self.live(execution)?;
-        if let Some(abort) = lock(&ctx.abort).take() {
-            abort.abort();
+        let driver = lock(&ctx.abort).take();
+        if let Some(driver) = &driver {
+            driver.abort();
         }
-        ctx.shutdown_agents().await;
+        let agents = ctx.shutdown_agents().await;
+        super::control::processes_gone(driver.iter().chain(&agents)).await;
         lock(&self.services.executions).remove(execution);
         let journaled = ctx.set_status(ExecutionStatus::Cancelled, None);
         ctx.done.send_replace(true);
         journaled
+    }
+
+    /// The service stops: nothing more starts, and the processes of the agents and of the
+    /// chats get the time to end by themselves. Journals nothing for the executions: the next
+    /// start finds them interrupted, their agents ready to go on.
+    pub async fn shut_down(&self) {
+        let live: Vec<Arc<ExecutionCtx>> =
+            lock(&self.services.executions).values().cloned().collect();
+        let mut stopped = Vec::new();
+        for ctx in live {
+            ctx.control.set_paused(true);
+            let driver = lock(&ctx.abort).take();
+            if let Some(driver) = driver {
+                driver.abort();
+                stopped.push(driver);
+            }
+            stopped.extend(ctx.shutdown_agents().await);
+        }
+        tokio::join!(
+            super::control::processes_gone(stopped.iter()),
+            self.stop_chats(super::control::STOP_LIMIT),
+        );
     }
 
     /// At service start: marks the unfinished executions of the task in `folder` as

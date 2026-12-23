@@ -67,6 +67,8 @@ pub(super) fn status_name(status: AgentStatus) -> &'static str {
         AgentStatus::Queued => "queued",
         AgentStatus::Running => "running",
         AgentStatus::Asleep => "asleep",
+        AgentStatus::WaitingMessage => "waiting_message",
+        AgentStatus::WaitingSignIn => "waiting_sign_in",
         AgentStatus::Succeeded => "succeeded",
         AgentStatus::Failed => "failed",
     }

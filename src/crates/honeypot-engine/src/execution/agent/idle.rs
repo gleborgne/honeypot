@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use honeypot_harness::UserMessage;
-
+use crate::mailbox::Mailbox;
 use crate::scheduler::WaitReason;
 use crate::tools::{AgentStatus, Role};
+use crate::turns::Outgoing;
 
 use crate::execution::ctx::ExecutionCtx;
 
 use super::AgentRun;
-use super::opening::Inbox;
+
 use super::outputs::{bare_output, missing_outputs};
 
 /// The message of the next turn: `news`, what the human wrote meanwhile, or a reminder of
@@ -18,17 +18,29 @@ use super::outputs::{bare_output, missing_outputs};
 pub(super) async fn next_turn(
     ctx: &Arc<ExecutionCtx>,
     run: &AgentRun,
-    inbox: &mut Inbox,
+    inbox: &Mailbox,
     mut news: Option<String>,
     last_message: &mut Option<String>,
-) -> Option<(UserMessage, Vec<String>)> {
-    if inbox.held.is_empty() && news.is_none() && !run.reminder.is_sent() {
+) -> Option<Outgoing> {
+    if !inbox.has_messages() && news.is_none() && !run.reminder.is_sent() {
         news = reminder_of(ctx, run).await;
         if news.is_some() {
             run.reminder.sent(last_message.take());
         }
     }
-    (news.is_some() || !inbox.held.is_empty()).then(|| inbox.take_with(news))
+    let next = news
+        .map(Outgoing::text)
+        .unwrap_or_default()
+        .with(inbox.take_next());
+    (!next.is_empty()).then_some(next)
+}
+
+/// Until the human calls an agent whose turn they stopped.
+pub(super) async fn called(ctx: &ExecutionCtx, inbox: &Mailbox) {
+    while !inbox.is_called() {
+        inbox.news().await;
+    }
+    ctx.wait_resumed().await;
 }
 
 pub(super) enum Sleep {
@@ -39,10 +51,10 @@ pub(super) enum Sleep {
 }
 
 /// Until the agents it created have all finished, or somebody writes to it.
-pub(super) async fn nap(ctx: &ExecutionCtx, run: &AgentRun, inbox: &mut Inbox) {
-    while !run.team.running().is_empty() && inbox.held.is_empty() && !ctx.has_mail(&run.id) {
+pub(super) async fn nap(ctx: &ExecutionCtx, run: &AgentRun, inbox: &Mailbox) {
+    while !run.team.running().is_empty() && !inbox.has_messages() && !ctx.has_mail(&run.id) {
         tokio::select! {
-            Some(message) = inbox.rx.recv() => inbox.held.push(message),
+            () = inbox.news() => {}
             () = run.team.wake.notified() => {}
         }
     }
@@ -55,7 +67,7 @@ pub(super) async fn nap(ctx: &ExecutionCtx, run: &AgentRun, inbox: &mut Inbox) {
 pub(super) async fn sleep_until_news(
     ctx: &ExecutionCtx,
     run: &AgentRun,
-    inbox: &mut Inbox,
+    inbox: &Mailbox,
     can_stop: bool,
 ) -> Sleep {
     if run.team.is_completed() {
@@ -63,11 +75,7 @@ pub(super) async fn sleep_until_news(
     }
     if !run.team.running().is_empty() {
         ctx.set_agent_status(&run.id, AgentStatus::Asleep);
-        let limit = ctx
-            .services
-            .scheduler
-            .inspect(|s| s.limits().long_wait_after)
-            .filter(|_| can_stop);
+        let limit = ctx.long_wait().filter(|_| can_stop);
         let long = async {
             match limit {
                 Some(limit) => tokio::time::sleep(limit).await,
@@ -79,7 +87,6 @@ pub(super) async fn sleep_until_news(
             () = long => return Sleep::Long,
         }
         ctx.set_agent_status(&run.id, AgentStatus::Running);
-        inbox.pull();
         return Sleep::News(ctx.wake_prompt(&run.id, &run.team));
     }
     // Results it never asked for; a message it never read does not hold it back.

@@ -71,6 +71,9 @@ pub enum Frame {
     PlacesChanged {
         task: TaskId,
     },
+    /// The sign-in of a harness, or the agents that wait for it, changed: read
+    /// `GET /harnesses/claude/sign-in` again.
+    SignInChanged,
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
         skipped: u64,

@@ -4,6 +4,7 @@
 //! fixed at creation); its conversation in `chats/<id>/events.jsonl`, written by the engine.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -21,7 +22,7 @@ use honeypot_engine::messages::{SentMessage, SessionInfo};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::sessions::{MessageBody, attachment_response};
+use super::sessions::{Conversation, MessageBody, attachment_response};
 use super::{ApiJson, project_id};
 use crate::AppState;
 use crate::core::Core;
@@ -40,6 +41,8 @@ pub struct ChatView {
     last_activity: Timestamp,
     /// Agent and human messages.
     messages: usize,
+    #[serde(flatten)]
+    conversation: Conversation,
     /// The running session, `null` when it is stopped (the next message resumes it).
     live: Option<SessionInfo>,
 }
@@ -94,6 +97,7 @@ fn chat_view(
         created_at: record.created_at,
         last_activity: events.last().map_or(record.created_at, |e| e.ts),
         messages,
+        conversation: Conversation::of(core, record.harness, events, CHAT_AGENT),
         live: core.engine.chat_session(id),
     }
 }
@@ -117,7 +121,7 @@ fn first_words(events: &[EventEnvelope<ExecutionEvent>]) -> Option<String> {
 }
 
 /// The project and record of a chat.
-fn find(core: &Core, chat: &ChatId) -> ApiResult<(ProjectId, ChatRecord)> {
+pub(super) fn find(core: &Core, chat: &ChatId) -> ApiResult<(ProjectId, ChatRecord)> {
     for project in core.project_ids() {
         if let Ok(state) = core.project_state(&project)
             && let Some(record) = state.chats.get(chat)
@@ -254,15 +258,9 @@ pub async fn get(
     }))
 }
 
-/// Writes to a chat; starts (or resumes) its session when it is not running.
-pub async fn send(
-    State(state): State<AppState>,
-    Path(chat): Path<String>,
-    ApiJson(body): ApiJson<MessageBody>,
-) -> ApiResult<(StatusCode, Json<SentMessage>)> {
-    let core = &state.core;
-    let id = ChatId::from(chat);
-    let (project, record) = find(core, &id)?;
+/// What the engine needs to run a chat.
+pub(super) fn chat_spec(core: &Core, id: &ChatId) -> ApiResult<ChatSpec> {
+    let (project, record) = find(core, id)?;
     let catalog = core.catalog();
     let entry = catalog.projects.get(project.as_str()).ok_or_else(|| {
         ApiError::not_found(
@@ -282,9 +280,9 @@ pub async fn send(
     }
     agent.harness = record.harness;
     agent.model = record.model.clone();
-    let spec = ChatSpec {
+    Ok(ChatSpec {
         project,
-        chat: id,
+        chat: id.clone(),
         home: entry.home_dir.clone(),
         repos: entry
             .config
@@ -294,9 +292,42 @@ pub async fn send(
             .map(|r| PathBuf::from(&r.path))
             .collect(),
         agent,
-    };
-    let sent = core.engine.send_chat_message(spec, body.into()).await?;
+    })
+}
+
+/// Writes to a chat; starts (or resumes) its session when it is not running.
+pub async fn send(
+    State(state): State<AppState>,
+    Path(chat): Path<String>,
+    ApiJson(body): ApiJson<MessageBody>,
+) -> ApiResult<(StatusCode, Json<SentMessage>)> {
+    let core = &state.core;
+    let spec = chat_spec(core, &ChatId::from(chat))?;
+    let hold = body.hold;
+    let sent = core
+        .engine
+        .send_chat_message(spec, body.into(), hold)
+        .await?;
     Ok((StatusCode::CREATED, Json(sent)))
+}
+
+/// At service start: the chats that waited for a sign-in wait for it again, or go on if it
+/// was done meanwhile.
+pub(crate) async fn resume_signed_out(core: Arc<Core>) {
+    for project in core.project_ids() {
+        let Ok(state) = core.project_state(&project) else {
+            continue;
+        };
+        for chat in state.chats.keys() {
+            // A project or an agent that is gone: nothing to start.
+            let Ok(spec) = chat_spec(&core, chat) else {
+                continue;
+            };
+            if let Err(e) = core.engine.resume_signed_out_chat(spec).await {
+                tracing::warn!(%chat, error = %e, "cannot resume a chat that was signed out");
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]

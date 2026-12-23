@@ -16,32 +16,31 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 
 use honeypot_config::model::PermissionPolicy;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::{
-    Actor, ChatId, EventEnvelope, ExecutionEvent, HarnessKind, MessageDelivery, PermissionDecision,
-    ProjectId, RequestId, StepId,
+    Actor, ChatId, ContextUse, EventEnvelope, ExecutionEvent, HarnessKind, MessageDelivery,
+    PermissionDecision, ProjectId, RequestId, SessionControls, SessionSettings, StepId,
 };
-use honeypot_harness::{HarnessEvent, HarnessSession, MidTurn, SessionSpec, UserMessage};
-use honeypot_mcp::{
-    CallerIdentity, Role as McpRole, TOKEN_ENV_VAR, acp_mcp_server, claude_long_wait_env,
-    claude_mcp_config,
-};
+use honeypot_harness::{LiveSettings, MidTurn, UserMessage};
 use honeypot_store::EventLog;
 use serde::Serialize;
-use tokio::sync::{Notify, broadcast, mpsc, oneshot};
+use tokio::sync::{Notify, broadcast, oneshot, watch};
 
 use crate::error::EngineError;
 use crate::execution::Engine;
-use crate::execution::agent::{TokenGuard, effort_name, skill_sources};
 use crate::execution::ctx::Services;
-use crate::messages::{self, InboxMessage, LiveSession, SentMessage, SessionInfo, journal_output};
+use crate::mailbox::{InboxMessage, Mailbox};
+use crate::messages::{self, LiveSession, SentMessage, SessionInfo};
 use crate::permissions::{self, PolicyVerdict};
 use crate::sync::lock;
-use crate::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP};
+use crate::turns::{ContextMeter, wanted};
+
+mod control;
+mod session;
+mod turn;
 
 /// Step and agent id of every chat event (the transcript key).
 pub const CHAT_STEP: &str = "chat";
@@ -111,23 +110,44 @@ impl Chats {
     pub fn get(&self, chat: &ChatId) -> Option<Arc<ChatCtx>> {
         lock(&self.live).get(chat).cloned()
     }
+
+    /// The chat if it runs. One that is ending is waited for: its journal is free after that.
+    async fn open(&self, chat: &ChatId) -> Option<Arc<ChatCtx>> {
+        let ctx = self.get(chat)?;
+        if !ctx.inbox.is_closed() {
+            return Some(ctx);
+        }
+        ctx.until_ended().await;
+        None
+    }
 }
 
-/// One live chat session.
+/// What of a live chat changes while it runs.
+struct State {
+    settings: SessionSettings,
+    context: ContextMeter,
+    live: LiveSession,
+    /// It waits for the human to sign in to its harness.
+    signed_out: bool,
+}
+
+/// One live chat.
 pub(crate) struct ChatCtx {
-    project: ProjectId,
-    chat: ChatId,
-    policy: PermissionPolicy,
+    spec: ChatSpec,
     /// Home folder and repositories: where the policy's `workspace` rules apply.
     workspace: Vec<PathBuf>,
     attachments: PathBuf,
     log: Mutex<EventLog<ExecutionEvent>>,
     events: broadcast::Sender<ChatEvent>,
-    live: LiveSession,
-    /// A turn is running.
-    busy: AtomicBool,
+    inbox: Mailbox,
+    controls: SessionControls,
+    /// Model and effort of the chat, before what the human chose since.
+    defaults: LiveSettings,
+    state: Mutex<State>,
     pending: Mutex<HashMap<RequestId, oneshot::Sender<PermissionDecision>>>,
     stop: Notify,
+    /// Its process is gone and its journal closed: it can start again.
+    ended: watch::Sender<bool>,
 }
 
 fn step() -> StepId {
@@ -138,8 +158,8 @@ impl ChatCtx {
     fn append(&self, event: ExecutionEvent) -> Result<(), EngineError> {
         let envelope = lock(&self.log).append(event)?;
         let _ = self.events.send(ChatEvent {
-            project: self.project.clone(),
-            chat: self.chat.clone(),
+            project: self.spec.project.clone(),
+            chat: self.spec.chat.clone(),
             envelope,
         });
         Ok(())
@@ -151,31 +171,73 @@ impl ChatCtx {
             agent: CHAT_AGENT.to_owned(),
             message,
         }) {
-            tracing::error!(chat = %self.chat, error = %e, "cannot journal a chat error");
+            tracing::error!(chat = %self.spec.chat, error = %e, "cannot journal a chat error");
         }
     }
 
-    fn delivered(&self, ids: Vec<String>) -> Result<(), EngineError> {
-        for message in ids {
-            self.append(ExecutionEvent::HumanMessageDelivered {
+    fn delivered(&self, message: String) -> Result<(), EngineError> {
+        self.append(ExecutionEvent::HumanMessageDelivered {
+            step: step(),
+            agent: CHAT_AGENT.to_owned(),
+            message,
+        })
+    }
+
+    fn journal_context(&self, context: Option<ContextUse>) -> Result<(), EngineError> {
+        match context {
+            Some(context) => self.append(ExecutionEvent::AgentContext {
                 step: step(),
                 agent: CHAT_AGENT.to_owned(),
-                message,
-            })?;
+                context,
+            }),
+            None => Ok(()),
         }
-        Ok(())
     }
 
-    fn send(&self, message: UserMessage) -> Result<SentMessage, EngineError> {
-        messages::validate(&message, self.live.accepts_images)?;
+    /// The turn that asked is over: nobody waits for the answers.
+    fn withdraw_requests(&self) {
+        let requests: Vec<RequestId> = lock(&self.pending).drain().map(|(id, _)| id).collect();
+        if requests.is_empty() {
+            return;
+        }
+        if let Err(e) = self.append(ExecutionEvent::RequestsWithdrawn {
+            requests,
+            reason: None,
+        }) {
+            tracing::error!(chat = %self.spec.chat, error = %e, "cannot journal a withdrawal");
+        }
+    }
+
+    fn info(&self) -> SessionInfo {
+        let state = lock(&self.state);
+        let runs = wanted(&state.settings, &self.defaults);
+        SessionInfo {
+            busy: self.inbox.turn_runs(),
+            accepts_images: state.live.accepts_images,
+            queues_mid_turn: state.live.mid_turn == MidTurn::Queue,
+            controls: self.controls,
+            settings: state.settings.clone(),
+            model: runs.model,
+            effort: runs.effort,
+            context: state.context.now(),
+            signed_out: state.signed_out,
+        }
+    }
+
+    fn send(&self, message: UserMessage, hold: bool) -> Result<SentMessage, EngineError> {
+        let (live, signed_out) = {
+            let state = lock(&self.state);
+            (state.live, state.signed_out)
+        };
+        messages::validate(&message, live.accepts_images)?;
         let id = messages::new_message_id();
         let attachments = messages::store_attachments(&self.attachments, &id, &message.images)?;
-        let delivery = if self.busy.load(Ordering::SeqCst) {
-            self.live.delivery()
+        let (delivery, hold) = if self.inbox.turn_runs() || signed_out {
+            live.delivery(&self.inbox, hold)
         } else {
-            MessageDelivery::Immediate
+            (MessageDelivery::Immediate, false)
         };
-        self.append(ExecutionEvent::HumanMessage {
+        let event = ExecutionEvent::HumanMessage {
             step: step(),
             agent: CHAT_AGENT.to_owned(),
             id: id.clone(),
@@ -183,17 +245,16 @@ impl ChatCtx {
             attachments: attachments.clone(),
             delivery,
             by: Actor::Human,
-        })?;
+        };
         let sent = InboxMessage {
             id: id.clone(),
             message,
+            attachments: attachments.clone(),
+            by: Actor::Human,
+            delivery,
+            hold,
         };
-        if self.live.inbox.send(sent).is_err() {
-            self.error(format!(
-                "message {id} was not delivered: the chat session ended"
-            ));
-            return Err(EngineError::AgentNotRunning(CHAT_AGENT.to_owned()));
-        }
+        self.inbox.push(sent, || self.append(event))?;
         Ok(SentMessage {
             id,
             delivery,
@@ -201,7 +262,8 @@ impl ChatCtx {
         })
     }
 
-    /// Decides a permission request: by the chat agent's policy, otherwise asks the human.
+    /// Decides a permission request: by the chat agent's policy and the access mode of the
+    /// chat, otherwise asks the human.
     async fn ask_permission(
         &self,
         tool: &str,
@@ -211,7 +273,9 @@ impl ChatCtx {
             workspace: &self.workspace,
             artifacts: &[],
         };
-        match permissions::evaluate(&self.policy, tool, &input, &dirs) {
+        let mode = lock(&self.state).settings.mode;
+        let rules = permissions::evaluate(&self.spec.agent.permissions, tool, &input, &dirs);
+        match permissions::access::decide(mode, rules, || false, tool, &input, &dirs) {
             PolicyVerdict::Allow => return Ok(PermissionDecision::AllowOnce),
             PolicyVerdict::Deny => return Ok(PermissionDecision::Deny),
             PolicyVerdict::Ask => {}
@@ -251,24 +315,35 @@ impl ChatCtx {
 }
 
 impl Engine {
+    /// The running chat, started when it is not (first message, or after a restart: the
+    /// harness session is resumed).
+    async fn open_chat(&self, spec: ChatSpec) -> Result<Arc<ChatCtx>, EngineError> {
+        let chats = &self.services.chats;
+        if let Some(ctx) = chats.get(&spec.chat).filter(|c| !c.inbox.is_closed()) {
+            return Ok(ctx);
+        }
+        let _starting = chats.starting.lock().await;
+        match chats.open(&spec.chat).await {
+            Some(ctx) => Ok(ctx),
+            None => session::start_chat(&self.services, spec).await,
+        }
+    }
+
     /// Sends a message from the human to a free chat, starting its session when it is
-    /// not running (first message, or after a restart: the harness session is resumed).
+    /// not running. `hold`: it waits for the end of the running turn, even when the harness
+    /// could take it at once.
     pub async fn send_chat_message(
         &self,
         spec: ChatSpec,
         message: UserMessage,
+        hold: bool,
     ) -> Result<SentMessage, EngineError> {
-        let ctx = match self.services.chats.get(&spec.chat) {
-            Some(ctx) => ctx,
-            None => {
-                let _starting = self.services.chats.starting.lock().await;
-                match self.services.chats.get(&spec.chat) {
-                    Some(ctx) => ctx,
-                    None => start_chat(&self.services, spec).await?,
-                }
-            }
-        };
-        ctx.send(message)
+        let ctx = self.open_chat(spec.clone()).await?;
+        match ctx.send(message.clone(), hold) {
+            // It ended just now: once more, with a new session.
+            Err(EngineError::AgentNotRunning(_)) => self.open_chat(spec).await?.send(message, hold),
+            sent => sent,
+        }
     }
 
     /// Answers a permission request of a chat.
@@ -295,7 +370,8 @@ impl Engine {
         self.services
             .chats
             .get(chat)
-            .map(|c| c.live.info(c.busy.load(Ordering::SeqCst)))
+            .filter(|c| !c.inbox.is_closed())
+            .map(|c| c.info())
     }
 
     /// Stops the session of a chat (it resumes on the next message).
@@ -308,286 +384,26 @@ impl Engine {
             None => false,
         }
     }
-}
 
-/// The harness session id the chat journal last recorded.
-fn last_session_id(events: &[EventEnvelope<ExecutionEvent>]) -> Option<String> {
-    events.iter().rev().find_map(|e| match &e.event {
-        ExecutionEvent::HarnessSessionId { session_id, .. } => Some(session_id.clone()),
-        _ => None,
-    })
-}
-
-async fn start_chat(services: &Arc<Services>, spec: ChatSpec) -> Result<Arc<ChatCtx>, EngineError> {
-    let layout = &services.layout;
-    let agent = spec.agent;
-    let kind = agent.harness;
-    let harness = services
-        .harnesses
-        .get(kind)
-        .ok_or_else(|| EngineError::Invalid(format!("no harness registered for {kind}")))?;
-    let bridged = services.harnesses.bridges_tools(kind);
-    let (log, existing) = EventLog::open(layout.chat_events(&spec.project, &spec.chat))?;
-    let resume = last_session_id(&existing);
-
-    let mut env = BTreeMap::from([
-        (ENV_EXECUTION.to_owned(), spec.chat.to_string()),
-        (ENV_AGENT_ID.to_owned(), CHAT_AGENT.to_owned()),
-        (ENV_AGENT.to_owned(), agent.name.clone()),
-        (ENV_STEP.to_owned(), CHAT_STEP.to_owned()),
-        (ENV_ROLE.to_owned(), "chat".to_owned()),
-    ]);
-    let mut mcp_config = None;
-    let mut token = None;
-    if let Some(link) = services.mcp.as_ref().filter(|_| !bridged) {
-        let t = link.registry.register(CallerIdentity {
-            project: spec.project.to_string(),
-            execution: spec.chat.to_string(),
-            task: None,
-            step: None,
-            agent: CHAT_AGENT.to_owned(),
-            role: McpRole::Chat,
-        });
-        env.insert(TOKEN_ENV_VAR.to_owned(), t.expose().to_owned());
-        env.insert(ENV_MCP_URL.to_owned(), link.url.clone());
-        mcp_config = Some(match kind {
-            HarnessKind::Codex | HarnessKind::Antigravity => {
-                serde_json::json!({ "mcpServers": [acp_mcp_server(&link.url, &t)] })
-            }
-            _ => claude_mcp_config(&link.url, &t),
-        });
-        if kind == HarnessKind::Claude {
-            for (key, value) in claude_long_wait_env() {
-                env.insert(key.to_owned(), value);
-            }
+    /// Stops every chat and waits, `limit` at most, until their processes are gone.
+    pub async fn stop_chats(&self, limit: std::time::Duration) {
+        let chats: Vec<Arc<ChatCtx>> = lock(&self.services.chats.live).values().cloned().collect();
+        for ctx in &chats {
+            ctx.stop.notify_one();
         }
-        token = Some(TokenGuard {
-            registry: link.registry.clone(),
-            token: t,
-        });
-    }
-    crate::git_env::add_platform_git_config(&mut env);
-
-    let session_spec = SessionSpec {
-        workdir: spec.home.clone(),
-        additional_dirs: spec.repos.clone(),
-        model: agent.model.clone(),
-        effort: effort_name(&agent),
-        system_prompt: agent.instructions.clone(),
-        mcp_config,
-        resume,
-        env,
-        user_settings: agent.user_settings,
-        session_dir: Some(
-            layout
-                .sessions_dir()
-                .join(format!("chat-{}", spec.chat.as_str())),
-        ),
-        skills: skill_sources(&agent),
-        mcp_servers: agent.mcp_servers.clone(),
-        tools: agent.tools.clone(),
-    };
-    let session = harness
-        .start(session_spec)
-        .await
-        .map_err(|e| EngineError::Invalid(format!("cannot start the chat session: {e}")))?;
-
-    let (tx, inbox) = mpsc::unbounded_channel();
-    let mut workspace = vec![spec.home];
-    workspace.extend(spec.repos);
-    let ctx = Arc::new(ChatCtx {
-        project: spec.project.clone(),
-        chat: spec.chat.clone(),
-        policy: agent.permissions.clone(),
-        workspace,
-        attachments: layout.chat_attachments(&spec.project, &spec.chat),
-        log: Mutex::new(log),
-        events: services.chats.events.clone(),
-        live: LiveSession {
-            inbox: tx,
-            mid_turn: session.mid_turn(),
-            accepts_images: session.accepts_images(),
-        },
-        busy: AtomicBool::new(false),
-        pending: Mutex::default(),
-        stop: Notify::new(),
-    });
-    ctx.append(ExecutionEvent::AgentSessionStarted {
-        step: step(),
-        agent: CHAT_AGENT.to_owned(),
-        name: agent.name.clone(),
-        harness: kind,
-        model: agent.model.clone(),
-    })?;
-    lock(&services.chats.live).insert(spec.chat, Arc::clone(&ctx));
-    tokio::spawn(run_chat(
-        Arc::downgrade(services),
-        Arc::clone(&ctx),
-        session,
-        inbox,
-        token,
-    ));
-    Ok(ctx)
-}
-
-/// The chat loop: delivers the human's messages and journals the harness events.
-async fn run_chat(
-    services: Weak<Services>,
-    ctx: Arc<ChatCtx>,
-    mut session: Box<dyn HarnessSession>,
-    mut inbox: mpsc::UnboundedReceiver<InboxMessage>,
-    _token: Option<TokenGuard>,
-) {
-    if let Err(e) = chat_loop(&ctx, session.as_mut(), &mut inbox).await {
-        tracing::error!(chat = %ctx.chat, error = %e, "chat session failed");
-    }
-    if let Some(services) = services.upgrade() {
-        let mut live = lock(&services.chats.live);
-        if live.get(&ctx.chat).is_some_and(|c| Arc::ptr_eq(c, &ctx)) {
-            live.remove(&ctx.chat);
-        }
-    }
-    ctx.busy.store(false, Ordering::SeqCst);
-    lock(&ctx.pending).clear();
-    inbox.close();
-    while let Ok(late) = inbox.try_recv() {
-        ctx.error(format!(
-            "message {} was not delivered: the chat session ended",
-            late.id
-        ));
-    }
-    if let Err(e) = session.stop().await {
-        tracing::debug!(chat = %ctx.chat, error = %e, "stopping the chat session");
+        let ended = async {
+            for ctx in &chats {
+                ctx.until_ended().await;
+            }
+        };
+        let _ = tokio::time::timeout(limit, ended).await;
     }
 }
 
-async fn chat_loop(
-    ctx: &ChatCtx,
-    session: &mut dyn HarnessSession,
-    inbox: &mut mpsc::UnboundedReceiver<InboxMessage>,
-) -> Result<(), EngineError> {
-    let agent = CHAT_AGENT.to_owned();
-    let mut busy = false;
-    let mut session_id: Option<String> = None;
-    // Messages written during a turn, for a harness without mid-turn input.
-    let mut held: Vec<InboxMessage> = Vec::new();
-    loop {
-        tokio::select! {
-            biased;
-            () = ctx.stop.notified() => return Ok(()),
-            message = inbox.recv() => {
-                let Some(message) = message else { return Ok(()) };
-                if !busy {
-                    let id = message.id.clone();
-                    if let Err(e) = session.send(message.message).await {
-                        ctx.error(format!("cannot deliver message {id}: {e}"));
-                        return Ok(());
-                    }
-                    ctx.delivered(vec![id])?;
-                    busy = true;
-                    ctx.busy.store(true, Ordering::SeqCst);
-                } else {
-                    match session.mid_turn() {
-                        MidTurn::Queue => held.push(message),
-                        MidTurn::Deliver => {
-                            if let Err(e) = session.send(message.message).await {
-                                ctx.error(format!("cannot deliver message {}: {e}", message.id));
-                            }
-                        }
-                    }
-                }
-            }
-            event = session.next_event(), if busy => {
-                let Some(event) = event else {
-                    ctx.error("the chat session ended during the turn".to_owned());
-                    return Ok(());
-                };
-                match event {
-                    HarnessEvent::SessionStarted { session_id: id } => {
-                        if session_id.as_ref() != Some(&id) {
-                            ctx.append(ExecutionEvent::HarnessSessionId {
-                                step: step(),
-                                agent: agent.clone(),
-                                session_id: id.clone(),
-                            })?;
-                            session_id = Some(id);
-                        }
-                    }
-                    HarnessEvent::MessageDelta { .. } => {}
-                    HarnessEvent::Plan { .. } => {}
-                    HarnessEvent::Message { text } => ctx.append(ExecutionEvent::AgentMessage {
-                        step: step(),
-                        agent: agent.clone(),
-                        text,
-                    })?,
-                    HarnessEvent::ToolCall { id, name, input } => {
-                        ctx.append(ExecutionEvent::ToolCall {
-                            step: step(),
-                            agent: agent.clone(),
-                            tool: name,
-                            input,
-                            call_id: (!id.is_empty()).then_some(id),
-                        })?;
-                    }
-                    HarnessEvent::ToolResult { id, output, is_error } => {
-                        ctx.append(ExecutionEvent::ToolResult {
-                            step: step(),
-                            agent: agent.clone(),
-                            call_id: id,
-                            output: journal_output(output),
-                            is_error,
-                        })?;
-                    }
-                    HarnessEvent::PermissionRequested { request_id, tool, input } => {
-                        let decision = match ctx.ask_permission(&tool, input).await? {
-                            PermissionDecision::AllowOnce
-                            | PermissionDecision::AllowAlwaysProject
-                            | PermissionDecision::AllowAlwaysAgent => {
-                                honeypot_harness::PermissionDecision::Allow
-                            }
-                            PermissionDecision::Deny => honeypot_harness::PermissionDecision::Deny,
-                        };
-                        if let Err(e) = session.answer_permission(&request_id, decision).await {
-                            ctx.error(format!("cannot answer the permission: {e}"));
-                            return Ok(());
-                        }
-                    }
-                    HarnessEvent::TurnCompleted { .. } => {
-                        ctx.append(ExecutionEvent::AgentTurnCompleted {
-                            step: step(),
-                            agent: agent.clone(),
-                        })?;
-                        while let Ok(message) = inbox.try_recv() {
-                            held.push(message);
-                        }
-                        if held.is_empty() {
-                            busy = false;
-                            ctx.busy.store(false, Ordering::SeqCst);
-                            continue;
-                        }
-                        let ids: Vec<String> = held.iter().map(|m| m.id.clone()).collect();
-                        let merged = UserMessage::merge(held.drain(..).map(|m| m.message));
-                        if let Err(e) = session.send(merged).await {
-                            ctx.error(format!("cannot send the human message: {e}"));
-                            return Ok(());
-                        }
-                        ctx.delivered(ids)?;
-                    }
-                    HarnessEvent::QuotaExhausted { .. } => {
-                        ctx.error("the quota of the chat harness is exhausted".to_owned());
-                        return Ok(());
-                    }
-                    HarnessEvent::Error { message } => {
-                        ctx.error(message);
-                        return Ok(());
-                    }
-                    HarnessEvent::Exited { code } => {
-                        ctx.error(format!("the harness exited during the turn (code {code:?})"));
-                        return Ok(());
-                    }
-                }
-            }
-        }
+impl ChatCtx {
+    async fn until_ended(&self) {
+        // The sender lives in `self`.
+        let _ = self.ended.subscribe().wait_for(|ended| *ended).await;
     }
 }
 

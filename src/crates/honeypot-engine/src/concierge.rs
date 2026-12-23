@@ -288,7 +288,9 @@ async fn drive(
             }
             HarnessEvent::TurnCompleted { .. } => return ConciergeOutcome::Finished,
             HarnessEvent::QuotaExhausted { .. } => return ConciergeOutcome::Quota,
-            HarnessEvent::Error { message } => return ConciergeOutcome::HarnessError(message),
+            HarnessEvent::Error { message } | HarnessEvent::SignedOut { message } => {
+                return ConciergeOutcome::HarnessError(message);
+            }
             HarnessEvent::Exited { code } => {
                 return ConciergeOutcome::HarnessError(format!(
                     "the harness exited during the turn (code {code:?})"
@@ -298,6 +300,10 @@ async fn drive(
             | HarnessEvent::MessageDelta { .. }
             | HarnessEvent::Message { .. }
             | HarnessEvent::ToolResult { .. }
+            | HarnessEvent::ContextUse { .. }
+            | HarnessEvent::Compacted { .. }
+            | HarnessEvent::SettingsRefused { .. }
+            | HarnessEvent::TurnStopped { .. }
             | HarnessEvent::Plan { .. } => {}
         }
     }

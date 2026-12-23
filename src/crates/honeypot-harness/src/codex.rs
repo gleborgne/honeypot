@@ -27,8 +27,8 @@
 //! <https://developers.openai.com/codex/skills>, <https://agentclientprotocol.com/protocol/session-setup>.
 
 use async_trait::async_trait;
-use honeypot_core::HarnessKind;
 use honeypot_core::capabilities::codex_tool_switch;
+use honeypot_core::{HarnessKind, SessionControls};
 
 use crate::acp::{self, AcpOptions};
 use crate::{Harness, HarnessError, HarnessSession, SessionSpec};
@@ -95,6 +95,10 @@ impl CodexHarness {
 impl Harness for CodexHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Codex
+    }
+
+    fn controls(&self) -> SessionControls {
+        acp::CONTROLS
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

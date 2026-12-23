@@ -58,6 +58,7 @@ pub(super) enum Key {
     FoundFiles(TaskId, String),
     File(TaskId, String, String),
     FileDiff(TaskId, String, String),
+    SignIn(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -93,6 +94,7 @@ pub(super) enum Value {
     Folder(Vec<FolderEntry>),
     FoundFiles(Vec<FoundFile>),
     File(FileContent),
+    SignIn(SignInStatus),
 }
 
 fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
@@ -139,6 +141,7 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::FoundFiles(task, query) => Value::FoundFiles(client.find_files(task, query)?),
         Key::File(task, place, path) => Value::File(client.file(task, place, path)?),
         Key::FileDiff(task, place, path) => Value::Diff(client.file_diff(task, place, path)?),
+        Key::SignIn(harness) => Value::SignIn(client.sign_in(harness)?),
     })
 }
 

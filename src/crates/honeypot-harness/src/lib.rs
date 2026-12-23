@@ -47,7 +47,9 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
-pub use honeypot_core::{McpServer, McpTransport, PlanStatus, PlanStep, ToolSelection};
+pub use honeypot_core::{
+    ContextUse, McpServer, McpTransport, PlanStatus, PlanStep, SessionControls, ToolSelection,
+};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -210,6 +212,34 @@ pub enum HarnessEvent {
         #[serde(default)]
         resets_at: Option<Timestamp>,
     },
+    /// The turn ended because of [`HarnessSession::interrupt`]. The `unread` last messages
+    /// sent never reached the agent.
+    TurnStopped {
+        #[serde(default)]
+        unread: usize,
+    },
+    /// What the context of the agent holds now. An absent number is not known, or did not
+    /// change.
+    ContextUse {
+        #[serde(flatten)]
+        context: ContextUse,
+    },
+    /// The harness replaced the older messages of the conversation with a summary.
+    Compacted {
+        #[serde(default)]
+        tokens_before: Option<u64>,
+        #[serde(default)]
+        tokens_after: Option<u64>,
+    },
+    /// The harness is not signed in: what it was asked since the last completed turn has no
+    /// answer. The session waits, like after [`HarnessEvent::QuotaExhausted`].
+    SignedOut {
+        message: String,
+    },
+    /// The settings of [`HarnessSession::configure`] did not apply: they need a new session.
+    SettingsRefused {
+        message: String,
+    },
     Error {
         message: String,
     },
@@ -253,6 +283,11 @@ pub enum HarnessError {
 #[async_trait]
 pub trait Harness: Send + Sync {
     fn kind(&self) -> HarnessKind;
+
+    /// What the human can do with its sessions.
+    fn controls(&self) -> SessionControls {
+        SessionControls::default()
+    }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError>;
 }
@@ -362,6 +397,13 @@ pub enum MidTurn {
     Queue,
 }
 
+/// Settings a session may change without a restart. Absent: unchanged.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LiveSettings {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 /// A running agent session.
 #[async_trait]
 pub trait HarnessSession: Send {
@@ -393,6 +435,19 @@ pub trait HarnessSession: Send {
         request_id: &str,
         decision: PermissionDecision,
     ) -> Result<(), HarnessError>;
+
+    /// Stops the running turn. The session goes on until [`HarnessEvent::TurnStopped`] (a
+    /// turn that ends at the same moment may give [`HarnessEvent::TurnCompleted`] instead),
+    /// then waits for a message.
+    async fn interrupt(&mut self) -> Result<(), HarnessError> {
+        Err(HarnessError::Unsupported("interrupt".into()))
+    }
+
+    /// Changes settings of the running session. [`HarnessError::Unsupported`], or
+    /// [`HarnessEvent::SettingsRefused`] later: the session must be resumed with them.
+    async fn configure(&mut self, _settings: LiveSettings) -> Result<(), HarnessError> {
+        Err(HarnessError::Unsupported("live settings".into()))
+    }
 
     /// Stops the harness process (and its subprocesses).
     async fn stop(&mut self) -> Result<(), HarnessError>;

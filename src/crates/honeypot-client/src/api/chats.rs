@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct ApiLive {
     #[serde(default)]
     pub busy: bool,
@@ -14,6 +14,13 @@ pub struct ApiLive {
     pub accepts_images: bool,
     #[serde(default)]
     pub queues_mid_turn: bool,
+    #[serde(default)]
+    pub signed_out: bool,
+    /// Model and effort of the next turn.
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 impl From<ApiLive> for LiveSession {
@@ -22,6 +29,39 @@ impl From<ApiLive> for LiveSession {
             busy: live.busy,
             accepts_images: live.accepts_images,
             queues_mid_turn: live.queues_mid_turn,
+            signed_out: live.signed_out,
+        }
+    }
+}
+
+/// What the service tells of every conversation, next to `live`. An older service tells nothing:
+/// the harness then supports nothing.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ApiConversation {
+    #[serde(default)]
+    pub controls: SessionControls,
+    #[serde(default)]
+    pub settings: SessionSettings,
+    #[serde(default)]
+    pub context: ContextUse,
+}
+
+impl ApiConversation {
+    /// `model`: the one of the agent, for a session that does not run.
+    fn state(self, live: Option<&ApiLive>, model: Option<&str>) -> ConversationState {
+        let (model, effort) = match live {
+            Some(live) => (live.model.clone(), live.effort.clone()),
+            None => (
+                self.settings.model.clone().or(model.map(str::to_owned)),
+                self.settings.effort.clone(),
+            ),
+        };
+        ConversationState {
+            controls: self.controls,
+            settings: self.settings,
+            model,
+            effort,
+            context: self.context,
         }
     }
 }
@@ -39,6 +79,8 @@ pub struct ApiSession {
     pub model: Option<String>,
     #[serde(default)]
     pub messages: usize,
+    #[serde(flatten)]
+    pub conversation: ApiConversation,
     #[serde(default)]
     pub live: Option<ApiLive>,
 }
@@ -49,8 +91,11 @@ pub fn agent_session(session: ApiSession) -> AgentSession {
         name: session.name,
         step: session.step,
         harness: session.harness,
-        model: session.model,
         messages: session.messages,
+        conversation: session
+            .conversation
+            .state(session.live.as_ref(), session.model.as_deref()),
+        model: session.model,
         live: session.live.map(Into::into),
     }
 }
@@ -58,6 +103,8 @@ pub fn agent_session(session: ApiSession) -> AgentSession {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiTranscript {
     pub agent: String,
+    #[serde(flatten)]
+    pub conversation: ApiConversation,
     #[serde(default)]
     pub live: Option<ApiLive>,
     #[serde(default)]
@@ -75,6 +122,9 @@ pub fn agent_transcript(transcript: ApiTranscript) -> AgentTranscript {
     AgentTranscript {
         entries: transcript_entries(&transcript.entries),
         agent: transcript.agent,
+        conversation: transcript
+            .conversation
+            .state(transcript.live.as_ref(), None),
         live: transcript.live.map(Into::into),
     }
 }
@@ -92,7 +142,11 @@ pub fn message_body(message: &OutgoingMessage) -> Value {
             })
         })
         .collect();
-    json!({ "text": message.text, "images": images })
+    let mut body = json!({ "text": message.text, "images": images });
+    if message.hold {
+        body["hold"] = json!(true);
+    }
+    body
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -113,6 +167,8 @@ pub struct ApiChat {
     #[serde(default)]
     pub agent: Option<String>,
     pub last_activity: Timestamp,
+    #[serde(flatten)]
+    pub conversation: ApiConversation,
     #[serde(default)]
     pub live: Option<ApiLive>,
 }
@@ -163,11 +219,21 @@ pub fn chat_summary(chat: &ApiChat, now: Timestamp) -> ChatSummary {
 
 pub fn chat_detail(detail: ApiChatDetail, now: Timestamp) -> ChatDetail {
     let entries = transcript_entries(&detail.entries);
+    let summary = chat_summary(&detail.chat, now);
+    let ApiChat {
+        conversation,
+        live,
+        model,
+        ..
+    } = detail.chat;
+    let conversation = conversation.state(live.as_ref(), model.as_deref());
+    let live: Option<LiveSession> = live.map(Into::into);
     ChatDetail {
-        summary: chat_summary(&detail.chat, now),
-        live: detail.chat.live.map(Into::into),
+        summary,
+        conversation,
+        live,
         // The engine does not track files: they come from the tool calls of the conversation.
-        writing: crate::facts::chat_writing(&entries, detail.chat.live.is_some_and(|l| l.busy)),
+        writing: crate::facts::chat_writing(&entries, live.is_some_and(|l| l.busy)),
         changed: crate::facts::chat_changed(&entries, &detail.home),
         home: detail.home,
         entries,

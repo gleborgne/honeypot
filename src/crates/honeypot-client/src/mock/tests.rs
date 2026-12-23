@@ -178,7 +178,7 @@ fn messages_and_chats_grow_their_transcripts() {
     let before = client.transcript(&exec, "dev-1").unwrap().entries.len();
     let message = OutgoingMessage {
         text: "Use the tokens".into(),
-        images: Vec::new(),
+        ..OutgoingMessage::default()
     };
     client
         .send_message(&exec, "dev-1", message.clone())

@@ -7,11 +7,17 @@
 use std::sync::Arc;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
-use honeypot_core::{Attachment, EventEnvelope, ExecutionEvent, MessageDelivery, Progress, StepId};
-use honeypot_harness::{ImageInput, UserMessage};
+use honeypot_core::{
+    Attachment, ContextUse, EventEnvelope, ExecutionEvent, Progress, SessionSettings, StepId,
+    projection,
+};
+use honeypot_harness::UserMessage;
 
-use crate::messages::{self, InboxMessage};
+use crate::mailbox::InboxMessage;
+use crate::messages::load_images;
 use crate::tools::{AgentId, AgentStatus, Role, SubAgentResult};
+use crate::turns::Outgoing;
+use crate::unread::Sent;
 
 use super::StartedRun;
 use super::agent::{AgentRun, run_sub_agent};
@@ -27,6 +33,12 @@ pub(crate) struct Restart {
     pub facts: String,
     /// It was waiting for its agents: nothing to tell it before they finish.
     pub asleep: bool,
+    /// The human had stopped its turn: it waits for their next message.
+    pub waiting: bool,
+    /// It had said or done something: it knows its instructions.
+    pub heard: bool,
+    /// What its signed-out harness left without an answer.
+    pub unanswered: Option<Outgoing>,
     /// Human messages it never read.
     pub messages: Vec<InboxMessage>,
 }
@@ -53,8 +65,11 @@ pub(crate) struct Saved {
     session: Option<String>,
     last_message: Option<String>,
     last_error: Option<String>,
-    /// Id, text as the agent reads it, images.
-    unread: Vec<(String, String, Vec<Attachment>)>,
+    heard: bool,
+    pub settings: SessionSettings,
+    pub context: ContextUse,
+    unanswered: Option<(String, Vec<Attachment>)>,
+    sent: Sent,
 }
 
 /// The step that was cut, with its agents.
@@ -105,7 +120,11 @@ fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     session: None,
                     last_message: None,
                     last_error: None,
-                    unread: Vec::new(),
+                    heard: false,
+                    settings: projection::agent_settings(events, agent),
+                    context: projection::agent_context(events, agent),
+                    unanswered: projection::unanswered(events, agent),
+                    sent: Sent::of(events, agent),
                 });
             }
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
@@ -135,29 +154,17 @@ fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
             }),
             ExecutionEvent::AgentMessage { agent, text, .. } => {
                 find(&mut out, agent, &mut |s| {
-                    s.last_message = Some(text.clone())
+                    s.last_message = Some(text.clone());
+                    s.heard = true;
                 });
+            }
+            ExecutionEvent::ToolCall { agent, .. }
+            | ExecutionEvent::AgentTurnCompleted { agent, .. } => {
+                find(&mut out, agent, &mut |s| s.heard = true);
             }
             ExecutionEvent::AgentError { agent, message, .. } => {
                 find(&mut out, agent, &mut |s| {
                     s.last_error = Some(message.clone())
-                });
-            }
-            ExecutionEvent::HumanMessage {
-                agent,
-                id,
-                text,
-                attachments,
-                delivery: MessageDelivery::NextTurn,
-                by,
-                ..
-            } => find(&mut out, agent, &mut |s| {
-                let text = messages::for_agent(by, text.clone());
-                s.unread.push((id.clone(), text, attachments.clone()));
-            }),
-            ExecutionEvent::HumanMessageDelivered { agent, message, .. } => {
-                find(&mut out, agent, &mut |s| {
-                    s.unread.retain(|(id, _, _)| id != message);
                 });
             }
             _ => {}
@@ -256,6 +263,7 @@ pub(crate) fn go_on(
     if !known {
         restart.session = None;
         restart.asleep = false;
+        restart.waiting = false;
     }
     run.restart = Some(restart);
 }
@@ -275,31 +283,25 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
         facts.push_str(&format!("\n{runs}"));
     }
     let dir = ctx.folder.run_attachments(&ctx.id);
-    let messages = saved
-        .unread
-        .iter()
-        .map(|(id, text, attachments)| InboxMessage {
-            id: id.clone(),
-            message: UserMessage {
-                text: text.clone(),
-                images: attachments
-                    .iter()
-                    .filter_map(|a| {
-                        Some(ImageInput {
-                            media_type: a.media_type.clone(),
-                            data: std::fs::read(dir.join(&a.file)).ok()?,
-                        })
-                    })
-                    .collect(),
-            },
-        })
-        .collect();
     Restart {
         session: saved.session.clone(),
         facts,
         // The runs it waited for stopped: it has to start them again.
         asleep: saved.status == AgentStatus::Asleep && saved.session.is_some() && runs.is_none(),
-        messages,
+        waiting: saved.status == AgentStatus::WaitingMessage,
+        heard: saved.heard,
+        unanswered: saved
+            .unanswered
+            .as_ref()
+            .map(|(text, attachments)| Outgoing {
+                text: Some(UserMessage {
+                    text: text.clone(),
+                    images: load_images(&dir, attachments),
+                }),
+                attachments: attachments.clone(),
+                humans: Vec::new(),
+            }),
+        messages: saved.sent.unread(&dir),
     }
 }
 

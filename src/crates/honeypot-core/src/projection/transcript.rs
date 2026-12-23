@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::event::{
     Attachment, EventEnvelope, ExecutionEvent, MessageDelivery, PermissionDecision,
 };
+use crate::session::SessionSettings;
 use crate::{Actor, HarnessKind, RequestId, StepId};
 
 /// One entry of a transcript.
@@ -76,6 +77,21 @@ pub enum TranscriptItem {
     Error {
         message: String,
     },
+    /// The human stopped the turn.
+    TurnStopped,
+    /// The harness summed up the conversation to make room.
+    Compacted {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_after: Option<u64>,
+    },
+    /// The harness is signed out: the agent goes on after the sign-in.
+    SignedOut,
+    /// The human changed the settings of the session.
+    SettingsChanged {
+        settings: SessionSettings,
+    },
 }
 
 /// One agent of a journal that has a transcript.
@@ -102,6 +118,7 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
     let mut calls: BTreeMap<String, usize> = BTreeMap::new();
     let mut permissions: BTreeMap<RequestId, usize> = BTreeMap::new();
     let mut held: BTreeMap<String, usize> = BTreeMap::new();
+    let mut removed: Vec<u64> = Vec::new();
     for env in events {
         let push = |out: &mut Vec<TranscriptEntry>, item| {
             out.push(TranscriptEntry {
@@ -235,6 +252,55 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                     *delivered = true;
                 }
             }
+            ExecutionEvent::HumanMessageEdited { message, text, .. } => {
+                if let Some(&i) = held.get(message)
+                    && let TranscriptItem::HumanMessage { text: t, .. } = &mut out[i].item
+                {
+                    t.clone_from(text);
+                }
+            }
+            ExecutionEvent::HumanMessageRemoved { message, .. } => {
+                removed.extend(held.remove(message).map(|i| out[i].seq));
+            }
+            ExecutionEvent::AgentTurnStopped { waiting, .. } => {
+                for message in waiting {
+                    if let Some(&i) = held.get(message)
+                        && let TranscriptItem::HumanMessage {
+                            delivered,
+                            delivery,
+                            ..
+                        } = &mut out[i].item
+                    {
+                        *delivered = false;
+                        *delivery = MessageDelivery::NextTurn;
+                    }
+                }
+                push(&mut out, TranscriptItem::TurnStopped);
+            }
+            ExecutionEvent::ConversationCompacted {
+                tokens_before,
+                tokens_after,
+                ..
+            } => {
+                push(
+                    &mut out,
+                    TranscriptItem::Compacted {
+                        tokens_before: *tokens_before,
+                        tokens_after: *tokens_after,
+                    },
+                );
+            }
+            ExecutionEvent::AgentSignedOut { .. } => {
+                push(&mut out, TranscriptItem::SignedOut);
+            }
+            ExecutionEvent::AgentSettingsChanged { settings, .. } => {
+                push(
+                    &mut out,
+                    TranscriptItem::SettingsChanged {
+                        settings: settings.clone(),
+                    },
+                );
+            }
             ExecutionEvent::AgentTurnCompleted { .. } => {
                 push(&mut out, TranscriptItem::TurnCompleted);
             }
@@ -249,6 +315,7 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
             _ => {}
         }
     }
+    out.retain(|e| !removed.contains(&e.seq));
     out
 }
 
@@ -289,6 +356,9 @@ pub fn sessions(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<SessionSummary>
         ) {
             summary.messages += 1;
         }
+        if matches!(env.event, ExecutionEvent::HumanMessageRemoved { .. }) {
+            summary.messages = summary.messages.saturating_sub(1);
+        }
     }
     out
 }
@@ -303,6 +373,12 @@ fn event_agent(event: &ExecutionEvent) -> Option<&str> {
         | ExecutionEvent::PermissionRequested { agent, .. }
         | ExecutionEvent::HumanMessage { agent, .. }
         | ExecutionEvent::HumanMessageDelivered { agent, .. }
+        | ExecutionEvent::HumanMessageEdited { agent, .. }
+        | ExecutionEvent::HumanMessageRemoved { agent, .. }
+        | ExecutionEvent::AgentTurnStopped { agent, .. }
+        | ExecutionEvent::AgentSettingsChanged { agent, .. }
+        | ExecutionEvent::ConversationCompacted { agent, .. }
+        | ExecutionEvent::AgentSignedOut { agent, .. }
         | ExecutionEvent::AgentTurnCompleted { agent, .. }
         | ExecutionEvent::AgentError { agent, .. } => Some(agent),
         _ => None,
@@ -316,6 +392,48 @@ mod tests {
 
     fn step() -> StepId {
         StepId::from("implement")
+    }
+
+    #[test]
+    fn waiting_messages_change_until_they_are_delivered() {
+        let sent = |id: &str, delivery| ExecutionEvent::HumanMessage {
+            step: step(),
+            agent: "dev-1".into(),
+            id: id.into(),
+            text: id.into(),
+            attachments: Vec::new(),
+            delivery,
+            by: Actor::Human,
+        };
+        let events = envelopes(vec![
+            sent("m1", MessageDelivery::NextTurn),
+            sent("m2", MessageDelivery::NextTurn),
+            sent("m3", MessageDelivery::Immediate),
+            ExecutionEvent::HumanMessageRemoved {
+                step: step(),
+                agent: "dev-1".into(),
+                message: "m1".into(),
+            },
+            ExecutionEvent::HumanMessageEdited {
+                step: step(),
+                agent: "dev-1".into(),
+                message: "m2".into(),
+                text: "better".into(),
+            },
+            ExecutionEvent::AgentTurnStopped {
+                step: step(),
+                agent: "dev-1".into(),
+                waiting: vec!["m3".into()],
+            },
+        ]);
+        let out = transcript(&events, "dev-1");
+        assert_eq!(out.len(), 3);
+        assert!(matches!(&out[0].item,
+            TranscriptItem::HumanMessage { text, delivered: false, .. } if text == "better"));
+        assert!(matches!(&out[1].item,
+            TranscriptItem::HumanMessage { id, delivered: false, delivery: MessageDelivery::NextTurn, .. }
+                if id == "m3"));
+        assert_eq!(out[2].item, TranscriptItem::TurnStopped);
     }
 
     #[test]

@@ -92,6 +92,7 @@ impl Composer {
         viewmodel::can_send(&text, &self.images).then(|| OutgoingMessage {
             text,
             images: self.images.clone(),
+            hold: false,
         })
     }
 

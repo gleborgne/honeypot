@@ -167,6 +167,7 @@ impl Engine {
             git_host: config.git_host,
             events,
             quota: QuotaBoard::default(),
+            sign_in: Default::default(),
             executions: std::sync::Mutex::new(Default::default()),
             mcp,
             chats: Default::default(),

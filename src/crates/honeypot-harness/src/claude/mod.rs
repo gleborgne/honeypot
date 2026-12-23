@@ -117,18 +117,22 @@
 //! - On Windows the binary must be resolvable as an `.exe` (the native installer's
 //!   `claude.exe`); a `.cmd` shim needs an explicit full path to a real executable.
 
+mod account;
+mod capabilities;
+mod control;
 mod parse;
+mod signed_out;
 mod todo;
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::hides_honeypot_tools;
-use honeypot_core::{HONEYPOT_MCP_SERVER, HarnessKind, McpServer, McpTransport};
+use honeypot_core::{HarnessKind, SessionControls};
 use honeypot_process::{SpawnSpec, SupervisedChild};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -136,11 +140,21 @@ use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
 
 use crate::{
-    Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
-    UserMessage,
+    Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
+    SessionSpec, UserMessage,
 };
+use capabilities::skills_root;
+use control::{Answer, Control, control_response, is_result};
 
+pub(crate) use account::home_dir;
+pub use account::{ClaudeAccount, SignIn, SignInProgress};
+pub use capabilities::{claude_mcp_entry, install_session_skills, merged_mcp_config, skills_dir};
 pub use parse::{Parser as StreamParser, is_replayed_user_message};
+pub use signed_out::{env_is_set, external_auth, is_yes};
+
+/// What a Claude process gets to exit after the end of its stdin, before it is killed. It may
+/// be renewing its sign-in: killed then, it could lose it.
+const STOP_GRACE: Duration = Duration::from_secs(5);
 
 /// Name of the HoneyPot MCP tool that answers Claude's permission prompts.
 pub const DEFAULT_PERMISSION_TOOL: &str = "mcp__honeypot__request_permission";
@@ -299,77 +313,14 @@ impl ClaudeHarness {
     }
 }
 
-/// The directory passed with `--add-dir` so Claude Code finds the skills in its
-/// `.claude/skills/`: the session directory, when there are skills to install.
-fn skills_root(spec: &SessionSpec) -> Option<&Path> {
-    spec.session_dir
-        .as_deref()
-        .filter(|_| !spec.skills.is_empty())
-}
-
-/// Where the skills of a session are copied: `<session_dir>/.claude/skills/`.
-pub fn skills_dir(session_dir: &Path) -> PathBuf {
-    session_dir.join(".claude").join("skills")
-}
-
-/// Copies the session's skills where Claude Code reads them (see [`skills_dir`]). Returns
-/// the directory, or `None` when there is nothing to install.
-pub fn install_session_skills(spec: &SessionSpec) -> std::io::Result<Option<PathBuf>> {
-    let Some(root) = skills_root(spec) else {
-        return Ok(None);
-    };
-    let dir = skills_dir(root);
-    crate::install_skills(&spec.skills, &dir)?;
-    Ok(Some(dir))
-}
-
-/// One `mcpServers` entry of Claude Code's MCP config for an agent's server.
-pub fn claude_mcp_entry(server: &McpServer) -> Value {
-    match server.transport {
-        McpTransport::Stdio => json!({
-            "type": "stdio",
-            "command": server.command.clone().unwrap_or_default(),
-            "args": server.args,
-            "env": server.env,
-        }),
-        McpTransport::Http | McpTransport::Sse => json!({
-            "type": server.transport.as_str(),
-            "url": server.url.clone().unwrap_or_default(),
-            "headers": server.headers,
-        }),
-    }
-}
-
-/// The `--mcp-config` value: HoneyPot's own config (`spec.mcp_config`) plus the agent's
-/// servers. HoneyPot's `honeypot` entry is never replaced. `None` when there is no server.
-pub fn merged_mcp_config(spec: &SessionSpec) -> Option<Value> {
-    if spec.mcp_servers.is_empty() {
-        return spec.mcp_config.clone();
-    }
-    let mut config = spec
-        .mcp_config
-        .clone()
-        .unwrap_or_else(|| json!({ "mcpServers": {} }));
-    if !config.get("mcpServers").is_some_and(Value::is_object) {
-        config["mcpServers"] = json!({});
-    }
-    let servers = config["mcpServers"]
-        .as_object_mut()
-        .expect("mcpServers is an object");
-    for server in &spec.mcp_servers {
-        if server.name == HONEYPOT_MCP_SERVER || servers.contains_key(&server.name) {
-            tracing::warn!(name = %server.name, "MCP server name already taken: ignored");
-            continue;
-        }
-        servers.insert(server.name.clone(), claude_mcp_entry(server));
-    }
-    Some(config)
-}
-
 #[async_trait]
 impl Harness for ClaudeHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Claude
+    }
+
+    fn controls(&self) -> SessionControls {
+        SessionControls::ALL
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
@@ -432,11 +383,19 @@ impl Harness for ClaudeHarness {
             }
         });
 
+        let external = external_auth(|name| {
+            spec.env
+                .get(name)
+                .map_or_else(|| env_is_set(name), |v| is_yes(v))
+        })
+        .is_some();
         Ok(Box::new(ClaudeSession {
-            child,
+            child: Some(child),
             stdin,
             lines,
-            parser: StreamParser::new(),
+            parser: StreamParser::new().external_auth(external),
+            external_auth: external,
+            control: Control::default(),
             pending: VecDeque::new(),
             session_id: None,
             idle: true,
@@ -446,6 +405,7 @@ impl Harness for ClaudeHarness {
             grace: self.config.mid_turn_grace,
             sent: 0,
             acked: 0,
+            replayed: false,
             mid_turn_sends: 0,
             held: None,
         }))
@@ -476,10 +436,13 @@ pub fn user_content(message: &UserMessage) -> Value {
 }
 
 struct ClaudeSession {
-    child: SupervisedChild,
+    /// Absent once the session is dropped.
+    child: Option<SupervisedChild>,
     stdin: Option<ChildStdin>,
     lines: mpsc::UnboundedReceiver<String>,
     parser: StreamParser,
+    external_auth: bool,
+    control: Control,
     pending: VecDeque<HarnessEvent>,
     session_id: Option<String>,
     /// Waiting for a `send`: no turn in flight.
@@ -492,6 +455,8 @@ struct ClaudeSession {
     /// Messages written to stdin, and how many of them Claude replayed (read).
     sent: u64,
     acked: u64,
+    /// Claude tells which messages it read.
+    replayed: bool,
     /// Messages sent during the current turn.
     mid_turn_sends: u64,
     /// Turn end held while a message sent during the turn may start a new turn.
@@ -501,10 +466,60 @@ struct ClaudeSession {
 impl ClaudeSession {
     /// Whether a message sent during the turn may still be unread when a turn ends.
     fn may_start_another_turn(&self) -> bool {
-        if self.acked > 0 {
-            self.acked < self.sent
+        self.unread() > 0
+    }
+
+    /// Messages Claude has not read, as far as it told.
+    fn unread(&self) -> u64 {
+        if self.replayed {
+            self.sent.saturating_sub(self.acked)
         } else {
-            self.mid_turn_sends > 0
+            self.mid_turn_sends
+        }
+    }
+
+    async fn write(&mut self, lines: &str) -> Result<(), HarnessError> {
+        let stdin = self.stdin.as_mut().ok_or(HarnessError::Closed)?;
+        stdin
+            .write_all(lines.as_bytes())
+            .await
+            .map_err(|_| HarnessError::Closed)?;
+        stdin.flush().await.map_err(|_| HarnessError::Closed)
+    }
+
+    async fn on_control_response(&mut self, response: &Value) {
+        match self.control.answer(response) {
+            Answer::Noted => self.finish_interrupt(),
+            Answer::SettingsRefused(message) => self
+                .pending
+                .push_back(HarnessEvent::SettingsRefused { message }),
+            Answer::InterruptRefused => {
+                // The only way left to stop the turn: the caller resumes the session.
+                let _ = self.stop().await;
+                self.pending.push_back(HarnessEvent::Exited { code: None });
+            }
+        }
+    }
+
+    /// Reports the interruption once it is complete. Claude dropped what it had not read.
+    fn finish_interrupt(&mut self) {
+        if !self.control.take_interrupted() {
+            return;
+        }
+        let unread = usize::try_from(self.unread()).unwrap_or(usize::MAX);
+        self.acked = self.sent;
+        self.mid_turn_sends = 0;
+        self.held = None;
+        self.idle = true;
+        self.pending.push_back(HarnessEvent::TurnStopped { unread });
+    }
+
+    /// What Claude is told before its stdin closes: without it, it would finish the turn.
+    fn farewell(&mut self) -> String {
+        if self.idle || self.exited {
+            String::new()
+        } else {
+            self.control.interrupt(false)
         }
     }
 
@@ -526,14 +541,20 @@ impl ClaudeSession {
 
     async fn on_stdout_closed(&mut self) {
         self.exited = true;
-        let code = self.child.wait().await.ok().and_then(|s| s.code());
+        let code = match &mut self.child {
+            Some(child) => child.wait().await.ok().and_then(|s| s.code()),
+            None => None,
+        };
         if code != Some(0) {
             let tail = self
                 .stderr_tail
                 .lock()
                 .map(|t| t.iter().cloned().collect::<Vec<_>>().join("\n"))
                 .unwrap_or_default();
-            if !tail.is_empty() {
+            if signed_out::stderr_is_signed_out(&tail, self.external_auth) {
+                self.pending
+                    .push_back(HarnessEvent::SignedOut { message: tail });
+            } else if !tail.is_empty() {
                 self.pending.push_back(HarnessEvent::Error {
                     message: format!("claude exited with {code:?}: {tail}"),
                 });
@@ -558,7 +579,6 @@ impl HarnessSession for ClaudeSession {
     }
 
     async fn send(&mut self, message: UserMessage) -> Result<(), HarnessError> {
-        let stdin = self.stdin.as_mut().ok_or(HarnessError::Closed)?;
         let message = serde_json::json!({
             "type": "user",
             "message": { "role": "user", "content": user_content(&message) },
@@ -566,11 +586,7 @@ impl HarnessSession for ClaudeSession {
         });
         let mut line = message.to_string();
         line.push('\n');
-        stdin
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|_| HarnessError::Closed)?;
-        stdin.flush().await.map_err(|_| HarnessError::Closed)?;
+        self.write(&line).await?;
         self.sent += 1;
         if self.idle {
             self.mid_turn_sends = 0;
@@ -604,6 +620,10 @@ impl HarnessSession for ClaudeSession {
                     continue;
                 }
             };
+            if let Some(response) = control_response(&line) {
+                self.on_control_response(&response).await;
+                continue;
+            }
             if self.held.is_some() && serde_json::from_str::<Value>(line.trim()).is_ok() {
                 // Claude started a turn for the unread message: the turn goes on.
                 self.held = None;
@@ -611,6 +631,20 @@ impl HarnessSession for ClaudeSession {
             }
             if is_replayed_user_message(&line) {
                 self.acked += 1;
+                self.replayed = true;
+                self.control.turn(true);
+            }
+            if self.control.interrupting() && is_result(&line) {
+                // However this turn ended, it is the one that was stopped.
+                let events = self.parser.parse_line(&line);
+                self.pending.extend(
+                    events
+                        .into_iter()
+                        .filter(|e| matches!(e, HarnessEvent::ContextUse { .. })),
+                );
+                self.control.turn(false);
+                self.finish_interrupt();
+                continue;
             }
             for event in self.parser.parse_line(&line) {
                 match &event {
@@ -624,9 +658,16 @@ impl HarnessSession for ClaudeSession {
                         self.held = Some(event);
                         continue;
                     }
-                    HarnessEvent::TurnCompleted { .. } | HarnessEvent::QuotaExhausted { .. } => {
+                    HarnessEvent::TurnCompleted { .. }
+                    | HarnessEvent::QuotaExhausted { .. }
+                    | HarnessEvent::SignedOut { .. } => {
                         self.idle = true;
                         self.mid_turn_sends = 0;
+                        if self.control.take_unanswered() {
+                            self.pending.push_back(HarnessEvent::SettingsRefused {
+                                message: "no answer".into(),
+                            });
+                        }
                     }
                     _ => {}
                 }
@@ -647,10 +688,29 @@ impl HarnessSession for ClaudeSession {
         )))
     }
 
+    async fn interrupt(&mut self) -> Result<(), HarnessError> {
+        if self.idle || self.exited || self.control.interrupting() {
+            return Ok(());
+        }
+        let line = self.control.interrupt(self.held.is_some());
+        self.write(&line).await
+    }
+
+    async fn configure(&mut self, settings: LiveSettings) -> Result<(), HarnessError> {
+        let lines = self.control.configure(&settings)?;
+        self.write(&lines).await
+    }
+
     async fn stop(&mut self) -> Result<(), HarnessError> {
-        self.stdin = None;
-        self.child.kill_tree();
-        let _ = self.child.wait().await;
+        let farewell = self.farewell();
+        let stdin = self.stdin.take();
+        if let Some(child) = &mut self.child {
+            // The task that reads its output still runs: `lines` is open.
+            child
+                .stop_gently(stdin, farewell.as_bytes(), STOP_GRACE)
+                .await;
+            let _ = child.wait().await;
+        }
         self.exited = true;
         self.pending.clear();
         self.held = None;
@@ -660,7 +720,20 @@ impl HarnessSession for ClaudeSession {
 
 impl Drop for ClaudeSession {
     fn drop(&mut self) {
-        // `SupervisedChild::drop` kills the process tree.
+        // An abandoned session (cancelled run, lost caller) ends as gently as a stopped one,
+        // without a caller. `SupervisedChild::drop` kills what is left.
+        if let Some(mut child) = self.child.take().filter(|_| !self.exited) {
+            let farewell = self.farewell();
+            let stdin = self.stdin.take();
+            let (_, closed) = mpsc::unbounded_channel();
+            let lines = std::mem::replace(&mut self.lines, closed);
+            honeypot_process::stop_in_background(async move {
+                child
+                    .stop_gently(stdin, farewell.as_bytes(), STOP_GRACE)
+                    .await;
+                drop(lines);
+            });
+        }
         if let Some(path) = &self.mcp_file {
             let _ = std::fs::remove_file(path);
         }

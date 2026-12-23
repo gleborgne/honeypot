@@ -13,6 +13,7 @@ pub mod config;
 pub mod core;
 pub mod error;
 pub mod platform;
+pub mod sign_in;
 pub mod task_concierge;
 mod watch;
 
@@ -29,6 +30,8 @@ pub use crate::config::{
     resolve_root,
 };
 pub use crate::core::Core;
+use crate::sign_in::SignInDesk;
+pub use crate::sign_in::SignInSetup;
 
 /// State shared by all requests.
 #[derive(Clone)]
@@ -37,6 +40,7 @@ pub struct AppState {
     pub api_token: Arc<str>,
     /// Where the loaded root folder comes from (`GET /settings`).
     pub root_source: RootSource,
+    pub sign_in: Arc<SignInDesk>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -60,6 +64,7 @@ pub struct RunningService {
     pub addr: SocketAddr,
     pub token: String,
     pub core: Arc<Core>,
+    sign_in: Arc<SignInDesk>,
     server: JoinHandle<std::io::Result<()>>,
 }
 
@@ -74,12 +79,13 @@ impl RunningService {
         }
     }
 
-    /// Stops accepting clients, closes the WebSockets and writes the final snapshots.
-    /// Running executions are left unfinished: they are marked interrupted at the
-    /// next start (spec §14).
+    /// Stops accepting clients, closes the WebSockets, lets the processes of the agents end
+    /// and writes the final snapshots. Running executions are left unfinished: they are
+    /// marked interrupted at the next start (spec §14).
     pub async fn shutdown(self) -> anyhow::Result<()> {
         self.core.signal_shutdown();
         self.server.await.context("server task")??;
+        tokio::join!(self.sign_in.cancel(), self.core.engine.shut_down());
         let core = Arc::clone(&self.core);
         tokio::task::spawn_blocking(move || core.snapshot_all())
             .await
@@ -104,6 +110,7 @@ impl Service {
             clock,
             time_zone,
             concierge_timings,
+            sign_in,
         } = config;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
@@ -138,6 +145,9 @@ impl Service {
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
+        let sign_in = SignInDesk::new(Arc::clone(&core), sign_in);
+        tokio::spawn(Arc::clone(&sign_in).watch());
+        tokio::spawn(api::resume_signed_out_chats(Arc::clone(&core)));
         let warnings = tokio::task::spawn_blocking(platform::warnings)
             .await
             .context("platform checks")?;
@@ -155,6 +165,7 @@ impl Service {
             core: Arc::clone(&core),
             api_token: Arc::from(token.as_str()),
             root_source,
+            sign_in: Arc::clone(&sign_in),
         };
         let mut stop = core.subscribe_shutdown();
         let server = tokio::spawn(async move {
@@ -169,6 +180,7 @@ impl Service {
             addr,
             token,
             core,
+            sign_in,
             server,
         })
     }

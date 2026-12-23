@@ -11,9 +11,12 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use honeypot_core::{ExecutionEvent, RequestId, StepId, StepState};
 use tokio::sync::{mpsc, watch};
+use tokio::task::AbortHandle;
+use tokio::time::Instant;
 
 use crate::error::EngineError;
 use crate::sync::lock;
@@ -183,6 +186,23 @@ impl StepFrame {
     }
 }
 
+/// The time given to stopped agents: a little more than their harness takes to kill a process
+/// that does not end by itself.
+pub(super) const STOP_LIMIT: Duration = Duration::from_secs(7);
+
+/// Waits, not for ever, until the processes of the agents of `stopped` tasks are gone: they
+/// were told to end, and what follows touches the files they work in.
+pub(super) async fn processes_gone(stopped: impl Iterator<Item = &AbortHandle>) {
+    let deadline = Instant::now() + STOP_LIMIT;
+    // An aborted task drops its session at its next poll.
+    for task in stopped {
+        while !task.is_finished() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    honeypot_process::wait_stopped(deadline.saturating_duration_since(Instant::now())).await;
+}
+
 impl Drop for StepFrame {
     fn drop(&mut self) {
         lock(&self.ctx.control.frames).retain(|f| f.token != self.token);
@@ -205,11 +225,12 @@ impl ExecutionCtx {
                 reason: Some(reason.to_owned()),
             })?;
         }
+        let mut stopped = Vec::new();
         let agents = {
             let _guard = lock(&self.spawn_lock);
             let agents = self.live_agents(|step| set.contains(step));
             for (_, _, team) in &agents {
-                team.shut_down();
+                stopped.extend(team.shut_down());
             }
             agents
         };
@@ -218,6 +239,7 @@ impl ExecutionCtx {
             self.set_agent_status(&id, AgentStatus::Failed);
             self.release_all_claims(&id);
         }
+        processes_gone(stopped.iter()).await;
         for step in steps.iter().skip(1) {
             self.set_step(step, StepState::Failed, Some(reason.to_owned()))?;
         }

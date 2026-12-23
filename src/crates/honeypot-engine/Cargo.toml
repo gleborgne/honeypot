@@ -16,6 +16,7 @@ honeypot-harness.workspace = true
 honeypot-i18n.workspace = true
 honeypot-mcp.workspace = true
 honeypot-permissions.workspace = true
+honeypot-process.workspace = true
 honeypot-scheduler.workspace = true
 honeypot-store.workspace = true
 honeypot-workspace.workspace = true

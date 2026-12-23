@@ -3,7 +3,9 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod agent_control;
 mod chat;
+mod chat_control;
 mod common;
 mod control;
 mod engine;
@@ -18,6 +20,7 @@ mod permissions;
 mod quota;
 mod run_checks;
 mod runs;
+mod sign_in;
 mod supervised;
 mod task_attachments;
 mod team;

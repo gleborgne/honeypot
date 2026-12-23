@@ -166,6 +166,7 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                     text,
                     attachments,
                     delivered,
+                    ..
                 } => Block::Human {
                     id,
                     text: text.trim().to_owned(),

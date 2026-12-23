@@ -142,7 +142,12 @@ pub fn work(entries: &[TranscriptEntry], now: Timestamp) -> Vec<Work> {
                 seq,
                 text: message.clone(),
             }),
-            TranscriptItem::TurnCompleted | TranscriptItem::SessionStarted { .. } => {}
+            TranscriptItem::TurnCompleted
+            | TranscriptItem::TurnStopped
+            | TranscriptItem::Compacted { .. }
+            | TranscriptItem::SignedOut
+            | TranscriptItem::SettingsChanged { .. }
+            | TranscriptItem::SessionStarted { .. } => {}
         }
     }
     for block in &mut out {

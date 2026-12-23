@@ -614,7 +614,12 @@ async fn a_long_sleep_stops_the_process_and_the_session_goes_on_with_the_news() 
     // Without a process, it still reads what the human writes.
     let sent = f
         .engine
-        .send_message(&id, "boss-1", UserMessage::text("Hurry up.".to_owned()))
+        .send_message(
+            &id,
+            "boss-1",
+            UserMessage::text("Hurry up.".to_owned()),
+            false,
+        )
         .unwrap();
     assert_eq!(sent.delivery, honeypot_core::MessageDelivery::NextTurn);
     stopped(2).await;

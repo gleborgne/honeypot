@@ -9,8 +9,13 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use honeypot_core::projection::{SessionSummary, TranscriptEntry, sessions, transcript};
-use honeypot_core::{ExecutionEvent, ExecutionId};
+use honeypot_core::projection::{
+    SessionSummary, TranscriptEntry, agent_context, agent_settings, sessions, transcript,
+};
+use honeypot_core::{
+    ContextUse, EventEnvelope, ExecutionEvent, ExecutionId, HarnessKind, SessionControls,
+    SessionSettings,
+};
 use honeypot_engine::messages::{self, SentMessage, SessionInfo};
 use honeypot_harness::{ImageInput, UserMessage};
 use serde::{Deserialize, Serialize};
@@ -30,6 +35,9 @@ pub struct MessageBody {
     text: String,
     #[serde(default)]
     images: Vec<ImageInput>,
+    /// Wait for the end of the running turn, even when the harness could read it at once.
+    #[serde(default)]
+    pub(super) hold: bool,
 }
 
 impl From<MessageBody> for UserMessage {
@@ -41,10 +49,38 @@ impl From<MessageBody> for UserMessage {
     }
 }
 
+/// What is known of a conversation, whether its session runs or not.
+#[derive(Serialize)]
+pub struct Conversation {
+    /// What its harness lets the human do.
+    controls: SessionControls,
+    /// What the human chose for it.
+    settings: SessionSettings,
+    /// What its context held last.
+    context: ContextUse,
+}
+
+impl Conversation {
+    pub fn of(
+        core: &Core,
+        harness: HarnessKind,
+        events: &[EventEnvelope<ExecutionEvent>],
+        agent: &str,
+    ) -> Self {
+        Self {
+            controls: core.engine.controls(harness),
+            settings: agent_settings(events, agent),
+            context: agent_context(events, agent),
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct SessionView {
     #[serde(flatten)]
     summary: SessionSummary,
+    #[serde(flatten)]
+    conversation: Conversation,
     /// The running session, `null` when the agent is not running now.
     live: Option<SessionInfo>,
 }
@@ -52,6 +88,8 @@ pub struct SessionView {
 #[derive(Serialize)]
 pub struct TranscriptView {
     agent: String,
+    #[serde(flatten)]
+    conversation: Conversation,
     live: Option<SessionInfo>,
     entries: Vec<TranscriptEntry>,
 }
@@ -79,6 +117,7 @@ pub async fn list(
         sessions(&events)
             .into_iter()
             .map(|summary| SessionView {
+                conversation: Conversation::of(core, summary.harness, &events, &summary.agent),
                 live: core.engine.agent_session(&id, &summary.agent),
                 summary,
             })
@@ -94,13 +133,14 @@ pub async fn get_transcript(
     let core = &state.core;
     let id = execution_id(execution);
     let events = journal(core, &id)?;
-    if !sessions(&events).iter().any(|s| s.agent == agent) {
+    let Some(summary) = sessions(&events).into_iter().find(|s| s.agent == agent) else {
         return Err(ApiError::not_found(
             "unknown_agent",
             format!("no session of agent {agent} in execution {id}"),
         ));
-    }
+    };
     Ok(Json(TranscriptView {
+        conversation: Conversation::of(core, summary.harness, &events, &agent),
         live: core.engine.agent_session(&id, &agent),
         entries: transcript(&events, &agent),
         agent,
@@ -121,7 +161,8 @@ pub async fn send(
             format!("no execution {id}"),
         ));
     }
-    let sent = core.engine.send_message(&id, &agent, body.into())?;
+    let hold = body.hold;
+    let sent = core.engine.send_message(&id, &agent, body.into(), hold)?;
     Ok((StatusCode::CREATED, Json(sent)))
 }
 

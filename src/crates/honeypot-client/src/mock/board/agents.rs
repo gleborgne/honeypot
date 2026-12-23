@@ -449,13 +449,18 @@ pub(in crate::mock) fn sessions(state: &State) -> Vec<AgentSession> {
                     .map_or(0, |(_, e)| e.len()),
                 name: agent.name.clone(),
                 step: agent.step.clone().unwrap_or_default(),
+                live: agent.status.is_live().then_some(LiveSession {
+                    busy: agent.status == AgentRunStatus::Running
+                        && agent.id != "lot-6"
+                        && !state.conversations.is_stopped(&agent.id),
+                    accepts_images: true,
+                    ..LiveSession::default()
+                }),
+                conversation: state
+                    .conversations
+                    .state_of(&agent.id, &harness, model.as_deref()),
                 harness,
                 model,
-                live: agent.status.is_live().then_some(LiveSession {
-                    busy: agent.status == AgentRunStatus::Running && agent.id != "lot-6",
-                    accepts_images: true,
-                    queues_mid_turn: false,
-                }),
                 agent: agent.id,
             }
         })

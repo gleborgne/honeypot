@@ -13,6 +13,7 @@ mod execution;
 mod global;
 mod lanes;
 mod project;
+mod session;
 mod task;
 mod thread;
 mod transcript;
@@ -30,6 +31,7 @@ pub use execution::{
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes, last_activity};
 pub use project::{ChatRecord, ProjectState};
+pub use session::{agent_context, agent_settings, unanswered};
 pub use task::{ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState};
 pub use thread::{
     ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,

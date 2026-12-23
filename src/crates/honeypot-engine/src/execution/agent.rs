@@ -15,9 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use honeypot_config::resolve::ResolvedAgent;
-use honeypot_core::{ExecutionStatus, StepId};
+use honeypot_core::{ExecutionEvent, ExecutionStatus, StepId};
 
 use crate::error::EngineError;
+use crate::mailbox::Mailbox;
 use crate::scheduler::QuotaKey;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
@@ -29,6 +30,7 @@ use super::team::Team;
 
 pub(crate) use setup::{TokenGuard, skill_sources};
 pub(crate) use steps::{agent_step, run_sub_agent, supervised_step};
+pub(crate) use turn::{STOP_TURN_LIMIT, until};
 
 use session::attempt;
 
@@ -108,18 +110,49 @@ pub(crate) fn effort_name(agent: &ResolvedAgent) -> Option<String> {
         .and_then(|v| v.as_str().map(str::to_owned))
 }
 
-/// Runs the agent until its turn completes or fails. On an exhausted quota, the
-/// fallback agent takes over (from the step checkpoint `restore`, if any); with
-/// no fallback, the execution pauses until the quota comes back.
+/// Refuses the messages written once the agent is over, however it ends.
+struct Closing(Arc<Mailbox>);
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// Runs the agent to its end (see [`play`]), then says which messages it never read.
 pub(crate) async fn run_with_fallback(
     ctx: &Arc<ExecutionCtx>,
     run: &mut AgentRun,
     restore: Option<&StepId>,
 ) -> Result<AgentOutcome, EngineError> {
+    let inbox = Closing(ctx.inbox_of(&run.id));
+    let outcome = play(ctx, run, &inbox.0, restore).await;
+    for late in inbox.0.close() {
+        ctx.append(ExecutionEvent::AgentError {
+            step: run.step.clone(),
+            agent: run.id.to_string(),
+            message: format!(
+                "message {} was not delivered: the agent finished its turn",
+                late.id
+            ),
+        })?;
+    }
+    outcome
+}
+
+/// Runs the agent until its turn completes or fails. On an exhausted quota, the
+/// fallback agent takes over (from the step checkpoint `restore`, if any); with
+/// no fallback, the execution pauses until the quota comes back.
+async fn play(
+    ctx: &Arc<ExecutionCtx>,
+    run: &mut AgentRun,
+    inbox: &Mailbox,
+    restore: Option<&StepId>,
+) -> Result<AgentOutcome, EngineError> {
     let mut restart = run.restart.take();
     loop {
         let resumed = restart.clone().filter(|r| r.session.is_some());
-        match attempt(ctx, run, restart.take()).await? {
+        match attempt(ctx, run, inbox, restart.take()).await? {
             Attempt::Completed(message) => return Ok(AgentOutcome::Completed(message)),
             Attempt::Failed(reason) => match resumed {
                 // The harness does not find the session any more: start the work again,
@@ -129,6 +162,9 @@ pub(crate) async fn run_with_fallback(
                     restart = Some(Restart {
                         session: None,
                         asleep: false,
+                        waiting: false,
+                        // They are back in the mailbox.
+                        messages: Vec::new(),
                         ..lost
                     });
                     continue;
@@ -159,6 +195,7 @@ pub(crate) async fn run_with_fallback(
                     )),
                 )?;
                 ctx.with_agent(&run.id, |e| e.info.name = fallback.name.clone());
+                ctx.forget_model(run)?;
                 run.agent = fallback;
             }
             None => {

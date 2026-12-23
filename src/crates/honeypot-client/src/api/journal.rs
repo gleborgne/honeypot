@@ -232,6 +232,13 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::AgentSessionStarted { .. }
         | ExecutionEvent::HarnessSessionId { .. }
         | ExecutionEvent::HumanMessageDelivered { .. }
+        | ExecutionEvent::HumanMessageEdited { .. }
+        | ExecutionEvent::HumanMessageRemoved { .. }
+        | ExecutionEvent::AgentTurnStopped { .. }
+        | ExecutionEvent::AgentSettingsChanged { .. }
+        | ExecutionEvent::AgentContext { .. }
+        | ExecutionEvent::ConversationCompacted { .. }
+        | ExecutionEvent::AgentSignedOut { .. }
         | ExecutionEvent::AgentTurnCompleted { .. } => {
             return None;
         }

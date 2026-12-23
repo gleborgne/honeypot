@@ -560,6 +560,7 @@ dependencies = [
  "honeypot-i18n",
  "honeypot-mcp",
  "honeypot-permissions",
+ "honeypot-process",
  "honeypot-scheduler",
  "honeypot-store",
  "honeypot-workspace",
@@ -633,6 +634,7 @@ name = "honeypot-permissions"
 version = "0.1.0"
 dependencies = [
  "honeypot-config",
+ "honeypot-core",
  "serde_json",
 ]
 

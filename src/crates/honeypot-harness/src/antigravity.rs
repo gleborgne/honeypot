@@ -52,7 +52,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::{ANTIGRAVITY_TOOLS, antigravity_tool, hides_honeypot_tools};
-use honeypot_core::{HONEYPOT_MCP_SERVER, HarnessKind};
+use honeypot_core::{HONEYPOT_MCP_SERVER, HarnessKind, SessionControls};
 use serde_json::{Value, json};
 
 use crate::acp::{self, AcpOptions, ResumeMethod, ToolTranslator};
@@ -352,6 +352,10 @@ fn options(spec: &SessionSpec) -> AcpOptions {
 impl Harness for AntigravityHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Antigravity
+    }
+
+    fn controls(&self) -> SessionControls {
+        acp::CONTROLS
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

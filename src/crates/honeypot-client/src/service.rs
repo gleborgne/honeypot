@@ -27,6 +27,8 @@ pub trait ServiceClient:
     + LifecycleClient
     + TaskAttachmentClient
     + PlacesClient
+    + ConversationClient
+    + SignInClient
     + Send
     + Sync
     + 'static

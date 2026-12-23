@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::session::{ContextUse, SessionSettings};
 use crate::{
     Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DeviceId, DocumentKind, ExecutionId,
     ExecutionStatus, HarnessKind, ItemSpec, ItemStatus, Progress, ProjectId, RequestId, StepId,
@@ -470,6 +471,19 @@ pub enum ExecutionEvent {
         agent: String,
         message: String,
     },
+    /// The human changed the text of a message that was still waiting.
+    HumanMessageEdited {
+        step: StepId,
+        agent: String,
+        message: String,
+        text: String,
+    },
+    /// The human took back a message that was still waiting.
+    HumanMessageRemoved {
+        step: StepId,
+        agent: String,
+        message: String,
+    },
     /// Result of a tool call (output truncated by the engine).
     ToolResult {
         step: StepId,
@@ -484,6 +498,44 @@ pub enum ExecutionEvent {
     AgentTurnCompleted {
         step: StepId,
         agent: String,
+    },
+    /// The human stopped the running turn: the agent waits for a message. `waiting` are the
+    /// messages it was sent but had not read, which wait again.
+    AgentTurnStopped {
+        step: StepId,
+        agent: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        waiting: Vec<String>,
+    },
+    /// The human changed the settings of the session (all of them, not only the change).
+    AgentSettingsChanged {
+        step: StepId,
+        agent: String,
+        settings: SessionSettings,
+    },
+    /// What the context of the agent holds now, as its harness reported it.
+    AgentContext {
+        step: StepId,
+        agent: String,
+        context: ContextUse,
+    },
+    /// The harness replaced the older messages of the conversation with a summary.
+    ConversationCompacted {
+        step: StepId,
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tokens_after: Option<u64>,
+    },
+    /// The harness is not signed in to its account. What it was asked is kept here, to ask it
+    /// again after the sign-in.
+    AgentSignedOut {
+        step: StepId,
+        agent: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     /// Error reported by the agent session.
     AgentError {

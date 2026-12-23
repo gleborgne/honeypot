@@ -1,46 +1,20 @@
-//! What a session starts with: its first message, and the human messages waiting for it.
+//! What a session starts with: its first message, and what an agent does after a restart.
 
 use honeypot_core::HumanAnswer;
-use honeypot_harness::UserMessage;
-use tokio::sync::mpsc;
 
+use crate::mailbox::Mailbox;
 use crate::mcp::answer_text;
-use crate::messages::InboxMessage;
+use crate::turns::Outgoing;
 
 use crate::execution::restart::Restart;
 
 use super::AgentRun;
 
-/// The human messages of an agent, whether a session runs or not.
-pub(super) struct Inbox {
-    pub(super) rx: mpsc::UnboundedReceiver<InboxMessage>,
-    /// Waiting for the next turn.
-    pub(super) held: Vec<InboxMessage>,
-}
-
-impl Inbox {
-    pub(super) fn pull(&mut self) {
-        while let Ok(message) = self.rx.try_recv() {
-            self.held.push(message);
-        }
-    }
-
-    /// `text` and what is held, as one message, with the ids of the human messages in it.
-    pub(super) fn take_with(&mut self, text: Option<String>) -> (UserMessage, Vec<String>) {
-        let ids = self.held.iter().map(|m| m.id.clone()).collect();
-        let messages = self.held.drain(..).map(|m| m.message);
-        let merged = UserMessage::merge(text.map(UserMessage::text).into_iter().chain(messages));
-        (merged, ids)
-    }
-}
-
 /// The first message of a session.
 pub(super) struct Opening {
     /// Session to go on with. `None`: a new one.
     pub(super) resume: Option<String>,
-    pub(super) message: UserMessage,
-    /// The human messages in it.
-    pub(super) delivers: Vec<String>,
+    pub(super) outgoing: Outgoing,
     /// Last message of the agent in its previous sessions.
     pub(super) last_message: Option<String>,
 }
@@ -55,27 +29,64 @@ pub(super) enum Next {
         note: Option<String>,
         last_message: Option<String>,
     },
+    /// The human stopped it: it waits without a process for their next message.
+    Wait {
+        session: Option<String>,
+        /// To tell it before that message.
+        carry: Option<Outgoing>,
+        last_message: Option<String>,
+    },
 }
 
+const RESTARTED: &str = "The HoneyPot service stopped and has just restarted.";
+
 /// What an agent reads first after a restart of the service.
-pub(super) fn after_restart(run: &AgentRun, restart: Restart, inbox: &mut Inbox) -> Next {
-    inbox.held = restart.messages;
+pub(super) fn after_restart(run: &AgentRun, restart: Restart, inbox: &Mailbox) -> Next {
+    let prompt = run.prompt.trim_end();
+    // What waits for a stopped agent keeps waiting; what a signed-out one left goes first.
+    let hold = restart.waiting || restart.unanswered.is_some();
+    inbox.put_back(
+        restart
+            .messages
+            .into_iter()
+            .map(|mut m| {
+                m.hold = hold;
+                m
+            })
+            .collect(),
+    );
     let Some(session) = restart.session else {
         let note = format!(
-            "{}\n\n## After a restart\n\nYou had started this work when the HoneyPot service \
+            "## After a restart\n\nYou had started this work when the HoneyPot service \
              restarted, and your conversation is lost. Look first at what is already done: \
              files, documents, artifacts.\n{}",
-            run.prompt.trim_end(),
             restart.facts
         );
-        let (message, delivers) = inbox.take_with(Some(note));
+        let work = match restart.unanswered {
+            Some(left) if left.message().text.contains(prompt) => left,
+            left => left.unwrap_or_default().after(Some(Outgoing::text(prompt))),
+        };
+        let outgoing = Outgoing::text(note).after(Some(work));
+        if restart.waiting {
+            return Next::Wait {
+                session: None,
+                carry: Some(outgoing),
+                last_message: None,
+            };
+        }
         return Next::Open(Opening {
             resume: None,
-            message,
-            delivers,
+            outgoing: outgoing.with(inbox.take_call()),
             last_message: None,
         });
     };
+    if restart.waiting {
+        return Next::Wait {
+            session: Some(session),
+            carry: (!restart.heard).then(|| Outgoing::text(prompt)),
+            last_message: None,
+        };
+    }
     if restart.asleep {
         return Next::Doze {
             session,
@@ -88,17 +99,21 @@ pub(super) fn after_restart(run: &AgentRun, restart: Restart, inbox: &mut Inbox)
         };
     }
     let note = format!(
-        "The HoneyPot service stopped and has just restarted. Your conversation goes on where \
+        "{RESTARTED} Your conversation goes on where \
          it stopped, and the files are as they were. What you were doing may be half done: \
          check before you do it again. A question you had asked was withdrawn: ask it again if \
          you still need the answer. Claim again the files you were working on, if any.\n{}",
         restart.facts
     );
-    let (message, delivers) = inbox.take_with(Some(note));
+    let outgoing = match restart.unanswered {
+        // It was cut again before it could be told.
+        Some(left) if left.message().text.contains(RESTARTED) => left,
+        Some(left) => left.after(Some(Outgoing::text(note))),
+        None => Outgoing::text(note),
+    };
     Next::Open(Opening {
         resume: Some(session),
-        message,
-        delivers,
+        outgoing: outgoing.with(inbox.take_call()),
         last_message: None,
     })
 }

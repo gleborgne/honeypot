@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
     EventEnvelope, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind,
-    HumanRequestKind, ProjectId, Projection, RequestId,
+    HumanRequestKind, ProjectId, Projection, RequestId, SessionControls,
 };
 use honeypot_engine::{
     ENV_AGENT, Engine, EngineConfig, EngineEvent, ExecutionHandle, FakeGitHost, HarnessRegistry,
@@ -21,8 +21,8 @@ use honeypot_engine::{
 };
 use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_harness::{
-    Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
-    UserMessage,
+    Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
+    SessionSpec, UserMessage,
 };
 use honeypot_store::{DataLayout, EventLog, TaskLayout};
 use tempfile::TempDir;
@@ -45,6 +45,8 @@ pub struct SessionRecord {
     pub messages: Vec<UserMessage>,
     /// The full spec the session was started with.
     pub spec: SessionSpec,
+    /// Settings changed while it ran.
+    pub configured: Vec<LiveSettings>,
 }
 
 #[derive(Default)]
@@ -114,6 +116,10 @@ impl Harness for Router {
         self.kind
     }
 
+    fn controls(&self) -> SessionControls {
+        SessionControls::ALL
+    }
+
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
         let agent = spec.env.get(ENV_AGENT).cloned().unwrap_or_default();
         let (script, record) = {
@@ -132,6 +138,7 @@ impl Harness for Router {
                 prompts: Vec::new(),
                 messages: Vec::new(),
                 spec: spec.clone(),
+                configured: Vec::new(),
             }));
             state.sessions.push(Arc::clone(&record));
             (script, record)
@@ -179,6 +186,16 @@ impl HarnessSession for Recording {
         decision: PermissionDecision,
     ) -> Result<(), HarnessError> {
         self.inner.answer_permission(request_id, decision).await
+    }
+
+    async fn interrupt(&mut self) -> Result<(), HarnessError> {
+        self.inner.interrupt().await
+    }
+
+    async fn configure(&mut self, settings: LiveSettings) -> Result<(), HarnessError> {
+        self.inner.configure(settings.clone()).await?;
+        self.record.lock().unwrap().configured.push(settings);
+        Ok(())
     }
 
     async fn stop(&mut self) -> Result<(), HarnessError> {
