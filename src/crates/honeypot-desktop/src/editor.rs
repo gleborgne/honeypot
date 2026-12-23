@@ -39,6 +39,9 @@ pub fn command_for(
 
 /// Opens `path` in the user's editor without waiting for it. The error is a short reason.
 pub fn open(path: &str) -> Result<(), String> {
+    if crate::quiet::skips_opening(path) {
+        return Ok(());
+    }
     let visual = std::env::var("VISUAL").ok();
     let editor = std::env::var("EDITOR").ok();
     let (program, args) = command_for(path, visual.as_deref(), editor.as_deref());
@@ -92,6 +95,9 @@ pub fn terminal_candidates(dir: &str) -> Vec<(String, Vec<String>, Option<String
 
 /// Opens a terminal in `dir` without waiting for it. The error is a short reason.
 pub fn open_terminal(dir: &str) -> Result<(), String> {
+    if crate::quiet::skips_opening(dir) {
+        return Ok(());
+    }
     let mut last = String::from("no terminal found");
     for (program, args, cwd) in terminal_candidates(dir) {
         let mut command = Command::new(&program);

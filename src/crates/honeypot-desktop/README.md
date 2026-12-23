@@ -35,6 +35,7 @@ else the user data folder).
 | `--screen <name>` | Start on `board`, `thread`, `cockpit` (technical details), `new-task`, `review`, `chats`, `orchestrations`, `agents`, `settings`, `global-settings`, `concierge-settings`. |
 | `--task <id> [--execution <id>]` | Open this task at start, and one of its older executions. |
 | `--window <W>x<H>` | Initial window size (default 1360x860). |
+| `--quiet` | For checks: no tray icon, no toast, opens no other program, closing the window quits. Set by `scripts/drive-hidden.ps1`, which runs the app on an invisible desktop. |
 
 ### Demo screens (`--mock`)
 

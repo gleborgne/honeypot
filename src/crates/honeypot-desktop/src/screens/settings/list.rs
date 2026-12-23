@@ -34,7 +34,7 @@ fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 tr("ui.settings.no_project.open"),
                 BtnKind::Secondary,
             )
-            .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&dir))),
+            .on_click(cx.listener(move |_, _, _, cx| crate::opener::open_with_system(&dir, cx))),
         );
     }
     actions = actions.child(

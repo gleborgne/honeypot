@@ -27,7 +27,7 @@ fn open_digest_link(
                 });
             }
         } else if url.starts_with("https://") || url.starts_with("http://") {
-            cx.open_url(url);
+            let _ = crate::opener::open_url(url);
         }
     }
 }

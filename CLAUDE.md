@@ -48,6 +48,22 @@ Run the three again from `src/crates/honeypot-desktop` when the app, `honeypot-c
 If you change the types in `honeypot-config/src/model.rs`, regenerate the schemas:
 `cargo run -p honeypot-cli -- schema --out schemas` (a test fails otherwise).
 
+## Run the app without disturbing the person
+
+An agent never opens the app on the person's screen: a window that takes the focus stops their work. Run it
+with `scripts/drive-hidden.ps1` (Windows), which puts it on an invisible desktop, clicks, types and takes
+pictures there. The steps (`click:`, `set:`, `wait:`, `shot:`…) are listed at the top of `scripts/drive.ps1`.
+
+```powershell
+scripts\drive-hidden.ps1 -Exe src\crates\honeypot-desktop\target\debug\honeypot-desktop.exe -Shot C:\tmp\check.png `
+  -AppArgs '--mock','--lang','fr','--screen','thread-git' -Steps 'size:1440x1000','sleep:1','shot:git'
+```
+
+- Open the app in view only when the person asks to see it.
+- What the app opens outside its window (tray icon, toast, editor, browser, folder) goes through
+  `quiet.rs` / `opener.rs`, so that `--quiet` holds it back. Never call `cx.open_url` or `cx.open_with_system`.
+- The clipboard is shared with the person: do not press a "copy" button in a check.
+
 ## Language rules
 
 - Code, identifiers, comments, docs comments, commit messages: **English**.

@@ -124,7 +124,7 @@ pub(super) fn render_detail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 tr("ui.project.open_folder"),
                 IconBtnKind::Ghost,
             )
-            .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&dir))),
+            .on_click(cx.listener(move |_, _, _, cx| crate::opener::open_with_system(&dir, cx))),
         );
     }
     actions = actions

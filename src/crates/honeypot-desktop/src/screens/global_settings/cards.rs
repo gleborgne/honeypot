@@ -134,8 +134,9 @@ pub(super) fn service_card(
                     .child(mono(view.data_dir.display().to_string())),
             )
             .child(
-                button("global-data-open", tr("ui.global.open"), BtnKind::Secondary)
-                    .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&data_dir))),
+                button("global-data-open", tr("ui.global.open"), BtnKind::Secondary).on_click(
+                    cx.listener(move |_, _, _, cx| crate::opener::open_with_system(&data_dir, cx)),
+                ),
             ),
     )
 }

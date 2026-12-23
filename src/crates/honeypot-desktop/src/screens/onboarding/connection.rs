@@ -161,7 +161,7 @@ pub(super) fn failed(shell: &Shell, failure: &Failure, cx: &mut Context<Shell>) 
                 tr("ui.service.open_log"),
                 BtnKind::Secondary,
             )
-            .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&log))),
+            .on_click(cx.listener(move |_, _, _, cx| crate::opener::open_with_system(&log, cx))),
         );
     }
     if explained.root_may_help {

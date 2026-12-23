@@ -3,8 +3,10 @@
 //!
 //! ```text
 //! honeypot-desktop [--mock] [--url http://127.0.0.1:7420] [--token <token>] [--lang fr|en] [--screen <name>]
-//!                  [--task <id> [--execution <id>]] [--window <W>x<H>]
+//!                  [--task <id> [--execution <id>]] [--window <W>x<H>] [--quiet]
 //! ```
+//!
+//! `--quiet` is for the checks run on a hidden desktop (`quiet.rs`).
 //!
 //! Without `--mock`, the app connects to the local service, or starts it (`service_process.rs`).
 //! With `--mock`, `--screen` also takes the start-up screens (`demo::STARTUP`):
@@ -51,6 +53,7 @@ mod harness_check;
 mod notify;
 mod opener;
 mod prefs;
+mod quiet;
 mod screens;
 mod service_process;
 mod setup;
@@ -114,6 +117,7 @@ fn parse_args() -> Args {
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--mock" => args.mock = true,
+            "--quiet" => quiet::turn_on(),
             "--url" => args.url = it.next(),
             "--token" => args.token = it.next(),
             "--lang" => args.lang = it.next(),
@@ -239,7 +243,9 @@ fn main() {
         (client, service, false)
     };
     // OS toasts for new inbox items and ended executions; independent of the window.
-    notify::spawn(client.clone(), notify::OsNotifier);
+    if !quiet::is_on() {
+        notify::spawn(client.clone(), notify::OsNotifier);
+    }
     let route = args
         .screen
         .as_deref()
@@ -259,10 +265,16 @@ fn main() {
     let window = size(px(width), px(height));
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
+    // Quiet mode has no tray: closing the window ends the app.
+    let quit_mode = if quiet::is_on() {
+        QuitMode::LastWindowClosed
+    } else {
+        QuitMode::Explicit
+    };
     gpui_kit::application()
         // The default component icons plus the Lucide icons the screens draw.
         .with_assets(honeypot_ui::components::AppAssets)
-        .with_quit_mode(QuitMode::Explicit)
+        .with_quit_mode(quit_mode)
         .run(move |cx| {
             gpui_kit::init(cx);
             honeypot_ui::fonts::register(cx);
@@ -277,6 +289,16 @@ fn main() {
                 screen,
                 window,
             });
+
+            if quiet::is_on() {
+                cx.on_app_quit(move |_| {
+                    on_quit.shutdown_managed();
+                    async {}
+                })
+                .detach();
+                show_window(cx);
+                return;
+            }
 
             // The tray icon belongs to this app (not to the service). Created on the main thread.
             let menu = Menu::new();

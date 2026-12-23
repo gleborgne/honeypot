@@ -76,6 +76,9 @@ fn chosen_ide(target: &str) -> (String, Vec<String>) {
 #[cfg(windows)]
 fn show_in_folder(file: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
+    if crate::quiet::skips_opening(&file.display().to_string()) {
+        return Ok(());
+    }
     Command::new("explorer")
         // The file explorer has its own way to read quotes.
         .raw_arg(format!("/select,\"{}\"", file.display()))
@@ -99,6 +102,13 @@ fn show_in_folder(file: &Path) -> Result<(), String> {
 pub fn open_terminal(dir: &str) -> Result<(), String> {
     exists(dir)?;
     crate::editor::open_terminal(dir)
+}
+
+/// Opens a file or a folder with the program the system chooses.
+pub fn open_with_system(path: &Path, cx: &gpui_kit::App) {
+    if !crate::quiet::skips_opening(&path.display().to_string()) {
+        cx.open_with_system(path);
+    }
 }
 
 /// Opens a web link in the browser.
@@ -142,6 +152,9 @@ fn on_path(name: &str) -> Option<PathBuf> {
 }
 
 fn spawn(program: &str, args: &[String], dir: Option<&Path>) -> Result<(), String> {
+    if crate::quiet::skips_opening(&args.join(" ")) {
+        return Ok(());
+    }
     let mut command = Command::new(program);
     command
         .args(args)
