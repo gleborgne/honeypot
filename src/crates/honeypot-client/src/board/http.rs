@@ -3,7 +3,7 @@
 use super::*;
 use crate::http::{HttpClient, segment};
 use crate::{ClientError, ClientResult, OutgoingMessage, api};
-use honeypot_core::{AgentRef, ItemStatus, ProjectId, RequestId, TaskId};
+use honeypot_core::{AgentRef, ItemStatus, RequestId, TaskId};
 use reqwest::Method;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -52,7 +52,8 @@ impl BoardClient for HttpClient {
         let body = json!({
             "title": new.title,
             "description": new.description,
-            "projects": new.projects,
+            "projects": new.links.projects,
+            "groups": new.links.groups,
         });
         let text = self.send(Method::POST, "/tasks", Some(&body))?;
         Ok(parse::<Created>(&text)?.id)
@@ -79,11 +80,11 @@ impl BoardClient for HttpClient {
         Ok(parse::<Accepted>(&text)?.task)
     }
 
-    fn link_projects(&self, task: &TaskId, projects: Vec<ProjectId>) -> ClientResult<()> {
+    fn link_task(&self, task: &TaskId, links: Links) -> ClientResult<()> {
         self.send(
             Method::PUT,
             &format!("{}/projects", task_path(task)),
-            Some(&json!({ "projects": projects })),
+            Some(&json!({ "projects": links.projects, "groups": links.groups })),
         )?;
         Ok(())
     }

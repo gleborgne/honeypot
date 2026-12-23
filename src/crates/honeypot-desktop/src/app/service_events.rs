@@ -68,7 +68,7 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => self.new_task.fill(&self.store),
-            Route::Board | Route::GlobalSettings => {}
+            Route::Board | Route::Projects | Route::GlobalSettings => {}
         }
         cx.notify();
     }

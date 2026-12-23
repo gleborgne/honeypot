@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use super::{agent_list, files_drawer, git_actions, git_drawer, reload};
 use crate::app::Shell;
 use crate::prefs;
-use crate::screens::board::{mono_label, projects_text};
+use crate::screens::board::mono_label;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -127,7 +127,7 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
                         .text_ellipsis()
                         .child(row.task.title.clone()),
                 )
-                .child(mono_label(projects_text(&row.task))),
+                .child(mono_label(honeypot_view::board::linked_text(&row.task))),
         )
         .child(
             square_button(

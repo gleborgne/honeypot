@@ -89,6 +89,7 @@ fn errors_are_kept_and_retried() {
     impl ConversationClient for MockDown {}
     impl SignInClient for MockDown {}
     impl crate::board::BoardClient for MockDown {}
+    impl GroupsClient for MockDown {}
     impl ServiceClient for MockDown {
         fn projects(&self) -> ClientResult<Vec<ProjectSummary>> {
             Err(ClientError::Unavailable("down".into()))

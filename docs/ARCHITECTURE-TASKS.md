@@ -27,12 +27,13 @@
 
 | Thing | What it is | Parent |
 |---|---|---|
-| **Task** | The unit of work the human follows. Has 0..n linked projects. | none |
+| **Task** | The unit of work the human follows. Has 0..n linked projects and groups of projects. | none |
 | **Run** | One execution of a recipe (YAML orchestration). Optional: a task can be free-form. | task or agent |
 | **Agent** | One harness session with a role. | task, run or agent |
 | **Worktree** | A named set of git worktrees, one per repository. | task; remembers the agent that asked |
 
-The linked projects give the task its **scope**: the folders and repositories its agents can use.
+The linked projects, and the projects inside the linked groups, give the task its **scope**: the
+folders and repositories its agents can use.
 An agent that needs another project asks for it, and the human decides.
 
 **Free-form task.** Launching `agent:<name>` instead of a recipe starts that agent alone, the chief.
@@ -48,7 +49,7 @@ cross-project index, and makes deletion simple: there is only one task to delete
 
 ```
 <data>/
-  global/events.jsonl            projects, devices, quotas, order of the to-do list
+  global/events.jsonl            projects and their groups, devices, quotas, to-do order
   projects/<project>/            free chats
   concierge/                     daily digest across all tasks
   tasks/<slug>-<short id>/

@@ -113,6 +113,14 @@ app_icons! {
     // Header navigation (one icon per section).
     NavBoard,
     NavThread,
+    NavProjects,
+    Project,
+    FolderAdd,
+    MoveTo,
+    More,
+    Ungroup,
+    FoldAll,
+    UnfoldAll,
     Tune,
     Filter,
     // Agents column of the thread.

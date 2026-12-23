@@ -2,7 +2,8 @@
 
 use crate::error::{ApiError, ApiResult};
 use honeypot_core::{
-    DocumentKind, EventEnvelope, ItemCounts, ProjectId, TaskBoard, TaskEvent, TaskId, TaskState,
+    DocumentKind, EventEnvelope, GroupId, ItemCounts, ProjectId, TaskBoard, TaskEvent, TaskId,
+    TaskState,
 };
 use honeypot_store::TaskLayout;
 use std::sync::{Arc, Mutex};
@@ -44,6 +45,8 @@ pub struct NewTask {
     pub title: String,
     /// Linked projects, the main one first.
     pub projects: Vec<ProjectId>,
+    /// Linked groups: every project inside them is covered too.
+    pub groups: Vec<GroupId>,
     pub description: String,
     pub success_criteria: Vec<String>,
     pub ticket_url: Option<String>,
@@ -69,8 +72,22 @@ impl Core {
     pub(super) fn refresh_board(&self) {
         let mut board = lock(&self.board);
         let runtimes: Vec<Arc<TaskRuntime>> = lock(&self.tasks).values().cloned().collect();
-        let order = lock(&self.global).state().todo_order.clone();
-        *board = Arc::new(TaskBoard::new(runtimes.iter().map(|t| t.state()), &order));
+        let (order, tree) = {
+            let global = lock(&self.global);
+            let state = global.state();
+            (state.todo_order.clone(), state.tree.clone())
+        };
+        let states = runtimes.iter().map(|t| t.state());
+        *board = Arc::new(TaskBoard::new(states, &order, &tree));
+    }
+
+    /// The projects a task covers, through its groups too.
+    pub fn covered_projects(&self, id: &TaskId) -> Vec<ProjectId> {
+        let board = self.board();
+        board
+            .tasks
+            .get(id)
+            .map_or(Vec::new(), |r| r.projects.clone())
     }
 
     pub fn task(&self, id: &TaskId) -> ApiResult<Arc<TaskRuntime>> {
@@ -84,6 +101,9 @@ impl Core {
     pub fn create_task(&self, new: NewTask) -> ApiResult<TaskId> {
         for project in &new.projects {
             self.project(project)?;
+        }
+        for group in &new.groups {
+            self.check_group(group)?;
         }
         let task = TaskId::new();
         let folder = self.layout.new_task(&task, &new.title);
@@ -104,6 +124,7 @@ impl Core {
                 task: task.clone(),
                 title: new.title,
                 projects: new.projects,
+                groups: new.groups,
                 description: new.description,
                 success_criteria: new.success_criteria,
                 ticket_url: new.ticket_url,
@@ -123,7 +144,7 @@ impl Core {
         event: TaskEvent,
     ) -> ApiResult<EventEnvelope<TaskEvent>> {
         let runtime = self.task(id)?;
-        let (envelope, projects) = {
+        let envelope = {
             let mut journal = lock(&runtime.journal);
             if journal.state().deleting {
                 return Err(ApiError::not_found(
@@ -131,20 +152,13 @@ impl Core {
                     format!("task {id} is being deleted"),
                 ));
             }
-            let envelope = journal.append(event)?;
-            let projects = journal
-                .state()
-                .record
-                .as_ref()
-                .map(|r| r.projects.clone())
-                .unwrap_or_default();
-            (envelope, projects)
+            journal.append(event)?
         };
         self.refresh_board();
         let value = serde_json::to_value(&envelope).map_err(ApiError::internal)?;
         self.publish(Frame::TaskEvent {
             task: id.clone(),
-            projects,
+            projects: self.covered_projects(id),
             envelope: value,
         });
         Ok(envelope)
@@ -155,7 +169,10 @@ impl Core {
         let Some(runtime) = lock(&self.tasks).remove(id) else {
             return;
         };
-        let projects = runtime.state().record.map_or(Vec::new(), |r| r.projects);
+        // It left the board when its deletion started.
+        let projects = runtime.state().record.map_or(Vec::new(), |r| {
+            honeypot_core::groups::task_scope(&self.tree(), &r.own_projects, &r.groups)
+        });
         let mut execs = lock(&self.execs);
         let mut cache = lock(&self.exec_cache);
         execs.retain(|execution, exec| {

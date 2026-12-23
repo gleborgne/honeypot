@@ -150,7 +150,7 @@ async fn stream(mut socket: WebSocket, core: Arc<Core>, filter: Filter) {
         })
         .await;
         if let Ok(Ok(events)) = read {
-            let projects = runtime.state().record.map_or(Vec::new(), |r| r.projects);
+            let projects = core.covered_projects(task);
             for envelope in events {
                 sent_task = sent_task.max(envelope.seq);
                 let frame = Frame::TaskEvent {

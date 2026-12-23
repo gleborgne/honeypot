@@ -162,7 +162,7 @@ fn new_task(client: &HttpClient, project: &ProjectId, title: &str, description: 
         .add_task(NewTask {
             title: title.into(),
             description: description.into(),
-            projects: vec![project.clone()],
+            links: vec![project.clone()].into(),
         })
         .unwrap()
 }

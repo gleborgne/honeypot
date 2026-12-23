@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use super::{counts, group_color, mono_label, projects_text};
+use super::{counts, group_color, mono_label};
 use crate::app::{Route, Shell};
 use crate::screens::{decisions, lifecycle};
 use honeypot_client::{ControlAction, Decision, DecisionBody, TaskCard};
@@ -141,7 +141,7 @@ fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .child(mono_label(projects_text(task)).max_w(relative(0.4)))
+                .child(mono_label(honeypot_view::board::linked_text(task)).max_w(relative(0.4)))
                 .child(progress_bar(row.done, group_color(row.group)).flex_1())
                 .child(muted(row.progress.clone()).flex_none())
                 .children(task.status.is_some().then(|| counts(task))),

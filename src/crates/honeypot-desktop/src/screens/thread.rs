@@ -401,7 +401,7 @@ fn board(shell: &Shell, filtered: bool) -> Board {
         &shell.store.board,
         &shell.store.tasks,
         &shell.store.inbox,
-        shell.project.as_ref().filter(|_| filtered),
+        shell.only().filter(|_| filtered).as_ref(),
         Timestamp::now(),
     )
 }

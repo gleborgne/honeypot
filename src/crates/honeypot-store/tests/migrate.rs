@@ -155,7 +155,7 @@ fn board(layout: &DataLayout) -> TaskBoard {
         TaskState::replay(&events)
     });
     let global = GlobalState::replay(&read_from(layout.global_events(), 1).unwrap());
-    TaskBoard::new(states, &global.todo_order)
+    TaskBoard::new(states, &global.todo_order, &global.tree)
 }
 
 #[test]

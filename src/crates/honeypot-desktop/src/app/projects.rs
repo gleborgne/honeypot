@@ -1,18 +1,56 @@
-//! The project filter of the header: its menu, adding, choosing and leaving a project.
+//! The filter of the tasks by group or by project: its menu, adding, choosing and leaving a
+//! project. The pages of the Configuration use it too, with the projects only.
 
 use gpui_kit::*;
-use honeypot_core::ProjectId;
+use honeypot_core::{GroupId, ProjectId};
 
-use super::Shell;
+use super::{NavTarget, Shell};
+use crate::screens::link_picker::{self, mark, picked, size_hint, tree_menu, tree_row};
+use crate::screens::pickers::menu_title;
 use crate::screens::settings;
+use honeypot_client::Links;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::project_picker::{self, Pick};
+use honeypot_view::project_tree::Node;
 
 impl Shell {
+    /// What the filter is set on, when it still exists.
+    fn filter_node(&self) -> Option<Node> {
+        let group = self.group.as_ref();
+        let group = group.filter(|id| self.store.tree.name(id).is_some());
+        let project = || self.project.clone().map(Node::Project);
+        group.cloned().map(Node::Group).or_else(project)
+    }
+
+    /// What a task is linked to when it passes the filter; `None`: every task does.
+    pub fn only(&self) -> Option<Links> {
+        let node = self.filter_node()?;
+        Some(project_picker::covered_by(&self.store.tree, &node))
+    }
+
+    /// The links of a task created while the filter is set.
+    pub(super) fn filter_links(&self) -> Links {
+        match self.filter_node() {
+            Some(node) => project_picker::toggle(&self.store.tree, &Links::default(), &node),
+            None => Links::default(),
+        }
+    }
+
+    /// Shows the tasks of a group, and of all it holds.
+    pub fn set_group(&mut self, group: GroupId, window: &mut Window, cx: &mut Context<Self>) {
+        self.project = None;
+        self.group = Some(group);
+        self.project_menu = false;
+        self.enter_route(window, cx);
+        cx.notify();
+    }
+
     /// Opens the project switcher menu and reads what it offers to add.
     pub fn open_project_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.project_menu = true;
+        link_picker::start_search(self, window, cx);
         self.load_addable_projects(window, cx);
         cx.notify();
     }
@@ -73,6 +111,7 @@ impl Shell {
             return;
         }
         self.project = project;
+        self.group = None;
         self.project_menu = false;
         self.enter_route(window, cx);
         cx.notify();
@@ -81,9 +120,13 @@ impl Shell {
     /// The project filter, with its menu under it when open. `right`: the menu keeps to the
     /// right edge of the button.
     pub fn project_filter(&mut self, right: bool, cx: &mut Context<Self>) -> Div {
-        let label: SharedString = match &self.project {
-            Some(p) => self.store.project_name(p).into(),
-            None => tr("ui.header.all_projects"),
+        let (label, sign): (SharedString, _) = match self.filter_node() {
+            Some(Node::Group(id)) => {
+                let name = self.store.tree.name(&id).unwrap_or_default();
+                (name.to_owned().into(), AppIcon::Folder)
+            }
+            Some(Node::Project(id)) => (self.store.project_name(&id).into(), AppIcon::Filter),
+            _ => (tr("ui.header.all_projects"), AppIcon::Filter),
         };
         let button = div()
             .id("project-switcher")
@@ -109,7 +152,7 @@ impl Shell {
                     this.open_project_menu(window, cx);
                 }
             }))
-            .child(icon(AppIcon::Filter, ICON_SMALL))
+            .child(icon(sign, ICON_SMALL))
             .child(div().min_w_0().truncate().child(label.clone()))
             .child(icon(AppIcon::ChevronDown, ICON_SMALL));
         let menu = self.project_menu.then(|| {
@@ -129,108 +172,88 @@ impl Shell {
     }
 
     fn project_menu_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut menu = div()
-            .id("project-menu")
-            .occlude()
-            .w(px(280.))
-            .max_h(px(480.))
-            .overflow_y_scroll()
-            .p_1()
-            .flex()
-            .flex_col()
-            .bg(c(theme::SURFACE))
-            .border_1()
-            .border_color(c(theme::BORDER_STRONG))
-            .rounded(theme::radius_menu())
-            .shadow_lg();
-        let row =
-            |id: SharedString, label: SharedString, sub: Option<SharedString>, selected: bool| {
-                let row = div()
-                    .id(id)
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py(px(6.))
-                    .rounded(theme::radius_small())
-                    .text_size(px(theme::TEXT_SECONDARY))
-                    .cursor_pointer()
-                    .role(Role::MenuItem)
-                    .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-                    .child(div().flex_1().min_w_0().child(label));
-                let mut row = focusable(row);
-                if let Some(sub) = sub {
-                    row = row.child(
-                        div()
-                            .text_size(px(theme::TEXT_META))
-                            .text_color(c(theme::TEXT_SUBTLE))
-                            .child(sub),
-                    );
+        // A page of the Configuration is about one project: there the groups are only titles.
+        let in_config = NavTarget::of(&self.route) == Some(NavTarget::Config);
+        let query = self.picker_search.read(cx).value();
+        let searching = !query.trim().is_empty();
+        let store = &self.store;
+        let chosen = self.filter_links();
+        let mut rows = div();
+        if !searching {
+            let name = tr("ui.header.all_projects");
+            let all = tree_row("pm-all".into(), 0, AppIcon::NavProjects, name, "", true);
+            let all = if chosen.is_empty() { picked(all) } else { all };
+            rows = rows.child(
+                all.on_click(cx.listener(|this, _, window, cx| this.set_project(None, window, cx))),
+            );
+        }
+        let lines = project_picker::lines(&store.tree, &store.projects, &chosen, &query);
+        let nothing = lines.is_empty() && searching;
+        for line in lines {
+            let hint = match &line.node {
+                Node::Project(id) => {
+                    let project = store.projects.iter().find(|p| &p.id == id);
+                    trn(
+                        "ui.header.active_tasks",
+                        project.map_or(0, |p| p.active_tasks),
+                    )
                 }
-                if selected {
-                    row = row
-                        .bg(c(theme::SURFACE_MUTED))
-                        .font_weight(FontWeight::SEMIBOLD);
-                }
-                row
+                _ => size_hint(&line),
             };
-        menu = menu.child(
-            row(
-                "pm-all".into(),
-                tr("ui.header.all_projects"),
-                None,
-                self.project.is_none(),
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.set_project(None, window, cx))),
-        );
-        for project in self.store.projects.clone() {
-            let id = project.id.clone();
-            let selected = self.project.as_ref() == Some(&id);
-            menu = menu.child(
-                row(
-                    format!("pm-{id}").into(),
-                    settings::project_name(self, &id).into(),
-                    Some(trn("ui.header.active_tasks", project.active_tasks)),
-                    selected,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
+            let id = match &line.node {
+                Node::Project(id) => format!("pm-{id}"),
+                node => format!("pm-{}", node.key()),
+            };
+            let active = !in_config || !matches!(line.node, Node::Group(_));
+            let on = line.pick == Pick::Yes;
+            let row = tree_row(id, line.depth, mark(&line.node), line.name, hint, active);
+            let row = if on { picked(row) } else { row };
+            rows = rows.child(match line.node {
+                Node::Group(id) if active => {
+                    row.on_click(cx.listener(move |this, _, window, cx| {
+                        this.set_group(id.clone(), window, cx)
+                    }))
+                }
+                Node::Project(id) => row.on_click(cx.listener(move |this, _, window, cx| {
                     this.set_project(Some(id.clone()), window, cx)
                 })),
-            );
+                _ => row,
+            });
         }
-        if !self.addable_projects.is_empty() {
-            menu = menu.child(
-                div()
-                    .px_2()
-                    .pt_2()
-                    .pb_1()
-                    .text_size(px(theme::TEXT_META))
-                    .text_color(c(theme::TEXT_SUBTLE))
-                    .child(tr("ui.header.add_project")),
-            );
+        if nothing {
+            rows = rows.child(menu_title(tr("ui.pick.none_found")));
         }
-        for project in self.addable_projects.clone() {
-            menu = menu.child(
-                row(
-                    format!("pa-{project}").into(),
-                    project.to_string().into(),
-                    None,
-                    false,
-                )
-                .child(icon(AppIcon::Plus, ICON_SMALL))
-                .on_click(cx.listener(move |this, _, window, cx| {
+        let addable: Vec<ProjectId> = self
+            .addable_projects
+            .iter()
+            .filter(|p| p.as_str().contains(query.trim()))
+            .cloned()
+            .collect();
+        if !addable.is_empty() {
+            rows = rows.child(menu_title(tr("ui.header.add_project")));
+        }
+        for project in addable {
+            let id = format!("pa-{project}");
+            let name = project.to_string();
+            rows = rows.child(tree_row(id, 0, AppIcon::Plus, name, "", true).on_click(
+                cx.listener(move |this, _, window, cx| {
                     this.add_project(project.clone(), window, cx)
-                })),
-            );
+                }),
+            ));
         }
-        menu.child(div().my_1().h(px(1.)).bg(c(theme::BORDER)))
-            .child(
-                row("pm-new".into(), tr("ui.project.menu_new"), None, false)
-                    .child(icon(AppIcon::Plus, ICON_SMALL))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.project_menu = false;
-                        settings::open_create(this, window, cx)
-                    })),
-            )
+        let new = tree_row(
+            "pm-new".into(),
+            0,
+            AppIcon::Plus,
+            tr("ui.project.menu_new"),
+            "",
+            true,
+        );
+        tree_menu(self, "project-menu", rows)
+            .child(div().h(px(1.)).bg(c(theme::BORDER)))
+            .child(new.on_click(cx.listener(|this, _, window, cx| {
+                this.project_menu = false;
+                settings::open_create(this, window, cx)
+            })))
     }
 }

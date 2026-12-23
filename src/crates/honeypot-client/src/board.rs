@@ -9,13 +9,13 @@ use std::collections::BTreeMap;
 
 use honeypot_core::projection::ThreadEntry;
 use honeypot_core::{
-    Actor, AgentRef, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus, ItemCounts,
-    ItemStatus, KanbanColumn, Progress, ProjectId, RequestId, TaskId,
+    Actor, AgentRef, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus, GroupId,
+    ItemCounts, ItemStatus, KanbanColumn, Progress, ProjectId, RequestId, TaskId,
 };
 use jiff::Timestamp;
 use serde::Deserialize;
 
-use super::{ClientError, ClientResult, MessageDelivery, OutgoingMessage};
+use super::{ClientError, ClientResult, Links, MessageDelivery, OutgoingMessage};
 
 mod cached;
 mod http;
@@ -24,9 +24,18 @@ mod http;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct BoardTask {
     pub id: TaskId,
-    /// Every linked project, the main one first. Empty: a task without a project.
+    /// Every project it covers, the main one first. Empty: a task without a project.
     #[serde(default)]
     pub projects: Vec<ProjectId>,
+    /// The projects linked one by one; the others come from the groups.
+    #[serde(default)]
+    pub own_projects: Vec<ProjectId>,
+    /// The linked groups.
+    #[serde(default)]
+    pub groups: Vec<GroupId>,
+    /// Their names, in the same order.
+    #[serde(default)]
+    pub group_names: Vec<String>,
     /// Human name of the main project.
     #[serde(default)]
     pub project_name: Option<String>,
@@ -78,6 +87,14 @@ impl BoardTask {
     /// The main project.
     pub fn project(&self) -> Option<&ProjectId> {
         self.projects.first()
+    }
+
+    /// What the human linked to it.
+    pub fn links(&self) -> Links {
+        Links {
+            projects: self.own_projects.clone(),
+            groups: self.groups.clone(),
+        }
     }
 }
 
@@ -136,7 +153,7 @@ pub struct RunParent {
 pub struct NewTask {
     pub title: String,
     pub description: String,
-    pub projects: Vec<ProjectId>,
+    pub links: Links,
 }
 
 /// The fields to change; `None` leaves one as it is.
@@ -394,8 +411,8 @@ pub trait BoardClient {
     fn accept_proposal(&self, _proposal: &RequestId) -> ClientResult<TaskId> {
         unknown()
     }
-    /// Replaces the linked projects.
-    fn link_projects(&self, _task: &TaskId, _projects: Vec<ProjectId>) -> ClientResult<()> {
+    /// Replaces the linked projects and groups.
+    fn link_task(&self, _task: &TaskId, _links: Links) -> ClientResult<()> {
         unknown()
     }
     /// Plans the launch of a task; `at` as the human typed it (`09:00`, `2026-12-02 09:00`).

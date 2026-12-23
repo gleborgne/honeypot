@@ -268,6 +268,7 @@ fn the_board_is_read_from_the_task_folders() {
             task: task.into(),
             title: title.into(),
             projects: vec!["p".into()],
+            groups: vec![],
             description: String::new(),
             success_criteria: vec![],
             ticket_url: None,
@@ -299,7 +300,7 @@ fn the_board_is_read_from_the_task_folders() {
             restored.state
         })
         .collect();
-    let board = TaskBoard::new(states, &[]);
+    let board = TaskBoard::new(states, &[], &Default::default());
 
     let status_of = |e: &honeypot_core::ExecutionId| {
         folders.iter().find_map(|folder| {

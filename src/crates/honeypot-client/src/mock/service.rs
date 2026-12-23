@@ -81,6 +81,7 @@ impl ServiceClient for MockClient {
                 message: format!("project {project} has running executions"),
             });
         }
+        s.tree.place(project, None);
         if s.added.contains(project) {
             s.added.retain(|p| p != project);
         } else {

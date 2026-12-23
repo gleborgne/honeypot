@@ -14,6 +14,15 @@ fn block(card: &mut TaskCard) {
     }
 }
 
+/// Where a task with these links works.
+fn main_project(state: &crate::mock::State, links: &Links) -> String {
+    let scope = links.scope(&state.tree);
+    scope
+        .first()
+        .map_or(api::NO_PROJECT, |p| p.as_str())
+        .to_owned()
+}
+
 impl BoardClient for MockClient {
     fn board(&self) -> ClientResult<Vec<BoardTask>> {
         let s = self.lock();
@@ -71,11 +80,7 @@ impl BoardClient for MockClient {
         let mut s = self.lock();
         let id = TaskId::from(format!("t-new-{}", s.next_id));
         s.next_id += 1;
-        let project = new
-            .projects
-            .first()
-            .map_or(api::NO_PROJECT, |p| p.as_str())
-            .to_owned();
+        let project = main_project(&s, &new.links);
         let card = crate::mock::task(
             id.as_str(),
             &project,
@@ -87,7 +92,7 @@ impl BoardClient for MockClient {
             vec![],
         );
         s.details.insert(id.clone(), (new.description, Vec::new()));
-        s.board.links.insert(id.clone(), new.projects);
+        s.board.links.insert(id.clone(), new.links);
         s.tasks.push(card);
         s.changed();
         Ok(id)
@@ -109,13 +114,13 @@ impl BoardClient for MockClient {
         Ok(())
     }
 
-    fn link_projects(&self, task: &TaskId, projects: Vec<ProjectId>) -> ClientResult<()> {
+    fn link_task(&self, task: &TaskId, links: Links) -> ClientResult<()> {
         let mut s = self.lock();
-        let main = projects.first().map_or(api::NO_PROJECT, |p| p.as_str());
+        let main = main_project(&s, &links);
         let card = s.task_mut(task)?;
-        card.project = ProjectId::from(main);
-        card.project_name = mock_project_name(main);
-        s.board.links.insert(task.clone(), projects);
+        card.project = ProjectId::from(main.as_str());
+        card.project_name = mock_project_name(&main);
+        s.board.links.insert(task.clone(), links);
         s.changed();
         Ok(())
     }

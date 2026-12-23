@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Projection;
 use crate::event::{EventEnvelope, GlobalEvent};
-use crate::{DeviceId, HarnessKind, ProjectId, TaskId};
+use crate::{DeviceId, HarnessKind, ProjectId, ProjectTree, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct GlobalState {
@@ -19,6 +19,9 @@ pub struct GlobalState {
     /// Last `TodoReordered`, as written: it may name tasks that are gone.
     #[serde(default)]
     pub todo_order: Vec<TaskId>,
+    /// The groups, and the projects in them.
+    #[serde(default)]
+    pub tree: ProjectTree,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -51,7 +54,7 @@ impl GlobalState {
 
 impl Projection for GlobalState {
     type Event = GlobalEvent;
-    const STATE_VERSION: u32 = 2;
+    const STATE_VERSION: u32 = 3;
 
     fn apply(&mut self, envelope: &EventEnvelope<GlobalEvent>) {
         let ts = envelope.ts;
@@ -67,6 +70,7 @@ impl Projection for GlobalState {
             }
             GlobalEvent::ProjectRemoved { project } => {
                 self.projects.remove(project);
+                self.tree.place(project, None);
             }
             GlobalEvent::QuotaExhausted {
                 harness,
@@ -99,6 +103,24 @@ impl Projection for GlobalState {
                 self.devices.remove(device);
             }
             GlobalEvent::TodoReordered { order } => self.todo_order.clone_from(order),
+            GlobalEvent::GroupCreated {
+                group,
+                name,
+                parent,
+                groups,
+                projects,
+            } => {
+                self.tree
+                    .create(group, name, parent.as_ref(), groups, projects);
+            }
+            GlobalEvent::GroupRenamed { group, name } => self.tree.rename(group, name),
+            GlobalEvent::GroupMoved { group, parent } => {
+                self.tree.move_group(group, parent.as_ref());
+            }
+            GlobalEvent::GroupRemoved { group } => self.tree.remove(group),
+            GlobalEvent::ProjectPlaced { project, group } => {
+                self.tree.place(project, group.as_ref());
+            }
         }
     }
 }
@@ -135,5 +157,32 @@ mod tests {
         assert!(!state.is_quota_exhausted(HarnessKind::Claude, None));
         assert!(state.is_quota_exhausted(HarnessKind::Codex, Some("work")));
         assert!(!state.is_quota_exhausted(HarnessKind::Codex, None));
+    }
+
+    #[test]
+    fn a_removed_project_leaves_its_group() {
+        let added = GlobalEvent::ProjectAdded {
+            project: "p".into(),
+            home_dir: "C:/p".into(),
+        };
+        let mut events = vec![
+            added.clone(),
+            GlobalEvent::GroupCreated {
+                group: "g".into(),
+                name: "Work".into(),
+                parent: None,
+                groups: vec![],
+                projects: vec!["p".into()],
+            },
+        ];
+        let state = GlobalState::replay(&envelopes(events.clone()));
+        assert_eq!(state.tree.scope(&"g".into()), ["p".into()]);
+        events.push(GlobalEvent::ProjectRemoved {
+            project: "p".into(),
+        });
+        events.push(added);
+        let state = GlobalState::replay(&envelopes(events));
+        assert!(state.tree.placed.is_empty());
+        assert_eq!(state.tree.name(&"g".into()), Some("Work"));
     }
 }

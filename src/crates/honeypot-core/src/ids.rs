@@ -63,6 +63,10 @@ string_id!(
     ProjectId
 );
 string_id!(
+    /// Identifier of a group of projects.
+    GroupId
+);
+string_id!(
     /// Task identifier.
     TaskId
 );
@@ -87,6 +91,7 @@ string_id!(
     DeviceId
 );
 
+generated_id!(GroupId);
 generated_id!(TaskId);
 generated_id!(ExecutionId);
 generated_id!(ChatId);

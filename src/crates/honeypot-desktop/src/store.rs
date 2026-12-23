@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use honeypot_core::ProjectId;
+use honeypot_core::{ProjectId, ProjectTree};
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
@@ -35,6 +35,8 @@ impl From<ClientError> for Problem {
 pub struct Store {
     pub client: Arc<dyn ServiceClient>,
     pub projects: Vec<ProjectSummary>,
+    /// The groups the projects are arranged in.
+    pub tree: ProjectTree,
     pub counters: Counters,
     pub tasks: Vec<TaskCard>,
     /// The same tasks as the board sees them, the closed ones included.
@@ -61,6 +63,7 @@ impl Store {
             thumbs: Thumbs::new(Arc::clone(&client)),
             client,
             projects: vec![],
+            tree: ProjectTree::default(),
             counters: Counters::default(),
             tasks: vec![],
             board: vec![],
@@ -80,6 +83,9 @@ impl Store {
         self.read_error = None;
         if let Some(v) = self.keep(self.client.projects()) {
             self.projects = v;
+        }
+        if let Some(v) = self.keep(self.client.project_tree()) {
+            self.tree = v;
         }
         if let Some(v) = self.keep(self.client.counters()) {
             self.counters = v;

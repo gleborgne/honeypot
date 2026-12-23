@@ -18,6 +18,7 @@ pub mod config;
 pub mod conversation;
 pub mod description;
 pub mod facts;
+pub mod groups;
 pub mod http;
 pub mod lifecycle;
 pub mod mock;
@@ -71,6 +72,7 @@ pub use settings::{
 
 pub use board::BoardClient;
 pub use conversation::{ConversationClient, ConversationRef, ConversationState};
+pub use groups::{GroupsClient, Links};
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
 pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};

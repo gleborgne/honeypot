@@ -26,11 +26,9 @@ impl Core {
     }
 
     pub fn append_global(&self, event: GlobalEvent) -> ApiResult<EventEnvelope<GlobalEvent>> {
-        let reordered = matches!(event, GlobalEvent::TodoReordered { .. });
         let envelope = lock(&self.global).append(event)?;
-        if reordered {
-            self.refresh_board();
-        }
+        // The to-do order and the groups are part of the board.
+        self.refresh_board();
         self.publish(Frame::GlobalEvent {
             envelope: serde_json::to_value(&envelope).map_err(ApiError::internal)?,
         });

@@ -83,19 +83,34 @@ The full contract is at the top of `src/api/config.rs`. Every write is followed 
 answer (`allow_always_project` / `allow_always_agent`) is written into `project.yaml` or the agent
 file the same way.
 
+### Groups of projects
+The projects are arranged in a tree of groups; a group can hold groups. The tree (`{groups: {<id>: {name,
+parent}}, placed: {<project>: <group>}}`) says where each project is; a project without a place is at the
+top. Two groups may have the same name.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/groups` | the tree |
+| POST | `/groups` | `{name, parent?, projects?: [id]}` -> 201 `{id}`; 422 `empty_name`, 404 `unknown_group` |
+| PATCH | `/groups/{g}` | `{name}` -> the tree |
+| PUT | `/groups/{g}/place` | `{group: id\|null}`: moves the group (`null`: to the top) -> the tree; 422 `group_cycle` when it would go inside itself |
+| PUT | `/projects/{p}/place` | `{group: id\|null}`: moves the project -> the tree |
+| DELETE | `/groups/{g}` | undoes the group: what it held goes up one level, and the tasks linked to it stay linked to the projects they covered -> what was undone |
+| POST | `/groups/restore` | the answer of the `DELETE`, as is: puts everything back -> the tree; 409 `group_exists` |
+
 ### Tasks and kanban
-A task stands on its own: it is linked to zero, one or several projects, the first one being its
-main project. The `/tasks` routes reach any task; the `/projects/{p}/tasks` routes only the tasks
-linked to `p`. Every `/projects/{p}/tasks/{t}/…` route below (`dependencies`, `attachments`, `close`,
+A task stands on its own: it is linked to zero, one or several projects and groups. It covers its own
+projects, then every project inside its groups, as the tree is now; the first one is its main project. The `/tasks` routes reach any task; the `/projects/{p}/tasks` routes only the tasks
+that cover `p`. Every `/projects/{p}/tasks/{t}/…` route below (`dependencies`, `attachments`, `close`,
 `reopen`, `executions`, `schedule`) also exists as `/tasks/{t}/…`. A run takes the configuration of
-the project of the path, else of the main project: without any, 422 `project_required`.
+the project of the path, else of the main project: without any (an empty group too), 422 `project_required`.
 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/tasks` | every task, whatever its projects |
-| POST | `/tasks` | `{projects?: [id], title, description?, success_criteria?, ticket_url?}` -> 201 task view |
+| POST | `/tasks` | `{projects?: [id], groups?: [id], title, description?, success_criteria?, ticket_url?}` -> 201 task view |
 | GET / PATCH | `/tasks/{t}` | as `/projects/{p}/tasks/{t}` |
-| PUT | `/tasks/{t}/projects` | `{projects: [id]}` replaces the linked projects, main one first -> task view |
+| PUT | `/tasks/{t}/projects` | `{projects: [id], groups?: [id]}` replaces the linked projects, main one first, and the linked groups -> task view |
 | GET | `/tasks/{t}/deletion` | what deleting the task would destroy: `{token, needs_confirmation, running, at_risk: [{execution, repo, kind: uncommitted_files\|unmerged_commits\|unreadable, target, count}], pull_requests, files}` |
 | DELETE | `/tasks/{t}?confirm=<token>` | stops its runs, then removes its worktrees, branches, hidden references and folder -> 200 `{resources, leftover}` (`leftover`: what could not be removed). Without the token of the current preview, when `needs_confirmation`: 409 `deletion_unconfirmed`, with the preview in `error.preview`. A deletion cut by a crash resumes at start-up |
 | GET | `/tasks/{t}/documents` | documents of the task, last changed first: `[{name, kind: audit\|plan\|report\|other, title, summary, version, author, updated_by, created_at, updated_at, counts: {total, todo, doing, done, verified, dropped}}]`. An actor (`author`…) is `{by: human, live: false}` or `{by: agent, execution, agent, name?, label?, live}` |
@@ -121,7 +136,8 @@ the project of the path, else of the main project: without any, 422 `project_req
 | GET | `/projects/{p}/kanban` | `{project, columns: [{column, tasks}]}`, the 9 columns in order: `todo, in_progress, waiting_answer, to_review, done, failed, cancelled, paused_quota, interrupted` |
 | GET | `/kanban` | same, all added projects (`project: null`) |
 
-Task view: `id, project` (the main one, `null` without project), `projects` (all of them, main one first), `title, description, success_criteria, ticket_url, external_content,
+Task view: `id, project` (the main one, `null` without project), `projects` (all those it covers, main one first),
+`own_projects` (linked one by one), `groups` and `group_names` (linked groups), `title, description, success_criteria, ticket_url, external_content,
 depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
 scheduled, closed_at, documents, progress, agents, worktrees, doing`. `agents`: how many work now (those
 waiting for an answer count); `worktrees`: how many the task still holds; `doing`: `{execution, agent,

@@ -1,11 +1,11 @@
 //! The actions of the page: files, projects, who does the work, launch and schedule.
 
 use gpui_kit::*;
-use honeypot_core::ProjectId;
 
 use crate::app::Shell;
 use crate::screens::description::{self, Incoming};
-use crate::screens::pickers::{self, Menu, Place};
+use crate::screens::link_picker;
+use crate::screens::pickers::{self, Place};
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 
@@ -20,9 +20,9 @@ pub(super) fn receive(
     }
 }
 
-pub(super) fn set_projects(
+pub(super) fn set_links(
     shell: &mut Shell,
-    projects: Vec<ProjectId>,
+    links: Links,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
@@ -31,7 +31,7 @@ pub(super) fn set_projects(
         shell.call(
             window,
             cx,
-            move |client| client.link_projects(&task, projects),
+            move |client| client.link_task(&task, links),
             |_, (), _, _| {},
         );
     }
@@ -63,10 +63,15 @@ pub(super) fn repos(shell: &Shell, task: &BoardTask) -> Vec<String> {
 }
 
 /// What a launch needs, or `None` with the reason on the page.
-fn options(shell: &mut Shell, task: &BoardTask) -> Option<LaunchOptions> {
+fn options(
+    shell: &mut Shell,
+    task: &BoardTask,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Option<LaunchOptions> {
     if task.projects.is_empty() {
         shell.prepare.notice = Some("ui.new.need_project");
-        shell.open_menu = Some(Menu::Projects(Place::Prepare));
+        link_picker::open(shell, Place::Prepare, window, cx);
         return None;
     }
     let Some(orchestration) = launcher(shell, task) else {
@@ -102,7 +107,7 @@ pub(super) fn launch(
     if shell.prepare.starting {
         return;
     }
-    let Some(options) = options(shell, task) else {
+    let Some(options) = options(shell, task, window, cx) else {
         return;
     };
     let st = &mut shell.prepare;
@@ -154,7 +159,7 @@ pub(super) fn plan(
     if at.is_empty() {
         return;
     }
-    let Some(options) = options(shell, task) else {
+    let Some(options) = options(shell, task, window, cx) else {
         return;
     };
     let id = task.id.clone();

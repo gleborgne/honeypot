@@ -15,7 +15,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Board, Group, Row, Tone};
+use honeypot_view::board::{Board, Group, Row, Tone, linked_text};
 
 mod cards;
 mod groups;
@@ -36,7 +36,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         &shell.store.board,
         &shell.store.tasks,
         &shell.store.inbox,
-        shell.project.as_ref(),
+        shell.only().as_ref(),
         Timestamp::now(),
     );
     let width = viewport_width(window);
@@ -118,7 +118,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 }
 
 fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let text = if shell.project.is_some() {
+    let text = if shell.only().is_some() {
         tr("ui.board.empty.filtered")
     } else {
         tr("ui.board.empty.title")
@@ -142,22 +142,6 @@ fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 }
 
 // ---------------------------------------------------------------- shared pieces
-
-/// "inwink-front", "inwink-front +1": the projects of a task.
-pub fn projects_text(task: &BoardTask) -> String {
-    let Some(first) = task.projects.first() else {
-        return tr("ui.board.no_project").into();
-    };
-    let name = task
-        .project_name
-        .clone()
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| first.to_string());
-    match task.projects.len() {
-        1 => name,
-        n => format!("{name} +{}", n - 1),
-    }
-}
 
 pub fn mono_label(text: impl Into<SharedString>) -> Div {
     div()
@@ -281,7 +265,7 @@ fn row_view(row: &Row, content: f32, cx: &mut Context<Shell>) -> Stateful<Div> {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(task.title.clone()),
             )
-            .child(mono_label(projects_text(task)).flex_shrink_0()),
+            .child(mono_label(linked_text(task)).flex_shrink_0()),
     )
     .child(with_tooltip(sentence, row.sentence.clone().into()))
     .child(

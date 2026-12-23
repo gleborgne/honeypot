@@ -107,6 +107,17 @@ const OWN: &[(&str, &str)] = &[
     ("dialog-force-rewind", "cockpit"),
     ("dialog-review-rollback", "review"),
     ("menu-project", "board"),
+    ("menu-links", "new-task"),
+    // The tree of the groups.
+    ("tree-open", "tree"),
+    ("tree-menu", "tree"),
+    ("tree-menu-group", "tree"),
+    ("tree-move", "tree"),
+    ("tree-moved", "tree"),
+    ("tree-compose", "tree"),
+    ("tree-naming", "tree"),
+    ("tree-search", "tree"),
+    ("tree-first", "tree"),
     ("tooltips", "cockpit"),
     // The error banner with its detail, and the tasks put away.
     ("banner", "board"),
@@ -237,6 +248,15 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         // `Route::Review` loads the review, which resets the question: ask it after.
         "dialog-review-rollback" => shell.review.confirm_rollback = true,
         "menu-project" => shell.open_project_menu(window, cx),
+        "menu-links" => crate::screens::link_picker::open(
+            shell,
+            crate::screens::pickers::Place::NewTask,
+            window,
+            cx,
+        ),
+        name if name.starts_with("tree-") => {
+            crate::screens::projects::demo(shell, name, window, cx)
+        }
         "thread-simple" => shell.open_task(&TaskId::from(RUNNING), window, cx),
         "thread-done" => shell.open_task(&TaskId::from(FINISHED), window, cx),
         "board-closed" | "thread-closed" => {

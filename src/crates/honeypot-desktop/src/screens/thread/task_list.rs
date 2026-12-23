@@ -7,7 +7,7 @@ use honeypot_core::TaskId;
 use super::{board, tasks_folded};
 use crate::app::Shell;
 use crate::prefs;
-use crate::screens::board::{counts, group_color, group_heading, mono_label, projects_text};
+use crate::screens::board::{counts, group_color, group_heading, mono_label};
 use crate::screens::{decisions, row_actions};
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
@@ -294,7 +294,7 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
             .justify_between()
             .gap_2()
             .pl(px(17.))
-            .child(mono_label(projects_text(task)))
+            .child(mono_label(honeypot_view::board::linked_text(task)))
             .child(
                 div()
                     .flex()

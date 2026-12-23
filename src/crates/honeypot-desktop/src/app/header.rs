@@ -1,4 +1,4 @@
-//! The shared header: the two views of the tasks, the service chip, the buttons.
+//! The shared header: the views of the tasks, the service chip, the buttons.
 
 use gpui_kit::*;
 
@@ -8,8 +8,8 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 
-/// The two views of the tasks, in the header: `(element id, label key, icon, section, shortcut)`.
-const NAV: [(&str, &str, AppIcon, NavTarget, &str); 2] = [
+/// The views of the tasks, in the header: `(element id, label key, icon, section, shortcut)`.
+const NAV: [(&str, &str, AppIcon, NavTarget, &str); 3] = [
     (
         "nav-board",
         "ui.nav.board",
@@ -24,10 +24,17 @@ const NAV: [(&str, &str, AppIcon, NavTarget, &str); 2] = [
         NavTarget::Thread,
         "2",
     ),
+    (
+        "nav-projects",
+        "ui.nav.projects",
+        AppIcon::NavProjects,
+        NavTarget::Projects,
+        "3",
+    ),
 ];
 
 impl Shell {
-    /// The "Board / Thread" switch.
+    /// The "Board / Thread / Projects" switch.
     fn nav(&self, cx: &mut Context<Self>) -> Div {
         let mut nav = div()
             .flex()
@@ -143,7 +150,7 @@ impl Shell {
         let mut settings = square_button(
             "nav-config",
             AppIcon::Tune,
-            vec![tr("ui.nav.config"), shortcut_text("3")],
+            vec![tr("ui.nav.config"), shortcut_text("4")],
             SquareKind::Ghost,
         )
         .on_click(

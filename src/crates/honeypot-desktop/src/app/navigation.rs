@@ -20,8 +20,8 @@ impl Shell {
         }
         let in_config = |route: &Route| NavTarget::of(route) == Some(NavTarget::Config);
         match (in_config(&self.route), in_config(&route)) {
-            (false, true) => self.task_filter = self.project.clone(),
-            (true, false) => self.project = self.task_filter.take(),
+            (false, true) => self.task_filter = (self.project.clone(), self.group.take()),
+            (true, false) => (self.project, self.group) = std::mem::take(&mut self.task_filter),
             _ => {}
         }
         if in_config(&route) {
@@ -39,6 +39,7 @@ impl Shell {
         let route = match target {
             NavTarget::Board => Route::Board,
             NavTarget::Thread => Route::Thread,
+            NavTarget::Projects => Route::Projects,
             NavTarget::Config => self.last_config.clone(),
         };
         self.go(route, window, cx);
@@ -65,10 +66,10 @@ impl Shell {
                     .load(self.project.clone(), &projects, &mut self.store)
             }
             Route::NewTask => {
-                self.new_task.prepare(self.project.clone(), &self.store);
+                self.new_task.prepare(self.filter_links(), &self.store);
                 self.new_task.focus(window, cx);
             }
-            Route::Board => {}
+            Route::Board | Route::Projects => {}
         }
     }
 

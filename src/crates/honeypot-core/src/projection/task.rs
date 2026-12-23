@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use super::Projection;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
-use crate::{DocumentRecord, ExecutionId, ExecutionStatus, ItemRecord, ProjectId, StepId, TaskId};
+use crate::{
+    DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, ProjectId, StepId, TaskId,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TaskState {
@@ -55,9 +57,14 @@ pub struct ScheduledLaunch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskRecord {
     pub title: String,
-    /// Linked projects, the main one first. They are the scope of the task: the folders
-    /// and repositories its agents can use. Empty for a task without a project.
+    /// The projects the task covers, the main one first: the folders and repositories its
+    /// agents can use. The linked ones, then on a [`super::TaskBoard`] those of the linked
+    /// groups. Empty for a task without a project.
     pub projects: Vec<ProjectId>,
+    /// The projects linked one by one.
+    pub own_projects: Vec<ProjectId>,
+    /// The linked groups: every project inside them is covered, now and later.
+    pub groups: Vec<GroupId>,
     pub description: String,
     pub success_criteria: Vec<String>,
     pub ticket_url: Option<String>,
@@ -155,12 +162,11 @@ impl TaskRecord {
     }
 }
 
-/// `projects` without repetitions, in order.
-fn unique(projects: &[ProjectId]) -> Vec<ProjectId> {
+/// `ids` without repetitions, in order.
+fn unique<T: Ord + Clone>(ids: &[T]) -> Vec<T> {
     let mut seen = BTreeSet::new();
-    projects
-        .iter()
-        .filter(|p| seen.insert((*p).clone()))
+    ids.iter()
+        .filter(|id| seen.insert((*id).clone()))
         .cloned()
         .collect()
 }
@@ -173,7 +179,7 @@ impl TaskState {
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    const STATE_VERSION: u32 = 3;
+    const STATE_VERSION: u32 = 4;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -182,6 +188,7 @@ impl Projection for TaskState {
                 task,
                 title,
                 projects,
+                groups,
                 description,
                 success_criteria,
                 ticket_url,
@@ -191,6 +198,8 @@ impl Projection for TaskState {
                 self.record = Some(TaskRecord {
                     title: title.clone(),
                     projects: unique(projects),
+                    own_projects: unique(projects),
+                    groups: unique(groups),
                     description: description.clone(),
                     success_criteria: success_criteria.clone(),
                     ticket_url: ticket_url.clone(),
@@ -220,9 +229,11 @@ impl Projection for TaskState {
                     record.updated_at = ts;
                 }
             }
-            TaskEvent::ProjectsLinked { projects } => {
+            TaskEvent::ProjectsLinked { projects, groups } => {
                 if let Some(record) = self.record.as_mut() {
                     record.projects = unique(projects);
+                    record.own_projects = unique(projects);
+                    record.groups = unique(groups);
                     record.updated_at = ts;
                 }
             }
@@ -378,6 +389,7 @@ mod tests {
             task: "t".into(),
             title: "Task".into(),
             projects: vec!["api".into(), "web".into(), "api".into()],
+            groups: vec![],
             description: String::new(),
             success_criteria: vec![],
             ticket_url: None,
@@ -398,6 +410,7 @@ mod tests {
             created(),
             TaskEvent::ProjectsLinked {
                 projects: vec!["web".into()],
+                groups: vec![],
             },
         ])
         .record
@@ -405,7 +418,10 @@ mod tests {
         assert_eq!(record.main_project(), Some(&"web".into()));
         let record = replay(vec![
             created(),
-            TaskEvent::ProjectsLinked { projects: vec![] },
+            TaskEvent::ProjectsLinked {
+                projects: vec![],
+                groups: vec![],
+            },
         ])
         .record
         .unwrap();

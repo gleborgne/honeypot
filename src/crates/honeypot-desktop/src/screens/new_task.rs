@@ -10,7 +10,8 @@ use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::screens::description::{self, Incoming};
-use crate::screens::pickers::{self, Menu, Place};
+use crate::screens::link_picker;
+use crate::screens::pickers::{self, Place};
 use crate::store::Store;
 use honeypot_client::board::NewTask;
 use honeypot_client::*;
@@ -24,9 +25,9 @@ const TITLE_CHARS: usize = 80;
 
 pub struct NewTaskState {
     text: Entity<TextareaState>,
-    projects: Vec<ProjectId>,
-    /// The human chose the projects: the default no longer changes them.
-    projects_chosen: bool,
+    links: Links,
+    /// The human chose the links: the default no longer changes them.
+    links_chosen: bool,
     /// What the human picked in the "who does it" menu.
     launcher: Option<String>,
     /// Files given before the task exists, uploaded right after its creation.
@@ -63,8 +64,8 @@ impl NewTaskState {
         .detach();
         Self {
             text,
-            projects: vec![],
-            projects_chosen: false,
+            links: Links::default(),
+            links_chosen: false,
             launcher: None,
             pending: Vec::new(),
             notice: None,
@@ -72,13 +73,14 @@ impl NewTaskState {
         }
     }
 
-    /// Called when the screen opens: the project of the filter. What was being written stays.
-    pub fn prepare(&mut self, project: Option<ProjectId>, store: &Store) {
+    /// Called when the screen opens: what the filter shows. What was being written stays.
+    pub fn prepare(&mut self, filter: Links, store: &Store) {
         self.notice = None;
-        if let Some(project) = project
-            && !self.projects.contains(&project)
-        {
-            self.projects = vec![project];
+        let scope = self.links.scope(&store.tree);
+        let linked = filter.projects.iter().all(|p| scope.contains(p))
+            && filter.groups.iter().all(|g| self.links.groups.contains(g));
+        if !linked {
+            self.links = filter;
         }
         self.fill(store);
     }
@@ -86,10 +88,10 @@ impl NewTaskState {
     /// The only project there is needs no choice (the list may come after the screen).
     pub fn fill(&mut self, store: &Store) {
         if let [only] = store.projects.as_slice()
-            && self.projects.is_empty()
-            && !self.projects_chosen
+            && self.links.is_empty()
+            && !self.links_chosen
         {
-            self.projects = vec![only.id.clone()];
+            self.links = vec![only.id.clone()].into();
         }
     }
 
@@ -101,13 +103,28 @@ impl NewTaskState {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) {
-        self.projects = vec![project];
+        self.links = vec![project].into();
         let text = if draft.description.starts_with(&draft.title) {
             draft.description.clone()
         } else {
             format!("{}\n\n{}", draft.title, draft.description)
         };
         self.text.update(cx, |i, cx| i.set_value(text, window, cx));
+    }
+
+    /// Goes on with a task begun in the Projects view.
+    pub fn go_on(
+        &mut self,
+        links: Links,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        self.links = links;
+        self.links_chosen = true;
+        if !text.trim().is_empty() {
+            self.text.update(cx, |i, cx| i.set_value(text, window, cx));
+        }
     }
 
     /// Puts the cursor in the box.
@@ -117,7 +134,7 @@ impl NewTaskState {
 }
 
 /// The name of a task from what the human wrote: its first line, cut at a word.
-fn title_of(text: &str) -> String {
+pub(super) fn title_of(text: &str) -> String {
     let line = text
         .lines()
         .map(|l| {
@@ -174,14 +191,9 @@ fn receive(shell: &mut Shell, files: Vec<Incoming>, window: &mut Window, cx: &mu
     cx.notify();
 }
 
-fn set_projects(
-    shell: &mut Shell,
-    projects: Vec<ProjectId>,
-    _: &mut Window,
-    _: &mut Context<Shell>,
-) {
-    shell.new_task.projects = projects;
-    shell.new_task.projects_chosen = true;
+fn set_links(shell: &mut Shell, links: Links, _: &mut Window, _: &mut Context<Shell>) {
+    shell.new_task.links = links;
+    shell.new_task.links_chosen = true;
     shell.new_task.notice = None;
 }
 
@@ -191,25 +203,23 @@ fn pick(shell: &mut Shell, id: String, _: &mut Window, _: &mut Context<Shell>) {
 }
 
 /// What the creation did. The task exists whatever happens next.
-struct Outcome {
-    task: TaskId,
+pub(super) struct Outcome {
+    pub(super) task: TaskId,
     /// `(file, reason key)` of those that did not go through.
     failed: Vec<(String, &'static str)>,
     /// `None`: no launch asked.
-    launched: Option<ClientResult<()>>,
+    pub(super) launched: Option<ClientResult<()>>,
 }
 
-fn create(
+/// `project`: the main one, whose folder keeps the files.
+pub(super) fn create(
     client: &dyn ServiceClient,
     new: NewTask,
+    project: Option<ProjectId>,
     files: Vec<(String, Incoming)>,
     launch: Option<LaunchOptions>,
 ) -> ClientResult<Outcome> {
-    let project = new
-        .projects
-        .first()
-        .cloned()
-        .unwrap_or_else(|| ProjectId::from(api::NO_PROJECT));
+    let project = project.unwrap_or_else(|| ProjectId::from(api::NO_PROJECT));
     let task = client.add_task(new)?;
     let mut failed = Vec::new();
     for (name, file) in files {
@@ -240,13 +250,13 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         cx.notify();
         return;
     }
-    if launch && st.projects.is_empty() {
+    let scope = st.links.scope(&shell.store.tree);
+    if launch && scope.is_empty() {
         st.notice = Some("ui.new.need_project");
-        shell.open_menu = Some(Menu::Projects(Place::NewTask));
-        cx.notify();
+        link_picker::open(shell, Place::NewTask, window, cx);
         return;
     }
-    let launcher = pickers::chosen(&shell.store, &st.projects, st.launcher.as_deref());
+    let launcher = pickers::chosen(&shell.store, &scope, st.launcher.as_deref());
     let launch = match (launch, launcher) {
         (false, _) => None,
         (true, Some(orchestration)) => Some(LaunchOptions {
@@ -265,8 +275,9 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
     let new = NewTask {
         title,
         description: text,
-        projects: st.projects.clone(),
+        links: st.links.clone(),
     };
+    let project = scope.first().cloned();
     let files = st
         .pending
         .iter()
@@ -276,7 +287,7 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         shell,
         window,
         cx,
-        move |client| create(client, new, files, launch),
+        move |client| create(client, new, project, files, launch),
         finish,
     );
     cx.notify();
@@ -299,8 +310,8 @@ fn finish(
         }
     };
     let st = &mut shell.new_task;
-    st.projects_chosen = false;
-    st.projects.clear();
+    st.links_chosen = false;
+    st.links = Links::default();
     st.text.update(cx, |i, cx| i.set_value("", window, cx));
     for pending in std::mem::take(&mut st.pending) {
         if let Some(image) = pending.preview {
@@ -393,17 +404,11 @@ fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 
 pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let st = &shell.new_task;
-    let launcher = pickers::chosen(&shell.store, &st.projects, st.launcher.as_deref());
-    let projects =
-        pickers::project_chips(shell, Place::NewTask, &st.projects, set_projects, cx).flex_1();
-    let picker = pickers::launcher_picker(
-        shell,
-        Place::NewTask,
-        &st.projects,
-        launcher.as_deref(),
-        pick,
-        cx,
-    );
+    let scope = st.links.scope(&shell.store.tree);
+    let launcher = pickers::chosen(&shell.store, &scope, st.launcher.as_deref());
+    let links = link_picker::chips(shell, Place::NewTask, &st.links, set_links, cx).flex_1();
+    let picker =
+        pickers::launcher_picker(shell, Place::NewTask, &scope, launcher.as_deref(), pick, cx);
     let later = tall(button(
         "new-create",
         tr("ui.new.create"),
@@ -473,7 +478,7 @@ pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> Any
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
-                .child(projects)
+                .child(links)
                 .child(
                     div()
                         .flex()
@@ -540,8 +545,9 @@ mod tests {
         let new = |title: &str| NewTask {
             title: title.into(),
             description: title.into(),
-            projects: vec![ProjectId::from("inwink-front")],
+            links: vec![ProjectId::from("inwink-front")].into(),
         };
+        let main = || Some(ProjectId::from("inwink-front"));
         let png = Incoming::Bytes {
             media_type: "image/png".into(),
             bytes: vec![1, 2, 3],
@@ -553,7 +559,7 @@ mod tests {
             })
         };
         let files = vec![("capture-1.png".to_owned(), png)];
-        let done = create(&client, new("a"), files, launch()).unwrap();
+        let done = create(&client, new("a"), main(), files, launch()).unwrap();
         assert!(done.failed.is_empty());
         assert!(matches!(done.launched, Some(Ok(()))));
         let project = ProjectId::from("inwink-front");
@@ -562,11 +568,11 @@ mod tests {
 
         // A file that cannot be read: the task is there, not started.
         let files = vec![("x.md".to_owned(), Incoming::File("no/such/x.md".into()))];
-        let done = create(&client, new("b"), files, launch()).unwrap();
+        let done = create(&client, new("b"), main(), files, launch()).unwrap();
         assert_eq!(done.failed.len(), 1);
         assert!(done.launched.is_none());
 
-        let done = create(&client, new("c"), vec![], None).unwrap();
+        let done = create(&client, new("c"), main(), vec![], None).unwrap();
         assert!(done.launched.is_none());
     }
 }

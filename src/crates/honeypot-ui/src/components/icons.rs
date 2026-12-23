@@ -119,6 +119,15 @@ app_icons! {
     // Header navigation (one icon per section).
     NavBoard => List,
     NavThread => MessageCircle,
+    NavProjects => FolderTree,
+    // Tree of the projects.
+    Project => Box,
+    FolderAdd => FolderPlus,
+    MoveTo => FolderInput,
+    More => Ellipsis,
+    Ungroup => Ungroup,
+    FoldAll => ChevronsDownUp,
+    UnfoldAll => ChevronsUpDown,
     Tune => SlidersHorizontal,
     Filter => Funnel,
     // Agents column of the thread.
@@ -261,6 +270,9 @@ pub fn with_tooltip(element: Stateful<Div>, text: SharedString) -> Stateful<Div>
 
 /// Attaches a tooltip of several lines: a title, then details (counters, paths, versions).
 pub fn with_tooltip_lines(element: Stateful<Div>, lines: Vec<SharedString>) -> Stateful<Div> {
+    if lines.is_empty() {
+        return element;
+    }
     element.tooltip(move |_, cx| {
         let lines = lines.clone();
         cx.new(|_| TooltipView { lines }).into()

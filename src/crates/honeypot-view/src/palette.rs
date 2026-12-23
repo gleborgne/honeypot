@@ -6,6 +6,8 @@ pub const BG: u32 = 0xF6F5F1;
 pub const SURFACE: u32 = 0xFFFFFF;
 pub const SURFACE_SOFT: u32 = 0xFCFBF8;
 pub const SURFACE_MUTED: u32 = 0xF1EFE9;
+/// The line of a group of projects.
+pub const GROUP_BG: u32 = 0xFAF8F4;
 pub const TEXT: u32 = 0x1C1B19;
 pub const TEXT_STRONG_MUTED: u32 = 0x3D3A34;
 pub const TEXT_SUBTLE: u32 = 0x6A665E;

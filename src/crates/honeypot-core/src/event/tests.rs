@@ -9,6 +9,7 @@ fn envelope_roundtrip() {
         event: TaskEvent::TaskCreated {
             task: TaskId::from("t1"),
             title: "Add login".into(),
+            groups: vec![],
             description: String::new(),
             success_criteria: vec!["Tests pass".into()],
             ticket_url: None,

@@ -2,13 +2,13 @@
 //! progress. Pure functions over the client data: the screens only draw the result, so both
 //! show the same groups and the same numbers.
 
-use honeypot_core::{ExecutionStatus, KanbanColumn, ProjectId, TaskId};
+use honeypot_core::{ExecutionStatus, KanbanColumn, TaskId};
 use jiff::Timestamp;
 
 use crate::request_summary::{irreversible, permission_sentence};
 use crate::viewmodel::{self, TaskState};
 use honeypot_client::board::{BoardTask, TaskProgress};
-use honeypot_client::{Decision, DecisionBody, TaskCard};
+use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
 use honeypot_i18n::{tr, trf, trn};
 
 /// The groups, in display order.
@@ -144,18 +144,40 @@ pub fn needs_you(decision: &Decision, now: Timestamp) -> bool {
     ) && decision.concierge_until.is_none_or(|until| until <= now)
 }
 
-/// Everything the board shows. `project`: only the tasks linked to it.
+/// The name of what a task is linked to, and how many others: "inwink-front", "Sites +1".
+pub fn linked_text(task: &BoardTask) -> String {
+    let project = || {
+        let id = task.own_projects.first()?;
+        let name = task.project_name.clone().filter(|n| !n.is_empty());
+        Some(name.unwrap_or_else(|| id.to_string()))
+    };
+    let Some(name) = project().or_else(|| task.group_names.first().cloned()) else {
+        return tr("ui.board.no_project");
+    };
+    match task.own_projects.len() + task.groups.len() {
+        0 | 1 => name,
+        n => format!("{name} +{}", n - 1),
+    }
+}
+
+/// Is the task linked to one of these projects or groups?
+fn is_linked(task: &BoardTask, only: &Links) -> bool {
+    task.projects.iter().any(|p| only.projects.contains(p))
+        || task.groups.iter().any(|g| only.groups.contains(g))
+}
+
+/// Everything the board shows. `only`: the tasks linked to one of these.
 pub fn board(
     tasks: &[BoardTask],
     cards: &[TaskCard],
     inbox: &[Decision],
-    project: Option<&ProjectId>,
+    only: Option<&Links>,
     now: Timestamp,
 ) -> Board {
     let mut board = Board::default();
     let day = viewmodel::local_day_start(now);
     for task in tasks {
-        if project.is_some_and(|p| !task.projects.contains(p)) {
+        if only.is_some_and(|only| !is_linked(task, only)) {
             continue;
         }
         let row = row(task, tasks, cards, inbox, now, day);
@@ -197,7 +219,7 @@ pub fn board(
     board.proposals = inbox
         .iter()
         .filter(|d| matches!(d.body, DecisionBody::TaskProposal { .. }))
-        .filter(|d| project.is_none_or(|p| &d.project == p))
+        .filter(|d| only.is_none_or(|only| only.projects.contains(&d.project)))
         .cloned()
         .collect();
     board
@@ -341,7 +363,8 @@ fn draft(task: &BoardTask, tasks: &[BoardTask]) -> (Group, String, Tone) {
             ),
         ),
         (None, Some(title)) => (Group::Later, trf("ui.board.say.after", &[("title", title)])),
-        (None, None) if task.description.trim().is_empty() => {
+        // The name is the first line of the description: alone, it says nothing more.
+        (None, None) if ["", task.title.trim()].contains(&task.description.trim()) => {
             (Group::Later, tr("ui.board.say.title_only"))
         }
         (None, None) => (
@@ -515,12 +538,12 @@ mod tests {
     }
 
     fn view(data: &Data, project: Option<&str>) -> Board {
-        let project = project.map(ProjectId::from);
+        let only = project.map(|id| Links::from(vec![id.into()]));
         board(
             &data.tasks,
             &data.cards,
             &data.inbox,
-            project.as_ref(),
+            only.as_ref(),
             Timestamp::now(),
         )
     }
@@ -546,6 +569,17 @@ mod tests {
             Some("Plan")
         );
         assert_eq!(last("![a](b.png)\n"), None);
+    }
+
+    #[test]
+    fn a_task_of_one_line_does_not_say_its_name_twice() {
+        let mut data = data();
+        let mut tasks = data.tasks.iter_mut();
+        let task = tasks.find(|t| t.id.as_str() == "t-certificats").unwrap();
+        task.description = format!("{}\n", task.title);
+        let later = view(&data, None).later;
+        let row = later.iter().find(|r| r.task.id.as_str() == "t-certificats");
+        assert_eq!(row.unwrap().sentence, tr("ui.board.say.title_only"));
     }
 
     #[test]
@@ -635,6 +669,35 @@ mod tests {
                 .find(&TaskId::from("t-idee"))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_task_is_named_after_its_project_then_its_group() {
+        let data = data();
+        let id = TaskId::from(honeypot_client::mock::board::GROUP_TASK);
+        let mut task = data.tasks.into_iter().find(|t| t.id == id).unwrap();
+        assert_eq!(linked_text(&task), "inwink");
+        task.own_projects = vec!["api".into()];
+        task.project_name = Some(String::new());
+        assert_eq!(linked_text(&task), "api +1");
+        task.own_projects.clear();
+        task.groups.clear();
+        task.group_names.clear();
+        assert_eq!(linked_text(&task), tr("ui.board.no_project"));
+    }
+
+    #[test]
+    fn the_filter_takes_a_group() {
+        let data = data();
+        let only = Links {
+            projects: vec![],
+            groups: vec!["g-inwink".into()],
+        };
+        let now = Timestamp::now();
+        let b = board(&data.tasks, &data.cards, &data.inbox, Some(&only), now);
+        let id = TaskId::from(honeypot_client::mock::board::GROUP_TASK);
+        assert!(b.find(&id).is_some());
+        assert_eq!(b.open() + b.later.len(), 1);
     }
 
     #[test]

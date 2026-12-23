@@ -10,7 +10,7 @@ use crate::screens::project_form::{self, FormTarget, field_error, labelled};
 use honeypot_client::config::WriteOutcome;
 use honeypot_client::*;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::tr;
+use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::view_switch::{self};
 
 /// Opens the creation form (switcher menu, empty state, onboarding).
@@ -52,6 +52,7 @@ pub(super) fn create(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
     };
     let id = st.form.id_value(cx);
     let prompt = st.prompt.read(cx).value().to_string();
+    let group = st.group.clone();
     st.saving = true;
     st.error = None;
     st.id_error = None;
@@ -67,9 +68,17 @@ pub(super) fn create(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
             {
                 let _ = client.save_project_prompt(project, None, &prompt);
             }
-            Ok(created)
+            let placed = match (&created, &group) {
+                (Ok(WriteOutcome::Saved(project)), Some(group)) => {
+                    client.place_project(project, Some(group))
+                }
+                _ => Ok(()),
+            };
+            Ok((created, placed))
         },
-        |shell, created, window, cx| {
+        |shell, (created, placed), window, cx| {
+            // The project exists: only its place is wrong, and the banner says so.
+            shell.store.acted(placed);
             let Some(st) = shell.settings.create.as_mut() else {
                 return;
             };
@@ -97,6 +106,15 @@ pub(super) fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let Some(st) = shell.settings.create.as_ref() else {
         return page();
     };
+    let group = st.group.as_ref();
+    let group = group.and_then(|id| shell.store.tree.name(id)).map(|name| {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(icon(AppIcon::Folder, ICON_SMALL))
+            .child(trf("ui.project.goes_in", &[("name", name.to_owned())]))
+    });
     let mut id_errors = Vec::new();
     if let Some(e) = &st.id_error {
         id_errors.push(e.clone());
@@ -164,6 +182,7 @@ pub(super) fn render_create(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
                 .child(page_title(tr("ui.project.new_title"))),
         )
         .child(muted(tr("ui.project.new_help")))
+        .children(group)
         .child(form)
         .child(
             div()

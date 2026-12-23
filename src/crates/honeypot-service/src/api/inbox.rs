@@ -450,15 +450,15 @@ pub async fn accept_proposal(
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty())
         .unwrap_or(stored.proposal.title);
-    // The new task covers the same projects as the one it comes from.
-    let projects = core
-        .board()
-        .tasks
-        .get(&stored.task)
-        .map_or_else(|| vec![stored.project.clone()], |r| r.projects.clone());
+    // The new task has the same links as the one it comes from.
+    let (projects, groups) = core.board().tasks.get(&stored.task).map_or_else(
+        || (vec![stored.project.clone()], Vec::new()),
+        |r| (r.own_projects.clone(), r.groups.clone()),
+    );
     let task = core.create_task(NewTask {
         title,
         projects,
+        groups,
         description: edits.description.unwrap_or(stored.proposal.description),
         success_criteria: edits
             .success_criteria

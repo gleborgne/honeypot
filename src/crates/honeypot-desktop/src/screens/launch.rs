@@ -1,12 +1,14 @@
-//! Launch dialog: projects (when the task has none), who does it, work mode and repos of a new
+//! Launch dialog: projects (when the task covers none), who does it, work mode and repos of a new
 //! execution. Opened by the "Launch" buttons of the board and of the task.
 
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
+use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use crate::store::Store;
+use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -14,7 +16,9 @@ use honeypot_ui::i18n::{tr, trf};
 pub struct LaunchDialog {
     pub task: TaskId,
     pub title: String,
-    /// Projects of the task; the human picks one here when it has none.
+    /// What the task is linked to; the human chooses it here when it covers no project.
+    pub links: Links,
+    /// The projects these links cover.
     pub projects: Vec<ProjectId>,
     /// The task had no project when the dialog opened: they are chosen here.
     pub ask_projects: bool,
@@ -33,7 +37,7 @@ impl LaunchDialog {
         Self::new(
             task.clone(),
             known.map(|t| t.title.clone()).unwrap_or_default(),
-            known.map(|t| t.projects.clone()).unwrap_or_default(),
+            known.map(BoardTask::links).unwrap_or_default(),
             recipe,
             store,
         )
@@ -43,15 +47,16 @@ impl LaunchDialog {
     pub fn new(
         task: TaskId,
         title: String,
-        projects: Vec<ProjectId>,
+        links: Links,
         recipe: Option<String>,
         store: &Store,
     ) -> Self {
         let mut dialog = Self {
             task,
             title,
+            links: Links::default(),
             projects: vec![],
-            ask_projects: projects.is_empty(),
+            ask_projects: false,
             options: LaunchOptions {
                 orchestration: recipe.unwrap_or_default(),
                 mode: WorkMode::Worktree,
@@ -59,11 +64,13 @@ impl LaunchDialog {
             },
             repos: vec![],
         };
-        dialog.set_projects(projects, store);
+        dialog.set_links(links, store);
+        dialog.ask_projects = dialog.projects.is_empty();
         dialog
     }
 
-    fn set_projects(&mut self, projects: Vec<ProjectId>, store: &Store) {
+    fn set_links(&mut self, links: Links, store: &Store) {
+        let projects = links.scope(&store.tree);
         self.repos = store
             .projects
             .iter()
@@ -75,6 +82,7 @@ impl LaunchDialog {
             pickers::chosen(store, &projects, Some(&self.options.orchestration))
                 .unwrap_or_default();
         self.projects = projects;
+        self.links = links;
     }
 
     /// Everything a launch needs is chosen.
@@ -106,14 +114,14 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     };
     let options = dialog.final_options();
     crate::prefs::set_last_recipe(&options.orchestration);
-    let link = dialog.ask_projects.then(|| dialog.projects.clone());
+    let link = dialog.ask_projects.then(|| dialog.links.clone());
     let task = dialog.task.clone();
     shell.call(
         window,
         cx,
         move |client| {
-            if let Some(projects) = link {
-                client.link_projects(&task, projects)?;
+            if let Some(links) = link {
+                client.link_task(&task, links)?;
             }
             client.start_execution(&task, options)
         },
@@ -122,14 +130,9 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
-fn set_projects(
-    shell: &mut Shell,
-    projects: Vec<ProjectId>,
-    _: &mut Window,
-    _: &mut Context<Shell>,
-) {
+fn set_links(shell: &mut Shell, links: Links, _: &mut Window, _: &mut Context<Shell>) {
     if let Some(dialog) = shell.launch.as_mut() {
-        dialog.set_projects(projects, &shell.store);
+        dialog.set_links(links, &shell.store);
     }
 }
 
@@ -143,7 +146,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let Some(dialog) = shell.launch.as_ref() else {
         return div().into_any_element();
     };
-    let projects = pickers::project_chips(shell, Place::Launch, &dialog.projects, set_projects, cx);
+    let projects = link_picker::chips(shell, Place::Launch, &dialog.links, set_links, cx);
     let ask_project = dialog.ask_projects;
     let has_repos = !dialog.repos.is_empty();
     let ready = dialog.ready();

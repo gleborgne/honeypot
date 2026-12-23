@@ -24,6 +24,7 @@ pub enum ServiceEvent {
 pub trait ServiceClient:
     config::ConfigClient
     + board::BoardClient
+    + GroupsClient
     + LifecycleClient
     + TaskAttachmentClient
     + PlacesClient

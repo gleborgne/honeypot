@@ -15,6 +15,7 @@ use honeypot_core::{ExecutionId, ExecutionStatus, ProjectId, TaskId};
 use super::*;
 
 pub mod board;
+mod groups;
 mod places;
 pub mod task_attachments;
 
@@ -69,6 +70,8 @@ struct State {
     concierge: super::concierge::MockState,
     /// Threads, agents and documents of the tasks.
     board: board::Demo,
+    /// The groups of projects.
+    tree: honeypot_core::ProjectTree,
     /// Where the demo tasks work: folders, commits, files.
     places: places::Demo,
 }
@@ -225,6 +228,7 @@ impl MockClient {
                 mock_ago,
             ),
             board: board::Demo::new(),
+            tree: groups::sample_tree(),
             places: places::Demo::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.

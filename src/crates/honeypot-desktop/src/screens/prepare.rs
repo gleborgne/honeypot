@@ -12,7 +12,8 @@ use honeypot_core::TaskId;
 use crate::app::Shell;
 use crate::screens::delete_task;
 use crate::screens::description::{self};
-use crate::screens::pickers::{self, Place};
+use crate::screens::link_picker;
+use crate::screens::pickers::Place;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -27,7 +28,7 @@ mod top_bar;
 
 use autosave::{edited, sync};
 use fields::{Fields, lines};
-use launching::{receive, set_projects};
+use launching::{receive, set_links};
 use options_card::{label, options_card};
 use top_bar::{blocked, note, top_bar};
 
@@ -217,11 +218,11 @@ pub fn render(
         .flex()
         .flex_col()
         .gap_2()
-        .child(pickers::project_chips(
+        .child(link_picker::chips(
             shell,
             Place::Prepare,
-            &task.projects,
-            set_projects,
+            &task.links(),
+            set_links,
             cx,
         ))
         .child(muted(tr("ui.thread.projects.hint")));

@@ -2,14 +2,15 @@
 //! linked projects. And one document: the points to handle, or its text.
 
 use gpui_kit::*;
-use honeypot_core::{Actor, ItemStatus, ProjectId, TaskId};
+use honeypot_core::{Actor, ItemStatus, TaskId};
 use jiff::Timestamp;
 
 use super::open_tab;
 use super::page_parts::{COLUMN, PAGE_SIDE, agent_chip, page_choice, page_heading, segment_line};
 use crate::app::Shell;
-use crate::screens::pickers::{self, Place};
-use crate::screens::{description, prepare};
+use crate::screens::pickers::Place;
+use crate::screens::{description, link_picker, prepare};
+use honeypot_client::Links;
 use honeypot_client::board::{DocumentDetail, DocumentItem, DocumentSummary};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -211,36 +212,33 @@ fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     column
 }
 
-fn set_projects(
-    shell: &mut Shell,
-    projects: Vec<ProjectId>,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) {
+fn set_links(shell: &mut Shell, links: Links, window: &mut Window, cx: &mut Context<Shell>) {
     if let Some(task) = shell.cockpit.selected.clone() {
         shell.call(
             window,
             cx,
-            move |client| client.link_projects(&task, projects),
+            move |client| client.link_task(&task, links),
             |_, (), _, _| {},
         );
     }
 }
 
-/// The projects of the task: remove one, add one. A closed task only names them.
+/// The groups and projects of the task: remove one, add one. A closed task only names them.
 fn projects(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
-    let linked = &row.task.projects;
+    let linked = row.task.links();
     let block = section(tr("ui.thread.projects"));
     if row.task.closed_at.is_some() {
-        let names: Vec<String> = linked.iter().map(|p| shell.store.project_name(p)).collect();
+        let projects = linked.projects.iter();
+        let mut names = row.task.group_names.clone();
+        names.extend(projects.map(|p| shell.store.project_name(p)));
         return block.child(names.join(", "));
     }
     block
-        .child(pickers::project_chips(
+        .child(link_picker::chips(
             shell,
             Place::Description,
-            linked,
-            set_projects,
+            &linked,
+            set_links,
             cx,
         ))
         .child(muted(tr("ui.thread.projects.hint")))

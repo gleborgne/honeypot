@@ -281,7 +281,7 @@ impl State {
             return Ok(self.places.places.clone());
         }
         let projects = match self.board.links.get(task) {
-            Some(links) => links.clone(),
+            Some(links) => links.scope(&self.tree),
             None => vec![card.project.clone()],
         };
         const IDS: [&str; 4] = ["p-1", "p-2", "p-3", "p-4"];

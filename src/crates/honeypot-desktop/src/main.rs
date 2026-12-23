@@ -31,7 +31,11 @@
 //!   `home-digest-none`, `home-digest-exhausted`, `home-digest-failed`, `home-digest-off`
 //!   (nothing shown), `concierge-settings`, `concierge-settings-new` (no agent file yet),
 //!   `concierge-settings-error` (an agent file that does not read).
-//! - Menus: `menu-project` (the project switcher, open).
+//! - Menus: `menu-project` (the filter by group or project, open), `menu-links` (what a new
+//!   task is linked to, open).
+//! - Projects view: `tree`, `tree-open` (a project unfolded), `tree-menu`, `tree-menu-group`,
+//!   `tree-move`, `tree-moved` (with the notice), `tree-compose`, `tree-naming`,
+//!   `tree-search`, `tree-first` (no group yet).
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),

@@ -9,8 +9,8 @@ use axum::http::StatusCode;
 use honeypot_config::model::RepoConfig;
 use honeypot_core::projection::{ExecutionRef, ScheduledLaunch, TaskRecord};
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, ItemCounts, KanbanColumn, ProjectId, TaskBoard, TaskEvent,
-    TaskId, WorkMode,
+    ExecutionId, ExecutionStatus, GroupId, ItemCounts, KanbanColumn, ProjectId, TaskBoard,
+    TaskEvent, TaskId, WorkMode,
 };
 use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
 use jiff::Timestamp;
@@ -54,8 +54,14 @@ pub struct TaskView {
     id: TaskId,
     /// The main project (the first linked one); `null` without a project.
     project: Option<ProjectId>,
-    /// Every linked project, the main one first: the default scope of the agents.
+    /// Every project it covers, the main one first: the default scope of the agents.
     projects: Vec<ProjectId>,
+    /// The projects linked one by one; the others come from `groups`.
+    own_projects: Vec<ProjectId>,
+    /// The linked groups.
+    groups: Vec<GroupId>,
+    /// Their names, in the same order.
+    group_names: Vec<String>,
     /// Human name of the main project (`project.yaml`); `null` when it left the root folder.
     project_name: Option<String>,
     title: String,
@@ -187,10 +193,18 @@ pub fn task_view(
         .map(|t| t.documents_summary())
         .unwrap_or_default();
     let (agents, worktrees, doing) = activity(core, record);
+    let tree = core.tree();
     TaskView {
         id: id.clone(),
         project: project.cloned(),
         projects: record.projects.clone(),
+        own_projects: record.own_projects.clone(),
+        groups: record.groups.clone(),
+        group_names: record
+            .groups
+            .iter()
+            .map(|g| tree.name(g).unwrap_or(g.as_str()).to_owned())
+            .collect(),
         project_name: project.and_then(|p| core.project_name(p)),
         title: record.title.clone(),
         description: record.description.clone(),
@@ -370,7 +384,7 @@ pub async fn create(
     Path(project): Path<String>,
     ApiJson(body): ApiJson<CreateTask>,
 ) -> ApiResult<(StatusCode, Json<TaskView>)> {
-    create_in(&state.core, vec![project_id(project)], body)
+    create_in(&state.core, vec![project_id(project)], Vec::new(), body)
 }
 
 #[derive(Deserialize)]
@@ -378,6 +392,9 @@ pub struct CreateAnyTask {
     /// Linked projects, the main one first; may be empty.
     #[serde(default)]
     projects: Vec<ProjectId>,
+    /// Linked groups; may be empty.
+    #[serde(default)]
+    groups: Vec<GroupId>,
     #[serde(flatten)]
     task: CreateTask,
 }
@@ -387,12 +404,13 @@ pub async fn create_any(
     State(state): State<AppState>,
     ApiJson(body): ApiJson<CreateAnyTask>,
 ) -> ApiResult<(StatusCode, Json<TaskView>)> {
-    create_in(&state.core, body.projects, body.task)
+    create_in(&state.core, body.projects, body.groups, body.task)
 }
 
 fn create_in(
     core: &Core,
     projects: Vec<ProjectId>,
+    groups: Vec<GroupId>,
     body: CreateTask,
 ) -> ApiResult<(StatusCode, Json<TaskView>)> {
     if body.title.trim().is_empty() {
@@ -401,6 +419,7 @@ fn create_in(
     let task = core.create_task(NewTask {
         title: body.title.trim().to_owned(),
         projects,
+        groups,
         description: body.description,
         success_criteria: body.success_criteria,
         ticket_url: body.ticket_url.filter(|u| !u.trim().is_empty()),
@@ -431,9 +450,12 @@ pub async fn get_any(
 pub struct LinkedProjects {
     /// Every linked project, the main one first; may be empty.
     projects: Vec<ProjectId>,
+    /// Every linked group.
+    #[serde(default)]
+    groups: Vec<GroupId>,
 }
 
-/// `PUT /tasks/{t}/projects`: replaces the linked projects. A run keeps the
+/// `PUT /tasks/{t}/projects`: replaces the linked projects and groups. A run keeps the
 /// configuration it was started with.
 pub async fn link_projects(
     State(state): State<AppState>,
@@ -452,10 +474,14 @@ pub async fn link_projects(
     {
         core.project(project)?;
     }
+    for group in &body.groups {
+        core.check_group(group)?;
+    }
     core.append_task(
         &task,
         TaskEvent::ProjectsLinked {
             projects: body.projects,
+            groups: body.groups,
         },
     )?;
     Ok(Json(view_of(core, &task)?))

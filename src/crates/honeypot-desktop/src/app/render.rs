@@ -3,12 +3,13 @@
 use gpui_kit::*;
 
 use super::{
-    CloseDialog, GoBoard, GoConfig, GoThread, KEY_CONTEXT, NavTarget, NewTask, Route, Shell,
+    CloseDialog, GoBoard, GoConfig, GoProjects, GoThread, KEY_CONTEXT, NavTarget, NewTask, Route,
+    Shell,
 };
 use crate::screens::{
     agents, board, chats, close_task, cockpit, concierge, config, delete_task, global_settings,
-    launch, lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings,
-    sign_in, thread,
+    launch, lifecycle, new_task, onboarding, orchestrations, projects, remove_project, review,
+    settings, sign_in, thread,
 };
 use crate::service_process::ServiceState;
 use honeypot_ui::i18n::tr;
@@ -34,11 +35,14 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &GoThread, window, cx| {
                 this.go_nav(NavTarget::Thread, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &GoProjects, window, cx| {
+                this.go_nav(NavTarget::Projects, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &GoConfig, window, cx| {
                 this.go_nav(NavTarget::Config, window, cx)
             }))
             .on_action(cx.listener(|this, _: &CloseDialog, _, cx| {
-                if this.close_top_dialog() {
+                if this.close_top_dialog(cx) {
                     cx.notify();
                 } else {
                     cx.propagate();
@@ -65,6 +69,7 @@ impl Render for Shell {
             match self.route.clone() {
                 Route::Board => board::render(self, window, cx),
                 Route::Thread => thread::render(self, window, cx),
+                Route::Projects => projects::render(self, window, cx),
                 Route::Cockpit => cockpit::render(self, window, cx),
                 Route::NewTask => new_task::render(self, window, cx),
                 Route::Review(_) => review::render(self, window, cx),

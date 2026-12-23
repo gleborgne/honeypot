@@ -1,5 +1,5 @@
-//! What the forms of a task share: who does the work (one agent, or a recipe) and the projects
-//! of the task. The parts of a menu also serve the other forms. One menu is open at a time ([`Shell::open_menu`]); a click outside or Esc
+//! Who does the work of a task: one agent, or a recipe. The parts of a menu also serve the other
+//! forms. One menu is open at a time ([`Shell::open_menu`]); a click outside or Esc
 //! closes it.
 
 use gpui_kit::*;
@@ -9,7 +9,6 @@ use honeypot_core::ProjectId;
 use crate::app::Shell;
 use crate::screens::engine_fields::ModelPlace;
 use crate::store::Store;
-use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -29,7 +28,7 @@ pub enum Place {
 pub enum Menu {
     /// Who does the work.
     Launcher(Place),
-    /// The projects to add.
+    /// The groups and the projects to link (`link_picker.rs`).
     Projects(Place),
     /// What an agent may do alone, by the message box it stands in.
     Rights(EntityId),
@@ -39,10 +38,11 @@ pub enum Menu {
     Width(u64),
     /// The models of a harness.
     Models(ModelPlace),
+    /// What can be done on a line of the Projects view.
+    Tree,
 }
 
 type PickLauncher = fn(&mut Shell, String, &mut Window, &mut Context<Shell>);
-type SetProjects = fn(&mut Shell, Vec<ProjectId>, &mut Window, &mut Context<Shell>);
 
 /// One line of the "who does the work" menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,93 +261,6 @@ pub fn launcher_picker(
         .flex_none()
         .child(with_tooltip(focusable(button), tr("ui.pick.tip")))
         .children(list)
-}
-
-/// The projects as chips, each with its remove button, then "+" with the list of the others.
-pub fn project_chips(
-    shell: &Shell,
-    place: Place,
-    selected: &[ProjectId],
-    set: SetProjects,
-    cx: &mut Context<Shell>,
-) -> Div {
-    let menu = Menu::Projects(place);
-    let mut chips = div().flex().flex_wrap().items_center().gap_2();
-    for project in selected {
-        let rest: Vec<ProjectId> = selected.iter().filter(|p| *p != project).cloned().collect();
-        chips = chips.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .h(px(34.))
-                .pl(px(10.))
-                .pr_1()
-                .rounded(theme::radius_small())
-                .border_1()
-                .border_color(c(theme::BORDER))
-                .bg(c(theme::SURFACE))
-                .font_family(theme::MONO)
-                .text_size(px(theme::TEXT_SECONDARY))
-                .child(shell.store.project_name(project))
-                .child(
-                    icon_button(
-                        SharedString::from(format!("unlink-{place:?}-{project}")),
-                        AppIcon::Close,
-                        tr("ui.thread.projects.remove"),
-                        IconBtnKind::Ghost,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        set(this, rest.clone(), window, cx);
-                        cx.notify();
-                    })),
-                ),
-        );
-    }
-    let others: Vec<&ProjectSummary> = shell
-        .store
-        .projects
-        .iter()
-        .filter(|p| !selected.contains(&p.id))
-        .collect();
-    if others.is_empty() {
-        return chips;
-    }
-    let add = square_button(
-        SharedString::from(format!("link-{place:?}")),
-        AppIcon::Plus,
-        vec![tr("ui.thread.projects.add")],
-        SquareKind::Outline,
-    )
-    .on_click(cx.listener(move |this, _, _, cx| toggle(this, menu, cx)));
-    let list = (shell.open_menu == Some(menu)).then(|| {
-        let mut view = menu_box("projects-menu");
-        for project in others {
-            let mut all = selected.to_vec();
-            all.push(project.id.clone());
-            view = view.child(
-                menu_row(
-                    format!("link-{}", project.id),
-                    project.label(),
-                    String::new(),
-                    false,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_menu = None;
-                    set(this, all.clone(), window, cx);
-                    cx.notify();
-                })),
-            );
-        }
-        below(view, false)
-    });
-    // Without a project the button says what it is for.
-    let empty = selected
-        .is_empty()
-        .then(|| muted(tr("ui.pick.no_project")).flex_none());
-    chips
-        .child(div().relative().flex_none().child(add).children(list))
-        .children(empty)
 }
 
 #[cfg(test)]

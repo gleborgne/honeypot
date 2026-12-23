@@ -121,6 +121,7 @@ impl Detail {
 impl Create {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         Self {
+            group: None,
             form: ProjectForm::blank(window, cx),
             prompt: prompt_area(window, cx),
             diagnostics: Vec::new(),

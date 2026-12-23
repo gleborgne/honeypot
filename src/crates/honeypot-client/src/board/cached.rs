@@ -3,7 +3,7 @@
 use super::*;
 use crate::cache::{CachedClient, Key, Value};
 use crate::{ClientResult, OutgoingMessage};
-use honeypot_core::{AgentRef, ItemStatus, ProjectId, RequestId, TaskId};
+use honeypot_core::{AgentRef, ItemStatus, RequestId, TaskId};
 
 /// Reads a value of the cache; the last argument is a variant of [`Value`].
 macro_rules! cached {
@@ -36,8 +36,8 @@ impl BoardClient for CachedClient {
         self.wrote(self.inner().accept_proposal(proposal))
     }
 
-    fn link_projects(&self, task: &TaskId, projects: Vec<ProjectId>) -> ClientResult<()> {
-        self.wrote(self.inner().link_projects(task, projects))
+    fn link_task(&self, task: &TaskId, links: Links) -> ClientResult<()> {
+        self.wrote(self.inner().link_task(task, links))
     }
 
     fn schedule_task(

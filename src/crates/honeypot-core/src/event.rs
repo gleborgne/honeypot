@@ -17,10 +17,14 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::session::{ContextUse, SessionSettings};
 use crate::{
-    Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DeviceId, DocumentKind, ExecutionId,
-    ExecutionStatus, HarnessKind, ItemSpec, ItemStatus, Progress, ProjectId, RequestId, StepId,
-    StepState, TaskId,
+    Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
+    GroupId, HarnessKind, ItemSpec, ItemStatus, Progress, ProjectId, RequestId, StepId, StepState,
+    TaskId,
 };
+
+mod global;
+
+pub use global::GlobalEvent;
 
 /// Envelope shared by all journal lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,47 +65,6 @@ pub enum UpgradeError {
     Unsupported { found: u32, current: u32 },
 }
 
-/// Global journal, minimal: whatever does not depend on any project.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum GlobalEvent {
-    ProjectAdded {
-        project: ProjectId,
-        home_dir: PathBuf,
-    },
-    ProjectRemoved {
-        project: ProjectId,
-    },
-    QuotaExhausted {
-        harness: HarnessKind,
-        account: Option<String>,
-        /// Reset time announced by the harness, if known.
-        resets_at: Option<Timestamp>,
-    },
-    QuotaRestored {
-        harness: HarnessKind,
-        account: Option<String>,
-    },
-    /// A mobile device was paired with the service (§12).
-    DevicePaired {
-        device: DeviceId,
-        #[serde(default)]
-        name: String,
-    },
-    DeviceRevoked {
-        device: DeviceId,
-    },
-    /// Priority order of the To-do column (§8, drag and drop): `order` lists tasks from
-    /// the most to the least urgent. Tasks it leaves out keep their creation order, after.
-    TodoReordered {
-        order: Vec<TaskId>,
-    },
-}
-
-impl EventPayload for GlobalEvent {
-    const SCHEMA_VERSION: u32 = 1;
-}
-
 /// Task journal (`tasks/<folder>/events.jsonl`): everything about one task. The task is
 /// the journal's own; only the first event, [`TaskEvent::TaskCreated`], names it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,6 +76,9 @@ pub enum TaskEvent {
         /// Linked projects, the main one first; may be empty.
         #[serde(default)]
         projects: Vec<ProjectId>,
+        /// Linked groups: the task covers every project inside them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        groups: Vec<GroupId>,
         #[serde(default)]
         description: String,
         #[serde(default)]
@@ -129,10 +95,12 @@ pub enum TaskEvent {
         description: Option<String>,
         success_criteria: Option<Vec<String>>,
     },
-    /// The linked projects changed (the main one first). They are the scope of the task:
-    /// the folders and repositories its agents can use.
+    /// The linked projects (the main one first) and groups changed. They are the scope of the
+    /// task: the folders and repositories its agents can use.
     ProjectsLinked {
         projects: Vec<ProjectId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        groups: Vec<GroupId>,
     },
     /// The human confirmed the deletion. Everything the task owns outside its folder goes
     /// first, then the folder itself; a deletion cut by a crash is finished at startup.

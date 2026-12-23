@@ -17,6 +17,7 @@ use crate::task_concierge::Desks;
 
 mod executions;
 mod frames;
+mod groups;
 mod journal;
 mod listeners;
 mod projects;
@@ -52,7 +53,8 @@ pub struct Core {
     global: Mutex<Journal<GlobalState>>,
     projects: Mutex<HashMap<ProjectId, Arc<ProjectRuntime>>>,
     tasks: Mutex<BTreeMap<TaskId, Arc<TaskRuntime>>>,
-    /// Every task side by side, rebuilt at each change of a task or of the to-do order.
+    /// Every task side by side, rebuilt at each change of a task, of the to-do
+    /// order or of the groups.
     board: Mutex<Arc<TaskBoard>>,
     execs: Mutex<HashMap<ExecutionId, ExecRef>>,
     exec_cache: Mutex<HashMap<ExecutionId, ExecutionState>>,

@@ -8,6 +8,7 @@ pub mod concierge;
 pub mod document;
 pub mod event;
 pub mod family;
+pub mod groups;
 pub mod harness;
 pub mod ids;
 pub mod models;
@@ -31,8 +32,9 @@ pub use event::{
     RunOrigin, SourceKind, TaskEvent, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
+pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};
 pub use harness::HarnessKind;
-pub use ids::{ChatId, DeviceId, ExecutionId, ProjectId, RequestId, StepId, TaskId};
+pub use ids::{ChatId, DeviceId, ExecutionId, GroupId, ProjectId, RequestId, StepId, TaskId};
 pub use plan::{PlanStatus, PlanStep};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use session::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};

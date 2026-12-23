@@ -4,6 +4,7 @@
 //! Never an error for the user: when the file cannot be read or written the choice only lasts
 //! until the app closes. In `--mock` mode nothing is written ([`keep_in_memory`]).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -36,6 +37,8 @@ struct Prefs {
     /// The folded groups of tasks, on the Board and in the list, in the order of `Group::ALL`.
     /// A group without a place here (a newer one) is as in [`folded_at_first`].
     groups_folded: Vec<bool>,
+    /// The lines of the Projects view the human folded or unfolded, by `Node::key`.
+    tree_open: BTreeMap<String, bool>,
 }
 
 impl Default for Prefs {
@@ -52,6 +55,7 @@ impl Default for Prefs {
             reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
             groups_folded: Vec::new(),
+            tree_open: BTreeMap::new(),
         }
     }
 }
@@ -277,6 +281,20 @@ pub fn set_group_open(group: Group, open: bool) {
     let known = folds.len().min(Group::ALL.len());
     folds.extend(Group::ALL[known..].iter().map(|g| folded_at_first(*g)));
     folds[group_place(group)] = !open;
+    save(&st);
+}
+
+/// The lines of the Projects view that were folded or unfolded by hand.
+pub fn tree_open() -> BTreeMap<String, bool> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.tree_open.clone()
+}
+
+pub fn set_tree_open(lines: impl IntoIterator<Item = (String, bool)>) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.tree_open.extend(lines);
     save(&st);
 }
 

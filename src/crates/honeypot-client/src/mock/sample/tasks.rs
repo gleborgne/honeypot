@@ -229,6 +229,16 @@ pub(in crate::mock) fn sample_tasks() -> Vec<TaskCard> {
             vec![],
         ),
         task(
+            board::GROUP_TASK,
+            "api-events",
+            "Renouveler les certificats partout",
+            "bugfix",
+            None,
+            0,
+            None,
+            vec![],
+        ),
+        task(
             "t-idee",
             api::NO_PROJECT,
             "Comparer deux outils de suivi des erreurs",

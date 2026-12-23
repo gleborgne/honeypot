@@ -13,6 +13,7 @@ mod conversation;
 mod deletion;
 mod documents;
 mod error_codes;
+mod groups;
 mod lifecycle;
 mod messages;
 mod places;

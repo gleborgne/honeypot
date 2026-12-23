@@ -5,13 +5,14 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use gpui_kit::component::input::InputState;
 use gpui_kit::*;
-use honeypot_core::{ProjectId, TaskId};
+use honeypot_core::{GroupId, ProjectId, TaskId};
 
 use crate::screens::{
     agents, board, chats, close_task, cockpit, concierge, decisions, delete_task, global_settings,
-    launch, new_task, onboarding, orchestrations, pickers, prepare, remove_project, review,
-    settings, sign_in, thread,
+    launch, link_picker, new_task, onboarding, orchestrations, pickers, prepare, projects as tree,
+    remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -32,9 +33,10 @@ actions!(
     [
         /// Ctrl+N: the "New task" screen.
         NewTask,
-        /// Ctrl+1, Ctrl+2: the two views of the tasks; Ctrl+3: the settings.
+        /// Ctrl+1, Ctrl+2, Ctrl+3: the views of the tasks; Ctrl+4: the settings.
         GoBoard,
         GoThread,
+        GoProjects,
         GoConfig,
         /// Esc: closes the menu or dialog on top.
         CloseDialog,
@@ -70,7 +72,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(primary!("n"), NewTask, ctx),
         KeyBinding::new(primary!("1"), GoBoard, ctx),
         KeyBinding::new(primary!("2"), GoThread, ctx),
-        KeyBinding::new(primary!("3"), GoConfig, ctx),
+        KeyBinding::new(primary!("3"), GoProjects, ctx),
+        KeyBinding::new(primary!("4"), GoConfig, ctx),
         KeyBinding::new("escape", CloseDialog, ctx),
     ]);
     cx.bind_keys(crate::screens::thread::key_bindings());
@@ -85,7 +88,9 @@ pub enum NavTarget {
     Board,
     /// One task: its thread, its agents, its documents.
     Thread,
-    /// Projects, agents, orchestrations, chats and this machine.
+    /// The groups, their projects, and the tasks of each.
+    Projects,
+    /// Settings of the projects, agents, orchestrations, chats and this machine.
     Config,
 }
 
@@ -95,6 +100,7 @@ impl NavTarget {
         match route {
             Route::Board => Some(Self::Board),
             Route::Thread | Route::Cockpit | Route::Review(_) => Some(Self::Thread),
+            Route::Projects => Some(Self::Projects),
             Route::Settings
             | Route::GlobalSettings
             | Route::Agents
@@ -111,7 +117,7 @@ pub fn shortcut_text(key: &str) -> SharedString {
     trf("ui.header.shortcut", &[("key", key.to_string())])
 }
 
-/// The screens. The header has two views of the tasks and the settings ([`NavTarget`]); some
+/// The screens. The header has three views of the tasks and the settings ([`NavTarget`]); some
 /// `--screen` names are older than the screens and open the one that took their place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
@@ -119,6 +125,8 @@ pub enum Route {
     Board,
     /// One task: its conversation, its agents, its documents.
     Thread,
+    /// The groups, their projects, and the tasks of each.
+    Projects,
     /// The technical details of the run of a task: steps, log, changes.
     Cockpit,
     NewTask,
@@ -144,6 +152,7 @@ impl Route {
                 Self::Board
             }
             "thread" | "tasks" => Self::Thread,
+            "tree" => Self::Projects,
             "cockpit" => Self::Cockpit,
             "config" => Self::Settings,
             // The mock demo has one review waiting (`t-theme`).
@@ -173,9 +182,11 @@ pub struct Shell {
     pub route: Route,
     /// Project filter of the header (`None` = all projects).
     pub project: Option<ProjectId>,
+    /// The same with a group, for the tasks only. One of the two at most.
+    pub group: Option<GroupId>,
     /// The filter of the tasks, put back when the human leaves the Configuration (whose pages
     /// use `project` for the project they edit).
-    task_filter: Option<ProjectId>,
+    task_filter: (Option<ProjectId>, Option<GroupId>),
     pub project_menu: bool,
     /// Projects of the root folder that can be added (read when the project menu opens).
     pub addable_projects: Vec<ProjectId>,
@@ -188,10 +199,13 @@ pub struct Shell {
     pub delete_task: Option<delete_task::DeleteTaskDialog>,
     /// The menu open in a form (who does the work, projects to add).
     pub open_menu: Option<pickers::Menu>,
+    /// The search of the menus that show the tree of the groups.
+    pub picker_search: Entity<InputState>,
     pub sign_in: sign_in::SignInBar,
     pub cockpit: cockpit::CockpitState,
     pub thread: thread::ThreadState,
     pub board: board::BoardState,
+    pub tree: tree::TreeState,
     /// The page of the Configuration section the user left.
     pub last_config: Route,
     /// `--screen tooltips` (mock): the tooltips drawn side by side, to review them.
@@ -242,7 +256,8 @@ impl Shell {
             focus: cx.focus_handle(),
             route,
             project: None,
-            task_filter: None,
+            group: None,
+            task_filter: (None, None),
             project_menu: false,
             addable_projects: Vec::new(),
             launch: None,
@@ -250,10 +265,12 @@ impl Shell {
             close_task: None,
             delete_task: None,
             open_menu: None,
+            picker_search: link_picker::search_box(window, cx),
             sign_in: sign_in::SignInBar::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),
             board: board::BoardState::default(),
+            tree: tree::TreeState::new(window, cx),
             last_config: Route::Settings,
             tooltip_gallery: false,
             decisions: decisions::DecisionsState::default(),
@@ -303,6 +320,8 @@ impl Shell {
         honeypot_i18n::set_locale(code);
         self.cockpit = self.cockpit.rebuilt(&mut self.store, window, cx);
         self.thread.forget_composers();
+        self.picker_search = link_picker::search_box(window, cx);
+        self.tree = tree::TreeState::new(window, cx);
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.prepare = prepare::PrepareState::new(window, cx);
         self.review = review::ReviewState::new(window, cx);
@@ -319,7 +338,7 @@ impl Shell {
     /// working (`busy`) stays. Returns `false` when nothing was open.
     ///
     /// A screen with its own dialog adds one line here, so Esc closes it too.
-    pub fn close_top_dialog(&mut self) -> bool {
+    pub fn close_top_dialog(&mut self, cx: &App) -> bool {
         if self.lightbox.take().is_some() {
             return true;
         }
@@ -358,6 +377,7 @@ impl Shell {
         if agents::close_dialog(self)
             || orchestrations::close_dialog(self)
             || settings::close_dialog(self)
+            || tree::close(self, cx)
         {
             return true;
         }

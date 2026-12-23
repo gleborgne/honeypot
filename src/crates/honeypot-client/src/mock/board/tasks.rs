@@ -67,12 +67,11 @@ pub(super) fn board_task(
     closed_at: Option<Timestamp>,
 ) -> BoardTask {
     let (description, success_criteria) = state.details.get(&card.id).cloned().unwrap_or_default();
-    let projects = state.board.links.get(&card.id).cloned().unwrap_or_else(|| {
-        Some(card.project.clone())
-            .filter(|p| p.as_str() != api::NO_PROJECT)
-            .into_iter()
-            .collect()
+    let links = state.board.links.get(&card.id).cloned().unwrap_or_else(|| {
+        let main = Some(card.project.clone()).filter(|p| p.as_str() != api::NO_PROJECT);
+        main.into_iter().collect::<Vec<_>>().into()
     });
+    let projects = links.scope(&state.tree);
     let documents = if card.id.as_str() == BIG_TASK {
         &state.board.documents[..]
     } else {
@@ -91,6 +90,13 @@ pub(super) fn board_task(
         id: card.id.clone(),
         project_name: projects.first().map(|p| mock_project_name(p.as_str())),
         projects,
+        own_projects: links.projects,
+        group_names: links
+            .groups
+            .iter()
+            .map(|g| state.tree.name(g).unwrap_or(g.as_str()).to_owned())
+            .collect(),
+        groups: links.groups,
         title: card.title.clone(),
         description,
         success_criteria,

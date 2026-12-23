@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::task::{ProposalRecord, ScheduledLaunch, TaskRecord, TaskState};
-use crate::{ExecutionId, ExecutionStatus, KanbanColumn, ProjectId, TaskId};
+use crate::groups::task_scope;
+use crate::{ExecutionId, ExecutionStatus, KanbanColumn, ProjectId, ProjectTree, TaskId};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TaskBoard {
@@ -26,8 +27,13 @@ pub struct TaskBoard {
 
 impl TaskBoard {
     /// Assembles the board. Tasks being deleted are left out, and so is every reference
-    /// to a task that is gone (dependencies, to-do order).
-    pub fn new(states: impl IntoIterator<Item = TaskState>, todo_order: &[TaskId]) -> Self {
+    /// to a task or a group that is gone. The groups of `tree` say what a task linked to one
+    /// covers.
+    pub fn new(
+        states: impl IntoIterator<Item = TaskState>,
+        todo_order: &[TaskId],
+        tree: &ProjectTree,
+    ) -> Self {
         let mut board = Self::default();
         for state in states {
             let (Some(task), Some(record), false) = (state.task, state.record, state.deleting)
@@ -44,6 +50,8 @@ impl TaskBoard {
         let known: BTreeSet<TaskId> = board.tasks.keys().cloned().collect();
         for record in board.tasks.values_mut() {
             record.depends_on.retain(|d| known.contains(d));
+            record.groups.retain(|g| tree.groups.contains_key(g));
+            record.projects = task_scope(tree, &record.own_projects, &record.groups);
         }
         let mut seen = BTreeSet::new();
         board.todo_order = todo_order
@@ -56,7 +64,7 @@ impl TaskBoard {
         board
     }
 
-    /// The tasks linked to `project`.
+    /// The tasks that cover `project`.
     pub fn of_project<'a>(
         &'a self,
         project: &'a ProjectId,
@@ -122,6 +130,7 @@ mod tests {
             task: id.into(),
             title: format!("Task {id}"),
             projects: vec![project.into()],
+            groups: vec![],
             description: String::new(),
             success_criteria: vec![],
             ticket_url: None,
@@ -155,6 +164,7 @@ mod tests {
                 task("b", "web", vec![waits_for("a")]),
             ],
             &[],
+            &ProjectTree::default(),
         );
         let (a, b) = (TaskId::from("a"), TaskId::from("b"));
         let status = |e: &ExecutionId| match e.as_str() {
@@ -188,10 +198,33 @@ mod tests {
                 task("b", "api", vec![waits_for("a"), waits_for("ghost")]),
             ],
             &["a".into(), "b".into()],
+            &ProjectTree::default(),
         );
         assert_eq!(board.tasks.len(), 1);
         assert!(board.tasks[&TaskId::from("b")].depends_on.is_empty());
         assert_eq!(board.todo_order, [TaskId::from("b")]);
+    }
+
+    #[test]
+    fn a_task_linked_to_a_group_covers_what_the_group_holds() {
+        let linked = TaskEvent::ProjectsLinked {
+            projects: vec!["web".into()],
+            groups: vec!["shop".into(), "ghost".into()],
+        };
+        let mut tree = ProjectTree::default();
+        let covered = |tree: &ProjectTree| {
+            let board = TaskBoard::new([task("a", "api", vec![linked.clone()])], &[], tree);
+            board.tasks[&TaskId::from("a")].clone()
+        };
+        assert!(covered(&tree).groups.is_empty());
+        tree.create(&"shop".into(), "Shop", None, &[], &["api".into()]);
+        assert_eq!(covered(&tree).projects, ["web".into(), "api".into()]);
+        // The group fills up: the task follows.
+        tree.place(&"cart".into(), Some(&"shop".into()));
+        let record = covered(&tree);
+        assert_eq!(record.projects.len(), 3);
+        assert_eq!(record.main_project(), Some(&"web".into()));
+        assert_eq!(record.own_projects, ["web".into()]);
     }
 
     #[test]
@@ -203,6 +236,7 @@ mod tests {
                 task("c", "api", vec![]),
             ],
             &["c".into(), "ghost".into(), "a".into(), "c".into()],
+            &ProjectTree::default(),
         );
         assert_eq!(board.todo_order, [TaskId::from("c")]);
         assert_eq!(board.todo_rank(&"c".into()), Some(0));

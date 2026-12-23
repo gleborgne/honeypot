@@ -10,6 +10,7 @@ mod conversation;
 mod deletion;
 mod documents;
 mod executions;
+mod groups;
 mod inbox;
 mod place_files;
 mod places;
@@ -64,6 +65,7 @@ pub fn routes() -> Router<AppState> {
         // Projects
         .route("/projects", get(projects::list).post(projects::add))
         .route("/projects/{project}", delete(projects::remove))
+        .merge(group_routes())
         .merge(config_routes())
         // Catalog
         .route("/catalog/agents", get(catalog::agents))
@@ -185,6 +187,19 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// The places where a task works, their files, and the actions on them.
+/// The groups the projects are arranged in.
+fn group_routes() -> Router<AppState> {
+    Router::new()
+        .route("/groups", get(groups::tree).post(groups::create))
+        .route("/groups/restore", post(groups::restore))
+        .route(
+            "/groups/{group}",
+            axum::routing::patch(groups::rename).delete(groups::remove),
+        )
+        .route("/groups/{group}/place", put(groups::move_group))
+        .route("/projects/{project}/place", put(groups::place_project))
+}
+
 fn place_routes() -> Router<AppState> {
     Router::new()
         .route("/tasks/{task}/places", get(places::list))

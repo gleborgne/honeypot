@@ -29,13 +29,16 @@ use thread::{asking_agent, sample_thread, thread};
 /// The task with every kind of content.
 pub const BIG_TASK: &str = "t-vague";
 
+/// The task linked to a group of projects.
+pub const GROUP_TASK: &str = "t-certificats";
+
 /// The parts of the demo tasks the cards do not hold.
 pub(super) struct Demo {
     documents: Vec<DocumentDetail>,
     /// Entries of the threads, besides the ones read from the cards and the decisions.
     threads: Vec<(TaskId, ThreadEntry)>,
     /// Links changed in the demo, or tasks linked to several projects.
-    pub(super) links: BTreeMap<TaskId, Vec<ProjectId>>,
+    pub(super) links: BTreeMap<TaskId, Links>,
     next_entry: u32,
 }
 
@@ -44,13 +47,23 @@ impl Demo {
         Self {
             documents: sample_documents(),
             threads: sample_thread(),
-            links: BTreeMap::from([(
-                TaskId::from(BIG_TASK),
-                vec![
-                    ProjectId::from("inwink-front"),
-                    ProjectId::from("inwink-ui"),
-                ],
-            )]),
+            links: BTreeMap::from([
+                (
+                    TaskId::from(BIG_TASK),
+                    vec![
+                        ProjectId::from("inwink-front"),
+                        ProjectId::from("inwink-ui"),
+                    ]
+                    .into(),
+                ),
+                (
+                    TaskId::from(GROUP_TASK),
+                    Links {
+                        projects: Vec::new(),
+                        groups: vec!["g-inwink".into()],
+                    },
+                ),
+            ]),
             next_entry: 1,
         }
     }

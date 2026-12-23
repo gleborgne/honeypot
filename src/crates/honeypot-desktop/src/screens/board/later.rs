@@ -5,7 +5,7 @@ use gpui_kit::*;
 use honeypot_core::ProjectId;
 
 use super::cards::columns;
-use super::{divided, group_heading, mono_label, projects_text};
+use super::{divided, group_heading, mono_label};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::decisions;
@@ -127,7 +127,7 @@ fn draft(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(mono_label(projects_text(task)))
+                    .child(mono_label(honeypot_view::board::linked_text(task)))
                     .child(muted(row.when.clone()).flex_none()),
             ),
     )
@@ -198,7 +198,13 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
                 cx,
                 move |client| client.accept_proposal(&id),
                 move |this, task, _, cx| {
-                    this.launch = Some(LaunchDialog::new(task, title, projects, None, &this.store));
+                    this.launch = Some(LaunchDialog::new(
+                        task,
+                        title,
+                        projects.into(),
+                        None,
+                        &this.store,
+                    ));
                     cx.notify();
                 },
             );

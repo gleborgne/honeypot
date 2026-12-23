@@ -25,6 +25,7 @@ const WORKERS: usize = 4;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum Key {
     Projects,
+    Groups,
     Counters,
     Kanban,
     ClosedTasks,
@@ -64,6 +65,7 @@ pub(super) enum Key {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Value {
     Projects(Vec<ProjectSummary>),
+    Groups(honeypot_core::ProjectTree),
     Counters(Counters),
     Kanban(Vec<TaskCard>),
     ClosedTasks(Vec<ClosedTask>),
@@ -100,6 +102,7 @@ pub(super) enum Value {
 fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
     Ok(match key {
         Key::Projects => Value::Projects(client.projects()?),
+        Key::Groups => Value::Groups(client.project_tree()?),
         Key::Counters => Value::Counters(client.counters()?),
         Key::Kanban => Value::Kanban(client.kanban()?),
         Key::ClosedTasks => Value::ClosedTasks(client.closed_tasks()?),

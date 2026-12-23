@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{EditorState, TextareaState};
 use gpui_kit::*;
-use honeypot_core::ProjectId;
+use honeypot_core::{GroupId, ProjectId};
 
 use crate::app::{Route, Shell};
 use crate::screens::project_form::{FormTarget, ProjectForm};
@@ -90,6 +90,8 @@ pub struct Detail {
 
 /// The creation form.
 pub struct Create {
+    /// The group it goes in once created.
+    group: Option<GroupId>,
     form: ProjectForm,
     prompt: Entity<TextareaState>,
     diagnostics: Vec<ConfigDiagnostic>,
@@ -110,6 +112,13 @@ pub struct SettingsState {
     demo: Option<String>,
     /// The page scroll, so a demo can show the bottom of the page.
     scroll: ScrollHandle,
+}
+
+/// The project being created will go in this group.
+pub fn create_in(shell: &mut Shell, group: GroupId) {
+    if let Some(create) = shell.settings.create.as_mut() {
+        create.group = Some(group);
+    }
 }
 
 /// The form of `target`, to change it from a callback.

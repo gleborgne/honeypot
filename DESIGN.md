@@ -61,20 +61,22 @@ a task) but it is never the default path. When in doubt, remove what invites the
 
 ## Navigation
 
-The header has the logo, a two-way switch (icon + label at every width) and, on the right, the
+The header has the logo, a three-way switch (icon + label at every width) and, on the right, the
 service chip (only when the service has a problem), the settings button and "New task".
 
 | Entry | Route | Content |
 |---|---|---|
 | **Tableau / Board** (default) | `Board` | Every task at a glance, what waits for you first. |
 | **Fil / Thread** | `Thread` | One task: its conversation, its agents, its description and documents. |
+| **Projets / Projects** | `Projects` | The tree of the groups and the projects, with the tasks under each project. |
 | **Configuration** (icon button) | `Settings` and siblings | Projects, agents, orchestrations, chats, this machine, concierge (sub-navigation on the left). Comes back to the page you left. |
 
-Shortcuts Ctrl+1 … Ctrl+3 follow this order; Ctrl+N is "New task". The review and the technical
+Shortcuts Ctrl+1 … Ctrl+4 follow this order; Ctrl+N is "New task". The review and the technical
 details of a run are reached from a task; they are not header entries.
 
-A project is a label and a filter, not a place. The project filter sits on the Board, on top of
-the task list of the Thread, and in the Configuration (agents, orchestrations, chats).
+For the tasks, a project or a group is a label and a filter. The filter shows the tree of the groups,
+with a search. It sits on the Board, on top of the task list of the Thread, and in the Configuration
+(agents, orchestrations, chats), where only a project can be chosen.
 
 ## Board
 
@@ -98,6 +100,25 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   at most when open. It holds the tasks not started (the last line written in them, a launch icon),
   then the tasks the agents propose.
 - Tasks stopped together offer one "resume all" button.
+
+## Projects
+
+- One tree: groups, groups inside groups, projects as leaves, tasks under the projects. A thin
+  vertical line per level. Groups before projects, both by name; "Tasks without a project" at the end.
+- Four columns of counts, those of the Board: your turn, moving, waiting, later. A project that
+  waits for you has its count on amber, and says in one sentence what for. A zero is left blank.
+- Groups start open, projects folded, the finished tasks folded under "3 finished". The folds are
+  remembered. "In progress only" hides the projects where nothing is left to do.
+- A task is one line: status (written once, on the first of its kind), title, sentence, progress,
+  since when. A task linked to a group is right under that group. A task linked to several projects
+  shows under each of them, with "also in…", and counts once in their common group.
+- **"+" on a project** opens a box under it: Create, or Create and launch. "More options" opens the
+  New task page with the same text and links.
+- **"…" menus** hold the rest. Group: new task, its tasks on the Board, new project here, new group
+  inside, rename, move, undo. Project: its tasks, settings, move, remove from HoneyPot.
+- **Moving**: drag a line onto a group, or "Move to…", which shows the tree without the impossible
+  places. **Undoing a group** destroys nothing: its content goes up one level. Both answer with a
+  notice at the bottom that offers "Undo".
 
 ## Thread
 
@@ -153,17 +174,20 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   command per row. The rows that act stand out; the ones that only read are grey, and folded when
   there are many. Under the buttons, exactly what "Always" will remember.
 - **Description**: the description, then the documents the agents published, their notes
-  (folded), the linked projects, the name and criteria, and "Delete the task". A document opens in
+  (folded), the linked projects and groups, the name and criteria, and "Delete the task". A document opens in
   place too: its points to handle, or its text.
 
 ## New task, preparation, deletion
 
-- **New task** is a page with one box: what to do, files (paste, drop or attach), projects, who
+- **Links**: a task is linked to projects, to groups, or to both. Each is a chip (a folder icon marks
+  a group); "+" opens the tree, with a search. A linked group covers all its projects, also those
+  that join it later: they read "in the group" in the tree and cannot be ticked one by one.
+- **New task** is a page with one box: what to do, files (paste, drop or attach), links, who
   does it (one agent or a recipe). **Create** keeps the task for later; **Create and launch**
   starts it at once. The name is the first line of the text. Files are uploaded after the creation;
   if one fails, the task is kept and is not launched.
 - **Prepare** is the page of a task never launched, shown in place of its thread: name, what to do,
-  files, projects, then folded options (planned launch, dependencies, success criteria, working
+  files, links, then folded options (planned launch, dependencies, success criteria, working
   mode, repos, ticket). It saves on its own shortly after you stop typing. The top bar holds back,
   delete, who does the work and **Launch**.
 - **Delete the task** first says what would be lost (uncommitted files, unmerged commits) before
@@ -215,6 +239,7 @@ the wheel moves the page.
 | Screen | Purpose | Mockup |
 |---|---|---|
 | Board | Every task, decisions first | none (`Kanban.dc.html` is superseded) |
+| Projects | Tree of the groups, projects and tasks | none |
 | Thread | Conversation, agents, description and documents of one task | none |
 | New task | One box, launch now or keep for later | `NouvelleTache.dc.html` (older form) |
 | Prepare | A task never launched | none |
@@ -223,7 +248,7 @@ the wheel moves the page.
 | Configuration: chats | Free chats | `Chat.dc.html` |
 | Configuration: orchestrations | Browse and edit orchestrations | `Orchestrations.dc.html` |
 | Configuration: projects | Repos, harnesses, limits, permissions | `Projet.dc.html` |
-| Header | Logo, Board/Thread switch, settings, "New task" | `Header.dc.html` (older) |
+| Header | Logo, Board/Thread/Projects switch, settings, "New task" | `Header.dc.html` (older) |
 
 The mockups predate the Identity, Navigation, Board and Thread sections above. Where they
 disagree, this file wins.
@@ -311,8 +336,8 @@ disagree, this file wins.
   tab stop. A custom clickable div goes through `components::focusable(div().id(..))`. A
   disabled element sets `.tab_stop(false)`. Tab / Shift+Tab move between them (gpui-kit root);
   Enter and Space fire `on_click`.
-- **App shortcuts** (`app::bind_keys`, context `HoneyPot`): Ctrl+N new task, Ctrl+1 … Ctrl+3
-  Board, Thread, Configuration, Esc closes the open dialog (`Shell::close_top_dialog`). On macOS
+- **App shortcuts** (`app::bind_keys`, context `HoneyPot`): Ctrl+N new task, Ctrl+1 … Ctrl+4
+  Board, Thread, Projects, Configuration, Esc closes the open dialog (`Shell::close_top_dialog`). On macOS
   the `primary!` macro turns Ctrl into Cmd.
 - **Screen shortcuts.** A screen that wants its own keys (A/R to approve or reject, J/K to move):
   1. declare `actions!(thread, [NextTask, PreviousTask])` in the screen module and a
