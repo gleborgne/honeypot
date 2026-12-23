@@ -85,12 +85,12 @@ pub(super) fn form_view(
                 div()
                     .flex()
                     .gap_4()
-                    .child(div().flex_1().child(field(
+                    .child(div().flex_1().min_w_0().child(field(
                         tr("ui.agents.model"),
                         Some(tr("ui.catalog.agent.model_hint")),
                         model,
                     )))
-                    .child(div().flex_1().child(field(
+                    .child(div().flex_1().min_w_0().child(field(
                         tr("ui.agents.effort"),
                         Some(tr("ui.catalog.agent.effort_hint")),
                         efforts,

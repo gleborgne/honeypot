@@ -7,7 +7,7 @@ use gpui_kit::*;
 use super::pickers::{self, Menu, below, menu_box, menu_row, menu_title};
 use crate::app::Shell;
 use crate::harness_models::{self, Failure};
-use crate::screens::global_settings::harness_label;
+use crate::screens::catalog_kit::harness_label;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_view::engine_choice::{self, EffortNote};
