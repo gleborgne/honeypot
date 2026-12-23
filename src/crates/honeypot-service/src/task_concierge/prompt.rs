@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use super::facts::facts;
 use super::{News, STUCK_LOG_EVENTS};
 
 /// `r1/dev-2`: the agent, with the number of its run in the task.
@@ -201,7 +202,12 @@ fn write_agents(core: &Core, record: &TaskRecord, labels: &[(String, AgentRef)],
             run.orchestration,
             status.as_deref().unwrap_or("unknown")
         );
-        for info in core.engine.agents(&run.execution) {
+        let agents = core.engine.agents(&run.execution);
+        // Read from the journal: only worth it for a run with agents.
+        let state = (!agents.is_empty())
+            .then(|| core.exec_state(&run.execution))
+            .flatten();
+        for info in agents {
             let agent = AgentRef {
                 execution: run.execution.clone(),
                 agent: info.id.to_string(),
@@ -234,6 +240,12 @@ fn write_agents(core: &Core, record: &TaskRecord, labels: &[(String, AgentRef)],
                 let _ = write!(out, ", waits for the answer to {label}");
             }
             out.push('\n');
+            let seen = state
+                .as_ref()
+                .and_then(|st| facts(st, info.id.as_str(), core.now()));
+            if let Some(seen) = seen {
+                let _ = writeln!(out, "    seen: {seen}");
+            }
         }
     }
 }

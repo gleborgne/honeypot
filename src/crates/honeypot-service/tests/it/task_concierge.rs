@@ -243,11 +243,13 @@ async fn a_slow_concierge_does_not_keep_a_question() {
 async fn it_sorts_the_messages_written_to_the_task() {
     let env = Env::new();
     let (s, analyst) = Setup::with_analyst(&env, HOLD).await;
+    analyst.uses("Bash", 1);
     let sent = s.write("Measure the mobile pages first.").await;
     assert_eq!(sent["to"], Value::Null);
     let concierge = s.puppets.wait("concierge", 0).await;
     let prompt = concierge.prompts().remove(0);
     assert!(prompt.contains("The human wrote to the task"), "{prompt}");
+    assert!(prompt.contains("    seen: "), "{prompt}");
     let nobody = json!({ "agent": "r7/dev-1", "text": "Mobile first." });
     concierge.refused("message_agent", nobody).await;
     let to = json!({ "agent": "r1/fake-analyst-2", "text": "Mobile first." });

@@ -35,6 +35,7 @@ use crate::error::ApiError;
 #[cfg(doc)]
 use tools::check_quote;
 
+mod facts;
 mod messages;
 mod prompt;
 mod tools;
@@ -91,7 +92,9 @@ stop. Do nothing else.
 
 ## A message of the human
 - A question about the task (where are we, who does what): answer with `reply`, from the state. \
-`read_document` and `read_result` give more when the state is not enough.
+The line `seen` of an agent is what HoneyPot observed: running is not done, and what is not there \
+is unknown. Say so rather than guess. `read_document` and `read_result` give more. Do not write to \
+an agent only to learn where it is.
 - An instruction or information for the agents: hand it over with `message_agent`, complete, to \
 the agent it concerns; to the agent in charge when it is about the whole task or when you \
 hesitate. The human sees who got it: do not repeat it with `reply`.
