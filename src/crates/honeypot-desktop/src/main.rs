@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! honeypot-desktop [--mock] [--url http://127.0.0.1:7420] [--token <token>] [--lang fr|en] [--screen <name>]
-//!                  [--task <id> [--execution <id>]] [--window <W>x<H>] [--theme light|dark] [--quiet]
+//!                  [--task <id> [--execution <id>]] [--window <W>x<H>] [--theme system|light|dark] [--quiet]
 //! ```
 //!
 //! `--quiet` is for the checks run on a hidden desktop (`quiet.rs`).
@@ -86,7 +86,7 @@ use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::mock::MockClient;
 use honeypot_ui::i18n::tr;
-use honeypot_view::theme::Theme;
+use honeypot_view::appearance::Appearance;
 use screens::thread::Leave;
 use service_process::Supervisor;
 
@@ -119,8 +119,8 @@ struct Args {
     url: Option<String>,
     token: Option<String>,
     lang: Option<String>,
-    /// `--theme dark`.
-    dark: bool,
+    /// `--theme`: the look for this run, instead of the one this machine remembers.
+    theme: Option<Appearance>,
     screen: Option<String>,
     task: Option<String>,
     execution: Option<String>,
@@ -144,7 +144,10 @@ fn parse_args() -> Args {
             "--url" => args.url = it.next(),
             "--token" => args.token = it.next(),
             "--lang" => args.lang = it.next(),
-            "--theme" => args.dark = it.next().as_deref() == Some("dark"),
+            "--theme" => match it.next().as_deref().and_then(Appearance::from_name) {
+                Some(theme) => args.theme = Some(theme),
+                None => eprintln!("honeypot-desktop: `--theme` expects system, light or dark"),
+            },
             "--screen" => args.screen = it.next(),
             "--task" => args.task = it.next(),
             "--execution" => args.execution = it.next(),
@@ -209,7 +212,7 @@ fn show_window(cx: &mut App) {
             cx.set_global(MainShell(shell.downgrade()));
             let asked = shell.downgrade();
             let _ = handle.update(cx, |_, window, cx| {
-                appearance::follow(window);
+                appearance::follow(window, cx);
                 window.on_window_should_close(cx, move |_, cx| {
                     let may = asked.update(cx, |shell, cx| {
                         screens::thread::may_leave(shell, Leave::Window, cx)
@@ -334,12 +337,9 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             honeypot_ui::fonts::register(cx);
-            let theme = if args.dark {
-                Theme::dark()
-            } else {
-                Theme::light()
-            };
-            appearance::apply(theme, cx);
+            // The pictures of the mock screens must not depend on the system.
+            let theme = args.theme.or(args.mock.then_some(Appearance::Light));
+            appearance::start(theme.unwrap_or_else(prefs::appearance), cx);
             // Ctrl+N, Ctrl+1 … Ctrl+4, Esc, and the shortcuts of each screen.
             app::bind_keys(cx);
             cx.set_global(Config {

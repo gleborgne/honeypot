@@ -143,6 +143,7 @@ app_icons! {
     // Configuration sub-navigation.
     Folder => Folder,
     Machine => Monitor,
+    Appearance => Palette,
     // Diff layouts (review).
     DiffUnified => Rows2,
     DiffSplit => Columns2,

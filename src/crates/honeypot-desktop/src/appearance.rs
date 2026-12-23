@@ -4,12 +4,44 @@
 use gpui_kit::component::{Theme as KitTheme, ThemeMode};
 use gpui_kit::*;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::appearance::Appearance;
 use honeypot_view::theme::{Theme, active, set_active};
 
-use crate::code_colors;
+use crate::{code_colors, prefs};
+
+/// The look the app has now.
+struct Chosen(Appearance);
+
+impl Global for Chosen {}
+
+pub fn chosen(cx: &App) -> Appearance {
+    cx.global::<Chosen>().0.clone()
+}
+
+/// Gives the app its first look, before any window opens.
+pub fn start(choice: Appearance, cx: &mut App) {
+    cx.set_global(Chosen(choice));
+    apply_chosen(cx);
+}
+
+/// The human chose a look: it shows at once, and this machine remembers it.
+pub fn choose(choice: Appearance, window: &Window, cx: &mut App) {
+    prefs::set_appearance(choice.clone());
+    start(choice, cx);
+    title_bar(window);
+}
+
+fn apply_chosen(cx: &mut App) {
+    let system_is_dark = matches!(
+        cx.window_appearance(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    );
+    apply(chosen(cx).theme(system_is_dark), cx);
+    cx.refresh_windows();
+}
 
 /// Draws everything with `theme` from now on.
-pub fn apply(theme: Theme, cx: &mut App) {
+fn apply(theme: Theme, cx: &mut App) {
     let mode = if theme.dark {
         ThemeMode::Dark
     } else {
@@ -77,11 +109,14 @@ fn dress(kit: &mut KitTheme) {
     colors.overlay = theme::scrim();
 }
 
-/// Keeps the title bar of `window` in the active theme.
-pub fn follow(window: &mut Window) {
+/// Keeps `window` in the chosen look, also when the system goes from light to dark.
+pub fn follow(window: &mut Window, cx: &mut App) {
+    // The system may have changed while no window was open.
+    apply_chosen(cx);
     title_bar(window);
     window
         .observe_window_appearance(|window, cx| {
+            apply_chosen(cx);
             // GPUI gives the title bar the colors of the system right after this call.
             window
                 .spawn(cx, async |cx| {

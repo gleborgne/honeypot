@@ -91,6 +91,10 @@ impl Render for Shell {
                     let page = global_settings::render(self, window, cx);
                     config::render(self, page, window, cx)
                 }
+                Route::Appearance => {
+                    let page = crate::screens::appearance::render(cx);
+                    config::render(self, page, window, cx)
+                }
                 Route::Concierge => {
                     let page = concierge::render(self, window, cx);
                     config::render(self, page, window, cx)

@@ -104,6 +104,7 @@ impl NavTarget {
             Route::Projects => Self::Projects,
             Route::Settings
             | Route::GlobalSettings
+            | Route::Appearance
             | Route::Agents
             | Route::Orchestrations
             | Route::Chats
@@ -138,6 +139,8 @@ pub enum Route {
     Settings,
     /// Settings of the machine: root folder, language, notifications, harnesses.
     GlobalSettings,
+    /// The look of the app: its theme.
+    Appearance,
 }
 
 impl Route {
@@ -166,6 +169,7 @@ impl Route {
             "settings" => Self::Settings,
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "global-settings" => Self::GlobalSettings,
+            "appearance" => Self::Appearance,
             "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
                 Self::Concierge
             }

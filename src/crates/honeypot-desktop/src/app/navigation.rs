@@ -74,7 +74,7 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
-            Route::Board | Route::Projects => {}
+            Route::Board | Route::Projects | Route::Appearance => {}
         }
     }
 

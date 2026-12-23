@@ -136,6 +136,7 @@ app_icons! {
     // Configuration sub-navigation.
     Folder,
     Machine,
+    Appearance,
     // Diff layouts (review).
     DiffUnified,
     DiffSplit,
