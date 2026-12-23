@@ -208,6 +208,13 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **Links**: a task is linked to projects, to groups, or to both. Each is a chip (a folder icon marks
   a group); "+" opens the tree, with a search. A linked group covers all its projects, also those
   that join it later: they read "in the group" in the tree and cannot be ticked one by one.
+- **What to do is a Markdown editor**, the same one (`markdown_box`) in New task, Prepare and the
+  task description. Its bar of icons writes the Markdown: heading, bold (Ctrl+B), italic (Ctrl+I),
+  the three lists, quote, code, link, attach a file; the eye at the right shows the result. Enter
+  goes on with a list and ends it on an empty point.
+- **A pasted screenshot goes into the text**, on its own line at the cursor, and is drawn under
+  that line while you write. Moving or removing the line moves or removes the picture; a click on
+  it enlarges it. Other files stay chips under the text.
 - **New task** is a page with one box: what to do, files (paste, drop or attach), links, who
   does it (one agent or a recipe). **Create** keeps the task for later; **Create and launch**
   starts it at once. The name is the first line of the text. Files are uploaded after the creation;
@@ -246,7 +253,7 @@ the wheel moves the page.
   followed by a hint, an unsaved dot with its label, then `undo` (discard the changes) and
   `save` (Ctrl+S), which is disabled while nothing has changed.
 - Empty: a short invitation and a "Write the description" button.
-- Write mode is a Markdown editor with syntax highlighting. **Ctrl+V of an image** or a drop of
+- Write mode is the Markdown editor of New task, with its bar of icons. **Ctrl+V of an image** or a drop of
   png/jpg/gif/webp files inserts `![capture N](attachments/capture-N.png)` on its own line at
   the cursor. The upload runs in the background and shows "Uploading…" under the editor. A
   taken name retries with the next N. On failure the line is removed and an error stays until
@@ -258,8 +265,8 @@ the wheel moves the page.
 - Images strip: "Images · N" thumbnails of the task's files. A click enlarges the image, or
   inserts its link in Write mode. A `trash` overlay asks for confirmation before deleting.
 - A closed task is read-only: Preview only, no delete.
-- New task and Prepare take any file type, shown as chips; a pasted screenshot is named
-  `capture-N`.
+- New task and Prepare take any file type: a picture gets its line in the text, any other file is
+  a chip. A pasted screenshot is named `capture-N`.
 
 ## Screens
 

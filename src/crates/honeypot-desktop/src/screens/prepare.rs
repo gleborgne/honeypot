@@ -17,6 +17,7 @@ use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::markdown_box::{BoxView, MarkdownBox};
 use honeypot_ui::theme::{self, c};
 
 mod autosave;
@@ -39,7 +40,9 @@ const SAVE_AFTER: Duration = Duration::from_millis(700);
 pub struct PrepareState {
     task: Option<TaskId>,
     title: Entity<InputState>,
-    text: Entity<TextareaState>,
+    text: MarkdownBox,
+    /// The page shows `text`: on a started task the description has its own editor.
+    writing: bool,
     criteria: Entity<TextareaState>,
     /// What the service has.
     saved: Fields,
@@ -69,11 +72,7 @@ impl PrepareState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let title =
             cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.prepare.title_hint")));
-        let text = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(7, 22)
-                .placeholder(tr("ui.new.placeholder"))
-        });
+        let text = MarkdownBox::new(tr("ui.new.placeholder"), window, cx);
         let criteria = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(3, 10)
@@ -84,7 +83,14 @@ impl PrepareState {
         let dep_search =
             cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.new_task.depends_search")));
         cx.subscribe_in(&title, window, Self::typed).detach();
-        cx.subscribe_in(&text, window, Self::typed_area).detach();
+        cx.subscribe_in(
+            text.editor(),
+            window,
+            |shell: &mut Shell, _, event: &InputEvent, window, cx| {
+                edited(shell, event, window, cx);
+            },
+        )
+        .detach();
         cx.subscribe_in(&criteria, window, Self::typed_area)
             .detach();
         cx.subscribe_in(
@@ -101,6 +107,7 @@ impl PrepareState {
             task: None,
             title,
             text,
+            writing: false,
             criteria,
             saved: Fields::default(),
             seen: Fields::default(),
@@ -145,7 +152,7 @@ impl PrepareState {
     fn fields(&self, cx: &App) -> Fields {
         Fields {
             title: self.title.read(cx).value().to_string(),
-            description: self.text.read(cx).value().to_string(),
+            description: self.text.value(cx),
             criteria: lines(&self.criteria.read(cx).value()),
         }
     }
@@ -156,6 +163,12 @@ impl PrepareState {
             self.task = None;
         }
     }
+}
+
+/// The text of `task` when its page is the one being written.
+pub fn written(shell: &Shell, task: &TaskId) -> Option<MarkdownBox> {
+    let st = &shell.prepare;
+    (st.writing && st.task.as_ref() == Some(task)).then(|| st.text.clone())
 }
 
 fn block(title: &str, content: impl IntoElement) -> Div {
@@ -184,44 +197,37 @@ pub fn render(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     sync(shell, task, window, cx);
+    shell.prepare.writing = true;
     let shell: &Shell = shell;
     let st = &shell.prepare;
-    let weak = cx.weak_entity();
-    let text = Textarea::new(&st.text)
-        .aria_label(tr("ui.prepare.what"))
-        .on_paste(move |item, window, app| {
-            let files = description::incoming(item);
-            if files.is_empty() {
-                return false;
-            }
-            // After the paste action: the box is still busy with it.
-            let weak = weak.clone();
-            window.defer(app, move |window, app| {
-                let _ = weak.update(app, |shell, cx| receive(shell, files, window, cx));
-            });
-            true
-        });
-    let chips = shell
-        .store
-        .task(&task.id)
+    let card_of = shell.store.task(&task.id);
+    let pictures = card_of
+        .map(|card| description::pictures(shell, &card.project, &card.id, &st.text.value(cx)))
+        .unwrap_or_default();
+    let view = BoxView {
+        id: "prepare-text",
+        label: tr("ui.prepare.what"),
+        pictures,
+        on_paste: description::on_paste(receive, cx),
+        tools: vec![description::attach_tool("prepare-attach", receive, cx)],
+        toggle: true,
+        framed: true,
+        rows: 10,
+    };
+    let text = div()
+        .flex()
+        .flex_col()
+        .gap_1p5()
+        .child(st.text.view(view, window, cx))
+        .child(muted(tr("ui.files.hint")));
+    let chips = card_of
         .map(|card| description::chips(shell, card, cx))
         .unwrap_or_default();
-    let files = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .child(
-            square_button(
-                "prepare-attach",
-                AppIcon::Attach,
-                vec![tr("ui.files.add")],
-                SquareKind::Outline,
-            )
-            .on_click(cx.listener(|_, _, window, cx| description::pick_files(receive, window, cx))),
-        )
-        .children(chips)
-        .child(muted(tr("ui.files.hint")));
+    let failures = description::failures_box(shell, &task.id, cx);
+    let files = (!chips.is_empty() || failures.is_some()).then(|| {
+        let row = div().flex().flex_wrap().items_center().gap_2();
+        block("ui.prepare.files", row.children(chips)).children(failures)
+    });
     let projects = div()
         .flex()
         .flex_col()
@@ -239,10 +245,7 @@ pub fn render(
         .gap(px(22.))
         .p_6()
         .child(block("ui.prepare.what", text))
-        .child(
-            block("ui.prepare.files", files)
-                .children(description::failures_box(shell, &task.id, cx)),
-        )
+        .children(files)
         .child(block("ui.prepare.projects", projects));
     let notice = st.notice.map(|key| note(AppIcon::CircleAlert, tr(key)));
     div()

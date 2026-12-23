@@ -45,6 +45,14 @@ pub fn on_enlarge(cx: &mut App, show: impl Fn(Arc<Image>, &mut App) + 'static) {
     cx.set_global(Enlarge(Rc::new(show)));
 }
 
+/// Shows a picture large, over the window.
+pub fn enlarge(image: Arc<Image>, cx: &mut App) {
+    let show = cx.try_global::<Enlarge>().map(|e| Rc::clone(&e.0));
+    if let Some(show) = show {
+        show(image, cx);
+    }
+}
+
 #[derive(Clone)]
 enum Drawing {
     Pending,
@@ -199,12 +207,7 @@ fn picture(source: &str, image: Arc<Image>, width: f32, height: f32) -> Stateful
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(tip.clone())
-            .on_click(move |_, _, cx| {
-                let show = cx.try_global::<Enlarge>().map(|e| Rc::clone(&e.0));
-                if let Some(show) = show {
-                    show(Arc::clone(&large), cx);
-                }
-            }),
+            .on_click(move |_, _, cx| enlarge(Arc::clone(&large), cx)),
     );
     // The picture is out of the flow: its own pixels would make the frame taller.
     let picture = img(image).absolute().inset_0().size_full();

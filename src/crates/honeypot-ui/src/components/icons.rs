@@ -151,6 +151,16 @@ app_icons! {
     Discard => Undo,
     ImageUpload => ImageUp,
     ImageMissing => ImageOff,
+    // Formatting buttons of the Markdown editor.
+    FormatHeading => Heading,
+    FormatBold => Bold,
+    FormatItalic => Italic,
+    FormatBullets => List,
+    FormatNumbers => ListOrdered,
+    FormatTasks => ListTodo,
+    FormatQuote => TextQuote,
+    FormatCode => Code,
+    FormatLink => Link,
     // Concierge (spec §17): its settings page and the Board panel.
     Concierge => ConciergeBell,
     ChevronUp => ChevronUp,

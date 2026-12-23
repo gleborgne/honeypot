@@ -3,7 +3,7 @@
 use gpui_kit::*;
 
 use crate::app::Shell;
-use crate::screens::description::{self, Incoming};
+use crate::screens::description::{self, Incoming, LinkIn};
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use honeypot_client::board::BoardTask;
@@ -16,7 +16,9 @@ pub(super) fn receive(
     cx: &mut Context<Shell>,
 ) {
     if let Some(task) = shell.prepare.task.clone() {
-        description::attach(shell, &task, files, false, window, cx);
+        let (images, others): (Vec<_>, Vec<_>) = files.into_iter().partition(Incoming::is_image);
+        description::attach(shell, &task, images, LinkIn::Prepare, window, cx);
+        description::attach(shell, &task, others, LinkIn::Nothing, window, cx);
     }
 }
 

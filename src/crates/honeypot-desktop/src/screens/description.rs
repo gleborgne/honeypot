@@ -16,13 +16,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui_kit::component::input::EditorState;
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::{Shell, primary};
 use honeypot_client::description as model;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::markdown_box::MarkdownBox;
 
 mod deletion;
 mod editing;
@@ -33,10 +34,10 @@ mod uploads;
 
 pub use deletion::{close_dialog, delete_dialog};
 pub(crate) use editing::spawn;
-pub use files::{chips, failures_box, file_chip, first_image};
-pub use incoming::{Incoming, incoming, pick_files, take_drop};
+pub use files::{chips, failures_box, file_chip, first_image, pictures};
+pub use incoming::{Incoming, attach_tool, on_paste, take_drop};
 pub use panel::{demo_write, panel, unsaved_dot};
-pub use uploads::{attach, fail, upload};
+pub use uploads::{LinkIn, attach, fail, upload};
 
 actions!(description, [SaveDescription]);
 
@@ -66,10 +67,12 @@ struct Draft {
     mode: Mode,
 }
 
-/// An image on its way to the service.
+/// A file on its way to the service.
 struct Upload {
     task: TaskId,
     file: String,
+    /// The text that shows it.
+    link: LinkIn,
 }
 
 /// Asked before deleting a file.
@@ -89,7 +92,7 @@ pub struct DescriptionState {
     editing: bool,
     /// The saved text the draft started from.
     base: String,
-    editor: Entity<EditorState>,
+    editor: MarkdownBox,
     /// Drafts of the other tasks, with unsaved changes.
     drafts: HashMap<TaskId, Draft>,
     uploads: Vec<Upload>,
@@ -109,19 +112,13 @@ pub struct DescriptionState {
 
 impl DescriptionState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language("markdown")
-                .line_number(false)
-                .soft_wrap(true)
-                .placeholder(tr("ui.description.placeholder"))
-        });
+        let editor = MarkdownBox::new(tr("ui.description.placeholder"), window, cx);
         // Typing redraws the unsaved-change marks.
         cx.subscribe_in(
-            &editor,
+            editor.editor(),
             window,
-            |_: &mut Shell, _, event: &gpui_kit::component::input::InputEvent, _, cx| {
-                if matches!(event, gpui_kit::component::input::InputEvent::Change) {
+            |_: &mut Shell, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
                     cx.notify();
                 }
             },
@@ -148,7 +145,7 @@ impl DescriptionState {
     /// The task has unsaved changes in its description.
     pub fn is_dirty(&self, task: &TaskId, cx: &App) -> bool {
         if self.task.as_ref() == Some(task) {
-            return self.editing && model::is_dirty(&self.base, &self.editor.read(cx).value());
+            return self.editing && model::is_dirty(&self.base, &self.editor.value(cx));
         }
         self.drafts
             .get(task)

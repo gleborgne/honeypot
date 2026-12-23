@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
@@ -14,9 +14,11 @@ use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use crate::store::Store;
 use honeypot_client::board::NewTask;
+use honeypot_client::description as model;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::markdown_box::{BoxView, MarkdownBox, Pictures};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel;
 
@@ -24,7 +26,7 @@ use honeypot_view::viewmodel;
 const TITLE_CHARS: usize = 80;
 
 pub struct NewTaskState {
-    text: Entity<TextareaState>,
+    text: MarkdownBox,
     links: Links,
     /// The human chose the links: the default no longer changes them.
     links_chosen: bool,
@@ -42,17 +44,22 @@ struct Pending {
     name: String,
     file: Incoming,
     preview: Option<Arc<Image>>,
+    /// Shown in the text, by a link: taken out of the text, it is not sent. It is kept all the
+    /// same, for an undo that brings the link back.
+    inline: bool,
+}
+
+impl Pending {
+    fn is_sent(&self, text: &str) -> bool {
+        !self.inline || model::is_referenced(text, &self.name)
+    }
 }
 
 impl NewTaskState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let text = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(6, 18)
-                .placeholder(tr("ui.new.placeholder"))
-        });
+        let text = MarkdownBox::new(tr("ui.new.placeholder"), window, cx);
         cx.subscribe_in(
-            &text,
+            text.editor(),
             window,
             |shell: &mut Shell, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -109,7 +116,7 @@ impl NewTaskState {
         } else {
             format!("{}\n\n{}", draft.title, draft.description)
         };
-        self.text.update(cx, |i, cx| i.set_value(text, window, cx));
+        self.text.set_value(text, window, cx);
     }
 
     /// Goes on with a task begun in the Projects view.
@@ -123,24 +130,25 @@ impl NewTaskState {
         self.links = links;
         self.links_chosen = true;
         if !text.trim().is_empty() {
-            self.text.update(cx, |i, cx| i.set_value(text, window, cx));
+            self.text.set_value(text, window, cx);
         }
     }
 
     /// Puts the cursor in the box.
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Shell>) {
-        self.text.update(cx, |i, cx| i.focus(window, cx));
+        self.text.focus(window, cx);
     }
 }
 
-/// The name of a task from what the human wrote: its first line, cut at a word.
+/// The name of a task from what the human wrote: its first line with words, without its
+/// Markdown marks, cut at a word.
 pub(super) fn title_of(text: &str) -> String {
+    let text = model::without_images(text).replace("**", "");
     let line = text
         .lines()
         .map(|l| {
-            l.trim()
-                .trim_start_matches(['#', '-', '*', '>', ' '])
-                .trim()
+            let l = l.trim().trim_start_matches(['#', '-', '*', '>', ' ']);
+            l.strip_prefix("[ ] ").unwrap_or(l).trim()
         })
         .find(|l| !l.is_empty())
         .unwrap_or_default();
@@ -158,7 +166,12 @@ pub(super) fn title_of(text: &str) -> String {
 fn receive(shell: &mut Shell, files: Vec<Incoming>, window: &mut Window, cx: &mut Context<Shell>) {
     for file in files {
         let st = &mut shell.new_task;
-        let taken: Vec<String> = st.pending.iter().map(|p| p.name.clone()).collect();
+        let taken: Vec<String> = st
+            .pending
+            .iter()
+            .map(|p| p.name.clone())
+            .chain(model::referenced_files(&st.text.value(cx)))
+            .collect();
         let Some(name) = file.name(&taken) else {
             st.notice = Some("ui.description.error.type");
             continue;
@@ -172,20 +185,27 @@ fn receive(shell: &mut Shell, files: Vec<Incoming>, window: &mut Window, cx: &mu
                 window,
                 cx,
                 move |_| file.read().ok(),
-                move |shell, ready, _, _| {
+                move |shell, ready, _, cx| {
                     let Some(ready) = ready else { return };
                     let format =
                         ImageFormat::from_mime_type(&ready.media_type).unwrap_or(ImageFormat::Png);
                     if let Some(p) = shell.new_task.pending.iter_mut().find(|p| p.name == name) {
                         p.preview = Some(Arc::new(Image::from_bytes(format, ready.bytes)));
                     }
+                    cx.notify();
                 },
             );
+        }
+        let inline = file.is_image();
+        if inline {
+            let link = model::image_link(&name);
+            shell.new_task.text.insert_line(&link, window, cx);
         }
         shell.new_task.pending.push(Pending {
             name,
             file,
             preview,
+            inline,
         });
     }
     cx.notify();
@@ -220,12 +240,29 @@ pub(super) fn create(
     launch: Option<LaunchOptions>,
 ) -> ClientResult<Outcome> {
     let project = project.unwrap_or_else(|| ProjectId::from(api::NO_PROJECT));
+    let written = new.description.clone();
+    let mut text = written.clone();
     let task = client.add_task(new)?;
     let mut failed = Vec::new();
+    let mut renamed = Vec::new();
     for (name, file) in files {
-        if let Err(reason) = description::upload(client, &project, &task, &name, file) {
-            failed.push((name, reason));
+        match description::upload(client, &project, &task, &name, file) {
+            Ok(stored) if stored == name => {}
+            Ok(stored) => {
+                text = model::rename_link(&text, &name, &stored);
+                renamed.push(stored);
+            }
+            Err(reason) => {
+                text = model::remove_link_lines(&text, &name);
+                failed.push((name, reason));
+            }
         }
+    }
+    // The task exists: an error here would have the human create it a second time. The pictures
+    // whose link stays wrong are reported with the others.
+    if text != written && client.set_task_description(&project, &task, &text).is_err() {
+        let reason = "ui.description.error.upload";
+        failed.extend(renamed.into_iter().map(|name| (name, reason)));
     }
     // A run copies the files when it starts: they go first. One is missing: the human decides.
     let launched = launch
@@ -243,7 +280,7 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
     if st.busy {
         return;
     }
-    let text = st.text.read(cx).value().trim().to_owned();
+    let text = st.text.value(cx).trim().to_owned();
     let title = title_of(&text);
     if title.is_empty() {
         st.notice = Some("ui.new.need_text");
@@ -272,17 +309,18 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
     st.busy = true;
     st.notice = None;
     shell.store.error = None;
+    let project = scope.first().cloned();
+    let files = st
+        .pending
+        .iter()
+        .filter(|p| p.is_sent(&text))
+        .map(|p| (p.name.clone(), p.file.clone()))
+        .collect();
     let new = NewTask {
         title,
         description: text,
         links: st.links.clone(),
     };
-    let project = scope.first().cloned();
-    let files = st
-        .pending
-        .iter()
-        .map(|p| (p.name.clone(), p.file.clone()))
-        .collect();
     description::spawn(
         shell,
         window,
@@ -312,7 +350,7 @@ fn finish(
     let st = &mut shell.new_task;
     st.links_chosen = false;
     st.links = Links::default();
-    st.text.update(cx, |i, cx| i.set_value("", window, cx));
+    st.text.set_value("", window, cx);
     for pending in std::mem::take(&mut st.pending) {
         if let Some(image) = pending.preview {
             description::remember(shell, &outcome.task, &pending.name, image);
@@ -337,15 +375,18 @@ fn finish(
     cx.notify();
 }
 
-/// Demo: a line of text and a pasted screenshot.
+/// Demo: a piece of work written with some formatting, and a screenshot pasted in the middle.
 pub fn demo_paste(shell: &mut Shell, png: Vec<u8>, window: &mut Window, cx: &mut Context<Shell>) {
     // Demo data, like the mock's tasks (not UI text).
-    let text = "Dans le programme, les sessions ne sont pas triées par heure de début quand on \
-                change de jour. Il faut toujours les trier.";
-    shell
-        .new_task
-        .text
-        .update(cx, |i, cx| i.set_value(text, window, cx));
+    let before = "# Trier les sessions du programme\n\nLes sessions ne sont **pas triées** par \
+                  heure de début quand on change de jour :\n";
+    let after = "\nÀ faire :\n\n- [ ] trier par heure de début, *puis* par salle\n\
+                 - [ ] garder le tri quand on change de jour";
+    let text = shell.new_task.text.clone();
+    text.set_value(format!("{before}{after}"), window, cx);
+    text.editor().update(cx, |e, cx| {
+        e.set_selected_range(before.len()..before.len(), cx)
+    });
     receive(
         shell,
         vec![Incoming::Bytes {
@@ -358,16 +399,8 @@ pub fn demo_paste(shell: &mut Shell, png: Vec<u8>, window: &mut Window, cx: &mut
 }
 
 fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let mut row = div().flex().flex_wrap().items_center().gap_2().child(
-        square_button(
-            "new-attach",
-            AppIcon::Attach,
-            vec![tr("ui.files.add")],
-            SquareKind::Outline,
-        )
-        .on_click(cx.listener(|_, _, window, cx| description::pick_files(receive, window, cx))),
-    );
-    for pending in &shell.new_task.pending {
+    let mut row = div().flex().flex_wrap().items_center().gap_2();
+    for pending in shell.new_task.pending.iter().filter(|p| !p.inline) {
         let name = pending.name.clone();
         let large = pending.preview.clone();
         let mut chip = description::file_chip(
@@ -402,7 +435,7 @@ fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     row.child(muted(tr("ui.files.hint")))
 }
 
-pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let st = &shell.new_task;
     let scope = st.links.scope(&shell.store.tree);
     let launcher = pickers::chosen(&shell.store, &scope, st.launcher.as_deref());
@@ -428,23 +461,22 @@ pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> Any
             now.on_click(cx.listener(|this, _, window, cx| submit(this, true, window, cx))),
         )
     };
-    let weak = cx.weak_entity();
-    let text = Textarea::new(&st.text)
-        .appearance(false)
-        .aria_label(tr("ui.new.title"))
-        .text_size(px(16.))
-        .on_paste(move |item, window, app| {
-            let files = description::incoming(item);
-            if files.is_empty() {
-                return false;
-            }
-            // After the paste action: the box is still busy with it.
-            let weak = weak.clone();
-            window.defer(app, move |window, app| {
-                let _ = weak.update(app, |shell, cx| receive(shell, files, window, cx));
-            });
-            true
-        });
+    let pictures: Pictures = st
+        .pending
+        .iter()
+        .filter_map(|p| Some((p.name.clone(), p.preview.clone()?)))
+        .collect();
+    let view = BoxView {
+        id: "new-text",
+        label: tr("ui.new.title"),
+        pictures,
+        on_paste: description::on_paste(receive, cx),
+        tools: vec![description::attach_tool("new-attach", receive, cx)],
+        toggle: true,
+        framed: false,
+        rows: 10,
+    };
+    let text = st.text.view(view, window, cx);
     let notice = st.notice.map(|key| {
         div()
             .flex()
@@ -500,10 +532,10 @@ pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> Any
                 .flex_col()
                 .gap(px(18.))
                 .w_full()
-                .max_w(px(808.))
+                .max_w(px(908.))
                 .mx_auto()
                 .px_6()
-                .pt(px(96.))
+                .pt(px(48.))
                 .pb_10()
                 .child(
                     div()
@@ -520,6 +552,7 @@ pub fn render(shell: &mut Shell, _: &mut Window, cx: &mut Context<Shell>) -> Any
 #[cfg(test)]
 mod tests {
     use super::{Incoming, LaunchOptions, NewTask, ProjectId, TITLE_CHARS, create, mock, title_of};
+    use honeypot_client::ServiceClient;
     use honeypot_client::task_attachments::TaskAttachmentClient;
 
     #[test]
@@ -529,6 +562,11 @@ mod tests {
             "Trier les sessions"
         );
         assert_eq!(title_of("- une puce"), "une puce");
+        assert_eq!(title_of("- [ ] **trier** les dates"), "trier les dates");
+        assert_eq!(
+            title_of("![capture 1](attachments/capture-1.png)\nTrier"),
+            "Trier"
+        );
         assert_eq!(title_of("   \n"), "");
         let long = "Dans le programme, les sessions ne sont pas triées par heure de début quand \
                     on change de jour";
@@ -571,6 +609,17 @@ mod tests {
         let done = create(&client, new("b"), main(), files, launch()).unwrap();
         assert_eq!(done.failed.len(), 1);
         assert!(done.launched.is_none());
+
+        // A picture that cannot be read leaves no link behind.
+        let link = honeypot_client::description::image_link("x.png");
+        let task = NewTask {
+            description: format!("avant\n{link}\naprès"),
+            ..new("d")
+        };
+        let files = vec![("x.png".to_owned(), Incoming::File("no/such/x.png".into()))];
+        let done = create(&client, task, main(), files, None).unwrap();
+        let text = client.task_fields(&done.task).unwrap().description;
+        assert_eq!(text, "avant\naprès");
 
         let done = create(&client, new("c"), main(), vec![], None).unwrap();
         assert!(done.launched.is_none());

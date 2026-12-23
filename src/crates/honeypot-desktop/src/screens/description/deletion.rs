@@ -6,6 +6,7 @@ use honeypot_core::TaskId;
 use super::DeleteFile;
 use super::editing::{saved_text, spawn};
 use crate::app::Shell;
+use crate::screens::prepare;
 use honeypot_client::description as model;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -33,10 +34,14 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             let (project, task, file) = (project.clone(), task.clone(), file.clone());
             move |client| client.delete_task_attachment(&project, &task, &file)
         },
-        move |shell, result, _, cx| {
+        move |shell, result, window, cx| {
             match result {
                 Ok(()) => {
                     shell.description.confirm_delete = None;
+                    // A text that saves on its own would keep a link to nothing.
+                    if let Some(text) = prepare::written(shell, &task) {
+                        text.rewrite(|t| model::remove_link_lines(t, &file), window, cx);
+                    }
                     shell
                         .description
                         .local
@@ -77,7 +82,9 @@ pub fn ask_delete(shell: &mut Shell, task: &TaskId, file: &str, cx: &mut Context
     };
     let st = &shell.description;
     let text = if st.editing && st.task.as_ref() == Some(task) {
-        st.editor.read(cx).value().to_string()
+        st.editor.value(cx)
+    } else if let Some(text) = prepare::written(shell, task) {
+        text.value(cx)
     } else {
         saved_text(shell, task).unwrap_or_default()
     };

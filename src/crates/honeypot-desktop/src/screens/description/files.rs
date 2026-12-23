@@ -1,5 +1,6 @@
 //! The files of a task: thumbnails, chips and the failures box.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -86,14 +87,8 @@ fn tile(
         .on_click(cx.listener(move |this, _, window, cx| {
             if this.description.editing && this.description.mode == Mode::Write {
                 let link = model::image_link(&link_file);
-                let editor = this.description.editor.clone();
-                let text = editor.read(cx).value().to_string();
-                let cursor = editor.read(cx).cursor();
-                let insert = model::line_insertion(&text, cursor, &link);
-                editor.update(cx, |e, cx| {
-                    e.insert(insert, window, cx);
-                    e.focus(window, cx);
-                });
+                this.description.editor.insert_line(&link, window, cx);
+                this.description.editor.focus(window, cx);
             } else if let Some(image) = large.clone() {
                 this.lightbox = Some(image);
             }
@@ -350,4 +345,20 @@ pub(super) fn strip(
             .child(tiles);
     }
     Some(column)
+}
+
+/// The pictures a text shows, those already there, by file name.
+pub fn pictures(
+    shell: &Shell,
+    project: &ProjectId,
+    task: &TaskId,
+    text: &str,
+) -> HashMap<String, Arc<Image>> {
+    model::referenced_files(text)
+        .into_iter()
+        .filter_map(|file| match image_of(shell, project, task, &file) {
+            Thumb::Ready(image) => Some((file, image)),
+            Thumb::Loading | Thumb::Failed => None,
+        })
+        .collect()
 }

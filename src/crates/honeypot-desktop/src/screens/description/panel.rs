@@ -1,15 +1,13 @@
 //! The Description panel: toolbar, preview, editor and empty state.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui_kit::component::input::Editor;
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
 use super::editing::{discard, is_closed, save, saved_text, start_writing, sync};
-use super::files::{image_of, strip};
-use super::incoming::{incoming, take_drop};
+use super::files::{pictures, strip};
+use super::incoming::{attach_tool, on_paste, take_drop};
 use super::uploads::paste;
 use super::{KEY_CONTEXT, Mode, SaveDescription};
 use crate::app::Shell;
@@ -17,8 +15,7 @@ use honeypot_client::description as model;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::images::Thumb;
-use honeypot_ui::markdown::markdown;
+use honeypot_ui::markdown_box::{self, BoxView};
 use honeypot_ui::theme::{self, c};
 
 /// A two-state icon toggle (Write / Preview).
@@ -178,26 +175,9 @@ pub fn unsaved_dot() -> Div {
 
 /// The rendered Markdown, images inline.
 pub(super) fn preview(shell: &Shell, project: &ProjectId, task: &TaskId, text: &str) -> AnyElement {
-    let mut images: HashMap<String, Arc<Image>> = HashMap::new();
-    for file in model::referenced_files(text) {
-        let image = match image_of(shell, project, task, &file) {
-            Thumb::Ready(image) => image,
-            Thumb::Loading | Thumb::Failed => shell.description.blank.clone(),
-        };
-        images.insert(
-            format!("./{}{file}", model::ATTACHMENTS_DIR),
-            Arc::clone(&image),
-        );
-        images.insert(format!("{}{file}", model::ATTACHMENTS_DIR), image);
-    }
-    markdown("description-preview", text.to_owned())
-        .selectable(true)
-        .image_source(move |uri: &SharedUri| match images.get(uri.as_ref()) {
-            Some(image) => ImageSource::from(Arc::clone(image)),
-            None => ImageSource::from(uri.clone()),
-        })
-        .text_size(px(theme::TEXT_BODY))
-        .into_any_element()
+    let blank = Arc::clone(&shell.description.blank);
+    let pictures = pictures(shell, project, task, text);
+    markdown_box::page("description", text, pictures, Some(blank))
 }
 
 /// The invitation shown when the task has no description.
@@ -255,7 +235,7 @@ pub fn panel(
         shell.description.mode = Mode::Preview;
     }
     let st = &shell.description;
-    let draft = st.editor.read(cx).value().to_string();
+    let draft = st.editor.value(cx);
     let dirty = st.editing && model::is_dirty(&st.base, &draft);
     let saved = saved_text(shell, &task);
     let shown = if st.editing {
@@ -265,28 +245,18 @@ pub fn panel(
     };
     let body: AnyElement = match (st.mode, &shown) {
         (Mode::Write, _) if st.editing => {
-            let weak = cx.weak_entity();
-            let editor = Editor::new(&st.editor)
-                .aria_label(tr("ui.new_task.description"))
-                .on_paste(move |item, window, app| {
-                    let images = incoming(item);
-                    if images.is_empty() {
-                        return false;
-                    }
-                    // After the paste action: the editor is still busy with it.
-                    let weak = weak.clone();
-                    window.defer(app, move |window, app| {
-                        let _ = weak.update(app, |shell, cx| paste(shell, images, window, cx));
-                    });
-                    true
-                });
-            div()
-                .flex_1()
-                .min_h(px(96.))
-                .flex()
-                .flex_col()
-                .child(editor.h(px(340.)))
-                .into_any_element()
+            let view = BoxView {
+                id: "description-box",
+                label: tr("ui.new_task.description"),
+                pictures: pictures(shell, &project, &task, &draft),
+                on_paste: on_paste(paste, cx),
+                tools: vec![attach_tool("description-attach", paste, cx)],
+                toggle: false,
+                framed: true,
+                rows: 12,
+            };
+            let editor = st.editor.clone();
+            editor.view(view, window, cx).into_any_element()
         }
         (_, None) => muted(tr("ui.catalog.loading")).into_any_element(),
         (_, Some(text)) if text.trim().is_empty() => empty(&task, read_only, cx).into_any_element(),
@@ -326,6 +296,6 @@ pub fn demo_write(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &mu
     let st = &mut shell.description;
     st.editing = true;
     st.base = text.clone();
-    st.editor.update(cx, |e, cx| e.set_value(text, window, cx));
+    st.editor.set_value(text, window, cx);
     start_writing(shell, task, window, cx);
 }

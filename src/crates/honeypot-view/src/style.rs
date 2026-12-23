@@ -144,6 +144,16 @@ app_icons! {
     Discard,
     ImageUpload,
     ImageMissing,
+    // Formatting buttons of the Markdown editor.
+    FormatHeading,
+    FormatBold,
+    FormatItalic,
+    FormatBullets,
+    FormatNumbers,
+    FormatTasks,
+    FormatQuote,
+    FormatCode,
+    FormatLink,
     // Concierge (spec §17): its settings page and the Board panel.
     Concierge,
     ChevronUp,

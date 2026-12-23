@@ -45,7 +45,7 @@ pub(super) fn sync(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &m
     if let Some(previous) = st.task.take()
         && st.editing
     {
-        let text = st.editor.read(cx).value().to_string();
+        let text = st.editor.value(cx);
         if model::is_dirty(&st.base, &text) {
             st.drafts.insert(
                 previous,
@@ -64,8 +64,7 @@ pub(super) fn sync(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &m
             st.editing = true;
             st.mode = draft.mode;
             st.base = draft.base;
-            st.editor
-                .update(cx, |e, cx| e.set_value(draft.text, window, cx));
+            st.editor.set_value(draft.text, window, cx);
         }
         None => {
             st.editing = false;
@@ -87,11 +86,10 @@ pub(super) fn start_writing(
         let st = &mut shell.description;
         st.editing = true;
         st.base = saved.clone();
-        st.editor.update(cx, |e, cx| e.set_value(saved, window, cx));
+        st.editor.set_value(saved, window, cx);
     }
     shell.description.mode = Mode::Write;
-    let editor = shell.description.editor.clone();
-    editor.update(cx, |e, cx| e.focus(window, cx));
+    shell.description.editor.focus(window, cx);
     cx.notify();
 }
 
@@ -101,7 +99,7 @@ pub(super) fn discard(shell: &mut Shell, window: &mut Window, cx: &mut Context<S
     st.editing = false;
     st.mode = Mode::Preview;
     let base = std::mem::take(&mut st.base);
-    st.editor.update(cx, |e, cx| e.set_value(base, window, cx));
+    st.editor.set_value(base, window, cx);
     cx.notify();
 }
 
@@ -139,7 +137,7 @@ pub(super) fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     let Some(project) = shell.store.task(&task).map(|t| t.project.clone()) else {
         return;
     };
-    let text = st.editor.read(cx).value().to_string();
+    let text = st.editor.value(cx);
     shell.description.saving = true;
     cx.notify();
     let sent = text.clone();
@@ -158,7 +156,7 @@ pub(super) fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
                         .as_ref()
                         .is_some_and(|t| shell.cockpit.selected.as_ref() == Some(t))
                     {
-                        let current = st.editor.read(cx).value().to_string();
+                        let current = st.editor.value(cx);
                         // Typed while saving: the draft stays open on the newer text.
                         if current == text {
                             st.editing = false;

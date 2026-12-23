@@ -9,6 +9,7 @@ pub mod concierge;
 pub mod dropped_folder;
 pub mod engine_choice;
 pub mod explorer;
+pub mod markdown_edit;
 pub mod markdown_file;
 pub mod palette;
 pub mod project_picker;

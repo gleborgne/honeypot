@@ -92,6 +92,8 @@ pub(super) fn sync(
     cx: &mut Context<Shell>,
 ) {
     let board = Fields::of(task);
+    // Only the page of a task never started shows the text: it says so after this.
+    shell.prepare.writing = false;
     let same = shell.prepare.task.as_ref() == Some(&task.id);
     if !same {
         // The last keys of the previous task.
@@ -132,9 +134,7 @@ pub(super) fn sync(
         st.saved = board.clone();
         st.title
             .update(cx, |i, cx| i.set_value(board.title.clone(), window, cx));
-        st.text.update(cx, |i, cx| {
-            i.set_value(board.description.clone(), window, cx)
-        });
+        st.text.set_value(board.description.clone(), window, cx);
         st.criteria.update(cx, |i, cx| {
             i.set_value(board.criteria.join("\n"), window, cx)
         });

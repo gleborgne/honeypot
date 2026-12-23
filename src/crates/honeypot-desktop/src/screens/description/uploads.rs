@@ -5,11 +5,23 @@ use honeypot_core::{ProjectId, TaskId};
 
 use super::editing::{is_closed, spawn, start_writing};
 use super::incoming::Incoming;
-use super::{DescriptionState, Mode, Upload};
+use super::{Mode, Upload};
 use crate::app::Shell;
+use crate::screens::prepare;
 use honeypot_client::description as model;
 use honeypot_client::*;
 use honeypot_ui::i18n::{tr, trf};
+
+/// The text where the picture of an added file shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkIn {
+    /// Nowhere: the file goes with the task.
+    Nothing,
+    /// The description being written.
+    Description,
+    /// The page of a task never launched.
+    Prepare,
+}
 
 /// Uploads one file under `name`, or the next free name when it is taken meanwhile.
 /// The stored name, or the i18n key of the reason. Blocks: call it off the UI thread.
@@ -65,17 +77,17 @@ pub fn paste(
         if !shell.description.editing || shell.description.mode != Mode::Write {
             start_writing(shell, &task, window, cx);
         }
-        attach(shell, &task, images, true, window, cx);
+        attach(shell, &task, images, LinkIn::Description, window, cx);
     }
-    attach(shell, &task, others, false, window, cx);
+    attach(shell, &task, others, LinkIn::Nothing, window, cx);
 }
 
-/// Adds files to a task and uploads them. `link`: an image link goes in the text at the cursor.
+/// Adds files to a task and uploads them. `link`: the text that gets their link, at its cursor.
 pub fn attach(
     shell: &mut Shell,
     task: &TaskId,
     files: Vec<Incoming>,
-    link: bool,
+    link: LinkIn,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
@@ -95,9 +107,12 @@ pub fn attach(
         .map(|a| a.file)
         .collect();
     for image in files {
+        let prepared = prepare::written(shell, &task);
         let st = &mut shell.description;
-        let text = if st.editing && st.task.as_ref() == Some(&task) {
-            st.editor.read(cx).value().to_string()
+        let text = if let Some(text) = &prepared {
+            text.value(cx)
+        } else if st.editing && st.task.as_ref() == Some(&task) {
+            st.editor.value(cx)
         } else {
             String::new()
         };
@@ -122,10 +137,13 @@ pub fn attach(
             fail(shell, &task, "?", "ui.description.error.type");
             continue;
         };
-        if link {
-            let cursor = st.editor.read(cx).cursor();
-            let insert = model::line_insertion(&text, cursor, &model::image_link(&name));
-            st.editor.update(cx, |e, cx| e.insert(insert, window, cx));
+        let shows = match link {
+            LinkIn::Nothing => None,
+            LinkIn::Description => Some(st.editor.clone()),
+            LinkIn::Prepare => prepared,
+        };
+        if let Some(shows) = shows {
+            shows.insert_line(&model::image_link(&name), window, cx);
         }
         if let Some(preview) = image.preview_image() {
             st.local.insert((task.clone(), name.clone()), preview);
@@ -133,6 +151,7 @@ pub fn attach(
         st.uploads.push(Upload {
             task: task.clone(),
             file: name.clone(),
+            link,
         });
         let (p, t, n) = (project.clone(), task.clone(), name.clone());
         let of = task.clone();
@@ -171,6 +190,7 @@ fn finish_upload(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
+    let prepared = prepare::written(shell, of);
     let st = &mut shell.description;
     let Some(ix) = st
         .uploads
@@ -181,17 +201,13 @@ fn finish_upload(
     };
     let upload = st.uploads.remove(ix);
     let task = upload.task;
-    let edit = |st: &mut DescriptionState,
-                window: &mut Window,
-                cx: &mut Context<Shell>,
-                change: &dyn Fn(&str) -> String| {
-        if st.task.as_ref() == Some(&task) && st.editing {
-            let text = st.editor.read(cx).value().to_string();
-            let changed = change(&text);
-            if changed != text {
-                st.editor
-                    .update(cx, |e, cx| e.replace_all(changed, window, cx));
+    let mut edit = |change: &dyn Fn(&str) -> String| {
+        if upload.link == LinkIn::Prepare {
+            if let Some(text) = &prepared {
+                text.rewrite(change, window, cx);
             }
+        } else if st.task.as_ref() == Some(&task) && st.editing {
+            st.editor.rewrite(change, window, cx);
         } else if let Some(draft) = st.drafts.get_mut(&task) {
             draft.text = change(&draft.text);
         }
@@ -199,15 +215,13 @@ fn finish_upload(
     match result {
         Ok(stored) if stored == name => {}
         Ok(stored) => {
-            edit(st, window, cx, &|text| {
-                model::rename_link(text, name, &stored)
-            });
+            edit(&|text| model::rename_link(text, name, &stored));
             if let Some(image) = st.local.remove(&(task.clone(), name.to_owned())) {
                 st.local.insert((task.clone(), stored), image);
             }
         }
         Err(key) => {
-            edit(st, window, cx, &|text| model::remove_link_lines(text, name));
+            edit(&|text| model::remove_link_lines(text, name));
             st.local.remove(&(task.clone(), name.to_owned()));
             if key == "ui.description.error.closed" {
                 st.closed.insert(task.clone());

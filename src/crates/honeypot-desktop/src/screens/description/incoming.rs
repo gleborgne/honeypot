@@ -1,6 +1,7 @@
 //! Files pasted, dropped or picked, before they are read and checked.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -8,7 +9,9 @@ use gpui_kit::*;
 use crate::app::Shell;
 use crate::screens::add_folder;
 use honeypot_client::description as model;
+use honeypot_ui::components::{AppIcon, IconBtnKind, icon_button};
 use honeypot_ui::i18n::tr;
+use honeypot_ui::markdown_box::OnPaste;
 use honeypot_view::viewmodel;
 
 /// A file pasted, dropped or picked, before it is read and checked.
@@ -90,7 +93,7 @@ impl Incoming {
 
 /// The files of a clipboard item: copied images, then copied files. Text gives none (the paste
 /// stays a text paste).
-pub fn incoming(item: &ClipboardItem) -> Vec<Incoming> {
+fn incoming(item: &ClipboardItem) -> Vec<Incoming> {
     let mut out = Vec::new();
     for entry in item.entries() {
         match entry {
@@ -132,8 +135,32 @@ pub fn take_drop(
     }
 }
 
+/// The paste of an editor: files go to `receive`, text stays a text paste.
+pub fn on_paste(receive: Receive, cx: &Context<Shell>) -> OnPaste {
+    let weak = cx.weak_entity();
+    Rc::new(move |item, window, app| {
+        let files = incoming(item);
+        if files.is_empty() {
+            return false;
+        }
+        // After the paste action: the editor is still busy with it.
+        let weak = weak.clone();
+        window.defer(app, move |window, app| {
+            let _ = weak.update(app, |shell, cx| receive(shell, files, window, cx));
+        });
+        true
+    })
+}
+
+/// The "add a file" button of an editor.
+pub fn attach_tool(id: &'static str, receive: Receive, cx: &mut Context<Shell>) -> AnyElement {
+    icon_button(id, AppIcon::Attach, tr("ui.files.add"), IconBtnKind::Ghost)
+        .on_click(cx.listener(move |_, _, window, cx| pick_files(receive, window, cx)))
+        .into_any_element()
+}
+
 /// Opens the system file picker and hands over the chosen files.
-pub fn pick_files(receive: Receive, window: &mut Window, cx: &mut Context<Shell>) {
+fn pick_files(receive: Receive, window: &mut Window, cx: &mut Context<Shell>) {
     let chosen = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,

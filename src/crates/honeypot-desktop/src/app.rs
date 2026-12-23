@@ -79,6 +79,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(crate::screens::thread::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
     cx.bind_keys(crate::screens::description::key_bindings());
+    cx.bind_keys(honeypot_ui::markdown_box::key_bindings());
 }
 
 /// A header section. Several routes belong to one section.
