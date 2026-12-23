@@ -80,22 +80,28 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
 
 - One list of all tasks. The title says it in words: "4 tasks in progress, 2 wait for you". The
   concierge digest, when there is one, comes above the groups.
+- The groups fold: a click on their title. The folds are remembered, and shared with the task list of
+  the Thread. **For later** and **Finished earlier** start folded. Folded, **Your turn** shows its
+  count on amber, so that it is not forgotten.
 - **Your turn** comes first, as cards in a grid (one to three columns) that take the answer on the
   spot: title, the request (two lines), at most two answers (and an "open" icon), project,
   progress, agent and worktree counts. Cards have an `accent` border. Failed, interrupted and
   to-review tasks are here too.
-- Then rows, one per task: **Moving without you** · **Waiting** · **For later** (tasks not
-  started, with a launch icon, then the tasks the agents propose) · **Finished today** ·
-  **Finished earlier** (folded). Empty groups are hidden.
-- A row: title + project, one sentence on where it stands (red when something is wrong),
-  progress, agent and worktree counts, since when. A click opens the task.
+- Then **Moving without you** and **Waiting**, as quieter cards: title, since when, one sentence on
+  where it stands (red when something is wrong), project, progress, agent and worktree counts. Then
+  **Finished today** and **Finished earlier**, as rows. Empty groups are hidden. A click opens the
+  task.
+- **For later** is a drawer at the bottom, outside the scroll: one line when folded, half of the page
+  at most when open. It holds the tasks not started (the last line written in them, a launch icon),
+  then the tasks the agents propose.
 - Tasks stopped together offer one "resume all" button.
 
 ## Thread
 
 - Left to right: the task list, the agents of the open task, the main area.
-- **Task list**: the project filter, then the tasks in the order of the Board; **For later** and
-  finished tasks are folded. J / K move to the next or previous task.
+- **Task list**: the project filter, then the groups of the Board, with the same folds, and the
+  drawer **For later** at the bottom. J / K move to the next or previous task of the open groups.
+  Folded into its rail, the list shows the tasks in progress and the open one.
 - **Agents**: shown when the task has more than one, and foldable. "The task" comes first (back to
   the conversation), then the agents either as a **tree** (without a worktree, one group per
   worktree, finished, earlier runs) or as an **inbox** (who asks you first, then latest

@@ -76,9 +76,9 @@ pub struct ThreadState {
 
     /// Groups of agents whose fold is not the default one.
     pub(super) toggled: HashSet<Place>,
-    pub(super) show_later: bool,
-    pub(super) show_done: bool,
     pub(super) list_scroll: ScrollHandle,
+    /// The drawer "For later" under the list.
+    pub(super) later_scroll: ScrollHandle,
     /// The list has yet to show the open task (once: the human may then fold or scroll).
     pub(super) reveal: bool,
     /// The row of tabs of each pane.
@@ -103,9 +103,8 @@ impl ThreadState {
             kept: HashMap::new(),
             blank: Page::default(),
             toggled: HashSet::new(),
-            show_later: false,
-            show_done: false,
             list_scroll: ScrollHandle::new(),
+            later_scroll: ScrollHandle::new(),
             reveal: false,
             bars: std::array::from_fn(|_| ScrollHandle::new()),
             leaving: None,

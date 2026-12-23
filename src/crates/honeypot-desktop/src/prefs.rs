@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+use honeypot_view::board::Group;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -24,6 +25,8 @@ struct Prefs {
     column_folded: Option<bool>,
     /// The open sections of that column: agents, git, files.
     drawers: [bool; 3],
+    /// The folded groups of tasks, on the Board and in the list, in the order of `Group::ALL`.
+    groups_folded: [bool; 6],
 }
 
 impl Default for Prefs {
@@ -35,6 +38,8 @@ impl Default for Prefs {
             tasks_folded: None,
             column_folded: None,
             drawers: [true, false, false],
+            // For later, and finished earlier.
+            groups_folded: [false, false, false, true, false, true],
         }
     }
 }
@@ -165,6 +170,24 @@ pub fn set_drawer_open(ix: usize, open: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.drawers[ix] = open;
+    save(&st);
+}
+
+fn group_place(group: Group) -> usize {
+    Group::ALL.iter().position(|g| *g == group).unwrap_or(0)
+}
+
+/// Is this group of tasks open? The Board and the list of the tasks share the answer.
+pub fn group_open(group: Group) -> bool {
+    let mut st = state();
+    load(&mut st);
+    !st.prefs.groups_folded[group_place(group)]
+}
+
+pub fn set_group_open(group: Group, open: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.groups_folded[group_place(group)] = !open;
     save(&st);
 }
 

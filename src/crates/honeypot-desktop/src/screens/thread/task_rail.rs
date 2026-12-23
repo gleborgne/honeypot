@@ -1,10 +1,10 @@
-//! The list of the tasks, folded: one ring of progress per task.
+//! The list of the tasks, folded: one ring of progress per task in progress.
 
 use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::*;
 
 use super::board;
-use super::task_list::{frame, listed, reveal};
+use super::task_list::{frame, in_rail};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::group_color;
@@ -15,7 +15,7 @@ use honeypot_view::board::{Group, Row, initials};
 
 pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
     let board = board(shell, true);
-    reveal(shell, &board, false);
+    let rows = in_rail(shell, &board);
     let selected = shell.cockpit.selected.clone();
     let mut list = div()
         .id("task-rail")
@@ -29,10 +29,16 @@ pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         .pb_4()
         .overflow_y_scroll()
         .track_scroll(&shell.thread.list_scroll);
-    for (_, rows) in listed(shell, &board) {
-        for row in &rows {
-            list = list.child(ring(row, selected.as_ref() == Some(&row.task.id), cx));
-        }
+    if shell.thread.reveal
+        && let Some(ix) = rows
+            .iter()
+            .position(|row| selected.as_ref() == Some(&row.task.id))
+    {
+        shell.thread.list_scroll.scroll_to_item(ix);
+        shell.thread.reveal = false;
+    }
+    for row in &rows {
+        list = list.child(ring(row, selected.as_ref() == Some(&row.task.id), cx));
     }
     frame(shell, 60., cx)
         .child(

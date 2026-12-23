@@ -26,6 +26,16 @@ pub enum Group {
 }
 
 impl Group {
+    /// In display order: the place of a group here is its place in the preferences of the app.
+    pub const ALL: [Self; 6] = [
+        Self::YourTurn,
+        Self::Moving,
+        Self::Waiting,
+        Self::Later,
+        Self::DoneToday,
+        Self::DoneEarlier,
+    ];
+
     pub fn title_key(self) -> &'static str {
         match self {
             Self::YourTurn => "ui.board.group.your_turn",
@@ -94,17 +104,10 @@ impl Board {
     }
 
     pub fn find(&self, task: &TaskId) -> Option<&Row> {
-        [
-            Group::YourTurn,
-            Group::Moving,
-            Group::Waiting,
-            Group::Later,
-            Group::DoneToday,
-            Group::DoneEarlier,
-        ]
-        .into_iter()
-        .flat_map(|group| self.rows(group))
-        .find(|row| &row.task.id == task)
+        Group::ALL
+            .into_iter()
+            .flat_map(|group| self.rows(group))
+            .find(|row| &row.task.id == task)
     }
 
     /// "13 tasks in progress, 3 wait for you".
@@ -281,7 +284,6 @@ fn row(
         ),
         Group::YourTurn if !yours.is_empty() => viewmodel::format_duration(yours[0].minutes_ago),
         Group::Moving => span(started.unwrap_or(task.created_at), now),
-        Group::Later => span(task.created_at, now),
         _ => span(task.updated_at, now),
     };
     Row {
@@ -327,9 +329,32 @@ fn draft(task: &BoardTask, tasks: &[BoardTask]) -> (Group, String, Tone) {
         (None, None) if task.description.trim().is_empty() => {
             (Group::Later, tr("ui.board.say.title_only"))
         }
-        (None, None) => (Group::Later, tr("ui.board.say.described")),
+        (None, None) => (
+            Group::Later,
+            last_words(&task.description).unwrap_or_else(|| tr("ui.board.say.described")),
+        ),
     };
     (group, text, Tone::Plain)
+}
+
+/// The last line written in a description, without its Markdown marks: where the human left it.
+/// `None` when it holds only pictures and code fences.
+fn last_words(description: &str) -> Option<String> {
+    description
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| !line.starts_with("![") && !line.starts_with("```"))
+        .map(|line| {
+            let line = line.trim_start_matches(['#', '>', '-', '*', '+', ' ']);
+            ["[ ] ", "[x] "]
+                .iter()
+                .find_map(|mark| line.strip_prefix(mark))
+                .unwrap_or(line)
+                .trim()
+        })
+        .find(|line| !line.is_empty())
+        .map(str::to_owned)
 }
 
 /// What a running task does: the words of its agent, else its step, else its agents.
@@ -492,6 +517,17 @@ mod tests {
         assert_eq!(initials("l'écran"), "LÉ");
         assert_eq!(initials("cache"), "CA");
         assert_eq!(initials(" "), "?");
+    }
+
+    #[test]
+    fn a_draft_says_its_last_line() {
+        let last = |text: &str| last_words(text);
+        assert_eq!(last("One\n\n- [ ] Two\n").as_deref(), Some("Two"));
+        assert_eq!(
+            last("# Plan\n![capture 1](attachments/capture-1.png)").as_deref(),
+            Some("Plan")
+        );
+        assert_eq!(last("![a](b.png)\n"), None);
     }
 
     #[test]
