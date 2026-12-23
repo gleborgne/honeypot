@@ -199,11 +199,15 @@ mod tests {
         apply_patch(&mut def, patch.as_object().unwrap()).unwrap();
         assert_eq!(def.harness, HarnessKind::Codex);
         assert_eq!(def.model, None);
-        assert_eq!(def.effort, Some(Effort::Low));
+        assert_eq!(def.effort, Some(Effort::new("low").unwrap()));
         assert_eq!(def.fallback.as_deref(), Some("x"));
         let bad = json!({ "harness": null });
         assert!(apply_patch(&mut def, bad.as_object().unwrap()).is_err());
-        let bad = json!({ "effort": "huge" });
+        // The levels are those of the harness: only what is not one word is refused.
+        let own = json!({ "effort": "xhigh" });
+        apply_patch(&mut def, own.as_object().unwrap()).unwrap();
+        assert_eq!(def.effort, Some(Effort::new("xhigh").unwrap()));
+        let bad = json!({ "effort": "Very high" });
         assert!(apply_patch(&mut def, bad.as_object().unwrap()).is_err());
     }
 }

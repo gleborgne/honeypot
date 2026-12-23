@@ -13,6 +13,7 @@ pub mod decisions;
 pub mod delete_task;
 pub mod description;
 pub mod diff_split;
+pub mod engine_fields;
 pub mod global_settings;
 pub mod launch;
 pub mod lifecycle;

@@ -18,6 +18,11 @@ use honeypot_view::catalog_draft as draft;
 
 pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement {
     let health = shell.agents.health.clone();
+    let open = shell.open_menu;
+    // Once saved, nothing holds the person here: the question has no object left.
+    if !dirty {
+        shell.agents.pending = None;
+    }
     let pending = shell.agents.pending.clone();
     let fallbacks: Vec<String> = shell.agents.list.iter().map(|a| a.name.clone()).collect();
     let Some(d) = shell.agents.doc.as_ref() else {
@@ -133,8 +138,8 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
         .gap_4()
         .p_6();
 
-    if let Some(pending) = &pending {
-        page = page.child(pending_banner(
+    let notice = pending.as_ref().map(|pending| {
+        pending_banner(
             &doc.name,
             pending,
             |this, window, cx| {
@@ -154,8 +159,8 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
                 cx.notify();
             },
             cx,
-        ));
-    }
+        )
+    });
     if let Some(conflict) = &doc.conflict {
         page = page.child(conflict_banner(
             conflict.is_none(),
@@ -177,7 +182,14 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
         ViewMode::Form => {
             if let Some(form) = &d.form {
                 page = page.children(form_notes(d, &doc.base_text));
-                page = page.child(form_view(form, &doc.name, &fallbacks, &form_errors, cx));
+                page = page.child(form_view(
+                    form,
+                    &doc.name,
+                    &fallbacks,
+                    &form_errors,
+                    open,
+                    cx,
+                ));
             }
         }
         ViewMode::Yaml => {
@@ -216,7 +228,7 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
             }
         }
     }
-    editor_frame("agent-page", head, page)
+    editor_frame("agent-page", head, notice, page)
 }
 
 /// Quiet lines over the form: what it cannot show, what a save from it does to comments.

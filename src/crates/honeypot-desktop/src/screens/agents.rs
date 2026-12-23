@@ -21,6 +21,7 @@ mod form;
 mod form_view;
 mod new_delete;
 mod opening;
+mod safety;
 mod saving;
 mod views;
 

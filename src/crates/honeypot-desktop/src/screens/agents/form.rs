@@ -7,6 +7,7 @@ use honeypot_core::HarnessKind;
 
 use crate::app::Shell;
 use crate::screens::catalog_kit::*;
+use crate::screens::engine_fields;
 use honeypot_client::config::PERMISSION_CATEGORIES;
 use honeypot_ui::i18n::tr;
 use honeypot_view::catalog_draft::{self as draft, PermissionChoice};
@@ -26,24 +27,6 @@ pub(super) struct AgentForm {
     pub(super) skills: Entity<InputState>,
     pub(super) tools_allow: Entity<InputState>,
     pub(super) tools_deny: Entity<InputState>,
-}
-
-pub(super) const EFFORTS: [Option<Effort>; 5] = [
-    None,
-    Some(Effort::Low),
-    Some(Effort::Medium),
-    Some(Effort::High),
-    Some(Effort::Max),
-];
-
-pub(super) fn effort_key(effort: Option<Effort>) -> &'static str {
-    match effort {
-        None => "ui.catalog.effort.default",
-        Some(Effort::Low) => "ui.catalog.effort.low",
-        Some(Effort::Medium) => "ui.catalog.effort.medium",
-        Some(Effort::High) => "ui.catalog.effort.high",
-        Some(Effort::Max) => "ui.catalog.effort.max",
-    }
 }
 
 impl AgentForm {
@@ -106,7 +89,7 @@ impl AgentForm {
         );
         Self {
             harness: def.harness,
-            effort: def.effort,
+            effort: def.effort.clone(),
             user_settings: def.user_settings,
             fallback: def.fallback.clone(),
             permissions,
@@ -124,7 +107,7 @@ impl AgentForm {
         let value = |input: &Entity<InputState>| input.read(cx).value().to_string();
         let mut def = self.base.clone();
         def.harness = self.harness;
-        def.effort = self.effort;
+        def.effort = self.effort.clone();
         def.user_settings = self.user_settings;
         def.fallback = self.fallback.clone();
         let model = value(&self.model);
@@ -150,6 +133,41 @@ impl AgentForm {
         }
         def.permissions = policy;
         def
+    }
+
+    /// Another harness: its models are others, so the model goes back to its default, or to
+    /// what the file says for this harness.
+    pub(super) fn set_harness(
+        &mut self,
+        harness: HarnessKind,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        if harness == self.harness {
+            return;
+        }
+        self.harness = harness;
+        let mut model = String::new();
+        if harness == self.base.harness {
+            model = self.base.model.clone().unwrap_or_default();
+            self.effort = self.base.effort.clone();
+        }
+        self.set_model(model, window, cx);
+    }
+
+    /// A model chosen in the list. An effort it does not offer goes back to the default.
+    pub(super) fn set_model(
+        &mut self,
+        model: String,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        let effort = self.effort.as_ref().map(Effort::as_str);
+        if !engine_fields::offers(&self.harness.to_string(), &model, effort) {
+            self.effort = None;
+        }
+        self.model
+            .update(cx, |input, cx| input.set_value(model, window, cx));
     }
 
     /// Fields the form cannot save as they are: `(category, message)`.

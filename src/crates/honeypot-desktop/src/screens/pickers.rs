@@ -1,5 +1,5 @@
 //! What the forms of a task share: who does the work (one agent, or a recipe) and the projects
-//! of the task. One menu is open at a time ([`Shell::open_menu`]); a click outside or Esc
+//! of the task. The parts of a menu also serve the other forms. One menu is open at a time ([`Shell::open_menu`]); a click outside or Esc
 //! closes it.
 
 use gpui_kit::*;
@@ -7,6 +7,7 @@ use honeypot_config::{SINGLE_AGENT_PREFIX, single_agent};
 use honeypot_core::ProjectId;
 
 use crate::app::Shell;
+use crate::screens::engine_fields::ModelPlace;
 use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -30,6 +31,8 @@ pub enum Menu {
     Launcher(Place),
     /// The projects to add.
     Projects(Place),
+    /// The models of a harness.
+    Models(ModelPlace),
 }
 
 type PickLauncher = fn(&mut Shell, String, &mut Window, &mut Context<Shell>);
@@ -107,7 +110,7 @@ pub fn toggle(shell: &mut Shell, menu: Menu, cx: &mut Context<Shell>) {
 }
 
 /// A menu under its button, kept inside the window. `right`: aligned on the right edge.
-fn below(menu: Stateful<Div>, right: bool) -> Div {
+pub(super) fn below(menu: Stateful<Div>, right: bool) -> Div {
     let (place, anchor) = if right {
         (div().right_0(), Anchor::TopRight)
     } else {
@@ -121,7 +124,7 @@ fn below(menu: Stateful<Div>, right: bool) -> Div {
     ))
 }
 
-fn menu_box(id: &'static str) -> Stateful<Div> {
+pub(super) fn menu_box(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .occlude()
@@ -138,7 +141,7 @@ fn menu_box(id: &'static str) -> Stateful<Div> {
         .shadow_lg()
 }
 
-fn menu_title(text: SharedString) -> Div {
+pub(super) fn menu_title(text: SharedString) -> Div {
     div()
         .px_2()
         .pt_2()
@@ -148,7 +151,7 @@ fn menu_title(text: SharedString) -> Div {
         .child(text)
 }
 
-fn menu_row(id: String, name: String, hint: String, selected: bool) -> Stateful<Div> {
+pub(super) fn menu_row(id: String, name: String, hint: String, selected: bool) -> Stateful<Div> {
     let row = div()
         .id(SharedString::from(id))
         .flex()

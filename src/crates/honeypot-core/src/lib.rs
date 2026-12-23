@@ -10,6 +10,7 @@ pub mod event;
 pub mod family;
 pub mod harness;
 pub mod ids;
+pub mod models;
 pub mod plan;
 pub mod projection;
 pub mod stall;

@@ -17,6 +17,10 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::catalog_draft as draft;
 
 pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) -> AnyElement {
+    // Once saved, nothing holds the person here: the question has no object left.
+    if !dirty {
+        shell.orchestrations.pending = None;
+    }
     let pending = shell.orchestrations.pending.clone();
     let agents = shell.orchestrations.agents.clone();
     let others: Vec<String> = shell
@@ -133,8 +137,8 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
         .gap_4()
         .p_6();
 
-    if let Some(pending) = &pending {
-        page = page.child(pending_banner(
+    let notice = pending.as_ref().map(|pending| {
+        pending_banner(
             &doc.name,
             pending,
             |this, window, cx| {
@@ -147,8 +151,8 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
                 cx.notify();
             },
             cx,
-        ));
-    }
+        )
+    });
     if let Some(conflict) = &doc.conflict {
         page = page.child(conflict_banner(
             conflict.is_none(),
@@ -237,7 +241,7 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
             .child(div().flex_1().min_w_0().child(main))
             .child(flow),
     );
-    editor_frame("orch-page", head, page)
+    editor_frame("orch-page", head, notice, page)
 }
 
 pub(super) fn problems(list: &[Problem], cx: &mut Context<Shell>) -> Div {

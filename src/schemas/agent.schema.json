@@ -1,12 +1,15 @@
 {
   "$defs": {
     "Effort": {
-      "enum": [
+      "description": "How long the model thinks, in the words of the harness. The levels depend on the harness and on the model.",
+      "examples": [
         "low",
         "medium",
         "high",
+        "xhigh",
         "max"
       ],
+      "pattern": "^[a-z][a-z0-9_-]*$",
       "type": "string"
     },
     "HarnessKind": {
@@ -247,7 +250,7 @@
         }
       ],
       "default": null,
-      "description": "Effort level, if the harness supports it."
+      "description": "Effort level, if the harness supports it. The levels are those of the harness."
     },
     "fallback": {
       "default": null,

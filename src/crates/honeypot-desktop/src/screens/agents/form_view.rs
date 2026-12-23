@@ -2,11 +2,15 @@
 
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::*;
+use honeypot_config::model::Effort;
 use honeypot_core::HarnessKind;
 
-use super::form::{AgentForm, EFFORTS, effort_key};
+use super::form::AgentForm;
+use super::safety::safety_modes;
 use crate::app::Shell;
 use crate::screens::catalog_kit::*;
+use crate::screens::engine_fields::{ModelPlace, effort_field, model_field};
+use crate::screens::pickers::Menu;
 use honeypot_client::config::PERMISSION_CATEGORIES;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -18,6 +22,7 @@ pub(super) fn form_view(
     name: &str,
     agents: &[String],
     errors: &[(&'static str, SharedString)],
+    open: Option<Menu>,
     cx: &mut Context<Shell>,
 ) -> Div {
     // Harness, model, effort.
@@ -33,30 +38,42 @@ pub(super) fn form_view(
                 harness_label(&harness.to_string()),
                 form.harness == harness,
             )
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(f) = this.agents.doc.as_mut().and_then(|d| d.form.as_mut()) {
-                    f.harness = harness;
+                    f.set_harness(harness, window, cx);
                 }
                 cx.notify();
             })),
         );
     }
-    let mut efforts = div().flex().flex_wrap().gap_1p5();
-    for (ix, effort) in EFFORTS.into_iter().enumerate() {
-        efforts = efforts.child(
-            pick(
-                SharedString::from(format!("agent-effort-{ix}")),
-                tr(effort_key(effort)),
-                form.effort == effort,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(f) = this.agents.doc.as_mut().and_then(|d| d.form.as_mut()) {
-                    f.effort = effort;
-                }
-                cx.notify();
-            })),
-        );
-    }
+    let harness = form.harness.to_string();
+    let model = model_field(
+        ModelPlace::Agent,
+        &harness,
+        &form.model,
+        open,
+        |this, model, window, cx| {
+            if let Some(f) = this.agents.doc.as_mut().and_then(|d| d.form.as_mut()) {
+                f.set_model(model, window, cx);
+            }
+        },
+        cx,
+    );
+    let typed = form.model.read(cx).value();
+    let efforts = effort_field(
+        "agent-effort",
+        &harness,
+        &typed,
+        form.effort.as_ref().map(Effort::as_str),
+        false,
+        |this, effort, _, cx| {
+            if let Some(f) = this.agents.doc.as_mut().and_then(|d| d.form.as_mut()) {
+                f.effort = effort.and_then(|e| Effort::new(&e).ok());
+            }
+            cx.notify();
+        },
+        cx,
+    );
     let engine = form_section(
         tr("ui.catalog.agent.section_engine"),
         div()
@@ -71,7 +88,7 @@ pub(super) fn form_view(
                     .child(div().flex_1().child(field(
                         tr("ui.agents.model"),
                         Some(tr("ui.catalog.agent.model_hint")),
-                        Input::new(&form.model),
+                        model,
                     )))
                     .child(div().flex_1().child(field(
                         tr("ui.agents.effort"),
@@ -140,6 +157,13 @@ pub(super) fn form_view(
             .flex_col()
             .gap_3()
             .child(muted(tr("ui.catalog.agent.permissions_hint")))
+            .child(safety_modes(form, cx))
+            .child(
+                div()
+                    .pt_2()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(tr("ui.catalog.safety.details")),
+            )
             .child(rows),
     );
 
@@ -250,8 +274,8 @@ pub(super) fn form_view(
         .flex_col()
         .gap_4()
         .child(engine)
-        .child(instructions)
         .child(permissions)
+        .child(instructions)
         .child(tools)
         .child(more)
 }

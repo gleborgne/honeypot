@@ -158,7 +158,7 @@ pub fn notice(missing: &[String]) -> Option<SharedString> {
 }
 
 /// `claude-code` and other spellings of the YAML (`HarnessKind` names win).
-fn normalize(name: &str) -> String {
+pub fn normalize(name: &str) -> String {
     let name = name.trim().to_ascii_lowercase();
     match name.as_str() {
         "claude-code" | "claude_code" | "claudecode" => HarnessKind::Claude.to_string(),

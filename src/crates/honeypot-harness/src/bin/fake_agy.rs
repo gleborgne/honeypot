@@ -90,11 +90,20 @@ fn main() {
         let reply = |result: Value| send(&json!({"jsonrpc": "2.0", "id": id, "result": result}));
         match msg["method"].as_str() {
             Some("initialize") => reply(json!({"protocolVersion": 1})),
-            Some("session/new") => reply(json!({"sessionId": "agy-1"})),
+            Some("session/new") => reply(json!({"sessionId": "agy-1", "configOptions": [
+                {"id": "model", "currentValue": "neon", "options": [
+                    {"value": "neon", "name": "Neon"}, {"value": "team", "name": "Team"}]}]})),
             Some("session/resume") => reply(json!({})),
             Some("session/set_config_option") if msg["params"]["value"] == "unknown" => {
                 send(&json!({"jsonrpc": "2.0", "id": id,
                     "error": {"code": -32602, "message": "Unknown model ID: unknown"}}));
+            }
+            // Only `neon` has effort levels.
+            Some("session/set_config_option") if msg["params"]["value"] == "neon" => {
+                reply(
+                    json!({"configOptions": [{"id": "thought_level", "options": [
+                    {"value": "low", "name": "Low"}, {"value": "xhigh", "name": "Extra"}]}]}),
+                );
             }
             Some("session/set_config_option") => reply(json!({"configOptions": []})),
             Some("session/prompt") => {

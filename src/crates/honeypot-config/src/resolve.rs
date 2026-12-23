@@ -661,7 +661,7 @@ impl<'a> Resolver<'a> {
             name: def.name.clone(),
             harness: def.harness,
             model: def.model.clone(),
-            effort: def.effort,
+            effort: def.effort.clone(),
             instructions: def.instructions.clone(),
             skills: def.skills.clone(),
             skill_dirs: def
@@ -717,8 +717,8 @@ fn apply_override(agent: &mut ResolvedAgent, rule: &AgentOverride) {
     if let Some(model) = &rule.model {
         agent.model = Some(model.clone());
     }
-    if let Some(effort) = rule.effort {
-        agent.effort = Some(effort);
+    if let Some(effort) = &rule.effort {
+        agent.effort = Some(effort.clone());
     }
     if let Some(permissions) = &rule.permissions {
         agent.permissions = agent.permissions.overlay(permissions);
