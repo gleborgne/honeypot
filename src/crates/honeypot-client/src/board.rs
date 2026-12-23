@@ -242,6 +242,11 @@ pub struct TaskAgent {
     pub harness: Option<String>,
     #[serde(default)]
     pub last_activity_at: Option<Timestamp>,
+    /// What its events show of its work (older services: nothing).
+    #[serde(default)]
+    pub pulse: honeypot_core::projection::AgentPulse,
+    #[serde(default)]
+    pub wait: Option<honeypot_core::projection::AgentWait>,
 }
 
 impl TaskAgent {

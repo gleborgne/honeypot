@@ -5,11 +5,14 @@ use std::collections::BTreeMap;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::Projection;
+use super::pulse::doer;
+use super::{AgentPulse, Projection};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
-use crate::{AgentRunStatus, ExecutionStatus, Progress, RequestId, StepId, StepState, TaskId};
+use crate::{
+    AgentRole, AgentRunStatus, ExecutionStatus, Progress, RequestId, StepId, StepState, TaskId,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExecutionState {
@@ -62,10 +65,22 @@ pub struct AgentTrack {
     /// Short name its parent gave it, else the one it took.
     #[serde(default)]
     pub label: Option<String>,
+    pub role: AgentRole,
+    #[serde(default)]
+    pub repo: Option<String>,
+    /// Running id of the agent that created it.
+    #[serde(default)]
+    pub parent: Option<String>,
+    /// Named worktree it works in (`None`: the workspace of the run).
+    #[serde(default)]
+    pub worktree: Option<String>,
     pub status: AgentRunStatus,
     /// Its last report.
     #[serde(default)]
     pub progress: Option<Progress>,
+    /// What it does, as its events show it.
+    #[serde(default)]
+    pub pulse: AgentPulse,
 }
 
 /// Most tool calls waiting for their result kept per step run (a result usually follows
@@ -409,8 +424,8 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 4: what the stall rules need (agents, step runs, last event).
-    const STATE_VERSION: u32 = 5;
+    /// Version 6: the lane and the pulse of each agent.
+    const STATE_VERSION: u32 = 6;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -450,6 +465,10 @@ impl Projection for ExecutionState {
                 agent,
                 name,
                 label,
+                role,
+                repo,
+                parent,
+                worktree,
                 ..
             } => {
                 self.agents.insert(
@@ -458,8 +477,16 @@ impl Projection for ExecutionState {
                         step: step.clone(),
                         name: name.clone(),
                         label: label.clone(),
+                        role: *role,
+                        repo: repo.clone(),
+                        parent: parent.clone(),
+                        worktree: worktree.clone(),
                         status: AgentRunStatus::Queued,
                         progress: None,
+                        pulse: AgentPulse {
+                            status_since: Some(ts),
+                            ..AgentPulse::default()
+                        },
                     },
                 );
             }
@@ -525,6 +552,13 @@ impl Projection for ExecutionState {
                 if self.is_finished() {
                     // Nobody will answer requests of a finished execution.
                     self.pending.clear();
+                }
+                if self.is_finished() || *status == ExecutionStatus::Interrupted {
+                    // Its processes are gone, whatever they last said.
+                    for track in self.agents.values_mut().filter(|a| a.status.is_live()) {
+                        track.status = AgentRunStatus::Failed;
+                        track.pulse.ended(ts);
+                    }
                 }
             }
             ExecutionEvent::PermissionRequested {
@@ -622,6 +656,9 @@ impl Projection for ExecutionState {
                 seq,
                 rewound_at: ts,
             }),
+        }
+        if let Some(track) = doer(&envelope.event).and_then(|id| self.agents.get_mut(id)) {
+            track.pulse.apply(&envelope.event, seq, ts);
         }
     }
 }

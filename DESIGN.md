@@ -185,7 +185,13 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   writes to the task.
 - **Where it stands**: the agents at work, the documents they published, the files changed and not
   committed, the notes (folded). A click opens each one in place. In one column, the documents and
-  the notes are in the card of the request.
+  the notes are in the card of the request, and the agents at work are in short under the last
+  message.
+- **An agent at work** has two layers. What it announced itself (its step; its age after 10
+  minutes) comes first. Under it, smaller, what its events show: up to 5 running actions with
+  their time, then the number of others; what it waits for; files changed; its last check, red
+  when it failed. When nothing shows, say it ("No visible action. Last sign: 12 min"): never
+  "is thinking", never "almost done".
 - **Agent**: its work opens in a tab, next to the conversation or beside another agent.
   - Head: its state, its steps ("Step 3 of 5, …", a click lists them all), the pictures only, the
     search (Ctrl+F; Enter goes to the match before, Shift+Enter to the next one, Escape closes),

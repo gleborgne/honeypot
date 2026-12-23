@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use honeypot_config::model::PermissionPolicy;
-use honeypot_core::{ContextUse, ExecutionEvent, SessionControls, SessionSettings, StepId};
+use honeypot_core::{
+    ContextUse, ExecutionEvent, PlanStatus, PlanStep, SessionControls, SessionSettings, StepId,
+};
 use honeypot_harness::LiveSettings;
 
 use tokio::task::AbortHandle;
@@ -84,6 +86,13 @@ pub(crate) struct AgentEntry {
     /// Model and effort of its definition.
     pub defaults: LiveSettings,
     pub context: ContextMeter,
+    /// Its harness keeps a to-do list that is not over: what it reports does not replace it.
+    pub follows_plan: bool,
+}
+
+/// Whether a to-do list has work left.
+fn is_open(steps: &[PlanStep]) -> bool {
+    steps.iter().any(|s| s.status != PlanStatus::Completed)
 }
 
 impl ExecutionCtx {
@@ -170,6 +179,9 @@ impl ExecutionCtx {
                 settings: saved.map(|s| s.settings.clone()).unwrap_or_default(),
                 defaults: LiveSettings::default(),
                 context: ContextMeter::new(saved.map(|s| s.context).unwrap_or_default()),
+                follows_plan: saved
+                    .and_then(|s| s.progress.as_ref())
+                    .is_some_and(|p| is_open(&p.steps)),
             },
         );
         Ok(Registered {
@@ -186,7 +198,21 @@ impl ExecutionCtx {
         self.next_agent.fetch_max(used + 1, Ordering::SeqCst);
     }
 
-    /// Journals where the agent is in its work, when it moved. `name`: what the agent calls
+    /// The to-do list of the harness of the agent, as it stands now. An empty one leaves the
+    /// last known steps, and lets the agent report others.
+    pub fn set_agent_plan(&self, id: &AgentId, steps: Vec<PlanStep>) -> Result<(), EngineError> {
+        // Closed for the time of the change: this list may replace the one before.
+        let open = is_open(&steps);
+        self.with_agent(id, |e| e.follows_plan = false);
+        if let Some(progress) = honeypot_core::Progress::of_steps(steps) {
+            self.set_agent_progress(id, progress, None)?;
+        }
+        self.with_agent(id, |e| e.follows_plan = open);
+        Ok(())
+    }
+
+    /// Journals where the agent is in its work, when it moved. A report does not replace the
+    /// to-do list of its harness while this list has work left. `name`: what the agent calls
     /// itself; kept only when it has no short name yet, so that it does not change on the way.
     pub fn set_agent_progress(
         &self,
@@ -197,16 +223,20 @@ impl ExecutionCtx {
         let step = self
             .with_agent(id, |e| {
                 let label = name.filter(|_| e.info.label.is_none());
+                let progress = match &e.info.progress {
+                    Some(plan) if e.follows_plan => plan.clone(),
+                    _ => progress,
+                };
                 let moved = label.is_some() || e.info.progress.as_ref() != Some(&progress);
                 e.info.progress = Some(progress.clone());
                 if label.is_some() {
                     e.info.label.clone_from(&label);
                 }
-                moved.then(|| (e.info.step.clone(), label))
+                moved.then(|| (e.info.step.clone(), progress, label))
             })
             .flatten();
         match step {
-            Some((step, label)) => self.append(ExecutionEvent::AgentProgress {
+            Some((step, progress, label)) => self.append(ExecutionEvent::AgentProgress {
                 step,
                 agent: id.to_string(),
                 progress,

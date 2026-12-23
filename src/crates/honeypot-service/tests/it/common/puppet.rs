@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use honeypot_core::HarnessKind;
+use honeypot_core::{HarnessKind, PlanStatus, PlanStep};
 use honeypot_engine::{ENV_AGENT, ENV_MCP_URL};
 use honeypot_harness::{
     Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
@@ -82,6 +82,19 @@ impl Puppet {
                 input: json!({}),
             });
         }
+    }
+
+    /// The to-do list of its harness: `(title, status)`.
+    #[allow(dead_code)] // not every test binary keeps one
+    pub fn plan(&self, steps: &[(&str, PlanStatus)]) {
+        let steps = steps
+            .iter()
+            .map(|(title, status)| PlanStep {
+                title: (*title).to_owned(),
+                status: *status,
+            })
+            .collect();
+        let _ = self.events.send(HarnessEvent::Plan { steps });
     }
 
     pub fn end_turn(&self) {

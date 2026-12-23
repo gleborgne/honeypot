@@ -377,11 +377,10 @@ the task.
 - Items you are in charge of: `update_item` as soon as one is `done` (with a short proof), or \
 `dropped` (with the reason).
 - `write_note` for facts useful to the other agents.
-- `report_progress` first, before you read or change anything: the human follows you from the \
-start. Give the number of steps you expect (`total`, a guess is fine), the first one, and a `name` \
-of two to four words that says what you work on, in the language of the task. Then call it again at \
-each step, unless you keep a to-do list, and when the human asks for something new: with the steps \
-of that new work.
+- The human already sees the tools you use and the files you change: do not report them. \
+`report_progress` is for what they do not show. Call it once you know your steps, with a `name` of \
+two to four words that says what you work on, in the language of the task. Call it again only when \
+you start another stage or when the plan changes. A to-do list, if you keep one, is enough.
 ";
 
 impl ExecutionCtx {

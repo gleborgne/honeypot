@@ -374,7 +374,7 @@ async fn the_steps_of_a_lone_agent_are_the_progress_of_the_task() {
         .await;
     assert_eq!(agents["agents"][0]["label"], "Review screen", "{agents}");
     assert_eq!(agents["agents"][0]["id"], "lead-1");
-    assert!(lead.prompts()[0].contains("`report_progress` first"));
+    assert!(lead.prompts()[0].contains("`report_progress`"));
     let task = s.service.get(&path).await;
     assert_eq!(task["progress"]["done"], 2, "{task}");
     assert_eq!(task["progress"]["total"], 5);
@@ -407,30 +407,60 @@ async fn a_finished_agent_leaves_no_step_behind() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_silent_agent_is_asked_where_it_is() {
+async fn an_agent_at_work_is_followed_without_being_asked() {
     let env = Env::new();
     let s = start_with(&env, "agent:lead").await;
     let lead = s.puppets.wait("lead", 0).await;
-    // News on the way: nothing to ask.
-    lead.uses("Read", 19);
-    lead.uses("mcp__honeypot__report_progress", 1);
-    lead.uses("Read", 19);
-    lead.uses("Edit", 1);
-    wait_for("the question", || async {
-        (lead.prompts().len() > 1).then_some(())
+    lead.uses("Read", 60);
+    let path = format!("/executions/{}/agents", s.run);
+    let agents = wait_for("its actions", || async {
+        let agents = s.service.get(&path).await;
+        let more = agents["agents"][0]["pulse"]["more_actions"].as_u64()?;
+        (more > 0).then_some(agents)
     })
     .await;
+    assert!(agents["agents"][0]["progress"].is_null(), "{agents}");
     lead.end_turn();
     s.service.wait_for_inbox().await;
+    assert_eq!(lead.prompts().len(), 1, "{:?}", lead.prompts());
+    s.service.shutdown();
+}
 
-    let prompts = lead.prompts();
-    assert_eq!(prompts.len(), 2, "asked once: {prompts:?}");
-    assert!(prompts[1].contains("report_progress"), "{}", prompts[1]);
-    // The question is not a message of the human.
-    let thread = s.service.get(&format!("/tasks/{}/thread", s.task)).await;
-    assert!(
-        !thread.to_string().contains("no news of your progress"),
-        "{thread}"
-    );
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_report_does_not_replace_a_to_do_list_with_work_left() {
+    use honeypot_core::PlanStatus::{Completed, InProgress, Pending};
+    let env = Env::new();
+    let s = start_with(&env, "agent:lead").await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let path = format!("/executions/{}/agents", s.run);
+    let step = |wanted: &'static str| {
+        let (service, path) = (&s.service, &path);
+        wait_for(wanted, move || async move {
+            let agent = service.get(path).await["agents"][0].clone();
+            (agent["progress"]["step"] == wanted).then_some(agent)
+        })
+    };
+    lead.plan(&[
+        ("Read", Completed),
+        ("Write", InProgress),
+        ("Test", Pending),
+    ]);
+    step("Write").await;
+    let report = json!({ "current": 1, "total": 9, "step": "Guess", "name": "Menu" });
+    lead.ok("report_progress", report.clone()).await;
+    let agent = step("Write").await;
+    assert_eq!(agent["progress"]["total"], 3, "{agent}");
+    assert_eq!(agent["label"], "Menu", "its name is new: {agent}");
+    // The list moves on by itself, and no longer rules once it is over.
+    lead.plan(&[
+        ("Read", Completed),
+        ("Write", Completed),
+        ("Test", InProgress),
+    ]);
+    step("Test").await;
+    lead.plan(&[("Read", Completed), ("Check", Completed)]);
+    step("Check").await;
+    lead.ok("report_progress", report).await;
+    step("Guess").await;
     s.service.shutdown();
 }

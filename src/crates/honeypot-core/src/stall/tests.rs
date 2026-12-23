@@ -118,6 +118,14 @@ fn call(step: &str, id: &str, tool: &str) -> ExecutionEvent {
     }
 }
 
+fn said(step: &str, agent: &str) -> ExecutionEvent {
+    ExecutionEvent::AgentMessage {
+        step: step.into(),
+        agent: agent.into(),
+        text: "still here".into(),
+    }
+}
+
 fn result(step: &str, id: &str, output: Value, is_error: bool) -> ExecutionEvent {
     ExecutionEvent::ToolResult {
         step: step.into(),
@@ -150,9 +158,9 @@ fn no_progress_fires_at_the_threshold_only() {
     assert_eq!(alerts.len(), 1);
     let alert = &alerts[0];
     assert_eq!(alert.rule, StallRule::NoProgress);
-    assert_eq!(alert.id, "e1:no_progress:5");
+    assert_eq!(alert.id, "e1:no_progress:analyst-1:5");
     assert_eq!(alert.step, Some(StepId::from("spec")));
-    assert_eq!(alert.agent.as_deref(), Some("analyst"));
+    assert_eq!(alert.agent.as_deref(), Some("analyst-1"));
     assert_eq!(alert.since, Timestamp::from_second(T0).unwrap());
     assert_eq!(alert.details.minutes, Some(25));
     assert_eq!(alert.details.count, None);
@@ -162,7 +170,7 @@ fn no_progress_fires_at_the_threshold_only() {
 fn progress_gives_a_new_no_progress_id() {
     let mut j = running_spec();
     let first = j.alerts(25 * 60)[0].id.clone();
-    j.at(26 * 60, call("spec", "c1", "Read"));
+    j.at(26 * 60, said("spec", "analyst-1"));
     assert!(j.alerts(30 * 60).is_empty(), "progress clears it");
     let again = j.alerts(50 * 60);
     assert_eq!(again.len(), 1);
@@ -226,7 +234,76 @@ fn no_progress_sees_a_supervised_step_of_a_sub_orchestration() {
     let alerts = j.alerts(21 * 60);
     assert_eq!(alerts.len(), 1);
     assert_eq!(alerts[0].step, Some(StepId::from("sub.lead")));
-    assert_eq!(alerts[0].agent.as_deref(), Some("boss"));
+    assert_eq!(alerts[0].agent, None, "no agent is there yet");
+}
+
+/// The step `spec` with two agents at work, last event at 0 s.
+fn two_agents() -> Journal {
+    let mut j = running_spec();
+    j.at(0, register("spec", "dev-1", "dev"))
+        .at(0, agent_status("spec", "dev-1", AgentRunStatus::Running));
+    j
+}
+
+fn asks(agent: &str) -> ExecutionEvent {
+    ExecutionEvent::HumanRequested {
+        request: "r".into(),
+        step: "spec".into(),
+        kind: HumanRequestKind::AskHuman,
+        prompt: "?".into(),
+        agent: Some(agent.into()),
+        options: Vec::new(),
+    }
+}
+
+#[test]
+fn a_busy_agent_does_not_hide_a_silent_one() {
+    let mut j = two_agents();
+    for minute in [5, 10, 15, 20, 25] {
+        j.at(minute * 60, said("spec", "dev-1"));
+    }
+    let alerts = j.alerts(26 * 60);
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].agent.as_deref(), Some("analyst-1"));
+    assert_eq!(alerts[0].details.minutes, Some(26));
+    // Two silent agents: two causes, each with its own id.
+    let alerts = j.alerts(50 * 60);
+    assert_eq!(alerts.len(), 2);
+    assert_ne!(alerts[0].id, alerts[1].id);
+}
+
+#[test]
+fn the_question_of_an_agent_excuses_only_this_agent() {
+    let mut j = two_agents();
+    j.at(1, asks("dev-1"));
+    let agents: Vec<_> = j.alerts(60 * 60).into_iter().map(|a| a.agent).collect();
+    assert_eq!(agents, [Some("analyst-1".to_owned())]);
+}
+
+#[test]
+fn a_tool_that_runs_for_long_has_its_own_rule() {
+    let mut j = two_agents();
+    j.at(60, call("spec", "c1", "Bash"))
+        .at(19 * 60, said("spec", "analyst-1"));
+    assert!(j.alerts(20 * 60).is_empty());
+    let alerts = j.alerts(22 * 60);
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].rule, StallRule::LongAction);
+    assert_eq!(alerts[0].id, "e1:long_action:dev-1:8");
+    assert_eq!(alerts[0].details.action.as_deref(), Some("Bash"));
+    // Its result clears the alert, and the silence after it is one more occurrence.
+    j.at(23 * 60, result("spec", "c1", json!("ok"), false))
+        .at(23 * 60, said("spec", "analyst-1"));
+    assert!(j.alerts(24 * 60).is_empty());
+    assert_eq!(j.rules(50 * 60), [StallRule::NoProgress; 2]);
+}
+
+#[test]
+fn an_agent_that_waits_for_its_own_is_not_stuck() {
+    let mut j = two_agents();
+    j.at(1, agent_status("spec", "analyst-1", AgentRunStatus::Asleep))
+        .at(1, call("spec", "c1", "mcp__honeypot__wait_agent"));
+    assert!(j.rules(60 * 60).is_empty());
 }
 
 fn failing_test() -> Value {

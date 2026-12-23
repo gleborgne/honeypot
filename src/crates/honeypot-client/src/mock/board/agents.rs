@@ -1,5 +1,6 @@
 //! The agents of the demo tasks, their sessions and conversations.
 
+use super::pulse;
 use super::*;
 use crate::mock::{State, exec_id, mock_ago};
 use honeypot_core::{AgentRunStatus, Progress};
@@ -249,6 +250,8 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
                     progress: (!steps.is_empty()).then(|| steps_progress(steps, current)),
                     harness: Some(harness.into()),
                     last_activity_at: Some(mock_ago(minutes * 60)),
+                    pulse: pulse::pulse_of(id, minutes),
+                    wait: pulse::wait_of(id),
                 }
             },
         )
@@ -317,6 +320,8 @@ fn lane_agents(status: ExecutionStatus) -> Vec<TaskAgent> {
                 }),
                 harness: Some(lane.harness),
                 last_activity_at: lane.last_activity,
+                pulse: Default::default(),
+                wait: None,
                 id: lane.name,
             }
         })
@@ -354,6 +359,8 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             progress: None,
             harness: Some("claude · sonnet".into()),
             last_activity_at: card.activity.last_event_at,
+            pulse: Default::default(),
+            wait: None,
         }],
     };
     let agents = agents

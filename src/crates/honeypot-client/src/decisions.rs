@@ -55,8 +55,10 @@ pub enum DecisionBody {
 /// The stall rules without an LLM (spec §17, "Règles de blocage").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StallRule {
-    /// No durable event for a while on a running execution.
+    /// A running agent did nothing for a while, and nothing known explains it.
     NoProgress,
+    /// A tool of an agent has run for a while. It may be fine.
+    LongAction,
     /// The same tool or command error again and again in one step.
     RepeatedError,
     /// A loop starts its last allowed turn without an `approved` verdict.
@@ -67,6 +69,8 @@ pub enum StallRule {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StallDetails {
     pub minutes: Option<u32>,
+    /// The tool that runs and what it acts on.
+    pub action: Option<String>,
     pub count: Option<u32>,
     pub error: Option<String>,
     pub iteration: Option<u32>,

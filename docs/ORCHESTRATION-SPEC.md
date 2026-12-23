@@ -1,6 +1,44 @@
 # Internal orchestration, progress and concierges
 
-Status: proposed specification, for review. No runtime change is implemented by this document.
+Status: phase A is implemented (see "State of the implementation" just below). Phases B, C and
+D are still proposals: nothing of them runs.
+
+### State of the implementation
+
+| Phase | State |
+|---|---|
+| A: trust and visibility | Done, with the gaps below. |
+| B: dependable coordination | Not started. |
+| C: useful assistance | Not started. |
+| D: measured refinement | Not started. |
+
+Done in A: outcomes per concierge request (5.3), `AgentPulse` (4.1, 4.2), native plan before
+reports and no recurring nudge (4.3), inactivity per agent with known waits and the long-action
+advisory (4.4), the live state card (7.4, first layer). Acceptance scenarios covered by tests:
+1, 3, 4 and 5; 2 for the plan part.
+
+Gaps of A:
+
+- Messages of the human that the task concierge has not handled yet are kept in memory. When the
+  service stops during a wake-up, they stay visible in the thread but nobody routes them again.
+- Alerts of one task are separate cards, not grouped into one (4.4).
+- A harness that gives no id to its calls has reduced coverage: the screen says so.
+- Only `run_check` is recognized as a check. Harness adapters do not normalize tool names; the
+  core recognizes a short list of them.
+- The label of an agent still comes from its parent or its first report (4.3): there is no
+  fallback from the step.
+
+Next, in this order:
+
+1. B, early failures (6.1): `engine/src/execution/team/wake.rs` wakes a parent only when no child
+   runs. Wake it on a blocking failure, and release `wait_agent` with a typed outcome.
+2. B, unread requests (5.2): an agent may finish with unread mail in `AgentEntry::mailbox`, which
+   is then lost. Deliver it before the end, or tell its author.
+3. B, one delivery module (5.1): give agent mail an id, a class and journaled outcomes, and
+   address an agent by id only.
+4. C, then D, as described in section 9. No usage baseline was measured yet for D.
+
+Section 2 describes the code as it was before phase A.
 
 This proposal reconciles the two orchestration brainstorms with the current source tree.
 The supplied second brainstorm ends at the beginning of section 2.4; its remaining headings

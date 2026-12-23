@@ -13,7 +13,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, AgentRow};
+use honeypot_view::thread::{self as model, AgentRow, Facts};
 
 /// Files listed before "show the others".
 const SHORT: usize = 8;
@@ -41,13 +41,36 @@ fn counted(title: SharedString, count: usize) -> Div {
         .children((count > 0).then(|| muted(count.to_string())))
 }
 
+fn at_work(shell: &Shell) -> Vec<AgentRow> {
+    model::agent_groups(&shell.thread.runs, &shell.thread.thread, Timestamp::now())
+        .into_iter()
+        .flat_map(|group| group.rows)
+        .filter(AgentRow::is_live)
+        .collect()
+}
+
+/// The agents at work, in short, under a conversation that has no column beside it.
+pub(super) fn live(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+    let mut rows = at_work(shell);
+    if rows.is_empty() {
+        return None;
+    }
+    let mut cards = div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .child(counted(tr("ui.thread.status.working"), rows.len()));
+    for row in &mut rows {
+        // Its words are in the conversation just above.
+        row.last = None;
+        row.facts.shorten();
+        cards = cards.child(agent_card(row, cx));
+    }
+    Some(cards)
+}
+
 pub(super) fn status(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let live: Vec<AgentRow> =
-        model::agent_groups(&shell.thread.runs, &shell.thread.thread, Timestamp::now())
-            .into_iter()
-            .flat_map(|group| group.rows)
-            .filter(AgentRow::is_live)
-            .collect();
+    let live = at_work(shell);
     let mut working = div()
         .flex()
         .flex_col()
@@ -135,14 +158,54 @@ fn agent_card(row: &AgentRow, cx: &mut Context<Shell>) -> Stateful<Div> {
                 div()
                     .text_size(px(theme::TEXT_SECONDARY))
                     .text_color(c(theme::TEXT_STRONG_MUTED))
-                    .child(row.line.clone())
+                    .child(match &row.facts.announced {
+                        Some(age) => format!("{} · {age}", row.line),
+                        None => row.line.clone(),
+                    })
             }))
+            .children(facts(&row.facts))
             .children(
                 row.last
                     .clone()
                     .map(|last| muted(last).line_clamp(2).text_ellipsis()),
             ),
     )
+}
+
+/// What the agent does, as its events show it: smaller than what it announced itself.
+fn facts(facts: &Facts) -> Option<Div> {
+    let line = |text: String| {
+        div()
+            .min_w_0()
+            .truncate()
+            .text_size(px(theme::TEXT_META))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(text)
+    };
+    let doing = facts.doing.iter().map(|doing| {
+        div()
+            .flex()
+            .items_baseline()
+            .gap_2()
+            .child(line(doing.text.clone()).flex_1())
+            .child(line(doing.time.clone()).flex_none())
+    });
+    let more = (facts.more > 0).then(|| line(trn("ui.thread.pulse.more", facts.more).to_string()));
+    let check = facts.check.as_ref().map(|(passed, text)| {
+        let text = line(text.clone());
+        if *passed {
+            text
+        } else {
+            text.text_color(c(theme::DANGER))
+        }
+    });
+    let lines: Vec<Div> = doing
+        .chain(more)
+        .chain(facts.still.clone().map(line))
+        .chain(facts.files.clone().map(line))
+        .chain(check)
+        .collect();
+    (!lines.is_empty()).then(|| div().flex().flex_col().gap_0p5().py_0p5().children(lines))
 }
 
 /// The files changed and not committed; a click opens the changes.

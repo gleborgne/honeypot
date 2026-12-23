@@ -16,6 +16,7 @@ mod agents;
 mod client;
 mod conversations;
 mod documents;
+mod pulse;
 mod tasks;
 mod thread;
 

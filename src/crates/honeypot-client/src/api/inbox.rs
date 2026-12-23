@@ -82,6 +82,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
 pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
     let rule = match item.rule.as_str() {
         "no_progress" => StallRule::NoProgress,
+        "long_action" => StallRule::LongAction,
         "repeated_error" => StallRule::RepeatedError,
         "loop_near_max" => StallRule::LoopNearMax,
         _ => return None,
@@ -100,6 +101,7 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
             agent: item.agent.clone().filter(|a| !a.is_empty()),
             details: StallDetails {
                 minutes: item.details.minutes,
+                action: item.details.action.clone(),
                 count: item.details.count,
                 error: item.details.error.clone(),
                 iteration: item.details.iteration,

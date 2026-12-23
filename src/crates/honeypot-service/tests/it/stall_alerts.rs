@@ -102,7 +102,7 @@ fn task_journal(env: &Env, task: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn no_progress_alert_dismissal_reset_and_overdue() {
+async fn long_action_alert_dismissal_reset_and_overdue() {
     let env = env_with_slow_check();
     let mut config = env.config_with_script(
         r#"
@@ -113,14 +113,14 @@ turns:
       - { type: tool_call, id: w1, name: write_artifact, input: { name: plan.md, content: "1. Print hello" } }
 "#,
     );
-    // 25 minutes ahead: any silent agent is past the 20-minute threshold.
+    // 25 minutes ahead: the check that runs is past the 20-minute threshold.
     let clock = Offset::install(&mut config, 25 * 60);
     let service = Running::start(config);
     let task = service.new_task("Greeting").await;
     let execution = service.run(&task).await;
 
     // The alert, with its execution, task and step.
-    let alert = wait_for_alert(&service, "no_progress", None).await;
+    let alert = wait_for_alert(&service, "long_action", None).await;
     assert_eq!(alert["execution"], execution.as_str());
     assert_eq!(alert["project"], PROJECT);
     assert_eq!(alert["task"], task.as_str());
@@ -137,14 +137,15 @@ turns:
             .is_ok()
     );
     assert!(alert["details"]["minutes"].as_u64().unwrap() >= 20);
-    assert_eq!(alert["details"].as_object().unwrap().len(), 1);
+    assert_eq!(alert["details"]["action"], "run_check slow");
+    assert_eq!(alert["details"].as_object().unwrap().len(), 2);
 
     // Dismissed (retried if an event came in between and changed the alert).
     let dismissed = wait_for("a dismissal", || async {
         let alert = alerts(&service)
             .await
             .into_iter()
-            .find(|a| a["rule"] == "no_progress")?;
+            .find(|a| a["rule"] == "long_action")?;
         let id = alert["id"].as_str().unwrap().to_owned();
         let (status, _) = service
             .call(Method::POST, &format!("/alerts/{id}/dismiss"), None)
@@ -165,8 +166,8 @@ turns:
         assert_eq!(error["error"]["code"], "unknown_alert");
     }
 
-    // A new event starts the situation again: a new id, shown again.
-    wait_for_alert(&service, "no_progress", Some(&dismissed)).await;
+    // Another action is another situation: a new id, shown again.
+    wait_for_alert(&service, "long_action", Some(&dismissed)).await;
 
     // The agent is done, the review gate waits: the alert goes away by itself.
     let item = service.wait_for_inbox().await;

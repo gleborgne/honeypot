@@ -247,8 +247,10 @@ Items say what is handled **in the task**. Progress says where **one agent** is 
 | Source, in this order | Cost |
 |---|---|
 | The harness's own to-do list: ACP `plan` updates (steps with a status), or Claude's to-do tool calls, read by the connector | none |
-| `report_progress(current, step?, total?)`, when the harness gives no list | one short call per step |
+| `report_progress(current, step?, total?)`, when the harness gives no list with work left | one short call per stage |
 
+- Nobody asks an agent for its progress. What it does right now (`AgentPulse`,
+  `honeypot-core/src/projection/pulse.rs`) is computed from its events.
 - `total` is optional: an agent that does not know must not invent one. The interface then shows
   the current step without a bar.
 - The latest value replaces the previous one. The number of steps may change on the way.

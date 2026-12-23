@@ -9,6 +9,7 @@ mod edit_diff;
 mod home;
 mod pieces;
 mod progress;
+mod pulse;
 pub mod session;
 mod side;
 mod talk;
@@ -31,6 +32,7 @@ pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_t
 pub use home::{HomeLayout, changed_files, excerpt, home_layout};
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments, task_segments, task_summary};
+pub use pulse::{Doing, Facts};
 pub use session::Note;
 pub use side::{Side, fit};
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, talk};

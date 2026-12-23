@@ -3,10 +3,11 @@
 use honeypot_client::TaskPlace;
 use honeypot_client::board::{RunAgents, TaskAgent, TaskThread};
 use honeypot_core::projection::ThreadItem;
-use honeypot_core::{AgentRef, AgentRunStatus, ExecutionId, Progress, RequestId};
+use honeypot_core::{AgentRef, AgentRunStatus, Progress, RequestId};
 use honeypot_i18n::{tr, trf};
 use jiff::Timestamp;
 
+use super::pulse::{Facts, facts};
 use super::{age, one_line};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +33,8 @@ pub struct AgentRow {
     pub worktree: Option<String>,
     /// The last thing it said in the thread.
     pub last: Option<String>,
+    /// What its events show, when it is not over.
+    pub facts: Facts,
     pub(super) at: Option<Timestamp>,
 }
 
@@ -106,14 +109,14 @@ fn asking(thread: &TaskThread, now: Timestamp) -> Vec<AgentRef> {
 }
 
 fn agent_row(
-    execution: &ExecutionId,
+    run: &RunAgents,
     agent: &TaskAgent,
     asks: &[AgentRef],
     thread: &TaskThread,
     now: Timestamp,
 ) -> AgentRow {
     let id = AgentRef {
-        execution: execution.clone(),
+        execution: run.execution.clone(),
         agent: agent.id.clone(),
     };
     let state = match agent.status {
@@ -159,6 +162,7 @@ fn agent_row(
             .unwrap_or_default(),
         worktree: agent.worktree.clone(),
         last,
+        facts: facts(run, agent, now),
         at: agent.last_activity_at,
         agent: id,
     }
@@ -198,7 +202,7 @@ pub fn agent_groups(runs: &[RunAgents], thread: &TaskThread, now: Timestamp) -> 
     for (ix, run) in runs.iter().enumerate() {
         let current = if any_live { run.live } else { ix == last };
         for agent in &run.agents {
-            let row = agent_row(&run.execution, agent, &asks, thread, now);
+            let row = agent_row(run, agent, &asks, thread, now);
             match (&row.worktree, current) {
                 (_, false) => earlier.push(row),
                 (None, true) => shared.push(row),

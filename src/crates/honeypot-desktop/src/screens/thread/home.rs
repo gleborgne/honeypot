@@ -181,6 +181,9 @@ fn talk_column(
     for block in said.into_iter().skip(skip) {
         column = column.child(talk::block_view(shell, row, block, window, cx));
     }
+    if alone {
+        column = column.children(home_status::live(shell, cx));
+    }
     div()
         .flex()
         .flex_col()

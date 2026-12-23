@@ -1,0 +1,67 @@
+//! What the agents of the big demo task do right now.
+
+use honeypot_core::projection::{
+    Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, TouchedFile, WaitReason,
+};
+
+use crate::mock::mock_ago;
+
+fn action(call: &str, tool: &str, activity: Activity, target: &str, minutes: i64) -> OpenAction {
+    OpenAction {
+        call: call.into(),
+        tool: tool.into(),
+        activity,
+        target: Some(target.into()),
+        started_at: mock_ago(minutes * 60),
+        seq: 1,
+    }
+}
+
+/// `minutes`: since its last sign.
+pub(super) fn pulse_of(agent: &str, minutes: i64) -> AgentPulse {
+    let seen = AgentPulse {
+        seen_at: Some(mock_ago(minutes * 60)),
+        reported_at: Some(mock_ago(minutes * 60)),
+        ..AgentPulse::default()
+    };
+    let file = |path: &str, outcome| TouchedFile {
+        path: path.into(),
+        outcome,
+        at: mock_ago(minutes * 60),
+    };
+    match agent {
+        "lot-5" => AgentPulse {
+            reported_at: Some(mock_ago(25 * 60)),
+            actions: vec![
+                action("a", "Bash", Activity::Unknown, "npm run build", 4),
+                action("b", "Edit", Activity::Editing, "src/app/menu.tsx", 2),
+            ],
+            files: vec![
+                file("src/app/main.tsx", FileOutcome::Confirmed),
+                file("src/app/map.tsx", FileOutcome::Confirmed),
+                file("src/app/theme.ts", FileOutcome::Failed),
+                file("src/app/menu.tsx", FileOutcome::Attempted),
+            ],
+            check: Some(CheckResult {
+                name: "test".into(),
+                passed: false,
+                at: mock_ago(9 * 60),
+            }),
+            ..seen
+        },
+        _ => seen,
+    }
+}
+
+pub(super) fn wait_of(agent: &str) -> Option<AgentWait> {
+    let (reason, agents) = match agent {
+        "chantier" => (WaitReason::Children, vec!["lot-5".into(), "lot-6".into()]),
+        "lot-6" => (WaitReason::Human, Vec::new()),
+        _ => return None,
+    };
+    Some(AgentWait {
+        reason,
+        since: Some(mock_ago(6 * 60)),
+        agents,
+    })
+}

@@ -541,7 +541,8 @@ Problem: an audit written in the middle of a conversation is lost, and nobody ca
 - **Assignment**: `spawn_agent(items: [...])`. While the agent in charge works, only it and the agents above it change its items; once it is over, any agent of the task may.
 - **Rewriting a text**: refused to other agents while its author works, except those above it. A text of the human is only replaced by an agent that says it read it (`based_on`).
 - **Notes**: short signed entries by topic, only added to. Those of the task go with it; those of the project last.
-- **Progress of an agent**: its current step and their number, from the to-do list of its harness, else from `report_progress`. Every agent is asked to report its steps before it starts, with a short name that says what it works on ("Review screen"): the screens show that name instead of `dev-1`. A name given by its parent wins, and a name does not change. Once the agent has finished, its last step is no longer shown: it may be out of date. An agent that does 20 actions without news of its progress is asked for it, during its turn, and again after 20 more; the human does not see the question. A harness that takes no message during a turn is not asked. The progress of an agent is never added up into the progress of the task, which comes from the items of the `plan` documents, else from the steps of the recipe. One exception: a run of a single agent has no recipe, so while that agent is the only one of the task, its steps are the progress of the task.
+- **Progress of an agent**: its current step and their number, from the to-do list of its harness, else from `report_progress`. A report does not replace a to-do list that has work left. An agent may report its steps with a short name that says what it works on ("Review screen"): the screens show that name instead of `dev-1`. A name given by its parent wins, and a name does not change. Once the agent has finished, its last step is no longer shown: it may be out of date. An agent is never asked for its progress: what it does is read from its events (next point). A step announced 10 minutes ago or more says its age. The progress of an agent is never added up into the progress of the task, which comes from the items of the `plan` documents, else from the steps of the recipe. One exception: a run of a single agent has no recipe, so while that agent is the only one of the task, its steps are the progress of the task.
+- **What an agent does**: computed from the journal, without its help and without an LLM. For each agent: the tools that run and since when, the files changed, its last `run_check`, its last sign of life, and what it waits for when this is known (the human, a permission, other agents, a message, a sign-in, a slot, a quota, a pause). A change counts only once its result confirms it. A shell command is shown as a command: HoneyPot never guesses that it is a test. When nothing is visible, or when the harness does not say when an action ends, the screen says so. The last 10 files are kept.
 - **No forgotten work**: every agent gets the rules and the list of documents in its first prompt. If its turn ends with an item still `doing`, an expected artifact missing or a step not completed, it is reminded **once**.
 - **Comments of the human** on an item go to the agent in charge, else to the nearest agent above it that still works; else they stay in the item.
 
@@ -620,7 +621,7 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `read_document` | Without `name`: the list. With `section` or `item`: only that part. |
 | `update_item` | `item` (`audit#F1`), `status`, `note`. |
 | `write_note` / `read_notes` | Notes by topic, of the **task** or of the **project** (durable). |
-| `report_progress` | Where the agent is in its own work: `current`, `step`, `total`. Not needed when its harness gives its to-do list. |
+| `report_progress` | A new stage or a new plan of the agent: `current`, `step`, `total`, `name`. Not needed for each action, nor when its harness gives its to-do list. |
 | `send_message` / `read_messages` | Direct messages between agents of the same run. |
 | `list_agents` | See the other agents of the run and what they are doing. |
 | `claim_file` / `release_file` | "I'm working on this file" announcements (indicative, not a lock). |
@@ -754,7 +755,7 @@ A task with several agents has its own concierge. It uses the definition `agents
 
 | Event | What it does |
 |---|---|
-| The human writes to the task, not to a named agent | Answers from the state of the task, or hands the message to the agent it concerns. A message it does nothing with goes to the agent in charge. |
+| The human writes to the task, not to a named agent | Answers from the state of the task, or hands the message to the agent it concerns. Each message has its own outcome: one it does nothing with, or whose delivery failed, goes to the agent in charge, even when it handled the others. |
 | An agent asks the human a question (`ask_human`) | Answers **only with a source**, or leaves the question to the human. |
 | A blocking rule triggers | Explains the blockage in the thread of the task. |
 
@@ -815,7 +816,8 @@ Cost guards:
 
 ### Blocking rules (no LLM)
 The service itself detects signs of blockage, with simple rules and adjustable thresholds:
-- **no progress**: no durable event for N minutes on a running run (default 20);
+- **no progress**: a running agent has given no sign for N minutes (default 20). Each agent has its own clock: a busy agent does not hide a silent one. An agent known to wait (for the human, other agents, a slot, a quota…) is not stuck;
+- **long action**: a tool of an agent has run for N minutes (same threshold). It may be fine: nothing is stopped;
 - **repeated error**: the same tool or command error N times in the same step (default 3), even if other actions succeed in between (typical case: the agent fixes, reruns the tests, and the same test fails again);
 - **loop almost at maximum**: a loop (`max_iterations` ≥ 2) starts its **last allowed turn** without an `approved` verdict;
 - **abnormal consumption**: a step exceeds N times the average consumption of that step in this project (default 3). *Waits for tokens consumed to be recorded in the journal (§14): not in the first version.*;

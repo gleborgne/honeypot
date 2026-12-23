@@ -3,8 +3,10 @@
 //! Pure functions over an [`ExecutionState`] and the current time: no I/O, no clock. The
 //! service evaluates them on the live executions and shows the result as inbox alerts.
 //!
-//! - **no progress**: an agent (or supervised) step runs, the execution is not waiting for
-//!   anything, and no journal event came for `no_progress_minutes`;
+//! - **no progress**: a running agent waits for nothing known and did nothing for
+//!   `no_progress_minutes`. Each agent has its own clock;
+//! - **long action**: the same silence, while a tool it called still runs. It may be fine: the
+//!   human only learns what takes so long;
 //! - **repeated error**: the same tool error `repeated_error_count` times in the current run
 //!   of a step, whatever succeeded in between;
 //! - **loop near max**: a loop with exit conditions and `max_iterations >= 2` runs its last
@@ -20,7 +22,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::projection::ExecutionState;
+use crate::projection::{ExecutionState, PendingKind};
 use crate::{AgentRunStatus, ExecutionId, ExecutionStatus, StepId, StepState};
 
 /// Longest error excerpt shown in an alert, in characters.
@@ -50,6 +52,7 @@ impl Default for StallThresholds {
 #[serde(rename_all = "snake_case")]
 pub enum StallRule {
     NoProgress,
+    LongAction,
     RepeatedError,
     LoopNearMax,
 }
@@ -58,6 +61,7 @@ impl StallRule {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NoProgress => "no_progress",
+            Self::LongAction => "long_action",
             Self::RepeatedError => "repeated_error",
             Self::LoopNearMax => "loop_near_max",
         }
@@ -67,9 +71,12 @@ impl StallRule {
 /// What the alert shows; only the keys of its rule are set.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StallDetails {
-    /// `no_progress`: minutes without a journal event.
+    /// `no_progress`, `long_action`: minutes without anything from the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes: Option<u64>,
+    /// `long_action`: the tool that runs and what it acts on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
     /// `repeated_error`: how many times the error came.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u32>,
@@ -86,11 +93,12 @@ pub struct StallDetails {
 /// A rule that fires on an execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StallAlert {
-    /// `{execution}:{rule}:{seq}`: stable while the situation lasts.
+    /// `{execution}:{rule}:{seq}`, with the agent before `seq` for the rules on one agent:
+    /// stable while the situation lasts.
     pub id: String,
     pub rule: StallRule,
     pub step: Option<StepId>,
-    /// Agent definition name, when known.
+    /// Running id of the agent, when known.
     pub agent: Option<String>,
     /// When the situation began.
     pub since: Timestamp,
@@ -179,9 +187,7 @@ pub fn stall_alerts(
         .map(|(id, _)| (id, index.get(id.as_str())))
         .collect();
     let mut out = Vec::new();
-    if let Some(alert) = no_progress(execution, state, &running, now, thresholds) {
-        out.push(alert);
-    }
+    out.extend(silences(execution, state, &running, now, thresholds));
     out.extend(repeated_errors(execution, state, &running, thresholds));
     if thresholds.loop_near_max {
         out.extend(loops_near_max(execution, state, &running));
@@ -189,53 +195,96 @@ pub fn stall_alerts(
     out
 }
 
-fn no_progress(
+/// One alert per silent agent: what the others do changes nothing to its silence.
+fn silences(
     execution: &ExecutionId,
     state: &ExecutionState,
     running: &[(&StepId, Option<&StepInfo>)],
     now: Timestamp,
     thresholds: &StallThresholds,
-) -> Option<StallAlert> {
-    // Waiting for a human, queued, paused (quota or human), interrupted: not stuck.
-    if state.status() != ExecutionStatus::Running {
-        return None;
+) -> Vec<StallAlert> {
+    // Queued, paused (quota or human), interrupted: not stuck. A run that waits for the human
+    // still has agents at work beside the one that asks.
+    if !matches!(
+        state.lifecycle,
+        ExecutionStatus::Running | ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
+    ) {
+        return Vec::new();
     }
-    fn kind(info: Option<&StepInfo>) -> &str {
-        info.map(|i| i.kind.as_str()).unwrap_or_default()
-    }
-    // A command or checks may run silently for long: that is no sign of a stall.
-    if running.iter().any(|(_, info)| kind(*info) == "action") {
-        return None;
-    }
-    let (step, info) = running
-        .iter()
-        .find(|(_, info)| matches!(kind(*info), "agent" | "supervised"))?;
-    // Its agents wait for a scheduler slot: the scheduler holds it, not the agent.
-    let mut agents = state
-        .agents
-        .values()
-        .filter(|a| a.step == **step)
-        .peekable();
-    if agents.peek().is_some() && !agents.any(|a| a.status == AgentRunStatus::Running) {
-        return None;
-    }
-    let since = state.updated_at?;
-    let idle = now.duration_since(since).as_secs();
     let limit = i64::from(thresholds.no_progress_minutes) * 60;
-    if idle < limit {
-        return None;
+    let minutes = |since: Timestamp| {
+        let idle = now.duration_since(since).as_secs();
+        (idle >= limit).then(|| u64::try_from(idle / 60).unwrap_or_default())
+    };
+    let mut out = Vec::new();
+    for (step, info) in running {
+        // The run itself asks about this step.
+        if state
+            .pending
+            .values()
+            .any(|p| p.step == **step && matches!(p.kind, PendingKind::Human { agent: None, .. }))
+        {
+            continue;
+        }
+        let mut registered = false;
+        for (id, track) in state.agents.iter().filter(|(_, a)| a.step == **step) {
+            registered = true;
+            // What it waits for shows elsewhere, with its own delay.
+            if track.status != AgentRunStatus::Running || state.agent_wait(id).is_some() {
+                continue;
+            }
+            let pulse = &track.pulse;
+            let Some((seen, minutes)) = pulse.seen_at.and_then(|at| Some((at, minutes(at)?)))
+            else {
+                continue;
+            };
+            // A tool that still runs says why nothing comes: the last one it called.
+            let (rule, seq, since, action) = match pulse.actions.last() {
+                Some(action) => (
+                    StallRule::LongAction,
+                    action.seq,
+                    action.started_at,
+                    Some(match &action.target {
+                        Some(target) => format!("{} {target}", action.tool),
+                        None => action.tool.clone(),
+                    }),
+                ),
+                None => (StallRule::NoProgress, pulse.seen_seq, seen, None),
+            };
+            out.push(StallAlert {
+                id: format!("{execution}:{}:{id}:{seq}", rule.as_str()),
+                rule,
+                step: Some((*step).clone()),
+                agent: Some(id.clone()),
+                since,
+                details: StallDetails {
+                    minutes: Some(minutes),
+                    action,
+                    ..StallDetails::default()
+                },
+            });
+        }
+        // No agent came yet, in a step which needs one. A command may be silent for long.
+        let needs_agent = info.is_some_and(|i| matches!(i.kind.as_str(), "agent" | "supervised"));
+        if !registered
+            && needs_agent
+            && let Some(since) = state.updated_at
+            && let Some(minutes) = minutes(since)
+        {
+            out.push(StallAlert {
+                id: alert_id(execution, StallRule::NoProgress, state.last_seq),
+                rule: StallRule::NoProgress,
+                step: Some((*step).clone()),
+                agent: None,
+                since,
+                details: StallDetails {
+                    minutes: Some(minutes),
+                    ..StallDetails::default()
+                },
+            });
+        }
     }
-    Some(StallAlert {
-        id: alert_id(execution, StallRule::NoProgress, state.last_seq),
-        rule: StallRule::NoProgress,
-        step: Some((*step).clone()),
-        agent: info.and_then(|i| i.agent.clone()),
-        since,
-        details: StallDetails {
-            minutes: Some(u64::try_from(idle / 60).unwrap_or_default()),
-            ..StallDetails::default()
-        },
-    })
+    out
 }
 
 fn repeated_errors(
@@ -253,10 +302,7 @@ fn repeated_errors(
             if group.count < thresholds.repeated_error_count {
                 continue;
             }
-            let agent = state
-                .agents
-                .get(&group.agent)
-                .map_or_else(|| group.agent.clone(), |a| a.name.clone());
+            let agent = group.agent.clone();
             out.push(StallAlert {
                 id: alert_id(execution, StallRule::RepeatedError, group.first_seq),
                 rule: StallRule::RepeatedError,

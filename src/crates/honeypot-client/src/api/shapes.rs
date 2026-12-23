@@ -361,6 +361,8 @@ pub struct ApiAlertDetails {
     #[serde(default)]
     pub minutes: Option<u32>,
     #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
     pub count: Option<u32>,
     #[serde(default)]
     pub error: Option<String>,

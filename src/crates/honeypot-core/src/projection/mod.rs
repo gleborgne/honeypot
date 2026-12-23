@@ -13,6 +13,7 @@ mod execution;
 mod global;
 mod lanes;
 mod project;
+mod pulse;
 mod session;
 mod task;
 mod thread;
@@ -29,8 +30,12 @@ pub use execution::{
     WorktreeRecord,
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
-pub use lanes::{AgentLane, lanes, last_activity};
+pub use lanes::{AgentLane, lanes};
 pub use project::{ChatRecord, ProjectState};
+pub use pulse::{
+    Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, PlanSource, PlanTrack,
+    TouchedFile, WaitReason,
+};
 pub use session::{agent_context, agent_settings, unanswered};
 pub use task::{ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState};
 pub use thread::{

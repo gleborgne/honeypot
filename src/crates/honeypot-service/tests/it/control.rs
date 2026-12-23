@@ -194,6 +194,11 @@ async fn agents_and_harnesses() {
         .parse()
         .unwrap();
     assert!(last <= jiff::Timestamp::now());
+    // The same fact in what its events show; nothing runs any more, nothing is waited for.
+    let pulse = &list[0]["pulse"];
+    assert_eq!(pulse["seen_at"], list[0]["last_activity_at"], "{agents}");
+    assert_eq!(pulse["actions"], json!([]), "{agents}");
+    assert!(list[0].get("wait").is_none(), "{agents}");
 
     let harnesses = service.get("/harnesses").await;
     assert_eq!(harnesses["running"], 0);

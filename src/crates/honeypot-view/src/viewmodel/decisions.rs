@@ -30,6 +30,16 @@ pub fn stall_sentence_with(
             Some(minutes) => translate("ui.stall.no_progress", &[("minutes", minutes.to_string())]),
             None => translate("ui.stall.no_progress_plain", &[]),
         },
+        StallRule::LongAction => match (details.minutes, &details.action) {
+            (Some(minutes), Some(action)) => translate(
+                "ui.stall.long_action",
+                &[
+                    ("minutes", minutes.to_string()),
+                    ("action", error_excerpt(action)),
+                ],
+            ),
+            _ => translate("ui.stall.long_action_plain", &[]),
+        },
         StallRule::RepeatedError => {
             let count = details.count.unwrap_or(0).to_string();
             let excerpt = details.error.as_deref().map(error_excerpt);

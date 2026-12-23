@@ -4,7 +4,7 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use honeypot_core::projection::TaskRecord;
+use honeypot_core::projection::{AgentPulse, AgentWait, ExecutionState, TaskRecord};
 use honeypot_core::{ExecutionId, StepId};
 use honeypot_engine::tools::{AgentInfo, AgentStatus, Role};
 use honeypot_engine::{Engine, EngineError};
@@ -224,6 +224,11 @@ pub struct AgentView {
     /// When the agent last did something (message, tool call or result, turn end, error,
     /// status change), from the journal; `null` before its first event.
     last_activity_at: Option<jiff::Timestamp>,
+    /// What its events show of its work.
+    pulse: AgentPulse,
+    /// What it is known to wait for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wait: Option<AgentWait>,
 }
 
 #[derive(Serialize)]
@@ -246,22 +251,19 @@ pub async fn agents(
 }
 
 pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView> {
-    let (exec, st) = lookup(core, id)?;
+    let (_, st) = lookup(core, id)?;
     let live = core.engine.open_executions().contains(id);
-    let path = exec.folder.run_events(id);
-    let events = honeypot_store::read_from::<honeypot_core::ExecutionEvent>(path, 1)?;
-    let last_activity = honeypot_core::projection::last_activity(&events);
     let mut agents: Vec<AgentInfo> = if live {
         let mut agents = core.engine.agents(id);
         // A resumed execution keeps the lanes of its runs before the interruption.
-        for old in journal_agents(&events) {
+        for old in past_agents(&st) {
             if !agents.iter().any(|a| a.id == old.id) {
                 agents.push(old);
             }
         }
         agents
     } else {
-        journal_agents(&events)
+        past_agents(&st)
     };
     // Supervisors before their sub-agents, then by step and name.
     agents.sort_by(|a, b| {
@@ -277,35 +279,45 @@ pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView
         live,
         agents: agents
             .into_iter()
-            .map(|info| AgentView {
-                harness: harness_of(&st.resolved_config, &info.name),
-                last_activity_at: last_activity.get(info.id.as_str()).copied(),
-                info,
+            .map(|info| {
+                let pulse = st
+                    .agents
+                    .get(info.id.as_str())
+                    .map(|track| track.pulse.clone())
+                    .unwrap_or_default();
+                AgentView {
+                    harness: harness_of(&st.resolved_config, &info.name),
+                    last_activity_at: pulse.seen_at,
+                    wait: st.agent_wait(info.id.as_str()).filter(|_| live),
+                    pulse,
+                    info,
+                }
             })
             .collect(),
     })
 }
 
-/// The lanes of an execution that does not run in this process, from its journal.
-fn journal_agents(
-    events: &[honeypot_core::EventEnvelope<honeypot_core::ExecutionEvent>],
-) -> Vec<AgentInfo> {
-    honeypot_core::projection::lanes(events)
+/// The lanes of an execution that does not run in this process, as its journal left them.
+fn past_agents(st: &ExecutionState) -> Vec<AgentInfo> {
+    let mut lanes: Vec<_> = st.agents.iter().collect();
+    // `dev-10` after `dev-2`.
+    lanes.sort_by_key(|(id, _)| (id.len(), id.as_str()));
+    lanes
         .into_iter()
-        .map(|lane| AgentInfo {
-            id: lane.id.into(),
-            name: lane.name,
-            step: lane.step,
+        .map(|(id, lane)| AgentInfo {
+            id: id.clone().into(),
+            name: lane.name.clone(),
+            step: lane.step.clone(),
             role: lane.role,
             status: match lane.status {
                 live if live.is_live() => AgentStatus::Failed,
                 done => done,
             },
-            repo: lane.repo,
-            parent: lane.parent.map(Into::into),
-            label: lane.label,
-            worktree: lane.worktree,
-            progress: lane.progress,
+            repo: lane.repo.clone(),
+            parent: lane.parent.clone().map(Into::into),
+            label: lane.label.clone(),
+            worktree: lane.worktree.clone(),
+            progress: lane.progress.clone(),
         })
         .collect()
 }
