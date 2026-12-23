@@ -67,6 +67,10 @@ pub enum Frame {
     QuestionsReleased {
         task: TaskId,
     },
+    /// The human committed, pushed or merged in a place of the task: read its places again.
+    PlacesChanged {
+        task: TaskId,
+    },
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
         skipped: u64,

@@ -9,6 +9,8 @@ mod deletion;
 mod documents;
 mod executions;
 mod inbox;
+mod place_files;
+mod places;
 mod planning;
 mod projects;
 mod runs;
@@ -98,6 +100,7 @@ pub fn routes() -> Router<AppState> {
             post(documents::comment),
         )
         .route("/tasks/{task}/notes", get(documents::notes))
+        .merge(place_routes())
         .route(
             "/projects/{project}/tasks",
             get(tasks::list).post(tasks::create),
@@ -172,6 +175,22 @@ pub fn routes() -> Router<AppState> {
         .route("/events", get(ws::events))
         .merge(control_and_planning_routes())
         .merge(settings_routes())
+}
+
+/// The places where a task works, their files, and the actions on them.
+fn place_routes() -> Router<AppState> {
+    Router::new()
+        .route("/tasks/{task}/places", get(places::list))
+        .route("/tasks/{task}/files", get(place_files::find))
+        .route(
+            "/tasks/{task}/places/{place}/folder",
+            get(place_files::folder),
+        )
+        .route("/tasks/{task}/places/{place}/file", get(place_files::file))
+        .route("/tasks/{task}/places/{place}/diff", get(place_files::diff))
+        .route("/tasks/{task}/places/{place}/commit", post(places::commit))
+        .route("/tasks/{task}/places/{place}/push", post(places::push))
+        .route("/tasks/{task}/places/{place}/merge", post(places::merge))
 }
 
 /// What can be done on a task, the same under `/tasks/{task}` and under

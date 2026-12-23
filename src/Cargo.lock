@@ -674,6 +674,7 @@ dependencies = [
  "honeypot-i18n",
  "honeypot-mcp",
  "honeypot-store",
+ "honeypot-workspace",
  "jiff",
  "notify",
  "reqwest",
