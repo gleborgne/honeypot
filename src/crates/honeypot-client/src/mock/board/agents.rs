@@ -19,8 +19,9 @@ type Row = (
     &'static str,
 );
 
-pub(super) const LOT_5: &str = "perf-2/lot-5-demarrage";
-pub(super) const LOT_6: &str = "perf-2/lot-6-cache-sessions";
+pub(in crate::mock) const LOT_4: &str = "perf-2/lot-4-requetes";
+pub(in crate::mock) const LOT_5: &str = "perf-2/lot-5-demarrage";
+pub(in crate::mock) const LOT_6: &str = "perf-2/lot-6-cache-sessions";
 
 pub(super) fn big_agents() -> Vec<TaskAgent> {
     use AgentRunStatus::{Asleep, Running, Succeeded};
@@ -145,7 +146,7 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
             "dev",
             "Lot 4, écrit le code",
             Some("chantier"),
-            Some("perf-2/lot-4-requetes"),
+            Some(LOT_4),
             Succeeded,
             &[],
             0,
@@ -157,7 +158,7 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
             "relecteur",
             "Lot 4, relit",
             Some("chantier"),
-            Some("perf-2/lot-4-requetes"),
+            Some(LOT_4),
             Succeeded,
             &[],
             0,
@@ -169,7 +170,7 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
             "dev",
             "Lot 4, corrige",
             Some("chantier"),
-            Some("perf-2/lot-4-requetes"),
+            Some(LOT_4),
             Succeeded,
             &[],
             0,

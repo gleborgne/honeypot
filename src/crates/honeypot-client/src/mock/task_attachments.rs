@@ -137,7 +137,7 @@ impl State {
             .map(|(_, f)| f)
     }
 
-    fn check_open(&self, task: &TaskId) -> ClientResult<()> {
+    pub(super) fn check_open(&self, task: &TaskId) -> ClientResult<()> {
         if self.closed.iter().any(|(card, _)| &card.id == task) {
             return Err(ClientError::Api {
                 code: "task_closed".into(),

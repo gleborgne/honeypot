@@ -74,6 +74,9 @@ impl ServiceAddress {
     }
 }
 
+/// How long a call may take, unless it asks for more.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
 pub struct HttpClient {
     base_url: String,
     fixed_token: Option<String>,
@@ -109,7 +112,7 @@ impl HttpClient {
         let http = reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(60))
+            .timeout(REQUEST_TIMEOUT)
             .build()
             .expect("HTTP client");
         Self {
@@ -153,17 +156,35 @@ impl HttpClient {
 
     /// One request; the body of a 2xx answer as text. Prefer the methods of `ServiceClient`.
     pub fn send(&self, method: Method, path: &str, body: Option<&Value>) -> ClientResult<String> {
-        let result = self.send_once(method.clone(), path, body);
+        self.send_within(method, path, body, REQUEST_TIMEOUT)
+    }
+
+    /// [`Self::send`] with a time limit of its own, for the calls that work a long time.
+    pub(super) fn send_within(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+        limit: Duration,
+    ) -> ClientResult<String> {
+        let result = self.send_once(method.clone(), path, body, limit);
         if result == Err(ClientError::Unauthorized) && self.reload_token() {
-            return self.send_once(method, path, body);
+            return self.send_once(method, path, body, limit);
         }
         result
     }
 
-    fn send_once(&self, method: Method, path: &str, body: Option<&Value>) -> ClientResult<String> {
+    fn send_once(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+        limit: Duration,
+    ) -> ClientResult<String> {
         let mut request = self
             .http
             .request(method, self.url(path))
+            .timeout(limit)
             .bearer_auth(self.token());
         if let Some(body) = body {
             request = request.json(body);

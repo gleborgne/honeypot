@@ -53,6 +53,11 @@ pub(super) enum Key {
     Documents(TaskId),
     Document(TaskId, String),
     Notes(TaskId),
+    Places(TaskId),
+    Folder(TaskId, String, String),
+    FoundFiles(TaskId, String),
+    File(TaskId, String, String),
+    FileDiff(TaskId, String, String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +89,10 @@ pub(super) enum Value {
     Documents(Vec<board::DocumentSummary>),
     Document(Box<board::DocumentDetail>),
     Notes(Vec<board::TaskNote>),
+    Places(Vec<TaskPlace>),
+    Folder(Vec<FolderEntry>),
+    FoundFiles(Vec<FoundFile>),
+    File(FileContent),
 }
 
 fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
@@ -125,6 +134,11 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
         Key::Documents(task) => Value::Documents(client.documents(task)?),
         Key::Document(task, name) => Value::Document(Box::new(client.document(task, name)?)),
         Key::Notes(task) => Value::Notes(client.notes(task)?),
+        Key::Places(task) => Value::Places(client.places(task)?),
+        Key::Folder(task, place, path) => Value::Folder(client.folder(task, place, path)?),
+        Key::FoundFiles(task, query) => Value::FoundFiles(client.find_files(task, query)?),
+        Key::File(task, place, path) => Value::File(client.file(task, place, path)?),
+        Key::FileDiff(task, place, path) => Value::Diff(client.file_diff(task, place, path)?),
     })
 }
 
