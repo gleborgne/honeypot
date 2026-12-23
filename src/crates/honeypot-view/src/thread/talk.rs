@@ -1,12 +1,13 @@
 //! The conversation with one agent, cut in turns: what was asked, the work, the answer. A turn
 //! which is over folds in one line; the map and the search find their way from here.
 
-use honeypot_core::MessageDelivery;
+use honeypot_core::SessionSettings;
 use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
 use honeypot_i18n::{trf, trn};
 use jiff::Timestamp;
 
 use super::one_line;
+use super::session::{Note, settings_change};
 use super::tool_line::{Outcome, Picture, ToolLine, failures};
 use super::work::{Work, block};
 use crate::viewmodel::{self, ImageRef};
@@ -75,7 +76,7 @@ pub struct Talk {
 
 /// `working`: the agent works now, so its last turn is not over. `roots`: the folders it works in.
 pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Talk {
-    let (order, waiting) = reading_order(entries);
+    let (order, waiting) = read_and_waiting(entries);
     let mut talk = Talk {
         waiting: waiting.iter().filter_map(|e| block(e, roots)).collect(),
         last: entries.iter().map(|e| e.seq).max().unwrap_or(0),
@@ -83,8 +84,13 @@ pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Tal
     };
     // Start of the part being read, and the last sign of life in it.
     let mut part: Option<(Timestamp, Timestamp)> = None;
+    // When the part before ended: a message that waited is older than the turn it opens.
+    let mut before: Option<Timestamp> = None;
     let mut ordered = false;
+    let mut settings = SessionSettings::default();
     for entry in order {
+        let start = before.map_or(entry.ts, |before| before.max(entry.ts));
+        before = Some(start);
         if entry.item == TranscriptItem::TurnCompleted {
             if let Some(turn) = talk.turns.last_mut() {
                 turn.over = true;
@@ -92,7 +98,19 @@ pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Tal
             }
             continue;
         }
-        let Some(mut found) = block(entry, roots) else {
+        let found = match &entry.item {
+            TranscriptItem::SettingsChanged { settings: new } => {
+                let change = settings_change(&settings, new);
+                settings = new.clone();
+                change.map(|change| Work::Note {
+                    seq: entry.seq,
+                    at: entry.ts,
+                    note: Note::Settings(change),
+                })
+            }
+            _ => block(entry, roots),
+        };
+        let Some(mut found) = found else {
             continue;
         };
         if let Work::Order { first, .. } = &mut found {
@@ -105,7 +123,7 @@ pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Tal
             }
             talk.turns.push(Turn {
                 seq: entry.seq,
-                at: entry.ts,
+                at: start,
                 ask: None,
                 steps: Vec::new(),
                 answer: Vec::new(),
@@ -119,10 +137,9 @@ pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Tal
         turn.over = false;
         let ended = match &entry.item {
             TranscriptItem::ToolCall { ended_at, .. } => ended_at.unwrap_or(entry.ts),
-            _ => entry.ts,
+            _ => start,
         };
-        // A message written while it waited may be older than the turn it opens.
-        part = Some(part.map_or((entry.ts, ended), |(start, last)| (start, last.max(ended))));
+        part = Some(part.map_or((start, ended), |(start, last)| (start, last.max(ended))));
         if asks {
             turn.ask = Some(found);
             continue;
@@ -132,6 +149,9 @@ pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Tal
                 lines.extend(more);
             }
             (_, found) => turn.steps.push(found),
+        }
+        if entry.item == TranscriptItem::TurnStopped {
+            close_part(turn, &mut part, entry.ts);
         }
     }
     if let (Some(turn), Some((_, last))) = (talk.turns.last_mut(), part) {
@@ -153,39 +173,28 @@ fn close_part(turn: &mut Turn, part: &mut Option<(Timestamp, Timestamp)>, end: T
     }
 }
 
-/// The entries as the agent read them: a message written while it worked comes after the turn it
-/// waited for. Apart: the messages which still wait.
-fn reading_order(entries: &[TranscriptEntry]) -> (Vec<&TranscriptEntry>, Vec<&TranscriptEntry>) {
-    let (mut order, mut held, mut waiting) = (Vec::new(), Vec::new(), Vec::new());
-    for entry in entries {
-        match &entry.item {
+/// What the agent read or did, in order, and apart the messages which still wait.
+fn read_and_waiting(entries: &[TranscriptEntry]) -> (Vec<&TranscriptEntry>, Vec<&TranscriptEntry>) {
+    entries.iter().partition(|entry| {
+        !matches!(
+            entry.item,
             TranscriptItem::HumanMessage {
-                delivered: false, ..
-            } => waiting.push(entry),
-            TranscriptItem::HumanMessage {
-                delivery: MessageDelivery::NextTurn,
+                delivered: false,
                 ..
-            } => held.push(entry),
-            TranscriptItem::TurnCompleted => {
-                order.push(entry);
-                order.append(&mut held);
             }
-            _ => order.push(entry),
-        }
-    }
-    order.append(&mut held);
-    (order, waiting)
+        )
+    })
 }
 
-/// The last words of a turn stay in view, with the errors around them; the rest folds. Without
-/// any tool there is nothing to fold.
+/// The last words of a turn stay in view, with the errors and the notes around them; the rest
+/// folds. Without any tool there is nothing to fold.
 fn split_answer(turn: &mut Turn) {
     let mut from = turn.steps.len();
     let mut said = false;
     while let Some(block) = from.checked_sub(1).map(|ix| &turn.steps[ix]) {
         match block {
             Work::Said { .. } if !said => said = true,
-            Work::Error { .. } => {}
+            Work::Error { .. } | Work::Note { .. } => {}
             _ => break,
         }
         from -= 1;
@@ -248,17 +257,22 @@ impl Turn {
 
     /// The call which has no result yet, while the turn runs.
     pub fn running(&self) -> Option<&ToolLine> {
-        self.steps
-            .last()?
+        self.last_step()?
             .tools()
             .iter()
             .rev()
             .find(|l| !self.over && l.outcome == Outcome::Pending)
     }
 
+    /// What the agent did last; a note is not its work.
+    fn last_step(&self) -> Option<&Work> {
+        let note = |w: &&Work| matches!(w, Work::Note { .. });
+        self.steps.iter().rev().find(|w| !note(w))
+    }
+
     /// The last sign of life of the turn.
     pub fn last_sign(&self) -> Timestamp {
-        let step = self.steps.last().map(|w| match w {
+        let step = self.last_step().map(|w| match w {
             Work::Said { at, .. } => *at,
             Work::Tools { lines, .. } => lines.last().map_or(self.at, |l| {
                 l.at + jiff::SignedDuration::from_secs(l.seconds.unwrap_or(0) as i64)

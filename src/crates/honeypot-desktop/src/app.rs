@@ -11,7 +11,7 @@ use honeypot_core::{ProjectId, TaskId};
 use crate::screens::{
     agents, board, chats, close_task, cockpit, concierge, decisions, delete_task, global_settings,
     launch, new_task, onboarding, orchestrations, pickers, prepare, remove_project, review,
-    settings, thread,
+    settings, sign_in, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -187,6 +187,7 @@ pub struct Shell {
     pub delete_task: Option<delete_task::DeleteTaskDialog>,
     /// The menu open in a form (who does the work, projects to add).
     pub open_menu: Option<pickers::Menu>,
+    pub sign_in: sign_in::SignInBar,
     pub cockpit: cockpit::CockpitState,
     pub thread: thread::ThreadState,
     pub board: board::BoardState,
@@ -248,6 +249,7 @@ impl Shell {
             close_task: None,
             delete_task: None,
             open_menu: None,
+            sign_in: sign_in::SignInBar::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),
             board: board::BoardState::default(),

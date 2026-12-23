@@ -7,7 +7,7 @@ use honeypot_core::projection::ProposalResolution;
 use honeypot_core::{Actor, AgentRef, ExecutionId, RequestId};
 use jiff::Timestamp;
 
-use super::{agent_chip, open_tab, page_parts::COLUMN};
+use super::{agent_chip, open_tab, page_parts::column};
 use crate::app::Shell;
 use crate::screens::board::proposal_view;
 use crate::screens::conversation;
@@ -22,8 +22,10 @@ use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Block};
 use honeypot_view::viewmodel::{Choice, ImageRef};
 
-/// Widest line of text.
-const TEXT_WIDTH: f32 = 660.;
+/// Widest line of text: shorter than the cards around it.
+fn text_width() -> f32 {
+    column() - 136.
+}
 
 /// "The task, 9:14", then what was said.
 fn said(who: String, stamp: &str) -> Div {
@@ -34,7 +36,7 @@ fn said(who: String, stamp: &str) -> Div {
 }
 
 fn text_of(id: &str, text: String) -> Div {
-    div().max_w(px(TEXT_WIDTH)).min_w_0().child(
+    div().max_w(px(text_width())).min_w_0().child(
         markdown(SharedString::from(format!("say-{id}")), text)
             .selectable(true)
             .text_size(px(15.)),
@@ -164,7 +166,7 @@ pub(super) fn block_view(
             };
             stack()
                 .id(SharedString::from(format!("answered-{id}")))
-                .max_w(px(TEXT_WIDTH))
+                .max_w(px(text_width()))
                 .px_4()
                 .py_3()
                 .rounded(theme::radius())
@@ -213,7 +215,7 @@ pub(super) fn block_view(
             let open = shell.store.inbox.iter().find(|d| d.id == proposal).cloned();
             match (resolution, open) {
                 (ProposalResolution::Open, Some(decision)) => div()
-                    .max_w(px(TEXT_WIDTH + 60.))
+                    .max_w(px(text_width() + 60.))
                     .rounded(theme::radius_section())
                     .border_1()
                     .border_color(c(theme::BORDER))
@@ -299,7 +301,7 @@ fn human(
     if !text.is_empty() {
         column = column.child(
             div()
-                .max_w(px(TEXT_WIDTH - 60.))
+                .max_w(px(text_width() - 60.))
                 .px_4()
                 .py(px(10.))
                 .rounded(theme::radius())
@@ -367,7 +369,7 @@ fn document_card(
             .flex()
             .items_center()
             .gap(px(14.))
-            .max_w(px(TEXT_WIDTH))
+            .max_w(px(text_width()))
             .px_4()
             .py_3()
             .rounded(theme::radius())
@@ -445,7 +447,7 @@ fn question(
     let card = stack()
         .gap_3()
         .w_full()
-        .max_w(px(COLUMN))
+        .max_w(px(column()))
         .p(px(18.))
         .rounded(theme::radius_section())
         .border_1()
@@ -495,7 +497,7 @@ pub(super) fn decision_view(
         return stack()
             .gap_3()
             .w_full()
-            .max_w(px(COLUMN))
+            .max_w(px(column()))
             .p(px(18.))
             .rounded(theme::radius_section())
             .border_1()
@@ -522,7 +524,7 @@ pub(super) fn decision_view(
     }
     div()
         .w_full()
-        .max_w(px(COLUMN))
+        .max_w(px(column()))
         .rounded(theme::radius_section())
         .border_1()
         .border_color(c(theme::ACCENT))

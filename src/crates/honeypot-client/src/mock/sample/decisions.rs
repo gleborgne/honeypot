@@ -4,6 +4,13 @@ use super::*;
 use crate::mock::board;
 use honeypot_core::{ProjectId, RequestId, StepId, TaskId};
 
+/// A long line, as agents write them: many reads around the one command that acts.
+const MIGRATE: &str = "cd /c/projets/api-events; ls migrations | tail -5; \
+cat migrations/0041_index_events.sql | head -40; \
+sed -n 1,60p migrations/0042_dates_utc.sql; grep -rn \"timestamp\" src/models | head -30; \
+psql $DATABASE_URL -v ON_ERROR_STOP=1 -f migrations/0042_dates_utc.sql 2>&1 | tail -20; \
+npm run test:dates; git status --short";
+
 pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
     let d = |id: &str,
              task: &str,
@@ -39,11 +46,11 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
             2,
             DecisionBody::Permission {
                 agent: "dev-2".into(),
-                command: "psql $DATABASE_URL -f migrations/0042_dates_utc.sql".into(),
+                command: MIGRATE.into(),
                 reason: "La migration change le type de 3 colonnes de dates. Je dois l'appliquer à la base de test pour lancer les tests.".into(),
                 tool: "Bash".into(),
                 input: serde_json::json!({
-                    "command": "psql $DATABASE_URL -f migrations/0042_dates_utc.sql",
+                    "command": MIGRATE,
                     "description": "La migration change le type de 3 colonnes de dates. Je dois l'appliquer à la base de test pour lancer les tests.",
                 }),
             },

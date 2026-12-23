@@ -199,6 +199,12 @@ fn under_answer(reader: &Reader, turn: &Turn, at: Timestamp, cx: &mut Context<Sh
 
 fn work_view(reader: &Reader, work: &Work, cx: &mut Context<Shell>) -> AnyElement {
     match work {
+        Work::Note { at, note, .. } => div()
+            .flex()
+            .justify_center()
+            .text_center()
+            .child(meta(format!("{} · {}", note.text(), reader.stamp(*at))))
+            .into_any_element(),
         Work::Order {
             seq,
             at,
@@ -248,7 +254,7 @@ fn work_view(reader: &Reader, work: &Work, cx: &mut Context<Shell>) -> AnyElemen
                 .gap_1p5()
                 .children((!text.is_empty()).then(|| {
                     div()
-                        .max_w(px(620.))
+                        .max_w(relative(0.82))
                         .px_4()
                         .py(px(10.))
                         .rounded(theme::radius_section())

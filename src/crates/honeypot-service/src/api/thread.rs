@@ -219,6 +219,7 @@ pub async fn write(
     let task = task_id(task);
     let board = core.board();
     let record = board.tasks.get(&task).ok_or_else(|| unknown_task(&task))?;
+    let hold = body.message.hold;
     let message: UserMessage = body.message.into();
     // The concierge only reads text.
     if body.to.is_none()
@@ -244,7 +245,8 @@ pub async fn write(
             ApiError::conflict("nobody_to_write_to", "no agent works on the task now")
         })?,
     };
-    Ok((StatusCode::CREATED, Json(deliver(core, to, message)?)))
+    let written = deliver(core, to, message, hold)?;
+    Ok((StatusCode::CREATED, Json(written)))
 }
 
 fn belongs(record: &TaskRecord, task: &TaskId, agent: &AgentRef) -> ApiResult<()> {
@@ -289,12 +291,12 @@ pub(crate) fn hand_over(core: &Core, to: &AgentRef, text: String) -> ApiResult<(
 
 /// Hands a message to an agent. An agent that waits on its question reads nothing else, so
 /// the text answers it.
-fn deliver(core: &Core, to: AgentRef, message: UserMessage) -> ApiResult<Written> {
+fn deliver(core: &Core, to: AgentRef, message: UserMessage, hold: bool) -> ApiResult<Written> {
     let question = open_question(core, &to).filter(|_| !message.text.trim().is_empty());
     let Some(request) = question else {
         let sent = core
             .engine
-            .send_message(&to.execution, &to.agent, message)?;
+            .send_message(&to.execution, &to.agent, message, hold)?;
         return Ok(Written {
             to: Some(to),
             answered: None,
@@ -314,7 +316,9 @@ fn deliver(core: &Core, to: AgentRef, message: UserMessage) -> ApiResult<Written
             text: String::new(),
             images: message.images,
         };
-        let sent = core.engine.send_message(&to.execution, &to.agent, images)?;
+        let sent = core
+            .engine
+            .send_message(&to.execution, &to.agent, images, false)?;
         written.delivery = sent.delivery;
         written.attachments = sent.attachments;
     }

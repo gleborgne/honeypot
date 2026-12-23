@@ -117,7 +117,9 @@ fn state_icon(row: &AgentRow) -> AnyElement {
     let sign = |name: AppIcon, color: u32| icon_colored(name, ICON, color).into_any_element();
     match row.state {
         AgentState::Asks => sign(AppIcon::Asking, theme::ACCENT_TEXT_ON_SOFT),
-        AgentState::Working | AgentState::Asleep => div()
+        // Nothing runs: it does not turn.
+        AgentState::Asleep => sign(AppIcon::Waiting, theme::TEXT_SUBTLE),
+        AgentState::Working => div()
             .text_color(c(theme::RUNNING))
             .child(spinner(SharedString::from(format!(
                 "agent-spin-{}-{}",

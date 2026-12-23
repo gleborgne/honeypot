@@ -15,6 +15,7 @@ pub mod board;
 pub mod cache;
 pub mod concierge;
 pub mod config;
+pub mod conversation;
 pub mod description;
 pub mod facts;
 pub mod http;
@@ -22,6 +23,7 @@ pub mod lifecycle;
 pub mod mock;
 pub mod places;
 pub mod settings;
+pub mod sign_in;
 pub mod task_attachments;
 pub mod ws;
 
@@ -68,9 +70,11 @@ pub use settings::{
 };
 
 pub use board::BoardClient;
+pub use conversation::{ConversationClient, ConversationRef, ConversationState};
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
 pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
+pub use honeypot_core::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};
 pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
     TaskInfo,
@@ -79,4 +83,5 @@ pub use places::{
     ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile, MergeOutcome,
     PlaceCommit, PlaceGit, PlaceKind, PlacesClient, TaskPlace,
 };
+pub use sign_in::{ExternalAuth, SignInClient, SignInFlow, SignInState, SignInStatus};
 pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};

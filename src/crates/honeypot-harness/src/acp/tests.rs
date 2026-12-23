@@ -435,6 +435,28 @@ async fn quota_error_maps_to_quota_exhausted() {
 }
 
 #[tokio::test]
+async fn interrupt_stops_the_turn_and_cancels_its_requests() {
+    let (mut s, log) = connect(SessionSpec::default()).await;
+    // Nothing runs: nothing to stop.
+    s.interrupt().await.unwrap();
+    s.send("slow".into()).await.unwrap();
+    s.interrupt().await.unwrap();
+    let stopped = HarnessEvent::TurnStopped { unread: 0 };
+    assert_eq!(drain(&mut s).await.last(), Some(&stopped));
+    s.send("go".into()).await.unwrap();
+    let events = drain(&mut s).await;
+    assert!(matches!(
+        events.last(),
+        Some(HarnessEvent::PermissionRequested { .. })
+    ));
+    s.interrupt().await.unwrap();
+    assert_eq!(drain(&mut s).await.last(), Some(&stopped));
+    let log = log.lock().unwrap();
+    let answer = log.iter().find(|m| m["id"] == 5).unwrap();
+    assert_eq!(answer["result"]["outcome"]["outcome"], "cancelled");
+}
+
+#[tokio::test]
 async fn stop_sends_cancel_and_ends_session() {
     let (mut s, log) = connect(SessionSpec::default()).await;
     s.send("slow".into()).await.unwrap();

@@ -44,6 +44,7 @@ fn the_hint_tells_how_the_agent_will_read_the_message() {
         busy,
         accepts_images,
         queues_mid_turn,
+        signed_out: false,
     };
     assert_eq!(
         message_hint(None, false, false),

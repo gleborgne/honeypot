@@ -54,6 +54,8 @@ pub(crate) struct Services {
     pub git_host: Arc<dyn GitHost>,
     pub events: broadcast::Sender<EngineEvent>,
     pub quota: QuotaBoard,
+    /// The agents whose harness is signed out.
+    pub sign_in: crate::sign_in::SignInBoard,
     pub executions: Mutex<HashMap<ExecutionId, Arc<ExecutionCtx>>>,
     /// The internal MCP server, when the engine runs one.
     pub mcp: Option<McpLink>,
@@ -268,6 +270,13 @@ impl ExecutionCtx {
     /// Nothing new starts while the human holds the execution.
     pub async fn wait_resumed(&self) {
         self.control.wait_resumed().await;
+    }
+
+    /// The process of an agent that waits for longer than this is stopped.
+    pub fn long_wait(&self) -> Option<std::time::Duration> {
+        self.services
+            .scheduler
+            .inspect(|s| s.limits().long_wait_after)
     }
 
     pub fn append(&self, event: ExecutionEvent) -> Result<(), EngineError> {

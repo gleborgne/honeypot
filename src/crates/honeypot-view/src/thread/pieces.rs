@@ -87,8 +87,10 @@ pub fn pieces<'a>(
                 .filter(shown)
                 .for_each(|w| push(Piece::Step(w)));
         }
+        let said = |w: &Work| matches!(w, Work::Said { .. });
+        let end = turn.answer.iter().rposition(said);
         for (n, work) in turn.answer.iter().enumerate() {
-            let last = n + 1 == turn.answer.len();
+            let last = end == Some(n);
             push(Piece::Answer { work, last });
         }
     }

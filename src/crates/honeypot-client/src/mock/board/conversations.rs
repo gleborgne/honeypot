@@ -192,6 +192,10 @@ fn lot_6() -> Vec<TranscriptEntry> {
         "Oui, fais ça. Vérifie aussi que la page s'affiche toujours comme sur cette image.",
         &["programme.png"],
     );
+    talk.push(TranscriptItem::Compacted {
+        tokens_before: Some(171_000),
+        tokens_after: Some(24_000),
+    });
     talk.call(
         "Write",
         json!({ "file_path": "src/sessions/cache.ts", "content": CACHE }),

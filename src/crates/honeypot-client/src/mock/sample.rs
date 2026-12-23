@@ -10,7 +10,7 @@ mod log;
 mod orchestrations;
 mod tasks;
 
-pub(super) use conversations::{converse, sample_agent_chats, sample_chats, sample_png};
+pub(super) use conversations::{converse, sample_agent_chats, sample_chats, sample_png, say};
 pub(super) use decisions::{sample_decisions, sample_verdict_criteria};
 pub(super) use diff::{sample_diff, theme_diff};
 pub(super) use execution::{azure_lanes, azure_steps, derived_steps};

@@ -159,8 +159,7 @@ impl Core {
     }
 
     /// Clean shutdown: snapshot every journal. Executions are left as they are: they
-    /// will be marked `interrupted` at the next start (§14), and the agent processes
-    /// die with the service (`kill_on_drop`, job objects).
+    /// will be marked `interrupted` at the next start (§14).
     pub fn snapshot_all(&self) {
         if let Err(e) = lock(&self.global).snapshot() {
             tracing::warn!(error = %e, "global snapshot failed");

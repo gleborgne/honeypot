@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+use honeypot_view::thread::ReadingWidth;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -24,6 +25,8 @@ struct Prefs {
     column_folded: Option<bool>,
     /// The open sections of that column: agents, git, files.
     drawers: [bool; 3],
+    /// How wide the conversations are.
+    reading_width: ReadingWidth,
     /// The last place read in the conversation of each agent, the latest read at the end.
     last_seen: Vec<(String, u64)>,
 }
@@ -37,6 +40,7 @@ impl Default for Prefs {
             tasks_folded: None,
             column_folded: None,
             drawers: [true, false, false],
+            reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
         }
     }
@@ -168,6 +172,19 @@ pub fn set_drawer_open(ix: usize, open: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.drawers[ix] = open;
+    save(&st);
+}
+
+pub fn reading_width() -> ReadingWidth {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.reading_width
+}
+
+pub fn set_reading_width(width: ReadingWidth) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.reading_width = width;
     save(&st);
 }
 

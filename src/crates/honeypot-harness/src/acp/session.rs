@@ -98,6 +98,28 @@ impl HarnessSession for AcpSession {
         .await
     }
 
+    async fn interrupt(&mut self) -> Result<(), HarnessError> {
+        if self.closed || self.turn.is_none() || self.interrupting {
+            return Ok(());
+        }
+        self.interrupting = true;
+        self.write(&json!({
+            "jsonrpc": "2.0", "method": "session/cancel",
+            "params": {"sessionId": self.session_id}
+        }))
+        .await?;
+        // A client that cancels must answer the pending requests as cancelled (ACP, "Prompt
+        // turn").
+        for (_, pending) in std::mem::take(&mut self.permissions) {
+            self.write(&json!({
+                "jsonrpc": "2.0", "id": pending.rpc_id,
+                "result": {"outcome": {"outcome": "cancelled"}}
+            }))
+            .await?;
+        }
+        Ok(())
+    }
+
     async fn stop(&mut self) -> Result<(), HarnessError> {
         if !self.closed {
             let cancel = json!({

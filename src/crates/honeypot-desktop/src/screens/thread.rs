@@ -12,6 +12,8 @@ use jiff::Timestamp;
 
 use crate::app::Shell;
 use crate::prefs;
+use crate::screens::pickers::Menu;
+use honeypot_client::OutgoingMessage;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layout::viewport_width;
@@ -22,11 +24,14 @@ use honeypot_view::tabs::Tab;
 use honeypot_view::thread::Fold;
 
 mod agent;
+mod agent_controls;
 mod agent_list;
 mod agent_map;
 mod agent_search;
 mod agent_talk;
 mod agent_tools;
+mod agent_waiting;
+mod agent_width;
 mod documents;
 mod drawers;
 mod file_editor;
@@ -170,6 +175,16 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
             if let Some(tab) = agent(shell, "lot-6") {
                 open_tab(shell, tab.clone(), cx);
                 agent_demo(shell, &tab, name, window, cx);
+            }
+        }
+        // What the human wants of an agent at work, and Claude signed out.
+        "thread-agent-waiting"
+        | "thread-agent-rights"
+        | "thread-agent-model"
+        | "thread-agent-sign-in" => {
+            if let Some(tab) = agent(shell, "lot-5") {
+                open_tab(shell, tab.clone(), cx);
+                control_demo(shell, &tab, name, window, cx);
             }
         }
         // Three agents and a document side by side.
@@ -326,6 +341,50 @@ fn agent_demo(
             shell.thread.page_mut(tab).reading.demo_since(middle);
         }
     }
+}
+
+fn control_demo(
+    shell: &mut Shell,
+    tab: &Tab,
+    name: &str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let (Tab::Agent(agent), Some(task)) = (tab, shell.thread.task.clone()) else {
+        return;
+    };
+    let client = shell.store.client.clone();
+    match name {
+        "thread-agent-waiting" => {
+            for text in [
+                "Ajoute aussi un test pour la page des intervenants.",
+                "Quand c'est fini, fais un résumé en trois lignes.",
+            ] {
+                let message = OutgoingMessage {
+                    text: text.into(),
+                    images: Vec::new(),
+                    hold: true,
+                };
+                let _ = client.write_to_task(&task, message, Some(agent.clone()));
+            }
+        }
+        "thread-agent-sign-in" => {
+            let _ = client.start_sign_in("claude");
+        }
+        _ => {
+            state::message_box(shell, tab, window, cx);
+            let composer = shell.thread.composer(&task, tab);
+            shell.open_menu = composer.map(|composer| {
+                let id = composer.input.entity_id();
+                if name == "thread-agent-rights" {
+                    Menu::Rights(id)
+                } else {
+                    Menu::Model(id)
+                }
+            });
+        }
+    }
+    reload(shell);
 }
 
 /// Only this section of the column is open.

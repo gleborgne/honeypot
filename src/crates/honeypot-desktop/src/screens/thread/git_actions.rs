@@ -273,7 +273,7 @@ pub(super) fn ask_to_solve(
     );
     let message = OutgoingMessage {
         text: text.to_string(),
-        images: Vec::new(),
+        ..OutgoingMessage::default()
     };
     set_asked(shell, &task, place, conflict.clone(), true);
     cx.notify();

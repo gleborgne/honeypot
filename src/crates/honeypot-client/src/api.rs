@@ -23,9 +23,9 @@ pub use catalog::{
     project_settings, same_path, step_detail, step_kind,
 };
 pub use chats::{
-    ApiChat, ApiChatDetail, ApiLive, ApiSent, ApiSession, ApiTranscript, agent_session,
-    agent_transcript, chat_detail, chat_summary, harness_label, message_body, new_chat_body,
-    transcript_entries,
+    ApiChat, ApiChatDetail, ApiConversation, ApiLive, ApiSent, ApiSession, ApiTranscript,
+    agent_session, agent_transcript, chat_detail, chat_summary, harness_label, message_body,
+    new_chat_body, transcript_entries,
 };
 pub use diff::{diff_stats, parse_diff};
 pub use errors::error_from;

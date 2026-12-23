@@ -1,7 +1,8 @@
 //! Is a harness ready on this machine? Installed, which version, logged in.
 //!
-//! Cheap checks only: a `PATH` lookup, `<cli> --version` (with a short timeout), and the
-//! presence of the credentials file or API key the CLI uses. **Never** an LLM call.
+//! Cheap checks only: a `PATH` lookup, `<cli> --version` (with a short timeout), and what
+//! tells the login: `claude auth status` (its answer is kept a few minutes), or the presence
+//! of the credentials file or API key the CLI uses. **Never** an LLM call.
 //! Login is `None` when it cannot be told cheaply (credentials in the OS keychain, for
 //! example).
 
@@ -12,6 +13,8 @@ use honeypot_core::HarnessKind;
 use honeypot_process::{SpawnSpec, SupervisedChild, find_program};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
+
+use crate::claude::{ClaudeAccount, home_dir};
 
 /// Longest wait for `<cli> --version`.
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -51,7 +54,11 @@ pub async fn check_all() -> Vec<HarnessHealth> {
 pub async fn check(kind: HarnessKind) -> Option<HarnessHealth> {
     let home = home_dir();
     let (program, version_program, logged_in) = match kind {
-        HarnessKind::Claude => ("claude", "claude", claude_logged_in(home.as_deref())),
+        HarnessKind::Claude => (
+            "claude",
+            "claude",
+            ClaudeAccount::shared().signed_in().await,
+        ),
         // HoneyPot runs `codex-acp`; the `codex` CLI gives the version.
         HarnessKind::Codex => ("codex-acp", "codex", codex_logged_in(home.as_deref())),
         // Where `agy` keeps its login cannot be told without running it.
@@ -73,34 +80,8 @@ pub async fn check(kind: HarnessKind) -> Option<HarnessHealth> {
     })
 }
 
-fn home_dir() -> Option<PathBuf> {
-    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    std::env::var_os(var)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-}
-
 fn env_set(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| !v.is_empty())
-}
-
-/// Claude Code keeps its login in `~/.claude/.credentials.json` (Windows, Linux) or in the
-/// macOS keychain.
-fn claude_logged_in(home: Option<&Path>) -> Option<bool> {
-    if env_set("ANTHROPIC_API_KEY") || env_set("CLAUDE_CODE_OAUTH_TOKEN") {
-        return Some(true);
-    }
-    let config_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| home.map(|h| h.join(".claude")))?;
-    if config_dir.join(".credentials.json").is_file() {
-        return Some(true);
-    }
-    if cfg!(target_os = "macos") {
-        None
-    } else {
-        Some(false)
-    }
 }
 
 /// Codex keeps its login in `$CODEX_HOME/auth.json` (default `~/.codex`).

@@ -98,6 +98,7 @@ impl Composer {
         viewmodel::can_send(&text, &self.images).then(|| OutgoingMessage {
             text,
             images: self.images.clone(),
+            hold: false,
         })
     }
 
@@ -261,11 +262,21 @@ pub fn render(
     )
 }
 
+/// What a page adds to the buttons of its message box.
+#[derive(Default)]
+pub struct Extras {
+    /// After the paperclip.
+    pub left: Vec<AnyElement>,
+    /// Before "send".
+    pub right: Vec<AnyElement>,
+}
+
 /// The message box of a task: a card with the text on top, the paperclip and "send" under it.
 pub fn write_box(
     composer: &Composer,
     id: &'static str,
     to: &WriteTo,
+    extras: Extras,
     cx: &mut Context<Shell>,
 ) -> Div {
     let (attach, send) = (to.clone(), to.clone());
@@ -290,31 +301,50 @@ pub fn write_box(
                 .flex()
                 .items_center()
                 .justify_between()
+                .gap_2()
                 .px_2()
                 .pb_2()
                 .child(
-                    square_button(
-                        SharedString::from(format!("{id}-attach")),
-                        AppIcon::Attach,
-                        vec![tr("ui.icons.attach_image")],
-                        SquareKind::Ghost,
-                    )
-                    .size(px(36.))
-                    .on_click(
-                        cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)),
-                    ),
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            square_button(
+                                SharedString::from(format!("{id}-attach")),
+                                AppIcon::Attach,
+                                vec![tr("ui.icons.attach_image")],
+                                SquareKind::Ghost,
+                            )
+                            .size(px(36.))
+                            .on_click(cx.listener(
+                                move |_, _, window, cx| pick_files(attach.clone(), window, cx),
+                            )),
+                        )
+                        .children(extras.left),
                 )
                 .child(
-                    square_button(
-                        SharedString::from(format!("{id}-send")),
-                        AppIcon::MoveUp,
-                        vec![tr("ui.chats.send")],
-                        SquareKind::Primary,
-                    )
-                    .size(px(36.))
-                    .on_click(
-                        cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)),
-                    ),
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .gap_2()
+                        .children(extras.right)
+                        .child(
+                            square_button(
+                                SharedString::from(format!("{id}-send")),
+                                AppIcon::MoveUp,
+                                vec![tr("ui.chats.send")],
+                                SquareKind::Primary,
+                            )
+                            .size(px(36.))
+                            .on_click(
+                                cx.listener(move |shell, _, window, cx| {
+                                    send.send(shell, window, cx)
+                                }),
+                            ),
+                        ),
                 ),
         )
 }

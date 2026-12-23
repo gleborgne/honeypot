@@ -25,8 +25,11 @@ use std::process::{ExitStatus, Stdio};
 
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
+mod gentle;
 #[cfg(windows)]
 mod job;
+
+pub use gentle::{stop_in_background, wait_stopped};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProcessError {

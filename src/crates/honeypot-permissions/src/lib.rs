@@ -18,7 +18,9 @@
 //! Permissions are a guard rail against honest mistakes, not a sandbox (§5): the
 //! categorization is heuristic (tool names of Claude Code, a `command` field…).
 
+pub mod access;
 pub mod commands;
+pub mod learning;
 
 use std::path::{Component, Path, PathBuf};
 
@@ -289,7 +291,9 @@ fn inside(path: &str, roots: &[PathBuf]) -> bool {
     if path.components().any(|c| c == Component::ParentDir) {
         return false;
     }
-    if path.is_relative() {
+    // On Windows `/etc/a` and `C:a` are "relative" too, but not to the working directory.
+    let rooted = path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_)));
+    if !rooted {
         return true;
     }
     roots.iter().any(|root| within(path, root))
@@ -357,9 +361,9 @@ fn judge_command(rule: Option<&PermissionRule>, command: &str, dialect: Dialect)
         Some(PermissionRule::Patterns(patterns)) => patterns,
         _ => &[],
     };
-    // A pattern without wildcard is an exact line approved by a human ("allow
-    // always" learns the exact subject): it matches the whole line as written.
-    if patterns.iter().any(|p| !p.contains('*') && p == command) {
+    // The very line of a pattern was approved by a human ("allow always" may learn a
+    // whole line): it matches as written, whether or not it can be split.
+    if patterns.iter().any(|p| p == command) {
         return PolicyVerdict::Allow;
     }
     // Lines the splitter cannot read safely fall back to asking.
@@ -471,12 +475,19 @@ pub fn allowed_by(learned: &PermissionPolicy, tool: &str, input: &Value, dirs: &
 }
 
 /// Rules learned from an "allow always" answer: one per category touched, the
-/// exact subject as a pattern (or `allow` when there is no subject).
+/// exact subject as a pattern (or `allow` when there is no subject). A line that only runs
+/// commands is remembered command by command ([`learning`]); a push or a delete is judged on
+/// the whole line, and remembered whole.
 pub fn learned_rules(tool: &str, input: &Value) -> Vec<(Category, PermissionRule)> {
-    categorize(tool, input)
+    let touches = categorize(tool, input);
+    let commands_only = touches.len() == 1 && touches[0].category == Category::RunCommands;
+    touches
         .into_iter()
         .map(|t| {
             let rule = match t.subject {
+                Some(line) if commands_only => PermissionRule::Patterns(
+                    learning::learned_commands(&line, Dialect::of_tool(tool)),
+                ),
                 Some(subject) => PermissionRule::Patterns(vec![subject]),
                 None => PermissionRule::Mode(PermissionMode::Allow),
             };

@@ -148,6 +148,9 @@ app_icons! {
     // Conversation of an agent.
     Pictures => Image,
     Waiting => Clock,
+    Width => MoveHorizontal,
+    StopTurn => Square,
+    SignIn => LogIn,
     Spinner => LoaderCircle,
 }
 

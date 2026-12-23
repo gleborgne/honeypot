@@ -3691,6 +3691,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "honeypot-permissions"
+version = "0.1.0"
+dependencies = [
+ "honeypot-config",
+ "honeypot-core",
+ "serde_json",
+]
+
+[[package]]
 name = "honeypot-process"
 version = "0.1.0"
 dependencies = [
@@ -3743,6 +3752,7 @@ dependencies = [
  "honeypot-config",
  "honeypot-core",
  "honeypot-i18n",
+ "honeypot-permissions",
  "jiff",
  "serde",
  "serde_json",

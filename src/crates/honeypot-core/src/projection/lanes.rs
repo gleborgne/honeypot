@@ -98,6 +98,8 @@ pub fn last_activity(events: &[EventEnvelope<ExecutionEvent>]) -> BTreeMap<Strin
             | ExecutionEvent::ToolCall { agent, .. }
             | ExecutionEvent::ToolResult { agent, .. }
             | ExecutionEvent::AgentTurnCompleted { agent, .. }
+            | ExecutionEvent::AgentTurnStopped { agent, .. }
+            | ExecutionEvent::ConversationCompacted { agent, .. }
             | ExecutionEvent::AgentError { agent, .. }
             | ExecutionEvent::AgentSessionStarted { agent, .. }
             | ExecutionEvent::AgentRegistered { agent, .. }

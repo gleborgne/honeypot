@@ -1,24 +1,37 @@
-//! One turn of a session: the events of the harness, until the turn ends.
+//! The turns of a session: the events of the harness, until the session ends.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use honeypot_core::{ExecutionEvent, HumanAnswer, PermissionDecision, Progress};
-use honeypot_harness::{HarnessEvent, HarnessSession, MidTurn};
+use honeypot_core::{ExecutionEvent, HumanAnswer, MessageDelivery, PermissionDecision, Progress};
+use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn};
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use crate::error::EngineError;
 use crate::events::EngineEvent;
-use crate::messages::{InboxMessage, journal_output};
+use crate::mailbox::{InboxMessage, Mailbox};
+use crate::messages::journal_output;
 use crate::scheduler::WaitReason;
-use crate::tools::{ToolError, ToolRequest, engine_tool_name};
+use crate::tools::{AgentStatus, ToolError, ToolRequest, engine_tool_name};
+use crate::turns::{Asked, Outgoing, difference};
 
 use crate::execution::ctx::{ExecutionCtx, ParkedRequest};
 
-use super::idle::{Sleep, next_turn, sleep_until_news};
-use super::opening::{Inbox, Opening};
+use super::idle::{Sleep, called, next_turn, sleep_until_news};
+use super::opening::Opening;
 use super::{AgentRun, Attempt};
+
+/// A harness that does not stop its turn within this time is stopped with it; its session is
+/// resumed for the next message.
+pub(crate) const STOP_TURN_LIMIT: Duration = Duration::from_secs(10);
+
+/// Why the requests of an agent are withdrawn when the human stops its turn.
+pub(crate) const TURN_STOPPED: &str = "the turn was stopped";
+
+/// Why they are when its harness is signed out: the calls that wait end with the process.
+const SIGNED_OUT: &str = "the harness is signed out";
 
 /// How one session ended.
 pub(super) enum Turn {
@@ -39,16 +52,34 @@ pub(super) enum Turn {
         previous: Vec<oneshot::Sender<HumanAnswer>>,
         last_message: Option<String>,
     },
+    /// The human stopped the turn and has said nothing for that long, or the process had to
+    /// be stopped with the turn. The next message resumes the session.
+    Stopped {
+        session: Option<String>,
+        /// What the agent never read, to say before the next message.
+        carry: Option<Outgoing>,
+        last_message: Option<String>,
+    },
+    /// The harness is signed out: the session goes on after the sign-in, with what had no
+    /// answer.
+    SignedOut {
+        session: Option<String>,
+        unanswered: Outgoing,
+        last_message: Option<String>,
+    },
+    /// The next turn needs another process: new settings, or the process is gone.
+    Reopen {
+        session: String,
+        next: Outgoing,
+        last_message: Option<String>,
+    },
 }
 
 /// Resolves when the agent has been waiting on its own `ask_human` for longer
 /// than the scheduler's long-wait delay (`SchedulerLimits::long_wait_after`).
 async fn long_human_wait(ctx: &ExecutionCtx, run: &AgentRun) {
     loop {
-        let delay = ctx
-            .services
-            .scheduler
-            .inspect(|s| s.limits().long_wait_after);
+        let delay = ctx.long_wait();
         let poll = delay.map_or(Duration::from_secs(1), |d| {
             (d / 4).clamp(Duration::from_millis(10), Duration::from_secs(1))
         });
@@ -71,28 +102,35 @@ async fn long_human_wait(ctx: &ExecutionCtx, run: &AgentRun) {
     }
 }
 
-/// A human message that reached the inbox during a turn: sent at once when the harness
-/// takes input mid-turn, otherwise held for the turn end.
-async fn take_human_message(
-    ctx: &ExecutionCtx,
-    run: &AgentRun,
-    session: &mut dyn HarnessSession,
-    message: InboxMessage,
-    held: &mut Vec<InboxMessage>,
-) -> Result<(), EngineError> {
-    match session.mid_turn() {
-        MidTurn::Queue => held.push(message),
-        MidTurn::Deliver => {
-            if let Err(e) = session.send(message.message).await {
-                ctx.append(ExecutionEvent::AgentError {
-                    step: run.step.clone(),
-                    agent: run.id.to_string(),
-                    message: format!("cannot deliver message {}: {e}", message.id),
-                })?;
-            }
-        }
+/// Resolves at `deadline`, if any.
+pub(crate) async fn until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
     }
-    Ok(())
+}
+
+/// Plays the turns of one session.
+struct Player<'a> {
+    ctx: &'a Arc<ExecutionCtx>,
+    run: &'a AgentRun,
+    session: &'a mut dyn HarnessSession,
+    /// Its tool calls come through the event stream.
+    bridged: bool,
+    inbox: Arc<Mailbox>,
+    resume: Option<String>,
+    /// Known by the harness of this session, once it told it.
+    session_id: Option<String>,
+    last_message: Option<String>,
+    asked: Asked,
+    /// Model and effort the session runs with.
+    applied: LiveSettings,
+    /// The settings only apply to a new process.
+    reopen: bool,
+    /// The human stopped the turn: when to stop waiting for its end.
+    stopping: Option<Instant>,
+    /// What the agent never read, to say before the next message.
+    carry: Option<Outgoing>,
 }
 
 pub(super) async fn play_turn(
@@ -101,44 +139,279 @@ pub(super) async fn play_turn(
     session: &mut dyn HarnessSession,
     bridged: bool,
     opening: Opening,
-    inbox: &mut Inbox,
+    applied: LiveSettings,
 ) -> Result<Turn, EngineError> {
-    if let Err(e) = session.send(opening.message).await {
-        return Ok(Turn::End(Attempt::Failed(format!(
-            "cannot send the prompt: {e}"
-        ))));
+    let mut player = Player {
+        ctx,
+        run,
+        session,
+        bridged,
+        inbox: ctx.inbox_of(&run.id),
+        resume: opening.resume,
+        session_id: None,
+        last_message: opening.last_message,
+        asked: Asked::default(),
+        applied,
+        reopen: false,
+        stopping: None,
+        carry: None,
+    };
+    let message = opening.outgoing.message();
+    if let Err(e) = player.session.send(message).await {
+        player.asked.push(opening.outgoing);
+        return Ok(player.failed(format!("cannot send the prompt: {e}")));
     }
-    delivered(ctx, run, opening.delivers)?;
-    let agent = run.id.to_string();
-    let mut last_message = opening.last_message;
-    // Known by the harness of this session, once it told it.
-    let mut session_id: Option<String> = None;
-    loop {
+    player.begin(opening.outgoing)?;
+    let turn = loop {
+        if let Some(turn) = player.step().await? {
+            break turn;
+        }
+    };
+    player.inbox.end_turn();
+    player.flush_context()?;
+    Ok(turn)
+}
+
+impl Player<'_> {
+    async fn step(&mut self) -> Result<Option<Turn>, EngineError> {
         // Only MCP sessions with a known id can be parked: their tool calls run
         // outside the event stream, and resuming needs the id.
-        let parkable = !bridged && session_id.is_some();
+        let parkable = self.parkable() && self.stopping.is_none();
         // Biased: a human message waiting is handed over before the next agent event, so
         // a harness that takes input mid-turn reads it in the running turn.
-        let event = tokio::select! {
+        tokio::select! {
             biased;
-            Some(message) = inbox.rx.recv() => {
-                take_human_message(ctx, run, session, message, &mut inbox.held).await?;
-                continue;
+            () = self.inbox.news() => self.on_news().await,
+            event = self.session.next_event() => match event {
+                Some(event) => self.on_event(event).await,
+                None => self.gone("the session ended before completing its turn".to_owned()).await,
+            },
+            () = until(self.stopping) => {
+                tracing::warn!(agent = %self.run.id, "the turn does not stop: stopping the session");
+                self.stopped(self.unread(), false).await
             }
-            event = session.next_event() => event,
-            () = long_human_wait(ctx, run), if parkable => {
-                let (parked, previous) = ctx.park_human_requests(&run.id);
-                if let (false, Some(session)) = (parked.is_empty(), session_id.clone()) {
-                    return Ok(Turn::Parked { session, parked, previous, last_message });
+            () = long_human_wait(self.ctx, self.run), if parkable => {
+                let (parked, previous) = self.ctx.park_human_requests(&self.run.id);
+                match self.session_id.clone() {
+                    Some(session) if !parked.is_empty() => {
+                        // What the human wrote while it waited comes with the answers.
+                        let (humans, _) = self.asked.take_unread(self.session.unread());
+                        self.inbox.put_back(humans);
+                        Ok(Some(Turn::Parked {
+                            session,
+                            parked,
+                            previous,
+                            last_message: self.last_message.take(),
+                        }))
+                    }
+                    _ => Ok(None),
                 }
-                continue;
             }
+        }
+    }
+
+    fn parkable(&self) -> bool {
+        !self.bridged && self.session_id.is_some()
+    }
+
+    /// How many messages the process leaves unread. A session nobody can resume leaves all.
+    fn unread(&self) -> usize {
+        if self.session_id.is_none() && self.resume.is_none() {
+            usize::MAX
+        } else {
+            self.session.unread()
+        }
+    }
+
+    /// The human wrote, stopped the turn or changed the settings.
+    async fn on_news(&mut self) -> Result<Option<Turn>, EngineError> {
+        if self.inbox.is_stop_asked() && self.stopping.is_none() {
+            self.stopping = Some(Instant::now() + STOP_TURN_LIMIT);
+            if let Err(e) = self.session.interrupt().await {
+                tracing::warn!(agent = %self.run.id, error = %e, "cannot interrupt: stopping the session");
+                return self.stopped(self.unread(), false).await;
+            }
+            // What the agent waits for ends with its turn.
+            self.ctx.withdraw_requests_of(&self.run.id, TURN_STOPPED)?;
+        }
+        self.apply_settings().await?;
+        if self.session.mid_turn() == MidTurn::Deliver {
+            for message in self.inbox.take_mid_turn() {
+                self.deliver(message).await?;
+            }
+        }
+        Ok(None)
+    }
+
+    /// Gives a human message to the running turn.
+    async fn deliver(&mut self, message: InboxMessage) -> Result<(), EngineError> {
+        let id = message.id.clone();
+        let announced = message.delivery == MessageDelivery::Immediate;
+        let sent = Outgoing::humans(vec![message]);
+        if let Err(e) = self.session.send(sent.message()).await {
+            return self.error(format!("cannot deliver message {id}: {e}"));
+        }
+        self.asked.push(sent);
+        if announced {
+            Ok(())
+        } else {
+            self.delivered(id)
+        }
+    }
+
+    /// Changes the model and effort of the running session, when it takes them.
+    async fn apply_settings(&mut self) -> Result<(), EngineError> {
+        let wanted = self.ctx.wanted_settings(&self.run.id);
+        let Some(change) = difference(&self.applied, &wanted) else {
+            return Ok(());
         };
-        let Some(event) = event else {
-            return Ok(Turn::End(Attempt::Failed(
-                "the session ended before completing its turn".to_owned(),
-            )));
-        };
+        if !self.reopen
+            && let Err(e) = self.session.configure(change.clone()).await
+        {
+            tracing::debug!(agent = %self.run.id, error = %e, "the settings need a new process");
+            self.reopen = true;
+        }
+        self.applied = wanted;
+        if !self.reopen && change.model.is_some() {
+            let context = self
+                .ctx
+                .with_agent(&self.run.id, |e| e.context.change_model(change.model))
+                .flatten();
+            self.ctx.journal_context(self.run, context)?;
+        }
+        Ok(())
+    }
+
+    /// The message was sent: a turn runs.
+    fn begin(&mut self, sent: Outgoing) -> Result<(), EngineError> {
+        for message in &sent.humans {
+            self.delivered(message.id.clone())?;
+        }
+        self.asked.push(sent);
+        self.inbox.begin_turn();
+        // What came while nothing ran may go to this turn.
+        self.inbox.nudge();
+        Ok(())
+    }
+
+    /// Starts the next turn, in this process when it can.
+    async fn next(&mut self, next: Outgoing) -> Result<Option<Turn>, EngineError> {
+        self.apply_settings().await?;
+        let next = next.after(self.carry.take());
+        if !self.reopen {
+            match self.session.send(next.message()).await {
+                Ok(()) => return self.begin(next).map(|()| None),
+                Err(e) => {
+                    tracing::debug!(agent = %self.run.id, error = %e, "the process is gone");
+                    if self.session_id.is_none() {
+                        self.asked.push(next);
+                        return Ok(Some(self.failed(format!("cannot start another turn: {e}"))));
+                    }
+                }
+            }
+        }
+        match self.session_id.clone() {
+            Some(session) => Ok(Some(Turn::Reopen {
+                session,
+                next,
+                last_message: self.last_message.take(),
+            })),
+            None => Ok(Some(self.failed(
+                "the new settings need a session that can be resumed".to_owned(),
+            ))),
+        }
+    }
+
+    /// The turn ended because the human wanted it. `alive`: the process can go on.
+    async fn stopped(&mut self, unread: usize, alive: bool) -> Result<Option<Turn>, EngineError> {
+        self.stopping = None;
+        self.inbox.end_turn();
+        self.ctx.withdraw_requests_of(&self.run.id, TURN_STOPPED)?;
+        let (humans, rest) = self.asked.take_unread(unread);
+        self.carry = rest;
+        self.flush_context()?;
+        self.ctx.append(ExecutionEvent::AgentTurnStopped {
+            step: self.run.step.clone(),
+            agent: self.run.id.to_string(),
+            waiting: self.inbox.hold_unread(humans),
+        })?;
+        if !alive {
+            return Ok(Some(self.leave()));
+        }
+        let (ctx, run) = (self.ctx, self.run);
+        let mut humans = self.inbox.take_call();
+        while humans.is_empty() {
+            ctx.set_agent_status(&run.id, AgentStatus::WaitingMessage);
+            let limit = ctx.long_wait().filter(|_| self.parkable());
+            tokio::select! {
+                () = run.slot.wait(WaitReason::Human, called(ctx, &self.inbox)) => {}
+                () = until(limit.map(|limit| Instant::now() + limit)) => return Ok(Some(self.leave())),
+            }
+            // The message may have been taken back meanwhile.
+            humans = self.inbox.take_call();
+        }
+        ctx.wait_resumed().await;
+        if run.slot.yielded_id().is_some() {
+            // A tool cut by the stop had given the slot back.
+            run.slot.wait(WaitReason::Human, async {}).await;
+        }
+        ctx.set_agent_status(&run.id, AgentStatus::Running);
+        self.next(Outgoing::humans(humans)).await
+    }
+
+    fn leave(&mut self) -> Turn {
+        Turn::Stopped {
+            session: self.session_id.clone().or_else(|| self.resume.clone()),
+            carry: self.carry.take(),
+            last_message: self.last_message.take(),
+        }
+    }
+
+    /// The process or its turn is gone: what the human wanted, or a failure.
+    async fn gone(&mut self, reason: String) -> Result<Option<Turn>, EngineError> {
+        if self.stopping.is_some() {
+            self.stopped(self.unread(), false).await
+        } else {
+            Ok(Some(self.failed(reason)))
+        }
+    }
+
+    fn failed(&mut self, reason: String) -> Turn {
+        // A session that could not be resumed took nothing: another one will get the messages.
+        if self.resume.is_some() && !self.run.heard.load(Ordering::SeqCst) {
+            self.inbox.put_back(self.asked.take_humans());
+        }
+        Turn::End(Attempt::Failed(reason))
+    }
+
+    fn flush_context(&mut self) -> Result<(), EngineError> {
+        let context = self
+            .ctx
+            .with_agent(&self.run.id, |e| e.context.flush())
+            .flatten();
+        self.ctx.journal_context(self.run, context)
+    }
+
+    /// Journals that the agent received this human message.
+    fn delivered(&self, message: String) -> Result<(), EngineError> {
+        self.ctx.append(ExecutionEvent::HumanMessageDelivered {
+            step: self.run.step.clone(),
+            agent: self.run.id.to_string(),
+            message,
+        })
+    }
+
+    fn error(&self, message: String) -> Result<(), EngineError> {
+        self.ctx.append(ExecutionEvent::AgentError {
+            step: self.run.step.clone(),
+            agent: self.run.id.to_string(),
+            message,
+        })
+    }
+
+    async fn on_event(&mut self, event: HarnessEvent) -> Result<Option<Turn>, EngineError> {
+        let (ctx, run) = (self.ctx, self.run);
+        let agent = run.id.to_string();
         if matches!(
             event,
             HarnessEvent::Message { .. }
@@ -149,15 +422,15 @@ pub(super) async fn play_turn(
         }
         match event {
             HarnessEvent::SessionStarted { session_id: id } => {
-                if session_id.as_ref() != Some(&id) {
-                    if opening.resume.as_ref() != Some(&id) {
+                if self.session_id.as_ref() != Some(&id) {
+                    if self.resume.as_ref() != Some(&id) {
                         ctx.append(ExecutionEvent::HarnessSessionId {
                             step: run.step.clone(),
-                            agent: agent.clone(),
+                            agent,
                             session_id: id.clone(),
                         })?;
                     }
-                    session_id = Some(id);
+                    self.session_id = Some(id);
                 }
             }
             HarnessEvent::Plan { steps } => {
@@ -171,7 +444,7 @@ pub(super) async fn play_turn(
                 is_error,
             } => ctx.append(ExecutionEvent::ToolResult {
                 step: run.step.clone(),
-                agent: agent.clone(),
+                agent,
                 call_id: id,
                 output: journal_output(output),
                 is_error,
@@ -179,121 +452,175 @@ pub(super) async fn play_turn(
             HarnessEvent::MessageDelta { text } => ctx.emit(EngineEvent::Delta {
                 execution: ctx.id.clone(),
                 step: run.step.clone(),
-                agent: agent.clone(),
+                agent,
                 text,
             }),
             HarnessEvent::Message { text } => {
                 ctx.append(ExecutionEvent::AgentMessage {
                     step: run.step.clone(),
-                    agent: agent.clone(),
+                    agent,
                     text: text.clone(),
                 })?;
-                last_message = Some(text);
+                self.last_message = Some(text);
             }
             HarnessEvent::ToolCall { id, name, input } => {
                 ctx.append(ExecutionEvent::ToolCall {
                     step: run.step.clone(),
-                    agent: agent.clone(),
+                    agent,
                     tool: name.clone(),
                     input: input.clone(),
                     call_id: (!id.is_empty()).then_some(id),
                 })?;
-                if bridged && engine_tool_name(&name).is_some() {
-                    let outcome = match ToolRequest::from_call(&name, input) {
-                        Ok(request) => crate::tools::dispatch(ctx, &run.id, request).await,
-                        Err(e) => Err(e),
-                    };
-                    if let Err(e) = outcome {
-                        log_tool_error(run, &name, &e);
-                    }
+                if self.bridged && engine_tool_name(&name).is_some() {
+                    return self.bridged_tool(&name, input).await;
                 }
             }
             HarnessEvent::PermissionRequested {
                 request_id,
                 tool,
                 input,
+            } => return self.permission(&request_id, &tool, input).await,
+            HarnessEvent::ContextUse { context } => {
+                let context = ctx
+                    .with_agent(&run.id, |e| e.context.report(context))
+                    .flatten();
+                ctx.journal_context(run, context)?;
+            }
+            HarnessEvent::Compacted {
+                tokens_before,
+                tokens_after,
             } => {
-                let decision = ctx
-                    .ask_permission(&run.step, &agent, &tool, input, Some(&run.slot))
-                    .await?;
-                let decision = match decision {
-                    PermissionDecision::AllowOnce
-                    | PermissionDecision::AllowAlwaysProject
-                    | PermissionDecision::AllowAlwaysAgent => {
-                        honeypot_harness::PermissionDecision::Allow
-                    }
-                    PermissionDecision::Deny => honeypot_harness::PermissionDecision::Deny,
-                };
-                if let Err(e) = session.answer_permission(&request_id, decision).await {
-                    return Ok(Turn::End(Attempt::Failed(format!(
-                        "cannot answer the permission: {e}"
-                    ))));
-                }
-            }
-            HarnessEvent::TurnCompleted { .. } => {
-                ctx.append(ExecutionEvent::AgentTurnCompleted {
+                ctx.with_agent(&run.id, |e| e.context.compacted(tokens_after));
+                ctx.append(ExecutionEvent::ConversationCompacted {
                     step: run.step.clone(),
-                    agent: agent.clone(),
+                    agent,
+                    tokens_before,
+                    tokens_after,
                 })?;
-                inbox.pull();
-                let news = if inbox.held.is_empty() {
-                    match sleep_until_news(ctx, run, inbox, parkable).await {
-                        Sleep::News(news) => news,
-                        Sleep::Long => {
-                            let session = session_id.unwrap_or_default();
-                            return Ok(Turn::Asleep {
-                                session,
-                                last_message,
-                            });
-                        }
-                    }
-                } else {
-                    None
-                };
-                let Some((message, delivers)) =
-                    next_turn(ctx, run, inbox, news, &mut last_message).await
-                else {
-                    return Ok(Turn::End(Attempt::Completed(last_message)));
-                };
-                if let Err(e) = session.send(message).await {
-                    return Ok(Turn::End(Attempt::Failed(format!(
-                        "cannot start another turn: {e}"
-                    ))));
-                }
-                delivered(ctx, run, delivers)?;
             }
-            HarnessEvent::QuotaExhausted { .. } => return Ok(Turn::End(Attempt::Quota)),
+            HarnessEvent::SettingsRefused { message } => {
+                tracing::debug!(agent = %run.id, message, "the settings need a new process");
+                self.reopen = true;
+            }
+            HarnessEvent::TurnStopped { unread } => return self.stopped(unread, true).await,
+            HarnessEvent::TurnCompleted { .. } => return self.completed(agent).await,
+            HarnessEvent::SignedOut { message } => {
+                if self.inbox.is_stop_asked() {
+                    return self.stopped(0, true).await;
+                }
+                tracing::info!(agent = %run.id, message, "the harness is signed out");
+                ctx.withdraw_requests_of(&run.id, SIGNED_OUT)?;
+                return Ok(Some(Turn::SignedOut {
+                    session: self.session_id.clone().or_else(|| self.resume.clone()),
+                    unanswered: self.asked.take_all().unwrap_or_default(),
+                    last_message: self.last_message.take(),
+                }));
+            }
+            HarnessEvent::QuotaExhausted { .. } => {
+                // The session that takes over knows nothing of them.
+                self.inbox.put_back(self.asked.take_humans());
+                return Ok(Some(Turn::End(Attempt::Quota)));
+            }
             HarnessEvent::Error { message } => {
-                ctx.append(ExecutionEvent::AgentError {
-                    step: run.step.clone(),
-                    agent: agent.clone(),
-                    message: message.clone(),
-                })?;
-                return Ok(Turn::End(Attempt::Failed(message)));
+                if self.stopping.is_none() {
+                    self.error(message.clone())?;
+                }
+                return self.gone(message).await;
             }
             HarnessEvent::Exited { code } => {
                 let message = format!("the harness exited during the turn (code {code:?})");
-                ctx.append(ExecutionEvent::AgentError {
-                    step: run.step.clone(),
-                    agent: agent.clone(),
-                    message: message.clone(),
-                })?;
-                return Ok(Turn::End(Attempt::Failed(message)));
+                if self.stopping.is_none() {
+                    self.error(message.clone())?;
+                }
+                return self.gone(message).await;
+            }
+        }
+        Ok(None)
+    }
+
+    /// Runs an engine tool asked in the event stream.
+    async fn bridged_tool(
+        &mut self,
+        name: &str,
+        input: serde_json::Value,
+    ) -> Result<Option<Turn>, EngineError> {
+        let outcome = match ToolRequest::from_call(name, input) {
+            Ok(request) => tokio::select! {
+                biased;
+                () = self.inbox.stop_asked() => return self.on_news().await,
+                outcome = crate::tools::dispatch(self.ctx, &self.run.id, request) => outcome,
+            },
+            Err(e) => Err(e),
+        };
+        if let Err(e) = outcome {
+            log_tool_error(self.run, name, &e);
+        }
+        Ok(None)
+    }
+
+    async fn permission(
+        &mut self,
+        request_id: &str,
+        tool: &str,
+        input: serde_json::Value,
+    ) -> Result<Option<Turn>, EngineError> {
+        let decision = if self.stopping.is_some() {
+            PermissionDecision::Deny
+        } else {
+            let agent = self.run.id.to_string();
+            let slot = Some(&*self.run.slot);
+            tokio::select! {
+                biased;
+                () = self.inbox.stop_asked() => return self.on_news().await,
+                decision = self.ctx.ask_permission(&self.run.step, &agent, tool, input, slot) => decision?,
+            }
+        };
+        let decision = match decision {
+            PermissionDecision::AllowOnce
+            | PermissionDecision::AllowAlwaysProject
+            | PermissionDecision::AllowAlwaysAgent => honeypot_harness::PermissionDecision::Allow,
+            PermissionDecision::Deny => honeypot_harness::PermissionDecision::Deny,
+        };
+        match self.session.answer_permission(request_id, decision).await {
+            Ok(()) => Ok(None),
+            Err(e) => {
+                self.gone(format!("cannot answer the permission: {e}"))
+                    .await
             }
         }
     }
-}
 
-/// Journals that the agent received these human messages.
-fn delivered(ctx: &ExecutionCtx, run: &AgentRun, messages: Vec<String>) -> Result<(), EngineError> {
-    for message in messages {
-        ctx.append(ExecutionEvent::HumanMessageDelivered {
+    async fn completed(&mut self, agent: String) -> Result<Option<Turn>, EngineError> {
+        if self.inbox.end_turn() || self.stopping.is_some() {
+            return self.stopped(0, true).await;
+        }
+        let (ctx, run) = (self.ctx, self.run);
+        self.asked.clear();
+        self.flush_context()?;
+        ctx.append(ExecutionEvent::AgentTurnCompleted {
             step: run.step.clone(),
-            agent: run.id.to_string(),
-            message,
+            agent,
         })?;
+        let news = if self.inbox.has_messages() {
+            None
+        } else {
+            match sleep_until_news(ctx, run, &self.inbox, self.parkable()).await {
+                Sleep::News(news) => news,
+                Sleep::Long => {
+                    return Ok(Some(Turn::Asleep {
+                        session: self.session_id.clone().unwrap_or_default(),
+                        last_message: self.last_message.take(),
+                    }));
+                }
+            }
+        };
+        match next_turn(ctx, run, &self.inbox, news, &mut self.last_message).await {
+            Some(next) => self.next(next).await,
+            None => Ok(Some(Turn::End(Attempt::Completed(
+                self.last_message.take(),
+            )))),
+        }
     }
-    Ok(())
 }
 
 fn log_tool_error(run: &AgentRun, tool: &str, error: &ToolError) {

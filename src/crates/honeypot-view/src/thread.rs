@@ -8,8 +8,10 @@ mod documents;
 mod edit_diff;
 mod pieces;
 mod progress;
+pub mod session;
 mod talk;
 mod tool_line;
+mod width;
 mod work;
 
 use honeypot_i18n::{tr, trf};
@@ -26,8 +28,10 @@ pub use blocks::{Block, blocks};
 pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_text};
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments, task_segments, task_summary};
+pub use session::Note;
 pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, talk};
 pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
+pub use width::ReadingWidth;
 pub use work::Work;
 
 /// "9:14" today, "yesterday at 16:05", then the date.

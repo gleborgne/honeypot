@@ -26,4 +26,5 @@ pub mod project_learned;
 pub mod remove_project;
 pub mod review;
 pub mod settings;
+pub mod sign_in;
 pub mod thread;

@@ -106,7 +106,10 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   questions and their answers). Decisions are answered in place. A message box writes to the task.
 - **Agent**: its work opens in a tab, next to the conversation or beside another agent.
   - Head: its state, its steps ("Step 3 of 5, …", a click lists them all), the pictures only, the
-    search (Ctrl+F; Enter goes to the match before, Shift+Enter to the next one, Escape closes).
+    search (Ctrl+F; Enter goes to the match before, Shift+Enter to the next one, Escape closes),
+    the reading width.
+  - **Reading width**: the conversation is a centred column: narrow (660), normal (796, the
+    default), wide (1100) or all the room. One choice for every agent and task, kept between runs.
   - What it was asked is a card, what you wrote a bubble at right, what it answers plain text
     with its time and a copy button. A line marks what is new since your last visit.
   - The work of a finished turn is one folded line ("Worked 49 s, 6 actions, 1 failed"). Unfolded,
@@ -114,9 +117,14 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   - After a turn, one card lists the changed files.
   - At right, one tick per message: hover shows the map of the conversation, a click goes there.
     "Go to the end" shows as soon as you scroll up.
-  - Foot: your messages the agent has not read yet, the box to write to it while it lives (Enter
-    sends, Shift+Enter makes a new line), then its project, branch and model. Those messages also
-    show in the task's thread.
+  - Foot: your messages the agent has not read yet (send now, edit, remove), the box to write to it
+    while it lives (Enter sends, Shift+Enter makes a new line) with its model, its rights and the
+    stop button, then its project and branch. Those messages also show in the task's thread.
+  - Signed out of Claude: a bar on top of the app offers to sign in again. The agents wait and go
+    on by themselves afterwards.
+- **Permission card**: one sentence (who wants to do what), why, then the command, one simple
+  command per row. The rows that act stand out; the ones that only read are grey, and folded when
+  there are many. Under the buttons, exactly what "Always" will remember.
 - **Description**: the description, then the documents the agents published, their notes
   (folded), the linked projects, the name and criteria, and "Delete the task". A document opens in
   place too: its points to handle, or its text.

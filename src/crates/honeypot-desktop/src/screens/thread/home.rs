@@ -4,7 +4,7 @@
 use gpui_kit::*;
 use jiff::Timestamp;
 
-use super::page_parts::{COLUMN, SIDE, older, segment_line};
+use super::page_parts::{SIDE, column, older, segment_line};
 use super::state::message_box;
 use super::{documents, open_tab, reload, talk};
 use crate::app::{Route, Shell};
@@ -60,7 +60,8 @@ pub(super) fn render(
         .flex_col()
         .flex_none()
         .w_full()
-        .max_w(px(COLUMN + 2. * SIDE))
+        .max_w(px(column() + 2. * SIDE))
+        .mx_auto()
         .gap(px(20.))
         .px(px(SIDE))
         .py_5()
@@ -307,16 +308,19 @@ fn foot(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> Opti
     let foot = div()
         .flex_none()
         .w_full()
-        .max_w(px(COLUMN + 2. * SIDE))
+        .max_w(px(column() + 2. * SIDE))
+        .mx_auto()
         .px(px(SIDE));
     if !shell.thread.thread.can_write() {
         return Some(foot.py_4().child(muted(tr("ui.thread.nobody"))));
     }
     let to = message_box(shell, &Tab::Home, window, cx)?;
     let message = shell.thread.page(&Tab::Home).message.as_ref()?;
-    Some(
-        foot.pt_2()
-            .pb_5()
-            .child(conversation::write_box(message, "thread-message", &to, cx)),
-    )
+    Some(foot.pt_2().pb_5().child(conversation::write_box(
+        message,
+        "thread-message",
+        &to,
+        Default::default(),
+        cx,
+    )))
 }

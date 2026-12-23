@@ -186,7 +186,7 @@ fn a_chat_session_is_running_waiting_or_stopped() {
     let live = |busy| LiveSession {
         busy,
         accepts_images: true,
-        queues_mid_turn: false,
+        ..LiveSession::default()
     };
     assert_eq!(chat_state(None, true).0, "ui.chats.state_stopped");
     assert_eq!(

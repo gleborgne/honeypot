@@ -4,7 +4,7 @@
 //! happens if the human says yes, and gives the context needed to decide (the exact command,
 //! the question and its options, the plan).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::*;
@@ -19,12 +19,16 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs;
-use honeypot_view::viewmodel::{self, Choice, DecisionKind, TagKind};
+use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
+
+mod permission;
 
 #[derive(Default)]
 pub struct DecisionsState {
     /// One reply box per question, created when first shown.
     replies: HashMap<String, Entity<InputState>>,
+    /// The permission cards that show their command whole.
+    unfolded: HashSet<String>,
 }
 
 impl DecisionsState {
@@ -252,54 +256,7 @@ pub fn decision_card(
         } => {
             let workdir = workdir_of(shell, decision);
             let facts = viewmodel::permission_facts(tool, input, workdir.as_deref());
-            let mut tags = div().flex().flex_wrap().items_center().gap_1p5();
-            for category in &facts.categories {
-                tags = tags.child(tag(tr(category.label_key()), TagKind::Info));
-            }
-            if facts.outside {
-                tags = tags.child(tag(tr("ui.permission.outside"), TagKind::Bad));
-            }
-            if facts.irreversible {
-                tags = tags.child(tag(tr("ui.permission.irreversible"), TagKind::Bad));
-            }
-            let target = facts.target.clone().unwrap_or_else(|| command.clone());
-            let mut body = div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(div().text_size(px(theme::TEXT_SECONDARY)).child(trf(
-                    "ui.inbox.permission.wants",
-                    &[("agent", agent.clone())],
-                )))
-                .child(mono_block(target))
-                .child(tags);
-            if let Some(dir) = &facts.workdir {
-                body = body.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .min_w_0()
-                        .text_size(px(theme::TEXT_META))
-                        .text_color(c(theme::TEXT_SUBTLE))
-                        .child(icon_colored(
-                            AppIcon::Worktree,
-                            ICON_SMALL,
-                            theme::TEXT_SUBTLE,
-                        ))
-                        .child(tr("ui.permission.workdir"))
-                        .child(div().min_w_0().truncate().font_family(theme::MONO).child(
-                            viewmodel::display_path(dir, viewmodel::user_home().as_deref()),
-                        )),
-                );
-            }
-            body.child(muted(if reason.is_empty() {
-                tr("ui.inbox.permission.no_reason").to_string()
-            } else {
-                trf("ui.inbox.permission.why", &[("reason", reason.clone())]).to_string()
-            }))
-            .child(choice_row(decision, &facts.rules, cx))
-            .child(rule_line(&facts.rules))
+            permission::body(shell, decision, &facts, [agent, tool, command, reason], cx)
         }
         DecisionBody::Question { text, .. } => {
             let input = shell.decisions.reply_input(&decision.id, window, cx);
@@ -311,7 +268,7 @@ pub fn decision_card(
                 .flex_col()
                 .gap_2()
                 .child(div().child(text.clone()))
-                .child(choice_row(decision, &[], cx))
+                .child(choice_row(decision, None, cx))
                 .child(
                     div()
                         .flex()
@@ -386,7 +343,7 @@ pub fn decision_card(
                 .child(list)
                 .child(section_label(tr("ui.inbox.plan.criteria")))
                 .child(crit)
-                .child(choice_row(decision, &[], cx))
+                .child(choice_row(decision, None, cx))
         }
         DecisionBody::DiffReview { summary, files } => div()
             .flex()
@@ -394,7 +351,7 @@ pub fn decision_card(
             .gap_2()
             .child(div().child(summary.clone()))
             .child(muted(trn("ui.inbox.diff.files", files)))
-            .child(choice_row(decision, &[], cx)),
+            .child(choice_row(decision, None, cx)),
         DecisionBody::StepFailure { agent, error } => {
             // No empty line above the error when the agent is unknown.
             let who = agent
@@ -416,7 +373,7 @@ pub fn decision_card(
                         .child(section_label(tr("ui.inbox.failure.message")))
                         .child(Input::new(&input)),
                 )
-                .child(choice_row(decision, &[], cx))
+                .child(choice_row(decision, None, cx))
         }
         // Shown above, in its own form.
         DecisionBody::TaskProposal { .. } => div(),
@@ -495,7 +452,7 @@ fn stuck_body(
         );
     }
     let mut lines = vec![tr("ui.stall.dismiss")];
-    lines.extend(choice_tips(decision, Choice::DismissAlert, &[]));
+    lines.extend(choice_tips(decision, Choice::DismissAlert, None));
     let target = decision.clone();
     actions = actions.child(
         icon_button_lines(
@@ -526,24 +483,6 @@ fn workdir_of(shell: &mut Shell, decision: &Decision) -> Option<String> {
         .and_then(|exec| exec.workdirs.first().cloned())
 }
 
-/// "“Always” saves: run_commands: ["npm test"]": the exact rule the two "Always" buttons write.
-fn rule_line(rules: &[String]) -> Div {
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_1p5()
-        .text_size(px(theme::TEXT_META))
-        .text_color(c(theme::TEXT_SUBTLE))
-        .child(tr("ui.permission.always_saves"))
-        .child(
-            div()
-                .font_family(theme::MONO)
-                .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(rules.join(", ")),
-        )
-}
-
 /// The label of an answer button.
 fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
     let agent = agent_of(decision).unwrap_or_default();
@@ -572,27 +511,24 @@ fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
 }
 
 /// What an answer does, for its tooltip.
-fn choice_tips(decision: &Decision, choice: Choice, rules: &[String]) -> Vec<SharedString> {
+fn choice_tips(decision: &Decision, choice: Choice, always: Option<&Always>) -> Vec<SharedString> {
     let agent = agent_of(decision).unwrap_or_default();
-    let rule = || {
-        trf(
-            "ui.permission.always_saves_tip",
-            &[("rule", rules.join(", "))],
-        )
-    };
     match choice {
         Choice::AllowOnce => vec![tr("ui.inbox.tip.allow")],
-        Choice::AllowProject => vec![
-            trf(
-                "ui.inbox.permission.always_project_note",
-                &[("project", project_label(decision))],
-            ),
-            rule(),
-        ],
-        Choice::AllowAgent => vec![
-            trf("ui.inbox.permission.always_agent_note", &[("agent", agent)]),
-            rule(),
-        ],
+        Choice::AllowProject => vec![trf(
+            "ui.inbox.permission.always_project_note",
+            &[("project", project_label(decision))],
+        )]
+        .into_iter()
+        .chain(always.map(permission::always_tip))
+        .collect(),
+        Choice::AllowAgent => vec![trf(
+            "ui.inbox.permission.always_agent_note",
+            &[("agent", agent)],
+        )]
+        .into_iter()
+        .chain(always.map(permission::always_tip))
+        .collect(),
         Choice::Deny => vec![tr("ui.inbox.tip.deny")],
         Choice::ApprovePlan => vec![tr("ui.inbox.tip.plan_approve")],
         Choice::PlanChanges => vec![tr("ui.inbox.tip.plan_changes")],
@@ -608,7 +544,7 @@ fn choice_tips(decision: &Decision, choice: Choice, rules: &[String]) -> Vec<Sha
 }
 
 /// The answer buttons of a decision, in the order of [`viewmodel::decision_choices`].
-fn choice_row(decision: &Decision, rules: &[String], cx: &mut Context<Shell>) -> Div {
+fn choice_row(decision: &Decision, always: Option<&Always>, cx: &mut Context<Shell>) -> Div {
     let key = decision.id.to_string();
     let mut row = div().flex().flex_wrap().gap_2();
     for (ix, choice) in viewmodel::decision_choices(&decision.body)
@@ -620,7 +556,7 @@ fn choice_row(decision: &Decision, rules: &[String], cx: &mut Context<Shell>) ->
             choice_label(decision, choice),
             viewmodel::choice_style(choice),
         );
-        let tips = choice_tips(decision, choice, rules);
+        let tips = choice_tips(decision, choice, always);
         let btn = if tips.is_empty() {
             btn
         } else {

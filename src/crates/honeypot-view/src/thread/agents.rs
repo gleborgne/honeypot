@@ -121,11 +121,19 @@ fn agent_row(
         AgentRunStatus::Failed => AgentState::Failed,
         _ if asks.contains(&id) => AgentState::Asks,
         AgentRunStatus::Queued => AgentState::Queued,
-        AgentRunStatus::Asleep => AgentState::Asleep,
+        AgentRunStatus::Asleep | AgentRunStatus::WaitingMessage | AgentRunStatus::WaitingSignIn => {
+            AgentState::Asleep
+        }
         AgentRunStatus::Running => AgentState::Working,
     };
     let steps = agent.progress.as_ref().map(progress_line);
     let line = match state {
+        AgentState::Asleep if agent.status == AgentRunStatus::WaitingMessage => {
+            tr("ui.thread.agent.waiting_message")
+        }
+        AgentState::Asleep if agent.status == AgentRunStatus::WaitingSignIn => {
+            tr("ui.thread.agent.waiting_sign_in")
+        }
         AgentState::Done => String::new(),
         AgentState::Failed => tr("ui.thread.agent.failed"),
         AgentState::Asks => tr("ui.thread.agent.asks"),

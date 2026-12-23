@@ -41,7 +41,10 @@ pub use lifecycle::{
     reason_keys, resumable,
 };
 pub use log::{LogFilter, LogRow, filter_log, log_kind_color, log_kind_key, log_row, log_to_text};
-pub use permissions::{PermissionCategory, PermissionFacts, permission_facts, permission_lines};
+pub use permissions::{
+    Always, CommandStep, PermissionCategory, PermissionFacts, always_text, clipped, folded_steps,
+    permission_facts, permission_lines, wants_text,
+};
 pub use review::{ReviewButton, changes_message, producer_label, proof_text, review_buttons};
 pub use states::{StateFamily, TagKind, TaskState, status_colors, status_label_key};
 pub use steps::{

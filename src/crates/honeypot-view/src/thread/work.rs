@@ -5,6 +5,7 @@ use honeypot_core::{Actor, PermissionDecision, RequestId};
 use honeypot_i18n::trf;
 use jiff::Timestamp;
 
+use super::session::Note;
 use super::talk::Hit;
 use super::tool_line::{ToolLine, tool_line};
 use crate::viewmodel;
@@ -49,6 +50,12 @@ pub enum Work {
         seq: u64,
         text: String,
     },
+    /// What happened to the session, or what the human did with it.
+    Note {
+        seq: u64,
+        at: Timestamp,
+        note: Note,
+    },
 }
 
 impl Work {
@@ -59,7 +66,8 @@ impl Work {
             | Self::Said { seq, .. }
             | Self::Tools { seq, .. }
             | Self::Permission { seq, .. }
-            | Self::Error { seq, .. } => *seq,
+            | Self::Error { seq, .. }
+            | Self::Note { seq, .. } => *seq,
         }
     }
 
@@ -96,7 +104,7 @@ impl Work {
                 })
                 .collect(),
             // Its card or its answer shows, not its words.
-            Self::Permission { .. } => Vec::new(),
+            Self::Permission { .. } | Self::Note { .. } => Vec::new(),
         }
     }
 }
@@ -104,6 +112,7 @@ impl Work {
 /// The block of one entry. `None`: nothing to show.
 pub(super) fn block(entry: &TranscriptEntry, roots: &[String]) -> Option<Work> {
     let (seq, at) = (entry.seq, entry.ts);
+    let note = |note| Work::Note { seq, at, note };
     Some(match &entry.item {
         TranscriptItem::AgentMessage { text } if text.trim().is_empty() => return None,
         TranscriptItem::AgentMessage { text } => Work::Said {
@@ -166,6 +175,15 @@ pub(super) fn block(entry: &TranscriptEntry, roots: &[String]) -> Option<Work> {
             seq,
             text: message.clone(),
         },
-        TranscriptItem::TurnCompleted | TranscriptItem::SessionStarted { .. } => return None,
+        TranscriptItem::TurnStopped => note(Note::Stopped),
+        TranscriptItem::SignedOut => note(Note::SignedOut),
+        TranscriptItem::Compacted {
+            tokens_before,
+            tokens_after,
+        } => note(Note::Compacted(tokens_before.zip(*tokens_after))),
+        // Said by what it changes: `talk` knows the settings before.
+        TranscriptItem::SettingsChanged { .. }
+        | TranscriptItem::TurnCompleted
+        | TranscriptItem::SessionStarted { .. } => return None,
     })
 }

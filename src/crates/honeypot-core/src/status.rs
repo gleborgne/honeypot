@@ -38,6 +38,10 @@ pub enum AgentRunStatus {
     Running,
     /// Its turn is over but agents it created still work: it is woken up with their results.
     Asleep,
+    /// The human stopped its turn: it waits for their next message.
+    WaitingMessage,
+    /// Its harness is signed out: it goes on after the sign-in.
+    WaitingSignIn,
     Succeeded,
     Failed,
 }
@@ -45,7 +49,7 @@ pub enum AgentRunStatus {
 impl AgentRunStatus {
     /// Not finished yet (waiting, working or asleep).
     pub fn is_live(self) -> bool {
-        matches!(self, Self::Queued | Self::Running | Self::Asleep)
+        !matches!(self, Self::Succeeded | Self::Failed)
     }
 }
 

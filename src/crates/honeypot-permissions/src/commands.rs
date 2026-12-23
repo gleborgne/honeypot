@@ -44,13 +44,31 @@ pub struct Unsafe;
 /// `/dev/null`-like targets dropped.
 pub type Part = Vec<String>;
 
+/// One simple command of a line, with what the human needs to read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub words: Part,
+    /// Exactly what the agent wrote: quotes and redirections included.
+    pub source: String,
+    /// It reads what the command before it prints (`… | this`).
+    pub piped: bool,
+}
+
 /// Redirection targets that discard or merge output (never a real file).
 const HARMLESS_TARGETS: &[&str] = &["/dev/null", "NUL", "nul", "$null", "&1", "&2"];
 
 /// Splits `line` on `&&`, `||`, `;`, `|` and newlines. Empty parts are dropped.
 pub fn split(line: &str, dialect: Dialect) -> Result<Vec<Part>, Unsafe> {
+    Ok(steps(line, dialect)?.into_iter().map(|s| s.words).collect())
+}
+
+/// Like [`split`], keeping the text of each command and whether a pipe feeds it.
+pub fn steps(line: &str, dialect: Dialect) -> Result<Vec<Step>, Unsafe> {
     let chars: Vec<char> = line.chars().collect();
-    let mut parts: Vec<Part> = Vec::new();
+    let mut parts: Vec<Step> = Vec::new();
+    // Where the command being read starts, and whether a pipe feeds it.
+    let mut start = 0;
+    let mut piped = false;
     let mut words: Part = Vec::new();
     let mut word = String::new();
     // A word is open (even empty, after `''`).
@@ -67,9 +85,14 @@ pub fn split(line: &str, dialect: Dialect) -> Result<Vec<Part>, Unsafe> {
             *in_word = false;
         }
     }
-    fn end_part(parts: &mut Vec<Part>, words: &mut Part) {
+    fn end_part(parts: &mut Vec<Step>, words: &mut Part, source: &[char], piped: &mut bool) {
+        // Nothing between two operators (`a |` then a new line, then `b`): the pipe still holds.
         if !words.is_empty() {
-            parts.push(std::mem::take(words));
+            parts.push(Step {
+                words: std::mem::take(words),
+                source: source.iter().collect::<String>().trim().to_owned(),
+                piped: std::mem::take(piped),
+            });
         }
     }
 
@@ -122,19 +145,23 @@ pub fn split(line: &str, dialect: Dialect) -> Result<Vec<Part>, Unsafe> {
             }
             '\n' | ';' => {
                 end_word(&mut words, &mut word, &mut in_word);
-                end_part(&mut parts, &mut words);
+                end_part(&mut parts, &mut words, &chars[start..i], &mut piped);
                 i += 1;
+                start = i;
             }
             '|' => {
                 end_word(&mut words, &mut word, &mut in_word);
-                end_part(&mut parts, &mut words);
-                i += if chars.get(i + 1) == Some(&'|') { 2 } else { 1 };
+                end_part(&mut parts, &mut words, &chars[start..i], &mut piped);
+                piped = chars.get(i + 1) != Some(&'|');
+                i += if piped { 1 } else { 2 };
+                start = i;
             }
             '&' => {
                 if chars.get(i + 1) == Some(&'&') {
                     end_word(&mut words, &mut word, &mut in_word);
-                    end_part(&mut parts, &mut words);
+                    end_part(&mut parts, &mut words, &chars[start..i], &mut piped);
                     i += 2;
+                    start = i;
                 } else if chars.get(i + 1) == Some(&'>') && !in_word {
                     // `&>file`: both streams.
                     i = redirection(&chars, i + 1)?;
@@ -169,9 +196,9 @@ pub fn split(line: &str, dialect: Dialect) -> Result<Vec<Part>, Unsafe> {
         }
     }
     end_word(&mut words, &mut word, &mut in_word);
-    end_part(&mut parts, &mut words);
+    end_part(&mut parts, &mut words, &chars[start..], &mut piped);
     for part in &parts {
-        let name = &part[0];
+        let name = &part.words[0];
         // A variable or an assignment in command position: cannot tell what runs.
         if name.contains('$') || name.contains('=') {
             return Err(Unsafe);
@@ -324,8 +351,70 @@ pub fn is_read_only(part: &[String]) -> bool {
         }),
         // `--pre` runs a program on every file.
         "rg" => !args.iter().any(|a| a.starts_with("--pre")),
+        "sed" => sed_prints(args),
         _ => READ_ONLY.contains(&lower.as_str()),
     }
+}
+
+/// True when `sed` only prints lines (`sed -n '10,60p' file`). Every other use may write a file
+/// (`-i`, the `w` command) or run a program (the `e` command).
+fn sed_prints(args: &[String]) -> bool {
+    let mut script = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-n" | "-E" | "-r" | "-nE" | "-nr" | "-En" | "-rn" | "-s" | "--quiet" | "--silent" => {}
+            "-e" | "-ne" => {
+                let Some(next) = args.next().filter(|s| prints_lines(s)) else {
+                    return false;
+                };
+                script = Some(next);
+            }
+            flag if flag.starts_with('-') => return false,
+            text if script.is_none() => {
+                if !prints_lines(text) {
+                    return false;
+                }
+                script = Some(arg);
+            }
+            // A file to read.
+            _ => {}
+        }
+    }
+    script.is_some()
+}
+
+/// A `sed` script made only of `p`, `d`, `q` and `=`, on lines named by number, `$` or a plain
+/// `/pattern/` (no backslash, no bracket: where those end is not worth guessing).
+fn prints_lines(script: &str) -> bool {
+    script.split(';').all(|command| {
+        let mut rest = command.trim();
+        loop {
+            if let Some(pattern) = rest.strip_prefix('/') {
+                match pattern.split_once('/') {
+                    Some((text, after)) if !text.contains(['\\', '[']) => rest = after,
+                    _ => return false,
+                }
+            } else {
+                rest = rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '$');
+            }
+            match rest.strip_prefix(',') {
+                Some(after) => rest = after,
+                None => break,
+            }
+        }
+        matches!(rest.trim(), "p" | "d" | "q" | "=")
+    })
+}
+
+/// True when `part` changes the folder the next commands run in.
+pub fn changes_folder(part: &[String]) -> bool {
+    part.first().is_some_and(|name| {
+        matches!(
+            name.to_ascii_lowercase().as_str(),
+            "cd" | "sl" | "set-location"
+        )
+    })
 }
 
 fn git_read_only(args: &[String]) -> bool {
@@ -462,6 +551,58 @@ mod tests {
                 &["Select-String", "-Pattern", ";", "x"],
             ])
         );
+    }
+
+    #[test]
+    fn steps_keep_what_the_agent_wrote() {
+        let steps = steps(
+            "cd src && cat 'a b' 2>/dev/null | sort || ls\ncat x |\n wc",
+            Dialect::Posix,
+        )
+        .expect("splits");
+        let seen: Vec<_> = steps.iter().map(|s| (s.source.as_str(), s.piped)).collect();
+        assert_eq!(
+            seen,
+            [
+                ("cd src", false),
+                ("cat 'a b' 2>/dev/null", false),
+                ("sort", true),
+                ("ls", false),
+                ("cat x", false),
+                ("wc", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn sed_reads_only_when_it_prints() {
+        for line in [
+            "sed -n 1,60p src/a.rs",
+            "sed -n '10,$p' a.rs b.rs",
+            "sed -n -e 5p -e '7,9p' a",
+            "sed -n '/^fn main/,/^}/p; 90q' a",
+            "sed 1d a",
+        ] {
+            assert!(ro(line), "{line}");
+        }
+        for line in [
+            "sed",
+            "sed -n",
+            "sed -i 1d a",
+            "sed -n 1p -i a",
+            "sed --in-place 1d a",
+            "sed -n -f script a",
+            "sed s/a/b/ a",
+            "sed 's/a/b/w out' a",
+            "sed '1w out' a",
+            "sed '1e rm x' a",
+            "sed -n '/a/w out/p' a",
+            r"sed -n '/a\/w out/p' a",
+            "sed -n '1p\nw out' a",
+            "sed -n -e 1p -e 'w out' a",
+        ] {
+            assert!(!ro(line), "{line}");
+        }
     }
 
     fn ro(line: &str) -> bool {

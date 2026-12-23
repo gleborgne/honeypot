@@ -23,7 +23,7 @@ fn permission_facts_say_what_and_where() {
     assert_eq!(facts.target.as_deref(), Some("npm test"));
     assert_eq!(facts.workdir.as_deref(), Some("C:/work/tree"));
     assert!(!facts.irreversible && !facts.outside);
-    assert_eq!(facts.rules, ["run_commands: [\"npm test\"]"]);
+    assert_eq!(facts.always, Always::These(vec!["npm test".into()]));
 
     let push = permission_facts(
         "Bash",
@@ -68,54 +68,62 @@ fn permission_facts_say_what_and_where() {
         None,
     );
     assert_eq!(web.categories, [PermissionCategory::Network]);
-    assert_eq!(web.rules, ["network: [\"https://example.org\"]"]);
+    assert_eq!(
+        web.always,
+        Always::These(vec!["https://example.org".into()])
+    );
+    let web = permission_facts("WebFetch", &serde_json::json!({}), None);
+    assert_eq!(web.always, Always::Kind(PermissionCategory::Network));
 
     let unknown = permission_facts("mystery", &serde_json::json!({}), None);
     assert!(unknown.categories.is_empty());
-    assert_eq!(unknown.rules, ["tools: [mystery]"]);
+    assert_eq!(unknown.always, Always::Tool("mystery".into()));
 }
 
-/// The desktop sorts a request the same way as the engine, so the rule it shows is the one
-/// "Always" saves.
+fn bash(line: &str) -> PermissionFacts {
+    permission_facts("Bash", &serde_json::json!({ "command": line }), None)
+}
+
+fn shown(facts: &PermissionFacts) -> (Vec<&str>, usize) {
+    let (steps, hidden) = folded_steps(&facts.steps);
+    (steps.iter().map(|s| s.text.as_str()).collect(), hidden)
+}
+
 #[test]
-fn permission_facts_match_the_engine() {
-    use honeypot_permissions::{categorize, learned_rules};
-    let cases = [
-        ("Bash", serde_json::json!({ "command": "npm test" })),
-        (
-            "Bash",
-            serde_json::json!({ "command": "git push origin main" }),
-        ),
-        ("Bash", serde_json::json!({ "command": "rm -rf target" })),
-        ("Bash", serde_json::json!({ "command": "git rm a.txt" })),
-        (
-            "shell",
-            serde_json::json!({ "command": ["bash", "-c", "ls -la"] }),
-        ),
-        (
-            "shell",
-            serde_json::json!({ "command": ["cargo", "build"] }),
-        ),
-        ("Edit", serde_json::json!({ "file_path": "src/a.rs" })),
-        ("WebSearch", serde_json::json!({ "query": "gpui" })),
-        ("WebFetch", serde_json::json!({})),
-        ("mystery", serde_json::json!({})),
-    ];
-    for (tool, input) in cases {
-        let ours = permission_facts(tool, &input, None);
-        let engine = categorize(tool, &input);
-        let names: Vec<&str> = engine.iter().map(|t| t.category.name()).collect();
-        let mine: Vec<&str> = ours.categories.iter().map(|c| c.name()).collect();
-        assert_eq!(mine, names, "{tool} {input}");
-        assert_eq!(
-            ours.target,
-            engine.first().and_then(|t| t.subject.clone()),
-            "{tool} {input}"
-        );
-        assert_eq!(
-            learned_rules(tool, &input).len(),
-            ours.categories.len(),
-            "{tool} {input}"
-        );
-    }
+fn the_card_puts_forward_what_needs_the_permission() {
+    let facts = bash("cd /repo; ls src; cat a.txt | head -5; npm test 2>&1 | tail -20; git status");
+    assert_eq!(shown(&facts), (vec!["cd /repo", "npm test 2>&1"], 5));
+    assert_eq!(facts.always, Always::These(vec!["npm test".into()]));
+
+    // What a pipe feeds to a command is part of what that command does.
+    let facts = bash("cd a; ls; echo hi; pwd; cat list | sort | xargs touch; cd b");
+    assert_eq!(
+        shown(&facts),
+        (vec!["cd a", "cat list", "| sort", "| xargs touch"], 4)
+    );
+    assert_eq!(facts.always, Always::WholeLine);
+
+    // One line more costs less than saying it is hidden.
+    assert_eq!(shown(&bash("ls; npm test")), (vec!["ls", "npm test"], 0));
+    // Nothing stands out: everything is shown.
+    assert_eq!(shown(&bash("ls; pwd; ls a")).1, 0);
+}
+
+#[test]
+fn a_line_that_cannot_be_read_is_shown_as_it_is() {
+    let facts = bash("npm test > out.txt && ls");
+    assert!(facts.steps.is_empty());
+    assert_eq!(facts.target.as_deref(), Some("npm test > out.txt && ls"));
+    assert_eq!(facts.always, Always::WholeLine);
+}
+
+#[test]
+fn long_commands_are_clipped() {
+    assert_eq!(clipped("npm test"), None);
+    assert_eq!(clipped("a\nb\n"), None);
+    assert_eq!(
+        clipped("1\n2\n3\n4\n5\n6\n7").as_deref(),
+        Some("1\n2\n3\n4\n5\n6…")
+    );
+    assert_eq!(clipped(&"é".repeat(400)).unwrap().chars().count(), 361);
 }

@@ -1,8 +1,12 @@
 //! Permissions: what a request is about, and what a permission profile allows.
 
 use honeypot_client::*;
+use honeypot_config::model::PermissionRule;
+use honeypot_i18n::{tr, trf};
+use honeypot_permissions::commands::{self, Dialect};
+use honeypot_permissions::{Category, categorize, learned_rules};
 
-use super::{slashed, tool_path};
+use super::slashed;
 
 /// A permission category of the policy (spec §5), as the engine sorts tool calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +16,18 @@ pub enum PermissionCategory {
     Network,
     DeleteFiles,
     GitPush,
+}
+
+impl From<Category> for PermissionCategory {
+    fn from(category: Category) -> Self {
+        match category {
+            Category::EditFiles => Self::EditFiles,
+            Category::RunCommands => Self::RunCommands,
+            Category::Network => Self::Network,
+            Category::DeleteFiles => Self::DeleteFiles,
+            Category::GitPush => Self::GitPush,
+        }
+    }
 }
 
 impl PermissionCategory {
@@ -42,117 +58,48 @@ impl PermissionCategory {
     }
 }
 
+/// One command of the line an agent wants to run, as the card lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandStep {
+    /// What the agent wrote; `| ` in front when the command before feeds it.
+    pub text: String,
+    /// It only reads: it never needs a permission.
+    pub reads_only: bool,
+    /// Always shown: it needs the permission, or says where or on what such a command works.
+    pub kept: bool,
+}
+
+/// What an "Always" answer stops asking for.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Always {
+    /// These commands, files or addresses.
+    These(Vec<String>),
+    /// The whole line, word for word.
+    #[default]
+    WholeLine,
+    /// Everything of this kind.
+    Kind(PermissionCategory),
+    /// An unknown tool, whatever it is given.
+    Tool(String),
+}
+
 /// What a permission request is about, derived only from the tool call the service sent.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PermissionFacts {
     pub categories: Vec<PermissionCategory>,
     /// The exact command, file or URL.
     pub target: Option<String>,
+    /// The commands of the line, in order. Empty when it is not a command, or when the line
+    /// cannot be read safely: `target` is then shown as it is.
+    pub steps: Vec<CommandStep>,
     /// The folder the agent works in, when known.
     pub workdir: Option<String>,
     /// The file lies outside the working folder.
     pub outside: bool,
     /// A delete or a push: a checkpoint cannot undo it.
     pub irreversible: bool,
-    /// The rules "Always" writes to the policy, one per category (`run_commands: ["npm test"]`).
-    pub rules: Vec<String>,
-}
-
-const EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
-const NETWORK_TOOLS: &[&str] = &["WebFetch", "WebSearch"];
-const DELETE_COMMANDS: &[&str] = &[
-    "rm",
-    "rmdir",
-    "del",
-    "erase",
-    "rd",
-    "remove-item",
-    "ri",
-    "unlink",
-];
-const SHELLS: &[&str] = &[
-    "bash",
-    "sh",
-    "zsh",
-    "pwsh",
-    "powershell",
-    "powershell.exe",
-    "pwsh.exe",
-    "cmd",
-    "cmd.exe",
-];
-const SHELL_FLAGS: &[&str] = &["-c", "-lc", "-Command", "-command", "/C", "/c"];
-
-/// The command line of a shell tool call, read like the engine does: a `command` string, or an
-/// argv array (`[shell, -c, line]`, or plain words).
-fn command_line(input: &serde_json::Value) -> Option<String> {
-    use serde_json::Value;
-    match input.get("command")? {
-        Value::String(s) => Some(s.clone()),
-        Value::Array(items) => {
-            let argv: Vec<&str> = items.iter().map(Value::as_str).collect::<Option<_>>()?;
-            match argv.as_slice() {
-                [shell, flag, line]
-                    if SHELLS.contains(
-                        &shell
-                            .rsplit(['/', '\\'])
-                            .next()
-                            .unwrap_or(shell)
-                            .to_ascii_lowercase()
-                            .as_str(),
-                    ) && SHELL_FLAGS.contains(flag) =>
-                {
-                    Some((*line).to_owned())
-                }
-                [] => None,
-                words
-                    if words.iter().all(|w| {
-                        !w.is_empty()
-                            && w.chars()
-                                .all(|c| c.is_ascii_alphanumeric() || "-_./:=,@+%".contains(c))
-                    }) =>
-                {
-                    Some(words.join(" "))
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
-/// `(git push, delete)` in a command line, one simple command at a time.
-fn command_effects(command: &str) -> (bool, bool) {
-    let parts = command.split(['&', '|', ';', '\n']);
-    let mut push = false;
-    let mut delete = false;
-    for part in parts {
-        let words: Vec<&str> = part.split_whitespace().collect();
-        let Some(first) = words.first() else { continue };
-        if DELETE_COMMANDS.contains(&first.to_ascii_lowercase().as_str()) {
-            delete = true;
-        }
-        if *first == "git" {
-            // The sub-command, global options skipped.
-            let mut i = 1;
-            while let Some(word) = words.get(i) {
-                match *word {
-                    "-C" | "-c" => i += 2,
-                    w if w.starts_with('-') => i += 1,
-                    "push" => {
-                        push = true;
-                        break;
-                    }
-                    "rm" => {
-                        delete = true;
-                        break;
-                    }
-                    _ => break,
-                }
-            }
-        }
-    }
-    (push, delete)
+    /// What the "Always" answers remember.
+    pub always: Always,
 }
 
 /// True when `path` leaves `workdir`: it climbs with `..`, or it is absolute and not under it.
@@ -171,61 +118,130 @@ fn outside_of(path: &str, workdir: Option<&str>) -> bool {
     }
 }
 
-/// The facts of a permission request: its categories, exact target, working folder, the
-/// "outside the worktree" and "irreversible" hints and the rule "Always" would save. Same
-/// sorting as the engine (`honeypot_permissions::categorize`).
+/// The commands of a line. A command that only reads is kept in view when it matters to one
+/// that does more: it changes the folder, or a pipe takes what it prints there.
+fn command_steps(line: &str, dialect: Dialect) -> Vec<CommandStep> {
+    let steps = commands::steps(line, dialect).unwrap_or_default();
+    let mut out: Vec<CommandStep> = Vec::with_capacity(steps.len());
+    // Read from the end: what matters depends on what comes after.
+    let (mut acts_later, mut feeds) = (false, false);
+    for step in steps.iter().rev() {
+        let reads_only = commands::is_read_only(&step.words);
+        let matters = !reads_only || feeds;
+        acts_later |= !reads_only;
+        out.push(CommandStep {
+            text: if step.piped {
+                format!("| {}", step.source)
+            } else {
+                step.source.clone()
+            },
+            reads_only,
+            kept: matters || (acts_later && commands::changes_folder(&step.words)),
+        });
+        feeds = matters && step.piped;
+    }
+    out.reverse();
+    out
+}
+
+/// The steps the closed card shows, and how many it holds back. One hidden step would take as
+/// much room as the line that says so: it is shown.
+pub fn folded_steps(steps: &[CommandStep]) -> (Vec<&CommandStep>, usize) {
+    let kept: Vec<&CommandStep> = steps.iter().filter(|s| s.kept).collect();
+    let hidden = steps.len() - kept.len();
+    if kept.is_empty() || hidden < 2 {
+        (steps.iter().collect(), 0)
+    } else {
+        (kept, hidden)
+    }
+}
+
+/// Most lines and characters of one command in the closed card.
+const CLIP_LINES: usize = 6;
+const CLIP_CHARS: usize = 360;
+
+/// The start of a long command, or `None` when it is short enough to show whole.
+pub fn clipped(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().take(CLIP_LINES).collect();
+    let start: String = lines.join("\n").chars().take(CLIP_CHARS).collect();
+    (start.chars().count() < text.trim_end().chars().count()).then(|| format!("{start}…"))
+}
+
+/// "dev-1 wants to run:", said after what is asked.
+pub fn wants_text(facts: &PermissionFacts, agent: &str, tool: &str) -> String {
+    let key = match facts.categories.first() {
+        Some(PermissionCategory::EditFiles) => "ui.permission.wants.edit",
+        Some(PermissionCategory::Network) => "ui.permission.wants.network",
+        Some(_) => "ui.inbox.permission.wants",
+        None => "ui.permission.wants.tool",
+    };
+    trf(
+        key,
+        &[("agent", agent.to_owned()), ("tool", tool.to_owned())],
+    )
+}
+
+/// What "Always" stops asking for, in one sentence. The commands themselves are left out: see
+/// [`Always::These`].
+pub fn always_text(always: &Always) -> String {
+    match always {
+        Always::These(_) => tr("ui.permission.always.these"),
+        Always::WholeLine => tr("ui.permission.always.line"),
+        Always::Kind(kind) => trf(
+            "ui.permission.always.kind",
+            &[("kind", tr(kind.label_key()))],
+        ),
+        Always::Tool(tool) => trf("ui.permission.always.tool", &[("tool", tool.clone())]),
+    }
+}
+
+/// What the engine remembers after an "Always" ([`learned_rules`]), said for the human.
+fn always_of(tool: &str, input: &serde_json::Value, facts: &PermissionFacts) -> Always {
+    let rules = learned_rules(tool, input);
+    let Some((category, rule)) = rules.first() else {
+        return Always::Tool(tool.to_owned());
+    };
+    let PermissionRule::Patterns(patterns) = rule else {
+        return Always::Kind((*category).into());
+    };
+    let whole = facts
+        .target
+        .as_ref()
+        .is_some_and(|t| patterns == std::slice::from_ref(t));
+    if whole && *category == Category::RunCommands && facts.steps.len() != 1 {
+        Always::WholeLine
+    } else {
+        Always::These(patterns.clone())
+    }
+}
+
+/// The facts of a permission request: its categories, exact target and commands, working
+/// folder, the "outside the worktree" and "irreversible" hints and what "Always" would save.
+/// Sorted by the engine's own rules (`honeypot-permissions`), so the card cannot differ.
 pub fn permission_facts(
     tool: &str,
     input: &serde_json::Value,
     workdir: Option<&str>,
 ) -> PermissionFacts {
+    let touches = categorize(tool, input);
     let mut facts = PermissionFacts {
+        categories: touches.iter().map(|t| t.category.into()).collect(),
+        target: touches.first().and_then(|t| t.subject.clone()),
         workdir: workdir.filter(|w| !w.is_empty()).map(str::to_owned),
         ..PermissionFacts::default()
     };
-    if EDIT_TOOLS.contains(&tool) {
-        facts.categories.push(PermissionCategory::EditFiles);
-        facts.target = tool_path(input).map(str::to_owned);
-        facts.outside = facts
-            .target
-            .as_deref()
-            .is_some_and(|p| outside_of(p, workdir));
-    } else if NETWORK_TOOLS.contains(&tool) {
-        facts.categories.push(PermissionCategory::Network);
-        facts.target = ["url", "query"]
-            .iter()
-            .find_map(|f| input.get(*f).and_then(serde_json::Value::as_str))
-            .map(str::to_owned);
-    } else if let Some(command) = command_line(input) {
-        facts.categories.push(PermissionCategory::RunCommands);
-        let (push, delete) = command_effects(&command);
-        if push {
-            facts.categories.push(PermissionCategory::GitPush);
+    match (facts.categories.first(), facts.target.as_deref()) {
+        (Some(PermissionCategory::EditFiles), Some(path)) => {
+            facts.outside = outside_of(path, workdir);
         }
-        if delete {
-            facts.categories.push(PermissionCategory::DeleteFiles);
+        (Some(PermissionCategory::RunCommands), Some(line)) => {
+            facts.steps = command_steps(line, Dialect::of_tool(tool));
         }
-        facts.target = Some(command.trim().to_owned());
+        _ => {}
     }
     facts.irreversible = facts.categories.iter().any(|c| c.irreversible());
-    facts.rules = facts
-        .categories
-        .iter()
-        .map(|category| match &facts.target {
-            Some(subject) => format!("{}: [{}]", category.name(), yaml_quoted(subject)),
-            None => format!("{}: allow", category.name()),
-        })
-        .collect();
-    if facts.rules.is_empty() && !tool.is_empty() {
-        // An unknown tool: the engine remembers the tool itself.
-        facts.rules.push(format!("tools: [{tool}]"));
-    }
+    facts.always = always_of(tool, input, &facts);
     facts
-}
-
-/// A YAML double-quoted scalar.
-fn yaml_quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// Lines (i18n keys) summarising what an agent with this permission profile may do.

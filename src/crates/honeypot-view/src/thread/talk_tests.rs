@@ -4,7 +4,7 @@ use honeypot_client::mock::MockClient;
 use honeypot_client::mock::board::BIG_TASK;
 use honeypot_client::{DiffKind, PlacesClient, ServiceClient, board::BoardClient};
 use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
-use honeypot_core::{Actor, AgentRef, MessageDelivery, TaskId};
+use honeypot_core::{AccessMode, Actor, AgentRef, MessageDelivery, SessionSettings, TaskId};
 use serde_json::json;
 
 use super::*;
@@ -113,6 +113,42 @@ fn a_stopped_agent_has_no_running_turn() {
 }
 
 #[test]
+fn a_stopped_turn_ends_with_a_note_and_the_next_message_opens_another() {
+    let change = |mode| TranscriptItem::SettingsChanged {
+        settings: SessionSettings {
+            mode,
+            ..SessionSettings::default()
+        },
+    };
+    let tool = || call("Read", json!({ "file_path": "/w/a.rs" }), None);
+    let entries = journal(vec![
+        asks("One"),
+        says("I look."),
+        tool(),
+        TranscriptItem::TurnStopped,
+        human("Two", MessageDelivery::NextTurn, true),
+        tool(),
+        change(AccessMode::Full),
+        change(AccessMode::Full),
+    ]);
+    let talk = talk(&entries, &[], true);
+    let titles: Vec<_> = talk.marks().into_iter().map(|m| m.title.unwrap()).collect();
+    assert_eq!(titles, ["One", "Two"]);
+    let notes = |works: &[Work]| {
+        let note = |w: &Work| match w {
+            Work::Note { note, .. } => Some(note.clone()),
+            _ => None,
+        };
+        works.iter().filter_map(note).collect::<Vec<_>>()
+    };
+    assert_eq!(notes(&talk.turns[0].answer), [Note::Stopped]);
+    assert_eq!(talk.turns[0].steps.len(), 2);
+    // Settings are said once, and do not hide what the agent does.
+    assert_eq!(notes(&talk.turns[1].steps).len(), 1);
+    assert!(talk.turns[1].running().is_some());
+}
+
+#[test]
 fn a_talk_without_tools_has_nothing_to_fold() {
     let entries = journal(vec![asks("Hello"), says("Hi."), says("What can I do?")]);
     let talk = talk(&entries, &[], false);
@@ -124,9 +160,9 @@ fn a_talk_without_tools_has_nothing_to_fold() {
 fn a_message_reads_where_the_agent_read_it() {
     let entries = journal(vec![
         asks("One"),
-        human("Two", MessageDelivery::NextTurn, true),
         says("First answer."),
         TranscriptItem::TurnCompleted,
+        human("Two", MessageDelivery::NextTurn, true),
         says("Second answer."),
         human("Three", MessageDelivery::NextTurn, false),
     ]);

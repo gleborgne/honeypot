@@ -30,6 +30,12 @@ pub enum Menu {
     Launcher(Place),
     /// The projects to add.
     Projects(Place),
+    /// What an agent may do alone, by the message box it stands in.
+    Rights(EntityId),
+    /// The model and the effort of an agent.
+    Model(EntityId),
+    /// How wide the conversations are, from the page of this agent.
+    Width(u64),
 }
 
 type PickLauncher = fn(&mut Shell, String, &mut Window, &mut Context<Shell>);
@@ -107,7 +113,7 @@ pub fn toggle(shell: &mut Shell, menu: Menu, cx: &mut Context<Shell>) {
 }
 
 /// A menu under its button, kept inside the window. `right`: aligned on the right edge.
-fn below(menu: Stateful<Div>, right: bool) -> Div {
+pub fn below(menu: Stateful<Div>, right: bool) -> Div {
     let (place, anchor) = if right {
         (div().right_0(), Anchor::TopRight)
     } else {
@@ -121,7 +127,7 @@ fn below(menu: Stateful<Div>, right: bool) -> Div {
     ))
 }
 
-fn menu_box(id: &'static str) -> Stateful<Div> {
+pub fn menu_box(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .occlude()
@@ -138,7 +144,7 @@ fn menu_box(id: &'static str) -> Stateful<Div> {
         .shadow_lg()
 }
 
-fn menu_title(text: SharedString) -> Div {
+pub fn menu_title(text: SharedString) -> Div {
     div()
         .px_2()
         .pt_2()

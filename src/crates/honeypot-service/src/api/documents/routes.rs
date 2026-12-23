@@ -149,6 +149,7 @@ fn tell(core: &Core, task: &TaskId, key: &ItemKey, text: &str) -> Option<AgentRe
                 &agent.execution,
                 &agent.agent,
                 UserMessage::text(message.clone()),
+                false,
             );
             sent.is_ok()
         })

@@ -19,8 +19,13 @@ pub(super) const SIDE: f32 = 32.;
 /// The same, in the page of an agent, of a document or of a file: it may share the window.
 pub(super) const PAGE_SIDE: f32 = 24.;
 
-/// Widest page: a line of text stays readable on a large screen.
+/// Widest document: a line of text stays readable on a large screen.
 pub(super) const COLUMN: f32 = 796.;
+
+/// Widest conversation, as the human chose it.
+pub(super) fn column() -> f32 {
+    crate::prefs::reading_width().column()
+}
 
 /// The name of what a tab shows, over its content.
 pub(super) fn page_heading(text: String) -> Div {

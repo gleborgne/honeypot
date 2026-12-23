@@ -27,6 +27,8 @@ use honeypot_client::http::{DEFAULT_PORT, ServiceAddress};
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest wait for a service to stop after `POST /shutdown`.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest wait for its process to end after that: it lets its agents finish what they write (7 s).
+const EXIT_TIMEOUT: Duration = Duration::from_secs(12);
 /// Health probes of a running service.
 const WATCH_EVERY: Duration = Duration::from_secs(3);
 /// Failed probes in a row before the service is reported down.
@@ -379,7 +381,7 @@ impl Supervisor {
         if let Some(mut child) = lock(&live.child).take() {
             let _guard = live.runtime.enter();
             let stopped = live.runtime.block_on(async {
-                tokio::time::timeout(Duration::from_secs(5), child.wait())
+                tokio::time::timeout(EXIT_TIMEOUT, child.wait())
                     .await
                     .is_ok()
             });

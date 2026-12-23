@@ -480,6 +480,13 @@ impl Projection for ExecutionState {
             | ExecutionEvent::HarnessSessionId { .. }
             | ExecutionEvent::HumanMessage { .. }
             | ExecutionEvent::HumanMessageDelivered { .. }
+            | ExecutionEvent::HumanMessageEdited { .. }
+            | ExecutionEvent::HumanMessageRemoved { .. }
+            | ExecutionEvent::AgentTurnStopped { .. }
+            | ExecutionEvent::AgentSettingsChanged { .. }
+            | ExecutionEvent::AgentContext { .. }
+            | ExecutionEvent::ConversationCompacted { .. }
+            | ExecutionEvent::AgentSignedOut { .. }
             | ExecutionEvent::AgentTurnCompleted { .. }
             | ExecutionEvent::AgentError { .. } => {
                 // Timeline only: read from the journal, not kept in the state.

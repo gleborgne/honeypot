@@ -217,6 +217,15 @@ impl BoardClient for MockClient {
         message: OutgoingMessage,
         to: Option<AgentRef>,
     ) -> ClientResult<Written> {
+        if let Some(agent) = &to
+            && self.hold(&ConversationRef::Agent(agent.clone()), &message)?
+        {
+            return Ok(Written {
+                to,
+                answered: None,
+                delivery: MessageDelivery::NextTurn,
+            });
+        }
         let mut s = self.lock();
         let (card, _) = s.card(task)?;
         let to = to.or_else(|| thread(&s, card).recipient);
@@ -244,6 +253,7 @@ impl BoardClient for MockClient {
                 text: message.text,
                 attachments,
                 delivered: true,
+                message: None,
             },
         );
         s.board.push(

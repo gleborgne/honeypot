@@ -26,6 +26,11 @@ Human messages and chats add: 404 `unknown_agent`, `unknown_chat`, `unknown_atta
 (not png, jpeg, gif or webp); 422 `empty_message`, `too_many_images` (over 4),
 `images_unsupported` (the harness takes no images), `harness_required`.
 
+Conversation commands add: 409 `no_turn` (nothing to stop), `message_delivered` (the agent already
+has it, or it was taken back); 422 `not_supported` (see `controls`), `invalid_setting`. The sign-in
+adds: 409 `sign_in_running`, `sign_in_external`, `no_sign_in`; 422 `sign_in_unsupported`,
+`invalid_code`; 500 `sign_in_failed`.
+
 ## Routes (prefix `/api/v1`)
 
 ### Service
@@ -212,7 +217,11 @@ or waits), both from the journal timestamps.
 | POST | `/executions/{e}/steps/cancel` | optional body `{step?}` (default: innermost running step); stops its agents, withdraws its pending requests (`requests_withdrawn`), and the step fails "cancelled by the human" then follows its `on_error` (§7); `{step, execution}`; 409 `step_not_running` |
 | POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`). |
 | GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, label?, worktree?, progress?: {current, step?, total?, steps?}, harness, last_activity_at}]}` (the cockpit lanes; `last_activity_at` is the time of the agent's latest journal event: message, tool call or result, turn end, error, status change; from memory while live, else rebuilt from the journal: `agent_registered` + `agent_status_changed` events; agents left queued/running there are reported `failed`) |
-| GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler. `?check=true` adds `health: [{harness, program, installed, path, version, logged_in}]` (PATH lookup, `--version`, credentials file; no LLM call; cached 30 s; `logged_in: null` = cannot tell) |
+| GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler. `?check=true` adds `health: [{harness, program, installed, path, version, logged_in}]` (PATH lookup, `--version`; no LLM call; cached 30 s; `logged_in: null` = cannot tell). For Claude, `logged_in` comes from `claude auth status`, asked every 5 minutes at most, else from its credentials file |
+| GET | `/harnesses/claude/sign-in` | the sign-in (below); 422 `sign_in_unsupported` for the other harnesses |
+| POST | `/harnesses/claude/sign-in` | starts `claude auth login`, which opens the browser itself -> 202, the sign-in; one at a time, given up after 10 minutes |
+| POST | `/harnesses/claude/sign-in/code` | `{code}`: the code the site showed -> 204 |
+| DELETE | `/harnesses/claude/sign-in` | gives up the running sign-in -> 204, also when none runs |
 
 Control actions on an execution that ended answer 409 `not_running`. Cancel and rewind are applied
 by the execution's own task: the answer can come before their events.
@@ -224,27 +233,61 @@ by the execution's own task: the answer can come before their events.
 | PUT | `/settings` | the whole `settings` object; limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
 
+Sign-in: `{harness, signed_in, external, can_sign_in, waiting_agents, flow: {state, url,
+needs_code}}`. `signed_in: null` = cannot tell. `external` (`api_key`, `gateway`, `oauth_token`,
+`bedrock`, `vertex`, or `null`): Claude does not use the claude.ai sign-in, `can_sign_in` is false
+and `POST` answers 409. `waiting_agents`: the agents and chats that found Claude signed out; they
+go on by themselves after the sign-in, whether it was done here or elsewhere, each with the
+message that had no answer. `flow.state`: `idle`, `running`, `succeeded`, `failed`, `timed_out` or
+`cancelled`; `url`: the address to open when the browser did not. A `sign_in_changed` frame says
+when to read it again.
+
 ### Agent sessions as a chat (§6 "Mode chat")
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/executions/{e}/sessions` | agents that had a session: `agent` (id, `dev-1`), `name`, `step`, `harness`, `model`, `started_at`, `last_activity`, `messages`, `live` |
-| GET | `/executions/{e}/sessions/{agent}/transcript` | `{agent, live, entries}`, folded from the journal |
+| GET | `/executions/{e}/sessions` | agents that had a session: `agent` (id, `dev-1`), `name`, `step`, `harness`, `model`, `started_at`, `last_activity`, `messages`, `controls`, `settings`, `context`, `live` |
+| GET | `/executions/{e}/sessions/{agent}/transcript` | `{agent, controls, settings, context, live, entries}`, folded from the journal |
 | POST | `/executions/{e}/sessions/{agent}/messages` | message body (below) -> 201 `{id, delivery, attachments}`; 409 `agent_not_running` when the agent has no running session |
 | GET | `/executions/{e}/attachments/{file}` | an image of a message, with its media type |
 
+The commands of a conversation, under `/executions/{e}/sessions/{agent}` for an agent that runs and
+under `/chats/{c}` for a free chat, whether it runs or not:
+| Method | Path | Notes |
+|---|---|---|
+| PATCH | `…/messages/{id}` | `{text}`: another text for a message that waits -> 204; 409 `message_delivered` when it left |
+| DELETE | `…/messages/{id}` | takes back a message that waits -> 204; 409 `message_delivered` |
+| POST | `…/messages/{id}/now` | stops the running turn and delivers this message at once -> 204; 409 `message_delivered`. The others still wait |
+| POST | `…/turn/stop` | stops the running turn; the conversation and the waiting messages stay -> 204; 409 `no_turn` |
+| PATCH | `…/settings` | `{mode?, model?, effort?}`, an absent field stays as it is -> the settings; applies at once or between two turns, and stays after a restart |
+
+- `controls`: what the harness of the conversation supports, `{stop_turn, access_mode, model, effort,
+  context_use}` (booleans); the rest answers 422 `not_supported`.
+- `settings`: what the human chose, `{mode?, model?, effort?}`. `mode`: `ask_all` (everything but
+  reading asks, except what the person's own Claude Code settings allow), `edit_freely` (edits in the workspace do not ask), `follow_rules` (the rules of the
+  root folder; also when absent), `full` (nothing asks). What the rules deny stays denied in every
+  mode. `model`, `effort`: absent = those of the agent definition.
+- `context`: `{tokens?, window?}`, what the context held last; absent = not known.
+
 `live` is `null` when the agent is not running, otherwise `{busy, accepts_images,
-queues_mid_turn}`. `queues_mid_turn: true` means a message written during a turn waits for the
-turn end (`delivery: "next_turn"`); otherwise the harness reads it at once (`"immediate"`).
+queues_mid_turn, controls, settings, model, effort, context, signed_out}`. `queues_mid_turn: true`
+means a message written during a turn waits for the turn end (`delivery: "next_turn"`); otherwise
+the harness reads it at once (`"immediate"`), unless it is sent with `hold: true`. `model` and
+`effort` are those of the next turn (`null`: the default of the harness). `signed_out: true`: it
+waits for the human to sign in to its harness.
 
 Message body (up to 32 MB): `{"text": "...", "images": [{"media_type": "image/png", "data":
-"<base64>"}]}`; text or at least one image; at most 4 images of 5 MB each. Images are stored
+"<base64>"}], "hold": false}`; `hold` makes it wait for the end of the running turn; text or at
+least one image; at most 4 images of 5 MB each. Images are stored
 in the data folder (`attachments/<message>-<n>.<ext>` next to the journal), never in the journal.
 
 Transcript entries: `{seq, ts, kind, ...}` with `kind` one of `session_started {step, name,
 harness, model}`, `agent_message {text}`, `tool_call {call_id, tool, input, output, is_error}`,
 `permission {request, tool, input, decision}` (`decision: null` while pending),
 `human_message {id, text, attachments: [{id, media_type, size, file}], delivery, delivered}`,
-`turn_completed`, `error {message}`.
+`turn_completed`, `turn_stopped` (by the human, not an error), `error {message}`, `compacted
+{tokens_before, tokens_after}` (the harness summed the conversation up; `null` = not known),
+`signed_out`, `settings_changed {settings}`. A message shows its last text; one that was taken back
+is not there.
 
 ### Free chats (§9)
 | Method | Path | Notes |
@@ -258,7 +301,7 @@ harness, model}`, `agent_message {text}`, `tool_call {call_id, tool, input, outp
 | GET | `/chats/{c}/attachments/{file}` | an image of a message |
 
 Chat view: `id, project, harness, model, agent, title, created_at, last_activity, messages,
-live`; an untitled chat takes the first line of its first message as `title`. The session runs in the project's home folder with the repositories as additional
+controls, settings, context, live`; an untitled chat takes the first line of its first message as `title`. The session runs in the project's home folder with the repositories as additional
 directories, on their current branch, under the permission policy of the `chat` agent (project
 rules applied). Its journal is `chats/<id>/events.jsonl` (same events as an execution agent,
 step and agent `chat`).
@@ -304,7 +347,8 @@ Text frames, tagged by `type`:
   deltas were dropped; durable events can be re-read with the catch-up parameters;
   `concierge_changed` (`GET /concierge` changed), `questions_released` (`task`: its concierge leaves
   its questions to the human, read `/inbox` again), `places_changed` (`task`: the human committed,
-  pushed or merged in one of its places, read `/tasks/{t}/places` again).
+  pushed or merged in one of its places, read `/tasks/{t}/places` again), `sign_in_changed`
+  (`GET /harnesses/claude/sign-in` changed).
 
 ## Journals
 

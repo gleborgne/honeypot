@@ -64,6 +64,7 @@ mod wire;
 
 use std::collections::{HashMap, VecDeque};
 
+use honeypot_core::SessionControls;
 use honeypot_process::SupervisedChild;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
@@ -76,6 +77,17 @@ use crate::{HarnessError, HarnessEvent, UserMessage};
 pub(crate) use launch::launch;
 pub use mcp_servers::{acp_mcp_entry, session_mcp_servers};
 pub use options::{AcpOptions, ResumeMethod, ToolTranslator};
+
+/// What the human can do with a session of an ACP agent. The model and the effort are given
+/// when the session opens or resumes, so they change by resuming it. The tokens an agent
+/// reports are those of the turn, not what its context holds.
+pub(crate) const CONTROLS: SessionControls = SessionControls {
+    stop_turn: true,
+    access_mode: true,
+    model: true,
+    effort: true,
+    context_use: false,
+};
 
 struct PendingPermission {
     rpc_id: Value,
@@ -103,6 +115,8 @@ pub struct AcpSession {
     options: AcpOptions,
     /// The running turn produced a message, a tool call or a permission request.
     turn_active: bool,
+    /// `session/cancel` was sent for the running turn.
+    interrupting: bool,
 }
 
 impl Drop for AcpSession {

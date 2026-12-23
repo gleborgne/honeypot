@@ -5,13 +5,19 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use honeypot_config::model::PermissionPolicy;
-use honeypot_core::{ExecutionEvent, StepId};
+use honeypot_core::{ContextUse, ExecutionEvent, SessionControls, SessionSettings, StepId};
+use honeypot_harness::LiveSettings;
+
+use tokio::task::AbortHandle;
 
 use crate::error::EngineError;
+use crate::mailbox::Mailbox;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
 use crate::tools::{AgentId, AgentInfo, AgentMail, AgentStatus, Role};
+use crate::turns::{ContextMeter, wanted};
 
+use crate::execution::agent::AgentRun;
 use crate::execution::restart::Saved;
 use crate::execution::team::{Crew, Grant, Team};
 use crate::execution::worktrees::Place;
@@ -67,8 +73,17 @@ pub(crate) struct AgentEntry {
     /// Policy of the resolved agent currently running (set at each session start,
     /// so a quota fallback brings its own policy).
     pub permissions: PermissionPolicy,
-    /// Input side of the agent's harness session, while one runs (human messages).
+    /// What its harness session takes. `None`: it has none, nobody can write to it.
     pub live: Option<crate::messages::LiveSession>,
+    /// What the human sends to it, whether a session runs or not.
+    pub inbox: Arc<Mailbox>,
+    /// What its harness lets the human do.
+    pub controls: SessionControls,
+    /// What the human chose for it.
+    pub settings: SessionSettings,
+    /// Model and effort of its definition.
+    pub defaults: LiveSettings,
+    pub context: ContextMeter,
 }
 
 impl ExecutionCtx {
@@ -150,6 +165,11 @@ impl ExecutionCtx {
                 grant: None,
                 permissions: PermissionPolicy::default(),
                 live: None,
+                inbox: Arc::new(Mailbox::new(id.to_string())),
+                controls: SessionControls::default(),
+                settings: saved.map(|s| s.settings.clone()).unwrap_or_default(),
+                defaults: LiveSettings::default(),
+                context: ContextMeter::new(saved.map(|s| s.context).unwrap_or_default()),
             },
         );
         Ok(Registered {
@@ -215,6 +235,61 @@ impl ExecutionCtx {
         lock(&self.agents).get_mut(id).map(f)
     }
 
+    /// The mailbox of a registered agent (a closed one for an unknown agent).
+    pub fn inbox_of(&self, id: &AgentId) -> Arc<Mailbox> {
+        self.with_agent(id, |e| Arc::clone(&e.inbox))
+            .unwrap_or_else(|| {
+                let inbox = Mailbox::new(id.to_string());
+                inbox.close();
+                Arc::new(inbox)
+            })
+    }
+
+    /// Model and effort the next turn of an agent runs with.
+    pub fn wanted_settings(&self, id: &AgentId) -> LiveSettings {
+        self.with_agent(id, |e| wanted(&e.settings, &e.defaults))
+            .unwrap_or_default()
+    }
+
+    /// A fallback takes over: the model the human chose may not exist for it.
+    pub fn forget_model(&self, run: &AgentRun) -> Result<(), EngineError> {
+        let settings = self
+            .with_agent(&run.id, |e| {
+                let settings = SessionSettings {
+                    mode: e.settings.mode,
+                    ..SessionSettings::default()
+                };
+                let changed = settings != e.settings;
+                e.settings = settings.clone();
+                changed.then_some(settings)
+            })
+            .flatten();
+        match settings {
+            Some(settings) => self.append(ExecutionEvent::AgentSettingsChanged {
+                step: run.step.clone(),
+                agent: run.id.to_string(),
+                settings,
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// Journals what the context of an agent holds, when there is something to say.
+    pub fn journal_context(
+        &self,
+        run: &AgentRun,
+        context: Option<ContextUse>,
+    ) -> Result<(), EngineError> {
+        match context {
+            Some(context) => self.append(ExecutionEvent::AgentContext {
+                step: run.step.clone(),
+                agent: run.id.to_string(),
+                context,
+            }),
+            None => Ok(()),
+        }
+    }
+
     pub fn agents(&self) -> Vec<AgentInfo> {
         lock(&self.agents)
             .values()
@@ -235,14 +310,16 @@ impl ExecutionCtx {
     }
 
     /// Stops what still runs (cancellation): sub-agent tasks are aborted, every
-    /// scheduler slot goes back, unfinished agents are marked failed.
-    pub async fn shutdown_agents(&self) {
+    /// scheduler slot goes back, unfinished agents are marked failed. Returns the tasks told
+    /// to stop.
+    pub async fn shutdown_agents(&self) -> Vec<AbortHandle> {
+        let mut stopped = Vec::new();
         let entries: Vec<(AgentId, Arc<AgentSlot>)> = {
             let _guard = lock(&self.spawn_lock);
             lock(&self.agents)
                 .values()
                 .map(|e| {
-                    e.team.shut_down();
+                    stopped.extend(e.team.shut_down());
                     (e.info.id.clone(), Arc::clone(&e.slot))
                 })
                 .collect()
@@ -255,6 +332,7 @@ impl ExecutionCtx {
                 entry.info.status = AgentStatus::Failed;
             }
         }
+        stopped
     }
 
     /// Delivers a message to every live agent whose id or name is `to`.

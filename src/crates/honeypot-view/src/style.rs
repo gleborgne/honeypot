@@ -142,5 +142,8 @@ app_icons! {
     // The conversation of an agent.
     Pictures,
     Waiting,
+    Width,
+    StopTurn,
+    SignIn,
     Spinner,
 }

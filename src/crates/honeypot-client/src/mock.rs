@@ -19,6 +19,7 @@ mod places;
 pub mod task_attachments;
 
 mod concierge_calls;
+mod conversation_calls;
 mod conversations;
 mod executions;
 mod lifecycle_calls;
@@ -48,6 +49,8 @@ struct State {
     chats: Vec<ChatDetail>,
     /// Conversations with the agents of the live execution, by agent id.
     agent_chats: Vec<(String, Vec<TranscriptEntry>)>,
+    /// Stopped turns, session settings and the sign-in.
+    conversations: conversation_calls::Demo,
     subscribers: Vec<Sender<ServiceEvent>>,
     next_id: u32,
     /// Projects of the root folder added from the app.
@@ -208,6 +211,7 @@ impl MockClient {
             log: sample_log(),
             chats: sample_chats(),
             agent_chats: [sample_agent_chats(), board::sample_agent_chats()].concat(),
+            conversations: conversation_calls::Demo::default(),
             subscribers: Vec::new(),
             next_id: 1,
             added: Vec::new(),

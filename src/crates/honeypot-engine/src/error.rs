@@ -46,6 +46,17 @@ pub enum EngineError {
     /// The agent exists but has no live session to write to (queued, parked, finished).
     #[error("agent {0:?} has no running session")]
     AgentNotRunning(String),
+    /// "Stop the turn" when no turn runs.
+    #[error("agent {0:?} has no turn to stop")]
+    NoTurn(String),
+    /// Too late to change, take back or send this message now: the agent has it.
+    #[error("message {0} was already delivered")]
+    MessageDelivered(String),
+    /// The harness of the agent cannot do it (see `SessionControls`).
+    #[error("this agent's harness cannot {0}")]
+    NotSupported(&'static str),
+    #[error("unknown model or effort {0:?}")]
+    InvalidSetting(String),
     #[error("unknown chat {0}")]
     UnknownChat(ChatId),
     #[error("the message is empty")]

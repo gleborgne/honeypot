@@ -121,7 +121,12 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
                     waiting: !delivered,
                 });
             }
-            TranscriptItem::TurnCompleted | TranscriptItem::SessionStarted { .. } => open = false,
+            TranscriptItem::TurnCompleted
+            | TranscriptItem::TurnStopped
+            | TranscriptItem::Compacted { .. }
+            | TranscriptItem::SignedOut
+            | TranscriptItem::SettingsChanged { .. }
+            | TranscriptItem::SessionStarted { .. } => open = false,
             TranscriptItem::Error { message } => {
                 open = false;
                 out.push(ChatMessage::Error(message.clone()));

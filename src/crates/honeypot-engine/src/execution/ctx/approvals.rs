@@ -31,16 +31,17 @@ pub(super) struct Learned {
 impl ExecutionCtx {
     /// Judges a permission request against the policy of the agent run `agent`
     /// and what it learned during this execution. Deny wins. An agent created by another
-    /// one never gets more than its parent: the strictest policy of the chain counts.
+    /// one never gets more than its parent: the strictest policy of the chain counts. The
+    /// access mode the human chose for this agent then moves what asks, not what is denied.
     pub fn policy_verdict(
         &self,
         agent: &AgentId,
         tool: &str,
         input: &serde_json::Value,
     ) -> PolicyVerdict {
-        let Some((name, policy)) =
-            self.with_agent(agent, |e| (e.info.name.clone(), e.permissions.clone()))
-        else {
+        let Some((name, policy, mode)) = self.with_agent(agent, |e| {
+            (e.info.name.clone(), e.permissions.clone(), e.settings.mode)
+        }) else {
             return PolicyVerdict::Ask;
         };
         let (workspace, artifacts) = self.dirs_of(agent).unwrap_or_default();
@@ -52,28 +53,31 @@ impl ExecutionCtx {
             .chain(self.bounding_policies(agent))
             .map(|policy| permissions::evaluate(&policy, tool, input, &dirs))
             .collect();
-        if verdicts.contains(&PolicyVerdict::Deny) {
-            return PolicyVerdict::Deny;
-        }
-        if !verdicts.contains(&PolicyVerdict::Ask) {
-            return PolicyVerdict::Allow;
-        }
-        let learned = {
-            let all = lock(&self.learned);
-            let mut learned = all.get(&name).cloned().unwrap_or_default();
-            if let Some(project) = all.get(PROJECT_LEARNED) {
-                learned.policy = learned.policy.with_learned(&project.policy);
-                learned.tools.extend(project.tools.iter().cloned());
-            }
-            learned
-        };
-        let by_name =
-            learned.tools.contains(tool) && permissions::categorize(tool, input).is_empty();
-        if by_name || permissions::allowed_by(&learned.policy, tool, input, &dirs) {
-            PolicyVerdict::Allow
-        } else {
+        let rules = if verdicts.contains(&PolicyVerdict::Deny) {
+            PolicyVerdict::Deny
+        } else if verdicts.contains(&PolicyVerdict::Ask) {
             PolicyVerdict::Ask
+        } else {
+            PolicyVerdict::Allow
+        };
+        let learned = || {
+            let learned = self.learned_by(&name);
+            let by_name =
+                learned.tools.contains(tool) && permissions::categorize(tool, input).is_empty();
+            by_name || permissions::allowed_by(&learned.policy, tool, input, &dirs)
+        };
+        permissions::access::decide(mode, rules, learned, tool, input, &dirs)
+    }
+
+    /// What the agent named `name` learned, with what the whole project did.
+    fn learned_by(&self, name: &str) -> Learned {
+        let all = lock(&self.learned);
+        let mut learned = all.get(name).cloned().unwrap_or_default();
+        if let Some(project) = all.get(PROJECT_LEARNED) {
+            learned.policy = learned.policy.with_learned(&project.policy);
+            learned.tools.extend(project.tools.iter().cloned());
         }
+        learned
     }
 
     /// The policies of the agents that cap `agent`, nearest first.

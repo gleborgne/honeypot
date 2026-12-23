@@ -6,10 +6,12 @@ use std::collections::{HashMap, HashSet};
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
+use super::agent_waiting::Editing;
 use super::file_editor::{Draft, Leaving};
 use super::file_page::Source;
 use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
+use super::page_parts::agent_state;
 use super::reading::Reading;
 use crate::app::Shell;
 use crate::screens::conversation::{Composer, WriteTo};
@@ -17,7 +19,7 @@ use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNot
 use honeypot_client::{AgentTranscript, TaskPlace};
 use honeypot_ui::i18n::tr;
 use honeypot_view::tabs::{MAX_PANES, Tab, Tabs};
-use honeypot_view::thread::{ItemFilter, Place};
+use honeypot_view::thread::{AgentState, ItemFilter, Place};
 
 /// One tab: what it read, and how the human left it.
 #[derive(Default)]
@@ -42,6 +44,8 @@ pub struct Page {
     pub(super) open_item: Option<String>,
     /// Created the first time the page shows its message box.
     pub(super) message: Option<Composer>,
+    /// Agent tab: the waiting message being changed.
+    pub(super) editing: Option<Editing>,
     pub(super) scroll: ScrollHandle,
     /// Home tab: the blocks and the questions of the last draw, to notice the new ones.
     pub(super) seen: (usize, usize),
@@ -148,6 +152,7 @@ impl ThreadState {
             work.git.forget_form();
             for page in work.pages.values_mut() {
                 page.message = None;
+                page.editing = None;
                 page.reading.search = None;
             }
         }
@@ -258,12 +263,15 @@ pub fn send(
         _ if shell.thread.thread.can_write() => None,
         _ => return,
     };
+    // An agent at work ends what it does first; the human can still send the message at once.
+    let hold = (agent.as_ref()).is_some_and(|a| agent_state(shell, a) == Some(AgentState::Working));
     let Some(page) = shell.thread.page_of(task, tab) else {
         return;
     };
-    let Some(message) = page.message.as_ref().and_then(|m| m.message(cx)) else {
+    let Some(mut message) = page.message.as_ref().and_then(|m| m.message(cx)) else {
         return;
     };
+    message.hold = hold;
     page.scroll.scroll_to_bottom();
     page.reading.since = None;
     page.reading.only_pictures = false;

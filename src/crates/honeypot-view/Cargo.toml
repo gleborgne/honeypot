@@ -13,6 +13,7 @@ honeypot-client.workspace = true
 honeypot-config.workspace = true
 honeypot-core.workspace = true
 honeypot-i18n.workspace = true
+honeypot-permissions.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -22,7 +23,6 @@ serde_yaml_ng.workspace = true
 # The client against the real service, in-process, with the fake harness only.
 honeypot-engine.workspace = true
 honeypot-harness.workspace = true
-honeypot-permissions.workspace = true
 honeypot-service.workspace = true
 honeypot-store.workspace = true
 reqwest.workspace = true

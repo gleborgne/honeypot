@@ -1,0 +1,353 @@
+//! What the human sets for one agent, around its message box: what it may do alone, its model and
+//! its effort, how full its context is, and "stop". A harness which cannot do one does not show it.
+
+use gpui_kit::component::progress::ProgressCircle;
+use gpui_kit::*;
+use honeypot_core::{AccessMode, AgentRef, SettingsChange};
+
+use super::agent_talk::Reader;
+use crate::app::Shell;
+use crate::screens::conversation::Extras;
+use crate::screens::pickers::{Menu, menu_box, menu_title, toggle};
+use honeypot_client::{ConversationRef, ConversationState};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::thread::session;
+
+/// Height of the buttons of the message box.
+const BUTTON: f32 = 36.;
+
+/// The buttons to put in the message box; `composer` keeps the menus of two panes apart.
+pub(super) fn extras(reader: &Reader, composer: EntityId, cx: &mut Context<Shell>) -> Extras {
+    let Some(transcript) = &reader.page().transcript else {
+        return Extras::default();
+    };
+    let state = &transcript.conversation;
+    let controls = state.controls;
+    let mut extras = Extras::default();
+    if controls.access_mode {
+        extras.left.push(rights(reader, state, composer, cx));
+    }
+    if controls.model || controls.effort {
+        extras.right.push(model(reader, state, composer, cx));
+    }
+    if let Some(gauge) = gauge(state) {
+        extras.right.push(gauge);
+    }
+    if controls.stop_turn && reader.working {
+        extras.right.push(stop(reader.agent.clone(), cx));
+    }
+    extras
+}
+
+/// Asks for new settings; the page shows them when the service has them.
+fn change(
+    shell: &mut Shell,
+    agent: &AgentRef,
+    change: SettingsChange,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.open_menu = None;
+    let agent = ConversationRef::Agent(agent.clone());
+    shell.call(
+        window,
+        cx,
+        move |client| client.change_settings(&agent, &change),
+        |_, _, _, _| {},
+    );
+    cx.notify();
+}
+
+fn stop(agent: AgentRef, cx: &mut Context<Shell>) -> AnyElement {
+    square_button(
+        "agent-stop",
+        AppIcon::StopTurn,
+        vec![tr("ui.talk.stop"), tr("ui.talk.stop.hint")],
+        SquareKind::Outline,
+    )
+    .size(px(BUTTON))
+    .on_click(cx.listener(move |shell, _, window, cx| {
+        let agent = ConversationRef::Agent(agent.clone());
+        shell.call(
+            window,
+            cx,
+            move |client| client.stop_turn(&agent),
+            |_, _, _, _| {},
+        );
+    }))
+    .into_any_element()
+}
+
+/// The button of a menu, flat in the message box.
+fn menu_button(
+    id: &'static str,
+    menu: Menu,
+    tip: SharedString,
+    label: AnyElement,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let button = div()
+        .id(id)
+        .flex()
+        .min_w_0()
+        .h(px(BUTTON))
+        .px_2()
+        .items_center()
+        .gap_1p5()
+        .rounded(theme::radius_small())
+        .text_size(px(theme::TEXT_SECONDARY))
+        .cursor_pointer()
+        .role(Role::Button)
+        .aria_label(tip.clone())
+        .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+        .on_click(cx.listener(move |shell, _, _, cx| toggle(shell, menu, cx)))
+        .child(label)
+        .child(icon(AppIcon::ChevronDown, ICON_SMALL));
+    with_tooltip(focusable(button), tip)
+}
+
+/// A menu over its button: the message box is at the bottom of the window.
+fn above(menu: Stateful<Div>, right: bool) -> Div {
+    let (place, anchor) = if right {
+        (div().right_0(), Anchor::BottomRight)
+    } else {
+        (div().left_0(), Anchor::BottomLeft)
+    };
+    place.absolute().top(px(-6.)).child(deferred(
+        anchored()
+            .anchor(anchor)
+            .snap_to_window_with_margin(px(8.))
+            .child(menu),
+    ))
+}
+
+/// One choice of a menu, with what it means under it.
+pub(super) fn choice(
+    id: String,
+    name: String,
+    hint: Option<String>,
+    on: bool,
+    color: u32,
+) -> Stateful<Div> {
+    let row = div()
+        .id(SharedString::from(id))
+        .flex()
+        .flex_none()
+        .gap_3()
+        .px_2()
+        .py(px(7.))
+        .rounded(theme::radius_small())
+        .text_size(px(theme::TEXT_SECONDARY))
+        .cursor_pointer()
+        .role(Role::MenuItem)
+        .aria_label(name.clone())
+        .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_color(c(color))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(name),
+                )
+                .children(hint.map(|hint| {
+                    div()
+                        .text_size(px(theme::TEXT_META))
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(hint)
+                })),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(ICON))
+                .pt(px(2.))
+                .children(on.then(|| icon(AppIcon::Check, ICON))),
+        );
+    focusable(row)
+}
+
+fn mode_color(mode: AccessMode) -> u32 {
+    match mode {
+        AccessMode::Full => theme::DANGER,
+        _ => theme::TEXT,
+    }
+}
+
+fn rights(
+    reader: &Reader,
+    state: &ConversationState,
+    composer: EntityId,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let menu = Menu::Rights(composer);
+    let mode = state.settings.mode;
+    let color = mode_color(mode);
+    let label = div()
+        .flex()
+        .min_w_0()
+        .items_center()
+        .gap_1p5()
+        .text_color(c(color))
+        .child(icon_colored(AppIcon::Shield, ICON, color))
+        .child(div().min_w_0().truncate().child(session::mode_name(mode)))
+        .into_any_element();
+    let button = menu_button("agent-rights", menu, tr("ui.talk.mode"), label, cx);
+    let list = (reader.shell.open_menu == Some(menu)).then(|| {
+        let mut view = menu_box("rights-menu")
+            .w(px(360.))
+            .child(menu_title(tr("ui.talk.mode")));
+        for choose in [
+            AccessMode::AskAll,
+            AccessMode::EditFreely,
+            AccessMode::FollowRules,
+            AccessMode::Full,
+        ] {
+            let agent = reader.agent.clone();
+            view = view.child(
+                choice(
+                    format!("mode-{choose:?}"),
+                    session::mode_name(choose),
+                    Some(session::mode_hint(choose)),
+                    choose == mode,
+                    mode_color(choose),
+                )
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    let new = SettingsChange {
+                        mode: Some(choose),
+                        ..SettingsChange::default()
+                    };
+                    change(shell, &agent, new, window, cx);
+                })),
+            );
+        }
+        above(view, false)
+    });
+    div()
+        .relative()
+        .min_w_0()
+        .child(button)
+        .children(list)
+        .into_any_element()
+}
+
+fn model(
+    reader: &Reader,
+    state: &ConversationState,
+    composer: EntityId,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let menu = Menu::Model(composer);
+    let name = match &state.model {
+        Some(model) => session::model_name(model),
+        None => tr("ui.talk.model.default").to_string(),
+    };
+    let label = div()
+        .flex()
+        .min_w_0()
+        .items_center()
+        .gap_1p5()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        )
+        .children(state.effort.as_deref().map(|effort| {
+            div()
+                .flex_none()
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(session::effort_line(effort))
+        }))
+        .into_any_element();
+    let button = menu_button("agent-model", menu, tr("ui.talk.model"), label, cx);
+    let list = (reader.shell.open_menu == Some(menu)).then(|| {
+        let mut view = menu_box("model-menu").max_h(px(460.));
+        if state.controls.model {
+            view = view.child(menu_title(tr("ui.talk.model.title")));
+            for model in session::models(state) {
+                let new = SettingsChange {
+                    model: Some(model.clone()),
+                    ..SettingsChange::default()
+                };
+                let on = state.model.as_ref() == Some(&model);
+                let name = session::model_name(&model);
+                view = view.child(setting(reader, format!("model-{model}"), name, on, new, cx));
+            }
+        }
+        if state.controls.effort {
+            view = view.child(menu_title(tr("ui.talk.effort.title")));
+            for effort in session::EFFORTS {
+                let new = SettingsChange {
+                    effort: Some(effort.to_owned()),
+                    ..SettingsChange::default()
+                };
+                let on = state.effort.as_deref() == Some(effort);
+                let name = session::effort_title(effort);
+                view = view.child(setting(
+                    reader,
+                    format!("effort-{effort}"),
+                    name,
+                    on,
+                    new,
+                    cx,
+                ));
+            }
+        }
+        above(view, true)
+    });
+    div()
+        .relative()
+        .min_w_0()
+        .child(button)
+        .children(list)
+        .into_any_element()
+}
+
+fn setting(
+    reader: &Reader,
+    id: String,
+    name: String,
+    on: bool,
+    new: SettingsChange,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let agent = reader.agent.clone();
+    choice(id, name, None, on, theme::TEXT).on_click(
+        cx.listener(move |shell, _, window, cx| change(shell, &agent, new.clone(), window, cx)),
+    )
+}
+
+/// How full the memory of the agent is: a ring and its number.
+fn gauge(state: &ConversationState) -> Option<AnyElement> {
+    if !state.controls.context_use {
+        return None;
+    }
+    let gauge = session::context_gauge(&state.context)?;
+    let percent = gauge.percent.to_string();
+    let title = trf("ui.talk.context", &[("percent", percent.clone())]);
+    let ring = ProgressCircle::new("agent-context-ring")
+        .value(f32::from(gauge.percent))
+        .color(c(theme::TEXT_SUBTLE))
+        .accessibility_label(title.clone());
+    let view = div()
+        .id("agent-context")
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .px_1()
+        .text_size(px(theme::TEXT_META))
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(div().size(px(ICON)).child(ring))
+        .child(format!("{percent}\u{a0}%"));
+    let lines = vec![title, gauge.detail.into(), tr("ui.talk.context.full")];
+    Some(with_tooltip_lines(view, lines).into_any_element())
+}

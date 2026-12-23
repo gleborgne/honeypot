@@ -8,7 +8,7 @@ use super::{
 use crate::screens::{
     agents, board, chats, close_task, cockpit, concierge, config, delete_task, global_settings,
     launch, lifecycle, new_task, onboarding, orchestrations, remove_project, review, settings,
-    thread,
+    sign_in, thread,
 };
 use crate::service_process::ServiceState;
 use honeypot_ui::components::*;
@@ -132,6 +132,7 @@ impl Render for Shell {
                     })),
             );
         }
+        root = root.children(sign_in::render(self, window, cx));
         root = root.child(div().flex_1().min_h_0().child(body));
         if self.project_menu {
             // The menu itself is drawn by the filter button, above this.

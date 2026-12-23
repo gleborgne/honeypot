@@ -1,0 +1,211 @@
+//! What the human does with a conversation through the API: the messages that wait, the running
+//! turn, the settings. The rules themselves are tested in the engine.
+
+use crate::common::*;
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+
+const SCRIPT: &str = "
+turns:
+  - events:
+      - { type: message, text: Working. }
+      - { type: context_use, tokens: 1200, window: 200000 }
+      - { type: compacted, tokens_before: 150000, tokens_after: 9000 }
+    hang: true
+  - events: [{ type: message, text: Second. }]
+    hang: true
+";
+
+/// The items of a conversation, oldest first.
+async fn entries(service: &Running, read: &str) -> Vec<Value> {
+    let view = service.get(read).await;
+    view["entries"].as_array().unwrap().clone()
+}
+
+async fn said(service: &Running, read: &str, text: &str) {
+    wait_for(text, || async {
+        entries(service, read)
+            .await
+            .iter()
+            .any(|e| e["text"] == text)
+            .then_some(())
+    })
+    .await;
+}
+
+async fn kind_shows(service: &Running, read: &str, kind: &str) -> Value {
+    wait_for(kind, || async {
+        let entries = entries(service, read).await;
+        entries.into_iter().find(|e| e["kind"] == kind)
+    })
+    .await
+}
+
+async fn send(service: &Running, base: &str, text: &str, hold: bool) -> String {
+    let body = json!({ "text": text, "hold": hold });
+    let sent = service.post(&format!("{base}/messages"), body).await;
+    assert_eq!(
+        sent["delivery"],
+        if hold { "next_turn" } else { "immediate" }
+    );
+    sent["id"].as_str().unwrap().to_owned()
+}
+
+async fn ok(service: &Running, method: Method, path: &str, body: Option<Value>) {
+    let (status, answer) = service.call(method, path, body).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{path}: {answer}");
+}
+
+async fn refused(
+    service: &Running,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+    code: (StatusCode, &str),
+) {
+    let (status, answer) = service.call(method, path, body).await;
+    assert_eq!(
+        (status, answer["error"]["code"].as_str().unwrap()),
+        code,
+        "{path}"
+    );
+}
+
+/// The whole journey, the same for an agent and for a chat whose first turn runs. `read` is
+/// where the conversation is read, `base` where its commands go.
+async fn control(service: &Running, read: &str, base: &str) {
+    said(service, read, "Working.").await;
+    let compacted = kind_shows(service, read, "compacted").await;
+    assert_eq!(compacted["tokens_before"], 150_000);
+    assert_eq!(compacted["tokens_after"], 9000);
+    let view = service.get(read).await;
+    assert_eq!(view["controls"]["stop_turn"], true);
+    assert_eq!(view["settings"], json!({}), "nothing chosen yet");
+    assert_eq!(view["context"]["window"], 200_000);
+    assert_eq!(view["live"]["busy"], true);
+    assert_eq!(view["live"]["signed_out"], false);
+
+    let a = send(service, base, "a", true).await;
+    let b = send(service, base, "b", true).await;
+    let at = |id: &str| format!("{base}/messages/{id}");
+    let text = |text: &str| Some(json!({ "text": text }));
+    ok(service, Method::PATCH, &at(&a), text("a2")).await;
+    ok(service, Method::DELETE, &at(&b), None).await;
+    let waiting: Vec<Value> = entries(service, read)
+        .await
+        .into_iter()
+        .filter(|e| e["kind"] == "human_message" && e["delivered"] == false)
+        .map(|e| e["text"].clone())
+        .collect();
+    assert_eq!(waiting, ["a2"]);
+
+    ok(
+        service,
+        Method::POST,
+        &format!("{base}/turn/stop"),
+        Some(json!({})),
+    )
+    .await;
+    kind_shows(service, read, "turn_stopped").await;
+    refused(
+        service,
+        Method::POST,
+        &format!("{base}/turn/stop"),
+        Some(json!({})),
+        (StatusCode::CONFLICT, "no_turn"),
+    )
+    .await;
+
+    let change = json!({ "mode": "ask_all", "model": "large", "effort": "high" });
+    let settings = format!("{base}/settings");
+    let (status, chosen) = service
+        .call(Method::PATCH, &settings, Some(change.clone()))
+        .await;
+    assert_eq!((status, &chosen), (StatusCode::OK, &change));
+    refused(
+        service,
+        Method::PATCH,
+        &settings,
+        Some(json!({ "effort": "a lot" })),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid_setting"),
+    )
+    .await;
+
+    ok(
+        service,
+        Method::POST,
+        &format!("{}/now", at(&a)),
+        Some(json!({})),
+    )
+    .await;
+    said(service, read, "Second.").await;
+    for id in [&a, &b] {
+        refused(
+            service,
+            Method::PATCH,
+            &at(id),
+            text("late"),
+            (StatusCode::CONFLICT, "message_delivered"),
+        )
+        .await;
+    }
+    let view = service.get(read).await;
+    assert_eq!(view["settings"], change);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_is_controlled_and_keeps_its_settings() {
+    let env = Env::new();
+    let service = Running::start(env.config_with_script(SCRIPT));
+    service.new_task("Any").await;
+    let chat = service
+        .post(
+            &format!("/projects/{PROJECT}/chats"),
+            json!({ "harness": "fake" }),
+        )
+        .await;
+    assert_eq!(chat["controls"]["access_mode"], true);
+    let base = format!("/chats/{}", chat["id"].as_str().unwrap());
+    send(&service, &base, "Hi", false).await;
+    control(&service, &base, &base).await;
+    service.shutdown();
+
+    let service = env.start();
+    let view = service.get(&base).await;
+    assert_eq!(view["live"], Value::Null);
+    assert_eq!(view["settings"]["mode"], "ask_all");
+    assert_eq!(view["settings"]["model"], "large");
+    let missing = "/chats/nope/turn/stop";
+    refused(
+        &service,
+        Method::POST,
+        missing,
+        Some(json!({})),
+        (StatusCode::NOT_FOUND, "unknown_chat"),
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_is_controlled() {
+    let env = Env::new();
+    let service = Running::start(env.config_with_script(SCRIPT));
+    let task = service.new_task("Control the agent").await;
+    let execution = service.run(&task).await;
+    let sessions = format!("/executions/{execution}/sessions");
+    let agent = wait_for("the session", || async {
+        let sessions = service.get(&sessions).await;
+        sessions[0]["agent"].as_str().map(str::to_owned)
+    })
+    .await;
+    let base = format!("{sessions}/{agent}");
+    control(&service, &format!("{base}/transcript"), &base).await;
+    refused(
+        &service,
+        Method::DELETE,
+        "/executions/nope/sessions/a/messages/m",
+        None,
+        (StatusCode::NOT_FOUND, "unknown_execution"),
+    )
+    .await;
+}

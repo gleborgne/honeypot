@@ -251,7 +251,7 @@ turns:
     asleep(&mut sleeps, &id, "dev-1").await;
 
     f.engine
-        .send_message(&id, "dev-1", "How is it going?".into())
+        .send_message(&id, "dev-1", "How is it going?".into(), false)
         .unwrap();
     asleep(&mut sleeps, &id, "dev-1").await;
     f.engine

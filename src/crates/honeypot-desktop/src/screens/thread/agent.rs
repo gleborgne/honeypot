@@ -4,23 +4,23 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use honeypot_core::{AgentRef, PlanStatus, Progress};
+use honeypot_core::{AgentRef, AgentRunStatus, PlanStatus, Progress};
 use jiff::Timestamp;
 
 use super::agent_talk::{self, Reader};
-use super::page_parts::{COLUMN, PAGE_SIDE, agent_state, follow, older, segment_line};
+use super::page_parts::{PAGE_SIDE, agent_state, column, follow, older, segment_line};
 use super::reading::{self, Jump};
 use super::state::message_box;
-use super::{agent_map, agent_search, talk};
+use super::{agent_controls, agent_map, agent_search, agent_waiting, agent_width, talk};
 use crate::app::Shell;
 use crate::screens::conversation;
 use honeypot_client::board::TaskAgent;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, AgentState, Piece, Talk, Work};
+use honeypot_view::thread::{self as model, AgentState, Piece, Talk};
 use honeypot_view::viewmodel;
 
 /// Height of the line over the conversation.
@@ -166,7 +166,7 @@ impl Shown {
                 .flex_col()
                 .flex_none()
                 .w_full()
-                .max_w(px(COLUMN))
+                .max_w(px(column()))
                 .px(px(PAGE_SIDE))
                 .pt(px(BLOCK_GAP))
                 .child(block)
@@ -290,14 +290,22 @@ fn to_the_end(scroll: ScrollHandle, cx: &mut Context<Shell>) -> Div {
         )
 }
 
-/// What the agent is doing, its steps, and at the end of the line the pictures and the search.
+/// What the agent is doing, its steps, and at the end of the line the pictures, the width and the
+/// search.
 fn head(
     reader: &Reader,
     agent: Option<&TaskAgent>,
     state: Option<AgentState>,
     cx: &mut Context<Shell>,
 ) -> Div {
+    let status = agent.map(|agent| agent.status);
     let (color, key) = match state {
+        Some(AgentState::Asleep) if status == Some(AgentRunStatus::WaitingMessage) => {
+            (theme::ACCENT, "ui.talk.state.waiting_message")
+        }
+        Some(AgentState::Asleep) if status == Some(AgentRunStatus::WaitingSignIn) => {
+            (theme::ACCENT, "ui.talk.state.waiting_sign_in")
+        }
         Some(AgentState::Asks) => (theme::ACCENT, "ui.talk.state.asks"),
         Some(AgentState::Working) => (theme::RUNNING, "ui.talk.state.working"),
         Some(AgentState::Asleep) => (theme::RUNNING, "ui.talk.state.asleep"),
@@ -347,17 +355,21 @@ fn head(
         .children(steps);
     let line = match search {
         Some(search) => line.child(search),
-        None => line.child(div().flex_1()).child(pictures).child(
-            icon_button(
-                "agent-search",
-                AppIcon::Search,
-                tr("ui.talk.search"),
-                IconBtnKind::Ghost,
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                agent_search::open(this, &searched, window, cx)
-            })),
-        ),
+        None => line
+            .child(div().flex_1())
+            .child(pictures)
+            .child(agent_width::button(reader, cx))
+            .child(
+                icon_button(
+                    "agent-search",
+                    AppIcon::Search,
+                    tr("ui.talk.search"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    agent_search::open(this, &searched, window, cx)
+                })),
+            ),
     };
     div()
         .flex()
@@ -466,77 +478,35 @@ fn foot(
     live: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let column = div()
+    let page = div()
         .flex()
         .flex_col()
         .w_full()
-        .max_w(px(COLUMN))
+        .max_w(px(column()))
         .px(px(PAGE_SIDE))
         .pt_2()
         .pb_3();
     let message = reader.page().message.as_ref().filter(|_| live);
-    let column = match (message, &reader.shell.thread.task) {
+    let page = match (message, &reader.shell.thread.task) {
         (Some(message), Some(task)) => {
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
-            column
-                .children(talk.and_then(waiting))
-                .child(conversation::write_box(message, "agent-message", &to, cx))
+            let extras = agent_controls::extras(reader, message.input.entity_id(), cx);
+            page.children(agent_waiting::card(reader, talk, cx))
+                .child(conversation::write_box(
+                    message,
+                    "agent-message",
+                    &to,
+                    extras,
+                    cx,
+                ))
         }
-        _ => column.children(agent.map(|_| muted(tr("ui.thread.agent.finished")))),
+        _ => page.children(agent.map(|_| muted(tr("ui.thread.agent.finished")))),
     };
     div()
         .flex()
         .flex_none()
         .justify_center()
-        .child(column.children(agent.map(|agent| place_line(reader, agent))))
-}
-
-/// What the human wrote and the agent has not read yet, on top of the message box.
-fn waiting(talk: &Talk) -> Option<Div> {
-    if talk.waiting.is_empty() {
-        return None;
-    }
-    let rows = talk.waiting.iter().filter_map(|work| match work {
-        Work::Human { text, images, .. } => Some(if text.is_empty() {
-            trn("ui.talk.turn.pictures", images.len()).to_string()
-        } else {
-            text.lines().next().unwrap_or_default().to_owned()
-        }),
-        _ => None,
-    });
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .mx_3()
-            .px(px(14.))
-            .py(px(10.))
-            .rounded_t(theme::radius_section())
-            .border_t_1()
-            .border_l_1()
-            .border_r_1()
-            .border_color(c(theme::BORDER))
-            .bg(c(theme::SURFACE_SOFT))
-            .child(
-                div()
-                    .text_size(px(theme::TEXT_META))
-                    .text_color(c(theme::TEXT_SUBTLE))
-                    .child(trn("ui.talk.waiting", talk.waiting.len())),
-            )
-            .children(rows.map(|text| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(icon_colored(
-                        AppIcon::Waiting,
-                        ICON_SMALL,
-                        theme::TEXT_SUBTLE,
-                    ))
-                    .child(div().min_w_0().truncate().child(text))
-            })),
-    )
+        .child(page.children(agent.map(|agent| place_line(reader, agent))))
 }
 
 /// The project, the branch, and which agent it is.
@@ -556,11 +526,17 @@ fn place_line(reader: &Reader, agent: &TaskAgent) -> Div {
                     .child(text),
             )
     };
+    // The message box names the model already.
+    let named = reader
+        .page()
+        .transcript
+        .as_ref()
+        .is_some_and(|t| t.conversation.controls.model && agent.status.is_live());
     let harness = agent
         .harness
         .as_deref()
         .map(model::harness_title)
-        .filter(|name| !name.is_empty());
+        .filter(|name| !named && !name.is_empty());
     let mut line = div()
         .flex()
         .flex_wrap()

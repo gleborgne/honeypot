@@ -55,6 +55,7 @@ impl AcpSession {
             images: false,
             options,
             turn_active: false,
+            interrupting: false,
         };
         session.handshake(spec).await?;
         Ok(session)

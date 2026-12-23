@@ -240,12 +240,16 @@ impl Team {
     }
 
     /// The run or the step is over: every child task stops, nobody reads the results.
-    pub fn shut_down(&self) {
+    /// Returns the tasks told to stop.
+    pub fn shut_down(&self) -> Vec<AbortHandle> {
         self.close();
-        for child in lock(&self.children).values() {
-            if child.ending.claim() {
+        lock(&self.children)
+            .values()
+            .filter(|child| child.ending.claim())
+            .map(|child| {
                 child.task.abort();
-            }
-        }
+                child.task.clone()
+            })
+            .collect()
     }
 }

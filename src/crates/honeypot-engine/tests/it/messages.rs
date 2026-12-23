@@ -84,6 +84,7 @@ async fn a_message_with_an_image_reaches_the_running_agent() {
                 text: "Look at this screenshot.".into(),
                 images: vec![png()],
             },
+            false,
         )
         .unwrap();
     assert_eq!(sent.delivery, MessageDelivery::Immediate);
@@ -137,11 +138,11 @@ async fn a_harness_without_mid_turn_input_gets_the_message_at_the_turn_end() {
 
     let first = f
         .engine
-        .send_message(&id, &agent, "Also update the README.".into())
+        .send_message(&id, &agent, "Also update the README.".into(), false)
         .unwrap();
     let second = f
         .engine
-        .send_message(&id, &agent, "And the changelog.".into())
+        .send_message(&id, &agent, "And the changelog.".into(), false)
         .unwrap();
     assert_eq!(first.delivery, MessageDelivery::NextTurn);
     f.engine
@@ -181,11 +182,11 @@ async fn messages_that_cannot_be_delivered_are_refused() {
     let (handle, id, agent, request) = started(&f, &mut rx).await;
 
     assert!(matches!(
-        f.engine.send_message(&id, "nobody-9", "hi".into()),
+        f.engine.send_message(&id, "nobody-9", "hi".into(), false),
         Err(EngineError::UnknownAgent(_))
     ));
     assert!(matches!(
-        f.engine.send_message(&id, &agent, "   ".into()),
+        f.engine.send_message(&id, &agent, "   ".into(), false),
         Err(EngineError::EmptyMessage)
     ));
     let image = UserMessage {
@@ -193,7 +194,7 @@ async fn messages_that_cannot_be_delivered_are_refused() {
         images: vec![png()],
     };
     assert!(matches!(
-        f.engine.send_message(&id, &agent, image),
+        f.engine.send_message(&id, &agent, image, false),
         Err(EngineError::ImagesUnsupported)
     ));
     let too_big = UserMessage {
@@ -204,7 +205,7 @@ async fn messages_that_cannot_be_delivered_are_refused() {
         }],
     };
     assert!(matches!(
-        f.engine.send_message(&id, &agent, too_big),
+        f.engine.send_message(&id, &agent, too_big, false),
         Err(EngineError::ImageTooLarge { .. })
     ));
     // Nothing refused was journaled nor stored.
@@ -221,5 +222,9 @@ async fn messages_that_cannot_be_delivered_are_refused() {
     let state = finish(handle).await;
     assert_finished(&state, ExecutionStatus::Succeeded);
     // The execution is over: no live session.
-    assert!(f.engine.send_message(&id, &agent, "late".into()).is_err());
+    assert!(
+        f.engine
+            .send_message(&id, &agent, "late".into(), false)
+            .is_err()
+    );
 }

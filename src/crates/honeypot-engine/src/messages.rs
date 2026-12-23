@@ -7,10 +7,12 @@
 
 use std::path::Path;
 
-use honeypot_core::{Actor, AnswerSource, Attachment, HumanAnswer, MessageDelivery, SourceKind};
+use honeypot_core::{
+    Actor, AnswerSource, Attachment, ContextUse, HumanAnswer, MessageDelivery, SessionControls,
+    SessionSettings, SourceKind,
+};
 use honeypot_harness::{IMAGE_MEDIA_TYPES, ImageInput, MidTurn, UserMessage};
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
 
 use crate::error::EngineError;
 
@@ -30,47 +32,31 @@ pub struct SentMessage {
     pub attachments: Vec<Attachment>,
 }
 
-/// A message on its way to a running session.
-#[derive(Debug, Clone)]
-pub(crate) struct InboxMessage {
-    pub id: String,
-    pub message: UserMessage,
-}
-
-/// The input side of a live harness session (set while the session runs).
-#[derive(Debug, Clone)]
+/// What a live harness session takes (set while the session runs).
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct LiveSession {
-    pub inbox: mpsc::UnboundedSender<InboxMessage>,
     pub mid_turn: MidTurn,
     pub accepts_images: bool,
 }
 
-impl LiveSession {
-    pub fn delivery(&self) -> MessageDelivery {
-        match self.mid_turn {
-            MidTurn::Deliver => MessageDelivery::Immediate,
-            MidTurn::Queue => MessageDelivery::NextTurn,
-        }
-    }
-
-    pub fn info(&self, busy: bool) -> SessionInfo {
-        SessionInfo {
-            busy,
-            accepts_images: self.accepts_images,
-            queues_mid_turn: self.mid_turn == MidTurn::Queue,
-        }
-    }
-}
-
-/// What a client needs to know to write to a live session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// What a client needs to know to write to a live session, and to control it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
-    /// A turn is running (always true for the agents of an execution).
+    /// A turn is running.
     pub busy: bool,
     /// The harness takes images.
     pub accepts_images: bool,
     /// A message written during a turn waits for the turn end.
     pub queues_mid_turn: bool,
+    pub controls: SessionControls,
+    /// What the human chose for this agent.
+    pub settings: SessionSettings,
+    /// What the next turn runs with. `None`: the default of the harness.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub context: ContextUse,
+    /// It waits for the human to sign in to its harness again.
+    pub signed_out: bool,
 }
 
 /// The text of a message as its agent reads it: a message of the concierge says so.
@@ -197,6 +183,19 @@ pub fn store_attachments(
                 media_type: image.media_type.clone(),
                 size: image.data.len() as u64,
                 file,
+            })
+        })
+        .collect()
+}
+
+/// The images of a journaled message, read again (those still there).
+pub(crate) fn load_images(dir: &Path, attachments: &[Attachment]) -> Vec<ImageInput> {
+    attachments
+        .iter()
+        .filter_map(|a| {
+            Some(ImageInput {
+                media_type: a.media_type.clone(),
+                data: std::fs::read(dir.join(&a.file)).ok()?,
             })
         })
         .collect()

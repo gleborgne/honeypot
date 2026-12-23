@@ -167,6 +167,13 @@ impl AcpSession {
     async fn finish_turn(&mut self, result: Result<Value, Value>) {
         self.flush_message();
         self.turn = None;
+        if std::mem::take(&mut self.interrupting) {
+            // Whatever the reason the agent gives, the human stopped this turn.
+            let unread = self.queued.len();
+            self.queued.clear();
+            self.events.push_back(HarnessEvent::TurnStopped { unread });
+            return;
+        }
         match result {
             Ok(value) => {
                 let usage = value.get("usage").and_then(|u| {

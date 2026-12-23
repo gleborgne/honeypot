@@ -45,6 +45,7 @@ pub struct ChatDetail {
     pub entries: Vec<TranscriptEntry>,
     /// The running session; `None` when it is stopped (the next message starts it again).
     pub live: Option<LiveSession>,
+    pub conversation: ConversationState,
     /// File the agent is writing right now.
     pub writing: Option<String>,
     pub home: String,
@@ -59,6 +60,8 @@ pub struct LiveSession {
     pub accepts_images: bool,
     /// A message written during a turn waits for the turn end.
     pub queues_mid_turn: bool,
+    /// Waits for the human to sign in to its harness; it goes on by itself then.
+    pub signed_out: bool,
 }
 
 /// An agent of an execution that had a session (§6 "Mode chat").
@@ -74,6 +77,7 @@ pub struct AgentSession {
     pub messages: usize,
     /// `None` when the agent is not running now.
     pub live: Option<LiveSession>,
+    pub conversation: ConversationState,
 }
 
 /// One agent session read as a chat.
@@ -81,6 +85,7 @@ pub struct AgentSession {
 pub struct AgentTranscript {
     pub agent: String,
     pub live: Option<LiveSession>,
+    pub conversation: ConversationState,
     pub entries: Vec<TranscriptEntry>,
 }
 
@@ -99,4 +104,7 @@ pub struct ImageAttachment {
 pub struct OutgoingMessage {
     pub text: String,
     pub images: Vec<ImageAttachment>,
+    /// Wait for the end of the running turn, even when the harness could read it at once. A
+    /// message that waits can be edited, taken back or sent now ([`ConversationClient`]).
+    pub hold: bool,
 }

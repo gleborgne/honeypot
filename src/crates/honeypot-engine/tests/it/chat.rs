@@ -80,7 +80,7 @@ async fn a_chat_session_starts_in_the_home_folder_and_lives_across_turns() {
 
     let first = f
         .engine
-        .send_chat_message(spec(&f, &chat), "Hi".into())
+        .send_chat_message(spec(&f, &chat), "Hi".into(), false)
         .await
         .unwrap();
     assert_eq!(first.delivery, MessageDelivery::Immediate);
@@ -95,6 +95,7 @@ async fn a_chat_session_starts_in_the_home_folder_and_lives_across_turns() {
                 text: "Look".into(),
                 images: vec![png()],
             },
+            false,
         )
         .await
         .unwrap();
@@ -160,7 +161,7 @@ turns:
     let mut rx = f.engine.subscribe_chats();
     let chat = ChatId::new();
     f.engine
-        .send_chat_message(spec(&f, &chat), "Clean the build".into())
+        .send_chat_message(spec(&f, &chat), "Clean the build".into(), false)
         .await
         .unwrap();
     let request: RequestId = next_chat(&mut rx, |e| match e {
@@ -172,7 +173,7 @@ turns:
     // A message written meanwhile is delivered in the running turn (fake: mid-turn input).
     let during = f
         .engine
-        .send_chat_message(spec(&f, &chat), "and the cache".into())
+        .send_chat_message(spec(&f, &chat), "and the cache".into(), false)
         .await
         .unwrap();
     assert_eq!(during.delivery, MessageDelivery::Immediate);
@@ -199,7 +200,7 @@ async fn a_stopped_chat_resumes_its_harness_session() {
     let mut rx = f.engine.subscribe_chats();
     let chat = ChatId::new();
     f.engine
-        .send_chat_message(spec(&f, &chat), "Hi".into())
+        .send_chat_message(spec(&f, &chat), "Hi".into(), false)
         .await
         .unwrap();
     turn_end(&mut rx).await;
@@ -216,7 +217,7 @@ async fn a_stopped_chat_resumes_its_harness_session() {
     .unwrap();
 
     f.engine
-        .send_chat_message(spec(&f, &chat), "Again".into())
+        .send_chat_message(spec(&f, &chat), "Again".into(), false)
         .await
         .unwrap();
     turn_end(&mut rx).await;

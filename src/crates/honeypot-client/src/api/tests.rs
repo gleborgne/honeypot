@@ -576,10 +576,36 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
     let session: ApiSession = serde_json::from_value(json!({
         "agent": "dev-1", "name": "dev", "step": "implementation", "harness": "claude",
         "model": "sonnet", "started_at": "2026-05-01T10:00:00Z", "messages": 3,
-        "live": { "busy": true, "accepts_images": true, "queues_mid_turn": false }
+        "controls": { "stop_turn": true, "access_mode": true, "model": true, "effort": false },
+        "settings": { "mode": "edit_freely", "model": "opus" },
+        "context": { "tokens": 1200 },
+        "live": { "busy": true, "accepts_images": true, "queues_mid_turn": false,
+                  "model": "opus", "effort": null, "signed_out": true }
     }))
     .unwrap();
     let session = agent_session(session);
+    assert_eq!(
+        session.conversation,
+        ConversationState {
+            controls: SessionControls {
+                stop_turn: true,
+                access_mode: true,
+                model: true,
+                ..SessionControls::default()
+            },
+            settings: SessionSettings {
+                mode: AccessMode::EditFreely,
+                model: Some("opus".into()),
+                effort: None,
+            },
+            model: Some("opus".into()),
+            effort: None,
+            context: ContextUse {
+                tokens: Some(1200),
+                window: None,
+            },
+        }
+    );
     assert_eq!(session.agent, "dev-1");
     assert_eq!(session.model.as_deref(), Some("sonnet"));
     assert_eq!(
@@ -587,7 +613,8 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
         Some(LiveSession {
             busy: true,
             accepts_images: true,
-            queues_mid_turn: false
+            queues_mid_turn: false,
+            signed_out: true,
         })
     );
 
@@ -605,6 +632,11 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
     .unwrap();
     let transcript = agent_transcript(transcript);
     assert_eq!(transcript.live, None);
+    assert_eq!(
+        transcript.conversation,
+        ConversationState::default(),
+        "an older service supports nothing"
+    );
     let seqs: Vec<u64> = transcript.entries.iter().map(|e| e.seq).collect();
     assert_eq!(seqs, [1, 3, 4]);
     assert!(matches!(
@@ -619,18 +651,21 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
 
 #[test]
 fn message_body_sends_images_in_base64() {
-    let body = message_body(&OutgoingMessage {
+    let mut message = OutgoingMessage {
         text: "Look".into(),
         images: vec![ImageAttachment {
             name: "image-1.png".into(),
             media_type: "image/png".into(),
             bytes: b"abc".to_vec(),
         }],
-    });
+        hold: false,
+    };
     assert_eq!(
-        body,
+        message_body(&message),
         json!({ "text": "Look", "images": [{ "media_type": "image/png", "data": "YWJj" }] })
     );
+    message.hold = true;
+    assert_eq!(message_body(&message)["hold"], json!(true));
 }
 
 #[test]
@@ -671,6 +706,7 @@ fn chats_are_named_by_their_harness_and_read_with_their_entries() {
     assert_eq!(detail.home, "C:/home/demo");
     assert_eq!(detail.entries.len(), 1);
     assert_eq!(detail.live, None);
+    assert_eq!(detail.conversation.model.as_deref(), Some("opus"));
     assert_eq!(harness_label("codex", None), "codex");
 }
 
