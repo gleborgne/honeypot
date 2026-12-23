@@ -3,7 +3,7 @@
 use gpui_kit::component::input::Textarea;
 use gpui_kit::*;
 
-use super::answers::{ask_changes, decide, roll_back};
+use super::answers::{ask_changes, decide, roll_back, verdict_rule};
 use crate::app::Shell;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -88,6 +88,50 @@ pub(super) fn action_bar(
                     ),
             );
     }
+    let rule = verdict_rule(review);
+    // The A key on a work with a blocker: what blocks, then an explicit answer.
+    if let (viewmodel::QuickReview::Blocked { sentence }, true) =
+        (&rule, shell.review.confirm_override)
+    {
+        return bar
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("ui.review.override.title")),
+            )
+            .child(muted(trf(
+                "ui.review.override.body",
+                &[("point", sentence.clone())],
+            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        button(
+                            "review-override-keep",
+                            tr("ui.review.override.keep"),
+                            BtnKind::Primary,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.review.confirm_override = false;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        button_with_icon(
+                            "review-override-confirm",
+                            AppIcon::Check,
+                            tr("ui.review.approve_anyway"),
+                            BtnKind::Secondary,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            decide(this, Answer::Approve, window, cx)
+                        })),
+                    ),
+            );
+    }
     if shell.review.asking_changes {
         return bar
             .child(section_label(tr("ui.review.message")))
@@ -127,12 +171,8 @@ pub(super) fn action_bar(
     }
     // The main answer follows the agent reviewer: when it asks for changes, "Ask for changes"
     // leads and approving is still possible, as "Approve anyway".
-    let changes_requested = review
-        .verdict
-        .as_ref()
-        .is_some_and(|v| v.kind == VerdictKind::ChangesRequested);
     let mut row = div().flex().flex_wrap().gap_2();
-    for (which, kind) in viewmodel::review_buttons(changes_requested) {
+    for (which, kind) in viewmodel::review_buttons(rule.is_blocked()) {
         row =
             row.child(match which {
                 viewmodel::ReviewButton::Approve | viewmodel::ReviewButton::ApproveAnyway => {

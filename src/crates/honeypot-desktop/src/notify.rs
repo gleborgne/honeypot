@@ -442,6 +442,7 @@ mod tests {
                     summary: String::new(),
                     files: 2,
                     last_step: false,
+                    verdict: None,
                 },
                 "HoneyPot — Review requested",
                 "demo · Add login",

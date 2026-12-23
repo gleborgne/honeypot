@@ -20,7 +20,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Block};
-use honeypot_view::viewmodel::{Choice, ImageRef};
+use honeypot_view::viewmodel::{ImageRef, decision_choices, quick_review_of};
 
 /// Widest line of text: shorter than the cards around it.
 fn text_width() -> f32 {
@@ -553,7 +553,34 @@ pub(super) fn decision_view(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     if let DecisionBody::DiffReview { summary, .. } = &decision.body {
-        let (review, approved) = (decision.clone(), decision.clone());
+        let rule = quick_review_of(&decision.body);
+        let title = if rule.is_some_and(|rule| rule.is_blocked()) {
+            tr("ui.review.override.title")
+        } else {
+            tr("ui.board.say.review")
+        };
+        let mut row = div().flex().flex_wrap().gap_2();
+        for (ix, choice) in decision_choices(&decision.body).into_iter().enumerate() {
+            let kind = if ix == 0 {
+                BtnKind::Primary
+            } else {
+                BtnKind::Secondary
+            };
+            let target = decision.clone();
+            row = row.child(
+                with_tooltip(
+                    tall(button(
+                        SharedString::from(format!("review-{ix}-{}", decision.id)),
+                        decisions::review_label(decision, choice),
+                        kind,
+                    )),
+                    decisions::review_tip(decision, choice),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    decisions::run_choice(this, &target, choice, window, cx);
+                })),
+            );
+        }
         return stack()
             .gap_3()
             .w_full()
@@ -567,49 +594,11 @@ pub(super) fn decision_view(
                 div()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("ui.board.say.review")),
+                    .child(title),
             )
+            .children(decisions::review_notice(decision))
             .children((!summary.trim().is_empty()).then(|| div().child(summary.clone())))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        tall(button(
-                            SharedString::from(format!("review-{}", decision.id)),
-                            tr("ui.board.act.review"),
-                            BtnKind::Primary,
-                        ))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                decisions::run_choice(
-                                    this,
-                                    &review,
-                                    Choice::OpenReview,
-                                    window,
-                                    cx,
-                                );
-                            },
-                        )),
-                    )
-                    .child(
-                        with_tooltip(
-                            tall(button(
-                                SharedString::from(format!("approve-{}", decision.id)),
-                                decisions::approve_label(decision),
-                                BtnKind::Secondary,
-                            )),
-                            decisions::approve_tip(decision),
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                let choice = Choice::ApproveReview;
-                                decisions::run_choice(this, &approved, choice, window, cx);
-                            },
-                        )),
-                    ),
-            )
+            .child(row)
             .into_any_element();
     }
     div()

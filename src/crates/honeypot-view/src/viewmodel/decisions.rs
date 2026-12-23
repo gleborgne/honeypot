@@ -2,6 +2,8 @@
 
 use honeypot_client::*;
 
+use super::quick_review;
+
 /// Longest error excerpt in the one-line reason of a stuck-task alert.
 const STALL_ERROR_CHARS: usize = 100;
 
@@ -135,7 +137,7 @@ pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
             .chain([Choice::PauseTask])
             .collect(),
         DecisionBody::PlanReview { .. } => vec![Choice::ApprovePlan, Choice::PlanChanges],
-        DecisionBody::DiffReview { .. } => vec![Choice::OpenReview, Choice::ApproveReview],
+        DecisionBody::DiffReview { verdict, .. } => quick_review(verdict.as_ref()).choices(),
         DecisionBody::StepFailure { .. } => {
             vec![Choice::FixIt, Choice::Retry, Choice::Skip, Choice::Abort]
         }

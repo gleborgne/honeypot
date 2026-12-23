@@ -20,12 +20,13 @@ use honeypot_core::{
     ExecutionId, HumanAnswer, HumanRequestKind, PermissionDecision, ProjectId, RequestId, StepId,
     TaskEvent, TaskId,
 };
+use honeypot_engine::tools::VerdictRecord;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::runs::{OriginView, is_last_step};
-use super::{ApiJson, execution_id};
+use super::{ApiJson, execution_id, verdict};
 use crate::AppState;
 use crate::core::{Core, Frame, NewTask, StoredProposal};
 use crate::error::{ApiError, ApiResult};
@@ -46,6 +47,9 @@ pub struct PendingView {
     input: Option<Value>,
     /// A review after which nothing is left to run: approving it finishes the run.
     last_step: bool,
+    /// What the reviewer agent said about the work of a review gate (see [`super::verdict`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verdict: Option<VerdictRecord>,
     seq: u64,
     requested_at: Timestamp,
 }
@@ -69,7 +73,8 @@ pub fn is_final_review(state: &ExecutionState, pending: &PendingRequest) -> bool
     review && is_last_step(state, &pending.step)
 }
 
-pub fn pending_views(state: &ExecutionState) -> Vec<PendingView> {
+/// `artifacts`: the artifacts folder of the run.
+pub fn pending_views(state: &ExecutionState, artifacts: &std::path::Path) -> Vec<PendingView> {
     let mut views: Vec<PendingView> = state
         .pending
         .iter()
@@ -95,6 +100,9 @@ pub fn pending_views(state: &ExecutionState) -> Vec<PendingView> {
             };
             PendingView {
                 last_step: is_final_review(state, p),
+                verdict: (kind == "review")
+                    .then(|| verdict::of_run(state, artifacts))
+                    .flatten(),
                 request: request.clone(),
                 step: p.step.clone(),
                 kind,
@@ -267,7 +275,7 @@ fn inbox_items(core: &Arc<Core>) -> Vec<InboxItem> {
             .ok()
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
         let origin = origin_of(core, &exec.task, &id);
-        for pending in pending_views(&st) {
+        for pending in pending_views(&st, &exec.folder.run_artifacts(&id)) {
             let overdue =
                 stall.enabled && is_overdue(pending.requested_at, now, stall.human_wait_hours);
             let concierge_until = (pending.kind == "ask_human" && pending.agent.is_some())

@@ -3,6 +3,8 @@
 use honeypot_core::{ExecutionId, ProjectId, RequestId, StepId, TaskId};
 use jiff::Timestamp;
 
+use crate::review::VerdictView;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DecisionBody {
     Permission {
@@ -30,6 +32,8 @@ pub enum DecisionBody {
         files: u32,
         /// Approving it ends the run: the task can be closed right after.
         last_step: bool,
+        /// What the reviewer agent said about this work; `None` when no agent did.
+        verdict: Option<VerdictView>,
     },
     StepFailure {
         agent: Option<String>,

@@ -294,6 +294,7 @@ impl ServiceClient for HttpClient {
         let verdict = api::verdict_artifact(&exec.artifacts)
             .and_then(|name| self.artifact(&id, &name).ok())
             .and_then(|json| api::parse_verdict(&json));
+        let verdict = api::current_verdict(verdict, pending);
         let criteria = match &verdict {
             Some(v) if !v.criteria.is_empty() => v.criteria.clone(),
             _ => detail

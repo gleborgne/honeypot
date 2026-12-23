@@ -443,14 +443,7 @@ impl ServiceClient for MockClient {
             step_index: 5,
             steps_total: 7,
             summary_md: "Le thème sombre couvre les 14 écrans du back-office. Les couleurs passent par des variables : un seul fichier change le thème.\n\n- Les contrastes passent le seuil d'accessibilité (4,5 pour 1).\n- Point ouvert : les graphiques gardent un fond blanc. L'agent propose une tâche à part.\n".into(),
-            verdict: with_verdict.then(|| VerdictView {
-                kind: VerdictKind::ChangesRequested,
-                agent: "review-adverse".into(),
-                points: vec![
-                    "Le choix du thème n'est pas gardé après rechargement de la page.".into(),
-                ],
-                criteria: sample_verdict_criteria(),
-            }),
+            verdict: with_verdict.then(sample_verdict),
             criteria: if with_verdict {
                 sample_verdict_criteria()
             } else {

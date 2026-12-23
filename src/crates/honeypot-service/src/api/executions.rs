@@ -185,7 +185,7 @@ pub(crate) fn view(
         status: state.status(),
         reason: state.status_reason.clone(),
         live: core.engine.live_executions().contains(id),
-        pending: pending_views(&state),
+        pending: pending_views(&state, &exec.folder.run_artifacts(id)),
         steps: state.steps,
         artifacts: state.artifacts,
         checkpoints: state.checkpoints,

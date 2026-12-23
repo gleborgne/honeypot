@@ -120,7 +120,7 @@ fn part(part: &Part) -> Div {
             .gap_1p5()
             .text_color(c(theme::DANGER))
             .child(icon_colored(AppIcon::Failure, ICON_SMALL, theme::DANGER))
-            .child(text.clone()),
+            .child(div().flex_1().min_w_0().child(text.clone())),
         Part::Code(lines) => lines.iter().fold(
             div()
                 .flex()

@@ -112,7 +112,20 @@ fn body_parts(body: &DecisionBody) -> Vec<Part> {
                 parts.push(Part::Steps(items(steps.iter().map(String::as_str))));
             }
         }
-        DecisionBody::DiffReview { summary, files, .. } => {
+        DecisionBody::DiffReview {
+            summary,
+            files,
+            verdict,
+            ..
+        } => {
+            let rule = viewmodel::quick_review(verdict.as_ref());
+            if let Some(notice) = rule.notice() {
+                parts.push(if rule.is_blocked() {
+                    Part::Warning(text(&notice))
+                } else {
+                    Part::Note(notice)
+                });
+            }
             push_text(&mut parts, summary);
             if *files > 0 {
                 parts.push(Part::Note(trn("ui.inbox.diff.files", *files)));

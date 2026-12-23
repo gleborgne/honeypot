@@ -31,7 +31,7 @@ use executions::{demo_reason, execution_view};
 use sample::{
     azure_lanes, azure_steps, clock, converse, derived_steps, sample_agent_chats, sample_chats,
     sample_decisions, sample_diff, sample_log, sample_orchestrations, sample_png, sample_tasks,
-    sample_verdict_criteria, synth_log_entry, task, theme_diff,
+    sample_verdict, sample_verdict_criteria, synth_log_entry, task, theme_diff,
 };
 
 pub struct MockClient {
@@ -201,7 +201,14 @@ impl MockClient {
 
     /// A demo whose reviews carry no verdict of an agent.
     pub fn without_verdict(self) -> Self {
-        self.lock().with_verdict = false;
+        let mut state = self.lock();
+        state.with_verdict = false;
+        for decision in &mut state.decisions {
+            if let DecisionBody::DiffReview { verdict, .. } = &mut decision.body {
+                *verdict = None;
+            }
+        }
+        drop(state);
         self
     }
 

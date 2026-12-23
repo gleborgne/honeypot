@@ -12,7 +12,7 @@ use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, Tone};
 use honeypot_view::task_mark::has_progress;
-use honeypot_view::viewmodel::{Choice, TaskState};
+use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
 
 /// The longest option of a question that still fits a button of a card.
 const SHORT_OPTION: usize = 28;
@@ -242,23 +242,18 @@ fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
             ),
             open_icon(AppIcon::Edit, cx),
         ],
-        DecisionBody::DiffReview { .. } => vec![
-            answer(
-                decision,
-                0,
-                tr("ui.board.act.review"),
-                Choice::OpenReview,
-                cx,
-            ),
-            answer(
-                decision,
-                1,
-                decisions::approve_label(decision),
-                Choice::ApproveReview,
-                cx,
-            ),
-            open_icon(AppIcon::OpenTask, cx),
-        ],
+        DecisionBody::DiffReview { .. } => {
+            let mut buttons: Vec<AnyElement> = decision_choices(&decision.body)
+                .into_iter()
+                .enumerate()
+                .map(|(ix, choice)| {
+                    let label = decisions::review_label(decision, choice);
+                    answer(decision, ix, label, choice, cx)
+                })
+                .collect();
+            buttons.push(open_icon(AppIcon::OpenTask, cx));
+            buttons
+        }
         DecisionBody::StepFailure { .. } => vec![
             answer(decision, 0, tr("ui.board.act.retry"), Choice::Retry, cx),
             open_icon(AppIcon::OpenTask, cx),

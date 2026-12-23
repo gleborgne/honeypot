@@ -49,6 +49,8 @@ pub struct ReviewState {
     comment: Entity<TextareaState>,
     /// "Reject and roll back" waits for a second click.
     pub confirm_rollback: bool,
+    /// The A key met a blocker: the action bar explains it and waits for "Approve anyway".
+    pub confirm_override: bool,
     /// Why "Request changes" did not go through.
     message_error: Option<String>,
     /// "Ask for changes" opened the message field in the action bar.
@@ -75,6 +77,7 @@ impl ReviewState {
                     .placeholder(tr("ui.review.comment_placeholder"))
             }),
             confirm_rollback: false,
+            confirm_override: false,
             message_error: None,
             asking_changes: false,
             focus: cx.focus_handle(),
@@ -89,6 +92,7 @@ impl ReviewState {
         cx: &mut Context<Shell>,
     ) {
         self.confirm_rollback = false;
+        self.confirm_override = false;
         self.message_error = None;
         self.asking_changes = false;
         self.reload(task, store);
