@@ -19,7 +19,7 @@ use crate::screens::conversation::{Composer, WriteTo};
 use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
 use honeypot_client::{AgentTranscript, TaskPlace};
 use honeypot_ui::i18n::tr;
-use honeypot_view::own_commands::Reach;
+use honeypot_view::own_commands::{Reach, harness_alone};
 use honeypot_view::tabs::{MAX_PANES, Tab, Tabs};
 use honeypot_view::thread::{AgentState, ItemFilter, Place, find_agent};
 
@@ -265,7 +265,9 @@ pub fn reach(shell: &Shell, task: &TaskId, tab: &Tab) -> Reach {
     let agent = find_agent(&st.runs, id).filter(|_| st.task.as_ref() == Some(task));
     match (agent, &st.page(tab).transcript) {
         (Some(agent), Some(transcript)) => Reach {
-            harness: harness_check::normalize(agent.harness.as_deref().unwrap_or_default()),
+            harness: harness_check::normalize(harness_alone(
+                agent.harness.as_deref().unwrap_or_default(),
+            )),
             state: transcript.conversation.clone(),
             adjustable: agent.status.is_live(),
             free_chat: false,

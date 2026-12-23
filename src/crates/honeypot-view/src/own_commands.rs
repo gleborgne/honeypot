@@ -118,17 +118,23 @@ pub fn values(
         OwnCommand::Clear => Vec::new(),
         OwnCommand::Model => {
             let current = models.and_then(|list| list.find(model)).map(|m| &m.id);
-            let list = models.into_iter().flat_map(|list| &list.models);
-            list.map(|m| Value {
-                id: m.id.clone(),
-                name: m.name.clone(),
-                on: current == Some(&m.id),
+            let value = |id: &str, name: &str, on: bool| Value {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                on,
                 change: SettingsChange {
-                    model: Some(m.id.clone()),
+                    model: Some(id.to_owned()),
                     ..SettingsChange::default()
                 },
-            })
-            .collect()
+            };
+            // One typed by hand in the agent file: the list still says which model is in use.
+            let other = models.is_some() && current.is_none() && !model.is_empty();
+            let list = models.into_iter().flat_map(|list| &list.models);
+            other
+                .then(|| value(model, model, true))
+                .into_iter()
+                .chain(list.map(|m| value(&m.id, &m.name, current == Some(&m.id))))
+                .collect()
         }
         OwnCommand::Effort => engine_choice::effort_choices(models, model, effort)
             .levels
@@ -164,9 +170,14 @@ pub fn values(
     found.into_iter().map(|(_, value)| value).collect()
 }
 
+/// The harness alone, from `claude · sonnet` or `claude`.
+pub fn harness_alone(label: &str) -> &str {
+    label.split(" · ").next().unwrap_or_default()
+}
+
 /// The harness of a chat, from its `claude · sonnet`.
 pub fn chat_harness(chat: &ChatSummary) -> &str {
-    chat.agent.split(" · ").next().unwrap_or_default()
+    harness_alone(&chat.agent)
 }
 
 /// A new chat that runs as `chat` does. What the human changed since its creation is applied
@@ -299,6 +310,18 @@ mod tests {
         assert_eq!(one[0].change.model.as_deref(), Some("opus"));
         assert!(values(OwnCommand::Model, &reach, Some(&list), "gpt").is_empty());
         assert!(values(OwnCommand::Model, &reach, None, "").is_empty());
+    }
+
+    #[test]
+    fn a_model_the_harness_does_not_list_is_still_shown_in_use() {
+        let mut reach = reach(SessionControls::ALL);
+        reach.state.model = Some("own-model".into());
+        let all = values(OwnCommand::Model, &reach, Some(&models()), "");
+        let shown: Vec<_> = all.iter().map(|v| (v.id.as_str(), v.on)).collect();
+        assert_eq!(
+            shown,
+            [("own-model", true), ("opus", false), ("sonnet", false)]
+        );
     }
 
     #[test]

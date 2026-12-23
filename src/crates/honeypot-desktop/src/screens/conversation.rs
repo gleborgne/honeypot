@@ -6,6 +6,8 @@
 
 mod slash_menu;
 
+pub use slash_menu::value_choices;
+
 use std::path::Path;
 use std::sync::Arc;
 

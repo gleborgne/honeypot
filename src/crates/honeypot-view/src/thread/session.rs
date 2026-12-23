@@ -1,15 +1,14 @@
 //! The session of an agent in words: how much it may do alone, its model, how full its context is,
 //! and what happened to it on the way.
 
-use honeypot_client::ConversationState;
 use honeypot_core::{AccessMode, ContextUse, SessionSettings, SettingsChange};
 use honeypot_i18n::{tr, trf};
 
-/// The models offered for Claude Code. These names always stand for the latest of each.
-pub const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+/// The families of models of Claude Code, to write their names in full.
+const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 
-/// The efforts of Claude Code, from the quickest to the deepest.
-pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+/// The efforts with a name to put inside a sentence.
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// What happened to the session, between two messages.
 #[derive(Debug, Clone, PartialEq)]
@@ -113,32 +112,15 @@ pub fn effort_name(effort: &str) -> String {
     if EFFORTS.contains(&effort) {
         tr(&format!("ui.talk.effort.{effort}"))
     } else {
-        effort.to_owned()
-    }
-}
-
-/// The same, alone on its line: "Medium".
-pub fn effort_title(effort: &str) -> String {
-    let name = effort_name(effort);
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => name,
+        // A level of another harness, `minimal` of Codex for instance.
+        crate::engine_choice::effort_key(effort)
+            .map_or_else(|| effort.to_owned(), |key| tr(key).to_lowercase())
     }
 }
 
 /// "effort medium".
 pub fn effort_line(effort: &str) -> String {
     trf("ui.talk.effort.line", &[("effort", effort_name(effort))])
-}
-
-/// The models of the menu: the usual ones, and the one in use when it is another.
-pub fn models(state: &ConversationState) -> Vec<String> {
-    let mut models: Vec<String> = MODELS.map(str::to_owned).into();
-    if let Some(model) = state.model.as_ref().filter(|m| !models.contains(m)) {
-        models.insert(0, model.clone());
-    }
-    models
 }
 
 /// How full the memory of the agent is.
@@ -186,16 +168,6 @@ mod tests {
         assert_eq!(model_name("claude-opus-4-1-20250805"), "Claude Opus 4.1");
         assert_eq!(model_name("gemini-3-pro"), "gemini-3-pro");
         assert_eq!(model_name("us.anthropic/opus"), "us.anthropic/opus");
-    }
-
-    #[test]
-    fn the_menu_keeps_the_model_in_use() {
-        let with = |model: &str| ConversationState {
-            model: Some(model.into()),
-            ..ConversationState::default()
-        };
-        assert_eq!(models(&with("opus")), MODELS);
-        assert_eq!(models(&with("claude-opus-4-1"))[0], "claude-opus-4-1");
     }
 
     #[test]
