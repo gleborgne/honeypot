@@ -19,6 +19,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Keyboard shortcuts need focus inside the shell. At start, and when the focused element
         // went away (a closed dialog, a removed row), focus comes back to the shell root.
+        new_task::restore_focus(self, window, cx);
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx);
         }
@@ -27,7 +28,7 @@ impl Render for Shell {
             .track_focus(&self.focus)
             .key_context(KEY_CONTEXT)
             .on_action(
-                cx.listener(|this, _: &NewTask, window, cx| this.go(Route::NewTask, window, cx)),
+                cx.listener(|this, _: &NewTask, window, cx| new_task::open(this, window, cx)),
             )
             .on_action(cx.listener(|this, _: &GoBoard, window, cx| {
                 this.go_nav(NavTarget::Board, window, cx)
@@ -72,7 +73,6 @@ impl Render for Shell {
                 Route::Thread => thread::render(self, window, cx),
                 Route::Projects => projects::render(self, window, cx),
                 Route::Cockpit => cockpit::render(self, window, cx),
-                Route::NewTask => new_task::render(self, window, cx),
                 Route::Review(_) => review::render(self, window, cx),
                 // The Configuration section: its sub-navigation, then the page.
                 Route::Orchestrations => {
@@ -104,8 +104,14 @@ impl Render for Shell {
         root = root.child(self.header(cx));
         root = root.children(super::banner::render(&self.store, cx));
         root = root.children(sign_in::render(self, window, cx));
-        root = root.child(div().flex_1().min_h_0().child(body));
-        root = root.children(add_folder::hint(self, cx));
+        root = root.child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(body)
+                .children(new_task::said(self, cx)),
+        );
         if self.project_menu {
             // The menu itself is drawn by the filter button, above this.
             root = root.child(
@@ -122,6 +128,41 @@ impl Render for Shell {
         if self.launch.is_some() {
             root = root.child(launch::render(self, cx));
         }
+        if self.remove_project.is_some() {
+            root = root.child(remove_project::render(self, cx));
+        }
+        if self.close_task.is_some() {
+            root = root.child(close_task::render(self, cx));
+        }
+        if self.delete_task.is_some() {
+            root = root.child(delete_task::render(self, cx));
+        }
+        if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
+            root = root.child(dialog);
+        }
+        if matches!(self.route, Route::Thread)
+            && let Some(dialog) = thread::leave_dialog(self, cx)
+        {
+            root = root.child(dialog);
+        }
+        if let Some(guard) = settings::guard_overlay(self, cx) {
+            root = root.child(guard);
+        }
+        if self.tooltip_gallery {
+            root = root.child(crate::demo::tooltip_gallery(self));
+        }
+        // Cancel / go back: asked over the whole window, from the task only.
+        if matches!(self.route, Route::Thread | Route::Cockpit)
+            && let Some(confirm) = lifecycle::confirm_overlay(self, cx)
+        {
+            root = root.child(confirm);
+        }
+        if self.new_task.is_open() {
+            root = root.child(new_task::render(self, window, cx));
+        }
+        // A folder can be dropped beside the new task, and a picture enlarged from it.
+        root = root.children(add_folder::hint(self, cx));
+        root = root.children(add_folder::render(self, cx));
         if let Some(image) = self.lightbox.clone() {
             // Click anywhere closes it.
             root = root.child(
@@ -155,36 +196,6 @@ impl Render for Shell {
                             .child(tr("ui.chats.image_close")),
                     ),
             );
-        }
-        root = root.children(add_folder::render(self, cx));
-        if self.remove_project.is_some() {
-            root = root.child(remove_project::render(self, cx));
-        }
-        if self.close_task.is_some() {
-            root = root.child(close_task::render(self, cx));
-        }
-        if self.delete_task.is_some() {
-            root = root.child(delete_task::render(self, cx));
-        }
-        if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
-            root = root.child(dialog);
-        }
-        if matches!(self.route, Route::Thread)
-            && let Some(dialog) = thread::leave_dialog(self, cx)
-        {
-            root = root.child(dialog);
-        }
-        if let Some(guard) = settings::guard_overlay(self, cx) {
-            root = root.child(guard);
-        }
-        if self.tooltip_gallery {
-            root = root.child(crate::demo::tooltip_gallery(self));
-        }
-        // Cancel / go back: asked over the whole window, from the task only.
-        if matches!(self.route, Route::Thread | Route::Cockpit)
-            && let Some(confirm) = lifecycle::confirm_overlay(self, cx)
-        {
-            root = root.child(confirm);
         }
         if self.open_menu.is_some() {
             // Above the dialogs, whose forms have menus; the menu itself is drawn after it.

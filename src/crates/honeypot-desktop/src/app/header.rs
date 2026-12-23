@@ -3,6 +3,7 @@
 use gpui_kit::*;
 
 use super::{NavTarget, Route, Shell, shortcut_text};
+use crate::screens::new_task;
 use crate::service_process::ServiceState;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -65,7 +66,7 @@ impl Shell {
                 )
                 .child(icon(name, ICON))
                 .child(label.clone());
-            item = if NavTarget::of(&self.route) == Some(target) {
+            item = if NavTarget::of(&self.route) == target {
                 item.bg(c(theme::SURFACE))
                     .border_color(c(theme::BORDER_STRONG))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -146,7 +147,7 @@ impl Shell {
     }
 
     pub(super) fn header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let in_config = NavTarget::of(&self.route) == Some(NavTarget::Config);
+        let in_config = NavTarget::of(&self.route) == NavTarget::Config;
         let mut settings = square_button(
             "nav-config",
             AppIcon::Tune,
@@ -161,13 +162,15 @@ impl Shell {
                 .bg(c(theme::SURFACE_MUTED))
                 .text_color(c(theme::TEXT));
         }
-        let new_task = square_button(
+        let add = square_button(
             "new-task",
             AppIcon::Plus,
             vec![tr("ui.header.new_task"), shortcut_text("N")],
             SquareKind::Primary,
         )
-        .on_click(cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx)));
+        // The click leaves the keyboard where it is: the dialog gives it back there.
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .on_click(cx.listener(|this, _, window, cx| new_task::open(this, window, cx)));
         div()
             .flex()
             .flex_none()
@@ -197,6 +200,6 @@ impl Shell {
             .child(div().flex_1())
             .children(self.service_chip(cx))
             .child(settings)
-            .child(new_task)
+            .child(add)
     }
 }

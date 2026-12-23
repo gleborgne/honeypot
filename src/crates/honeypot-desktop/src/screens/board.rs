@@ -7,9 +7,9 @@
 use gpui_kit::*;
 use jiff::Timestamp;
 
-use crate::app::{Route, Shell};
+use crate::app::Shell;
 use crate::prefs;
-use crate::screens::{concierge, row_actions};
+use crate::screens::{concierge, new_task, row_actions};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -137,7 +137,7 @@ fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 tr("ui.header.new_task"),
                 BtnKind::Primary,
             ))
-            .on_click(cx.listener(|this, _, window, cx| this.go(Route::NewTask, window, cx))),
+            .on_click(cx.listener(|this, _, window, cx| new_task::open(this, window, cx))),
         )
 }
 

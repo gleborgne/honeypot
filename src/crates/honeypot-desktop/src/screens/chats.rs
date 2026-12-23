@@ -174,7 +174,7 @@ fn stop_chat(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     );
 }
 
-/// Opens the new-task screen with a task drafted from the conversation (§9): the human reads,
+/// Opens the new-task dialog with a task drafted from the conversation (§9): the human reads,
 /// corrects and saves it there.
 fn task_from_chat(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let (Some(project), Some(detail)) = (shell.chats.project.clone(), shell.chats.detail.as_ref())
@@ -182,7 +182,7 @@ fn task_from_chat(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell
         return;
     };
     let draft = viewmodel::task_draft(&detail.entries);
-    shell.go(crate::app::Route::NewTask, window, cx);
+    super::new_task::open(shell, window, cx);
     shell.new_task.prefill(project, &draft, window, cx);
 }
 

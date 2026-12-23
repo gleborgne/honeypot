@@ -5,7 +5,7 @@ use honeypot_core::TaskId;
 
 use super::{NavTarget, Route, Shell};
 use crate::screens::{
-    agents, cockpit, concierge, global_settings, orchestrations, settings, thread,
+    agents, cockpit, concierge, global_settings, new_task, orchestrations, settings, thread,
 };
 use crate::service_process::ServiceState;
 use honeypot_view::tabs::Tab;
@@ -18,7 +18,7 @@ impl Shell {
             self.project_menu = false;
             return;
         }
-        let in_config = |route: &Route| NavTarget::of(route) == Some(NavTarget::Config);
+        let in_config = |route: &Route| NavTarget::of(route) == NavTarget::Config;
         match (in_config(&self.route), in_config(&route)) {
             (false, true) => self.task_filter = (self.project.clone(), self.group.take()),
             (true, false) => (self.project, self.group) = std::mem::take(&mut self.task_filter),
@@ -26,6 +26,12 @@ impl Shell {
         }
         if in_config(&route) {
             self.last_config = route.clone();
+        }
+        // A shortcut that changes the screen closes the new task, whose words are kept; the
+        // keyboard goes to the new screen.
+        if new_task::close(self) {
+            self.new_task.forget_focus();
+            self.take_focus(None, window, cx);
         }
         self.route = route;
         self.project_menu = false;
@@ -64,10 +70,6 @@ impl Shell {
                 let projects = self.store.projects.clone();
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
-            }
-            Route::NewTask => {
-                self.new_task.prepare(self.filter_links(), &self.store);
-                self.new_task.focus(window, cx);
             }
             Route::Board | Route::Projects => {}
         }

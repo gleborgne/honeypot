@@ -31,7 +31,7 @@ impl Shell {
     }
 
     /// The links of a task created while the filter is set.
-    pub(super) fn filter_links(&self) -> Links {
+    pub(crate) fn filter_links(&self) -> Links {
         match self.filter_node() {
             Some(node) => project_picker::toggle(&self.store.tree, &Links::default(), &node),
             None => Links::default(),
@@ -173,7 +173,7 @@ impl Shell {
 
     fn project_menu_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         // A page of the Configuration is about one project: there the groups are only titles.
-        let in_config = NavTarget::of(&self.route) == Some(NavTarget::Config);
+        let in_config = NavTarget::of(&self.route) == NavTarget::Config;
         let query = self.picker_search.read(cx).value();
         let searching = !query.trim().is_empty();
         let store = &self.store;

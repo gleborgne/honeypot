@@ -96,19 +96,18 @@ pub enum NavTarget {
 }
 
 impl NavTarget {
-    /// The section a route belongs to (`None` for "New task", reached from its button).
-    pub fn of(route: &Route) -> Option<Self> {
+    /// The section a route belongs to.
+    pub fn of(route: &Route) -> Self {
         match route {
-            Route::Board => Some(Self::Board),
-            Route::Thread | Route::Cockpit | Route::Review(_) => Some(Self::Thread),
-            Route::Projects => Some(Self::Projects),
+            Route::Board => Self::Board,
+            Route::Thread | Route::Cockpit | Route::Review(_) => Self::Thread,
+            Route::Projects => Self::Projects,
             Route::Settings
             | Route::GlobalSettings
             | Route::Agents
             | Route::Orchestrations
             | Route::Chats
-            | Route::Concierge => Some(Self::Config),
-            Route::NewTask => None,
+            | Route::Concierge => Self::Config,
         }
     }
 }
@@ -130,7 +129,6 @@ pub enum Route {
     Projects,
     /// The technical details of the run of a task: steps, log, changes.
     Cockpit,
-    NewTask,
     Review(TaskId),
     Orchestrations,
     Agents,
@@ -158,7 +156,6 @@ impl Route {
             "config" => Self::Settings,
             // The mock demo has one review waiting (`t-theme`).
             "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
-            "new-task" => Self::NewTask,
             // Editor demos (batch F): the screen and a state of it.
             "orchestrations" | "orch-yaml" | "orch-invalid" | "orch-form-error" | "orch-new"
             | "orch-delete" | "orch-conflict" | "orch-long" | "orch-guard" => Self::Orchestrations,
@@ -356,6 +353,9 @@ impl Shell {
         if add_folder::close(self) {
             return true;
         }
+        if new_task::close(self) {
+            return true;
+        }
         if self.thread.leaving.take().is_some() {
             return true;
         }
@@ -390,6 +390,11 @@ impl Shell {
         }
         // Screen-owned dialogs: add a line above this one.
         self.launch.take().is_some()
+    }
+
+    /// Puts the keyboard on `to`, or on the shell itself.
+    pub(crate) fn take_focus(&self, to: Option<FocusHandle>, window: &mut Window, cx: &mut App) {
+        to.unwrap_or_else(|| self.focus.clone()).focus(window, cx);
     }
 
     /// For a screen with its own shortcuts: call it from the screen's render with the focus

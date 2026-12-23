@@ -6,7 +6,7 @@ use gpui_kit::*;
 
 use super::lines::indented;
 use super::{fold, say, shown};
-use crate::app::{Route, Shell};
+use crate::app::Shell;
 use crate::screens::new_task::{self, Outcome};
 use crate::screens::{description, pickers};
 use honeypot_client::board::NewTask;
@@ -72,7 +72,7 @@ fn more(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let links = links(shell, &node);
     let text = shell.tree.text.read(cx).value().to_string();
     clear(shell, window, cx);
-    shell.go(Route::NewTask, window, cx);
+    new_task::open(shell, window, cx);
     shell.new_task.go_on(links, text, window, cx);
 }
 

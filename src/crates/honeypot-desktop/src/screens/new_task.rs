@@ -1,6 +1,9 @@
-//! New task: one box to say what to do, the files that go with it, the projects, who does it.
-//! "Create" keeps it for later, "Create and launch" starts it at once. Everything else (name,
-//! criteria, planning) is on the page of the task ([`super::prepare`]).
+//! New task: a dialog over any screen, to write a task down without leaving what one was doing.
+//! One box to say what to do, the files that go with it, the projects, who does it. "Create"
+//! keeps it for later, "Create and launch" starts it at once; both close the dialog and stay on
+//! the screen, where a card says what was done ([`created`]). Closed before that, the dialog keeps
+//! what was written. Everything else (name, criteria, planning) is on the page of the task
+//! ([`super::prepare`]).
 
 use std::sync::Arc;
 
@@ -8,10 +11,11 @@ use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
-use crate::app::{Route, Shell};
+use crate::app::Shell;
 use crate::screens::description::{self, Incoming};
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
+use crate::service_process::ServiceState;
 use crate::store::Store;
 use honeypot_client::board::NewTask;
 use honeypot_client::description as model;
@@ -22,10 +26,24 @@ use honeypot_ui::markdown_box::{BoxView, MarkdownBox, Pictures};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel;
 
+mod created;
+
+pub use created::render as said;
+
+/// Widest the dialog gets: a line of text must stay easy to read.
+const WIDTH: f32 = 860.;
+
 /// Longest name taken from the text, in characters.
 const TITLE_CHARS: usize = 80;
 
 pub struct NewTaskState {
+    /// The dialog is on screen.
+    open: bool,
+    /// What had the keyboard before the dialog, which gives it back.
+    back: Option<WeakFocusHandle>,
+    /// The dialog just closed: the keyboard goes back at the next drawing.
+    closed: bool,
+    said: created::Said,
     text: MarkdownBox,
     links: Links,
     /// The human chose the links: the default no longer changes them.
@@ -34,8 +52,8 @@ pub struct NewTaskState {
     launcher: Option<String>,
     /// Files given before the task exists, uploaded right after its creation.
     pending: Vec<Pending>,
-    /// What is missing, under the box.
-    notice: Option<&'static str>,
+    /// What is missing or went wrong, under the box.
+    notice: Option<SharedString>,
     /// The creation is on its way.
     busy: bool,
 }
@@ -70,6 +88,10 @@ impl NewTaskState {
         )
         .detach();
         Self {
+            open: false,
+            back: None,
+            closed: false,
+            said: created::Said::default(),
             text,
             links: Links::default(),
             links_chosen: false,
@@ -80,9 +102,24 @@ impl NewTaskState {
         }
     }
 
-    /// Called when the screen opens: what the filter shows. What was being written stays.
-    pub fn prepare(&mut self, filter: Links, store: &Store) {
+    /// Another screen opens: the keyboard does not go back.
+    pub fn forget_focus(&mut self) {
+        self.back = None;
+        self.closed = false;
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Called when the dialog opens: what the filter shows. What was being written stays, with
+    /// its links.
+    fn prepare(&mut self, filter: Links, store: &Store, cx: &App) {
         self.notice = None;
+        let written = !self.text.value(cx).trim().is_empty() || !self.pending.is_empty();
+        if written && (self.links_chosen || !self.links.is_empty()) {
+            return;
+        }
         let scope = self.links.scope(&store.tree);
         let linked = filter.projects.iter().all(|p| scope.contains(p))
             && filter.groups.iter().all(|g| self.links.groups.contains(g));
@@ -92,7 +129,7 @@ impl NewTaskState {
         self.fill(store);
     }
 
-    /// The only project there is needs no choice (the list may come after the screen).
+    /// The only project there is needs no choice (the list may come after the dialog).
     pub fn fill(&mut self, store: &Store) {
         if let [only] = store.projects.as_slice()
             && self.links.is_empty()
@@ -133,10 +170,48 @@ impl NewTaskState {
             self.text.set_value(text, window, cx);
         }
     }
+}
 
-    /// Puts the cursor in the box.
-    pub fn focus(&self, window: &mut Window, cx: &mut Context<Shell>) {
-        self.text.focus(window, cx);
+/// Opens the dialog over the current screen, the cursor in its box. Not before the first run is
+/// over: the start-up screens have no tasks.
+pub fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let running = matches!(shell.service.state(), ServiceState::Running { .. });
+    if !running || shell.startup.ready {
+        return;
+    }
+    if !shell.new_task.open {
+        shell.project_menu = false;
+        shell.open_menu = None;
+        let filter = shell.filter_links();
+        let st = &mut shell.new_task;
+        st.prepare(filter, &shell.store, cx);
+        // Closed since the last drawing: what had the keyboard then still waits for it.
+        if !std::mem::take(&mut st.closed) {
+            st.back = window.focused(cx).map(|focus| focus.downgrade());
+        }
+        st.open = true;
+    }
+    shell.new_task.text.focus(window, cx);
+    cx.notify();
+}
+
+/// Closes the dialog; what was written stays for the next time. `false`: it was not open. While
+/// the task is being created, it stays.
+pub fn close(shell: &mut Shell) -> bool {
+    let st = &mut shell.new_task;
+    if st.open && !st.busy {
+        st.open = false;
+        st.closed = true;
+    }
+    st.open || st.closed
+}
+
+/// Gives the keyboard back to what had it before the dialog.
+pub fn restore_focus(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let st = &mut shell.new_task;
+    if std::mem::take(&mut st.closed) {
+        let back = st.back.take().and_then(|focus| focus.upgrade());
+        shell.take_focus(back, window, cx);
     }
 }
 
@@ -173,7 +248,7 @@ fn receive(shell: &mut Shell, files: Vec<Incoming>, window: &mut Window, cx: &mu
             .chain(model::referenced_files(&st.text.value(cx)))
             .collect();
         let Some(name) = file.name(&taken) else {
-            st.notice = Some("ui.description.error.type");
+            st.notice = Some(tr("ui.description.error.type"));
             continue;
         };
         let preview = file.preview_image();
@@ -283,13 +358,13 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
     let text = st.text.value(cx).trim().to_owned();
     let title = title_of(&text);
     if title.is_empty() {
-        st.notice = Some("ui.new.need_text");
+        st.notice = Some(tr("ui.new.need_text"));
         cx.notify();
         return;
     }
     let scope = st.links.scope(&shell.store.tree);
     if launch && scope.is_empty() {
-        st.notice = Some("ui.new.need_project");
+        st.notice = Some(tr("ui.new.need_project"));
         link_picker::open(shell, Place::NewTask, window, cx);
         return;
     }
@@ -301,7 +376,7 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
             ..Default::default()
         }),
         (true, None) => {
-            st.notice = Some("ui.new.need_agent");
+            st.notice = Some(tr("ui.new.need_agent"));
             cx.notify();
             return;
         }
@@ -317,22 +392,26 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         .map(|p| (p.name.clone(), p.file.clone()))
         .collect();
     let new = NewTask {
-        title,
+        title: title.clone(),
         description: text,
         links: st.links.clone(),
     };
+    let wanted = launch.is_some();
     description::spawn(
         shell,
         window,
         cx,
         move |client| create(client, new, project, files, launch),
-        finish,
+        move |shell, result, window, cx| finish(shell, title, wanted, result, window, cx),
     );
     cx.notify();
 }
 
+/// `wanted`: the human asked for the launch.
 fn finish(
     shell: &mut Shell,
+    title: String,
+    wanted: bool,
     result: ClientResult<Outcome>,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -341,8 +420,11 @@ fn finish(
     let outcome = match result {
         Ok(outcome) => outcome,
         Err(error) => {
-            // Nothing exists: the form stays as it was.
-            shell.store.error = Some(error.into());
+            // Nothing exists: the form stays as it was, and says why. The red line of the
+            // window, behind it, has the details.
+            let problem = crate::store::Problem::from(error);
+            shell.new_task.notice = Some(problem.text.clone().into());
+            shell.store.error = Some(problem);
             cx.notify();
             return;
         }
@@ -356,7 +438,6 @@ fn finish(
             description::remember(shell, &outcome.task, &pending.name, image);
         }
     }
-    let show = !outcome.failed.is_empty() || outcome.launched.is_some();
     for (file, reason) in &outcome.failed {
         description::fail(shell, &outcome.task, file, reason);
     }
@@ -364,15 +445,14 @@ fn finish(
         shell.store.error = Some(error.clone().into());
     }
     shell.store.refresh();
-    // The human may have gone elsewhere meanwhile: they stay there.
-    if shell.route == Route::NewTask {
-        if show {
-            shell.open_task(&outcome.task, window, cx);
-        } else {
-            shell.go(Route::Board, window, cx);
-        }
-    }
-    cx.notify();
+    // The human stays where they were, and is told what was done.
+    close(shell);
+    let done = created::Done {
+        files_missing: !outcome.failed.is_empty(),
+        wanted,
+        launched: matches!(outcome.launched, Some(Ok(()))),
+    };
+    created::say(shell, outcome.task, title, done, window, cx);
 }
 
 /// Demo: a piece of work written with some formatting, and a screenshot pasted in the middle.
@@ -435,7 +515,7 @@ fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     row.child(muted(tr("ui.files.hint")))
 }
 
-pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let st = &shell.new_task;
     let scope = st.links.scope(&shell.store.tree);
     let launcher = pickers::chosen(&shell.store, &scope, st.launcher.as_deref());
@@ -474,10 +554,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         tools: vec![description::attach_tool("new-attach", receive, cx)],
         toggle: true,
         framed: false,
-        rows: 10,
+        rows: 8,
     };
     let text = st.text.view(view, window, cx);
-    let notice = st.notice.map(|key| {
+    let notice = st.notice.clone().map(|text| {
         div()
             .flex()
             .items_center()
@@ -485,68 +565,52 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
             .text_size(px(theme::TEXT_SECONDARY))
             .child(icon(AppIcon::CircleAlert, ICON_SMALL))
-            .child(tr(key))
+            .child(div().min_w_0().child(text))
     });
-    let form = div()
+    let close = dialog_close("new-task-x", !st.busy).on_click(cx.listener(|this, _, _, cx| {
+        close(this);
+        cx.notify();
+    }));
+    // The text and its files scroll in a low window: the buttons always show.
+    let writing = div()
         .id("new-task-box")
         .flex()
         .flex_col()
+        .flex_shrink_1()
+        .min_h_0()
         .gap(px(14.))
-        .p(px(18.))
-        .bg(c(theme::SURFACE))
-        .border_1()
-        .border_color(c(theme::BORDER_STRONG))
-        .rounded(theme::radius_section())
+        .overflow_y_scroll()
+        .child(text)
+        .child(files(shell, cx));
+    let foot = div()
+        .flex()
+        .flex_none()
+        .flex_wrap()
+        .items_center()
+        .gap(px(10.))
+        .child(links)
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(10.))
+                .child(picker)
+                .child(later)
+                .child(now),
+        );
+    let panel = modal_panel(WIDTH)
+        .max_h(relative(0.94))
         .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(c(theme::SURFACE_SOFT)))
         .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
             description::take_drop(this, paths, receive, window, cx)
         }))
-        .child(text)
-        .child(files(shell, cx))
-        .child(div().h(px(1.)).bg(c(theme::BORDER)))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(10.))
-                .child(links)
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(picker)
-                        .child(later)
-                        .child(now),
-                ),
-        );
-    div()
-        .id("new-task")
-        .size_full()
-        .overflow_y_scroll()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(18.))
-                .w_full()
-                .max_w(px(908.))
-                .mx_auto()
-                .px_6()
-                .pt(px(48.))
-                .pb_10()
-                .child(
-                    div()
-                        .text_size(px(28.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(tr("ui.new.title")),
-                )
-                .child(form)
-                .children(notice),
-        )
-        .into_any_element()
+        .child(dialog_title(tr("ui.new.title"), close).flex_none())
+        .child(writing)
+        .child(div().h(px(1.)).flex_none().bg(c(theme::BORDER)))
+        .child(foot)
+        .children(notice.map(|notice| notice.flex_none()));
+    modal("new-task-scrim", panel)
 }
 
 #[cfg(test)]

@@ -55,6 +55,9 @@ impl Shell {
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.store.refresh();
         self.cockpit.reload(&mut self.store);
+        if self.new_task.is_open() {
+            self.new_task.fill(&self.store);
+        }
         match self.route.clone() {
             Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
             Route::Review(task) => self.review.reload(&task, &mut self.store),
@@ -67,7 +70,6 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
-            Route::NewTask => self.new_task.fill(&self.store),
             Route::Board | Route::Projects | Route::GlobalSettings => {}
         }
         cx.notify();

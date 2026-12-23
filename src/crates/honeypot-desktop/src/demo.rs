@@ -107,7 +107,8 @@ const OWN: &[(&str, &str)] = &[
     ("dialog-force-rewind", "cockpit"),
     ("dialog-review-rollback", "review"),
     ("menu-project", "board"),
-    ("menu-links", "new-task"),
+    ("new-task", "board"),
+    ("menu-links", "board"),
     // The tree of the groups.
     ("tree-open", "tree"),
     ("tree-menu", "tree"),
@@ -123,7 +124,7 @@ const OWN: &[(&str, &str)] = &[
     ("drop-one", "board"),
     ("drop-many", "board"),
     ("drop-file", "board"),
-    ("drop-task", "new-task"),
+    ("drop-task", "board"),
     ("drop-group-over", "tree"),
     ("drop-group", "tree"),
     ("tooltips", "cockpit"),
@@ -147,7 +148,7 @@ const OWN: &[(&str, &str)] = &[
     ("task-description", "cockpit"),
     ("task-description-edit", "cockpit"),
     ("task-description-empty", "cockpit"),
-    ("dialog-new-task-paste", "new-task"),
+    ("dialog-new-task-paste", "board"),
     // The thread of a large task: the last words, one agent, the description, a document.
     ("thread-agent", "thread"),
     ("thread-agents-inbox", "thread"),
@@ -217,6 +218,16 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         shell.startup.step = step;
         cx.notify();
         return;
+    }
+    if [
+        "new-task",
+        "menu-links",
+        "drop-task",
+        "dialog-new-task-paste",
+    ]
+    .contains(&name)
+    {
+        crate::screens::new_task::open(shell, window, cx);
     }
     match name {
         "dialog-close-task" | "dialog-close-task-report" => {

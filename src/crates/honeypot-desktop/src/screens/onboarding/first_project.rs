@@ -7,6 +7,7 @@ use gpui_kit::*;
 use super::{Step, mono_meta, page, panel_title, scroll, stepper};
 use crate::app::{Route, Shell};
 use crate::harness_check;
+use crate::screens::new_task;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
@@ -167,7 +168,8 @@ fn done(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                 )
                 .on_click(cx.listener(|shell, _, window, cx| {
                     shell.startup.ready = false;
-                    shell.go(Route::NewTask, window, cx);
+                    shell.go(Route::Board, window, cx);
+                    new_task::open(shell, window, cx);
                 })),
             )
             .child(

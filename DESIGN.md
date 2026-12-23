@@ -114,7 +114,7 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   since when. A task linked to a group is right under that group. A task linked to several projects
   shows under each of them, with "also in…", and counts once in their common group.
 - **"+" on a project** opens a box under it: Create, or Create and launch. "More options" opens the
-  New task page with the same text and links.
+  New task dialog with the same text and links.
 - **"…" menus** hold the rest. Group: new task, its tasks on the Board, new project here, new group
   inside, rename, move, undo. Project: its tasks, settings, move, remove from HoneyPot.
 - **Moving**: drag a line onto a group, or "Move to…", which shows the tree without the impossible
@@ -227,10 +227,15 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **A pasted screenshot goes into the text**, on its own line at the cursor, and is drawn under
   that line while you write. Moving or removing the line moves or removes the picture; a click on
   it enlarges it. Other files stay chips under the text.
-- **New task** is a page with one box: what to do, files (paste, drop or attach), links, who
-  does it (one agent or a recipe). **Create** keeps the task for later; **Create and launch**
-  starts it at once. The name is the first line of the text. Files are uploaded after the creation;
-  if one fails, the task is kept and is not launched.
+- **New task** is a dialog over the current screen (Ctrl+N or "+", from anywhere): a task is often
+  written down in the middle of another one, so it never takes you away. It holds what to do,
+  files (paste, drop or attach), links, who does it (one agent or a recipe). **Create** keeps the
+  task for later; **Create and launch** starts it at once. Both close the dialog, leave you where
+  you were with the cursor back in its field, and a dark card under the header says what was done,
+  with an icon that opens the task. The card goes away after 10 s, or stays when a file is missing
+  or the launch failed. Closed with Esc or the cross, the dialog keeps the text for next time.
+  The name is the first line of the text. Files are uploaded after the creation; if one fails, the
+  task is kept and is not launched.
 - **Prepare** is the page of a task never launched, shown in place of its thread: name, what to do,
   files, links, then folded options (planned launch, dependencies, success criteria, working
   mode, repos, ticket). It saves on its own shortly after you stop typing. The top bar holds back,

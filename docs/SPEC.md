@@ -602,7 +602,7 @@ Implementation notes:
 - Without a title, the chat takes the first line of its first message.
 - The session starts at the first message and stays open between messages until it is stopped; the next message restarts it (with the harness's session id when it allows).
 - The chat's permission requests are answered in the chat, not in the inbox.
-- Desktop app: at creation, choice of the agent (default `chat`), harness and model; stop button and chat state (working, waiting, stopped); image thumbnails (click to enlarge); "Create a task" opens the new-task screen pre-filled from the conversation (title = first line of the first message, description = your messages + the agent's last answer); the human reviews and saves.
+- Desktop app: at creation, choice of the agent (default `chat`), harness and model; stop button and chat state (working, waiting, stopped); image thumbnails (click to enlarge); "Create a task" opens the new-task dialog pre-filled from the conversation (title = first line of the first message, description = your messages + the agent's last answer); the human reviews and saves.
 - Not done yet: the drafting of the task by the agent itself (MCP tools), the link from the task to its originating chat (the task journal has no such field), the files modified by the chat (the engine does not track them); the chat takes no slot in the scheduler and its MCP tools (outside permissions) are not plugged in.
 
 ## 10. Internal MCP server
@@ -827,7 +827,7 @@ Thresholds are set in `settings.json`, `stall_alerts` block (`enabled`, `no_prog
 1. **The daily digest**: a short text at the top of Home, every day at the chosen time (default 9 am) and on the "Take stock" button. Example: "Since last night: 3 tasks finished (2 PRs ready). 2 decisions are waiting for you, one for 6 h. *PDF export* is going in circles: same test error 4 times. Codex is paused until 2 pm." Each sentence links to the task concerned.
 2. **Alerts**: a "Stuck task" card in the inbox, with the rule triggered, the concierge's explanation and buttons that already exist elsewhere (Open, Send a message to the agent, Cancel the run). The concierge presses none of these buttons.
 3. **Notes on decisions**: on each inbox item (agent question, `ask_human`, loop at maximum, step failure, review), a **concierge note** is shown above: the context in 3 lines, the options, the **recommendation** with its reason, and a confidence level (low / medium / high). The "Take this answer" button fills in the answer; the human reads it and sends it. For a **permission**, the note only explains what the command does and what it risks: never a recommendation.
-4. **Task drafts**: the human writes a vague idea ("the PDF cuts the tables"). The concierge proposes the project, a title, a description, success criteria and an orchestration. The button opens the new-task screen pre-filled; the human reviews and saves (same path as the chat's "Create a task", §9).
+4. **Task drafts**: the human writes a vague idea ("the PDF cuts the tables"). The concierge proposes the project, a title, a description, success criteria and an orchestration. The button opens the new-task dialog pre-filled; the human reviews and saves (same path as the chat's "Create a task", §9).
 5. **Answers to questions**: an "Ask the concierge" panel (e.g. "Where is the website at?", "What failed last night?"). It only answers from the cards and artifacts: it does not see the code.
 
 ### Autonomy levels

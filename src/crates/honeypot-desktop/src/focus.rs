@@ -6,6 +6,7 @@ use gpui_kit::*;
 pub fn overlay_open(shell: &crate::app::Shell) -> bool {
     shell.project_menu
         || shell.launch.is_some()
+        || shell.new_task.is_open()
         || shell.remove_project.is_some()
         || shell.close_task.is_some()
         || shell.lightbox.is_some()

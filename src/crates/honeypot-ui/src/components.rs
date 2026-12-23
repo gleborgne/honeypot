@@ -463,6 +463,49 @@ pub fn dialog_close(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
     }
 }
 
+/// The dark card over a screen that says what was just done, then its `actions`
+/// ([`said_action`]).
+pub fn said_card(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    actions: impl IntoIterator<Item = Stateful<Div>>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .occlude()
+        .flex()
+        .items_center()
+        .gap_2()
+        .max_w(px(720.))
+        .pl_4()
+        .pr_2()
+        .py_2()
+        .rounded(theme::radius_menu())
+        .bg(c(theme::TEXT))
+        .text_color(c(theme::SURFACE))
+        .shadow_lg()
+        .child(div().min_w_0().truncate().child(text.into()))
+        .children(actions)
+}
+
+/// A button of a [`said_card`], without its content.
+pub fn said_action(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    focusable(
+        div()
+            .id(id)
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(32.))
+            .px_2()
+            .rounded(theme::radius_small())
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(label.into())
+            .hover(|s| s.bg(c(theme::TEXT_STRONG_MUTED))),
+    )
+}
+
 /// Monospace block (YAML, commands).
 pub fn mono_block(text: impl Into<SharedString>) -> Div {
     div()

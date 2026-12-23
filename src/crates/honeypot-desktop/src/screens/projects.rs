@@ -399,25 +399,9 @@ fn first_visit(cx: &mut Context<Shell>) -> Div {
 /// What was just done, at the bottom of the screen, with "Undo".
 fn notice(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     let notice = shell.tree.notice.as_ref()?;
-    let action = |id: &'static str, label: SharedString| {
-        focusable(
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .h(px(32.))
-                .px_2()
-                .rounded(theme::radius_small())
-                .cursor_pointer()
-                .role(Role::Button)
-                .aria_label(label)
-                .hover(|s| s.bg(c(theme::TEXT_STRONG_MUTED))),
-        )
-    };
     let undo = notice.undo.clone().map(|undo| {
         let label = tr("ui.tree.undo");
-        action("tree-undo", label.clone())
+        said_action("tree-undo", label.clone())
             .font_weight(FontWeight::SEMIBOLD)
             .child(label)
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -425,29 +409,14 @@ fn notice(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
                 moving::undo(this, undo.clone(), window, cx);
             }))
     });
-    let close = action("tree-notice-close", tr("ui.icons.close"))
+    let close = said_action("tree-notice-close", tr("ui.icons.close"))
         .child(icon(AppIcon::Close, ICON_SMALL))
         .on_click(cx.listener(|this, _, _, cx| {
             this.tree.notice = None;
             cx.notify();
         }));
-    let card = div()
-        .id("tree-notice")
-        .occlude()
-        .flex()
-        .items_center()
-        .gap_2()
-        .max_w(px(720.))
-        .pl_4()
-        .pr_2()
-        .py_2()
-        .rounded(theme::radius_menu())
-        .bg(c(theme::TEXT))
-        .text_color(c(theme::SURFACE))
-        .shadow_lg()
-        .child(div().min_w_0().truncate().child(notice.text.clone()))
-        .children(undo)
-        .child(close);
+    let actions = undo.into_iter().chain([close]);
+    let card = said_card("tree-notice", notice.text.clone(), actions);
     Some(
         div()
             .absolute()
