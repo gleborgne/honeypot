@@ -28,9 +28,10 @@
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::codex_tool_switch;
-use honeypot_core::{HarnessKind, SessionControls};
+use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
 
 use crate::acp::{self, AcpOptions};
+use crate::commands::Question;
 use crate::{Harness, HarnessError, HarnessSession, SessionSpec};
 
 /// Harness that launches `codex-acp` and talks ACP to it.
@@ -103,6 +104,12 @@ impl Harness for CodexHarness {
             access_mode: false,
             ..acp::CONTROLS
         }
+    }
+
+    async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
+        let question = Question::new(spec);
+        let args = self.args_for(&question.spec);
+        acp::commands::list(&self.program, &args, &question.spec, AcpOptions::default()).await
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

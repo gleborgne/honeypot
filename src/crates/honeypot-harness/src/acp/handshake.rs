@@ -56,6 +56,7 @@ impl AcpSession {
             options,
             turn_active: false,
             interrupting: false,
+            commands: Vec::new(),
         };
         session.handshake(spec).await?;
         Ok(session)

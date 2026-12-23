@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
     EventEnvelope, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind,
-    HumanRequestKind, ProjectId, Projection, RequestId, SessionControls,
+    HumanRequestKind, ProjectId, Projection, RequestId, SessionControls, SlashCommand,
 };
 use honeypot_engine::{
     ENV_AGENT, Engine, EngineConfig, EngineEvent, ExecutionHandle, FakeGitHost, HarnessRegistry,
@@ -54,6 +54,8 @@ struct RouterState {
     /// Scripts by agent name; the last one is replayed forever.
     scripts: HashMap<String, VecDeque<FakeScript>>,
     sessions: Vec<Arc<Mutex<SessionRecord>>>,
+    /// What the commands were asked with.
+    asked: Vec<SessionSpec>,
 }
 
 /// Harness that picks the fake scenario from the agent name (`HONEYPOT_AGENT`).
@@ -102,6 +104,11 @@ impl Router {
             .collect()
     }
 
+    /// The questions about the commands, in order.
+    pub fn asked(&self) -> Vec<SessionSpec> {
+        self.state.lock().unwrap().asked.clone()
+    }
+
     pub fn sessions_of(&self, agent: &str) -> Vec<SessionRecord> {
         self.sessions()
             .into_iter()
@@ -118,6 +125,18 @@ impl Harness for Router {
 
     fn controls(&self) -> SessionControls {
         SessionControls::ALL
+    }
+
+    async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
+        let agent = spec.env.get(ENV_AGENT).cloned().unwrap_or_default();
+        let mut state = self.state.lock().unwrap();
+        let commands = state
+            .scripts
+            .get(&agent)
+            .and_then(|s| s.front())
+            .map(|s| s.commands.clone());
+        state.asked.push(spec);
+        Ok(commands.unwrap_or_default())
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

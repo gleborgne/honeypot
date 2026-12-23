@@ -394,3 +394,47 @@ fn what_a_subagent_is_told_is_not_a_message_read() {
     assert!(is_replayed_user_message(&line(Value::Null)));
     assert!(!is_replayed_user_message(&line("toolu_1".into())));
 }
+
+#[tokio::test]
+async fn commands_are_listed_without_a_turn() {
+    let env = Env::new("").with("FAKE_CLAUDE_RECORD", "");
+    let record = env.path("record").to_string_lossy().into_owned();
+    let env = env.with("FAKE_CLAUDE_RECORD", &record);
+    let spec = SessionSpec {
+        workdir: env.dir.path().to_path_buf(),
+        env: env.vars.iter().cloned().collect(),
+        resume: Some("s1".into()),
+        mcp_config: Some(json!({"mcpServers": {"honeypot": {"type": "http", "url": "http://h"}}})),
+        ..SessionSpec::default()
+    };
+    let commands = ClaudeHarness::with_binary(FAKE)
+        .commands(spec)
+        .await
+        .expect("commands");
+    let names: Vec<_> = commands
+        .iter()
+        .map(|c| (c.name.as_str(), c.hint.as_deref()))
+        .collect();
+    assert_eq!(names, [("review", Some("<branch>")), ("compact", None)]);
+
+    // The session of the conversation is left alone, and HoneyPot's server is not called.
+    let record = env.read("record");
+    assert!(record.contains("--no-session-persistence"), "{record}");
+    assert!(!record.contains("--resume"), "{record}");
+    assert!(!record.contains("http://h"), "{record}");
+}
+
+#[tokio::test]
+async fn a_refused_list_is_an_error() {
+    let env = Env::new("").with("FAKE_CLAUDE_CONTROL", "refuse");
+    let spec = SessionSpec {
+        workdir: env.dir.path().to_path_buf(),
+        env: env.vars.iter().cloned().collect(),
+        ..SessionSpec::default()
+    };
+    let failure = ClaudeHarness::with_binary(FAKE).commands(spec).await;
+    assert!(
+        matches!(failure, Err(HarnessError::Spawn(_))),
+        "{failure:?}"
+    );
+}

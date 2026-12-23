@@ -90,7 +90,14 @@ fn control(request: &Value) {
         }
         _ => {}
     }
-    let success = json!({"subtype": "success", "request_id": id, "response": {}});
+    let response = if request["request"]["subtype"] == "initialize" {
+        json!({"commands": [
+            {"name": "review", "description": "Reviews the changes", "argumentHint": "<branch>"},
+            {"name": "compact", "description": "", "argumentHint": ""}]})
+    } else {
+        json!({})
+    };
+    let success = json!({"subtype": "success", "request_id": id, "response": response});
     print(&json!({"type": "control_response", "response": success}).to_string());
     if request["request"]["subtype"] == "interrupt" {
         print(

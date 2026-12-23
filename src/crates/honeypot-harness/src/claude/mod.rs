@@ -119,6 +119,7 @@
 
 mod account;
 mod capabilities;
+mod commands;
 mod control;
 mod parse;
 mod signed_out;
@@ -132,7 +133,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::hides_honeypot_tools;
-use honeypot_core::{HarnessKind, SessionControls};
+use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
 use honeypot_process::{SpawnSpec, SupervisedChild};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -321,6 +322,10 @@ impl Harness for ClaudeHarness {
 
     fn controls(&self) -> SessionControls {
         SessionControls::ALL
+    }
+
+    async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
+        commands::list(&self.config, spec).await
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

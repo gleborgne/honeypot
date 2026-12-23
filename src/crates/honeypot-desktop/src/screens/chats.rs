@@ -117,6 +117,10 @@ pub fn composer(shell: &mut Shell) -> &mut Composer {
     &mut shell.chats.composer
 }
 
+pub fn selected(shell: &Shell) -> Option<ChatId> {
+    shell.chats.selected.clone()
+}
+
 pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(chat) = shell.chats.selected.clone() else {
         return;
@@ -254,6 +258,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.chats.selected = Some(id.clone());
+                this.chats.composer.commands.close();
                 this.chats.reload_detail(&mut this.store);
                 cx.notify();
             }))

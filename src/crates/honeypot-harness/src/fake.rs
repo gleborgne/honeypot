@@ -26,14 +26,15 @@
 //! message sent meanwhile plays the next turn. `resumed` gives the turns of the sessions that
 //! resume another one (`turns` otherwise). `fixed_settings: true` makes sessions refuse
 //! another model or effort while they run, `no_interrupt: true` to stop a turn. With
-//! `lost_sessions: true`, no session can be resumed.
+//! `lost_sessions: true`, no session can be resumed. `commands` lists what is offered after a
+//! `/`: `[{ name: review, description: Reviews. }]`.
 
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use honeypot_core::{HarnessKind, SessionControls};
+use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -62,6 +63,9 @@ pub struct FakeScript {
     /// Resuming a session fails.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lost_sessions: bool,
+    /// What the sessions offer after a `/`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<SlashCommand>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -136,6 +140,10 @@ impl Harness for FakeHarness {
 
     fn controls(&self) -> SessionControls {
         SessionControls::ALL
+    }
+
+    async fn commands(&self, _spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
+        Ok(self.script.commands.clone())
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

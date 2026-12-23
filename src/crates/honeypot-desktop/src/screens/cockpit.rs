@@ -3,7 +3,7 @@
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use honeypot_core::{ExecutionId, RequestId, TaskId};
+use honeypot_core::{AgentRef, ExecutionId, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
 use crate::code_colors::CodeColors;
@@ -274,6 +274,15 @@ impl CockpitState {
 
 pub fn composer(shell: &mut Shell) -> &mut Composer {
     &mut shell.cockpit.message
+}
+
+/// The agent that reads what the message box sends.
+pub fn message_reader(shell: &Shell) -> Option<AgentRef> {
+    let state = &shell.cockpit;
+    Some(AgentRef {
+        execution: state.exec.as_ref()?.id.clone(),
+        agent: state.target_session()?.agent.clone(),
+    })
 }
 
 pub fn send_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {

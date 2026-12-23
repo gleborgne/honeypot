@@ -4,6 +4,8 @@
 //!
 //! Limits and wording come from `viewmodel` (unit-tested); this module only wires GPUI.
 
+mod slash_menu;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -12,7 +14,7 @@ use gpui_kit::*;
 
 use crate::app::Shell;
 use crate::screens::{chats, cockpit, thread};
-use honeypot_client::{AttachmentSource, ImageAttachment, OutgoingMessage};
+use honeypot_client::{AttachmentSource, ConversationRef, ImageAttachment, OutgoingMessage};
 use honeypot_core::{RequestId, TaskId};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -42,6 +44,16 @@ impl WriteTo {
         }
     }
 
+    /// The conversation it writes in. `None`: not one agent in particular.
+    fn reader(&self, shell: &Shell) -> Option<ConversationRef> {
+        match self {
+            Self::Chat => chats::selected(shell).map(ConversationRef::Chat),
+            Self::Run => cockpit::message_reader(shell).map(ConversationRef::Agent),
+            Self::Task(_, Tab::Agent(agent)) => Some(ConversationRef::Agent(agent.clone())),
+            Self::Task(..) => None,
+        }
+    }
+
     fn send(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         match self {
             Self::Chat => chats::send(shell, window, cx),
@@ -58,6 +70,8 @@ pub struct Composer {
     previews: Vec<Arc<Image>>,
     /// Images pasted so far (names them `image-1.png`, `image-2.png`...).
     pasted: usize,
+    /// The commands of the harness, while the human writes a `/`.
+    pub commands: slash_menu::SlashMenu,
 }
 
 impl Composer {
@@ -77,10 +91,10 @@ impl Composer {
         cx.subscribe_in(
             &input,
             window,
-            move |shell: &mut Shell, _, event: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { shift: false, .. } = event {
-                    to.send(shell, window, cx);
-                }
+            move |shell: &mut Shell, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { shift: false, .. } => to.send(shell, window, cx),
+                InputEvent::Change => slash_menu::text_changed(shell, &to, cx),
+                _ => {}
             },
         )
         .detach();
@@ -89,6 +103,7 @@ impl Composer {
             images: Vec::new(),
             previews: Vec::new(),
             pasted: 0,
+            commands: Default::default(),
         }
     }
 
@@ -105,6 +120,7 @@ impl Composer {
     pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
         self.images.clear();
         self.previews.clear();
+        self.commands.close();
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
     }
@@ -249,7 +265,12 @@ pub fn render(
                     cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)),
                 ),
             )
-            .child(div().flex_1().child(text_input(composer, to, cx)))
+            .child(div().flex_1().min_w_0().child(slash_menu::around(
+                text_input(composer, to, cx),
+                composer,
+                to,
+                cx,
+            )))
             .child(
                 button_with_icon(
                     SharedString::from(format!("{id}-send")),
@@ -289,13 +310,12 @@ pub fn write_box(
         .border_color(c(theme::BORDER_STRONG))
         .bg(c(theme::SURFACE))
         .children(image_chips(composer, id, to, cx).map(|chips| chips.px_3().pt_3()))
-        .child(
-            div()
-                .min_w_0()
-                .px_1()
-                .pt_1p5()
-                .child(text_input(composer, to, cx).appearance(false)),
-        )
+        .child(div().min_w_0().px_1().pt_1p5().child(slash_menu::around(
+            text_input(composer, to, cx).appearance(false),
+            composer,
+            to,
+            cx,
+        )))
         .child(
             div()
                 .flex()

@@ -14,7 +14,20 @@ turns:
     hang: true
   - events: [{ type: message, text: Second. }]
     hang: true
+commands:
+  - { name: review, description: Reviews., hint: <branch> }
+  - { name: compact }
 ";
+
+async fn offers_commands(service: &Running, base: &str) {
+    assert_eq!(
+        service.get(&format!("{base}/commands")).await,
+        json!([
+            { "name": "review", "description": "Reviews.", "hint": "<branch>" },
+            { "name": "compact" }
+        ])
+    );
+}
 
 /// The items of a conversation, oldest first.
 async fn entries(service: &Running, read: &str) -> Vec<Value> {
@@ -166,6 +179,8 @@ async fn a_chat_is_controlled_and_keeps_its_settings() {
         .await;
     assert_eq!(chat["controls"]["access_mode"], true);
     let base = format!("/chats/{}", chat["id"].as_str().unwrap());
+    // Before the first message already.
+    offers_commands(&service, &base).await;
     send(&service, &base, "Hi", false).await;
     control(&service, &base, &base).await;
     service.shutdown();
@@ -200,6 +215,7 @@ async fn an_agent_is_controlled() {
     .await;
     let base = format!("{sessions}/{agent}");
     control(&service, &format!("{base}/transcript"), &base).await;
+    offers_commands(&service, &base).await;
     refused(
         &service,
         Method::DELETE,

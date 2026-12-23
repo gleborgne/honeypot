@@ -76,7 +76,9 @@ pub use groups::{GroupsClient, Links};
 /// One entry of a conversation with an agent (`honeypot_core::projection`, as the API sends it).
 pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
-pub use honeypot_core::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};
+pub use honeypot_core::{
+    AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange, SlashCommand,
+};
 pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
     TaskInfo,

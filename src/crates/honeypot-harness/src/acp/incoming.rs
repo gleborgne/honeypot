@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::commands::read_update;
 use super::wire::Incoming;
 use super::{AcpSession, PendingPermission};
 use crate::{HarnessEvent, HarnessSession, PermissionDecision, PlanStatus, PlanStep, TokenUsage};
@@ -93,6 +94,7 @@ impl AcpSession {
                     });
                 }
             }
+            Some("available_commands_update") => self.commands = read_update(update),
             _ => {}
         }
     }

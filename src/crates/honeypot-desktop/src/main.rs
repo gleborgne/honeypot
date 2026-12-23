@@ -55,6 +55,7 @@
 
 mod app;
 mod code_colors;
+mod conversation_commands;
 mod demo;
 mod editor;
 mod focus;

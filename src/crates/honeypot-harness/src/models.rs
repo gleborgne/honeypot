@@ -85,7 +85,7 @@ pub async fn list_with(kind: HarnessKind, program: &Path) -> Result<HarnessModel
 }
 
 /// A CLI that talks in JSON, one message per line.
-struct Talk {
+pub(crate) struct Talk {
     // Holds the process: dropped, it is killed with its children.
     _child: SupervisedChild,
     stdin: ChildStdin,
@@ -93,7 +93,7 @@ struct Talk {
 }
 
 impl Talk {
-    fn start(spec: &SpawnSpec) -> Result<Self, ListError> {
+    pub(crate) fn start(spec: &SpawnSpec) -> Result<Self, ListError> {
         let mut child = SupervisedChild::spawn(spec)?;
         drain_stderr(&mut child);
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
@@ -106,7 +106,7 @@ impl Talk {
         })
     }
 
-    async fn send(&mut self, message: Value) -> Result<(), ListError> {
+    pub(crate) async fn send(&mut self, message: Value) -> Result<(), ListError> {
         self.stdin
             .write_all(format!("{message}\n").as_bytes())
             .await?;
@@ -114,7 +114,10 @@ impl Talk {
     }
 
     /// The first message `wanted` accepts; the others (notifications, logs) are skipped.
-    async fn wait(&mut self, wanted: impl Fn(&Value) -> bool) -> Result<Value, ListError> {
+    pub(crate) async fn wait(
+        &mut self,
+        wanted: impl Fn(&Value) -> bool,
+    ) -> Result<Value, ListError> {
         while let Some(line) = self.lines.next_line().await? {
             if let Ok(message) = serde_json::from_str::<Value>(&line)
                 && wanted(&message)

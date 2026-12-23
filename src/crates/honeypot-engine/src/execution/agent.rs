@@ -2,6 +2,7 @@
 //! fallback.
 
 mod afterword;
+mod commands;
 mod idle;
 mod opening;
 mod outputs;

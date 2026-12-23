@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use honeypot_core::{AgentRef, ContextUse, SessionControls, SessionSettings, SettingsChange};
+use honeypot_core::{
+    AgentRef, ContextUse, SessionControls, SessionSettings, SettingsChange, SlashCommand,
+};
 
 use super::sample::{converse, say};
 use super::{MockClient, State};
@@ -176,6 +178,48 @@ impl MockClient {
 }
 
 impl ConversationClient for MockClient {
+    fn commands(&self, _: &ConversationRef) -> ClientResult<Vec<SlashCommand>> {
+        let command = |name: &str, description: &str, hint: Option<&str>| SlashCommand {
+            name: name.into(),
+            description: description.into(),
+            hint: hint.map(str::to_owned),
+        };
+        Ok(vec![
+            command(
+                "compact",
+                "Free up context by summarizing the conversation so far",
+                None,
+            ),
+            command("context", "Show current context usage", None),
+            command(
+                "init",
+                "Initialize a new CLAUDE.md file with codebase documentation",
+                None,
+            ),
+            command("review", "Review a pull request", Some("<pr number>")),
+            command(
+                "security-review",
+                "Review the pending changes for security issues",
+                None,
+            ),
+            command(
+                "simplify",
+                "Clean up the changed code: reuse, simplification, efficiency",
+                None,
+            ),
+            command(
+                "frontend-design:frontend-design",
+                "Guidance for distinctive visual design",
+                None,
+            ),
+            command(
+                "release-notes",
+                "Écrit les notes de version du projet",
+                Some("<version>"),
+            ),
+        ])
+    }
+
     fn stop_turn(&self, conversation: &ConversationRef) -> ClientResult<()> {
         if !self.is_busy(conversation)? {
             return Err(refused("no_turn"));

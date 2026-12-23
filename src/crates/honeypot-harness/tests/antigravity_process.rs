@@ -292,3 +292,25 @@ async fn a_cli_that_stops_without_answering_is_an_error() {
     let found = honeypot_harness::models::list_with(HarnessKind::Opencode, Path::new(FAKE)).await;
     assert!(found.is_err());
 }
+
+#[tokio::test]
+async fn commands_are_listed_in_a_session_of_their_own() {
+    let env = Env::new();
+    let commands = AntigravityHarness::with_command(FAKE, Vec::new())
+        .commands(env.spec())
+        .await
+        .expect("commands");
+    let names: Vec<_> = commands
+        .iter()
+        .map(|c| (c.name.as_str(), c.hint.as_deref()))
+        .collect();
+    assert_eq!(names, [("plan", Some("<goal>")), ("goal", None)]);
+
+    let record = env.record();
+    assert!(!record.iter().any(|m| m["method"] == "session/prompt"));
+    let new = request(&record, "session/new");
+    assert_eq!(new["mcpServers"], json!([]));
+    // The folder of the conversation is left alone.
+    assert_ne!(new["cwd"], json!(env.path("session")));
+    assert!(!env.path("session").exists());
+}

@@ -7,6 +7,7 @@ mod afterword;
 mod agent_control;
 mod chat;
 mod chat_control;
+mod commands;
 mod common;
 mod control;
 mod engine;

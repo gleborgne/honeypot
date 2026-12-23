@@ -4,6 +4,7 @@
 //! All other crates build on it (spec §3: "UI-independent core").
 
 pub mod capabilities;
+pub mod commands;
 pub mod concierge;
 pub mod document;
 pub mod event;
@@ -19,6 +20,7 @@ pub mod stall;
 pub mod status;
 
 pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
+pub use commands::SlashCommand;
 pub use concierge::{
     ConciergeEvent, DigestTime, ScheduleState, SkipReason, WakeFailure, WakeTrigger,
 };

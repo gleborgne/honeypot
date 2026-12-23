@@ -117,6 +117,7 @@ pub(super) fn message_bar(
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.cockpit.target = ix;
+                this.cockpit.message.commands.close();
                 this.cockpit.target_menu = false;
                 cx.notify();
             }));

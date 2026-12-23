@@ -1,12 +1,12 @@
 //! What the human does with a conversation besides writing to it: change, take back or hurry a
-//! message that waits, stop the turn, change the settings. The same for an agent of an
-//! execution and for a free chat.
+//! message that waits, stop the turn, change the settings, list what it offers after a `/`. The
+//! same for an agent of an execution and for a free chat.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{patch, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use honeypot_core::{ChatId, ExecutionId, SessionSettings, SettingsChange};
+use honeypot_core::{ChatId, ExecutionId, SessionSettings, SettingsChange, SlashCommand};
 use serde::Deserialize;
 
 use super::chats::{chat_spec, find};
@@ -26,7 +26,8 @@ pub fn routes() -> Router<AppState> {
                 )
                 .route("/messages/{message}/now", post(send_message_now))
                 .route("/turn/stop", post(stop_turn))
-                .route("/settings", patch(change_settings)),
+                .route("/settings", patch(change_settings))
+                .route("/commands", get(commands)),
         )
         .nest(
             "/chats/{chat}",
@@ -37,7 +38,8 @@ pub fn routes() -> Router<AppState> {
                 )
                 .route("/messages/{message}/now", post(send_chat_message_now))
                 .route("/turn/stop", post(stop_chat_turn))
-                .route("/settings", patch(change_chat_settings)),
+                .route("/settings", patch(change_chat_settings))
+                .route("/commands", get(chat_commands)),
         )
 }
 
@@ -107,7 +109,32 @@ async fn change_settings(
     Ok(Json(settings))
 }
 
+/// The harness is asked each time, which takes a few seconds: the client keeps the answer.
+async fn commands(
+    State(state): State<AppState>,
+    Path((execution, agent)): Path<(String, String)>,
+) -> ApiResult<Json<Vec<SlashCommand>>> {
+    let core = &state.core;
+    let id = known_execution(core, execution)?;
+    let folder = core
+        .exec_ref(&id)
+        .map(|run| run.folder)
+        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
+    Ok(Json(
+        core.engine.agent_commands(&id, &folder, &agent).await?,
+    ))
+}
+
 // ---------------------------------------------------------------- chats
+
+async fn chat_commands(
+    State(state): State<AppState>,
+    Path(chat): Path<String>,
+) -> ApiResult<Json<Vec<SlashCommand>>> {
+    let core = &state.core;
+    let spec = chat_spec(core, &ChatId::from(chat))?;
+    Ok(Json(core.engine.chat_commands(&spec).await?))
+}
 
 async fn edit_chat_message(
     State(state): State<AppState>,

@@ -52,10 +52,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::{ANTIGRAVITY_TOOLS, antigravity_tool, hides_honeypot_tools};
-use honeypot_core::{HONEYPOT_MCP_SERVER, HarnessKind, SessionControls};
+use honeypot_core::{HONEYPOT_MCP_SERVER, HarnessKind, SessionControls, SlashCommand};
 use serde_json::{Value, json};
 
 use crate::acp::{self, AcpOptions, ResumeMethod, ToolTranslator};
+use crate::commands::Question;
 use crate::{Harness, HarnessError, HarnessSession, SessionSpec, ToolSelection};
 
 /// Name of the agent definition HoneyPot writes and selects.
@@ -356,6 +357,12 @@ impl Harness for AntigravityHarness {
 
     fn controls(&self) -> SessionControls {
         acp::CONTROLS
+    }
+
+    async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
+        let question = Question::new(spec);
+        let spec = prepare(&question.spec)?;
+        acp::commands::list(&self.program, &self.args(), &spec, options(&spec)).await
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

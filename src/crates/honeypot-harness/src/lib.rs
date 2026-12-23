@@ -39,6 +39,7 @@ pub mod acp;
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
+mod commands;
 pub mod doctor;
 pub mod fake;
 pub mod models;
@@ -49,7 +50,8 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
 pub use honeypot_core::{
-    ContextUse, McpServer, McpTransport, PlanStatus, PlanStep, SessionControls, ToolSelection,
+    ContextUse, McpServer, McpTransport, PlanStatus, PlanStep, SessionControls, SlashCommand,
+    ToolSelection,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -291,6 +293,13 @@ pub trait Harness: Send + Sync {
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError>;
+
+    /// The commands a conversation started with `spec` offers, without starting it. Never an
+    /// LLM call.
+    async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
+        let _ = spec;
+        Err(HarnessError::Unsupported("list its commands".into()))
+    }
 }
 
 /// Image types a user message may carry (every connector that accepts images takes these).

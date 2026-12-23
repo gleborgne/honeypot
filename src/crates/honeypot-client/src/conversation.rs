@@ -6,7 +6,7 @@
 //! implementations live here, the demo one in `mock/conversation_calls.rs`.
 
 use honeypot_core::{
-    AgentRef, ChatId, ContextUse, SessionControls, SessionSettings, SettingsChange,
+    AgentRef, ChatId, ContextUse, SessionControls, SessionSettings, SettingsChange, SlashCommand,
 };
 use reqwest::Method;
 use serde_json::{Value as Json, json};
@@ -78,6 +78,11 @@ pub trait ConversationClient {
     ) -> ClientResult<SessionSettings> {
         let _ = (conversation, change);
         Err(ClientError::NotFound("settings".into()))
+    }
+    /// What its harness offers after a `/`. Takes a few seconds: the harness is started for it.
+    fn commands(&self, conversation: &ConversationRef) -> ClientResult<Vec<SlashCommand>> {
+        let _ = conversation;
+        Err(ClientError::NotFound("commands".into()))
     }
 }
 
@@ -164,6 +169,11 @@ impl ConversationClient for HttpClient {
         )?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
+
+    fn commands(&self, conversation: &ConversationRef) -> ClientResult<Vec<SlashCommand>> {
+        let text = self.converse(Method::GET, conversation, "commands", None)?;
+        serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
+    }
 }
 
 // ---------------------------------------------------------------- cache
@@ -209,6 +219,10 @@ impl ConversationClient for CachedClient {
         change: &SettingsChange,
     ) -> ClientResult<SessionSettings> {
         self.commanded(self.inner().change_settings(conversation, change))
+    }
+
+    fn commands(&self, conversation: &ConversationRef) -> ClientResult<Vec<SlashCommand>> {
+        self.inner().commands(conversation)
     }
 }
 

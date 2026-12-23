@@ -54,6 +54,7 @@
 //! permission answer, or has ended. Agent message text is emitted as `MessageDelta`; the
 //! accumulated text is flushed as one `Message` before each tool call and at end of turn.
 
+pub(crate) mod commands;
 mod handshake;
 mod incoming;
 mod launch;
@@ -64,7 +65,7 @@ mod wire;
 
 use std::collections::{HashMap, VecDeque};
 
-use honeypot_core::SessionControls;
+use honeypot_core::{SessionControls, SlashCommand};
 use honeypot_process::SupervisedChild;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
@@ -117,6 +118,8 @@ pub struct AcpSession {
     turn_active: bool,
     /// `session/cancel` was sent for the running turn.
     interrupting: bool,
+    /// What the agent offers after a `/`.
+    commands: Vec<SlashCommand>,
 }
 
 impl Drop for AcpSession {
