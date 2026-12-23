@@ -10,6 +10,7 @@ use super::file_editor::{Draft, Leaving};
 use super::file_page::Source;
 use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
+use super::reading::Reading;
 use crate::app::Shell;
 use crate::screens::conversation::{Composer, WriteTo};
 use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
@@ -26,8 +27,8 @@ pub struct Page {
     pub(super) source: Source,
     /// The file of the tab is being written.
     pub(super) draft: Option<Draft>,
-    /// Long texts and tool calls unfolded, by place in the journal.
-    pub(super) opened: HashSet<u64>,
+    /// Agent tab: how the human reads the conversation.
+    pub(super) reading: Reading,
     /// The whole conversation, not its last part only.
     pub(super) show_all: bool,
     pub(super) show_steps: bool,
@@ -121,6 +122,8 @@ impl ThreadState {
             // Read again when the human comes back.
             for page in left.pages.values_mut() {
                 page.transcript = None;
+                page.reading.forget_talk();
+                page.reading.leave();
                 page.document = None;
                 page.source.forget();
             }
@@ -145,6 +148,7 @@ impl ThreadState {
             work.git.forget_form();
             for page in work.pages.values_mut() {
                 page.message = None;
+                page.reading.search = None;
             }
         }
     }
@@ -177,6 +181,11 @@ impl ThreadState {
     pub(super) fn change_tabs(&mut self, change: impl FnOnce(&mut Tabs)) {
         change(&mut self.work.tabs);
         let tabs = &self.work.tabs;
+        for (tab, page) in &mut self.work.pages {
+            if !tabs.visible().any(|shown| shown == tab) {
+                page.reading.leave();
+            }
+        }
         self.work
             .pages
             .retain(|tab, _| *tab == Tab::Home || tabs.open().any(|open| open == tab));
@@ -256,6 +265,8 @@ pub fn send(
         return;
     };
     page.scroll.scroll_to_bottom();
+    page.reading.since = None;
+    page.reading.only_pictures = false;
     let (task, tab) = (task.clone(), tab.clone());
     let to = task.clone();
     shell.call(

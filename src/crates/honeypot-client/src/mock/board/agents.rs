@@ -1,9 +1,8 @@
 //! The agents of the demo tasks, their sessions and conversations.
 
 use super::*;
-use crate::mock::{State, exec_id, mock_ago, say, tool};
+use crate::mock::{State, exec_id, mock_ago};
 use honeypot_core::{AgentRunStatus, Progress};
-use serde_json::json;
 
 /// `(id, definition, label, parent, worktree, status, steps, current, minutes, harness)`
 type Row = (
@@ -363,71 +362,6 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
         live,
         agents,
     }]
-}
-
-/// The transcripts of the agents of [`BIG_TASK`], by agent id.
-pub(in crate::mock) fn sample_agent_chats() -> Vec<(String, Vec<TranscriptEntry>)> {
-    let mut lot = Vec::new();
-    let said = |entries: &mut Vec<TranscriptEntry>, text: &str| {
-        say(entries, TranscriptItem::AgentMessage { text: text.into() });
-    };
-    said(
-        &mut lot,
-        "Je cherche d'abord où les sessions sont chargées.",
-    );
-    for file in [
-        "src/pages/programme.tsx",
-        "src/sessions/loader.ts",
-        "src/sessions/types.ts",
-    ] {
-        tool(&mut lot, "Read", json!({ "file_path": file }));
-    }
-    said(
-        &mut lot,
-        "La page programme appelle le chargement à trois endroits. Je garde la première réponse \
-         et je la donne aux deux autres.",
-    );
-    tool(
-        &mut lot,
-        "Edit",
-        json!({ "file_path": "src/sessions/loader.ts",
-                "old_string": "return fetchSessions(eventId);",
-                "new_string": "return remember(eventId, () => fetchSessions(eventId));" }),
-    );
-    tool(
-        &mut lot,
-        "Bash",
-        json!({ "command": "npm test -- sessions", "description": "Lance les tests des sessions" }),
-    );
-    said(
-        &mut lot,
-        "Les tests passent. Je dois choisir combien de temps garder la liste : je te pose la \
-         question.",
-    );
-    let mut lead = Vec::new();
-    said(
-        &mut lead,
-        "Les lots 1 à 4 sont fusionnés. Les lots 5 et 6 avancent en même temps : ils ne touchent \
-         pas les mêmes fichiers.",
-    );
-    let mut startup = Vec::new();
-    tool(
-        &mut startup,
-        "Edit",
-        json!({ "file_path": "src/app/boot.ts" }),
-    );
-    said(
-        &mut startup,
-        "Le menu se charge après la page. J'attends la fin de la relecture pour ranger le code.",
-    );
-    for (n, entry) in lot.iter_mut().enumerate() {
-        entry.ts = mock_ago((58 - 6 * n as i64) * 60);
-    }
-    vec![
-        ("lot-6".into(), lot),
-        ("chantier".into(), lead),
-        ("lot-5".into(), startup),
-    ]
 }
 
 /// The sessions of [`BIG_TASK`].

@@ -139,5 +139,8 @@ app_icons! {
     // Concierge (spec §17): its settings page and the Board panel.
     Concierge,
     ChevronUp,
+    // The conversation of an agent.
+    Pictures,
+    Waiting,
     Spinner,
 }

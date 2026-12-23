@@ -6,7 +6,7 @@ use honeypot_client::{DiffData, DiffKind, DiffLine};
 const LONGEST: usize = 1_000;
 
 /// A line as it is drawn: no tab character (the fonts have none), not too long.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     let text = text.trim_end_matches('\r');
     let mut out = String::with_capacity(text.len().min(LONGEST));
     for (n, c) in text.chars().enumerate() {

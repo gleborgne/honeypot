@@ -5,7 +5,11 @@
 mod agents;
 mod blocks;
 mod documents;
+mod edit_diff;
+mod pieces;
 mod progress;
+mod talk;
+mod tool_line;
 mod work;
 
 use honeypot_i18n::{tr, trf};
@@ -15,13 +19,16 @@ use jiff::tz::TimeZone;
 use crate::viewmodel;
 
 pub use agents::{
-    AgentGroup, AgentRow, AgentState, Place, agent_groups, agent_inbox, agent_title, find_agent,
-    harness_title,
+    AgentGroup, AgentRow, AgentState, Place, agent_groups, agent_inbox, agent_places, agent_title,
+    find_agent, harness_title,
 };
 pub use blocks::{Block, blocks};
 pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_text};
+pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments, task_segments, task_summary};
-pub use work::{ToolLine, Work, work};
+pub use talk::{Hit, Mark, Shown, Talk, Turn, WrittenFile, talk};
+pub use tool_line::{Detail, Outcome, Picture, ToolLine, Verb, failures, tools_title};
+pub use work::Work;
 
 /// "9:14" today, "yesterday at 16:05", then the date.
 pub fn stamp(at: Timestamp, now: Timestamp) -> String {
@@ -60,5 +67,7 @@ fn one_line(text: &str) -> String {
         .to_owned()
 }
 
+#[cfg(test)]
+mod talk_tests;
 #[cfg(test)]
 mod tests;

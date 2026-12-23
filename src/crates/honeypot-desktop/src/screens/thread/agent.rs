@@ -1,26 +1,36 @@
-//! The tab of one agent: what it was asked, what it says, the tools it uses (folded), and a box
-//! to write to it.
+//! The tab of one agent: where it is in its work, the conversation, and a box to write to it.
+//! The blocks of the conversation are in `agent_talk` and `agent_tools`, the ways to move in it in
+//! `agent_map` and `agent_search`.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use honeypot_core::{AgentRef, PlanStatus};
+use honeypot_core::{AgentRef, PlanStatus, Progress};
 use jiff::Timestamp;
 
-use super::page_parts::{PAGE_SIDE, agent_state, follow, older, page_heading, segment_line};
+use super::agent_talk::{self, Reader};
+use super::page_parts::{COLUMN, PAGE_SIDE, agent_state, follow, older, segment_line};
+use super::reading::{self, Jump};
 use super::state::message_box;
-use super::talk;
+use super::{agent_map, agent_search, talk};
 use crate::app::Shell;
-use crate::screens::board::mono_label;
 use crate::screens::conversation;
-use honeypot_client::AttachmentSource;
 use honeypot_client::board::TaskAgent;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::{tr, trf};
-use honeypot_ui::markdown::markdown;
+use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, AgentState, Work};
+use honeypot_view::thread::{self as model, AgentState, Piece, Talk, Work};
 use honeypot_view::viewmodel;
+
+/// Height of the line over the conversation.
+const HEAD: f32 = 52.;
+
+/// Space over each block.
+const BLOCK_GAP: f32 = 18.;
+
+/// From this far from the end, a button brings back to it.
+const FAR: f32 = 200.;
 
 pub fn render(
     shell: &mut Shell,
@@ -29,144 +39,344 @@ pub fn render(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let now = Timestamp::now();
     let agent = model::find_agent(&shell.thread.runs, id).cloned();
     let state = agent_state(shell, id);
+    let working = state == Some(AgentState::Working);
     let tab = Tab::Agent(id.clone());
-    let work = shell
-        .thread
-        .page(&tab)
-        .transcript
-        .as_ref()
-        .map(|t| model::work(&t.entries, now));
-    let head = div()
-        .flex()
-        .flex_none()
-        .flex_col()
-        .gap_2()
-        .pt_5()
-        .pb_4()
-        .px(px(PAGE_SIDE))
-        .border_b_1()
-        .border_color(c(theme::BORDER))
-        .child(page_heading(model::agent_title(&shell.thread.runs, id)))
-        .children(agent.as_ref().map(|agent| identity(agent, state)))
-        .children(
-            agent
-                .as_ref()
-                .and_then(|agent| steps(shell, &tab, agent, state, cx)),
-        );
+    let worktree = agent.as_ref().and_then(|a| a.worktree.as_deref());
+    let roots = model::agent_places(&shell.thread.places, id, worktree)
+        .into_iter()
+        .map(|place| place.path.clone())
+        .collect();
+    let talk = reading::read(shell, &tab, id, working, roots, window);
+    // What this agent waits for, at the end of its work.
+    let asks = talk::asks_of(shell, row, id, window, cx);
+    let live = agent.as_ref().is_some_and(|a| a.status.is_live());
+    if live {
+        message_box(shell, &tab, window, cx);
+    }
+    let reading = &mut shell.thread.page_mut(&tab).reading;
+    let hold = std::mem::take(&mut reading.hold);
+    let jump = if talk.is_some() {
+        reading.jump.take()
+    } else {
+        None
+    };
 
-    let mut column = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w_full()
-        .gap(px(18.))
-        .px(px(PAGE_SIDE))
-        .py_5();
-    match work {
-        None => column = column.child(muted(tr("ui.project.loading"))),
-        Some(work) => {
-            let empty = work.is_empty();
-            let (skip, more) = older(shell, &tab, work.len(), cx);
-            column = column.children(more);
-            for block in work.into_iter().skip(skip) {
-                column = column.children(work_view(shell, &tab, id, block, cx));
-            }
-            if empty {
-                column = column.child(muted(tr("ui.thread.agent.nothing_yet")));
+    let reader = Reader {
+        shell,
+        tab: &tab,
+        agent: id,
+        working,
+        now: Timestamp::now(),
+    };
+    let scroll = reader.page().scroll.clone();
+    let mut shown = Shown::default();
+    match &talk {
+        None => shown.push(None, muted(tr("ui.project.loading")).into_any_element()),
+        Some(talk) if reader.page().reading.only_pictures => {
+            for moment in agent_talk::gallery(&reader, talk, cx) {
+                shown.push(None, moment);
             }
         }
+        Some(talk) => conversation_of(&reader, talk, jump, &mut shown, cx),
     }
-    // What this agent waits for, at the end of its work.
-    column = column.children(talk::asks_of(shell, row, id, window, cx));
-    if state == Some(AgentState::Working) {
-        column = column.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_color(c(theme::RUNNING))
-                .child(spinner("agent-working"))
-                .child(muted(tr("ui.chats.working"))),
-        );
+    if !reader.page().reading.only_pictures {
+        for ask in asks {
+            shown.push(None, ask);
+        }
+        let last = talk.as_ref().filter(|_| working);
+        if let Some(talk) = last {
+            shown.push(None, running(&reader, talk).into_any_element());
+        }
     }
-    let scroll = shell.thread.page(&tab).scroll.clone();
-    follow(&scroll);
 
-    let live = agent.as_ref().is_some_and(|a| a.status.is_live());
-    let foot = div()
-        .flex()
-        .flex_none()
-        .flex_col()
-        .gap_2()
-        .px(px(PAGE_SIDE))
-        .pt_2()
-        .pb_4();
-    let to = live.then(|| message_box(shell, &tab, window, cx)).flatten();
-    let message = shell.thread.page(&tab).message.as_ref();
-    let foot = if let (Some(to), Some(message)) = (to, message) {
-        foot.child(conversation::write_box(message, "agent-message", &to, cx))
-            .child(muted(tr("ui.thread.agent.also_in_task")))
+    match shown.target {
+        Some(ix) => {
+            scroll.scroll_to_top_of_item(ix);
+            // The map and the button to the end read where this draw scrolled.
+            let shell = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                let _ = shell.update(cx, |_, cx| cx.notify());
+            });
+        }
+        None if hold => {}
+        None => follow(&scroll),
+    }
+    let left = f32::from(scroll.max_offset().y) + f32::from(scroll.offset().y);
+    let current = if left < 60. {
+        talk.as_ref().and_then(|t| t.turns.last()).map(|t| t.seq)
     } else {
-        foot.children(
-            agent
-                .is_some()
-                .then(|| muted(tr("ui.thread.agent.finished"))),
-        )
+        shown.turn_at(scroll.top_item())
     };
+    let pane = scroll.bounds().size;
+    let map = talk
+        .as_ref()
+        .filter(|_| !reader.page().reading.only_pictures)
+        .and_then(|talk| agent_map::map(&reader, talk, current, pane, cx));
+
     div()
         .flex()
         .flex_col()
         .size_full()
-        .child(head)
+        .child(head(&reader, agent.as_ref(), state, cx))
         .child(
             div()
-                .id("agent-scroll")
+                .relative()
+                .flex()
+                .flex_col()
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&scroll)
-                .child(column),
+                .child(
+                    div()
+                        .id("agent-scroll")
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .children(shown.blocks)
+                        .child(div().flex_none().h(px(24.))),
+                )
+                .children(map)
+                .children((left > FAR).then(|| to_the_end(scroll, cx))),
         )
-        .child(foot)
+        .child(foot(&reader, agent.as_ref(), talk.as_deref(), live, cx))
         .into_any_element()
 }
 
-/// "Claude Opus, waits for your answer", then its worktree.
-fn identity(agent: &TaskAgent, state: Option<AgentState>) -> Div {
-    let (color, key) = match state {
-        Some(AgentState::Asks) => (theme::ACCENT, "ui.thread.agent.asks"),
-        Some(AgentState::Working) => (theme::RUNNING, "ui.thread.agent.working"),
-        Some(AgentState::Asleep) => (theme::RUNNING, "ui.thread.agent.asleep"),
-        Some(AgentState::Failed) => (theme::DANGER, "ui.thread.agent.failed"),
-        Some(AgentState::Done) => (theme::SUCCESS, "ui.thread.agent.done"),
-        Some(AgentState::Queued) | None => (theme::TEXT_SUBTLE, "ui.thread.agent.queued"),
+/// The blocks of the page, each a child of the scrolled box: one can scroll to any of them.
+#[derive(Default)]
+struct Shown {
+    blocks: Vec<AnyElement>,
+    /// The turn of each block.
+    turns: Vec<Option<u64>>,
+    /// The block to go to.
+    target: Option<usize>,
+}
+
+impl Shown {
+    fn push(&mut self, turn: Option<u64>, block: AnyElement) {
+        self.turns.push(turn);
+        self.blocks.push(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .w_full()
+                .max_w(px(COLUMN))
+                .px(px(PAGE_SIDE))
+                .pt(px(BLOCK_GAP))
+                .child(block)
+                .into_any_element(),
+        );
+    }
+
+    /// The turn of a block; the ones without a turn go with what is before them.
+    fn turn_at(&self, ix: usize) -> Option<u64> {
+        let upto = &self.turns[..self.turns.len().min(ix + 1)];
+        let before = upto.iter().rev().find_map(|turn| *turn);
+        before.or_else(|| self.turns.iter().find_map(|turn| *turn))
+    }
+}
+
+fn conversation_of(
+    reader: &Reader,
+    talk: &Talk,
+    jump: Option<Jump>,
+    shown: &mut Shown,
+    cx: &mut Context<Shell>,
+) {
+    let reading = &reader.page().reading;
+    let pieces = model::pieces(talk, &reading.opened, reading.since);
+    if pieces.is_empty() && talk.is_empty() {
+        shown.push(
+            None,
+            muted(tr("ui.thread.agent.nothing_yet")).into_any_element(),
+        );
+    }
+    let (mut skip, mut more) = older(reader.shell, reader.tab, pieces.len(), cx);
+    // The last one: the line of a folded turn holds its steps too.
+    let target = jump.and_then(|jump| {
+        pieces.iter().rposition(|(_, piece)| match jump {
+            Jump::Block(seq) => piece.holds(seq),
+            Jump::New => matches!(piece, Piece::New),
+        })
+    });
+    if target.is_some_and(|ix| ix < skip) {
+        (skip, more) = (0, None);
+    }
+    if let Some(more) = more {
+        shown.push(None, more.into_any_element());
+    }
+    for (ix, (seq, piece)) in pieces.iter().enumerate().skip(skip) {
+        if target == Some(ix) {
+            shown.target = Some(shown.blocks.len());
+        }
+        let turn = talk.turns.iter().find(|turn| turn.seq == *seq);
+        let view = agent_talk::piece_view(reader, turn, piece, cx);
+        let view = match reader.outline(piece) {
+            None => view,
+            Some(color) => div()
+                .relative()
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(-6.))
+                        .bottom(px(-6.))
+                        .left(px(-10.))
+                        .right(px(-10.))
+                        .rounded(theme::radius())
+                        .border_1()
+                        .border_color(c(color)),
+                )
+                .child(view)
+                .into_any_element(),
+        };
+        shown.push(Some(*seq), view);
+    }
+    if let Some(files) = agent_talk::files_card(reader, talk, cx) {
+        shown.push(None, files.into_any_element());
+    }
+}
+
+/// "Runs the tests for 42 s": what the agent does at this moment.
+fn running(reader: &Reader, talk: &Talk) -> Div {
+    let since = |at| viewmodel::format_span(viewmodel::seconds_since(at, reader.now));
+    let text = match talk.turns.last() {
+        None => tr("ui.chats.working"),
+        Some(turn) => match turn.running() {
+            Some(line) => trf(
+                "ui.talk.running_for",
+                &[("what", line.doing()), ("time", since(line.at))],
+            ),
+            None => trf("ui.talk.thinking", &[("time", since(turn.last_sign()))]),
+        },
     };
-    let who = agent
-        .harness
-        .as_deref()
-        .map(model::harness_title)
-        .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| agent.name.clone());
     div()
         .flex()
         .items_center()
         .gap(px(10.))
-        .child(status_dot(Some(color)))
-        .child(muted(format!("{who}, {}", tr(key))))
-        .children(agent.worktree.clone().map(mono_label))
+        .text_color(c(theme::RUNNING))
+        .child(spinner("agent-working"))
+        .child(muted(text).min_w_0().truncate())
 }
 
-/// "Step 3 of 5", the pieces, what it does now; the whole list under it on demand.
+fn to_the_end(scroll: ScrollHandle, cx: &mut Context<Shell>) -> Div {
+    div()
+        .absolute()
+        .bottom(px(12.))
+        .left_0()
+        .right_0()
+        .flex()
+        .justify_center()
+        .child(
+            button_with_icon(
+                "to-the-end",
+                AppIcon::MoveDown,
+                tr("ui.talk.end"),
+                BtnKind::Secondary,
+            )
+            .rounded_full()
+            .bg(c(theme::SURFACE))
+            .shadow_md()
+            .occlude()
+            .on_click(cx.listener(move |_, _, _, cx| {
+                scroll.scroll_to_bottom();
+                cx.notify();
+            })),
+        )
+}
+
+/// What the agent is doing, its steps, and at the end of the line the pictures and the search.
+fn head(
+    reader: &Reader,
+    agent: Option<&TaskAgent>,
+    state: Option<AgentState>,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let (color, key) = match state {
+        Some(AgentState::Asks) => (theme::ACCENT, "ui.talk.state.asks"),
+        Some(AgentState::Working) => (theme::RUNNING, "ui.talk.state.working"),
+        Some(AgentState::Asleep) => (theme::RUNNING, "ui.talk.state.asleep"),
+        Some(AgentState::Failed) => (theme::DANGER, "ui.talk.state.failed"),
+        Some(AgentState::Done) => (theme::SUCCESS, "ui.talk.state.done"),
+        Some(AgentState::Queued) | None => (theme::TEXT_SUBTLE, "ui.talk.state.queued"),
+    };
+    let page = reader.page();
+    let search = agent_search::bar(reader, cx);
+    let steps = agent
+        .filter(|_| search.is_none())
+        .and_then(|agent| steps(reader, agent, state, cx));
+    let list = agent
+        .and_then(|agent| agent.progress.as_ref())
+        .filter(|progress| page.show_steps && !progress.steps.is_empty());
+    let only_pictures = page.reading.only_pictures;
+    let (tab, searched) = (reader.tab.clone(), reader.tab.clone());
+    let pictures = icon_button(
+        "agent-pictures",
+        AppIcon::Pictures,
+        tr(if only_pictures {
+            "ui.talk.pictures.back"
+        } else {
+            "ui.talk.pictures"
+        }),
+        IconBtnKind::Ghost,
+    )
+    .aria_selected(only_pictures)
+    .when(only_pictures, |b| b.bg(c(theme::SURFACE_MUTED)))
+    .on_click(cx.listener(move |this, _, _, cx| {
+        let reading = &mut this.thread.page_mut(&tab).reading;
+        reading.only_pictures = !reading.only_pictures;
+        cx.notify();
+    }));
+    let line = div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .h(px(HEAD))
+        .child(status_dot(Some(color)))
+        .child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(tr(key)),
+        )
+        .children(steps);
+    let line = match search {
+        Some(search) => line.child(search),
+        None => line.child(div().flex_1()).child(pictures).child(
+            icon_button(
+                "agent-search",
+                AppIcon::Search,
+                tr("ui.talk.search"),
+                IconBtnKind::Ghost,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                agent_search::open(this, &searched, window, cx)
+            })),
+        ),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .flex_col()
+        .px(px(PAGE_SIDE))
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(line)
+        .children(list.map(step_list))
+}
+
+/// The pieces, "Step 3 of 5, check the page". A click shows the whole list.
 fn steps(
-    shell: &Shell,
-    tab: &Tab,
+    reader: &Reader,
     agent: &TaskAgent,
     state: Option<AgentState>,
     cx: &mut Context<Shell>,
-) -> Option<Div> {
+) -> Option<Stateful<Div>> {
     let progress = agent.progress.as_ref()?;
     let title = match progress.total {
         Some(total) if total > 0 => trf(
@@ -181,323 +391,195 @@ fn steps(
             &[("n", progress.current.to_string())],
         ),
     };
+    let title = match &progress.step {
+        Some(step) => format!("{title}, {step}"),
+        None => title.to_string(),
+    };
     let segments = model::step_segments(progress, state == Some(AgentState::Asks));
-    let open = shell.thread.page(tab).show_steps;
-    let tab = tab.clone();
-    let has_list = !progress.steps.is_empty();
     let line = div()
         .id("agent-steps")
         .flex()
         .items_center()
-        .gap_3()
-        .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .children((!segments.is_empty()).then(|| segment_line(&segments, 26., false)))
-        .children(
-            progress
-                .step
-                .clone()
-                .map(|step| div().min_w_0().truncate().child(step)),
-        );
-    let line = if has_list {
+        .gap(px(10.))
+        .min_w_0()
+        .text_color(c(theme::TEXT_SUBTLE))
+        .children((!segments.is_empty()).then(|| segment_line(&segments, 16., false)))
+        .child(div().min_w_0().truncate().child(title));
+    if progress.steps.is_empty() {
+        return Some(line);
+    }
+    let open = reader.page().show_steps;
+    let tab = reader.tab.clone();
+    Some(
         focusable(line)
             .cursor_pointer()
             .role(Role::Button)
+            .aria_label(tr("ui.talk.steps"))
             .aria_expanded(open)
+            .hover(|s| s.text_color(c(theme::TEXT)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let page = this.thread.page_mut(&tab);
                 page.show_steps = !page.show_steps;
                 cx.notify();
             }))
-            .child(icon(
+            .child(div().flex_none().child(icon(
                 if open {
                     AppIcon::ChevronUp
                 } else {
                     AppIcon::ChevronDown
                 },
                 ICON_SMALL,
-            ))
-    } else {
-        line
-    };
-    let mut block = div().flex().flex_col().gap_2().pt_2().child(line);
-    if open && has_list {
-        for step in &progress.steps {
+            ))),
+    )
+}
+
+fn step_list(progress: &Progress) -> Stateful<Div> {
+    div()
+        .id("agent-step-list")
+        .flex()
+        .flex_col()
+        .gap_2()
+        .pb_4()
+        .max_h(px(260.))
+        .overflow_y_scroll()
+        .children(progress.steps.iter().map(|step| {
             let (name, color) = match step.status {
                 PlanStatus::Completed => (AppIcon::CircleCheck, theme::SUCCESS),
                 PlanStatus::InProgress => (AppIcon::Doing, theme::RUNNING),
                 PlanStatus::Pending => (AppIcon::CircleTodo, theme::TEXT_SUBTLE),
             };
-            block = block.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(icon_colored(name, ICON, color))
-                    .child(div().min_w_0().child(step.title.clone())),
-            );
-        }
-    }
-    Some(block)
-}
-
-/// Longest instruction shown whole, in characters.
-const LONG_ORDER: usize = 700;
-
-fn work_view(
-    shell: &Shell,
-    tab: &Tab,
-    agent: &AgentRef,
-    block: Work,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let stamp_line = |stamp: String| {
-        div()
-            .text_size(px(theme::TEXT_META))
-            .text_color(c(theme::TEXT_SUBTLE))
-            .child(stamp)
-    };
-    let markdown = |seq: u64, text: String| {
-        markdown(SharedString::from(format!("work-{seq}")), text).selectable(true)
-    };
-    Some(match block {
-        Work::Order {
-            seq,
-            text,
-            stamp,
-            first,
-        } => {
-            let key = if first {
-                "ui.thread.agent.order"
-            } else {
-                "ui.thread.agent.order_more"
-            };
-            let long = text.chars().count() > LONG_ORDER;
-            let open = !long || shell.thread.page(tab).opened.contains(&seq);
-            let body = div().min_w_0().child(markdown(seq, text));
-            let body = if open {
-                body
-            } else {
-                body.max_h(px(160.)).overflow_hidden()
-            };
             div()
                 .flex()
-                .flex_col()
-                .gap_1()
-                .px(px(14.))
-                .py_3()
-                .rounded(theme::radius())
-                .bg(c(theme::SURFACE_MUTED))
-                .child(stamp_line(trf(key, &[("time", stamp)]).into()))
-                .child(body)
-                .children(long.then(|| {
-                    div().flex().child(
-                        button(
-                            SharedString::from(format!("order-{seq}")),
-                            tr(if open {
-                                "ui.thread.show_less"
-                            } else {
-                                "ui.thread.show_more"
-                            }),
-                            BtnKind::Ghost,
-                        )
-                        .on_click(toggles(tab, seq, cx)),
-                    )
-                }))
-                .into_any_element()
-        }
-        Work::Said { seq, text, stamp } => div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .gap_0p5()
-            .child(stamp_line(stamp))
-            .child(markdown(seq, text))
-            .into_any_element(),
-        Work::Human {
-            seq,
-            text,
-            images,
-            stamp,
-            waiting,
-            concierge,
-        } => {
-            let who = tr(if concierge {
-                "ui.thread.concierge"
-            } else {
-                "ui.thread.you"
-            });
-            let source = AttachmentSource::Execution(agent.execution.clone());
-            let mut pictures = div().flex().flex_wrap().justify_end().gap_2();
-            for (ix, image) in images.iter().enumerate() {
-                pictures = pictures.child(conversation::sent_image(
-                    SharedString::from(format!("work-image-{seq}-{ix}")),
-                    &source,
-                    image,
-                    &shell.store.thumbs,
-                    cx,
-                ));
-            }
-            div()
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap_1p5()
-                .child(stamp_line(format!("{who}, {stamp}")))
-                .children((!text.is_empty()).then(|| {
-                    div()
-                        .max_w(px(560.))
-                        .px_4()
-                        .py(px(10.))
-                        .rounded(theme::radius())
-                        .bg(c(theme::SURFACE_MUTED))
-                        .child(text)
-                }))
-                .children((!images.is_empty()).then_some(pictures))
-                .children(waiting.then(|| stamp_line(tr("ui.chats.waiting").into())))
-                .into_any_element()
-        }
-        Work::Tools { seq, title, lines } => {
-            let open = shell.thread.page(tab).opened.contains(&seq);
-            let failed = lines.iter().any(|l| l.failed);
-            let head = focusable(
-                div()
-                    .id(SharedString::from(format!("tools-{seq}")))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .min_h(px(TALL))
-                    .px_3()
-                    .cursor_pointer()
-                    .role(Role::Button)
-                    .aria_label(title.clone())
-                    .aria_expanded(open)
-                    .on_click(toggles(tab, seq, cx)),
-            )
-            .children(failed.then(|| icon_colored(AppIcon::CircleAlert, ICON_SMALL, theme::DANGER)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(theme::MONO)
-                    .text_size(px(theme::TEXT_SECONDARY))
-                    .child(title),
-            )
-            .child(icon(
-                if open {
-                    AppIcon::ChevronUp
-                } else {
-                    AppIcon::ChevronDown
-                },
-                ICON_SMALL,
-            ));
-            let mut block = card().overflow_hidden().child(head);
-            if open {
-                for line in lines {
-                    block = block.child(tool_line(line));
-                }
-            }
-            block.into_any_element()
-        }
-        // Still open: its card is at the end.
-        Work::Permission { allowed: None, .. } => return None,
-        Work::Permission {
-            text,
-            allowed: Some(allowed),
-            ..
-        } => div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(icon_colored(
-                AppIcon::Permission,
-                ICON_SMALL,
-                theme::TEXT_SUBTLE,
-            ))
-            .child(muted(text).min_w_0().truncate())
-            .child(if allowed {
-                tag(tr("ui.thread.agent.allowed"), viewmodel::TagKind::Ok)
-            } else {
-                tag(tr("ui.thread.agent.denied"), viewmodel::TagKind::Bad)
-            })
-            .into_any_element(),
-        Work::Error { text, .. } => div()
-            .px_3()
-            .py_2()
-            .rounded(theme::radius())
-            .bg(c(theme::DANGER_BG))
-            .text_color(c(theme::DANGER))
-            .child(text)
-            .into_any_element(),
-    })
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .child(icon_colored(name, ICON, color))
+                .child(div().min_w_0().child(step.title.clone()))
+        }))
 }
 
-/// A click that folds or unfolds one block of the page.
-fn toggles(
-    tab: &Tab,
-    seq: u64,
+/// The messages which wait, the message box, and where the agent works.
+fn foot(
+    reader: &Reader,
+    agent: Option<&TaskAgent>,
+    talk: Option<&Talk>,
+    live: bool,
     cx: &mut Context<Shell>,
-) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    let tab = tab.clone();
-    cx.listener(move |this: &mut Shell, _: &ClickEvent, _, cx| {
-        let opened = &mut this.thread.page_mut(&tab).opened;
-        if !opened.remove(&seq) {
-            opened.insert(seq);
-        }
-        cx.notify();
-    })
-}
-
-/// One tool call: what it did, then what it gave back.
-fn tool_line(line: model::ToolLine) -> Div {
-    div()
+) -> Div {
+    let column = div()
         .flex()
         .flex_col()
-        .gap_1p5()
-        .px_3()
-        .py_2()
-        .border_t_1()
-        .border_color(c(theme::BORDER))
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap_2()
-                .child(div().flex_none().mt(px(2.)).child(icon_colored(
-                    conversation::tool_icon(&line.tool),
-                    ICON_SMALL,
-                    if line.failed {
-                        theme::DANGER
-                    } else {
-                        theme::TEXT_SUBTLE
-                    },
-                )))
-                .child(
-                    div()
-                        .min_w_0()
-                        .font_family(theme::MONO)
-                        .text_size(px(theme::TEXT_META))
-                        .child(viewmodel::tool_use_text(&line.tool)),
-                ),
-        )
-        .children(line.output.map(|output| {
-            div()
-                .p_2()
-                .overflow_hidden()
-                .rounded(px(6.))
-                .bg(c(theme::SURFACE_SOFT))
-                .font_family(theme::MONO)
-                .text_size(px(theme::TEXT_META))
-                .text_color(c(if line.failed {
-                    theme::DANGER
-                } else {
-                    theme::TEXT_STRONG_MUTED
-                }))
-                .child(output)
-        }))
+        .w_full()
+        .max_w(px(COLUMN))
+        .px(px(PAGE_SIDE))
+        .pt_2()
+        .pb_3();
+    let message = reader.page().message.as_ref().filter(|_| live);
+    let column = match (message, &reader.shell.thread.task) {
+        (Some(message), Some(task)) => {
+            let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
+            column
+                .children(talk.and_then(waiting))
+                .child(conversation::write_box(message, "agent-message", &to, cx))
+        }
+        _ => column.children(agent.map(|_| muted(tr("ui.thread.agent.finished")))),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .justify_center()
+        .child(column.children(agent.map(|agent| place_line(reader, agent))))
+}
+
+/// What the human wrote and the agent has not read yet, on top of the message box.
+fn waiting(talk: &Talk) -> Option<Div> {
+    if talk.waiting.is_empty() {
+        return None;
+    }
+    let rows = talk.waiting.iter().filter_map(|work| match work {
+        Work::Human { text, images, .. } => Some(if text.is_empty() {
+            trn("ui.talk.turn.pictures", images.len()).to_string()
+        } else {
+            text.lines().next().unwrap_or_default().to_owned()
+        }),
+        _ => None,
+    });
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .mx_3()
+            .px(px(14.))
+            .py(px(10.))
+            .rounded_t(theme::radius_section())
+            .border_t_1()
+            .border_l_1()
+            .border_r_1()
+            .border_color(c(theme::BORDER))
+            .bg(c(theme::SURFACE_SOFT))
+            .child(
+                div()
+                    .text_size(px(theme::TEXT_META))
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(trn("ui.talk.waiting", talk.waiting.len())),
+            )
+            .children(rows.map(|text| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icon_colored(
+                        AppIcon::Waiting,
+                        ICON_SMALL,
+                        theme::TEXT_SUBTLE,
+                    ))
+                    .child(div().min_w_0().truncate().child(text))
+            })),
+    )
+}
+
+/// The project, the branch, and which agent it is.
+fn place_line(reader: &Reader, agent: &TaskAgent) -> Div {
+    let part = |name: AppIcon, text: String, mono: bool| {
+        div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .gap_1p5()
+            .child(icon_colored(name, ICON_SMALL, theme::TEXT_SUBTLE))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(mono, |d| d.font_family(theme::MONO))
+                    .child(text),
+            )
+    };
+    let harness = agent
+        .harness
+        .as_deref()
+        .map(model::harness_title)
+        .filter(|name| !name.is_empty());
+    let mut line = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_4()
+        .gap_y_1()
+        .pt(px(10.))
+        .px(px(10.))
+        .text_size(px(theme::TEXT_META))
+        .text_color(c(theme::TEXT_SUBTLE));
+    for place in reader.places() {
+        let name = place
+            .project
+            .as_ref()
+            .map_or_else(|| place.name.clone(), ToString::to_string);
+        let branch = place.git.as_ref().and_then(|git| git.branch.clone());
+        line = line
+            .child(part(AppIcon::Folder, name, false))
+            .children(branch.map(|branch| part(AppIcon::Branch, branch, true)));
+    }
+    line.children(harness.map(|name| part(AppIcon::Agent, name, false)))
 }

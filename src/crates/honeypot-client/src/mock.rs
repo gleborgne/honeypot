@@ -29,7 +29,7 @@ use executions::{demo_reason, execution_view};
 use sample::{
     azure_lanes, azure_steps, clock, converse, derived_steps, sample_agent_chats, sample_chats,
     sample_decisions, sample_diff, sample_log, sample_orchestrations, sample_png, sample_tasks,
-    sample_verdict_criteria, say, synth_log_entry, task, theme_diff, tool,
+    sample_verdict_criteria, synth_log_entry, task, theme_diff,
 };
 
 pub struct MockClient {

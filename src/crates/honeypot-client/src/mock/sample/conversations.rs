@@ -30,6 +30,7 @@ pub(in crate::mock) fn tool(
             input,
             output: None,
             is_error: false,
+            ended_at: None,
         },
     );
 }

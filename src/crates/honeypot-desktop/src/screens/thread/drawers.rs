@@ -33,6 +33,12 @@ impl Drawer {
             .is_some_and(prefs::drawer_open)
     }
 
+    pub(super) fn open(self) {
+        if let Some(ix) = Self::ALL.iter().position(|drawer| *drawer == self) {
+            prefs::set_drawer_open(ix, true);
+        }
+    }
+
     fn title(self) -> SharedString {
         match self {
             Self::Agents => tr("ui.thread.agents.title"),

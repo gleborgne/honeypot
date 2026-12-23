@@ -96,7 +96,7 @@ pub fn slashed(path: &str) -> String {
 }
 
 /// A file path relative to the chat's home folder when it lies inside it.
-fn relative_to_home(path: &str, home: &str) -> String {
+pub fn relative_to(path: &str, home: &str) -> String {
     let (path, home) = (slashed(path), slashed(home));
     if !home.is_empty() {
         let (p, h) = (path.to_ascii_lowercase(), home.to_ascii_lowercase());
@@ -127,7 +127,7 @@ pub fn chat_changed(entries: &[TranscriptEntry], home: &str) -> Vec<(String, Fil
             continue;
         };
         let lower = tool.to_ascii_lowercase();
-        let path = relative_to_home(path, home);
+        let path = relative_to(path, home);
         let known = seen.contains(&path);
         if !is_write_tool(&lower) {
             if matches!(tool_use(tool, input), ToolUse::Read(_)) && !known {

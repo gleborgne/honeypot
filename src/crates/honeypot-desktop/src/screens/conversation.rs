@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::*;
 
 use crate::app::Shell;
@@ -52,7 +52,7 @@ impl WriteTo {
 }
 
 pub struct Composer {
-    pub input: Entity<InputState>,
+    pub input: Entity<TextareaState>,
     pub images: Vec<ImageAttachment>,
     /// One preview per picked image, in the same order (built once, not at each frame).
     previews: Vec<Arc<Image>>,
@@ -67,12 +67,18 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        // Enter sends, Shift+Enter goes to the next line.
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 8)
+                .submit_on_enter(true)
+                .placeholder(placeholder)
+        });
         cx.subscribe_in(
             &input,
             window,
             move |shell: &mut Shell, _, event: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = event {
+                if let InputEvent::PressEnter { shift: false, .. } = event {
                     to.send(shell, window, cx);
                 }
             },
@@ -255,7 +261,7 @@ pub fn render(
     )
 }
 
-/// The message box of a task: one large field with the paperclip inside, and a round "send".
+/// The message box of a task: a card with the text on top, the paperclip and "send" under it.
 pub fn write_box(
     composer: &Composer,
     id: &'static str,
@@ -267,44 +273,36 @@ pub fn write_box(
         .flex()
         .flex_none()
         .flex_col()
-        .gap_2()
-        .children(image_chips(composer, id, to, cx))
+        .rounded(theme::radius_section())
+        .border_1()
+        .border_color(c(theme::BORDER_STRONG))
+        .bg(c(theme::SURFACE))
+        .children(image_chips(composer, id, to, cx).map(|chips| chips.px_3().pt_3()))
+        .child(
+            div()
+                .min_w_0()
+                .px_1()
+                .pt_1p5()
+                .child(text_input(composer, to, cx).appearance(false)),
+        )
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(10.))
+                .justify_between()
+                .px_2()
+                .pb_2()
                 .child(
-                    div()
-                        .flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .h(px(48.))
-                        .pl_1()
-                        .pr_1p5()
-                        .rounded(theme::radius())
-                        .border_1()
-                        .border_color(c(theme::BORDER_STRONG))
-                        .bg(c(theme::SURFACE))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(text_input(composer, to, cx).appearance(false)),
-                        )
-                        .child(
-                            square_button(
-                                SharedString::from(format!("{id}-attach")),
-                                AppIcon::Attach,
-                                vec![tr("ui.icons.attach_image")],
-                                SquareKind::Ghost,
-                            )
-                            .size(px(38.))
-                            .on_click(cx.listener(
-                                move |_, _, window, cx| pick_files(attach.clone(), window, cx),
-                            )),
-                        ),
+                    square_button(
+                        SharedString::from(format!("{id}-attach")),
+                        AppIcon::Attach,
+                        vec![tr("ui.icons.attach_image")],
+                        SquareKind::Ghost,
+                    )
+                    .size(px(36.))
+                    .on_click(
+                        cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)),
+                    ),
                 )
                 .child(
                     square_button(
@@ -313,8 +311,7 @@ pub fn write_box(
                         vec![tr("ui.chats.send")],
                         SquareKind::Primary,
                     )
-                    .size(px(48.))
-                    .rounded(theme::radius())
+                    .size(px(36.))
                     .on_click(
                         cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)),
                     ),
@@ -383,10 +380,10 @@ fn image_chips(
 }
 
 /// The text field; an image pasted in it joins the message.
-fn text_input(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Input {
+fn text_input(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Textarea {
     let weak = cx.weak_entity();
     let to = to.clone();
-    Input::new(&composer.input).on_paste(move |item, _, app| {
+    Textarea::new(&composer.input).on_paste(move |item, _, app| {
         let images = clipboard_images(item);
         if images.is_empty() {
             return false;
@@ -420,7 +417,12 @@ fn thumbnail(
             shell.lightbox = Some(Arc::clone(&large));
             cx.notify();
         }))
-        .child(img(image).size_full().object_fit(ObjectFit::Cover))
+        .child(
+            img(image)
+                .size_full()
+                .rounded(theme::radius_small())
+                .object_fit(ObjectFit::Cover),
+        )
 }
 
 /// A sent image: its thumbnail once fetched, a placeholder while loading, its name if it

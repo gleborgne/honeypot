@@ -24,6 +24,8 @@ struct Prefs {
     column_folded: Option<bool>,
     /// The open sections of that column: agents, git, files.
     drawers: [bool; 3],
+    /// The last place read in the conversation of each agent, the latest read at the end.
+    last_seen: Vec<(String, u64)>,
 }
 
 impl Default for Prefs {
@@ -35,6 +37,7 @@ impl Default for Prefs {
             tasks_folded: None,
             column_folded: None,
             drawers: [true, false, false],
+            last_seen: Vec::new(),
         }
     }
 }
@@ -168,9 +171,47 @@ pub fn set_drawer_open(ix: usize, open: bool) {
     save(&st);
 }
 
+/// Agents whose last place read is kept.
+const SEEN_AGENTS: usize = 300;
+
+/// The last place the human read in this conversation; `None`: never opened.
+pub fn last_seen(agent: &str) -> Option<u64> {
+    let mut st = state();
+    load(&mut st);
+    let seen = &st.prefs.last_seen;
+    seen.iter()
+        .find(|(name, _)| name == agent)
+        .map(|(_, at)| *at)
+}
+
+pub fn set_last_seen(agent: &str, at: u64) {
+    let mut st = state();
+    load(&mut st);
+    let seen = &mut st.prefs.last_seen;
+    seen.retain(|(name, _)| name != agent);
+    seen.push((agent.to_owned(), at));
+    let extra = seen.len().saturating_sub(SEEN_AGENTS);
+    seen.drain(..extra);
+    save(&st);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_place_read_is_kept_for_the_latest_agents() {
+        keep_in_memory();
+        assert_eq!(last_seen("run/old"), None);
+        set_last_seen("run/old", 4);
+        set_last_seen("run/old", 7);
+        assert_eq!(last_seen("run/old"), Some(7));
+        for n in 0..SEEN_AGENTS {
+            set_last_seen(&format!("run/{n}"), 1);
+        }
+        assert_eq!(last_seen("run/old"), None);
+        assert_eq!(last_seen("run/0"), Some(1));
+    }
 
     #[test]
     fn a_folded_digest_is_remembered_until_a_newer_one_comes() {

@@ -709,6 +709,7 @@ dependencies = [
 name = "honeypot-view"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "honeypot-client",
  "honeypot-config",
  "honeypot-core",

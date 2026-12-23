@@ -2,19 +2,23 @@
 
 use gpui_kit::*;
 
-use super::{agent, documents, file_editor, file_page, home, open_tab, reload, tab_bar};
+use super::{
+    agent, agent_search, documents, file_editor, file_page, home, open_tab, reload, tab_bar,
+};
 use crate::app::{Shell, primary};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::{Tab, Tabs};
 
-actions!(thread, [CloseTab, NextTab, PreviousTab]);
+actions!(thread, [CloseTab, NextTab, PreviousTab, Find]);
 
-/// Ctrl+W closes the tab, Ctrl+Tab goes round the tabs of the pane.
+/// Ctrl+W closes the tab, Ctrl+Tab goes round the tabs of the pane, Ctrl+F searches in the
+/// conversation of an agent.
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some("Thread");
     vec![
         KeyBinding::new(primary!("w"), CloseTab, ctx),
+        KeyBinding::new(primary!("f"), Find, ctx),
         KeyBinding::new("ctrl-tab", NextTab, ctx),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, ctx),
     ]
@@ -24,6 +28,12 @@ pub(super) fn on_keys(page: Div, cx: &mut Context<Shell>) -> Div {
     page.on_action(cx.listener(|this, _: &CloseTab, window, cx| {
         let tab = this.thread.tabs().active().clone();
         file_editor::close_tab(this, &tab, window, cx);
+    }))
+    .on_action(cx.listener(|this, _: &Find, window, cx| {
+        let tab = this.thread.tabs().active().clone();
+        if matches!(tab, Tab::Agent(_)) {
+            agent_search::open(this, &tab, window, cx);
+        }
     }))
     .on_action(cx.listener(|this, _: &NextTab, _, cx| change(this, |tabs| tabs.step(1), cx)))
     .on_action(cx.listener(|this, _: &PreviousTab, _, cx| change(this, |tabs| tabs.step(-1), cx)))

@@ -49,6 +49,9 @@ pub enum TranscriptItem {
         output: Option<serde_json::Value>,
         #[serde(default)]
         is_error: bool,
+        /// When the result came.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ended_at: Option<Timestamp>,
     },
     Permission {
         request: RequestId,
@@ -166,6 +169,7 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                         input: input.clone(),
                         output: None,
                         is_error: false,
+                        ended_at: None,
                     },
                 );
                 if let Some(id) = call_id {
@@ -182,11 +186,13 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                     && let TranscriptItem::ToolCall {
                         output: o,
                         is_error: e,
+                        ended_at,
                         ..
                     } = &mut out[i].item
                 {
                     *o = Some(output.clone());
                     *e = *is_error;
+                    *ended_at = Some(env.ts);
                 }
             }
             ExecutionEvent::PermissionRequested {
@@ -388,7 +394,8 @@ mod tests {
             .collect();
         assert_eq!(items.len(), 6);
         assert!(
-            matches!(&items[1], TranscriptItem::ToolCall { output: Some(o), .. } if o == "content")
+            matches!(&items[1], TranscriptItem::ToolCall { output: Some(o), ended_at: Some(at), .. }
+                if o == "content" && *at == events[4].ts)
         );
         assert!(matches!(
             &items[2],

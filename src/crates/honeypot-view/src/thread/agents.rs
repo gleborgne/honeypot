@@ -1,5 +1,6 @@
 //! The agents of a task: their rows, grouped by worktree or as a mailbox.
 
+use honeypot_client::TaskPlace;
 use honeypot_client::board::{RunAgents, TaskAgent, TaskThread};
 use honeypot_core::projection::ThreadItem;
 use honeypot_core::{AgentRef, AgentRunStatus, ExecutionId, Progress, RequestId};
@@ -259,4 +260,20 @@ pub fn harness_title(harness: &str) -> String {
         .map(word)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The folders where an agent works. An agent which is over is not in the state of git any more:
+/// `worktree`, its own, finds its folder.
+pub fn agent_places<'a>(
+    places: &'a [TaskPlace],
+    agent: &AgentRef,
+    worktree: Option<&str>,
+) -> Vec<&'a TaskPlace> {
+    let works_in = |p: &&TaskPlace| p.git.as_ref().is_some_and(|g| g.agents.contains(agent));
+    let live: Vec<_> = places.iter().filter(works_in).collect();
+    if !live.is_empty() {
+        return live;
+    }
+    let own = |p: &&TaskPlace| worktree == Some(p.name.as_str());
+    places.iter().filter(own).collect()
 }

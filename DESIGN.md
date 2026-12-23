@@ -104,9 +104,19 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   sentence, then two tabs: **Conversation** and **Description**.
 - **Conversation**: one thread for the whole task (you, the concierge, the agents, documents,
   questions and their answers). Decisions are answered in place. A message box writes to the task.
-- **Agent**: its work opens in place of the conversation, with a back button and a
-  "task › agent" trail. What it was asked, what it says, its tools (folded), and a box to write
-  to it while it lives; those messages also show in the task's thread.
+- **Agent**: its work opens in a tab, next to the conversation or beside another agent.
+  - Head: its state, its steps ("Step 3 of 5, …", a click lists them all), the pictures only, the
+    search (Ctrl+F; Enter goes to the match before, Shift+Enter to the next one, Escape closes).
+  - What it was asked is a card, what you wrote a bubble at right, what it answers plain text
+    with its time and a copy button. A line marks what is new since your last visit.
+  - The work of a finished turn is one folded line ("Worked 49 s, 6 actions, 1 failed"). Unfolded,
+    one row per tool: a file opens its changes in colours, a command its output. Failures are red.
+  - After a turn, one card lists the changed files.
+  - At right, one tick per message: hover shows the map of the conversation, a click goes there.
+    "Go to the end" shows as soon as you scroll up.
+  - Foot: your messages the agent has not read yet, the box to write to it while it lives (Enter
+    sends, Shift+Enter makes a new line), then its project, branch and model. Those messages also
+    show in the task's thread.
 - **Description**: the description, then the documents the agents published, their notes
   (folded), the linked projects, the name and criteria, and "Delete the task". A document opens in
   place too: its points to handle, or its text.

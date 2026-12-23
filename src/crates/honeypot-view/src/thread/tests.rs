@@ -1,6 +1,4 @@
-use super::work::{OUTPUT_LINES, output_text};
 use super::*;
-use honeypot_client::ServiceClient;
 use honeypot_client::board::BoardClient;
 use honeypot_client::board::TaskThread;
 use honeypot_client::mock::MockClient;
@@ -116,37 +114,6 @@ fn a_held_question_does_not_wait_for_the_human() {
             .iter()
             .any(|b| matches!(b, Block::Ask { held: Some(_), .. }))
     );
-}
-
-#[test]
-fn tool_calls_in_a_row_fold_in_one_block() {
-    let (mock, task) = big();
-    let exec = mock.task_agents(&task).unwrap()[0].execution.clone();
-    let entries = mock.transcript(&exec, "lot-6").unwrap().entries;
-    let all = work(&entries, Timestamp::now());
-    let tools: Vec<usize> = all
-        .iter()
-        .filter_map(|w| match w {
-            Work::Tools { lines, title, .. } => {
-                assert!(!title.is_empty());
-                Some(lines.len())
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(tools, [3, 2]);
-}
-
-#[test]
-fn an_output_is_cut_and_says_so() {
-    let long = (0..40)
-        .map(|n| n.to_string())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let text = output_text(&serde_json::json!([{ "type": "text", "text": long }])).unwrap();
-    assert_eq!(text.lines().count(), OUTPUT_LINES + 1);
-    assert_eq!(output_text(&serde_json::json!("  ")), None);
-    assert_eq!(output_text(&serde_json::json!({ "ok": true })), None);
 }
 
 #[test]

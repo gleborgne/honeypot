@@ -19,9 +19,14 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row};
 use honeypot_view::branches::Step;
 use honeypot_view::tabs::Tab;
+use honeypot_view::thread::Fold;
 
 mod agent;
 mod agent_list;
+mod agent_map;
+mod agent_search;
+mod agent_talk;
+mod agent_tools;
 mod documents;
 mod drawers;
 mod file_editor;
@@ -32,6 +37,7 @@ mod git_drawer;
 mod home;
 mod page_parts;
 mod panes;
+mod reading;
 mod state;
 mod tab_bar;
 mod talk;
@@ -85,7 +91,11 @@ pub fn reload(shell: &mut Shell) {
             Tab::Agent(agent) => {
                 let read = client.transcript(&agent.execution, &agent.agent);
                 if let Some(transcript) = shell.store.keep(read) {
-                    st.page_mut(&tab).transcript = Some(transcript);
+                    let page = st.page_mut(&tab);
+                    if page.transcript.as_ref() != Some(&transcript) {
+                        page.transcript = Some(transcript);
+                        page.reading.forget_talk();
+                    }
                 }
             }
             Tab::Document(name) => {
@@ -132,7 +142,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
     );
     let agent = |shell: &Shell, part: &str| {
         shell.thread.runs.iter().find_map(|run| {
-            let agent = run.agents.iter().find(|a| a.id.contains(part))?;
+            let agent = run.agents.iter().find(|a| a.id.ends_with(part))?;
             Some(Tab::Agent(AgentRef {
                 execution: run.execution.clone(),
                 agent: agent.id.clone(),
@@ -144,6 +154,22 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
         "thread-agent" => {
             if let Some(tab) = agent(shell, "lot-6") {
                 open_tab(shell, tab, cx);
+            }
+        }
+        // Its conversation: at work, searched, unfolded, its pictures, its map, what is new.
+        "thread-agent-working" => {
+            if let Some(tab) = agent(shell, "lot-5") {
+                open_tab(shell, tab, cx);
+            }
+        }
+        "thread-agent-search"
+        | "thread-agent-open"
+        | "thread-agent-pictures"
+        | "thread-agent-map"
+        | "thread-agent-new" => {
+            if let Some(tab) = agent(shell, "lot-6") {
+                open_tab(shell, tab.clone(), cx);
+                agent_demo(shell, &tab, name, window, cx);
             }
         }
         // Three agents and a document side by side.
@@ -264,6 +290,41 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
                 .map(|i| i.id.clone());
         }
         _ => {}
+    }
+}
+
+fn agent_demo(
+    shell: &mut Shell,
+    tab: &Tab,
+    name: &str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let entries = |shell: &Shell| {
+        let transcript = shell.thread.page(tab).transcript.as_ref();
+        transcript.map(|t| t.entries.clone()).unwrap_or_default()
+    };
+    match name {
+        "thread-agent-search" => agent_search::open(shell, tab, window, cx),
+        "thread-agent-open" => {
+            let opened = &entries(shell);
+            let talk = honeypot_view::thread::talk(opened, &[], false);
+            let reading = &mut shell.thread.page_mut(tab).reading;
+            for turn in &talk.turns {
+                reading.toggle(Fold::Turn(turn.seq));
+                for step in &turn.steps {
+                    reading.toggle(Fold::Tools(step.seq()));
+                }
+                turn.tools().for_each(|l| reading.toggle(Fold::Line(l.seq)));
+            }
+        }
+        "thread-agent-pictures" => shell.thread.page_mut(tab).reading.only_pictures = true,
+        "thread-agent-map" => shell.thread.page_mut(tab).reading.map_open = true,
+        _ => {
+            let entries = entries(shell);
+            let middle = entries.get(entries.len() / 2).map(|e| e.seq);
+            shell.thread.page_mut(tab).reading.demo_since(middle);
+        }
     }
 }
 

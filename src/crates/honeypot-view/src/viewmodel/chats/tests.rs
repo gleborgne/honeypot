@@ -38,6 +38,7 @@ fn call(tool: &str, input: serde_json::Value) -> TranscriptItem {
         input,
         output: None,
         is_error: false,
+        ended_at: None,
     }
 }
 
@@ -212,6 +213,7 @@ fn file_call(seq: u64, tool: &str, path: &str, done: bool) -> TranscriptEntry {
             input: serde_json::json!({ "file_path": path }),
             output: done.then(|| serde_json::json!("ok")),
             is_error: false,
+            ended_at: None,
         },
     )
 }
