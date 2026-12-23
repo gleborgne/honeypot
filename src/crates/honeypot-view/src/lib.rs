@@ -21,6 +21,7 @@ pub mod safety_mode;
 pub mod source;
 pub mod style;
 pub mod tabs;
+pub mod task_mark;
 pub mod text_search;
 pub mod thread;
 pub mod viewmodel;

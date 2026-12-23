@@ -21,7 +21,7 @@ mod cards;
 mod groups;
 mod later;
 
-pub use groups::{group_color, group_heading};
+pub use groups::{group_color, group_heading, list_heading};
 pub use later::proposal_view;
 
 #[derive(Default)]

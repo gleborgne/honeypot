@@ -50,6 +50,7 @@ mod side_edge;
 mod state;
 mod tab_bar;
 mod talk;
+mod task_item;
 mod task_list;
 mod task_rail;
 

@@ -1,4 +1,4 @@
-//! The title of a group of tasks, which folds it: the same on the Board and in the list.
+//! The title of a group of tasks, which folds it: on the Board, and quieter in the task list.
 
 use gpui_kit::*;
 
@@ -24,9 +24,43 @@ pub fn group_color(group: Group) -> u32 {
 /// human turns amber, so that it is not forgotten.
 pub fn group_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Stateful<Div> {
     let open = prefs::group_open(group);
-    let title = tr(group.title_key());
+    folding(group, count, cx)
+        .h(px(TALL))
+        .pr_2()
+        .child(chevron(open))
+        .child(title(group))
+        .child(number(count, group == Group::YourTurn && !open))
+}
+
+/// The title of a group in the task list. Only "Your turn" is written large, with its count on
+/// amber: the other titles stay quieter than the tasks under them.
+pub fn list_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let yours = group == Group::YourTurn;
+    let heading = folding(group, count, cx)
+        .h(px(28.))
+        .px_1()
+        .child(title(group))
+        .child(number(count, yours).text_size(px(theme::TEXT_META)))
+        .child(div().flex_1())
+        .child(chevron(prefs::group_open(group)));
+    if yours {
+        heading
+    } else {
+        heading
+            .text_size(px(theme::TEXT_META))
+            .text_color(c(theme::TEXT_SUBTLE))
+    }
+}
+
+fn title(group: Group) -> Div {
+    div()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(tr(group.title_key()))
+}
+
+fn number(count: usize, amber: bool) -> Div {
     let number = div().flex_none().child(count.to_string());
-    let number = if group == Group::YourTurn && !open {
+    if amber {
         number
             .px(px(8.))
             .rounded_full()
@@ -34,7 +68,22 @@ pub fn group_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Sta
             .font_weight(FontWeight::SEMIBOLD)
     } else {
         number.text_color(c(theme::TEXT_SUBTLE))
+    }
+}
+
+fn chevron(open: bool) -> impl IntoElement {
+    let name = if open {
+        AppIcon::ChevronDown
+    } else {
+        AppIcon::ChevronRight
     };
+    icon_colored(name, ICON_SMALL, theme::TEXT_SUBTLE)
+}
+
+/// The line that folds or unfolds a group, still empty.
+fn folding(group: Group, count: usize, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let open = prefs::group_open(group);
+    let title = tr(group.title_key());
     focusable(
         div()
             .id(SharedString::from(format!("group-{group:?}")))
@@ -42,8 +91,6 @@ pub fn group_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Sta
             .flex_none()
             .items_center()
             .gap_2()
-            .h(px(TALL))
-            .pr_2()
             .rounded(theme::radius_small())
             .cursor_pointer()
             .role(Role::Button)
@@ -55,15 +102,4 @@ pub fn group_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Sta
                 cx.notify();
             })),
     )
-    .child(icon_colored(
-        if open {
-            AppIcon::ChevronDown
-        } else {
-            AppIcon::ChevronRight
-        },
-        ICON_SMALL,
-        theme::TEXT_SUBTLE,
-    ))
-    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-    .child(number)
 }

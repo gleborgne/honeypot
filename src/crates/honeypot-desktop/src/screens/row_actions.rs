@@ -9,6 +9,7 @@ use crate::screens::launch::LaunchDialog;
 use honeypot_client::ControlAction;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::theme;
 use honeypot_view::board::Row;
 use honeypot_view::row_actions::{RowAction, row_actions};
 
@@ -18,6 +19,23 @@ pub fn icons(row: &Row, cx: &mut Context<Shell>) -> Div {
         bar = bar.child(action_icon(row, action, cx));
     }
     bar
+}
+
+/// The icons of a line that shows them only under the pointer (`group` is the hover group of the
+/// line), and how many there are. They stay in the tab order: the one that takes the focus shows.
+pub fn hover_icons(row: &Row, group: &SharedString, cx: &mut Context<Shell>) -> (Div, usize) {
+    let actions = row_actions(&row.task);
+    let count = actions.len();
+    let mut bar = div().flex().flex_none().items_center();
+    for action in actions {
+        bar = bar.child(
+            action_icon(row, action, cx)
+                .opacity(0.)
+                .group_hover(group.clone(), |s| s.opacity(1.))
+                .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
+        );
+    }
+    (bar, count)
 }
 
 fn action_icon(row: &Row, action: RowAction, cx: &mut Context<Shell>) -> Stateful<Div> {

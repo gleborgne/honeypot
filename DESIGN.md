@@ -132,10 +132,20 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **Task list**: the project filter, then the groups of the Board, with the same folds, and the
   drawer **For later** at the bottom. J / K move to the next or previous task of the open groups.
   Folded into its rail, the list shows the tasks in progress and the open one.
+  **The more a task needs the human, the more room it takes.** Your turn: a card with an `accent`
+  border. Moving: a white card with a thin border, its title on two lines at most. Waiting: one line,
+  with why it waits in a few words. Finished and closed: one grey line, under a rule that cuts them
+  from what is in progress; the action icons take the place of the time under the pointer or with
+  the keyboard focus, and the tooltip holds the project. An unknown progress shows no bar.
   A task that waits for you says since when, not its progress. A permission request takes **Allow**
   and **Deny** on the spot; the tooltip of Allow holds the exact command.
   Resting the pointer on a task that waits for you opens a light card beside it, in the rail too:
   the whole title, then the request (commands, question and answers, steps of the plan, error).
+- **Titles of the groups, in the task list**: 12px and grey, quieter than the tasks. Only "Your turn"
+  is written at the size of the body, with its count on amber.
+- **Marks of the task list**: an icon replaces the dot. Hand on an `accent` disc (your turn), alert
+  circle in `danger` (failed, stuck), turning loader in `running`, clock or pause in gray (waiting),
+  check in `success` (finished), cross in gray (cancelled), archive in gray (closed).
 - **A permission request reads as a sentence**, on the Board too: what the agent says it is for, else
   the programs it runs, never the raw command line. A deletion or a push is always said first; in
   the task list it is in red.
@@ -419,7 +429,7 @@ has its own icon shape, so color is never the only signal.
 
 A task that waits for a harness slot is **not** running: gray, "en attente d'une place".
 
-The Board and the task list color the dot by group instead: `accent` your turn, `running` moving,
+The Board colors the dot by group instead: `accent` your turn, `running` moving,
 gray waiting, `border-strong` for later, `success` finished.
 
 ## Language
