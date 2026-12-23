@@ -15,6 +15,9 @@
 //! against honest mistakes, not a sandbox (§5): the list only holds commands that
 //! cannot write or run other programs with the arguments they are given.
 
+/// The tool that runs a command line in a shell nobody named.
+pub const UNKNOWN_SHELL: &str = "Shell";
+
 /// Shell dialect of a command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -23,6 +26,9 @@ pub enum Dialect {
     Posix,
     /// PowerShell (Claude's `PowerShell` tool): the backtick escapes, `\` is literal.
     PowerShell,
+    /// The agent does not say which shell runs the line (the `Shell` tool of an ACP agent). It
+    /// is split only when every shell reads it the same way.
+    Unknown,
 }
 
 impl Dialect {
@@ -30,6 +36,8 @@ impl Dialect {
     pub fn of_tool(tool: &str) -> Self {
         if tool.eq_ignore_ascii_case("powershell") {
             Self::PowerShell
+        } else if tool == UNKNOWN_SHELL {
+            Self::Unknown
         } else {
             Self::Posix
         }
@@ -64,6 +72,18 @@ pub fn split(line: &str, dialect: Dialect) -> Result<Vec<Part>, Unsafe> {
 
 /// Like [`split`], keeping the text of each command and whether a pipe feeds it.
 pub fn steps(line: &str, dialect: Dialect) -> Result<Vec<Step>, Unsafe> {
+    if dialect == Dialect::Unknown {
+        // For `cmd`, `'` does not quote, `^` escapes and `%` names a variable.
+        if line.contains(['\'', '^', '%']) {
+            return Err(Unsafe);
+        }
+        let read = steps(line, Dialect::Posix)?;
+        return if steps(line, Dialect::PowerShell)? == read {
+            Ok(read)
+        } else {
+            Err(Unsafe)
+        };
+    }
     let chars: Vec<char> = line.chars().collect();
     let mut parts: Vec<Step> = Vec::new();
     // Where the command being read starts, and whether a pipe feeds it.
@@ -74,8 +94,8 @@ pub fn steps(line: &str, dialect: Dialect) -> Result<Vec<Step>, Unsafe> {
     // A word is open (even empty, after `''`).
     let mut in_word = false;
     let escape = match dialect {
-        Dialect::Posix => '\\',
         Dialect::PowerShell => '`',
+        Dialect::Posix | Dialect::Unknown => '\\',
     };
     let mut i = 0;
 

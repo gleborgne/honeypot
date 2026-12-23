@@ -5,6 +5,7 @@ use gpui_kit::*;
 use super::file_editor::{close_tab, is_dirty};
 use super::page_parts::agent_state;
 use super::panes::{change, shows, tab_id};
+use super::terminal;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -91,13 +92,14 @@ pub(super) fn tab_bar(
             .px(px(4.))
             .border_b_1()
             .border_color(c(theme::BORDER))
+            .children(terminal::new_button(shell, pane, cx))
             .children(split)
             .children(join),
     )
 }
 
 /// A tab on screen joins its page: white, a line on top, none under it.
-fn cell(id: SharedString, on: bool, mark: u32) -> Stateful<Div> {
+fn cell(id: SharedString, on: bool, mark: theme::Color) -> Stateful<Div> {
     let cell = focusable(
         div()
             .id(id)
@@ -123,7 +125,13 @@ fn cell(id: SharedString, on: bool, mark: u32) -> Stateful<Div> {
     }
 }
 
-fn home_tab(row: &Row, named: bool, on: bool, mark: u32, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn home_tab(
+    row: &Row,
+    named: bool,
+    on: bool,
+    mark: theme::Color,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let tip = tr("ui.thread.tabs.home");
     let tab = cell("tab-home".into(), on, mark)
         .aria_label(tip.clone())
@@ -141,7 +149,7 @@ fn home_tab(row: &Row, named: bool, on: bool, mark: u32, cx: &mut Context<Shell>
 }
 
 /// The icon, the name and the state of what a tab shows.
-fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<u32>) {
+fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<theme::Color>) {
     match tab {
         Tab::Home => (AppIcon::Home, tr("ui.thread.tabs.home").into(), None),
         Tab::Agent(agent) => {
@@ -168,6 +176,10 @@ fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<u32>) {
             let dot = is_dirty(shell, tab, cx).then_some(theme::WRITE);
             (AppIcon::Ide, name.to_owned(), dot)
         }
+        Tab::Terminal { .. } => {
+            let (name, _, dot) = terminal::face(shell, tab, cx).unwrap_or_default();
+            (AppIcon::Terminal, name, dot)
+        }
     }
 }
 
@@ -175,7 +187,7 @@ fn open_tab_view(
     shell: &Shell,
     tab: &Tab,
     on: bool,
-    mark: u32,
+    mark: theme::Color,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let (name_icon, name, dot) = face(shell, tab, cx);
@@ -212,5 +224,6 @@ fn open_tab_view(
             cx.listener(move |this, _, window, cx| close_tab(this, &middle, window, cx)),
         )
         .on_click(shows(tab, cx));
-    with_tooltip(view, name.into())
+    let tip = terminal::face(shell, tab, cx).map_or_else(|| name.into(), |(_, tip, _)| tip);
+    with_tooltip(view, tip)
 }

@@ -26,7 +26,7 @@ pub(super) fn column_title(text: SharedString) -> Div {
         .flex()
         .items_center()
         .min_h(px(40.))
-        .text_size(px(16.))
+        .text_size(theme::text_heading())
         .font_weight(FontWeight::SEMIBOLD)
         .child(text)
 }
@@ -149,14 +149,14 @@ fn agent_card(row: &AgentRow, cx: &mut Context<Shell>) -> Stateful<Div> {
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(theme::TEXT_META))
+                            .text_size(theme::text_meta())
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child(row.age.clone()),
                     ),
             )
             .children((!row.line.is_empty()).then(|| {
                 div()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(theme::TEXT_STRONG_MUTED))
                     .child(match &row.facts.announced {
                         Some(age) => format!("{} · {age}", row.line),
@@ -178,7 +178,7 @@ fn facts(facts: &Facts) -> Option<Div> {
         div()
             .min_w_0()
             .truncate()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(text)
     };
@@ -236,7 +236,7 @@ fn changes(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
                     .mx(px(6.))
                     .px(px(8.))
                     .rounded(theme::radius_small())
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(theme::TEXT_STRONG_MUTED))
                     .cursor_pointer()
                     .role(Role::Button)

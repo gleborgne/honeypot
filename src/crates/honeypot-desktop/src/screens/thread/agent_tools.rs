@@ -1,18 +1,18 @@
 //! The tool calls of an agent on its page: a line per group, a line per call, then what the call
 //! gave back: its output, the changes it made, its pictures.
 
-use std::sync::Arc;
-
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::agent_talk::{Reader, picture, toggles};
 use crate::app::Shell;
-use honeypot_client::DiffLine;
+use crate::screens::conversation::{SENT, stored_image};
+use honeypot_client::{AttachmentSource, DiffLine};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trn;
+use honeypot_ui::images::Thumb;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::thread::{self as model, Detail, Fold, Outcome, ToolLine, Verb};
+use honeypot_view::thread::{self as model, Detail, Fold, Outcome, Picture, ToolLine, Verb};
 use honeypot_view::viewmodel::{diff_colors, diff_sign};
 
 /// Tallest detail: the rest scrolls inside.
@@ -49,8 +49,7 @@ pub(super) fn tools(
     };
     let pictures: Vec<_> = lines
         .iter()
-        .flat_map(|line| pictures_of(reader, line))
-        .map(|(id, image)| picture(id, image, cx))
+        .flat_map(|line| pictures_of(reader, line, cx))
         .collect();
     block
         .children(
@@ -60,17 +59,36 @@ pub(super) fn tools(
         .into_any_element()
 }
 
-/// The pictures of a call which can be read, with their ids.
-pub(super) fn pictures_of(reader: &Reader, line: &ToolLine) -> Vec<(SharedString, Arc<Image>)> {
+/// The pictures of a call which can be read.
+pub(super) fn pictures_of(
+    reader: &Reader,
+    line: &ToolLine,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
     let reading = &reader.page().reading;
-    line.pictures
-        .iter()
-        .enumerate()
-        .filter_map(|(n, picture)| {
-            let image = reading.picture(line.seq, n, picture)?;
-            Some((format!("picture-{}-{n}", line.seq).into(), image))
-        })
-        .collect()
+    let source = AttachmentSource::Execution(reader.agent.execution.clone());
+    let thumbs = &reader.shell.store.thumbs;
+    let mut shown = Vec::new();
+    for (n, made) in line.pictures.iter().enumerate() {
+        let id = SharedString::from(format!("picture-{}-{n}", line.seq));
+        let image = match made {
+            Picture::Inline { media_type, .. } => {
+                match reading.picture(line.seq, n, media_type, made) {
+                    Some(image) => image,
+                    None => continue,
+                }
+            }
+            Picture::Stored(file) => match thumbs.get(&source, &file.file, &file.media_type) {
+                Thumb::Ready(image) => image,
+                Thumb::Loading | Thumb::Failed => {
+                    shown.push(stored_image(id, &source, file, SENT, thumbs, cx));
+                    continue;
+                }
+            },
+        };
+        shown.push(picture(id, image, cx));
+    }
+    shown
 }
 
 fn head(
@@ -121,8 +139,8 @@ pub(super) fn fold_line(id: SharedString, name: &str, open: bool) -> Stateful<Di
             .gap(px(10.))
             .min_h(px(LINE))
             .min_w_0()
-            .rounded(px(6.))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .rounded(theme::radius_tiny())
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_SUBTLE))
             .cursor_pointer()
             .role(Role::Button)
@@ -163,11 +181,11 @@ fn tool(reader: &Reader, line: &ToolLine, cx: &mut Context<Shell>) -> Div {
         theme::TEXT_SUBTLE
     };
     let name = SharedString::from(format!("tool-{}", line.seq));
-    let sign = |text: String, color: u32| {
+    let sign = |text: String, color: theme::Color| {
         div()
             .flex_none()
-            .font_family(theme::MONO)
-            .text_size(px(theme::TEXT_META))
+            .font_family(theme::mono())
+            .text_size(theme::text_meta())
             .text_color(c(color))
             .child(text)
     };
@@ -187,7 +205,7 @@ fn tool(reader: &Reader, line: &ToolLine, cx: &mut Context<Shell>) -> Div {
             .gap(px(10.))
             .min_h(px(LINE))
             .min_w_0()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_SUBTLE))
     };
     let row = row
@@ -197,7 +215,7 @@ fn tool(reader: &Reader, line: &ToolLine, cx: &mut Context<Shell>) -> Div {
             div()
                 .min_w_0()
                 .truncate()
-                .font_family(theme::MONO)
+                .font_family(theme::mono())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(line.what.clone()),
         )
@@ -207,7 +225,7 @@ fn tool(reader: &Reader, line: &ToolLine, cx: &mut Context<Shell>) -> Div {
         .children(line.note().map(|note| {
             div()
                 .flex_none()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(color))
                 .child(note)
         }))
@@ -235,8 +253,8 @@ fn detail_box(id: String) -> Stateful<Div> {
         .border_1()
         .border_color(c(theme::BORDER))
         .bg(c(theme::SURFACE_SOFT))
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .line_height(px(20.))
 }
 

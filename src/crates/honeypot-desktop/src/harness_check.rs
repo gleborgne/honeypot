@@ -1,4 +1,4 @@
-//! Which harnesses (Claude Code, Codex) are installed on this machine, for the whole app.
+//! Which harnesses (Claude Code, Codex…) are installed on this machine, for the whole app.
 //!
 //! The check itself is `honeypot_harness::doctor` (the same one the service runs for
 //! `GET /harnesses?check=true`): a `PATH` lookup and `<cli> --version`, **never** an LLM call,
@@ -22,8 +22,8 @@ use honeypot_core::HarnessKind;
 use honeypot_client::HarnessHealth;
 use honeypot_ui::i18n::{tr, trf};
 
-/// The harnesses HoneyPot has a connector for, in display order.
-pub const KNOWN: [&str; 3] = ["claude", "codex", "antigravity"];
+/// The harnesses HoneyPot knows the command of, in display order.
+pub const KNOWN: [&str; 5] = ["claude", "codex", "antigravity", "opencode", "pi"];
 
 #[derive(Default)]
 struct State {
@@ -175,6 +175,8 @@ pub fn label(harness: &str) -> &str {
         "claude" => "Claude Code",
         "codex" => "Codex",
         "antigravity" => "Antigravity",
+        "opencode" => "OpenCode",
+        "pi" => "Pi",
         other => other,
     }
 }
@@ -183,13 +185,15 @@ pub fn label(harness: &str) -> &str {
 pub fn install_command(harness: &str) -> Option<&'static str> {
     match harness {
         "claude" => Some("npm install -g @anthropic-ai/claude-code"),
-        // HoneyPot drives Codex through `codex-acp`; `codex` itself gives the login.
-        "codex" => Some("npm install -g @openai/codex @zed-industries/codex-acp"),
+        "codex" => Some("npm install -g @openai/codex"),
         // No npm package: Google's own installer.
         "antigravity" if cfg!(windows) => {
             Some("irm https://antigravity.google/cli/install.ps1 | iex")
         }
         "antigravity" => Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
+        "opencode" => Some("npm install -g opencode-ai"),
+        "pi" if cfg!(windows) => Some("irm https://pi.dev/install.ps1 | iex"),
+        "pi" => Some("curl -fsSL https://pi.dev/install.sh | sh"),
         _ => None,
     }
 }
@@ -217,8 +221,8 @@ mod tests {
             missing_among(&all, &["codex", "Codex", "claude"]),
             ["codex"]
         );
-        // A harness the check does not cover (fake, pi) is never reported.
-        assert!(missing_among(&all, &["fake", "pi"]).is_empty());
+        // A harness the check does not cover (fake, acp) is never reported.
+        assert!(missing_among(&all, &["fake", "acp"]).is_empty());
         assert_eq!(
             missing_among(&[health("claude", false)], &["claude-code"]),
             ["claude"]

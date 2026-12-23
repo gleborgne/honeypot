@@ -375,7 +375,7 @@ recipe. Without either, HoneyPot shows agent counts and no percentage rather tha
 
 ## 9. Harnesses
 
-Scope: **Claude, Codex and Antigravity**. OpenCode, Pi and others come later through the same
+Scope: **Claude, Codex and Antigravity**. OpenCode, Pi and any ACP agent (`acp`) came later through the same
 contract.
 
 Two plugs: **ACP** (Agent Client Protocol) from HoneyPot to the agent, and **MCP** from the agent to
@@ -383,9 +383,9 @@ HoneyPot. Claude keeps its own stream format behind the same internal contract.
 
 | | Claude | Codex | Antigravity |
 |---|---|---|---|
-| Connector | exists | exists (`codex-acp`) | exists (`agy acp`) |
-| HoneyPot → agent | stream-json | ACP | `agy acp --process-per-session` |
-| Agent → HoneyPot | `--mcp-config` | ACP `mcpServers` | ACP `mcpServers` (HTTP) |
+| Connector | exists | exists (`codex app-server`) | exists (`agy acp`) |
+| HoneyPot → agent | stream-json | JSON-RPC | `agy acp --process-per-session` |
+| Agent → HoneyPot | `--mcp-config` | `mcp_servers` of the conversation | ACP `mcpServers` (HTTP) |
 | Own sub-agents off | `--disallowedTools` | `agents.enabled = false`, and `multi_agent_v2` off because it takes precedence | custom agent with a `tools` list |
 
 ### Antigravity: trial of 2026-12-22
@@ -422,9 +422,8 @@ Not tested: long sessions, several agents in parallel, real code changes.
 
 ### Others
 
-- **Codex**: the switches must be verified through `codex-acp`, which may embed another version.
-- **OpenCode**, for later: it shares MCP servers between the sessions of a same folder within one
-  process, so two agents could use each other's badge. It will need one process per agent.
+- **OpenCode** shares MCP servers between the sessions of a same folder within one process, so two
+  agents could use each other's badge. HoneyPot starts one process per agent.
 - When a harness cannot turn off its own sub-agents, they are shown as internal work of their
   parent: no row of their own, no badge, stopped with the parent.
 

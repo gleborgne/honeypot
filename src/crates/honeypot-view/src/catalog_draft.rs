@@ -113,12 +113,13 @@ pub fn agent_to_draft(def: &AgentDef) -> AgentDraft {
 // ---------------------------------------------------------------- agents
 
 /// Harnesses offered by the form, in the order of the spec (`fake` only when already set).
-pub const HARNESSES: [HarnessKind; 5] = [
+pub const HARNESSES: [HarnessKind; 6] = [
     HarnessKind::Claude,
     HarnessKind::Codex,
     HarnessKind::Antigravity,
     HarnessKind::Opencode,
     HarnessKind::Pi,
+    HarnessKind::Acp,
 ];
 
 /// What a permission category says, as the form offers it.

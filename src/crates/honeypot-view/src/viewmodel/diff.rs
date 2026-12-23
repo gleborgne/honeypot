@@ -6,7 +6,7 @@ use honeypot_i18n::{tr, trf};
 use crate::palette as theme;
 
 /// `(background, foreground)` tokens of a diff line.
-pub fn diff_colors(kind: DiffKind) -> (u32, u32) {
+pub fn diff_colors(kind: DiffKind) -> (theme::Color, theme::Color) {
     match kind {
         DiffKind::Added => (theme::DIFF_ADD_BG, theme::DIFF_ADD_FG),
         DiffKind::Removed => (theme::DIFF_DEL_BG, theme::DIFF_DEL_FG),

@@ -1,7 +1,7 @@
 //! The Configuration section (DESIGN.md "Navigation"): a sub-navigation on the left, then one of
 //! the pages: projects (`settings.rs`), agents (`agents.rs`), orchestrations
-//! (`orchestrations.rs`), free chats (`chats.rs`), this machine (`global_settings.rs`) and the
-//! concierge (`concierge.rs`). This module only draws the sub-navigation around the page.
+//! (`orchestrations.rs`), free chats (`chats.rs`), this machine (`global_settings.rs`), the
+//! look of the app (`appearance.rs`) and the concierge (`concierge.rs`). This module only draws the sub-navigation around the page.
 
 use gpui_kit::*;
 
@@ -9,11 +9,12 @@ use crate::app::{Route, Shell};
 use crate::screens::settings;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::layout::Breakpoint;
+use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::chat_layout::config_nav_width;
 
 /// A page of the section: `(element id, label key, icon, route)`.
-const PAGES: [(&str, &str, AppIcon, ConfigPage); 6] = [
+const PAGES: [(&str, &str, AppIcon, ConfigPage); 7] = [
     (
         "config-projects",
         "ui.settings.tab.projects",
@@ -45,6 +46,12 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 6] = [
         ConfigPage::Machine,
     ),
     (
+        "config-appearance",
+        "ui.appearance.title",
+        AppIcon::Appearance,
+        ConfigPage::Appearance,
+    ),
+    (
         "config-concierge",
         "ui.concierge.nav",
         AppIcon::Concierge,
@@ -59,6 +66,7 @@ enum ConfigPage {
     Orchestrations,
     Chats,
     Machine,
+    Appearance,
     Concierge,
 }
 
@@ -70,6 +78,7 @@ impl ConfigPage {
             Self::Orchestrations => Route::Orchestrations,
             Self::Chats => Route::Chats,
             Self::Machine => Route::GlobalSettings,
+            Self::Appearance => Route::Appearance,
             Self::Concierge => Route::Concierge,
         }
     }
@@ -82,11 +91,7 @@ pub fn render(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let width = if Breakpoint::of(window) == Breakpoint::Compact {
-        168.
-    } else {
-        208.
-    };
+    let width = config_nav_width(viewport_width(window));
     let mut nav = div()
         .id("config-nav")
         .flex()
@@ -105,7 +110,7 @@ pub fn render(
             div()
                 .px_2()
                 .pb_2()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(tr("ui.nav.config")),
@@ -122,7 +127,7 @@ pub fn render(
             .h(px(32.))
             .px_2()
             .rounded(theme::radius_small())
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .overflow_hidden()

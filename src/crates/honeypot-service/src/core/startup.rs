@@ -3,7 +3,7 @@
 use crate::config::{Clock, SnapshotPolicy};
 use crate::task_concierge::{Desks, Timings};
 use honeypot_core::{GlobalState, ProjectId, ProjectState, TaskBoard, TaskId, TaskState};
-use honeypot_engine::{Engine, EngineConfig, HarnessRegistry};
+use honeypot_engine::{Engine, EngineConfig, GitHost, HarnessRegistry};
 use honeypot_store::{DataLayout, StallAlertSettings, StoreError, TaskLayout};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -28,13 +28,19 @@ pub struct StartupReport {
     pub interrupted: Vec<String>,
 }
 
+/// What the engine reaches outside of HoneyPot.
+pub struct Outside {
+    pub harnesses: HarnessRegistry,
+    pub git_host: Arc<dyn GitHost>,
+}
+
 impl Core {
     /// Startup (spec §3): load the root folder, open the journals, restore the
     /// projections, mark unfinished executions `Interrupted`, create the engine.
     pub fn open(
         layout: DataLayout,
         root: PathBuf,
-        harnesses: HarnessRegistry,
+        outside: Outside,
         policy: SnapshotPolicy,
         clock: Clock,
         time_zone: jiff::tz::TimeZone,
@@ -62,9 +68,12 @@ impl Core {
         // The internal MCP server listens on loopback, on a free port chosen by the OS:
         // every agent session gets its URL and a session token from the engine.
         let mcp_addr = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
-        let engine =
-            Engine::try_new(EngineConfig::new(layout.clone(), harnesses).with_mcp(mcp_addr))
-                .context("starting the engine and its MCP server")?;
+        let engine = Engine::try_new(
+            EngineConfig::new(layout.clone(), outside.harnesses)
+                .with_mcp(mcp_addr)
+                .with_git_host(Arc::clone(&outside.git_host)),
+        )
+        .context("starting the engine and its MCP server")?;
         let concierge = crate::concierge::ConciergeRuntime::open(&layout, clock.now(), time_zone)
             .context("reading the concierge journal")?;
         let (frames, _) = broadcast::channel(FRAME_CHANNEL_CAPACITY);
@@ -74,6 +83,7 @@ impl Core {
             layout,
             root,
             engine,
+            git_host: outside.git_host,
             policy,
             catalog: RwLock::new(Arc::new(catalog)),
             global: Mutex::new(global),

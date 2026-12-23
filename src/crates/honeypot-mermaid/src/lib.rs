@@ -48,9 +48,9 @@ fn fonts() -> Option<&'static NativeFontContext> {
         .as_ref()
 }
 
-fn renderer() -> Renderer {
+fn renderer(dark: bool) -> Renderer {
     let config = MermaidConfig::from_value(json!({
-        "theme": "default",
+        "theme": if dark { "dark" } else { "default" },
         "fontFamily": FONT,
         "themeVariables": { "fontFamily": FONT },
     }));
@@ -59,9 +59,18 @@ fn renderer() -> Renderer {
         .with_parse_options(ParseOptions::strict())
 }
 
-/// Draws a diagram on white, or says why it cannot (one line, in English). It
+/// What a diagram is drawn on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Paper {
+    /// `0xRRGGBB`.
+    pub color: u32,
+    /// Asks for light lines and texts.
+    pub dark: bool,
+}
+
+/// Draws a diagram, or says why it cannot (one line, in English). It
 /// takes a while: never on the thread of the windows.
-pub fn draw(source: &str) -> Result<Picture, String> {
+pub fn draw(source: &str, paper: Paper) -> Result<Picture, String> {
     let mut svg = SvgRequest::default();
     if let Some(fonts) = fonts()
         && let Ok(environment) =
@@ -72,9 +81,9 @@ pub fn draw(source: &str) -> Result<Picture, String> {
     let options = RasterOptions::default()
         .with_fit_to(RasterFitBox::contain(LARGEST, LARGEST))
         .with_scale(SCALE)
-        .with_background("white");
+        .with_background(format!("#{:06X}", paper.color));
     let request = RenderRequest::png(source, OperationControl::new(), PngRequest { svg, options });
-    let output = renderer().render(request).map_err(|error| {
+    let output = renderer(paper.dark).render(request).map_err(|error| {
         let error = error.to_string();
         error.lines().next().unwrap_or_default().to_owned()
     })?;
@@ -99,6 +108,15 @@ fn png_size(png: &[u8]) -> Option<(u32, u32)> {
 mod tests {
     use super::*;
 
+    const WHITE: Paper = Paper {
+        color: 0xFFFFFF,
+        dark: false,
+    };
+    const NIGHT: Paper = Paper {
+        color: 0x201F1C,
+        dark: true,
+    };
+
     #[test]
     fn the_usual_diagrams_draw() {
         for source in [
@@ -110,15 +128,17 @@ mod tests {
             "gantt\n  title Lots\n  section A\n  Lot 1 :a1, 2026-01-01, 3d",
             "pie\n  \"fait\" : 3\n  \"reste\" : 2",
         ] {
-            let picture = draw(source).unwrap_or_else(|e| panic!("{source}: {e}"));
-            assert!(picture.width > 40. && picture.height > 40., "{source}");
+            for paper in [WHITE, NIGHT] {
+                let picture = draw(source, paper).unwrap_or_else(|e| panic!("{source}: {e}"));
+                assert!(picture.width > 40. && picture.height > 40., "{source}");
+            }
         }
     }
 
     #[test]
     fn a_broken_diagram_says_why() {
         for source in ["", "not a diagram", "flowchart TD\n  A[Open --> B\n  B -->"] {
-            let why = draw(source).unwrap_err();
+            let why = draw(source, WHITE).unwrap_err();
             assert!(!why.is_empty() && !why.contains('\n'), "{source}: {why}");
         }
         assert_eq!(png_size(b"not a png"), None);

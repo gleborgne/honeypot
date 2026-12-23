@@ -158,6 +158,11 @@ impl DataLayout {
         self.concierge_dir().join("sessions")
     }
 
+    /// The visual themes imported in the app, one YAML file each.
+    pub fn themes_dir(&self) -> PathBuf {
+        self.root.join("themes")
+    }
+
     /// File holding the local API access token (§12).
     pub fn api_token_file(&self) -> PathBuf {
         self.root.join("api-token")

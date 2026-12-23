@@ -1,0 +1,17 @@
+version: 1
+name: Ocean
+base: dark
+colors:
+  bg: "#0B1620"
+  surface: "#12222F"
+  surface-soft: "#0F1C28"
+  surface-muted: "#1B3042"
+  border: "#25405A"
+  border-strong: "#35587A"
+  text: "#E3F0F8"
+  accent: "#FFB454"
+radii:
+  small: 4
+  card: 4
+  menu: 6
+  section: 6

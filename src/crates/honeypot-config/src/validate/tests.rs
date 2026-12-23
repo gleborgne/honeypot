@@ -280,7 +280,7 @@ fn unsupported_options_warn_per_harness() {
             "codex WebFetch"
         ]
     );
-    assert_eq!(fields("pi.yaml").len(), 5);
+    assert_eq!(fields("pi.yaml"), ["pi user_settings"]);
     assert!(
         catalog
             .diagnostics
@@ -289,6 +289,36 @@ fn unsupported_options_warn_per_harness() {
         "{:#?}",
         catalog.diagnostics
     );
+}
+
+#[test]
+fn only_acp_agents_take_a_command_and_they_need_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = |name: &str, body: &str| {
+        let text = format!("name: {name}\n{body}");
+        write(dir.path(), &format!("agents/{name}.yaml"), &text);
+    };
+    agent("good", "harness: acp\ncommand: goose acp\n");
+    agent("none", "harness: acp\n");
+    agent("blank", "harness: acp\ncommand: '  '\n");
+    agent("other", "harness: claude\ncommand: goose acp\n");
+    agent("concierge", "harness: acp\ncommand: goose acp\n");
+    let mut catalog = load_root(dir.path());
+    validate(&mut catalog);
+    let found = |name: &str| -> Vec<(Severity, &str)> {
+        let file = format!("{name}.yaml");
+        let of_file = catalog.diagnostics.iter();
+        let of_file = of_file.filter(|d| d.path.ends_with(&file));
+        of_file.map(|d| (d.severity, d.key)).collect()
+    };
+    assert_eq!(found("good"), []);
+    let missing = [(Severity::Error, "config.diag.acp_needs_command")];
+    assert_eq!(found("none"), missing);
+    assert_eq!(found("blank"), missing);
+    let ignored = "config.diag.harness_option_unsupported";
+    assert_eq!(found("other"), [(Severity::Warning, ignored)]);
+    let refused = [(Severity::Error, "config.diag.concierge_acp")];
+    assert_eq!(found("concierge"), refused);
 }
 
 #[test]

@@ -147,7 +147,7 @@ pub(super) fn folded(
         .gap_0p5()
         .child(
             div()
-                .text_size(px(16.))
+                .text_size(theme::text_heading())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr("ui.thread.request")),
         )

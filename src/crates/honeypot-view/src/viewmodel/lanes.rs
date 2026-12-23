@@ -51,7 +51,7 @@ pub fn lane_activity(lane: &LaneView, now: jiff::Timestamp) -> Option<LaneActivi
     }
 }
 
-pub fn lane_status_text(status: &LaneStatus) -> (String, u32) {
+pub fn lane_status_text(status: &LaneStatus) -> (String, theme::Color) {
     match status {
         LaneStatus::WaitingFor(name) => (
             trf("ui.lane.waiting_for", &[("name", name.clone())]).to_string(),
@@ -91,7 +91,7 @@ pub struct AgentRow {
     pub name: String,
     pub harness: String,
     /// What it does ("écrit", "attend dev-2") and its color token.
-    pub state: (String, u32),
+    pub state: (String, theme::Color),
     /// The file it last touched, from the log.
     pub file: Option<String>,
     /// "12 s ago", or "quiet for 7 min".

@@ -31,7 +31,7 @@ pub(super) fn column() -> f32 {
 pub(super) fn page_heading(text: String) -> Div {
     div()
         .min_w_0()
-        .text_size(px(18.))
+        .text_size(theme::text_title())
         .font_weight(FontWeight::SEMIBOLD)
         .child(text)
 }
@@ -41,7 +41,7 @@ pub(super) fn page_choice(id: &'static str, label: SharedString, selected: bool)
     tab(id, label, selected)
         .px(px(2.))
         .mr_3()
-        .text_size(px(15.))
+        .text_size(theme::text_lead())
 }
 
 /// The state of an agent of the open task.
@@ -94,7 +94,7 @@ pub(super) fn agent_chip(
             .border_1()
             .border_color(c(theme::BORDER))
             .bg(c(theme::SURFACE))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .cursor_pointer()
             .role(Role::Button)

@@ -40,7 +40,7 @@ impl Demo {
     }
 }
 
-/// A conversation of the demo: Claude Code lets the human do everything.
+/// A conversation of the demo: Claude Code lets the human do everything, Codex a little less.
 pub(super) fn conversation(
     harness: &str,
     model: Option<&str>,
@@ -48,10 +48,14 @@ pub(super) fn conversation(
 ) -> ConversationState {
     let claude = harness == "claude";
     ConversationState {
-        controls: if claude {
-            SessionControls::ALL
-        } else {
-            SessionControls::default()
+        controls: match harness {
+            "claude" => SessionControls::ALL,
+            "codex" => SessionControls {
+                access_mode: false,
+                context_use: false,
+                ..SessionControls::ALL
+            },
+            _ => SessionControls::default(),
         },
         model: settings.model.clone().or_else(|| model.map(str::to_owned)),
         effort: settings.effort.clone(),
@@ -91,12 +95,16 @@ fn waiting(entries: &[TranscriptEntry], message: &str) -> ClientResult<usize> {
 impl State {
     fn talk(&mut self, conversation: &ConversationRef) -> ClientResult<&mut Vec<TranscriptEntry>> {
         match conversation {
-            ConversationRef::Agent(AgentRef { agent, .. }) => self
-                .agent_chats
-                .iter_mut()
-                .find(|(id, _)| id == agent)
-                .map(|(_, entries)| entries)
-                .ok_or_else(|| ClientError::NotFound(agent.clone())),
+            ConversationRef::Agent(AgentRef { agent, .. }) => {
+                let chats = &mut self.agent_chats;
+                let at = chats.iter().position(|(id, _)| id == agent);
+                // An agent which said nothing yet has no sample.
+                let at = at.unwrap_or_else(|| {
+                    chats.push((agent.clone(), Vec::new()));
+                    chats.len() - 1
+                });
+                Ok(&mut chats[at].1)
+            }
             ConversationRef::Chat(_) => Ok(&mut self.chat_mut(conversation)?.entries),
         }
     }

@@ -71,8 +71,29 @@ impl Script {
             output: Some(output),
             is_error,
             ended_at: Some(self.now + SignedDuration::from_secs(seconds)),
+            attachments: Vec::new(),
         });
         self.wait(seconds + 2);
+    }
+
+    /// A picture the agent makes with a tool of its harness.
+    fn drew(&mut self, name: &str, prompt: &str) {
+        let file = format!("{name}.png");
+        self.push(TranscriptItem::ToolCall {
+            call_id: None,
+            tool: "generate_image".into(),
+            input: json!({ "ImageName": name, "Prompt": prompt }),
+            output: Some(json!([])),
+            is_error: false,
+            ended_at: Some(self.now + SignedDuration::from_secs(18)),
+            attachments: vec![Attachment {
+                id: name.into(),
+                media_type: "image/png".into(),
+                size: 48_000,
+                file,
+            }],
+        });
+        self.wait(20);
     }
 
     fn read(&mut self, file: &str, text: &str) {
@@ -140,6 +161,7 @@ fn lot_5() -> Vec<TranscriptEntry> {
         output: None,
         is_error: false,
         ended_at: None,
+        attachments: Vec::new(),
     });
     talk.entries
 }
@@ -282,6 +304,7 @@ fn lot_6() -> Vec<TranscriptEntry> {
         "PASS tests/sessions.test.ts\n\n13 passed",
         false,
     );
+    talk.drew("cache-lifetime", "Un schéma de la durée de vie de la liste");
     talk.said(
         "Aujourd'hui, la page garderait l'ancienne liste. J'ai donc ajouté une durée de vie : \
          après ce délai, la liste est demandée à nouveau. Je dois choisir ce délai : je te pose \

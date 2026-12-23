@@ -113,7 +113,11 @@ fn shown(composer: &Composer, cx: &App) -> Option<Shown> {
     let reader = state.reader.as_ref()?;
     let text = composer.input.read(cx).value();
     if let Some((command, query)) = own_commands::choosing(&text) {
-        return Some(values(command, query, &state.reach));
+        let (values, note) = value_choices(command, &state.reach, query);
+        return Some(Shown {
+            rows: values.into_iter().map(Row::Value).collect(),
+            note,
+        });
     }
     let query = viewmodel::slash_query(&text)?;
     let known = conversation_commands::known(reader, cx);
@@ -134,8 +138,13 @@ fn shown(composer: &Composer, cx: &App) -> Option<Shown> {
     })
 }
 
-/// The values of `/model` or `/effort`.
-fn values(command: OwnCommand, query: &str, reach: &Reach) -> Shown {
+/// The values of `/model` or `/effort`, with what is missing or why there is none. The model button
+/// of an agent lists them too.
+pub fn value_choices(
+    command: OwnCommand,
+    reach: &Reach,
+    query: &str,
+) -> (Vec<Value>, Option<SharedString>) {
     let known = harness_models::known(&reach.harness);
     let list = known.list.as_deref();
     let rows = own_commands::values(command, reach, list, query);
@@ -155,10 +164,7 @@ fn values(command: OwnCommand, query: &str, reach: &Reach) -> Shown {
         let harness = harness_label(&reach.harness).to_string();
         Some(trf(key, &[("harness", harness)]))
     };
-    Shown {
-        rows: rows.into_iter().map(Row::Value).collect(),
-        note,
-    }
+    (rows, note)
 }
 
 /// Returns `false` when the key is for the text field.
@@ -343,7 +349,7 @@ fn menu(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Option<Di
         div()
             .px_2()
             .py(px(7.))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(note)
     }));
@@ -378,7 +384,7 @@ fn row_view(row: Row, selected: bool, to: &WriteTo, cx: &mut Context<Shell>) -> 
         .px_2()
         .py(px(6.))
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .cursor_pointer()
         .role(Role::MenuItem)
         .aria_label(SharedString::from(name.clone()))
@@ -431,7 +437,7 @@ fn command_view(view: Stateful<Div>, name: String, command: &SlashCommand) -> St
         div()
             .min_w_0()
             .truncate()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(summary)
     }))

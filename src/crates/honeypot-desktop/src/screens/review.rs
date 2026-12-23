@@ -49,6 +49,8 @@ pub struct ReviewState {
     comment: Entity<TextareaState>,
     /// "Reject and roll back" waits for a second click.
     pub confirm_rollback: bool,
+    /// The A key met a blocker: the action bar explains it and waits for "Approve anyway".
+    pub confirm_override: bool,
     /// Why "Request changes" did not go through.
     message_error: Option<String>,
     /// "Ask for changes" opened the message field in the action bar.
@@ -75,6 +77,7 @@ impl ReviewState {
                     .placeholder(tr("ui.review.comment_placeholder"))
             }),
             confirm_rollback: false,
+            confirm_override: false,
             message_error: None,
             asking_changes: false,
             focus: cx.focus_handle(),
@@ -89,6 +92,7 @@ impl ReviewState {
         cx: &mut Context<Shell>,
     ) {
         self.confirm_rollback = false;
+        self.confirm_override = false;
         self.message_error = None;
         self.asking_changes = false;
         self.reload(task, store);
@@ -134,19 +138,19 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .min_w_0()
             .child(
                 div()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .child(item.text.clone()),
             )
             .child(
                 div()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(viewmodel::proof_text(&item.proof)),
             );
         if let Some(comment) = item.comment.as_ref().filter(|s| !s.is_empty()) {
             text = text.child(
                 div()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(comment.clone()),
             );
@@ -194,9 +198,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                             .child(with_tooltip(
                                 div()
                                     .id(("review-worktree-path", ix))
-                                    .text_size(px(theme::TEXT_META))
+                                    .text_size(theme::text_meta())
                                     .text_color(c(theme::TEXT_SUBTLE))
-                                    .font_family(theme::MONO)
+                                    .font_family(theme::mono())
                                     .truncate()
                                     .child(tree.path.clone()),
                                 tree.path.clone().into(),
@@ -317,8 +321,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     })
     .flex_1()
     .min_w_0()
-    .font_family(theme::MONO)
-    .text_size(px(theme::TEXT_LOG));
+    .font_family(theme::mono())
+    .text_size(theme::text_log());
     let totals = viewmodel::diff_totals(&review.diff);
     let toggle = wide.then(|| layout_toggle(split, cx));
     let starts = if split {

@@ -46,6 +46,7 @@ fn result(id: &str, output: Value, is_error: bool) -> ExecutionEvent {
         call_id: id.into(),
         output,
         is_error,
+        attachments: Vec::new(),
     }
 }
 
@@ -257,6 +258,17 @@ fn live_and_replayed_states_are_the_same() {
     // What others do, and what a human writes to it, is not its activity.
     let pulse = &live.agents["dev-1"].pulse;
     assert_eq!((pulse.seen_seq, pulse.seen_at), (5, Some(events[4].ts)));
+}
+
+#[test]
+fn a_picture_is_a_sign_of_life() {
+    let events = journal(vec![ExecutionEvent::AgentImages {
+        step: "build".into(),
+        agent: "dev-1".into(),
+        attachments: Vec::new(),
+    }]);
+    let pulse = &ExecutionState::replay(&events).agents["dev-1"].pulse;
+    assert_eq!(pulse.seen_at, Some(events[2].ts));
 }
 
 #[test]

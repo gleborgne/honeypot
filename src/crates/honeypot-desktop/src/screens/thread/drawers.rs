@@ -114,7 +114,7 @@ fn title(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let name = div()
         .flex_1()
         .min_w_0()
-        .text_size(px(16.))
+        .text_size(theme::text_heading())
         .font_weight(FontWeight::SEMIBOLD)
         .line_clamp(2)
         .text_ellipsis()
@@ -273,7 +273,7 @@ fn heading(
         div()
             .min_w_0()
             .truncate()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(if note.alert {
                 theme::LINK
             } else {

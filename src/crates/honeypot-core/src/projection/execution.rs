@@ -463,6 +463,7 @@ impl Projection for ExecutionState {
                 call_id,
                 output,
                 is_error,
+                ..
             } => self.tool_result(step, agent, call_id, is_error.then_some(output), (seq, ts)),
             ExecutionEvent::AgentRegistered {
                 step,
@@ -513,6 +514,7 @@ impl Projection for ExecutionState {
                 }
             }
             ExecutionEvent::AgentMessage { .. }
+            | ExecutionEvent::AgentImages { .. }
             | ExecutionEvent::AgentSessionStarted { .. }
             | ExecutionEvent::HarnessSessionId { .. }
             | ExecutionEvent::HumanMessage { .. }

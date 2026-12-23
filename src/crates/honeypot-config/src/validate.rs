@@ -16,6 +16,7 @@ use std::path::Path;
 use honeypot_core::capabilities::{
     antigravity_deny_unsupported, codex_tool_switch, hides_honeypot_tools,
 };
+use honeypot_core::command_line::split_command;
 use honeypot_core::concierge::CONCIERGE_AGENT;
 use honeypot_core::{AgentOption, HONEYPOT_MCP_SERVER, HarnessKind};
 
@@ -100,6 +101,7 @@ impl View<'_> {
         check_concierge(path, def, out);
         check_tools(path, def, out);
         check_harness_support(path, def, out);
+        check_command(path, def, out);
     }
 
     fn check_orchestration(&self, orch: &ConfigFile<Orchestration>, out: &mut Vec<Diagnostic>) {
@@ -416,6 +418,10 @@ fn check_concierge(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
         return;
     }
     let tools = def.tools.allow.as_ref().is_some_and(|a| !a.is_empty());
+    if def.harness == HarnessKind::Acp {
+        // HoneyPot cannot take its tools away from such an agent.
+        out.push(Diagnostic::error(path, "config.diag.concierge_acp"));
+    }
     if tools || !def.mcp_servers.is_empty() {
         out.push(Diagnostic::error(
             path,
@@ -452,6 +458,22 @@ fn check_tools(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
 /// Claude Code's tool that loads a skill.
 const CLAUDE_SKILL_TOOL: &str = "Skill";
 
+/// `command` starts the agents of the `acp` harness, and only them.
+fn check_command(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
+    let runs = def.command.as_deref().map(|c| split_command(c).is_some());
+    match (def.harness, runs) {
+        (HarnessKind::Acp, None | Some(false)) => {
+            out.push(Diagnostic::error(path, "config.diag.acp_needs_command"));
+        }
+        (HarnessKind::Acp, Some(true)) | (_, None) => {}
+        (harness, Some(_)) => out.push(
+            Diagnostic::warning(path, "config.diag.harness_option_unsupported")
+                .arg("harness", harness)
+                .arg("field", "command"),
+        ),
+    }
+}
+
 /// Options the agent's harness cannot honour (see `HarnessKind::supports`).
 fn check_harness_support(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
     let used = [
@@ -477,6 +499,8 @@ fn check_harness_support(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>)
             // Codex can only turn off a few built-in tools.
             HarnessKind::Codex => codex_tool_switch(tool).is_none() && !hides_honeypot_tools(tool),
             HarnessKind::Antigravity => antigravity_deny_unsupported(tool),
+            // A tool as a whole, not some of its uses (`Bash(rm:*)`).
+            HarnessKind::Opencode | HarnessKind::Pi => tool.contains('('),
             _ => false,
         };
         if kept {

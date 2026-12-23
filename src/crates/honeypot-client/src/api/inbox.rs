@@ -52,6 +52,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
             summary: prompt,
             files: 0,
             last_step: p.last_step,
+            verdict: p.verdict.as_ref().and_then(verdict_view),
         },
         "step_failure" | "loop_max" => DecisionBody::StepFailure {
             agent: p.agent.clone(),
@@ -155,7 +156,11 @@ pub fn proposal_call(id: &RequestId, answer: &Answer) -> Option<(String, Value)>
 /// Reads the `verdict` artifact (JSON written by `submit_verdict`). `None` when it cannot be
 /// understood: the screen then shows no verdict rather than a made-up one.
 pub fn parse_verdict(json: &str) -> Option<VerdictView> {
-    let v: Value = serde_json::from_str(json).ok()?;
+    verdict_view(&serde_json::from_str(json).ok()?)
+}
+
+/// The same from the JSON the service sends with a pending review.
+fn verdict_view(v: &Value) -> Option<VerdictView> {
     let kind = match v.get("verdict")?.as_str()? {
         "approved" => VerdictKind::Approved,
         "changes_requested" => VerdictKind::ChangesRequested,
@@ -206,6 +211,16 @@ pub fn parse_verdict(json: &str) -> Option<VerdictView> {
         points,
         criteria,
     })
+}
+
+/// The verdict the review screen shows: the one of the run, unless it approves a version of the
+/// code that an agent changed since. The service then sends none with the pending review.
+pub fn current_verdict(
+    run: Option<VerdictView>,
+    pending: Option<&ApiPending>,
+) -> Option<VerdictView> {
+    let outdated = pending.is_some_and(|p| p.verdict.is_none());
+    run.filter(|v| !(outdated && v.kind == VerdictKind::Approved))
 }
 
 /// Name of the most recent `verdict` artifact (`verdict`, or `<scope>/verdict` in a

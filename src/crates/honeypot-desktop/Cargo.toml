@@ -1,7 +1,7 @@
 # HoneyPot desktop app (GPUI). Standalone workspace: excluded from src/Cargo.toml,
 # built from this directory with `cargo build`.
 [workspace]
-members = ["../honeypot-ui", "../honeypot-mermaid", "../honeypot-syntax"]
+members = ["../honeypot-ui", "../honeypot-mermaid", "../honeypot-syntax", "../honeypot-terminal"]
 
 [workspace.dependencies]
 # Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
@@ -24,6 +24,7 @@ honeypot-client = { path = "../honeypot-client" }
 honeypot-view = { path = "../honeypot-view" }
 honeypot-ui = { path = "../honeypot-ui" }
 honeypot-syntax = { path = "../honeypot-syntax" }
+honeypot-terminal = { path = "../honeypot-terminal" }
 tray-icon = "=0.27.0"
 # OS notifications (WinRT toasts on Windows, Notification Center, D-Bus). See src/notify.rs.
 notify-rust = "=4.19.0"
@@ -55,6 +56,12 @@ jiff = "=1.0.3"
 # Decodes the embedded logo PNG for the tray icon (already in the lock through GPUI).
 # Also turns a pasted Windows screenshot (BMP) into a PNG before it is uploaded.
 image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }
+
+[target.'cfg(windows)'.dependencies]
+# The title bar of the window in the colors of the theme (`appearance.rs`). Both are already in the
+# lock through GPUI.
+raw-window-handle = "=0.6.2"
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 
 [build-dependencies]
 # Windows icon resource (window, taskbar, .exe). See build.rs.

@@ -90,7 +90,7 @@ pub fn tall(button: Stateful<Div>) -> Stateful<Div> {
     button
         .h(px(TALL))
         .px_4()
-        .text_size(px(theme::TEXT_BODY))
+        .text_size(theme::text_body())
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -104,7 +104,7 @@ pub fn spinner(id: impl Into<ElementId>) -> impl IntoElement {
 }
 
 /// A thin bar filled up to `done` (0 to 1).
-pub fn progress_bar(done: f32, color: u32) -> Div {
+pub fn progress_bar(done: f32, color: theme::Color) -> Div {
     div()
         .h(px(6.))
         .rounded_full()
@@ -141,7 +141,7 @@ fn button_base(id: impl Into<ElementId>, kind: BtnKind) -> Stateful<Div> {
         .px(px(12.))
         .h(px(32.))
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -200,7 +200,7 @@ pub fn tag(text: impl Into<SharedString>, kind: TagKind) -> Div {
         .rounded_full()
         .bg(bg)
         .text_color(fg)
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .child(text.into())
 }
 
@@ -222,14 +222,19 @@ pub fn alert_pill(
         .rounded_full()
         .bg(c(theme::DANGER_BG))
         .text_color(c(theme::DANGER))
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .child(icon(name, 12.))
         .child(text.into());
     with_tooltip(pill, tip.into())
 }
 
 /// A pill with free colors (status chip of the cockpit header).
-pub fn chip(text: impl Into<SharedString>, bg: u32, fg: u32, dot: Option<u32>) -> Div {
+pub fn chip(
+    text: impl Into<SharedString>,
+    bg: theme::Color,
+    fg: theme::Color,
+    dot: Option<theme::Color>,
+) -> Div {
     let mut row = div()
         .flex()
         .flex_none()
@@ -240,7 +245,7 @@ pub fn chip(text: impl Into<SharedString>, bg: u32, fg: u32, dot: Option<u32>) -
         .rounded_full()
         .bg(c(bg))
         .text_color(c(fg))
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .font_weight(FontWeight::MEDIUM);
     if let Some(dot) = dot {
         row = row.child(div().size(px(7.)).rounded_full().bg(c(dot)));
@@ -249,7 +254,7 @@ pub fn chip(text: impl Into<SharedString>, bg: u32, fg: u32, dot: Option<u32>) -
 }
 
 /// Filled dot, or a ring when `color` is `None` ("to do").
-pub fn status_dot(color: Option<u32>) -> Div {
+pub fn status_dot(color: Option<theme::Color>) -> Div {
     let dot = div().flex_none().size(px(9.)).rounded_full();
     match color {
         Some(color) => dot.bg(c(color)),
@@ -277,7 +282,7 @@ pub fn tab(
             .id(id)
             .px(px(12.))
             .py(px(8.))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
             .role(Role::Tab)
@@ -311,7 +316,7 @@ pub fn choice(
             .px(px(10.))
             .py(px(5.))
             .rounded(theme::radius_small())
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(label.clone())
@@ -345,7 +350,7 @@ pub fn card() -> Div {
 
 pub fn page_title(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(theme::TEXT_PAGE_TITLE))
+        .text_size(theme::text_page_title())
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c(theme::TEXT))
         .child(text.into())
@@ -354,7 +359,7 @@ pub fn page_title(text: impl Into<SharedString>) -> Div {
 /// Small grey heading above a block.
 pub fn section_label(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text.into())
@@ -362,7 +367,7 @@ pub fn section_label(text: impl Into<SharedString>) -> Div {
 
 pub fn muted(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text.into())
 }
@@ -399,7 +404,7 @@ pub fn section_label_icon(name: AppIcon, text: impl Into<SharedString>) -> Div {
         .flex()
         .items_center()
         .gap_1p5()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c(theme::TEXT_SUBTLE))
         .child(icon(name, ICON_SMALL))
@@ -415,7 +420,7 @@ pub fn modal_panel(width: f32) -> Div {
         .p_5()
         .gap_4()
         .rounded(theme::radius_section())
-        .shadow_lg()
+        .shadow(theme::shadow_floating())
 }
 
 /// A modal dialog over the whole window: the scrim, which blocks the screen below, and the
@@ -446,7 +451,7 @@ pub fn dialog_title(title: impl Into<SharedString>, close: Stateful<Div>) -> Div
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(18.))
+                .text_size(theme::text_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title.into()),
         )
@@ -481,9 +486,9 @@ pub fn said_card(
         .pr_2()
         .py_2()
         .rounded(theme::radius_menu())
-        .bg(c(theme::TEXT))
-        .text_color(c(theme::SURFACE))
-        .shadow_lg()
+        .bg(c(theme::INVERSE))
+        .text_color(c(theme::ON_INVERSE))
+        .shadow(theme::shadow_floating())
         .child(div().min_w_0().truncate().child(text.into()))
         .children(actions)
 }
@@ -502,7 +507,7 @@ pub fn said_action(id: impl Into<ElementId>, label: impl Into<SharedString>) -> 
             .cursor_pointer()
             .role(Role::Button)
             .aria_label(label.into())
-            .hover(|s| s.bg(c(theme::TEXT_STRONG_MUTED))),
+            .hover(|s| s.bg(c(theme::INVERSE_HOVER))),
     )
 }
 
@@ -514,8 +519,8 @@ pub fn mono_block(text: impl Into<SharedString>) -> Div {
         .bg(c(theme::SURFACE_SOFT))
         .border_1()
         .border_color(c(theme::BORDER))
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_LOG))
+        .font_family(theme::mono())
+        .text_size(theme::text_log())
         .text_color(c(theme::TEXT))
         .child(text.into())
 }

@@ -466,6 +466,15 @@ pub enum ExecutionEvent {
         output: serde_json::Value,
         #[serde(default)]
         is_error: bool,
+        /// The pictures it gave back, taken out of `output`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
+    },
+    /// Pictures the agent put in its answer.
+    AgentImages {
+        step: StepId,
+        agent: String,
+        attachments: Vec<Attachment>,
     },
     /// The agent finished a turn and waits for input.
     AgentTurnCompleted {
@@ -567,7 +576,7 @@ pub enum ExecutionEvent {
     },
 }
 
-/// An image attached to a [`ExecutionEvent::HumanMessage`]. The bytes live in the data
+/// An image of a conversation: sent by the human, given back by a tool, or drawn by the agent. The bytes live in the data
 /// folder (`attachments/<file>` next to the journal), never in the journal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {

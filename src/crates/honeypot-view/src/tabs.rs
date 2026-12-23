@@ -21,6 +21,23 @@ pub enum Tab {
         place: String,
         path: String,
     },
+    /// A shell in a folder of a place. `number`: tells apart the ones of the same folder.
+    Terminal {
+        place: String,
+        folder: String,
+        number: u32,
+    },
+}
+
+/// The name of the tab of a terminal: its folder, or the last part of its place (`fix/login`).
+pub fn terminal_name(place: &str, folder: &str, number: u32) -> String {
+    let path = if folder.is_empty() { place } else { folder };
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if number > 1 {
+        format!("{name} {number}")
+    } else {
+        name.to_owned()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -87,6 +104,30 @@ impl Tabs {
     /// Every tab but the home one.
     pub fn open(&self) -> impl Iterator<Item = &Tab> {
         self.panes.iter().flat_map(|pane| &pane.tabs)
+    }
+
+    /// The first terminal open in this folder.
+    pub fn terminal_in(&self, place: &str, folder: &str) -> Option<Tab> {
+        let number = self.terminal_numbers(place, folder).min()?;
+        Some(terminal(place, folder, number))
+    }
+
+    /// One more terminal in this folder, with the first free number.
+    pub fn new_terminal(&self, place: &str, folder: &str) -> Tab {
+        let taken: Vec<u32> = self.terminal_numbers(place, folder).collect();
+        let number = (1..).find(|n| !taken.contains(n)).unwrap_or(1);
+        terminal(place, folder, number)
+    }
+
+    fn terminal_numbers(&self, at: &str, inside: &str) -> impl Iterator<Item = u32> {
+        self.open().filter_map(move |tab| match tab {
+            Tab::Terminal {
+                place,
+                folder,
+                number,
+            } if place == at && folder == inside => Some(*number),
+            _ => None,
+        })
     }
 
     fn find(&self, tab: &Tab) -> Option<(usize, usize)> {
@@ -198,9 +239,39 @@ impl Tabs {
     }
 }
 
+fn terminal(place: &str, folder: &str, number: u32) -> Tab {
+    Tab::Terminal {
+        place: place.into(),
+        folder: folder.into(),
+        number,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_has_as_many_terminals_as_wanted() {
+        let mut tabs = Tabs::default();
+        assert_eq!(tabs.terminal_in("w", "src"), None);
+        for number in 1..=3 {
+            let tab = tabs.new_terminal("w", "src");
+            assert_eq!(tab, terminal("w", "src", number));
+            tabs.show(tab);
+        }
+        assert_eq!(tabs.new_terminal("w", ""), terminal("w", "", 1));
+        tabs.close(&terminal("w", "src", 1));
+        assert_eq!(tabs.terminal_in("w", "src"), Some(terminal("w", "src", 2)));
+        assert_eq!(tabs.new_terminal("w", "src"), terminal("w", "src", 1));
+    }
+
+    #[test]
+    fn a_terminal_has_the_name_of_its_folder() {
+        assert_eq!(terminal_name("fix/login", "", 1), "login");
+        assert_eq!(terminal_name("site", "src/pages", 1), "pages");
+        assert_eq!(terminal_name("site", "", 2), "site 2");
+    }
 
     fn doc(name: &str) -> Tab {
         Tab::Document(name.into())

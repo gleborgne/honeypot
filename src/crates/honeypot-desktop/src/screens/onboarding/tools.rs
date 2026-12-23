@@ -177,7 +177,7 @@ pub(super) fn tools(cx: &mut Context<Shell>) -> AnyElement {
                 .child(section_label(tr("ui.onboarding.tools.heading")))
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(tr("ui.onboarding.tools.no_quota")),
                 ),

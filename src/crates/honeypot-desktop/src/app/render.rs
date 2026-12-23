@@ -55,8 +55,8 @@ impl Render for Shell {
             .flex_col()
             .bg(c(theme::BG))
             .text_color(c(theme::TEXT))
-            .font_family(theme::SANS)
-            .text_size(px(theme::TEXT_BODY));
+            .font_family(theme::sans())
+            .text_size(theme::text_body());
         // Until the service runs: its state (first launch, connecting, failed) and nothing else.
         if !matches!(self.service.state(), ServiceState::Running { .. }) {
             let startup = onboarding::render_startup(self, cx);
@@ -89,6 +89,10 @@ impl Render for Shell {
                 }
                 Route::GlobalSettings => {
                     let page = global_settings::render(self, window, cx);
+                    config::render(self, page, window, cx)
+                }
+                Route::Appearance => {
+                    let page = crate::screens::appearance::render(self, cx);
                     config::render(self, page, window, cx)
                 }
                 Route::Concierge => {
@@ -163,6 +167,7 @@ impl Render for Shell {
         // A folder can be dropped beside the new task, and a picture enlarged from it.
         root = root.children(add_folder::hint(self, cx));
         root = root.children(add_folder::render(self, cx));
+        root = root.children(crate::screens::appearance::render_dialog(self, cx));
         if let Some(image) = self.lightbox.clone() {
             // Click anywhere closes it.
             root = root.child(
@@ -176,7 +181,7 @@ impl Render for Shell {
                     .justify_center()
                     .gap_3()
                     .p_6()
-                    .bg(gpui_kit::black().opacity(0.78))
+                    .bg(c(theme::SCRIM).opacity(0.78))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.lightbox = None;
@@ -191,12 +196,14 @@ impl Render for Shell {
                     )
                     .child(
                         div()
-                            .text_color(gpui_kit::white())
-                            .text_size(px(theme::TEXT_SECONDARY))
+                            .text_color(c(theme::ON_SCRIM))
+                            .text_size(theme::text_secondary())
                             .child(tr("ui.chats.image_close")),
                     ),
             );
         }
+        // Asked from the tray too, whatever is on screen.
+        root = root.children(thread::quit_dialog(self, cx));
         if self.open_menu.is_some() {
             // Above the dialogs, whose forms have menus; the menu itself is drawn after it.
             root = root.child(

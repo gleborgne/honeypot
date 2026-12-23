@@ -1,56 +1,111 @@
-//! The colors of `DESIGN.md`, as `0xRRGGBB` (kebab-case there, SCREAMING_SNAKE here). Do not
-//! write a hex value anywhere else.
+//! The colors of `DESIGN.md`, by role (kebab-case there, SCREAMING_SNAKE here). A role is not a
+//! color: the active [`crate::theme::Theme`] says which one it is. Do not write a hex value
+//! anywhere else.
 
-// Colors (DESIGN.md "Color tokens").
-pub const BG: u32 = 0xF6F5F1;
-pub const SURFACE: u32 = 0xFFFFFF;
-pub const SURFACE_SOFT: u32 = 0xFCFBF8;
-pub const SURFACE_MUTED: u32 = 0xF1EFE9;
-/// The line of a group of projects.
-pub const GROUP_BG: u32 = 0xFAF8F4;
-pub const TEXT: u32 = 0x1C1B19;
-pub const TEXT_STRONG_MUTED: u32 = 0x3D3A34;
-pub const TEXT_SUBTLE: u32 = 0x6A665E;
-pub const PLACEHOLDER: u32 = 0x76726A;
-pub const BORDER: u32 = 0xE4E1D9;
-pub const BORDER_STRONG: u32 = 0xD6D2C8;
-/// Between the home tab and the others, and between two panes.
-pub const PANE_LINE: u32 = 0xC9C4B8;
-pub const ACCENT: u32 = 0xE9A422;
-/// Primary button background on hover: `text`, one step lighter.
-pub const PRIMARY_HOVER: u32 = 0x3A3833;
-/// Keyboard focus ring (DESIGN.md "Focus"): drawn outside a white gap, so it shows on any fill.
-pub const FOCUS_RING: u32 = 0x1C1B19;
-pub const LINK: u32 = 0x7A4B00;
-pub const LINK_HOVER: u32 = 0x4F3000;
-pub const RUNNING: u32 = 0x3E7BFA;
-pub const RUNNING_BG: u32 = 0xEEF4FF;
-pub const RUNNING_TEXT: u32 = 0x23468F;
-pub const WRITE: u32 = 0x2F5FC4;
-pub const SUCCESS: u32 = 0x2F7D4F;
-pub const SUCCESS_BG: u32 = 0xE3F1E8;
-pub const SUCCESS_TEXT: u32 = 0x1F5A37;
-pub const DANGER: u32 = 0x9A2C20;
-pub const DANGER_BG: u32 = 0xFBECEA;
-pub const DANGER_BORDER: u32 = 0xE0B4AE;
-pub const ACCENT_TEXT_ON_SOFT: u32 = 0x5A3A00;
-pub const DIFF_ADD_BG: u32 = 0xE9F4EC;
-pub const DIFF_ADD_FG: u32 = SUCCESS_TEXT;
-pub const DIFF_DEL_BG: u32 = DANGER_BG;
-pub const DIFF_DEL_FG: u32 = DANGER;
+/// A role: what the color is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Color(u8);
+
+impl Color {
+    /// Its place in the colors of a theme.
+    pub(crate) fn index(self) -> usize {
+        self.0.into()
+    }
+
+    /// Its name in `DESIGN.md`.
+    pub fn name(self) -> &'static str {
+        NAMES[self.index()]
+    }
+
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..COUNT as u8).map(Self)
+    }
+}
+
+/// Each role: its name, its color in the light theme, then in the dark one.
+macro_rules! colors {
+    ($($(#[$doc:meta])* $token:ident, $name:literal, $light:literal, $dark:literal;)*) => {
+        #[repr(u8)]
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        enum Place { $($token),* }
+
+        $($(#[$doc])* pub const $token: Color = Color(Place::$token as u8);)*
+
+        pub(crate) const COUNT: usize = [$($name),*].len();
+        const NAMES: [&str; COUNT] = [$($name),*];
+        pub(crate) const LIGHT: [u32; COUNT] = [$($light),*];
+        pub(crate) const DARK: [u32; COUNT] = [$($dark),*];
+    };
+}
+
+colors! {
+    BG, "bg", 0xF6F5F1, 0x161513;
+    SURFACE, "surface", 0xFFFFFF, 0x201F1C;
+    SURFACE_SOFT, "surface-soft", 0xFCFBF8, 0x1B1A17;
+    SURFACE_MUTED, "surface-muted", 0xF1EFE9, 0x2D2B27;
+    /// The line of a group of projects.
+    GROUP_BG, "group-bg", 0xFAF8F4, 0x262420;
+    TEXT, "text", 0x1C1B19, 0xECE9E2;
+    TEXT_STRONG_MUTED, "text-strong-muted", 0x3D3A34, 0xCFCABF;
+    TEXT_SUBTLE, "text-subtle", 0x6A665E, 0xA8A398;
+    PLACEHOLDER, "placeholder", 0x76726A, 0x9A958A;
+    BORDER, "border", 0xE4E1D9, 0x37342E;
+    BORDER_STRONG, "border-strong", 0xD6D2C8, 0x4C483F;
+    /// Between the home tab and the others, and between two panes.
+    PANE_LINE, "pane-line", 0xC9C4B8, 0x575248;
+    ACCENT, "accent", 0xE9A422, 0xE9A422;
+    /// Text and icons on `accent`.
+    ON_ACCENT, "on-accent", 0x1C1B19, 0x1C1B19;
+    ACCENT_TEXT_ON_SOFT, "accent-text-on-soft", 0x5A3A00, 0xF3CD83;
+    /// Primary button background on hover: `text`, one step quieter.
+    PRIMARY_HOVER, "primary-hover", 0x3A3833, 0xD2CDC1;
+    /// Keyboard focus ring (DESIGN.md "Focus"): drawn outside a gap, so it shows on any fill.
+    FOCUS_RING, "focus-ring", 0x1C1B19, 0xECE9E2;
+    /// What floats over the screen to say something: tooltips, notices. Dark in every theme.
+    INVERSE, "inverse", 0x1C1B19, 0x3B3831;
+    ON_INVERSE, "on-inverse", 0xFFFFFF, 0xF4F1EA;
+    INVERSE_MUTED, "inverse-muted", 0xD6D2C8, 0xCFCABF;
+    INVERSE_HOVER, "inverse-hover", 0x3D3A34, 0x504C43;
+    /// Behind a dialog (see-through) and behind an enlarged picture.
+    SCRIM, "scrim", 0x000000, 0x000000;
+    ON_SCRIM, "on-scrim", 0xFFFFFF, 0xFFFFFF;
+    LINK, "link", 0x7A4B00, 0xD9BE95;
+    LINK_HOVER, "link-hover", 0x4F3000, 0xF0DDBD;
+    RUNNING, "running", 0x3E7BFA, 0x6C9BFF;
+    RUNNING_BG, "running-bg", 0xEEF4FF, 0x1D2940;
+    RUNNING_TEXT, "running-text", 0x23468F, 0xA9C4FF;
+    WRITE, "write", 0x2F5FC4, 0x8AB0FF;
+    SUCCESS, "success", 0x2F7D4F, 0x5FB882;
+    SUCCESS_BG, "success-bg", 0xE3F1E8, 0x1C3326;
+    SUCCESS_TEXT, "success-text", 0x1F5A37, 0x92D6AC;
+    DANGER, "danger", 0x9A2C20, 0xF08C7E;
+    DANGER_BG, "danger-bg", 0xFBECEA, 0x3D211D;
+    DANGER_BORDER, "danger-border", 0xE0B4AE, 0x7A3E36;
+    DIFF_ADD_BG, "diff-add-bg", 0xE9F4EC, 0x1A2E22;
+    CODE_TYPE, "code-type", 0x6B3FA0, 0xC5A3F0;
+    CODE_FUNCTION, "code-function", 0x0B5F6E, 0x72C7D6;
+    /// Decision inbox and steps of a recipe: backgrounds of the round icons.
+    KIND_QUESTION_BG, "kind-question-bg", 0xE3ECFF, 0x22304D;
+    KIND_REVIEW_BG, "kind-review-bg", 0xEDE6FF, 0x322A47;
+    KIND_REVIEW_TEXT, "kind-review-text", 0x4E3591, 0xCBB8F7;
+    KIND_LOOP_BG, "kind-loop-bg", 0xFBEFD6, 0x3A2D14;
+    /// What the human says, in the conversation of a task.
+    BUBBLE_YOU, "bubble-you", 0xDCE8FF, 0x26375A;
+    /// Card of a task that waits for the human ("your-turn").
+    YOUR_TURN_BG, "your-turn-bg", 0xFDF1DB, 0x382B13;
+    /// The banner of an editor whose changes are not saved.
+    UNSAVED_BG, "unsaved-bg", 0xFFF8E8, 0x2F2614;
+}
+
+// Roles that always share the color of another one.
+pub const DIFF_ADD_FG: Color = SUCCESS_TEXT;
+pub const DIFF_DEL_BG: Color = DANGER_BG;
+pub const DIFF_DEL_FG: Color = DANGER;
 /// Words of the source code. Each one stays readable on the green and red of a diff.
-pub const CODE_KEYWORD: u32 = WRITE;
-pub const CODE_STRING: u32 = SUCCESS_TEXT;
-pub const CODE_COMMENT: u32 = TEXT_SUBTLE;
-pub const CODE_VALUE: u32 = LINK;
-pub const CODE_TYPE: u32 = 0x6B3FA0;
-pub const CODE_FUNCTION: u32 = 0x0B5F6E;
-pub const CODE_PROPERTY: u32 = RUNNING_TEXT;
-/// Decision inbox: question and review icon backgrounds.
-pub const KIND_QUESTION_BG: u32 = 0xE3ECFF;
-pub const KIND_REVIEW_BG: u32 = 0xEDE6FF;
-/// What is said to the human, then what the human says, in the conversation of a task.
-pub const BUBBLE: u32 = SURFACE_MUTED;
-pub const BUBBLE_YOU: u32 = 0xDCE8FF;
-/// Card of a task that waits for the human ("your-turn").
-pub const YOUR_TURN_BG: u32 = 0xFDF1DB;
+pub const CODE_KEYWORD: Color = WRITE;
+pub const CODE_STRING: Color = SUCCESS_TEXT;
+pub const CODE_COMMENT: Color = TEXT_SUBTLE;
+pub const CODE_VALUE: Color = LINK;
+pub const CODE_PROPERTY: Color = RUNNING_TEXT;
+/// What is said to the human, in the conversation of a task.
+pub const BUBBLE: Color = SURFACE_MUTED;

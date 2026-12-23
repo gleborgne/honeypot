@@ -1,13 +1,14 @@
 //! What the agent sends, turned into harness events.
 
-use std::time::Duration;
-
 use serde_json::{Value, json};
 
 use super::commands::read_update;
-use super::wire::Incoming;
 use super::{AcpSession, PendingPermission};
-use crate::{HarnessEvent, HarnessSession, PermissionDecision, PlanStatus, PlanStep, TokenUsage};
+use crate::json_rpc::{Incoming, error_text, exit_code};
+use crate::{
+    ContextUse, HarnessEvent, HarnessSession, PermissionDecision, PlanStatus, PlanStep, TokenUsage,
+    failures, pictures,
+};
 
 impl AcpSession {
     pub(super) async fn handle_incoming(&mut self, msg: Incoming, drop_updates: bool) {
@@ -40,7 +41,7 @@ impl AcpSession {
         }
     }
 
-    fn flush_message(&mut self) {
+    pub(super) fn flush_message(&mut self) {
         if !self.message_buf.is_empty() {
             let text = std::mem::take(&mut self.message_buf);
             self.events.push_back(HarnessEvent::Message { text });
@@ -62,30 +63,30 @@ impl AcpSession {
                         text: text.to_owned(),
                     });
                 }
+                let mut picture = content.cloned().unwrap_or(Value::Null);
+                for image in pictures::take(&mut picture) {
+                    self.turn_active = true;
+                    self.flush_message();
+                    self.events.push_back(HarnessEvent::Image { image });
+                }
             }
-            Some("tool_call") => {
+            Some("tool_call" | "tool_call_update") => {
                 self.turn_active = true;
                 self.flush_message();
-                let id = str_of("toolCallId").unwrap_or_default().to_owned();
-                let (name, input) = match &self.options.tools {
-                    Some(tools) => tools.translate(update),
-                    None => (
-                        str_of("title")
-                            .or_else(|| str_of("name"))
-                            .or_else(|| str_of("kind"))
-                            .unwrap_or("tool")
-                            .to_owned(),
-                        update.get("rawInput").cloned().unwrap_or(Value::Null),
-                    ),
+                self.call_seen(update);
+                self.maybe_tool_result(update);
+            }
+            Some("usage_update") => {
+                let number = |key: &str| update.get(key).and_then(Value::as_u64);
+                let context = ContextUse {
+                    tokens: number("used"),
+                    window: number("size").filter(|size| *size > 0),
                 };
-                self.events
-                    .push_back(HarnessEvent::ToolCall { id, name, input });
-                self.maybe_tool_result(update);
+                if context != ContextUse::default() {
+                    self.events.push_back(HarnessEvent::ContextUse { context });
+                }
             }
-            Some("tool_call_update") => {
-                self.turn_active = true;
-                self.maybe_tool_result(update);
-            }
+            Some("config_option_update") => self.keep_options(update),
             Some("plan") => {
                 // Not a message boundary: the text being typed is left alone.
                 if let Some(entries) = update.get("entries").and_then(Value::as_array) {
@@ -99,45 +100,14 @@ impl AcpSession {
         }
     }
 
-    /// Emits a `ToolResult` when the update carries a terminal status.
-    fn maybe_tool_result(&mut self, update: &Value) {
-        let status = update.get("status").and_then(Value::as_str);
-        if !matches!(status, Some("completed" | "failed")) {
-            return;
-        }
-        let output = match update.get("rawOutput") {
-            Some(v) if !v.is_null() => v.clone(),
-            _ => update.get("content").cloned().unwrap_or(Value::Null),
-        };
-        self.events.push_back(HarnessEvent::ToolResult {
-            id: update
-                .get("toolCallId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            output,
-            is_error: status == Some("failed"),
-        });
-    }
-
     async fn handle_permission(&mut self, rpc_id: Value, params: &Value) {
         let request_id = match &rpc_id {
             Value::String(s) => s.clone(),
             other => other.to_string(),
         };
-        let tool_call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-        let field = |k: &str| tool_call.get(k).and_then(Value::as_str);
-        let (tool, input) = match &self.options.tools {
-            Some(tools) => tools.translate(&tool_call),
-            None => (
-                field("title")
-                    .or_else(|| field("kind"))
-                    .or_else(|| field("toolCallId"))
-                    .unwrap_or("tool")
-                    .to_owned(),
-                tool_call.get("rawInput").cloned().unwrap_or(Value::Null),
-            ),
-        };
+        self.turn_active = true;
+        self.flush_message();
+        let (tool, input) = self.asked_about(&params["toolCall"]);
         let pre_approved = self
             .options
             .tools
@@ -148,8 +118,6 @@ impl AcpSession {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        self.turn_active = true;
-        self.flush_message();
         self.permissions
             .insert(request_id.clone(), PendingPermission { rpc_id, options });
         if pre_approved {
@@ -169,6 +137,7 @@ impl AcpSession {
     async fn finish_turn(&mut self, result: Result<Value, Value>) {
         self.flush_message();
         self.turn = None;
+        self.end_calls();
         if std::mem::take(&mut self.interrupting) {
             // Whatever the reason the agent gives, the human stopped this turn.
             let unread = self.queued.len();
@@ -213,15 +182,9 @@ impl AcpSession {
         self.closed = true;
         self.turn = None;
         self.permissions.clear();
-        let code = match &mut self.child {
-            Some(child) => tokio::time::timeout(Duration::from_secs(2), child.wait())
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .and_then(|s| s.code()),
-            None => None,
-        };
+        let code = exit_code(self.child.as_mut()).await;
         self.flush_message();
+        self.end_calls();
         self.events.push_back(HarnessEvent::Exited { code });
     }
 }
@@ -236,27 +199,13 @@ fn plan_step(entry: &Value) -> Option<PlanStep> {
     })
 }
 
-pub(super) fn error_text(err: &Value) -> String {
-    let message = err.get("message").and_then(Value::as_str).unwrap_or("");
-    match err.get("data") {
-        Some(Value::String(s)) => format!("{message} ({s})"),
-        Some(Value::Null) | None => message.to_owned(),
-        Some(data) => format!("{message} ({data})"),
-    }
-}
-
 fn error_event(err: &Value) -> HarnessEvent {
     let text = error_text(err);
-    let lower = text.to_lowercase();
-    const MARKERS: [&str; 6] = [
-        "rate limit",
-        "rate_limit",
-        "quota",
-        "usage limit",
-        "too many requests",
-        "429",
-    ];
-    if MARKERS.iter().any(|m| lower.contains(m)) {
+    // -32000 is also the code of any error of a server: the words must agree.
+    if err["code"] == -32000 && failures::is_sign_in(&text) {
+        return HarnessEvent::SignedOut { message: text };
+    }
+    if failures::is_quota(&text) {
         let resets_at = err.get("data").and_then(|d| {
             d.get("resetsAt")
                 .or_else(|| d.get("resets_at"))

@@ -33,8 +33,8 @@ pub(super) fn diff_tab(
     })
     .track_scroll(&state.diff_scroll)
     .flex_1()
-    .font_family(theme::MONO)
-    .text_size(px(theme::TEXT_LOG));
+    .font_family(theme::mono())
+    .text_size(theme::text_log());
     let stats = &exec.diff_stats;
     let scroll = state.diff_scroll.clone();
     div()

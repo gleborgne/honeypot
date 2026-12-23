@@ -6,13 +6,16 @@ use gpui_kit::*;
 use honeypot_core::{AccessMode, AgentRef, SettingsChange};
 
 use super::agent_talk::Reader;
+use super::state;
 use crate::app::Shell;
-use crate::screens::conversation::Extras;
+use crate::harness_models;
+use crate::screens::conversation::{Extras, value_choices};
 use crate::screens::pickers::{Menu, menu_box, menu_title, toggle};
 use honeypot_client::{ConversationRef, ConversationState};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::own_commands::OwnCommand;
 use honeypot_view::thread::session;
 
 /// Height of the buttons of the message box.
@@ -86,12 +89,13 @@ fn stop(agent: AgentRef, cx: &mut Context<Shell>) -> AnyElement {
     .into_any_element()
 }
 
-/// The button of a menu, flat in the message box.
+/// The button of a menu, flat in the message box. `asks`: reads what the menu needs.
 fn menu_button(
     id: &'static str,
     menu: Menu,
     tip: SharedString,
     label: AnyElement,
+    asks: impl Fn(&mut App) + 'static,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let button = div()
@@ -103,12 +107,15 @@ fn menu_button(
         .items_center()
         .gap_1p5()
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .cursor_pointer()
         .role(Role::Button)
         .aria_label(tip.clone())
         .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-        .on_click(cx.listener(move |shell, _, _, cx| toggle(shell, menu, cx)))
+        .on_click(cx.listener(move |shell, _, _, cx| {
+            asks(cx);
+            toggle(shell, menu, cx);
+        }))
         .child(label)
         .child(icon(AppIcon::ChevronDown, ICON_SMALL));
     with_tooltip(focusable(button), tip)
@@ -135,7 +142,7 @@ pub(super) fn choice(
     name: String,
     hint: Option<String>,
     on: bool,
-    color: u32,
+    color: theme::Color,
 ) -> Stateful<Div> {
     let row = div()
         .id(SharedString::from(id))
@@ -145,7 +152,7 @@ pub(super) fn choice(
         .px_2()
         .py(px(7.))
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .cursor_pointer()
         .role(Role::MenuItem)
         .aria_label(name.clone())
@@ -164,7 +171,7 @@ pub(super) fn choice(
                 )
                 .children(hint.map(|hint| {
                     div()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(hint)
                 })),
@@ -179,7 +186,7 @@ pub(super) fn choice(
     focusable(row)
 }
 
-fn mode_color(mode: AccessMode) -> u32 {
+fn mode_color(mode: AccessMode) -> theme::Color {
     match mode {
         AccessMode::Full => theme::DANGER,
         _ => theme::TEXT,
@@ -204,7 +211,7 @@ fn rights(
         .child(icon_colored(AppIcon::Shield, ICON, color))
         .child(div().min_w_0().truncate().child(session::mode_name(mode)))
         .into_any_element();
-    let button = menu_button("agent-rights", menu, tr("ui.talk.mode"), label, cx);
+    let button = menu_button("agent-rights", menu, tr("ui.talk.mode"), label, |_| {}, cx);
     let list = (reader.shell.open_menu == Some(menu)).then(|| {
         let mut view = menu_box("rights-menu")
             .w(px(360.))
@@ -273,39 +280,38 @@ fn model(
                 .child(session::effort_line(effort))
         }))
         .into_any_element();
-    let button = menu_button("agent-model", menu, tr("ui.talk.model"), label, cx);
+    // The same lists as `/model` and `/effort`: those of the harness of this agent.
+    let task = reader.shell.thread.task.as_ref();
+    let reach = task.map_or_else(Default::default, |task| {
+        state::reach(reader.shell, task, reader.tab)
+    });
+    let harness = reach.harness.clone();
+    let asks = move |cx: &mut App| harness_models::refresh(&harness, cx);
+    let button = menu_button("agent-model", menu, tr("ui.talk.model"), label, asks, cx);
     let list = (reader.shell.open_menu == Some(menu)).then(|| {
         let mut view = menu_box("model-menu").max_h(px(460.));
-        if state.controls.model {
-            view = view.child(menu_title(tr("ui.talk.model.title")));
-            for model in session::models(state) {
-                let new = SettingsChange {
-                    model: Some(model.clone()),
-                    ..SettingsChange::default()
-                };
-                let on = state.model.as_ref() == Some(&model);
-                let name = session::model_name(&model);
-                view = view.child(setting(reader, format!("model-{model}"), name, on, new, cx));
+        for (command, offered, title) in [
+            (
+                OwnCommand::Model,
+                state.controls.model,
+                "ui.talk.model.title",
+            ),
+            (
+                OwnCommand::Effort,
+                state.controls.effort,
+                "ui.talk.effort.title",
+            ),
+        ] {
+            if !offered {
+                continue;
             }
-        }
-        if state.controls.effort {
-            view = view.child(menu_title(tr("ui.talk.effort.title")));
-            for effort in session::EFFORTS {
-                let new = SettingsChange {
-                    effort: Some(effort.to_owned()),
-                    ..SettingsChange::default()
-                };
-                let on = state.effort.as_deref() == Some(effort);
-                let name = session::effort_title(effort);
-                view = view.child(setting(
-                    reader,
-                    format!("effort-{effort}"),
-                    name,
-                    on,
-                    new,
-                    cx,
-                ));
+            let (values, note) = value_choices(command, &reach, "");
+            view = view.child(menu_title(tr(title)));
+            for value in values {
+                let id = format!("{}-{}", command.name(), value.id);
+                view = view.child(setting(reader, id, value.name, value.on, value.change, cx));
             }
+            view = view.children(note.map(menu_title));
         }
         above(view, true)
     });
@@ -350,7 +356,7 @@ fn gauge(state: &ConversationState) -> Option<AnyElement> {
         .items_center()
         .gap_1p5()
         .px_1()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(div().size(px(ICON)).child(ring))
         .child(format!("{percent}\u{a0}%"));

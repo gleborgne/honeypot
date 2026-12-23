@@ -25,7 +25,7 @@ fn save_bar(d: &Detail, cx: &mut Context<Shell>) -> Div {
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::SUCCESS_TEXT))
                 .child(icon(AppIcon::CircleCheck, 14.))
                 .child(tr("ui.project.saved")),
@@ -81,7 +81,7 @@ fn conflict_box(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(theme::TEXT_SECONDARY))
+                        .text_size(theme::text_secondary())
                         .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
                         .child(text),
                 ),
@@ -239,7 +239,7 @@ pub(super) fn prompt_card(d: &Detail, cx: &mut Context<Shell>) -> Div {
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::SUCCESS_TEXT))
                 .child(icon(AppIcon::CircleCheck, 14.))
                 .child(tr("ui.project.saved")),

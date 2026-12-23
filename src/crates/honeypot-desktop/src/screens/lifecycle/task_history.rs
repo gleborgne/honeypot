@@ -26,7 +26,7 @@ pub fn task_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         muted(tr("ui.lifecycle.task.no_description"))
     } else {
         div()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             // The images show in the Description tab; a summary keeps the words.
             .child(honeypot_client::description::without_images(
                 &info.description,
@@ -35,7 +35,7 @@ pub fn task_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     if !info.criteria.is_empty() {
         section = section.child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(tr("ui.lifecycle.task.criteria")),
@@ -45,7 +45,7 @@ pub fn task_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                 div()
                     .flex()
                     .gap_1p5()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .child(bullet())
                     .child(div().flex_1().min_w_0().child(criterion.clone())),
             );
@@ -55,7 +55,7 @@ pub fn task_section(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         let link = ticket.starts_with("http://") || ticket.starts_with("https://");
         let mut row = div()
             .id("open-ticket")
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .font_weight(FontWeight::MEDIUM)
             .text_color(c(theme::LINK))
             .child(if link {
@@ -128,13 +128,13 @@ pub fn history_section(shell: &Shell, current: &ExecutionId, cx: &mut Context<Sh
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(theme::TEXT_SECONDARY))
+                            .text_size(theme::text_secondary())
                             .font_weight(FontWeight::MEDIUM)
                             .child(title),
                     )
                     .child(
                         div()
-                            .text_size(px(theme::TEXT_META))
+                            .text_size(theme::text_meta())
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child(viewmodel::join_meta([
                                 status,

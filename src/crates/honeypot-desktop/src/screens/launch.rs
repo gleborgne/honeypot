@@ -6,8 +6,8 @@ use honeypot_config::single_agent;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
-use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
+use crate::screens::{catalog_kit::field_error, description, link_picker};
 use crate::store::Store;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
@@ -26,6 +26,8 @@ pub struct LaunchDialog {
     pub options: LaunchOptions,
     /// Repos of the projects with their checkbox.
     pub repos: Vec<(String, bool)>,
+    /// Why the service refused the last try: the choices stay, to change one of them.
+    refusal: Option<String>,
 }
 
 impl LaunchDialog {
@@ -76,6 +78,7 @@ impl LaunchDialog {
                 repos: vec![],
             },
             repos: vec![],
+            refusal: None,
         };
         dialog.set_links(links, store);
         dialog.ask_projects = dialog.projects.is_empty();
@@ -118,18 +121,21 @@ impl LaunchDialog {
 }
 
 /// Links the chosen project when the task had none, then starts the run and shows the task.
+/// Refused by the service: the dialog comes back as it was, with the reason.
 fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     if !shell.launch.as_ref().is_some_and(LaunchDialog::ready) {
         return;
     }
-    let Some(dialog) = shell.launch.take() else {
+    let Some(mut dialog) = shell.launch.take() else {
         return;
     };
+    shell.store.error = None;
     let options = dialog.final_options();
     crate::prefs::set_last_recipe(&options.orchestration);
     let link = dialog.ask_projects.then(|| dialog.links.clone());
     let task = dialog.task.clone();
-    shell.call(
+    description::spawn(
+        shell,
         window,
         cx,
         move |client| {
@@ -138,7 +144,18 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             }
             client.start_execution(&task, options)
         },
-        move |this, _, window, cx| this.open_task(&dialog.task, window, cx),
+        move |this, result, window, cx| {
+            match result {
+                Ok(_) => this.open_task(&dialog.task, window, cx),
+                // Another launch was opened meanwhile: it stays, the banner says the reason.
+                Err(error) if this.launch.is_some() => this.store.error = Some(error.into()),
+                Err(error) => {
+                    dialog.refusal = Some(error.to_string());
+                    this.launch = Some(dialog);
+                }
+            }
+            cx.notify();
+        },
     );
     cx.notify();
 }
@@ -233,6 +250,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .child(field(tr("ui.launch.orchestration"), picker))
         .child(field(tr("ui.launch.mode"), modes))
         .children(has_repos.then(|| field(tr("ui.launch.repos"), repos)))
+        .children(dialog.refusal.clone().map(field_error))
         .child(
             div()
                 .flex()

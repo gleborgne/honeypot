@@ -38,6 +38,42 @@ fn png() -> ImageInput {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_pictures_of_an_agent_are_files_of_the_run() {
+    let picture = ImageInput {
+        media_type: "image/png".into(),
+        data: b"\x89PNG\r\n\x1a\nfox".to_vec(),
+    };
+    let block = serde_json::json!({"type": "image", "source": {
+        "type": "base64", "media_type": "image/png", "data": picture.base64()}});
+    let script = serde_json::json!({"turns": [{"events": [
+        {"type": "tool_call", "id": "c1", "name": "mcp__browser__shot"},
+        {"type": "tool_result", "id": "c1", "output": [block]},
+        {"type": "image", "image": picture},
+        {"type": "message", "text": "Done."}]}]});
+    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], None);
+    f.router.script("dev", &script.to_string());
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+
+    let files: Vec<_> = f
+        .journal(&id)
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ExecutionEvent::ToolResult { attachments, .. }
+            | ExecutionEvent::AgentImages { attachments, .. } => Some(attachments),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(files.len(), 2);
+    for file in files {
+        let path = f.attachments_dir(&id).join(file.file);
+        assert_eq!(std::fs::read(path).unwrap(), picture.data);
+    }
+}
+
 /// Starts `solo` and waits for the permission request; returns the execution, the agent
 /// id and the request.
 async fn started(

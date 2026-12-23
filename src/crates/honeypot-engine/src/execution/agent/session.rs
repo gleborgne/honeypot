@@ -124,6 +124,7 @@ fn spec_of(
     SessionSpec {
         workdir: run.workdir.clone(),
         additional_dirs,
+        command: run.agent.command.clone(),
         model: settings.model.clone(),
         effort: settings.effort.clone(),
         system_prompt: run.agent.instructions.clone(),

@@ -116,6 +116,11 @@ pub fn open_in(shell: &mut Shell, path: &str, terminal: bool, cx: &mut Context<S
 
 actions!(review, [ApproveReview, RequestChanges]);
 
+/// The rule of the reviewer's verdict for the open review.
+pub(super) fn verdict_rule(review: &ReviewView) -> viewmodel::QuickReview {
+    viewmodel::quick_review(review.verdict.as_ref())
+}
+
 /// A: approve. R: request changes. Not while typing in the message.
 pub fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some("Review && !Input");
@@ -140,7 +145,17 @@ pub(super) fn on_key(
         return;
     }
     if matches!(answer, Answer::RequestChanges) {
+        shell.review.confirm_override = false;
         ask_changes(shell, window, cx);
+        return;
+    }
+    // One key never skips a blocker: it opens the explanation, and only the button "Approve
+    // anyway" goes on. Pressing the key again changes nothing.
+    let rule = shell.review.review.as_ref().map(verdict_rule);
+    if rule.is_some_and(|rule| rule.is_blocked()) {
+        shell.review.confirm_rollback = false;
+        shell.review.confirm_override = true;
+        cx.notify();
         return;
     }
     decide(shell, answer, window, cx);

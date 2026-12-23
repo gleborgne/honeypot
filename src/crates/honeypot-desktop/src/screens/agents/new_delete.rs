@@ -298,7 +298,7 @@ pub(super) fn new_dialog(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyEleme
         Some(problem) => name_field.child(field_error(problem.clone())),
         None => name_field.child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(tr("ui.catalog.new.name_hint")),
         ),
@@ -377,7 +377,7 @@ pub(in crate::screens) fn source_choice(
         .child(div().font_weight(FontWeight::MEDIUM).child(title))
         .child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(hint),
         )

@@ -6,12 +6,16 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use honeypot_core::HarnessKind;
-use honeypot_engine::HarnessRegistry;
+use honeypot_engine::{GitHost, HarnessRegistry};
+use honeypot_harness::acp_agent::AcpAgentHarness;
 use honeypot_harness::antigravity::AntigravityHarness;
 use honeypot_harness::claude::ClaudeHarness;
 use honeypot_harness::codex::CodexHarness;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
+use honeypot_harness::opencode::OpencodeHarness;
+use honeypot_harness::pi::PiHarness;
 use honeypot_store::{DataLayout, MachineSettings};
+use honeypot_workspace::git_host::CliGitHost;
 
 use crate::sign_in::SignInSetup;
 use crate::task_concierge::Timings;
@@ -47,7 +51,7 @@ pub struct FakeSetup {
 /// Where the harnesses come from.
 #[derive(Clone)]
 pub enum HarnessSetup {
-    /// Real Claude Code, Codex and Antigravity connectors, plus the fake one when asked.
+    /// The connectors of the real harnesses, plus the fake one when asked.
     Real { fake: Option<FakeSetup> },
     /// A registry built by the caller (tests).
     Custom(HarnessRegistry),
@@ -65,6 +69,9 @@ impl HarnessSetup {
                     HarnessKind::Antigravity,
                     Arc::new(AntigravityHarness::new()),
                 );
+                registry.register(HarnessKind::Opencode, Arc::new(OpencodeHarness::new()));
+                registry.register(HarnessKind::Pi, Arc::new(PiHarness::new()));
+                registry.register(HarnessKind::Acp, Arc::new(AcpAgentHarness::new()));
                 if let Some(fake) = fake {
                     let script = match &fake.script {
                         Some(path) => FakeScript::from_file(path)
@@ -90,6 +97,8 @@ pub struct ServiceConfig {
     pub root: PathBuf,
     pub addr: SocketAddr,
     pub harnesses: HarnessSetup,
+    /// What pushes the branches and opens the pull requests.
+    pub git_host: Arc<dyn GitHost>,
     pub snapshots: SnapshotPolicy,
     /// Watch the root folder and reload the catalog on change.
     pub watch_root: bool,
@@ -160,6 +169,7 @@ impl ServiceConfig {
             root: root.into(),
             addr: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
             harnesses: HarnessSetup::Real { fake: None },
+            git_host: Arc::new(CliGitHost::default()),
             snapshots: SnapshotPolicy::default(),
             watch_root: true,
             root_source: RootSource::Override,

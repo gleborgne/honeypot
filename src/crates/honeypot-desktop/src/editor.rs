@@ -69,27 +69,27 @@ pub fn open_folder(dir: &str) -> Result<(), String> {
     open(dir)
 }
 
-/// Programs that open a terminal in `dir`, best first, without running anything. A candidate
-/// is `(program, arguments, directory to start it in)`.
-pub fn terminal_candidates(dir: &str) -> Vec<(String, Vec<String>, Option<String>)> {
+/// Programs that open a terminal in the directory they are started in, best first, without running
+/// anything: `(program, arguments)`.
+///
+/// The directory is never an argument: `wt` splits its command line on `;` and `cmd` on `&`, so a
+/// folder with such a name would start another command.
+pub fn terminal_candidates() -> Vec<(String, Vec<String>)> {
     let own = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
     if cfg!(windows) {
+        // By its full path: `start` looks for a bare `cmd` in the opened folder first.
+        let shell =
+            std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
         vec![
-            ("wt".into(), own(&["-d", dir]), None),
-            (
-                "cmd".into(),
-                own(&["/C", "start", "", "/D", dir, "cmd"]),
-                None,
-            ),
+            ("wt".into(), own(&["-d", "."])),
+            (shell.clone(), own(&["/C", "start", "", &shell])),
         ]
     } else if cfg!(target_os = "macos") {
-        vec![("open".into(), own(&["-a", "Terminal", dir]), None)]
+        vec![("open".into(), own(&["-a", "Terminal", "."]))]
     } else {
-        vec![
-            ("x-terminal-emulator".into(), vec![], Some(dir.to_owned())),
-            ("gnome-terminal".into(), vec![], Some(dir.to_owned())),
-            ("konsole".into(), vec![], Some(dir.to_owned())),
-        ]
+        ["x-terminal-emulator", "gnome-terminal", "konsole"]
+            .map(|program| (program.to_owned(), vec![]))
+            .into()
     }
 }
 
@@ -99,16 +99,14 @@ pub fn open_terminal(dir: &str) -> Result<(), String> {
         return Ok(());
     }
     let mut last = String::from("no terminal found");
-    for (program, args, cwd) in terminal_candidates(dir) {
+    for (program, args) in terminal_candidates() {
         let mut command = Command::new(&program);
         command
             .args(&args)
+            .current_dir(dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if let Some(cwd) = &cwd {
-            command.current_dir(cwd);
-        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -125,15 +123,6 @@ pub fn open_terminal(dir: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_terminal_is_started_in_the_folder() {
-        let candidates = terminal_candidates("C:/work/tree");
-        assert!(!candidates.is_empty());
-        assert!(candidates.iter().all(|(_, args, cwd)| {
-            args.iter().any(|a| a == "C:/work/tree") || cwd.as_deref() == Some("C:/work/tree")
-        }));
-    }
 
     #[test]
     fn visual_wins_over_editor_and_keeps_its_arguments() {

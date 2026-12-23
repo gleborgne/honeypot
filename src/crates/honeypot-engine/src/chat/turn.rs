@@ -8,7 +8,7 @@ use tokio::time::Instant;
 use crate::error::EngineError;
 use crate::execution::agent::{STOP_TURN_LIMIT, until};
 use crate::mailbox::InboxMessage;
-use crate::messages::journal_output;
+use crate::messages::{journal_result, store_pictures};
 use crate::sync::lock;
 use crate::turns::{Asked, Outgoing, difference, wanted};
 
@@ -254,13 +254,27 @@ impl Player<'_> {
                 id,
                 output,
                 is_error,
-            } => ctx.append(ExecutionEvent::ToolResult {
-                step: step(),
-                agent,
-                call_id: id,
-                output: journal_output(output),
-                is_error,
-            })?,
+            } => {
+                let (output, attachments) = journal_result(&ctx.attachments, output);
+                ctx.append(ExecutionEvent::ToolResult {
+                    step: step(),
+                    agent,
+                    call_id: id,
+                    output,
+                    is_error,
+                    attachments,
+                })?;
+            }
+            HarnessEvent::Image { image } => {
+                let attachments = store_pictures(&ctx.attachments, &[image]);
+                if !attachments.is_empty() {
+                    ctx.append(ExecutionEvent::AgentImages {
+                        step: step(),
+                        agent,
+                        attachments,
+                    })?;
+                }
+            }
             HarnessEvent::PermissionRequested {
                 request_id,
                 tool,

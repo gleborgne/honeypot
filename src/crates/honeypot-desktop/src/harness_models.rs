@@ -54,6 +54,11 @@ fn state() -> MutexGuard<'static, State> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether the harness can be asked. `acp` cannot: its command is in the file of each agent.
+pub fn has_list(harness: &str) -> bool {
+    harness != "acp"
+}
+
 /// What is known now. `harness` is spelled as in the agent file.
 pub fn known(harness: &str) -> Known {
     state().known.get(harness).cloned().unwrap_or_default()

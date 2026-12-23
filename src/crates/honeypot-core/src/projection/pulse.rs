@@ -358,6 +358,7 @@ fn passed(output: &Value) -> Option<bool> {
 pub(super) fn doer(event: &ExecutionEvent) -> Option<&str> {
     match event {
         ExecutionEvent::AgentMessage { agent, .. }
+        | ExecutionEvent::AgentImages { agent, .. }
         | ExecutionEvent::ToolCall { agent, .. }
         | ExecutionEvent::ToolResult { agent, .. }
         | ExecutionEvent::AgentTurnCompleted { agent, .. }

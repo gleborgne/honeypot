@@ -1,8 +1,28 @@
 //! The prompt of an agent.
 
+use honeypot_config::model::ActionKind;
+use honeypot_config::resolve::ResolvedStep;
+
 use crate::artifacts::{HUMAN_FEEDBACK_MD, TASK_MD};
 
 use crate::execution::ctx::{ExecutionCtx, Scope};
+
+/// Told to every agent of a recipe that ends with a push or a pull request: only the commits
+/// leave the machine.
+const COMMIT_NOTE: &str = "If you change files, commit your work on this branch before the end: \
+     this recipe publishes the commits, and does not see the rest.";
+
+/// Does the recipe push the branch or open a pull request, nested recipes included?
+fn publishes(steps: &[ResolvedStep]) -> bool {
+    steps.iter().any(|step| match step {
+        ResolvedStep::Action(s) => {
+            matches!(s.action, ActionKind::GitPush | ActionKind::CreatePr)
+        }
+        ResolvedStep::Loop(s) => publishes(&s.steps),
+        ResolvedStep::Orchestration(s) => publishes(&s.scope.steps),
+        ResolvedStep::Agent(_) | ResolvedStep::HumanGate(_) | ResolvedStep::Supervised(_) => false,
+    })
+}
 
 /// The prompt of an agent: the task, its inputs and the outputs it must write.
 pub(super) fn build_prompt(
@@ -67,6 +87,10 @@ pub(super) fn build_prompt(
             out.push_str(&format!("- `{name}`\n"));
         }
         out.push('\n');
+    }
+    if publishes(&ctx.resolved.root.steps) {
+        out.push_str(COMMIT_NOTE);
+        out.push_str("\n\n");
     }
     out.push_str(&ctx.documents_prompt());
     if let Some(extra) = extra {

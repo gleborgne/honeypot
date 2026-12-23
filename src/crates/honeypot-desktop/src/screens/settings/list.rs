@@ -58,7 +58,7 @@ fn no_project(shell: &Shell, cx: &mut Context<Shell>) -> Div {
         .gap_3()
         .child(
             div()
-                .text_size(px(16.))
+                .text_size(theme::text_heading())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr("ui.settings.no_project.title")),
         )

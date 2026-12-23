@@ -377,3 +377,47 @@ fn allowed_commands_open_reads_but_not_edits_elsewhere() {
     assert_eq!(judge("Read"), PolicyVerdict::Allow);
     assert_eq!(judge("Write"), PolicyVerdict::Ask);
 }
+
+#[test]
+fn paths_of_the_home_folder_are_outside_the_workspace() {
+    let policy = PermissionPolicy::default();
+    for path in [
+        "~/.ssh/id_rsa",
+        "~",
+        "~someone/a",
+        "file:///etc/passwd",
+        "FILE:/a",
+    ] {
+        for tool in ["Read", "Edit"] {
+            let input = json!({"file_path": path});
+            assert_eq!(
+                evaluate(&policy, tool, &input, &dirs(&ws())),
+                PolicyVerdict::Ask,
+                "{tool} {path}"
+            );
+        }
+    }
+    let input = json!({"file_path": "src/a~.rs"});
+    assert_eq!(
+        evaluate(&policy, "Edit", &input, &dirs(&ws())),
+        PolicyVerdict::Allow
+    );
+}
+
+#[test]
+fn a_shell_nobody_named_is_split_only_when_all_shells_agree() {
+    let policy = dev_policy();
+    let run = |line: &str| evaluate(&policy, "Shell", &json!({"command": line}), &dirs(&ws()));
+    assert_eq!(run("cargo test --workspace"), PolicyVerdict::Allow);
+    assert_eq!(run("git status && cargo test"), PolicyVerdict::Allow);
+    for line in [
+        "git push origin main",
+        "cargo test 'a & del b'",
+        "cargo test %PATH%",
+        "cargo test ^& del b",
+        r"cargo test a\; rm b",
+        "cargo test a`; rm b",
+    ] {
+        assert_ne!(run(line), PolicyVerdict::Allow, "{line}");
+    }
+}

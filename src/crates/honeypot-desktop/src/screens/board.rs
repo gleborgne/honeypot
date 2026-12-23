@@ -14,23 +14,37 @@ use crate::screens::{concierge, new_task, row_actions};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
-use honeypot_ui::layout::viewport_width;
+use honeypot_ui::layout::{viewport_height, viewport_width};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row, Tone, linked_text};
+use honeypot_view::board_top::page_gap;
 use honeypot_view::task_mark::has_progress;
 
 mod cards;
+mod fit;
 mod groups;
 mod later;
 
+pub use fit::Ruler;
 pub use groups::{group_color, group_heading, list_heading};
 pub use later::proposal_view;
 
-#[derive(Default)]
 pub struct BoardState {
     scroll: ScrollHandle,
     /// The list of the drawer "For later".
     later_scroll: ScrollHandle,
+    fit: fit::Fit,
+}
+
+impl Default for BoardState {
+    fn default() -> Self {
+        let scroll = ScrollHandle::default();
+        Self {
+            fit: fit::Fit::new(scroll.clone()),
+            scroll,
+            later_scroll: ScrollHandle::default(),
+        }
+    }
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -53,21 +67,39 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(
             div()
                 .min_w_0()
-                .text_size(px(28.))
+                .text_size(theme::text_page_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(board.title()),
         )
         .child(shell.project_filter(true, cx));
 
-    let mut page = div()
+    let first = if prefs::group_open(Group::YourTurn) {
+        let cards = board.rows(Group::YourTurn).len();
+        cards.min(usize::from(cards::columns(content)))
+    } else {
+        0
+    };
+    let digest = shell
+        .board
+        .fit
+        .settle(shell.store.concierge.as_ref(), first, window);
+    let ruler = shell.board.fit.ruler.clone();
+    let panel = digest
+        .view
+        .and_then(|view| concierge::home_panel(shell, &view, digest.folded, &ruler, cx));
+
+    let gap = page_gap(viewport_height(window));
+    let work = 1 + usize::from(panel.is_some());
+    let mut page = ruler
+        .page(div(), work)
         .flex()
         .flex_col()
-        .gap(px(28.))
+        .gap(px(gap))
         .px(px(side))
-        .pt(px(28.))
+        .pt(px(gap))
         .pb(px(40.))
         .child(head)
-        .children(concierge::home_panel(shell, cx));
+        .children(panel);
 
     for group in Group::ALL {
         let rows = board.rows(group);
@@ -80,7 +112,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .flatten();
         let body = prefs::group_open(group).then(|| match group {
             Group::DoneToday | Group::DoneEarlier | Group::Closed => table(rows, content, cx),
-            _ => cards::grid(rows, content, cx),
+            _ => cards::grid(rows, content, &ruler, cx),
         });
         page = page.child(
             div()
@@ -92,7 +124,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(group_heading(group, rows.len(), cx).text_size(px(16.)))
+                        .child(
+                            group_heading(group, rows.len(), cx).text_size(theme::text_heading()),
+                        )
                         .children(tools),
                 )
                 .children(body),
@@ -113,6 +147,18 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .min_h_0()
                 .overflow_y_scroll()
                 .track_scroll(&shell.board.scroll)
+                .when(digest.waiting, |board| {
+                    let settle = |this: &mut Shell, window: &Window, cx: &mut Context<Shell>| {
+                        if this.board.fit.free(window) {
+                            cx.notify();
+                        }
+                    };
+                    board
+                        .on_mouse_move(cx.listener(move |this, _, window, cx| {
+                            settle(this, window, cx);
+                        }))
+                        .on_hover(cx.listener(move |this, _, window, cx| settle(this, window, cx)))
+                })
                 .child(page),
         )
         .children(later::drawer(shell, &board, side, content, cx))
@@ -149,8 +195,8 @@ pub fn mono_label(text: impl Into<SharedString>) -> Div {
     div()
         .min_w_0()
         .truncate()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text.into())
 }
@@ -174,7 +220,7 @@ pub fn counts(task: &BoardTask) -> Div {
         .flex_none()
         .items_center()
         .gap_3()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(part(
             "agents",

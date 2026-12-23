@@ -429,10 +429,20 @@ pub fn decision_text(decision: &Decision) -> String {
             0 => tr("ui.board.ask.plan"),
             n => trn("ui.board.ask.plan_steps", n),
         },
-        DecisionBody::DiffReview { summary, .. } if !summary.trim().is_empty() => {
-            summary.trim().to_owned()
+        DecisionBody::DiffReview {
+            summary, verdict, ..
+        } => {
+            let rule = viewmodel::quick_review(verdict.as_ref());
+            let summary = match summary.trim() {
+                "" => tr("ui.board.say.review"),
+                summary => summary.to_owned(),
+            };
+            match rule.notice() {
+                Some(blocker) if rule.is_blocked() => blocker,
+                Some(notice) => format!("{notice} {summary}"),
+                None => summary,
+            }
         }
-        DecisionBody::DiffReview { .. } => tr("ui.board.say.review"),
         DecisionBody::StepFailure { error, .. } => {
             trf("ui.board.ask.failure", &[("error", first_line(error))])
         }

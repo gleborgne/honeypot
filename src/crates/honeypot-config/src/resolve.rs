@@ -182,6 +182,9 @@ pub struct ResolvedSubOrchestrationStep {
 pub struct ResolvedAgent {
     pub name: String,
     pub harness: HarnessKind,
+    /// The command that starts an agent of the `acp` harness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     pub model: Option<String>,
     pub effort: Option<Effort>,
     pub instructions: Option<String>,
@@ -508,7 +511,7 @@ impl<'a> Resolver<'a> {
         Some(match step {
             Step::Agent(s) => {
                 self.check_repo(file, id, s.workdir.as_deref());
-                let agent = self.agent(file, id, &s.agent, s.override_.as_ref(), inherited)?;
+                let agent = self.agent(file, id, &s.agent, s.override_.as_deref(), inherited)?;
                 ResolvedStep::Agent(ResolvedAgentStep {
                     id: s.id.clone(),
                     agent,
@@ -660,6 +663,7 @@ impl<'a> Resolver<'a> {
         let mut agent = ResolvedAgent {
             name: def.name.clone(),
             harness: def.harness,
+            command: def.command.clone(),
             model: def.model.clone(),
             effort: def.effort.clone(),
             instructions: def.instructions.clone(),
@@ -713,6 +717,9 @@ impl<'a> Resolver<'a> {
 fn apply_override(agent: &mut ResolvedAgent, rule: &AgentOverride) {
     if let Some(harness) = rule.harness {
         agent.harness = harness;
+    }
+    if let Some(command) = &rule.command {
+        agent.command = Some(command.clone());
     }
     if let Some(model) = &rule.model {
         agent.model = Some(model.clone());

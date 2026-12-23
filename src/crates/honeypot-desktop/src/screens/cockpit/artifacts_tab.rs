@@ -60,13 +60,13 @@ pub(super) fn artifacts_tab(
             }))
             .child(
                 div()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .font_weight(FontWeight::MEDIUM)
                     .child(artifact.name.clone()),
             )
             .child(
                 div()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(trf(
                         "ui.artifact.produced_by",
@@ -89,7 +89,7 @@ pub(super) fn artifacts_tab(
             .child(
                 markdown_file(SharedString::from(format!("artifact-{name}")), text.clone())
                     .selectable(true)
-                    .text_size(px(15.)),
+                    .text_size(theme::text_lead()),
             )
             .into_any_element(),
         Some((_, text)) => div()

@@ -67,7 +67,7 @@ HoneyPot makes tasks the main unit of work and tracking, not agents or git repos
                 └─────────┬─────────┘
                           │ launches / drives
         ┌─────────────────┼──────────────────┐
-     claude CLI       codex (ACP)         agy (Antigravity)  …
+     claude CLI     codex app-server      agy (Antigravity)  …
 ```
 
 - **Central service** in Rust, separate process. Tasks keep running when the desktop app is closed. The desktop app and the webapp are only clients.
@@ -86,7 +86,7 @@ HoneyPot makes tasks the main unit of work and tracking, not agents or git repos
   - **Live state** (tasks, runs, agent logs, artifacts) → **files** (JSONL journal + snapshots, see below) in the application's data folder (e.g. `%LOCALAPPDATA%\HoneyPot`), **never** in the root folder (risk of corruption if the root is in OneDrive).
   - **No database** in the MVP: a single process writes (the service), and the event journal is naturally a file to which lines are appended.
 
-> Legend: **[MVP]** = in V1; **[V1.1]** / **[V1.2]** = next versions already planned; **[Later]** = after that (see §15).
+> Legend: **[MVP]** = V1. **[V1.1]**, **[V1.2]** and **[Later]** record the original release sequence. For the current order of work, see [§15, Next steps](#later-next-steps).
 
 ### Event journal **[MVP]**
 The core of the service is an **append-only event journal** (we add, we never modify): agent message, tool call, permission request and answer, step state change, human approval, checkpoint… The visible state (kanban, run status) is **recomputed from the journal** (event sourcing).
@@ -180,6 +180,7 @@ The path of the root folder is configurable.
 
 ### Editing from the interface
 The interface can create, modify and delete projects (`project.yaml`, `AGENTS.md`), agents and orchestrations, without opening the files. **The YAML files remain the source of truth**: the interface writes to these same files, and a hand edit stays possible at any time.
+- **Autosave throughout Configuration**. All settings, including raw YAML and project instructions, save automatically without Save or Apply buttons. Persist choices immediately and text after a short pause. Keep invalid drafts separate from the last valid configuration. See [the interaction and recovery rules](UX-SPEC.md#settings-autosave).
 - Each write is **validated before replacing the file** (atomic write): invalid content is refused, with the errors and their position (line, column).
 - **No silent overwrite**: if the file changed since it was read (hand edit, another window), the write is refused and the interface offers to reload.
 - Comments are kept as far as possible (unchanged keys keep their text; the orchestration editor works on the raw text).
@@ -204,7 +205,7 @@ An agent is defined in YAML:
 ```yaml
 # agents/dev.yaml
 name: dev
-harness: claude          # claude | codex | antigravity | opencode | pi
+harness: claude          # claude | codex | antigravity | opencode | pi | acp (with `command`)
 model: sonnet
 effort: medium           # a level of the harness and model (low, high, xhigh…), if it has any
 instructions: |
@@ -276,23 +277,26 @@ Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Cl
 | Harness | Connector | Mid-turn message | Permission request | Resume |
 |---|---|---|---|---|
 | **Claude Code** | **In-house connector** that drives the unmodified official `claude` binary (`-p --input-format stream-json --output-format stream-json`, `--permission-prompt-tool` pointing to the HoneyPot MCP, `--mcp-config`). **No third-party ACP adapter** (Anthropic's terms). | Yes | Yes | `--resume` |
-| **Codex** | **ACP through `codex-acp`** in V1: first ACP connector, model for OpenCode and Pi. Fallback to `codex app-server` (bidirectional JSON-RPC) possible if ACP lacks a feature. | Yes | Yes | Yes (threads) |
+| **Codex** | **In-house connector** that talks directly to the official `codex app-server` (bidirectional JSON-RPC over stdio). No ACP adapter, no Node program in between. | Yes | Yes | Yes (threads) |
 | **Antigravity** (`agy`) | **ACP through `agy acp --process-per-session`**, run in the agent's session folder with a HoneyPot agent definition. | No: delivered at the end of the turn | Yes: a `PreToolUse` hook of the session folder makes it ask for every tool, whatever the user's settings are | `session/resume` |
-| OpenCode (later) | native ACP or `opencode serve` | Yes | Yes | Yes |
-| Pi (later) | `pi --mode rpc` or `pi-acp` | Yes | No (Pi does not ask) | Yes |
+| **OpenCode** | **ACP through `opencode acp`**, with an agent definition of HoneyPot in `OPENCODE_CONFIG_CONTENT`. | No: delivered at the end of the turn | Yes: the definition makes it ask for every tool. Its own sub-agents are off | `session/resume` |
+| **Pi** | **In-house connector** on `pi --mode rpc` (JSON lines over stdio). Pi has no ACP mode of its own. | Yes | Yes: Pi does not ask, an extension HoneyPot loads for the session asks before every tool. The session does not start without it | `--session-id` |
+| **Any other ACP agent** (`acp`) | The agent file gives the `command` that starts it (`goose acp`, `gemini --acp`…). | No: delivered at the end of the turn | Only when the agent asks: how much it asks is its own setting | If the agent has it |
 
-Gemini CLI is not targeted: it no longer serves consumer subscribers since June 2026 (replaced by Antigravity).
+The concierge cannot run on the `acp` harness: HoneyPot could not limit what it may use.
+
+Gemini CLI has no connector of its own: it no longer serves consumer subscribers since June 2026 (replaced by Antigravity). It can run through `acp`.
 
 ### Agent options per harness
 An agent's YAML stays neutral; each connector translates what its harness can do and ignores the rest. `honeypot validate` emits a **warning** for each option ignored by the agent's harness.
 
-| Option | Claude Code | Codex | Antigravity | OpenCode | Pi |
-|---|---|---|---|---|---|
-| `mcp_servers` | Yes (`--mcp-config`) | Yes (ACP `mcpServers`) | Yes (ACP `mcpServers`) | No (no connector; ACP allows it) | No (no connector; `mcp.json` only) |
-| `skills` | Yes (copy + `--add-dir`) | No (only read in the repository and the home directory) | No | No (no connector) | No (no connector; `--skill` exists) |
-| `tools.allow` | Yes (`--tools`) | No (no tool list) | Yes (`tools` of the agent definition) | No | No (no connector; `--tools` exists) |
-| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (`-c` options) | Yes for built-in tools (removed from the definition), not for the tools of an MCP server | No | No (no connector; `--exclude-tools` exists) |
-| `user_settings: false` | Yes (`--setting-sources project,local`) | No (moving `CODEX_HOME` would lose the login) | No | No | No |
+| Option | Claude Code | Codex | Antigravity | OpenCode | Pi | `acp` |
+|---|---|---|---|---|---|---|
+| `mcp_servers` | Yes (`--mcp-config`) | Yes (`mcp_servers` of the conversation) | Yes (ACP `mcpServers`) | Yes (ACP `mcpServers`) | Yes, except the `sse` type (extension) | Yes (ACP `mcpServers`) |
+| `skills` | Yes (copy + `--add-dir`) | No (only read in the repository and the home directory) | No | Yes (copy + `skills.paths`) | Yes (copy + `--skill`) | No |
+| `tools.allow` | Yes (`--tools`) | No (no tool list) | Yes (`tools` of the agent definition) | Yes (`permission`) | Yes (`--tools`) | No |
+| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (config of the conversation) | Yes for built-in tools (removed from the definition), not for the tools of an MCP server | Yes for whole tools (`permission`) | Yes for whole tools (`--exclude-tools`) | No |
+| `user_settings: false` | Yes (`--setting-sources project,local`) | No (moving `CODEX_HOME` would lose the login) | No | No | No | No |
 
 The fake harness accepts everything (it records the session request for tests).
 
@@ -312,7 +316,8 @@ Real sessions can be recorded from the event journal to become test scenarios: a
 - **The conversation is read from the journal**: human messages, agent messages and tool calls, end of turns, errors. It stays readable after the agent ends, and you can still write to it (§8 "Thread of a task").
 - **Mid-turn message**, depending on the harness:
   - Claude Code (JSON stream): the message is sent **right away**, the agent reads it during its turn;
-  - ACP harnesses (Codex…): a turn receives nothing new; the message **waits for the end of the turn** then starts the next turn. The interface says so before sending and shows "waiting for end of turn" on the bubble until it is delivered.
+  - Codex (`turn/steer`): the message is given to the running turn; one that comes too late starts the next turn;
+  - ACP harnesses (Antigravity…): a turn receives nothing new; the message **waits for the end of the turn** then starts the next turn. The interface says so before sending and shows "waiting for end of turn" on the bubble until it is delivered.
 - **Images**: paste a screenshot (clipboard) or choose files. png, jpeg, gif or webp; **at most 4 images per message, at most 5 MB per image**. They are kept in the data folder next to the journal, never in the root folder. A harness that cannot read images refuses the message (the interface warns before sending).
 - **Limits**: an empty message is refused; refused messages are not journaled.
 
@@ -327,6 +332,13 @@ YAML files.
 - **[Later]** Built-in YAML editing window, then a **graphical editor** (boxes and arrows) producing the same YAML.
 
 "Mixed" model: the YAML fixes the big phases and the guardrails (which cannot be skipped); inside a supervised phase, a supervisor agent freely decides how to split the work.
+
+### Before launch **[Later]**
+
+- New task shows the effects of the selected recipe in one line, e.g. “2 approvals · push · create PR”. Use the space below the editor for this instead of repeating the paste shortcut. Expand for the resolved graph (§15).
+- Resolve nested recipes, overrides, target repositories, working mode and agent capabilities using the same rules as launch. Show quota pauses separately from unsupported actions. A preview starts no agent, runs no setup command and changes no repository.
+- The service checks the resolved plan again before starting a run. For each unavailable action, name its step, repository and missing capability. For example, check the configured Git host for `git_push` and `create_pr`, and support for `wait_ci` separately. Check automated publication independently of the Thread’s manual push command.
+- Block launch of an unsupported plan and keep the draft editable. Offer an explicit option to end at the last human review before an unavailable publication step, if one exists. Show the omitted steps and require confirmation before freezing that plan. Never silently skip a step or bypass a human gate.
 
 ### The 6 step types
 1. **agent** — an agent does a piece of work and produces a result (e.g. `plan.md`).
@@ -401,6 +413,12 @@ steps:
         allowed_agents: [dev]
         input: findings
 ```
+
+### Publication and PR tracking **[Later]**
+
+For each modified repository, record the published branch, PR URL and head commit. A retry checks for an existing PR before creating one. Show the latest review comments and CI status beside that repository in the Thread. Imported comments and logs follow the external content rules (§5).
+
+Start with read-only tracking. On failure, “Fix this check” prepares a request with the failed check and a log excerpt for the human to inspect. A recipe can opt into the bounded `watch-ci` loop below. A failed check, a requested change or a merge conflict may wake the agent. Stop watching when the PR is merged or closed, after a set number of wake-ups that led to no change, or when the CI service stays unreachable, and tell the human why. Ignore results for earlier commits, handle each failed check run only once, and treat an unavailable CI service as a tracking error. Only a reported check failure calls for a code fix.
 
 ### `watch-ci` orchestration **[Later]**
 No special mechanism: it is a reusable orchestration made of the existing building blocks.
@@ -516,6 +534,28 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 - **Global** kanban (all projects) or **per project**.
 - Each task keeps the history of its runs.
 
+### Board and decision queue **[Later]**
+
+- Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible. If a new digest would push the first row's actions below the fold, start it collapsed to a dated line (§17). Respect a manual choice for that digest.
+- “Work through N tasks” starts with the current filter and the Board's order. Count each task once, even when it has several requests. Show each request separately, including the run that raised it. Group active alerts from that run beside the decision.
+- After an answer, advance to the next pending request without submitting anything else. “Pass” moves a request to the end for this visit. Keep the order stable as events arrive, skip requests answered elsewhere and check the request is still open before submitting. Leaving the queue restores the filter and scroll position.
+- Show how many tasks have this task as their only unfinished direct prerequisite. For A → B → C, finishing A clears B's dependency only. Offer a sort by this count and keep overdue requests visible. When approval starts another step, make clear that dependents still wait for completion.
+- **Check** with the French demo at 1440 × 920. With eight tasks waiting and a newly displayed digest, the actions on the first two cards should be visible without scrolling. A returning user should be able to identify the current count and the first action within ten seconds.
+
+### Overlapping worktrees **[Later]**
+
+Compare known changed paths in active worktrees of the same repository across tasks. Show the other task names and open either diff from the warning. A shared path indicates a possible conflict, so it leaves both runs free to proceed. Clear the warning when the overlap disappears. Identical paths in different repositories never count.
+
+### Recurring tasks **[Later]**
+
+Some work comes back: update the dependencies every Monday, look for flaky tests every night. A recurring task is a **template** (title, description, success criteria, projects, recipe, mode) with a schedule in local time.
+
+- Each due date creates an ordinary task from the template and launches it. It shows on the Board, keeps its own history and links back to the template. The template is kept with the tasks, in the data folder.
+- The run follows the usual rules: launch checks (§7), scheduler, quota pauses, permissions and human gates. A schedule never grants an extra right.
+- If the previous task of the same template is still open, skip this date and say so on the template. Work never piles up.
+- If the service was off at the due date, run it **once** when it comes back, even if several dates were missed.
+- The human can run a template now, pause it or delete it. Deleting it keeps the tasks it created. After 3 failures in a row it pauses itself and tells the human.
+
 ### Runs started by agents **[V1]**
 Problem: a task often needs a second piece of work done with a full recipe (a plan, a review, checks), sometimes in another project (the `api` project and `site-web`, which consumes it). Rule: **the human follows a task, never agents**. So this work stays **inside the task**: there are no child tasks.
 
@@ -569,9 +609,23 @@ with the same rights, and answers; it may work again if the message asks for it.
 - Refused when the task is closed (`task_closed`) or when the folder is gone (`workspace_gone`). A
   task cannot be closed while an agent answers (`agent_talking`).
 
+### Thread layout and quoted context **[Later]**
+
+- Keep the primary review action on the decision card. Show it in the header when the card scrolls out of view. In a narrow Thread, collapse an empty, unfocused message box to one line.
+- “Attach selection” inserts only the selected excerpt into an unsent draft. Show the task, recipient, source folder and a link back to the terminal, file, diff or message. Let the human inspect, redact or remove the excerpt before sending. Keep the excerpt intact if the original scrolls away.
+
+### Side questions and earlier messages **[Later]**
+
+Both start from a message the human picks in the conversation of an agent, or in a free chat (§9). The original conversation is never rewritten: the journal is append only.
+
+- **Side question**: ask an agent something (“why this file?”) in a small conversation beside its own. It starts from a copy of the context and is read-only: no file changes, no commands. The agent does not see it and its work goes on. “Send to the agent” puts the useful part in an unsent message.
+- **Start again from here**: correct an earlier message and continue from that point. The later messages stay readable, marked as set aside. The human chooses whether the code also goes back. If so, the checkpoint rules above apply: safety snapshot, and refusal while another run works on the same branch. When no checkpoint matches that message, only the conversation goes back, and HoneyPot says so.
+- **To verify per harness**: whether its session can be copied, and cut at a given message. Otherwise a new session starts from the journal, as when a harness lost its conversation. A side question uses the quota like any other turn.
+
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
 - **"Approve and close"**, next to "Review" on a task whose last review waits: approves without opening the review, waits for the end of the run, then closes, after the same confirmation. When steps are left after the review (push, PR…), the button is **"Approve"**: the run goes on and the task stays open.
+  **[Later]** Apply the verdict and freshness checks below to every quick approval, including the command palette.
 - A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
 - Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
 - Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
@@ -586,6 +640,13 @@ with the same rights, and answers; it may work again if the message asks for it.
 ### Reviewing the result
 - **[MVP]** In HoneyPot: **`summary.md`** report above a **read-only diff view** (`execution.diff`), **global comment** field, **"Open in IDE / terminal"** button (on the right worktree or branch), and **"send back to the agents"** button that restarts the target step (via `on_reject` + `human_feedback.md`). The PR is only created at the end, when the human is satisfied.
 - **[Later]** Inline comments on lines in the diff view, and automatic detection of changes made by hand in the IDE before resuming.
+
+#### Review by success criterion **[Later]**
+
+- On the Board, in the Thread and in Review, use the verdict for the current run and revision, linked to the pending review. Show the first blocking point before the summary. When corrections are requested, replace quick approval with “See blocker”. Keep “Approve anyway” inside Review. Label a missing verdict explicitly. If the reviewed files change, require a fresh look before approval.
+- Start the review with blockers and criteria that lack evidence. For each criterion, distinguish an agent's assessment, a passing or failing automated check and anything still to verify. Link to the test output, screenshot or relevant lines in the diff. A proposed reading order puts substantive edits before mechanical ones.
+- Record the repository and revision for each piece of evidence, including a snapshot of uncommitted changes when relevant. Mark older evidence as such when the code changes. A missing or outdated result cannot count as a passing check.
+- Let the file list collapse to give the diff more room. Collect comments on lines or ranges with their original text and revision. Preview them with the global comment, then send one `human_feedback.md` through the gate's existing rejection path. On the next review, show the full diff or only what changed since the previous pass. Flag comments whose original lines can no longer be located.
 
 ## 9. Free chat
 
@@ -605,8 +666,17 @@ Implementation notes:
 - The session starts at the first message and stays open between messages until it is stopped; the next message restarts it (with the harness's session id when it allows).
 - The chat's permission requests are answered in the chat, not in the inbox.
 - Desktop app: at creation, choice of the agent (default `chat`), harness and model; stop button and chat state (working, waiting, stopped); image thumbnails (click to enlarge); "Create a task" opens the new-task dialog pre-filled from the conversation (title = first line of the first message, description = your messages + the agent's last answer); the human reviews and saves.
-- **Commands of HoneyPot**: in every message box, `/` lists first the commands HoneyPot does itself, then those of the harness. `/model` and `/effort` list the values of the harness and change the conversation from its next turn; `/clear` (free chats only) opens a new chat with the same agent, harness and settings, and keeps the old one. They replace the commands of the harness with the same names and never reach the agent as a message; where one does nothing, it is not listed, and writing it says why.
+- **Commands of HoneyPot**: in every message box, `/` lists first the commands HoneyPot does itself, then those of the harness. `/model` and `/effort` list the values of the harness, as the model button of an agent does, and change the conversation from its next turn; `/clear` (free chats only) opens a new chat with the same agent, harness and settings, and keeps the old one. They replace the commands of the harness with the same names and never reach the agent as a message; where one does nothing, it is not listed, and writing it says why.
 - Not done yet: the drafting of the task by the agent itself (MCP tools), the link from the task to its originating chat (the task journal has no such field), the files modified by the chat (the engine does not track them); the chat takes no slot in the scheduler and its MCP tools (outside permissions) are not plugged in.
+
+### Conversations started outside HoneyPot **[Later]**
+
+Work often starts in a terminal with `claude` or `codex`. HoneyPot can take it up instead of making the human explain it again.
+
+- List the conversations the harness keeps on this machine for the folders of the project: first message, folder, date. Read them only when the human opens the list, and never change those files.
+- Resume one as a free chat with the same harness, or use it to draft a task that the human reviews. Its content is external content (§5).
+- Warn when the conversation may still be open elsewhere: two programs must not write to the same session. When it cannot be resumed, offer to start a new chat from its text.
+- **To verify per harness**: where the conversations are kept, and whether they can be listed through a documented command rather than by reading its files.
 
 ## 10. Internal MCP server
 
@@ -661,12 +731,23 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 
 Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run finished / failed, quota exhausted. In V1, the desktop app also shows a **system notification** (Windows toast; macOS and Linux through the same library) for each new inbox item (permission, approval, agent question) and when a run finishes or fails, according to the `notify_waiting` and `notify_finished` settings; the inbox remains the source of truth. Native web push possibly later (requires HTTPS, constraining on iPhone).
 
+**[Later]** Mute desktop notifications and sounds for a project or worktree without hiding its unread markers, decisions or “Your turn” count. Opening a notification goes directly to the relevant request or agent when available.
+
 ## 14. Quotas, consumption and robustness
 
 - Display of consumption (tokens) per run and per agent.
 - **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` and resumes automatically when the quota comes back. Detection strategy for the return: read the reset time if the harness gives it in the error, otherwise periodic polling with exponential backoff + manual **"Retry now"** button.
 - **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume, with one exception: when the latest run of an open task was only waiting for the human at a top-level `human_gate`, the service asks again at start (no agent starts). The interrupted step **goes on in place**: its agents come back with the same ids and files, those that worked resume their session, those that slept keep sleeping, finished results are kept. When the session of the step's first agent is unknown, the step restarts from its checkpoint.
 - **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
+
+### Subscription gauge **[Later]**
+
+Today the human learns that a subscription is empty when the work stops. Show what is left **before** that.
+
+- One gauge per harness account and per limit window (for example 5 hours and 1 week): share used, reset time and time of the last reading. Show it in the settings of the machine. From 80 % (adjustable), also show it on the Board and in the launch dialog, with the agents and recipes concerned.
+- Warn once per window. The warning blocks nothing: offer to launch anyway, choose another agent, or launch after the reset (§8, "Scheduled launch").
+- Never guess. Without a reading, write “unknown”, and mark an old reading as such. Keep the exact level separate from the tokens counted by HoneyPot, which miss the work done outside it.
+- **Sources**: Codex already reports the used share of each window (`account/rateLimits/updated`). For Claude, the connector only reads the refusal and its reset time: check whether the level is also available. The same goes for Antigravity.
 
 ### Statistics **[Later]**
 Computed from the event journal, per orchestration, per agent and per model:
@@ -679,8 +760,12 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 
 ## 15. Scope
 
+The version lists and milestones preserve the original plan. Use [Next steps](#later-next-steps) to choose what to work on now, including unfinished parts of earlier milestones.
+
+See [Usability improvements](UX-SPEC.md) for the Board layout, decision flow and interaction rules across the desktop app, with [acceptance scenarios](UX-SPEC.md#acceptance-scenarios).
+
 ### V1 (MVP)
-- Harnesses: **Claude Code** (in-house connector) and **Codex** (through ACP: first ACP connector), plus the test **fake harness**.
+- Harnesses: **Claude Code** (in-house connector) and **Codex** (in-house connector, `codex app-server`), plus the test **fake harness**.
 - Central service + file storage (versioned JSONL + snapshots, no database) + configurable root folder + isolated session directories + **direct launch inside a repository** (`workdir`, `spawn_agent` with `repo`) + worktree `setup` command.
 - **Event journal** as the core of the system (durable `fsync` events + ephemeral streaming deltas), **config frozen at launch**; two-level **scheduler** (global + per project), deadlock-free (a waiting agent gives up its slot), limits per harness / account.
 - **Artifacts** between steps (`write_artifact`, virtual artifacts `task.md`, `execution.diff`, `human_feedback.md`) and **`summary.md` report**; **step completion** (`complete_step`) and **failure handling** (`on_error`); **git checkpoints** (untracked files included, safety snapshot, rollback blocked if another run is running on the branch); build/test guard via MCP `run_check`.
@@ -689,6 +774,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 - Tasks: success criteria, attachments, **dependencies**, **scheduled launch**, link to a hand-pasted ticket.
 - Quotas: `Paused (quota)`, return detection, replacement (`fallback`) that restarts the step.
 - GPUI desktop app: kanban (global / per project; drag-and-drop to prioritize and launch), an agent's chat view (live log), inbox, `summary.md` + **read-only diff view** + global comment + "Open in IDE / terminal", free chat + "create a task", "Turn into a test" button.
+- Visual **themes** of the desktop app: light, dark or as the system; export and import of a theme as a YAML file, kept in `themes/` of the data folder (they belong to the machine, not to the root folder). Format: `DESIGN.md`.
 - Session-authenticated internal MCP: documents, notes, messages between agents, `ask_human`, permissions, `run_check`, `spawn_agent`, `complete_step`, `write_artifact`, `submit_verdict`, `propose_task`.
 - Worktree or current branch at launch; choice of repositories.
 
@@ -700,25 +786,73 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 - **ntfy notifications**.
 
 ### Later (Next steps)
+
+Work through P0 first, then P1 to P3. Within a priority, start at the top. For partially delivered features, prioritize the remaining work.
+
+The order follows one rule: first what makes a result wrong or lost, then what saves the human time every day, then what helps run more work in parallel, then new ways in.
+
+#### P0 — Make the next decision reliable
+
+- **Publish pull requests** (§7). Connect the orchestration actions `git_push` and `create_pr` to GitHub and Azure DevOps. Without it, a recipe that publishes fails at its last steps.
+- **Launch checks** (§7). Identify an unavailable step before any agent starts. Show the planned approvals and publication steps in New task.
+- **Reviewer verdict before quick approval** (§8). Show the first blocking point wherever the human can approve, including the compact list.
+- **Board and Thread layout** (§8). Keep the first actions visible, give each decision one primary button and show only current alerts alongside it.
+- **Discussion layout** ([N3](UX-SPEC.md#4-navigation-setup-and-configuration)). Keep the conversation and the message box readable at every supported width, before the side panels.
+
+#### P1 — Supervise several tasks and review the result
+
+- **Global command palette (`Ctrl+K`) & quick task filter**: jump from anywhere to a task, project, agent, document, or action (launch, approve, open in IDE, switch theme); fast text filter on the Board and Thread task list.
+  Include ticket numbers, branches and closed tasks in search results. Use `>` to list actions for the selection. Respect terminal shortcuts and the normal confirmation rules.
+- **Decision queue and dependency counts** (§8). Work through pending requests in the current filter and see which tasks depend on the result.
+- **Richer diff view**: inline comments on lines or ranges (generating a structured `human_feedback.md` by `file:line`), and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
+  Send all comments in one revision request. On the next pass, offer the changes since the previous review.
+- **Review by success criterion** (§8). Lead with blockers and missing evidence. Link each criterion to the relevant check, screenshot or change.
+- **Subscription gauge** (§14). Show how much of each subscription is left and when it resets. Warn from 80 %, before a run stops halfway.
+- **Follow pull requests** (§7). Show CI and review status in the Thread before enabling automated fixes.
+- **`wait_ci` action and `watch-ci` orchestration**.
+- **Budget guard / per-step "circuit breaker"**: optional `timeout_minutes`, `max_turns` and/or token cap on `agent` and `supervised` steps that puts the run in `Waiting for an answer` rather than letting an agent go in circles and drain a subscription.
+- **Copy untracked files into worktrees (`copy_files`)**: the first part of the worktree item in P2. Without `.env`, an agent often cannot run the project in its worktree. Copy only the files named in `project.yaml`, never commit them and never show their content.
+- **Activity since the last visit** (§17). Link each event to its task, agent or decision. Keep unread markers when notifications are muted (§13).
+- **Discreet attention signals & context-window gauge**: Windows taskbar badge showing the "Your turn" count, optional subtle sound notification (useful when OS toasts are muted), and a per-agent context-window usage indicator (e.g. `% ctx`, tokens, duration) in the agent tab header.
+- **Quote selected context** (§8). Start with terminal output, then support selections from files, diffs and messages.
+- **Settings autosave** (§4). Apply the same behavior to every Configuration page. Keep ordinary edits quiet and make errors recoverable.
+- **Issue & PR/CI import**: automatic import of the content of a GitHub, Azure DevOps, Linear or Jira ticket (title, description, comments), plus one-click import of existing PR review comments and failing CI logs into a task.
+- **"Dry-run" preview & Mermaid graph of orchestrations**: reuse `honeypot-mermaid` to render an automatic flowchart of any orchestration in the Orchestrations screen and before launch (sub-orchestrations expanded, effective harnesses/models after overrides, targeted repositories, alert if a harness is paused on quota).
+  In a narrow editor, collapse the graph into a drawer before it covers the form or YAML help. Base this on the width left after navigation.
+- **`honeypot doctor` command / screen**: one-click diagnosis of the installed CLIs (`claude`, `codex`, `agy`), supported versions, login state, `git`, `gh`/`az`, permissions, and `ntfy`, accessible from onboarding and machine settings.
+- **Task presets / templates**: quick buttons in `Ctrl+N` ("Bugfix", "Feature", "Audit", "Exploration") tied to a default orchestration, mode (worktree / current branch), and starter success criteria.
+- **Concierge** (§17): daily digest, "stuck task" alerts, notes on inbox decisions, task drafting, and `act` mode.
+  Keep the rollout order and the agreement check for `act` in §17.
+
+#### P2 — Coordinate parallel work and test variants
+
+- **Parallel "A/B" (fan-out) runs** on the same task: launch 2 orchestrations or 2 harnesses in parallel in 2 worktrees, compare their `summary.md` and diffs side by side, and keep only the best PR.
+  Offer it from the launch dialog: same task text, same starting commit, one agent or recipe per copy. Show the checks passed, size of the change and tokens used side by side. The human picks the winner. The other copies follow the rules of a closed task (§8): unmerged work is kept until the human deletes it.
+- **Worktree dependency sharing, file copying & teardown (`copy_files`, `shared_dirs`, `teardown`)**: in `project.yaml`, copy untracked files (e.g. `.env`, `.env.local`), share heavy directories across worktrees (Windows junctions / Unix symlinks for `node_modules`, caches, or `CARGO_TARGET_DIR`), and run an optional `teardown` hook when removing a worktree.
+  Extend the existing per-repository `setup` (§4). On cleanup, remove links without deleting the shared directories they point to.
+- **Overlapping changes across tasks** (§8). Warn when separate worktrees change the same repository path and link to both diffs.
+- **Recurring tasks** (§8). Create and launch a task from a template on a schedule, one at a time, with the usual human gates.
+- **Side questions** (§8). Ask an agent something beside its conversation, without interrupting its work or filling its context.
+- **Start again from an earlier message** (§8). Correct a message and continue from there, with or without taking the code back.
+- **Mid-thread handoff between agents / harnesses**: manual "Hand off to…" action that generates a structured handoff summary with pointers to the task's documents and notes, letting another harness or model take over mid-task when an agent is stuck.
+- **Per-worktree dev server & visual evidence**: declare a `dev_server` command in `project.yaml` with automatic free `PORT` allocation, an "Open preview" button in the task, and an optional headless-browser screenshot MCP tool so agents can attach visual evidence to documents and artifacts (without embedding a WebView in GPUI).
+  Detect listening ports and show which branch and worktree own each one. Open the matching URL in the external browser. Offer a component picker there to attach a selected element and screenshot to a draft correction. Stop only processes started for that preview.
+- **Dark mode & system theme following**: dark color palette in `honeypot-ui` with a Light / Dark / System preference in machine settings.
+- **"One writer" option on the current branch**.
 - **Validated memory** (§11).
+- **Optional sandbox** for agents (container, restricted system account).
+
+#### P3 — Expand access, reporting and reuse
+
+- **Mobile and ntfy** (V1.2 scope above, §§12–13). Start with the LAN workflow and device pairing.
+- **Resume conversations started outside HoneyPot** (§9). Take up a `claude` or `codex` conversation begun in a terminal, as a chat or as a draft task.
+- **Remote service connection & remote access**: let the GPUI desktop app connect to a remote `honeypot-service` (via SSH tunnel or Tailscale, with connection profiles), alongside mobile remote access via Tailscale, self-signed local TLS, and web push.
+- **Statistics per orchestration / agent / model** (§14).
+- **Shared orchestration gallery & config pack import**: a public GitHub repository of ready-to-use agents and orchestrations ("standard feature", "bugfix with reproduction first", "adversarial review", "watch-ci"…), plus importing team/community packs (agents, skills, orchestrations) from a Git URL or shared folder.
+- **Custom CLI harness**: a YAML-configurable harness for tools that do not speak ACP (OpenCode, Pi and any ACP agent are done, see §6).
+- **Automatic triggering from tickets**.
 - **Built-in YAML editing window**.
-- Optional **sandbox** for agents (container, restricted system account).
-- **Richer diff view**: inline comments on lines, and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
-- **Parallel "A/B" runs** on the same task: launch 2 orchestrations or 2 harnesses in parallel in 2 worktrees, compare their diffs side by side and keep only the best PR.
-- **Budget guard / per-step "circuit breaker"**: wall-clock timeout and/or cap on turns/tokens that puts the run in `Waiting for an answer` rather than letting an agent go in circles and drain a subscription.
-- **"Dry-run" preview before launch**: visualize the resolved graph (sub-orchestrations expanded, effective harnesses/models after overrides, targeted repositories, alert if a harness is paused on quota).
-- **`honeypot doctor` command / screen**: one-click diagnosis of the installed CLIs (`claude`, `codex`, `agy`), supported versions, login state, `git`, and `ntfy`.
-- **Task presets / templates**: quick buttons ("Bugfix", "Feature", "Exploration") tied to a default orchestration and mode (worktree / current branch).
-- Automatic import of the content of a GitHub / Azure DevOps ticket (title, description, comments).
-- OpenCode, Pi and other harnesses.
-- Graphical orchestration editor.
-- Automatic triggering from tickets.
-- Remote access via Tailscale, self-signed local TLS, web push.
-- `wait_ci` action and `watch-ci` orchestration.
-- Statistics per orchestration / agent / model.
-- "One writer" option on the current branch.
-- **Concierge** (§17): daily digest, "stuck task" alerts, notes on inbox decisions, task drafting.
-- **Shared orchestration gallery**: a public GitHub repository of ready-to-use agents and orchestrations ("standard feature", "bugfix with reproduction first", "adversarial review", "watch-ci"…), importable from the app.
+- **Graphical orchestration editor**.
 
 ### Milestones (each milestone is usable on its own)
 The desktop interface stays GPUI; the web page is only for the phone.
@@ -726,7 +860,7 @@ The desktop interface stays GPUI; the web page is only for the phone.
 2. **Engine without interface**: versioned event journal, frozen config, fake harness, YAML orchestrations (6 step types, `on_reject` + `rollback`, `on_error`, `complete_step`, `until` evaluation after each step), artifacts, JSON schema + `honeypot validate`, scheduler (global + per-project limit, deadlock-free). Fully tested with the fake harness, driven by a small interactive CLI (which lets you answer `human_gate` and `ask_human` in the terminal).
 3. **First real harness**: Claude Code connector + authenticated internal MCP (`ask_human`, permissions, `run_check`, documents, notes, messages, `submit_verdict`, `spawn_agent`) + isolated session directories **and** direct launch inside a repository (compare the quality of both) + git checkpoints + Windows Job Objects + `summary.md` report. → The engine becomes **usable for dogfooding** from this milestone through the CLI.
 4. **GPUI desktop app**: kanban, inbox, `summary.md` + read-only diff view (+ "Open in IDE"), an agent's chat view, free chat, "Open in my editor" for the YAML files. → HoneyPot becomes usable daily in the GUI (and can be used to build itself).
-5. **Codex via ACP**, per harness/account limits in the global scheduler, quota handling (pause / return detection / replacement), scheduled launch. → **End of V1.**
+5. **Codex**, per harness/account limits in the global scheduler, quota handling (pause / return detection / replacement), scheduled launch. → **End of V1.**
 6. **Antigravity** → done, through `agy acp`.
 7. **Mobile**: light web page, QR code pairing, API/LAN security, ntfy notifications → V1.2.
 
@@ -868,6 +1002,8 @@ Rules of the `act` mode:
 
 ### Interface
 - **Home**: the daily digest at the top, collapsible, with the date it was produced and the "Take stock" button.
+- **Since your last visit [Later]**. From the journal, show completed tasks, ready PRs, new blockers and quota changes since the previous visit, grouped by task across projects. Keep the time of that visit fixed while the user reads. Each event opens the relevant Thread, agent or decision. Keep this view usable with the concierge disabled.
+- **Current decisions [Later]**. Show live counts from the filtered Board (§8) separately from the dated digest. A decision answered after publication disappears from the queue even if the earlier digest mentions it. Offer direct access to the queue and completed results.
 - **Inbox**: the concierge's note above each decision, with "Take this answer"; the "Stuck task" alerts.
 - **"Ask the concierge" panel**: a question field and the answers, modeled on the free chat (§9).
 - **Task activity**: the concierge's actions, with their icon and reason.

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use honeypot_config::{Catalog, load_root, validate::validate};
 use honeypot_core::projection::ThreadEntry;
 use honeypot_core::{ExecutionId, ExecutionState, GlobalState, ProjectId, TaskBoard, TaskId};
-use honeypot_engine::Engine;
+use honeypot_engine::{Engine, GitHost};
 use honeypot_store::{DataLayout, StallAlertSettings};
 use tokio::sync::{broadcast, watch};
 
@@ -28,7 +28,7 @@ pub use executions::{ExecRef, StoredProposal};
 pub use frames::Frame;
 pub use journal::Journal;
 pub use projects::ProjectRuntime;
-pub use startup::StartupReport;
+pub use startup::{Outside, StartupReport};
 pub use tasks::{NewTask, TaskRuntime};
 
 /// Locks a std mutex, ignoring poisoning (critical sections keep the data consistent
@@ -48,6 +48,8 @@ pub struct Core {
     pub layout: DataLayout,
     pub root: PathBuf,
     pub engine: Engine,
+    /// The one of the engine: asked before a run starts what it could never do.
+    pub(crate) git_host: Arc<dyn GitHost>,
     policy: SnapshotPolicy,
     catalog: RwLock<Arc<Catalog>>,
     global: Mutex<Journal<GlobalState>>,

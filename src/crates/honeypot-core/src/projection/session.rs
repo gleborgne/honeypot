@@ -69,6 +69,7 @@ pub fn unanswered(
             } if a == agent => left = Some((text.clone(), attachments.clone())),
             // It works again: whatever happens next, it has the message.
             ExecutionEvent::AgentMessage { agent: a, .. }
+            | ExecutionEvent::AgentImages { agent: a, .. }
             | ExecutionEvent::ToolCall { agent: a, .. }
             | ExecutionEvent::AgentTurnCompleted { agent: a, .. }
             | ExecutionEvent::AgentTurnStopped { agent: a, .. }

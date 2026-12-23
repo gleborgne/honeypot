@@ -10,7 +10,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Group;
 
 /// The color of a group: the dot and the progress of its tasks.
-pub fn group_color(group: Group) -> u32 {
+pub fn group_color(group: Group) -> theme::Color {
     match group {
         Group::YourTurn => theme::ACCENT,
         Group::Moving => theme::RUNNING,
@@ -40,14 +40,14 @@ pub fn list_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Stat
         .h(px(28.))
         .px_1()
         .child(title(group))
-        .child(number(count, yours).text_size(px(theme::TEXT_META)))
+        .child(number(count, yours).text_size(theme::text_meta()))
         .child(div().flex_1())
         .child(chevron(prefs::group_open(group)));
     if yours {
         heading
     } else {
         heading
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
     }
 }
@@ -65,6 +65,7 @@ fn number(count: usize, amber: bool) -> Div {
             .px(px(8.))
             .rounded_full()
             .bg(c(theme::ACCENT))
+            .text_color(c(theme::ON_ACCENT))
             .font_weight(FontWeight::SEMIBOLD)
     } else {
         number.text_color(c(theme::TEXT_SUBTLE))

@@ -249,6 +249,16 @@ impl Repo {
             .map(str::to_owned))
     }
 
+    /// The URL of the remote a branch goes to (`None`: a new branch), rewritten as git does
+    /// (`insteadOf`). `None` without a remote. It may hold a password: never show it.
+    pub fn remote_url(&self, branch: Option<&str>) -> ActionResult<Option<String>> {
+        let Some(remote) = self.remote_of(branch.unwrap_or_default())? else {
+            return Ok(None);
+        };
+        let url = self.git().args(["remote", "get-url"]).arg(remote).text()?;
+        Ok(Some(url))
+    }
+
     /// Git would make up an identity from the machine: ask for a real one instead.
     fn require_identity(&self) -> ActionResult<()> {
         for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {

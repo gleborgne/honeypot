@@ -136,6 +136,9 @@ app_icons! {
     // Configuration sub-navigation.
     Folder,
     Machine,
+    Appearance,
+    Import,
+    Export,
     // Diff layouts (review).
     DiffUnified,
     DiffSplit,
@@ -162,6 +165,8 @@ app_icons! {
     Waiting,
     Width,
     StopTurn,
+    // Empties the screen of a terminal.
+    Erase,
     SignIn,
     Spinner,
 }

@@ -54,6 +54,8 @@ pub struct Shown<'a> {
     pub at: Timestamp,
     pub sent: &'a [ImageRef],
     pub made: Vec<(&'a ToolLine, usize, &'a Picture)>,
+    /// In the answer of the agent.
+    pub drawn: &'a [ImageRef],
 }
 
 /// A match of the search.
@@ -187,14 +189,14 @@ fn read_and_waiting(entries: &[TranscriptEntry]) -> (Vec<&TranscriptEntry>, Vec<
 }
 
 /// The last words of a turn stay in view, with the errors and the notes around them; the rest
-/// folds. Without any tool there is nothing to fold.
+/// folds. Without any tool there is nothing to fold. What a folded tool drew shows with the answer.
 fn split_answer(turn: &mut Turn) {
     let mut from = turn.steps.len();
     let mut said = false;
     while let Some(block) = from.checked_sub(1).map(|ix| &turn.steps[ix]) {
         match block {
             Work::Said { .. } if !said => said = true,
-            Work::Error { .. } | Work::Note { .. } => {}
+            Work::Drawn { .. } | Work::Error { .. } | Work::Note { .. } => {}
             _ => break,
         }
         from -= 1;
@@ -203,6 +205,24 @@ fn split_answer(turn: &mut Turn) {
         from = 0;
     }
     turn.answer = turn.steps.split_off(from);
+    let lines = turn.steps.iter().flat_map(Work::tools);
+    let drawn: Vec<Work> = lines.filter_map(drawn_by).collect();
+    turn.answer.splice(0..0, drawn);
+}
+
+/// The pictures a tool drew, as a part of the answer.
+fn drawn_by(line: &ToolLine) -> Option<Work> {
+    let stored = |picture: &Picture| match picture {
+        Picture::Stored(image) => Some(image.clone()),
+        Picture::Inline { .. } => None,
+    };
+    let images: Vec<ImageRef> = line.pictures.iter().filter_map(stored).collect();
+    (line.draws && !images.is_empty()).then_some(Work::Drawn {
+        seq: line.seq,
+        at: line.at,
+        images,
+        again: true,
+    })
 }
 
 impl Turn {
@@ -213,7 +233,16 @@ impl Turn {
     /// "Worked 9 min" and "5 actions, 2 pictures, 1 failed".
     pub fn summary(&self) -> (String, String) {
         let tools: Vec<&ToolLine> = self.tools().collect();
-        let pictures: usize = tools.iter().map(|l| l.pictures.len()).sum();
+        let drawn = |w: &Work| match w {
+            Work::Drawn {
+                images,
+                again: false,
+                ..
+            } => images.len(),
+            _ => 0,
+        };
+        let answered: usize = self.steps.iter().chain(&self.answer).map(drawn).sum();
+        let pictures = tools.iter().map(|l| l.pictures.len()).sum::<usize>() + answered;
         let failed: usize = tools
             .iter()
             .map(|l| failures(std::slice::from_ref(*l)))
@@ -273,7 +302,7 @@ impl Turn {
     /// The last sign of life of the turn.
     pub fn last_sign(&self) -> Timestamp {
         let step = self.last_step().map(|w| match w {
-            Work::Said { at, .. } => *at,
+            Work::Said { at, .. } | Work::Drawn { at, .. } => *at,
             Work::Tools { lines, .. } => lines.last().map_or(self.at, |l| {
                 l.at + jiff::SignedDuration::from_secs(l.seconds.unwrap_or(0) as i64)
             }),
@@ -356,6 +385,19 @@ impl Talk {
                         at: *at,
                         sent: images,
                         made: Vec::new(),
+                        drawn: &[],
+                    },
+                    Work::Drawn {
+                        seq,
+                        at,
+                        images,
+                        again: false,
+                    } => Shown {
+                        seq: *seq,
+                        at: *at,
+                        sent: &[],
+                        made: Vec::new(),
+                        drawn: images,
                     },
                     Work::Tools { seq, lines } => Shown {
                         seq: *seq,
@@ -367,10 +409,13 @@ impl Talk {
                                 l.pictures.iter().enumerate().map(move |(n, p)| (l, n, p))
                             })
                             .collect(),
+                        drawn: &[],
                     },
                     _ => return None,
                 };
-                (!shown.sent.is_empty() || !shown.made.is_empty()).then_some(shown)
+                let empty =
+                    shown.sent.is_empty() && shown.made.is_empty() && shown.drawn.is_empty();
+                (!empty).then_some(shown)
             })
             .collect()
     }

@@ -282,7 +282,7 @@ pub fn error_line(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
             .py(px(6.))
             .bg(c(theme::DANGER_BG))
             .text_color(c(theme::DANGER))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(icon(AppIcon::CircleAlert, ICON))
             .child(div().flex_1().child(error))
             .child(
@@ -341,7 +341,7 @@ pub fn older_banner(cx: &mut Context<Shell>) -> Div {
         .child(
             div()
                 .flex_1()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .child(tr("ui.lifecycle.history.older_notice")),
         )
         .child(

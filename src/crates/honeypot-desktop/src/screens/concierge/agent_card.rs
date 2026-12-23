@@ -47,7 +47,7 @@ fn harness_chips(
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::DANGER))
                 .child(icon(AppIcon::CircleAlert, ICON_SMALL))
                 .child(tr("ui.concierge.settings.harness_missing")),

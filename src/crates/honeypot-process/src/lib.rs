@@ -19,7 +19,7 @@
 //!   and stop/drop sends `SIGKILL` to the whole group. A grandchild that calls `setsid`
 //!   itself escapes (a limit of process groups).
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
 
@@ -100,7 +100,7 @@ pub struct SupervisedChild {
 impl SupervisedChild {
     /// Spawns the process with piped stdin/stdout/stderr.
     pub fn spawn(spec: &SpawnSpec) -> Result<Self, ProcessError> {
-        let mut cmd = Command::new(&spec.program);
+        let mut cmd = Command::new(runnable(&spec.program));
         cmd.args(&spec.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -179,6 +179,16 @@ impl Drop for SupervisedChild {
     }
 }
 
+/// What to start for a command name. Windows only looks for an `.exe`, and npm installs its
+/// programs as `.cmd` files.
+fn runnable(program: &OsStr) -> OsString {
+    let found = program
+        .to_str()
+        .filter(|_| cfg!(windows))
+        .and_then(find_program);
+    found.map_or_else(|| program.to_owned(), PathBuf::into_os_string)
+}
+
 #[cfg(unix)]
 #[allow(unsafe_code)]
 fn unix_kill_group(pid: u32) {
@@ -240,5 +250,16 @@ mod find_tests {
             Some(dir.path().join(name))
         );
         assert_eq!(find_program_in("other", [dir.path().to_path_buf()]), None);
+    }
+
+    /// `tool`, installed by npm as `tool.cmd`.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_command_file_starts_by_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("tool.cmd"), "@exit /b 7").unwrap();
+        let name = dir.path().join("tool");
+        let mut child = SupervisedChild::spawn(&SpawnSpec::new(name)).unwrap();
+        assert_eq!(child.wait().await.unwrap().code(), Some(7));
     }
 }

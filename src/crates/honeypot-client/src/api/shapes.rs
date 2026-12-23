@@ -163,6 +163,9 @@ pub struct ApiPending {
     /// A review that ends its run (older services: never said).
     #[serde(default)]
     pub last_step: bool,
+    /// What the reviewer agent said, for a review (older services: never said).
+    #[serde(default)]
+    pub verdict: Option<Value>,
     pub requested_at: Timestamp,
 }
 

@@ -140,6 +140,7 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
                 summary: "Le thème sombre couvre les 14 écrans du back-office. Les contrastes passent le seuil d'accessibilité. Un point reste ouvert : les graphiques gardent un fond blanc.".into(),
                 files: 14,
                 last_step: true,
+                verdict: Some(sample_verdict()),
             },
         ),
         d(
@@ -260,6 +261,16 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
     ];
     alerts.append(&mut decisions);
     alerts
+}
+
+/// The reviewer agent of the demo found a blocker in the dark theme.
+pub(in crate::mock) fn sample_verdict() -> VerdictView {
+    VerdictView {
+        kind: VerdictKind::ChangesRequested,
+        agent: "review-adverse".into(),
+        points: vec!["Le choix du thème n'est pas gardé après rechargement de la page.".into()],
+        criteria: sample_verdict_criteria(),
+    }
 }
 
 pub(in crate::mock) fn sample_verdict_criteria() -> Vec<CriterionView> {

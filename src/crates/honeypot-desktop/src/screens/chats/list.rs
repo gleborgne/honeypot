@@ -1,0 +1,118 @@
+//! The chats of the project, and the way to start a new one.
+
+use gpui_kit::*;
+
+use super::{new_chat, title};
+use crate::app::Shell;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::chat_layout::LIST_WIDTH;
+use honeypot_view::viewmodel;
+
+pub(super) fn list(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+    let st = &shell.chats;
+    let mut list = div()
+        .id("chat-list")
+        .flex()
+        .flex_col()
+        .gap_1()
+        .w(px(LIST_WIDTH))
+        .flex_none()
+        .p_3()
+        .border_r_1()
+        .border_color(c(theme::BORDER))
+        .overflow_y_scroll();
+    if let Some(project) = &st.project {
+        let project = project.as_str().to_owned();
+        list = list.child(with_tooltip(
+            div()
+                .id("chat-list-project")
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .px_1()
+                .pb_1()
+                .min_w_0()
+                .text_size(theme::text_meta())
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(icon_colored(
+                    AppIcon::Worktree,
+                    ICON_SMALL,
+                    theme::TEXT_SUBTLE,
+                ))
+                .child(div().flex_1().min_w_0().truncate().child(trf(
+                    "ui.chats.list_project",
+                    &[("project", project.clone())],
+                ))),
+            trf("ui.chats.list_project_help", &[("project", project)]),
+        ));
+    }
+    list = list.child(
+        button_with_icon(
+            "new-chat",
+            AppIcon::Plus,
+            tr("ui.chats.new"),
+            BtnKind::Secondary,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            let harnesses = viewmodel::chat_harnesses(&this.store.counters.harnesses);
+            this.chats.toggle_form(&harnesses);
+            cx.notify();
+        })),
+    );
+    if st.form_open {
+        list = list.child(new_chat::form(
+            st,
+            &shell.store.counters.harnesses,
+            shell.open_menu,
+            cx,
+        ));
+    }
+    for chat in &st.list {
+        let id = chat.id.clone();
+        let mut row = div()
+            .id(format!("chat-{}", chat.id))
+            .flex()
+            .flex_col()
+            .px_2()
+            .py(px(7.))
+            .rounded(theme::radius_small())
+            .cursor_pointer()
+            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.chats.selected = Some(id.clone());
+                this.chats.drawer = None;
+                this.chats.composer.commands.close();
+                this.chats.reload_detail(&mut this.store);
+                cx.notify();
+            }))
+            .min_w_0()
+            .child(
+                div()
+                    .truncate()
+                    .text_size(theme::text_secondary())
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title(chat)),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .text_size(theme::text_meta())
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(format!(
+                        "{} · {}",
+                        chat.agent,
+                        viewmodel::format_age(chat.minutes_ago)
+                    )),
+            );
+        if Some(&chat.id) == st.selected.as_ref() {
+            row = row
+                .bg(c(theme::SURFACE))
+                .border_1()
+                .border_color(c(theme::BORDER));
+        }
+        list = list.child(row);
+    }
+    list.into_any_element()
+}

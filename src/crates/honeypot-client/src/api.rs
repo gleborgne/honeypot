@@ -35,8 +35,8 @@ pub use executions::{
     task_info,
 };
 pub use inbox::{
-    alert_decision, answer_body, decision, input_summary, parse_verdict, proposal_call,
-    proposal_decision, verdict_artifact,
+    alert_decision, answer_body, current_verdict, decision, input_summary, parse_verdict,
+    proposal_call, proposal_decision, verdict_artifact,
 };
 pub use journal::log_entry;
 use journal::tool_kind;

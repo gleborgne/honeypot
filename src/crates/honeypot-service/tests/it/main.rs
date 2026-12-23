@@ -18,6 +18,7 @@ mod lifecycle;
 mod messages;
 mod places;
 mod proposals;
+mod publish;
 mod runs;
 mod settings;
 mod sign_in;

@@ -6,6 +6,8 @@ use jiff::Timestamp;
 
 use super::requests::request_digest;
 use crate::app::Shell;
+use crate::screens::board::Ruler;
+use honeypot_client::concierge::ConciergeView;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{shared, tr};
 use honeypot_ui::markdown::markdown;
@@ -33,9 +35,15 @@ fn open_digest_link(
 }
 
 /// The panel above the Board's calculated summary: the digest, or why there is none. `None`
-/// when the concierge shows nothing (off, no agent, not on this service).
-pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
-    let view = shell.store.concierge.as_ref()?;
+/// when the concierge shows nothing (off, no agent, not on this service). `folded`: only the
+/// line that dates the digest; `ruler` measures its text.
+pub fn home_panel(
+    shell: &Shell,
+    view: &ConciergeView,
+    folded: bool,
+    ruler: &Ruler,
+    cx: &mut Context<Shell>,
+) -> Option<AnyElement> {
     let panel = vm::panel(view)?;
     let now = Timestamp::now();
     let tz = jiff::tz::TimeZone::system();
@@ -50,14 +58,11 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
             .font_weight(FontWeight::SEMIBOLD)
             .child(tr("ui.concierge.title")),
     );
-    let folded = panel
-        .digest
-        .is_some_and(|d| crate::prefs::digest_is_folded(&d.published_at.to_string()));
     if let Some(digest) = panel.digest {
         head = head.child(with_tooltip_lines(
             div()
                 .id("digest-published")
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(vm::published_text(digest, now)),
             shared(vm::published_tooltip(digest, now, &tz)),
@@ -69,7 +74,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(author),
             );
@@ -135,18 +140,20 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
         );
     }
 
-    let mut body = div().flex().flex_col().gap_2();
+    let mut body = div().relative().flex().flex_col().gap_2();
+    // Folded, the text is only measured: the panel keeps the height of its first line.
+    if folded && panel.digest.is_some() && panel.failure.is_none() {
+        body = body.absolute().left_4().right_4();
+    }
     match panel.digest {
-        Some(digest) if !folded => {
+        Some(digest) => {
             let known = shell.store.tasks.iter().map(|t| t.id.clone()).collect();
-            body = body.child(
-                markdown("digest-text", digest.text.clone())
-                    .selectable(true)
-                    .text_size(px(theme::TEXT_BODY))
-                    .on_link_click(open_digest_link(cx.entity().downgrade(), known)),
-            );
+            let text = markdown("digest-text", digest.text.clone())
+                .selectable(true)
+                .text_size(theme::text_body())
+                .on_link_click(open_digest_link(cx.entity().downgrade(), known));
+            body = body.child(ruler.digest(text, folded));
         }
-        Some(_) => {}
         None if panel.refresh == vm::Refresh::Running => {
             body = body.child(muted(tr("ui.concierge.running_line")));
         }
@@ -158,7 +165,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(icon(AppIcon::CircleAlert, ICON_SMALL))
                 .child(vm::failure_text(failure)),
@@ -166,6 +173,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
     }
     Some(
         card()
+            .relative()
             .id("digest-panel")
             .px_4()
             .py_3()

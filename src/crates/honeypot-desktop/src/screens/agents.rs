@@ -184,7 +184,7 @@ fn empty_page(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             .child(icon_colored(AppIcon::Agent, ICON_EMPTY, theme::TEXT_SUBTLE))
             .child(
                 div()
-                    .text_size(px(18.))
+                    .text_size(theme::text_title())
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(tr("ui.catalog.agent.empty_title")),
             )

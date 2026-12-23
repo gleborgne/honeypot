@@ -34,14 +34,14 @@ pub(super) fn activity_tab(
                 .gap_2()
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_BODY))
+                        .text_size(theme::text_body())
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(c(theme::TEXT))
                         .child(group.step.clone()),
                 )
                 .children(state.map(|s| {
                     div()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(s)
                 })),
@@ -57,7 +57,7 @@ pub(super) fn activity_tab(
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(if fact.is_problem() {
                         theme::DANGER
                     } else {
@@ -84,7 +84,7 @@ pub(super) fn activity_tab(
                 .pt_1()
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(tr("ui.calm.activity.conversations")),
                 );

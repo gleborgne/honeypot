@@ -13,6 +13,7 @@
 pub mod api;
 pub mod board;
 pub mod cache;
+pub mod cannot_finish;
 pub mod concierge;
 pub mod config;
 pub mod conversation;

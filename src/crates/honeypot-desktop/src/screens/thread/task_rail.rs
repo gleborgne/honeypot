@@ -74,7 +74,7 @@ fn ring(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let task = &row.task;
     let id = task.id.clone();
     let name = div()
-        .text_size(px(11.))
+        .text_size(theme::text_tiny())
         .font_weight(FontWeight::SEMIBOLD)
         .child(initials(&task.title));
     let circle = if has_progress(row) {

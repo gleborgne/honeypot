@@ -73,7 +73,7 @@ pub(super) fn service_card(
         card = card.child(
             div()
                 .text_color(c(theme::DANGER))
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .child(error.clone()),
         );
     }

@@ -11,7 +11,7 @@ use super::file_editor;
 use super::page_parts::PAGE_SIDE;
 use crate::app::Shell;
 use crate::code_colors::CodeColors;
-use honeypot_client::{DiffData, DiffKind, DiffLine, FileContent, PlaceKind};
+use honeypot_client::{DiffData, DiffKind, DiffLine, FileContent, PlaceKind, TaskPlace};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::markdown::markdown_file;
@@ -171,7 +171,7 @@ fn read_page(shell: &Shell, tab: &Tab, place: &str, path: &str, text: String) ->
     let (dir, path) = (place.map(|p| p.path.clone()), path.to_owned());
     let view = markdown_file(SharedString::from(format!("{id}-text")), text)
         .selectable(true)
-        .text_size(px(15.))
+        .text_size(theme::text_lead())
         .image_source(move |uri: &SharedUri| {
             match dir
                 .as_ref()
@@ -208,34 +208,15 @@ fn head(
     let kept = shell.thread.page(tab);
     let source = &kept.source;
     let place = shell.thread.places.iter().find(|p| p.id == place);
-    let line = place.map(|place| {
-        let (name, key) = match place.kind {
-            PlaceKind::Project => (AppIcon::Folder, "ui.thread.file.project"),
-            PlaceKind::Worktree => (AppIcon::Branch, "ui.thread.file.worktree"),
-        };
-        div()
-            .flex()
-            .min_w_0()
-            .items_center()
-            .gap_1p5()
-            .text_size(px(theme::TEXT_SECONDARY))
-            .text_color(c(theme::TEXT_SUBTLE))
-            .child(icon(name, ICON_SMALL))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(trf(key, &[("name", place.name.clone())])),
-            )
-    });
+    let line = place.map(place_line);
     let count = source.diff.as_ref().map(diff_totals);
     let count = count.filter(|n| n.added + n.removed > 0).map(|n| {
         div()
             .flex()
             .flex_none()
             .gap_1p5()
-            .font_family(theme::MONO)
-            .text_size(px(theme::TEXT_SECONDARY))
+            .font_family(theme::mono())
+            .text_size(theme::text_secondary())
             .child(
                 div()
                     .text_color(c(theme::SUCCESS_TEXT))
@@ -313,6 +294,33 @@ fn head(
         .flatten()
         .collect(),
     };
+    page_head(path.to_owned().into(), line, tools)
+}
+
+/// "Worktree fix/login", with its icon.
+pub(super) fn place_line(place: &TaskPlace) -> Div {
+    let (name, key) = match place.kind {
+        PlaceKind::Project => (AppIcon::Folder, "ui.thread.file.project"),
+        PlaceKind::Worktree => (AppIcon::Branch, "ui.thread.file.worktree"),
+    };
+    div()
+        .flex()
+        .min_w_0()
+        .items_center()
+        .gap_1p5()
+        .text_size(theme::text_secondary())
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(icon(name, ICON_SMALL))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(trf(key, &[("name", place.name.clone())])),
+        )
+}
+
+/// The head of a page about a file or a folder.
+pub(super) fn page_head(title: SharedString, line: Option<Div>, tools: Vec<AnyElement>) -> Div {
     div()
         .flex()
         .flex_none()
@@ -333,9 +341,9 @@ fn head(
                 .gap_0p5()
                 .child(
                     div()
-                        .font_family(theme::MONO)
+                        .font_family(theme::mono())
                         .font_weight(FontWeight::MEDIUM)
-                        .child(path.to_owned()),
+                        .child(title),
                 )
                 .children(line),
         )
@@ -380,8 +388,8 @@ fn lines(
     .min_h_0()
     .w_full()
     .py_2()
-    .font_family(theme::MONO)
-    .text_size(px(theme::TEXT_LOG));
+    .font_family(theme::mono())
+    .text_size(theme::text_log());
     list.into_any_element()
 }
 

@@ -16,6 +16,7 @@ mod inbox;
 mod place_files;
 mod places;
 mod planning;
+mod preflight;
 mod projects;
 mod runs;
 mod sessions;
@@ -24,6 +25,7 @@ mod sign_in;
 mod task_attachments;
 mod tasks;
 mod thread;
+mod verdict;
 mod ws;
 
 pub(crate) use chats::resume_signed_out as resume_signed_out_chats;

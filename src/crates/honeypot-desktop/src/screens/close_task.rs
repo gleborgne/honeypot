@@ -9,6 +9,7 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 
 use crate::app::Shell;
+use crate::screens::thread;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -91,12 +92,15 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     dialog.error = None;
     let (project, task) = (dialog.project.clone(), dialog.task.clone());
     let approve = dialog.approve.clone();
+    // Its folders can go only when no shell stands in them.
+    let stopped = thread::stop_all(shell, &task, cx);
     // The result is handled here: a refused close (an execution started meanwhile) closes the
     // dialog and shows the service's message in the banner.
     shell.call(
         window,
         cx,
         move |client| {
+            stopped();
             Ok(match &approve {
                 Some(review) => client.approve_and_close(&task, review),
                 None => client.close_task(&project, &task),
@@ -210,7 +214,7 @@ fn report_line(line: &ReleasedLine) -> Div {
     div()
         .flex()
         .gap_2()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(color))
         .child(div().flex_none().pt(px(2.)).child(icon(mark, ICON_SMALL)))
         .child(div().flex_1().min_w_0().child(text))
@@ -246,13 +250,17 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
             panel = panel
                 .children(approve.then(|| div().child(tr("ui.close_task.explain_approve"))))
                 .child(div().child(tr("ui.close_task.explain")))
-                .child(div().child(tr("ui.close_task.keeps")));
+                .child(div().child(tr("ui.close_task.keeps")))
+                .children(
+                    thread::runs_in(shell, &dialog.task, cx)
+                        .then(|| div().child(tr("ui.terminal.with_task"))),
+                );
             if let Some(error) = &dialog.error {
                 panel = panel.child(
                     div()
                         .px_3()
                         .py_2()
-                        .rounded_md()
+                        .rounded(theme::radius_tiny())
                         .bg(c(theme::DANGER_BG))
                         .text_color(c(theme::DANGER))
                         .child(error.clone()),

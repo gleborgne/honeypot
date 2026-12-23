@@ -11,6 +11,7 @@ mod lanes;
 mod lifecycle;
 mod log;
 mod permissions;
+mod quick_review;
 mod review;
 mod slash;
 mod states;
@@ -46,6 +47,7 @@ pub use permissions::{
     Always, CommandStep, PermissionCategory, PermissionFacts, always_text, clipped, folded_steps,
     folder_label, permission_facts, permission_lines, wants_text,
 };
+pub use quick_review::{QuickReview, quick_review, quick_review_of};
 pub use review::{ReviewButton, changes_message, producer_label, proof_text, review_buttons};
 pub use slash::{slash_matches, slash_query, slash_step, slash_summary, slash_text};
 pub use states::{StateFamily, TagKind, TaskState, status_colors, status_label_key};

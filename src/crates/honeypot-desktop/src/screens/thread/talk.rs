@@ -20,7 +20,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Block};
-use honeypot_view::viewmodel::{Choice, ImageRef};
+use honeypot_view::viewmodel::{ImageRef, decision_choices, quick_review_of};
 
 /// Widest line of text: shorter than the cards around it.
 fn text_width() -> f32 {
@@ -30,7 +30,7 @@ fn text_width() -> f32 {
 /// "The task, 9:14", then what was said.
 fn said(who: String, stamp: &str) -> Div {
     div()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(format!("{who}, {stamp}"))
 }
@@ -43,12 +43,14 @@ fn bubble(mine: bool) -> Div {
         .min_w_0()
         .px_4()
         .py(px(10.))
-        .rounded(px(16.))
-        .text_size(px(15.));
+        .rounded(theme::radius_section())
+        .text_size(theme::text_lead());
     if mine {
-        bubble.rounded_tr(px(4.)).bg(c(theme::BUBBLE_YOU))
+        bubble
+            .rounded_tr(theme::radius_tiny())
+            .bg(c(theme::BUBBLE_YOU))
     } else {
-        bubble.rounded_tl(px(4.)).bg(c(theme::BUBBLE))
+        bubble.rounded_tl(theme::radius_tiny()).bg(c(theme::BUBBLE))
     }
 }
 
@@ -56,7 +58,7 @@ fn text_of(id: &str, text: String) -> Div {
     bubble(false).child(
         markdown(SharedString::from(format!("say-{id}")), text)
             .selectable(true)
-            .text_size(px(15.)),
+            .text_size(theme::text_lead()),
     )
 }
 
@@ -113,7 +115,7 @@ fn agent_said(
     div()
         .flex()
         .max_w_full()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(
             focusable(
@@ -150,7 +152,7 @@ pub(super) fn block_view(
             .items_center()
             .justify_center()
             .gap_2()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(if alert {
                 theme::DANGER
             } else {
@@ -246,7 +248,7 @@ pub(super) fn block_view(
                     .pl_3()
                     .border_l_2()
                     .border_color(c(theme::PANE_LINE))
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(theme::TEXT_STRONG_MUTED))
                     .line_clamp(3)
                     .text_ellipsis()
@@ -307,7 +309,7 @@ pub(super) fn block_view(
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .text_size(px(theme::TEXT_SECONDARY))
+                                .text_size(theme::text_secondary())
                                 .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
                                 .cursor_pointer()
                                 .role(Role::Link)
@@ -374,13 +376,14 @@ fn human(
         for file in files {
             row = row.child(match &execution {
                 Some(execution) if file.media_type.starts_with("image/") => {
-                    conversation::sent_image(
+                    conversation::stored_image(
                         SharedString::from(format!("file-{id}-{}", file.id)),
                         &AttachmentSource::Execution(execution.clone()),
                         &ImageRef {
                             file: file.file.clone(),
                             media_type: file.media_type.clone(),
                         },
+                        conversation::SENT,
                         &shell.store.thumbs,
                         cx,
                     )
@@ -397,8 +400,8 @@ fn human(
                     .child(icon(AppIcon::Attach, ICON_SMALL))
                     .child(
                         div()
-                            .font_family(theme::MONO)
-                            .text_size(px(theme::TEXT_META))
+                            .font_family(theme::mono())
+                            .text_size(theme::text_meta())
                             .child(file.file.clone()),
                     )
                     .into_any_element(),
@@ -408,7 +411,7 @@ fn human(
     }
     column.children(waiting.then(|| {
         div()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(tr("ui.chats.waiting"))
     }))
@@ -512,7 +515,7 @@ fn question(
         .border_1()
         .child(
             div()
-                .text_size(px(16.))
+                .text_size(theme::text_heading())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(head),
         )
@@ -552,7 +555,34 @@ pub(super) fn decision_view(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     if let DecisionBody::DiffReview { summary, .. } = &decision.body {
-        let (review, approved) = (decision.clone(), decision.clone());
+        let rule = quick_review_of(&decision.body);
+        let title = if rule.is_some_and(|rule| rule.is_blocked()) {
+            tr("ui.review.override.title")
+        } else {
+            tr("ui.board.say.review")
+        };
+        let mut row = div().flex().flex_wrap().gap_2();
+        for (ix, choice) in decision_choices(&decision.body).into_iter().enumerate() {
+            let kind = if ix == 0 {
+                BtnKind::Primary
+            } else {
+                BtnKind::Secondary
+            };
+            let target = decision.clone();
+            row = row.child(
+                with_tooltip(
+                    tall(button(
+                        SharedString::from(format!("review-{ix}-{}", decision.id)),
+                        decisions::review_label(decision, choice),
+                        kind,
+                    )),
+                    decisions::review_tip(decision, choice),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    decisions::run_choice(this, &target, choice, window, cx);
+                })),
+            );
+        }
         return stack()
             .gap_3()
             .w_full()
@@ -564,51 +594,13 @@ pub(super) fn decision_view(
             .bg(c(theme::YOUR_TURN_BG))
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(theme::text_heading())
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("ui.board.say.review")),
+                    .child(title),
             )
+            .children(decisions::review_notice(decision))
             .children((!summary.trim().is_empty()).then(|| div().child(summary.clone())))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        tall(button(
-                            SharedString::from(format!("review-{}", decision.id)),
-                            tr("ui.board.act.review"),
-                            BtnKind::Primary,
-                        ))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                decisions::run_choice(
-                                    this,
-                                    &review,
-                                    Choice::OpenReview,
-                                    window,
-                                    cx,
-                                );
-                            },
-                        )),
-                    )
-                    .child(
-                        with_tooltip(
-                            tall(button(
-                                SharedString::from(format!("approve-{}", decision.id)),
-                                decisions::approve_label(decision),
-                                BtnKind::Secondary,
-                            )),
-                            decisions::approve_tip(decision),
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                let choice = Choice::ApproveReview;
-                                decisions::run_choice(this, &approved, choice, window, cx);
-                            },
-                        )),
-                    ),
-            )
+            .child(row)
             .into_any_element();
     }
     div()

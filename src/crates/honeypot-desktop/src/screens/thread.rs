@@ -46,6 +46,7 @@ mod page_parts;
 mod panes;
 mod reading;
 mod request_tip;
+mod search_bar;
 mod side_edge;
 mod state;
 mod tab_bar;
@@ -53,11 +54,18 @@ mod talk;
 mod task_item;
 mod task_list;
 mod task_rail;
+mod terminal;
+mod terminal_mouse;
+mod terminal_screen;
+mod terminal_search;
 
 use drawers::Drawer;
 pub use file_editor::leave_dialog;
 use page_parts::agent_chip;
 pub use state::{ThreadState, reach, send};
+pub use terminal::{
+    Leave, let_go, may_leave, quit_dialog, runs_in, set_demo as set_demo_terminals, stop_all,
+};
 
 /// The keys of the task page.
 pub fn key_bindings() -> Vec<KeyBinding> {
@@ -112,6 +120,7 @@ pub fn reload(shell: &mut Shell) {
                 }
             }
             Tab::File { place, path } => file_page::read(shell, &task, &tab, place, path),
+            Tab::Terminal { .. } => {}
         }
     }
     if let Some(places) = shell.store.keep(client.places(&task)) {
@@ -272,6 +281,13 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
             if name == "thread-file-leave" {
                 file_editor::close_tab(shell, &file, window, cx);
             }
+        }
+        "thread-terminal"
+        | "thread-terminal-menu"
+        | "thread-terminal-close"
+        | "thread-terminal-quit" => {
+            demo_drawer(shell, Drawer::Files);
+            terminal::demo(shell, name, cx);
         }
         "thread-git" => demo_drawer(shell, Drawer::Git),
         "thread-git-commit" | "thread-git-push" => {
@@ -441,6 +457,7 @@ fn tasks_folded(window: &Window) -> bool {
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    terminal::hold_keyboard(shell, window, cx);
     crate::focus::claim_focus(shell, &shell.thread.focus, window, cx);
     let width = viewport_width(window);
     let folds = Folds {
@@ -470,7 +487,14 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         let list = task_list::task_list(shell, tasks_width, cx);
         side_edge::with_edge(Side::Tasks, tasks_width, list, cx)
     };
-    let page = div().size_full().flex().key_context("Thread").child(tasks);
+    let page = div().size_full().flex().key_context("Thread");
+    // The unfolded list holds the keyboard itself.
+    let page = if folds.tasks {
+        page.track_focus(&shell.thread.focus)
+    } else {
+        page
+    };
+    let page = page.child(tasks);
     let Some(row) = row else {
         return page
             .child(

@@ -62,8 +62,8 @@ fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Sta
     let label = div().flex_1().min_w_0().truncate().child(title.clone());
     let label = if worktree {
         label
-            .font_family(theme::MONO)
-            .text_size(px(theme::TEXT_META))
+            .font_family(theme::mono())
+            .text_size(theme::text_meta())
     } else {
         label
     };
@@ -77,7 +77,7 @@ fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Sta
             .h(px(36.))
             .px(px(8.))
             .rounded(theme::radius_small())
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .cursor_pointer()
             .role(Role::Button)
@@ -114,7 +114,8 @@ fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Sta
 
 /// The state of an agent, as a small sign.
 pub(super) fn state_icon(row: &AgentRow) -> AnyElement {
-    let sign = |name: AppIcon, color: u32| icon_colored(name, ICON, color).into_any_element();
+    let sign =
+        |name: AppIcon, color: theme::Color| icon_colored(name, ICON, color).into_any_element();
     match row.state {
         AgentState::Asks => sign(AppIcon::Asking, theme::ACCENT_TEXT_ON_SOFT),
         // Nothing runs: it does not turn.
@@ -195,7 +196,7 @@ fn agent_item(
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(theme::TEXT_META))
+                            .text_size(theme::text_meta())
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child(row.age.clone()),
                     ),
@@ -203,7 +204,7 @@ fn agent_item(
             .children((!line.is_empty()).then(|| {
                 div()
                     .truncate()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(match row.state {
                         AgentState::Failed => theme::DANGER,
                         _ => theme::TEXT_STRONG_MUTED,

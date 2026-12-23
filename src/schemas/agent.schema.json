@@ -22,7 +22,7 @@
         },
         {
           "const": "codex",
-          "description": "Codex, via `codex-acp` (V1).",
+          "description": "Codex, via `codex app-server` (V1).",
           "type": "string"
         },
         {
@@ -32,12 +32,17 @@
         },
         {
           "const": "opencode",
-          "description": "OpenCode (later).",
+          "description": "OpenCode, via `opencode acp`.",
           "type": "string"
         },
         {
           "const": "pi",
-          "description": "Pi (later).",
+          "description": "Pi, via `pi --mode rpc`.",
+          "type": "string"
+        },
+        {
+          "const": "acp",
+          "description": "Any other agent that speaks ACP (Agent Client Protocol): the agent's `command` starts it.",
           "type": "string"
         },
         {
@@ -240,6 +245,13 @@
   "additionalProperties": false,
   "description": "Agent definition: harness + model + instructions + skills + permissions.",
   "properties": {
+    "command": {
+      "description": "`harness: acp` only: the command that starts the agent, in one line (`goose acp`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "effort": {
       "anyOf": [
         {

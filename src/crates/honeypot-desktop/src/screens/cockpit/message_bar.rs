@@ -36,7 +36,7 @@ pub(super) fn message_bar(
             .py_3()
             .border_t_1()
             .border_color(c(theme::BORDER))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(icon_colored(AppIcon::Chat, ICON_SMALL, theme::TEXT_SUBTLE))
             .child(tr("ui.calm.message.nobody"))
@@ -62,7 +62,7 @@ pub(super) fn message_bar(
         .h(px(28.))
         .rounded(theme::radius_small())
         .bg(c(theme::SURFACE_MUTED))
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .font_weight(FontWeight::MEDIUM)
         .child(trf("ui.cockpit.message.to", &[("agent", agent)]));
     if several {
@@ -100,7 +100,7 @@ pub(super) fn message_bar(
             .border_1()
             .border_color(c(theme::BORDER_STRONG))
             .rounded(theme::radius_menu())
-            .shadow_lg();
+            .shadow(theme::shadow_floating());
         for (ix, name) in live {
             let selected = ix == current;
             let mut row = focusable(
@@ -109,7 +109,7 @@ pub(super) fn message_bar(
                     .px_2()
                     .py(px(6.))
                     .rounded(theme::radius_small())
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .cursor_pointer()
                     .role(Role::MenuItem)
                     .hover(|s| s.bg(c(theme::SURFACE_MUTED)))

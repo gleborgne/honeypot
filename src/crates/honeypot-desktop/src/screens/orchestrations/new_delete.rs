@@ -320,7 +320,7 @@ pub(super) fn new_dialog(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyEleme
         .child(match &problem {
             Some(problem) => field_error(problem.clone()),
             None => div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(tr("ui.catalog.new.name_hint")),
         });

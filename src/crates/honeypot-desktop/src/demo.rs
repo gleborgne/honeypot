@@ -70,9 +70,9 @@ pub fn mock_harnesses(screen: Option<&str>) -> Option<Vec<HarnessHealth>> {
     };
     let codex = |installed: bool| HarnessHealth {
         harness: "codex".into(),
-        program: "codex-acp".into(),
+        program: "codex".into(),
         installed,
-        path: installed.then(|| r"C:\Users\camille\AppData\Roaming\npm\codex-acp.cmd".into()),
+        path: installed.then(|| r"C:\Users\camille\AppData\Roaming\npm\codex.cmd".into()),
         version: installed.then(|| "codex-cli 0.48.0".into()),
         logged_in: Some(installed),
     };

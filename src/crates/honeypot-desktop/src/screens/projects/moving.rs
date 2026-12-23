@@ -38,12 +38,12 @@ impl Render for Ghost {
             .border_1()
             .border_color(c(theme::BORDER_STRONG))
             .bg(c(theme::SURFACE))
-            .shadow_lg()
-            .text_size(px(theme::TEXT_BODY))
+            .shadow(theme::shadow_floating())
+            .text_size(theme::text_body())
             .text_color(c(theme::TEXT))
             .font_family(match self.0.node {
-                Node::Project(_) => theme::MONO,
-                _ => theme::SANS,
+                Node::Project(_) => theme::mono(),
+                _ => theme::sans(),
             })
             .child(icon(mark(&self.0.node), ICON))
             .child(div().min_w_0().truncate().child(self.0.name.clone()))

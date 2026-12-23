@@ -10,7 +10,10 @@ pub fn overlay_open(shell: &crate::app::Shell) -> bool {
         || shell.remove_project.is_some()
         || shell.close_task.is_some()
         || shell.lightbox.is_some()
+        || shell.delete_task.is_some()
+        || shell.open_menu.is_some()
         || shell.thread.leaving.is_some()
+        || shell.thread.quitting.is_some()
         || shell.cockpit.life.confirm.is_some()
 }
 

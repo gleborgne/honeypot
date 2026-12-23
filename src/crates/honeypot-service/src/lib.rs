@@ -104,6 +104,7 @@ impl Service {
             root,
             addr,
             harnesses,
+            git_host,
             snapshots,
             watch_root,
             root_source,
@@ -114,7 +115,10 @@ impl Service {
         } = config;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
-        let registry = harnesses.build()?;
+        let outside = core::Outside {
+            harnesses: harnesses.build()?,
+            git_host,
+        };
         let listener = tokio::net::TcpListener::bind(addr)
             .await
             .with_context(|| format!("listening on {addr}"))?;
@@ -126,7 +130,7 @@ impl Service {
                 Core::open(
                     layout,
                     root,
-                    registry,
+                    outside,
                     snapshots,
                     clock,
                     time_zone,

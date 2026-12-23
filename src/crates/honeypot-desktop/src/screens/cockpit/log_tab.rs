@@ -38,8 +38,8 @@ pub(super) fn log_tab(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoEl
     })
     .track_scroll(&state.log_scroll)
     .flex_1()
-    .font_family(theme::MONO)
-    .text_size(px(theme::TEXT_LOG))
+    .font_family(theme::mono())
+    .text_size(theme::text_log())
     .text_color(c(theme::TEXT));
 
     let scroll = state.log_scroll.clone();

@@ -26,8 +26,8 @@ pub(crate) fn row(label: impl Into<SharedString>) -> Div {
 
 pub(crate) fn mono(text: impl Into<SharedString>) -> Div {
     div()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text.into())
 }
@@ -54,7 +54,7 @@ pub(crate) fn toggle(id: impl Into<ElementId>, on: bool, enabled: bool) -> State
                 .size(px(16.))
                 .rounded_full()
                 .bg(c(theme::SURFACE))
-                .shadow_sm(),
+                .shadow(theme::shadow_raised()),
         );
     let track = if on { track.justify_end() } else { track };
     if enabled {

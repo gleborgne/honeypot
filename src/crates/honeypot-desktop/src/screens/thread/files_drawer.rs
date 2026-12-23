@@ -10,7 +10,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
-use super::{open_tab, reload};
+use super::{open_tab, reload, terminal};
 use crate::app::Shell;
 use honeypot_client::{ClientError, FolderEntry, FoundFile, PlaceFileChange, PlaceKind};
 use honeypot_ui::components::*;
@@ -274,10 +274,15 @@ fn row_view(shell: &Shell, ix: usize, row: &FileRow, cx: &mut Context<Shell>) ->
     });
     // A file lines up with the icon of the folders beside it, not with their chevron.
     let blank = (file && row.at.is_none()).then(|| div().flex_none().w(px(ICON_SMALL)));
+    let group = SharedString::from(format!("file-row-{ix}"));
+    let terminal = (!file)
+        .then(|| terminal_icon(shell, ix, row, &group, cx))
+        .flatten();
     let spot = row.spot.clone();
     let mut item = focusable(
         div()
             .id(("file-row", ix))
+            .group(group)
             .flex()
             .w_full()
             .items_center()
@@ -312,11 +317,12 @@ fn row_view(shell: &Shell, ix: usize, row: &FileRow, cx: &mut Context<Shell>) ->
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(at)
     }))
-    .children(end.map(|end| end.flex_none().text_size(px(theme::TEXT_META))));
+    .children(terminal)
+    .children(end.map(|end| end.flex_none().text_size(theme::text_meta())));
     if !file {
         item = item.aria_expanded(row.open);
     }
@@ -326,4 +332,38 @@ fn row_view(shell: &Shell, ix: usize, row: &FileRow, cx: &mut Context<Shell>) ->
     } else {
         item.hover(|s| s.bg(c(theme::SURFACE_MUTED)))
     }
+}
+
+/// Opens a terminal in the folder of a line. Always there on a place; on a folder inside it, only
+/// under the pointer or with the focus.
+fn terminal_icon(
+    shell: &Shell,
+    ix: usize,
+    row: &FileRow,
+    group: &SharedString,
+    cx: &mut Context<Shell>,
+) -> Option<Stateful<Div>> {
+    let (place, folder) = &row.spot;
+    if !shell.thread.places.iter().any(|p| p.id == *place) {
+        return None;
+    }
+    let (place, folder) = (place.clone(), folder.clone());
+    let button = icon_button(
+        ("file-terminal", ix),
+        AppIcon::Terminal,
+        tr("ui.icons.open_terminal"),
+        IconBtnKind::Ghost,
+    )
+    .on_click(cx.listener(move |this, _, _, cx| {
+        // Not a click on the line: the folder stays as it is.
+        cx.stop_propagation();
+        terminal::open_in(this, &place, &folder, cx);
+    }));
+    Some(match row.kind {
+        RowKind::Place(_) => button,
+        _ => button
+            .opacity(0.)
+            .group_hover(group.clone(), |s| s.opacity(1.))
+            .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
+    })
 }

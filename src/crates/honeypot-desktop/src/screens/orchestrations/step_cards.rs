@@ -13,12 +13,20 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::catalog_draft::{self as draft, StepType};
 
 /// Icon and colors of a kind of step.
-pub(super) fn kind_look(kind: StepType) -> (AppIcon, u32, u32) {
+pub(super) fn kind_look(kind: StepType) -> (AppIcon, theme::Color, theme::Color) {
     match kind {
         StepType::Agent => (AppIcon::Agent, theme::RUNNING_BG, theme::RUNNING_TEXT),
-        StepType::HumanGate => (AppIcon::HumanGate, theme::KIND_REVIEW_BG, 0x4E3591),
+        StepType::HumanGate => (
+            AppIcon::HumanGate,
+            theme::KIND_REVIEW_BG,
+            theme::KIND_REVIEW_TEXT,
+        ),
         StepType::Supervised => (AppIcon::Supervised, theme::SUCCESS_BG, theme::SUCCESS_TEXT),
-        StepType::Loop => (AppIcon::Loop, 0xFBEFD6, theme::ACCENT_TEXT_ON_SOFT),
+        StepType::Loop => (
+            AppIcon::Loop,
+            theme::KIND_LOOP_BG,
+            theme::ACCENT_TEXT_ON_SOFT,
+        ),
         StepType::Action => (
             AppIcon::Action,
             theme::SURFACE_MUTED,
@@ -186,7 +194,7 @@ fn step_card(
                 div()
                     .w(px(18.))
                     .flex_none()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(format!("{}", ix + 1)),
             )
@@ -206,7 +214,7 @@ fn step_card(
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(theme::TEXT_META))
+                            .text_size(theme::text_meta())
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child(summary),
                     ),

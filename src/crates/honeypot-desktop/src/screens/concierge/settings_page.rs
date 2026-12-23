@@ -61,7 +61,7 @@ fn schedule_card(
         );
     let time_help = if st.time_error {
         div()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::DANGER))
             .child(tr("ui.concierge.settings.digest_time_invalid"))
     } else {
@@ -234,14 +234,14 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         match &st.status {
             Some(Ok(())) => Some(
                 div()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(theme::SUCCESS_TEXT))
                     .child(tr("ui.concierge.settings.saved")),
             ),
             Some(Err(e)) => Some(
                 div()
                     .min_w_0()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(theme::DANGER))
                     .child(e.clone()),
             ),

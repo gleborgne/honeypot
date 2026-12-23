@@ -1,6 +1,8 @@
 //! What differs from one ACP agent to another.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -12,19 +14,25 @@ pub enum ResumeMethod {
     Load,
     /// `session/resume`: no replay.
     Resume,
+    /// The one the agent declares in `initialize`; an agent that declares none cannot resume.
+    Declared,
 }
 
 impl ResumeMethod {
-    pub(super) fn method(self) -> &'static str {
+    /// The method to call, given the `agentCapabilities` of the agent.
+    pub(super) fn method(self, capabilities: &Value) -> Option<&'static str> {
+        let resumes = !capabilities["sessionCapabilities"]["resume"].is_null();
         match self {
-            Self::Load => "session/load",
-            Self::Resume => "session/resume",
+            Self::Load => Some("session/load"),
+            Self::Resume => Some("session/resume"),
+            Self::Declared if resumes => Some("session/resume"),
+            Self::Declared if capabilities["loadSession"] == true => Some("session/load"),
+            Self::Declared => None,
         }
     }
 }
 
-/// Where an ACP agent departs from the default behaviour. The default is what `codex-acp`
-/// expects.
+/// Where an ACP agent departs from the default behaviour.
 #[derive(Debug, Clone, Default)]
 pub struct AcpOptions {
     pub resume: ResumeMethod,
@@ -37,11 +45,21 @@ pub struct AcpOptions {
     /// front process may exit and leave its workers behind.
     pub kill_on_stop: bool,
     /// For an agent whose tool calls do not carry the names and fields the permission policy
-    /// knows. Without it a tool is named by its `title`, as `codex-acp` expects.
+    /// knows. Without it a tool is named by its `title`.
     pub tools: Option<Arc<dyn ToolTranslator>>,
     /// `(configId, value)` pairs set with `session/set_config_option`, in this order, once
     /// the session is opened or resumed. A refused value fails the start.
     pub config: Vec<(&'static str, String)>,
+    /// The model and the effort, for an agent whose options are found by category
+    /// (`settings.rs`) rather than by an id known in advance.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The input of a call that is still `pending` is not complete: wait for the next message
+    /// about it.
+    pub late_input: bool,
+    /// Refuse to start with an agent that cannot reach an MCP server over HTTP, as HoneyPot's
+    /// own: it would run without HoneyPot's tools.
+    pub needs_http_mcp: bool,
 }
 
 /// Reads the tool calls of one agent.
@@ -52,4 +70,15 @@ pub trait ToolTranslator: std::fmt::Debug + Send + Sync {
     /// Allowed at once, without asking the permission policy or the human. Takes what
     /// [`ToolTranslator::translate`] returned.
     fn pre_approved(&self, tool: &str, input: &Value) -> bool;
+    /// The file of the picture a finished call made, for an agent whose result does not name
+    /// it. `session` is the id of the ACP session, `since` when the call began.
+    fn drawn(
+        &self,
+        _session: &str,
+        _tool: &str,
+        _input: &Value,
+        _since: SystemTime,
+    ) -> Option<PathBuf> {
+        None
+    }
 }

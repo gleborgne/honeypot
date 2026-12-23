@@ -1,0 +1,29 @@
+# A terminal: the shell, its screen and its keys. Member of the desktop workspace, not of `src/`:
+# only the app shows one, and the service must not wait for this library to compile.
+[package]
+name = "honeypot-terminal"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A shell in a folder, and what its screen shows (no GPUI)"
+license = "MIT OR Apache-2.0"
+workspace = "../honeypot-desktop"
+
+[lib]
+doctest = false
+
+[dependencies]
+# The terminal of Alacritty without its window: the pipe to the shell (ConPTY on Windows) and the
+# grid of characters.
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+honeypot-process = { path = "../honeypot-process" }
+thiserror = "2"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["termios"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -58,6 +58,9 @@ impl OneOrMany {
 pub struct AgentDef {
     pub name: String,
     pub harness: HarnessKind,
+    /// `harness: acp` only: the command that starts the agent, in one line (`goose acp`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
     /// Effort level, if the harness supports it. The levels are those of the harness.
@@ -222,6 +225,9 @@ pub enum PermissionMode {
 pub struct AgentOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<HarnessKind>,
+    /// The command that starts the agent, when its harness is `acp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -365,7 +371,7 @@ pub struct AgentStep {
     pub id: String,
     pub agent: String,
     #[serde(default, rename = "override")]
-    pub override_: Option<AgentOverride>,
+    pub override_: Option<Box<AgentOverride>>,
     #[serde(default)]
     pub input: OneOrMany,
     #[serde(default)]

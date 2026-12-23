@@ -12,7 +12,7 @@ use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 
 fn health_row(h: &HarnessHealth) -> Div {
-    let (color, state): (u32, SharedString) = match (h.installed, h.logged_in) {
+    let (color, state): (theme::Color, SharedString) = match (h.installed, h.logged_in) {
         (false, _) => (
             theme::DANGER,
             trf(

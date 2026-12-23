@@ -2,9 +2,12 @@
 //! colors, from the data of `honeypot-client`. No GPUI here, so everything is unit-tested and
 //! compiles fast.
 
+pub mod appearance;
 pub mod board;
+pub mod board_top;
 pub mod branches;
 pub mod catalog_draft;
+pub mod chat_layout;
 pub mod concierge;
 pub mod dropped_folder;
 pub mod engine_choice;
@@ -24,5 +27,8 @@ pub mod style;
 pub mod tabs;
 pub mod task_mark;
 pub mod text_search;
+pub mod theme;
+pub mod theme_file;
+pub mod theme_library;
 pub mod thread;
 pub mod viewmodel;

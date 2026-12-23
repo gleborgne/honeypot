@@ -242,3 +242,19 @@ fn the_last_review_is_approved_and_its_task_closed_in_one_go() {
     assert_eq!(client.closed_tasks().unwrap()[0].id, review.task);
     assert!(client.inbox().unwrap().iter().all(|d| d.id != review.id));
 }
+
+#[test]
+fn a_recipe_that_waits_for_the_ci_is_refused_and_the_task_does_not_move() {
+    let client = MockClient::new();
+    let before = client.kanban().unwrap();
+    let task = before.iter().find(|t| t.status.is_none()).unwrap();
+    let options = LaunchOptions {
+        orchestration: "watch-ci".into(),
+        ..Default::default()
+    };
+    let refused = client.start_execution(&task.id, options);
+    assert!(matches!(refused, Err(ClientError::CannotFinish(_))));
+    let after = client.kanban().unwrap();
+    let same = after.iter().find(|t| t.id == task.id).unwrap();
+    assert_eq!(same.status, None);
+}

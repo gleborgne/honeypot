@@ -53,7 +53,9 @@ pub fn tool_use(tool: &str, input: &serde_json::Value) -> ToolUse {
         "write" | "edit" | "multiedit" | "notebookedit" | "write_file" | "write_artifact" => {
             ToolUse::Write(detail)
         }
-        "bash" | "shell" | "exec" | "run_check" | "run_command" => ToolUse::Command(detail),
+        "bash" | "powershell" | "shell" | "exec" | "run_check" | "run_command" => {
+            ToolUse::Command(detail)
+        }
         "webfetch" | "websearch" | "web_fetch" | "web_search" => ToolUse::Web(detail),
         _ => ToolUse::Other {
             tool: tool.to_owned(),

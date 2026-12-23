@@ -35,6 +35,14 @@ pub enum Work {
         at: Timestamp,
         text: String,
     },
+    /// Pictures the agent made for the human.
+    Drawn {
+        seq: u64,
+        at: Timestamp,
+        images: Vec<viewmodel::ImageRef>,
+        /// Shown before, among the steps which fold.
+        again: bool,
+    },
     Tools {
         seq: u64,
         lines: Vec<ToolLine>,
@@ -64,6 +72,7 @@ impl Work {
             Self::Order { seq, .. }
             | Self::Human { seq, .. }
             | Self::Said { seq, .. }
+            | Self::Drawn { seq, .. }
             | Self::Tools { seq, .. }
             | Self::Permission { seq, .. }
             | Self::Error { seq, .. }
@@ -104,7 +113,7 @@ impl Work {
                 })
                 .collect(),
             // Its card or its answer shows, not its words.
-            Self::Permission { .. } | Self::Note { .. } => Vec::new(),
+            Self::Drawn { .. } | Self::Permission { .. } | Self::Note { .. } => Vec::new(),
         }
     }
 }
@@ -119,6 +128,12 @@ pub(super) fn block(entry: &TranscriptEntry, roots: &[String]) -> Option<Work> {
             seq,
             at,
             text: text.trim().to_owned(),
+        },
+        TranscriptItem::AgentImages { attachments } => Work::Drawn {
+            seq,
+            at,
+            images: viewmodel::ImageRef::all(attachments),
+            again: false,
         },
         TranscriptItem::ToolCall { .. } => Work::Tools {
             seq,
@@ -143,13 +158,7 @@ pub(super) fn block(entry: &TranscriptEntry, roots: &[String]) -> Option<Work> {
                 at,
                 id: id.clone(),
                 text: text.trim().to_owned(),
-                images: attachments
-                    .iter()
-                    .map(|a| viewmodel::ImageRef {
-                        file: a.file.clone(),
-                        media_type: a.media_type.clone(),
-                    })
-                    .collect(),
+                images: viewmodel::ImageRef::all(attachments),
                 concierge: *from == Actor::Concierge,
             },
         },

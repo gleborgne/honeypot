@@ -8,6 +8,7 @@ use honeypot_core::TaskId;
 
 use super::page_parts::PAGE_SIDE;
 use super::panes::change;
+use super::terminal;
 use crate::app::{Shell, primary};
 use crate::screens::description::{spawn, unsaved_dot};
 use honeypot_client::{ClientError, FileContent};
@@ -272,6 +273,8 @@ pub(super) fn close_tab(
 ) {
     if draft(shell, tab).is_some() {
         ask_leave(shell, tab, true, window, cx);
+    } else if matches!(tab, Tab::Terminal { .. }) {
+        terminal::close(shell, tab, cx);
     } else {
         change(shell, |tabs| tabs.close(tab), cx);
     }
@@ -358,7 +361,7 @@ pub(super) fn controls(tab: &Tab, draft: &Draft, cx: &mut Context<Shell>) -> Vec
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(unsaved_dot())
                 .child(tr("ui.thread.file.unsaved"))

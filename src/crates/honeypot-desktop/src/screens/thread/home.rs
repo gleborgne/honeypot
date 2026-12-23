@@ -239,7 +239,7 @@ fn progress(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
         .child(
             div()
                 .flex_none()
-                .text_size(px(19.))
+                .text_size(theme::text_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(row.progress.clone()),
         )

@@ -123,6 +123,11 @@ pub fn run_choice(
             shell.go(Route::Review(decision.task.clone()), window, cx);
             return;
         }
+        // A blocker, or no verdict: the review comes first, whatever asked for the approval.
+        Choice::ApproveReview if !viewmodel::decision_choices(&decision.body).contains(&choice) => {
+            shell.go(Route::Review(decision.task.clone()), window, cx);
+            return;
+        }
         Choice::ApproveReview if ends_run(decision) => {
             super::close_task::ask_approved(shell, decision);
             cx.notify();
@@ -176,9 +181,9 @@ fn task_title(decision: &Decision) -> Option<String> {
     Some(decision.task_title.clone()).filter(|t| !t.is_empty())
 }
 
-pub(crate) fn kind_colors(kind: DecisionKind) -> (u32, u32) {
+pub(crate) fn kind_colors(kind: DecisionKind) -> (theme::Color, theme::Color) {
     match kind {
-        DecisionKind::Permission => (theme::ACCENT, theme::TEXT),
+        DecisionKind::Permission => (theme::ACCENT, theme::ON_ACCENT),
         DecisionKind::Question => (theme::KIND_QUESTION_BG, theme::RUNNING_TEXT),
         DecisionKind::Plan | DecisionKind::Diff => (theme::KIND_REVIEW_BG, theme::LINK),
         DecisionKind::Failure => (theme::DANGER_BG, theme::DANGER),
@@ -247,7 +252,7 @@ pub fn decision_card(
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(meta.join(" · ")),
                 ),
@@ -365,6 +370,7 @@ pub fn decision_card(
             .flex()
             .flex_col()
             .gap_2()
+            .children(review_notice(decision))
             .child(div().child(summary.clone()))
             .child(muted(trn("ui.inbox.diff.files", files)))
             .child(choice_row(decision, None, cx)),
@@ -510,8 +516,47 @@ fn ends_run(decision: &Decision) -> bool {
     )
 }
 
+/// What the reviewer agent found, or that no agent reviewed; nothing after an approval.
+pub fn review_notice(decision: &Decision) -> Option<Div> {
+    let rule = viewmodel::quick_review_of(&decision.body)?;
+    let notice = rule.notice()?;
+    Some(if rule.is_blocked() {
+        div()
+            .flex()
+            .gap_1p5()
+            .text_color(c(theme::DANGER))
+            .child(div().pt(px(2.)).flex_none().child(icon_colored(
+                AppIcon::Failure,
+                ICON_SMALL,
+                theme::DANGER,
+            )))
+            .child(div().flex_1().min_w_0().child(notice))
+    } else {
+        muted(notice)
+    })
+}
+
+/// The label of a button of a review outside the Review screen.
+pub fn review_label(decision: &Decision, choice: Choice) -> SharedString {
+    match viewmodel::quick_review_of(&decision.body) {
+        Some(rule) if choice == Choice::OpenReview => rule.open_label().into(),
+        _ => approve_label(decision),
+    }
+}
+
+/// What that button does, for its tooltip.
+pub fn review_tip(decision: &Decision, choice: Choice) -> SharedString {
+    match viewmodel::quick_review_of(&decision.body) {
+        Some(rule) if choice == Choice::OpenReview && rule.is_blocked() => {
+            tr("ui.review.quick.see_blocker_tip")
+        }
+        Some(_) if choice == Choice::OpenReview => tr("ui.inbox.tip.review"),
+        _ => approve_tip(decision),
+    }
+}
+
 /// The button that approves a review without opening it.
-pub fn approve_label(decision: &Decision) -> SharedString {
+fn approve_label(decision: &Decision) -> SharedString {
     if ends_run(decision) {
         tr("ui.review.quick.approve_close")
     } else {
@@ -520,7 +565,7 @@ pub fn approve_label(decision: &Decision) -> SharedString {
 }
 
 /// What that button does, for its tooltip.
-pub fn approve_tip(decision: &Decision) -> SharedString {
+fn approve_tip(decision: &Decision) -> SharedString {
     if ends_run(decision) {
         tr("ui.review.quick.approve_close_tip")
     } else {
@@ -545,8 +590,7 @@ fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
         Choice::PauseTask => tr("ui.inbox.reply.pause"),
         Choice::ApprovePlan => tr("ui.inbox.plan.approve"),
         Choice::PlanChanges => tr("ui.inbox.plan.changes"),
-        Choice::OpenReview => tr("ui.inbox.diff.open"),
-        Choice::ApproveReview => approve_label(decision),
+        Choice::OpenReview | Choice::ApproveReview => review_label(decision, choice),
         Choice::FixIt => tr("ui.inbox.failure.fix"),
         Choice::Retry => tr("ui.inbox.failure.retry"),
         Choice::Skip => tr("ui.inbox.failure.skip"),
@@ -578,8 +622,7 @@ fn choice_tips(decision: &Decision, choice: Choice, always: Option<&Always>) -> 
         Choice::Deny => vec![tr("ui.inbox.tip.deny")],
         Choice::ApprovePlan => vec![tr("ui.inbox.tip.plan_approve")],
         Choice::PlanChanges => vec![tr("ui.inbox.tip.plan_changes")],
-        Choice::OpenReview => vec![tr("ui.inbox.tip.review")],
-        Choice::ApproveReview => vec![approve_tip(decision)],
+        Choice::OpenReview | Choice::ApproveReview => vec![review_tip(decision, choice)],
         Choice::FixIt => vec![tr("ui.inbox.tip.fix")],
         Choice::Retry => vec![tr("ui.inbox.tip.retry")],
         Choice::Skip => vec![tr("ui.inbox.tip.skip")],

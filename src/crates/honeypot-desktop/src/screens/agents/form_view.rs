@@ -9,6 +9,7 @@ use super::form::AgentForm;
 use super::learned::learned_section;
 use super::safety::safety_modes;
 use crate::app::Shell;
+use crate::harness_models;
 use crate::screens::catalog_kit::*;
 use crate::screens::engine_fields::{ModelPlace, effort_field, model_field};
 use crate::screens::pickers::Menu;
@@ -75,6 +76,26 @@ pub(super) fn form_view(
         },
         cx,
     );
+    let command = (form.harness == HarnessKind::Acp).then(|| {
+        let mut control = div()
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(Input::new(&form.command));
+        if let Some((_, error)) = errors.iter().find(|(field, _)| *field == "command") {
+            control = control.child(field_error(error.clone()));
+        }
+        field(
+            tr("ui.catalog.agent.command_label"),
+            Some(tr("ui.catalog.agent.command_hint")),
+            control,
+        )
+    });
+    let model_hint = if harness_models::has_list(&harness) {
+        "ui.catalog.agent.model_hint"
+    } else {
+        "ui.catalog.agent.model_hint_typed"
+    };
     let engine = form_section(
         tr("ui.catalog.agent.section_engine"),
         div()
@@ -82,13 +103,14 @@ pub(super) fn form_view(
             .flex_col()
             .gap_4()
             .child(field(tr("ui.agents.harness"), None, harnesses))
+            .children(command)
             .child(
                 div()
                     .flex()
                     .gap_4()
                     .child(div().flex_1().min_w_0().child(field(
                         tr("ui.agents.model"),
-                        Some(tr("ui.catalog.agent.model_hint")),
+                        Some(tr(model_hint)),
                         model,
                     )))
                     .child(div().flex_1().min_w_0().child(field(
@@ -144,7 +166,7 @@ pub(super) fn form_view(
                         .w(px(190.))
                         .flex_none()
                         .pt(px(5.))
-                        .text_size(px(theme::TEXT_SECONDARY))
+                        .text_size(theme::text_secondary())
                         .text_color(c(theme::TEXT_STRONG_MUTED))
                         .child(tr(draft::category_key(category))),
                 )

@@ -26,6 +26,7 @@ use serde_json::json;
 
 use super::control::resume_locked;
 use super::executions::{NewRun, add_linked_repos, resolve, start_locked};
+use super::preflight;
 use super::tasks::is_active;
 use crate::core::Core;
 use crate::error::ApiError;
@@ -362,6 +363,10 @@ async fn start_for_agent(core: &Arc<Core>, request: RunRequest) -> Result<RunSta
         });
         Some(kept.map(|(_, repo)| repo.name.clone()).collect())
     };
+    let mode = WorkspaceMode::Worktree;
+    preflight::check(core, &resolved, mode, repos.as_deref())
+        .await
+        .map_err(api_to_tool)?;
     let mut spec = task_spec(&task, record, Some(&origin));
     spec.inputs = inputs;
     let run = NewRun {
@@ -370,7 +375,7 @@ async fn start_for_agent(core: &Arc<Core>, request: RunRequest) -> Result<RunSta
         folder: runtime.folder.clone(),
         spec,
         resolved,
-        mode: WorkspaceMode::Worktree,
+        mode,
         repos,
         start_from,
         origin: Some(origin),

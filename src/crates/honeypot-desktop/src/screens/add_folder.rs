@@ -300,10 +300,10 @@ pub fn hint(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
         .px_4()
         .py_3()
         .rounded(theme::radius())
-        .bg(c(theme::TEXT))
-        .text_color(c(theme::SURFACE))
-        .shadow_lg()
-        .child(icon_colored(AppIcon::FolderAdd, ICON, theme::SURFACE))
+        .bg(c(theme::INVERSE))
+        .text_color(c(theme::ON_INVERSE))
+        .shadow(theme::shadow_floating())
+        .child(icon_colored(AppIcon::FolderAdd, ICON, theme::ON_INVERSE))
         .child(div().min_w_0().truncate().child(text));
     Some(
         div()
@@ -418,14 +418,14 @@ fn folder_fields(folder: &Folder) -> Div {
             .flex()
             .items_center()
             .gap_1()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::ACCENT_TEXT_ON_SOFT))
             .child(icon(AppIcon::CircleAlert, 12.))
             .child(div().min_w_0().child(text))
     });
     let path = div()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .truncate()
         .child(folder.path.display().to_string());

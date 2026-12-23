@@ -3,7 +3,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{counts, group_color, mono_label};
+use super::{Ruler, counts, group_color, mono_label};
 use crate::app::{Route, Shell};
 use crate::screens::{decisions, lifecycle};
 use honeypot_client::{ControlAction, Decision, DecisionBody, TaskCard};
@@ -12,7 +12,7 @@ use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, Tone};
 use honeypot_view::task_mark::has_progress;
-use honeypot_view::viewmodel::{Choice, TaskState};
+use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
 
 /// The longest option of a question that still fits a button of a card.
 const SHORT_OPTION: usize = 28;
@@ -42,21 +42,30 @@ pub(super) fn columns(content: f32) -> u16 {
     }
 }
 
-pub(super) fn grid(rows: &[Row], content: f32, cx: &mut Context<Shell>) -> Div {
+pub(super) fn grid(rows: &[Row], content: f32, ruler: &Ruler, cx: &mut Context<Shell>) -> Div {
     let mut cards = div().grid().grid_cols(columns(content)).gap(px(14.));
-    for row in rows {
-        cards = cards.child(card(row, cx));
+    for (ix, row) in rows.iter().enumerate() {
+        let first = ix < usize::from(columns(content));
+        cards = cards.child(card(row, first.then_some((ruler, ix)), cx));
     }
     cards
 }
 
-/// One task: where it stands and, when it waits for the human, the answers.
-fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// The place of the buttons among the children of a card.
+const BUTTONS: usize = 3;
+
+/// One task: where it stands and, when it waits for the human, the answers. `first`: its place
+/// in the first row, whose buttons must stay in view.
+fn card(row: &Row, first: Option<(&Ruler, usize)>, cx: &mut Context<Shell>) -> Stateful<Div> {
     let task = &row.task;
     let id = task.id.clone();
     let yours = row.group == Group::YourTurn;
     let alert = !yours && row.tone == Tone::Alert;
-    let shape = div()
+    let shape = match first.filter(|_| yours) {
+        Some((ruler, ix)) => ruler.card(div(), ix, BUTTONS),
+        None => div(),
+    };
+    let shape = shape
         .id(format!("card-{}", task.id))
         .flex()
         .flex_col()
@@ -91,7 +100,7 @@ fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .text_ellipsis()
         .child(row.sentence.clone());
     let sentence = if yours {
-        sentence.min_h(px(44.)).text_size(px(15.))
+        sentence.min_h(px(44.)).text_size(theme::text_lead())
     } else {
         sentence.text_color(c(if alert {
             theme::DANGER
@@ -111,7 +120,7 @@ fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(16.))
+                        .text_size(theme::text_heading())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(task.title.clone()),
                 )
@@ -242,23 +251,18 @@ fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
             ),
             open_icon(AppIcon::Edit, cx),
         ],
-        DecisionBody::DiffReview { .. } => vec![
-            answer(
-                decision,
-                0,
-                tr("ui.board.act.review"),
-                Choice::OpenReview,
-                cx,
-            ),
-            answer(
-                decision,
-                1,
-                decisions::approve_label(decision),
-                Choice::ApproveReview,
-                cx,
-            ),
-            open_icon(AppIcon::OpenTask, cx),
-        ],
+        DecisionBody::DiffReview { .. } => {
+            let mut buttons: Vec<AnyElement> = decision_choices(&decision.body)
+                .into_iter()
+                .enumerate()
+                .map(|(ix, choice)| {
+                    let label = decisions::review_label(decision, choice);
+                    answer(decision, ix, label, choice, cx)
+                })
+                .collect();
+            buttons.push(open_icon(AppIcon::OpenTask, cx));
+            buttons
+        }
         DecisionBody::StepFailure { .. } => vec![
             answer(decision, 0, tr("ui.board.act.retry"), Choice::Retry, cx),
             open_icon(AppIcon::OpenTask, cx),

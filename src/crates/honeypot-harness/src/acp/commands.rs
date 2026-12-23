@@ -5,9 +5,9 @@ use std::time::Duration;
 use honeypot_core::SlashCommand;
 use serde_json::Value;
 
-use super::wire::Incoming;
 use super::{AcpOptions, AcpSession, launch};
 use crate::commands::{read_list, within_time};
+use crate::json_rpc::Incoming;
 use crate::{HarnessError, HarnessSession, SessionSpec};
 
 /// How long the agent gets to send them once its session is open. An agent without commands

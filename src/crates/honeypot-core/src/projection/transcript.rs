@@ -40,6 +40,10 @@ pub enum TranscriptItem {
     AgentMessage {
         text: String,
     },
+    /// Pictures the agent put in its answer.
+    AgentImages {
+        attachments: Vec<Attachment>,
+    },
     ToolCall {
         #[serde(default)]
         call_id: Option<String>,
@@ -53,6 +57,9 @@ pub enum TranscriptItem {
         /// When the result came.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended_at: Option<Timestamp>,
+        /// The pictures it gave back.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<Attachment>,
     },
     Permission {
         request: RequestId,
@@ -175,6 +182,14 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                     TranscriptItem::AgentMessage { text: text.clone() },
                 );
             }
+            ExecutionEvent::AgentImages { attachments, .. } => {
+                push(
+                    &mut out,
+                    TranscriptItem::AgentImages {
+                        attachments: attachments.clone(),
+                    },
+                );
+            }
             ExecutionEvent::ToolCall {
                 tool,
                 input,
@@ -190,6 +205,7 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                         output: None,
                         is_error: false,
                         ended_at: None,
+                        attachments: Vec::new(),
                     },
                 );
                 if let Some(id) = call_id {
@@ -200,6 +216,7 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                 call_id,
                 output,
                 is_error,
+                attachments,
                 ..
             } => {
                 if let Some(&i) = calls.get(call_id)
@@ -207,9 +224,11 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                         output: o,
                         is_error: e,
                         ended_at,
+                        attachments: a,
                         ..
                     } = &mut out[i].item
                 {
+                    a.clone_from(attachments);
                     *o = Some(output.clone());
                     *e = *is_error;
                     *ended_at = Some(env.ts);
@@ -388,6 +407,7 @@ fn event_agent(event: &ExecutionEvent) -> Option<&str> {
     match event {
         ExecutionEvent::AgentSessionStarted { agent, .. }
         | ExecutionEvent::AgentMessage { agent, .. }
+        | ExecutionEvent::AgentImages { agent, .. }
         | ExecutionEvent::ToolCall { agent, .. }
         | ExecutionEvent::ToolResult { agent, .. }
         | ExecutionEvent::PermissionRequested { agent, .. }
@@ -542,6 +562,12 @@ mod tests {
                 call_id: "t1".into(),
                 output: serde_json::json!("content"),
                 is_error: false,
+                attachments: vec![Attachment {
+                    id: "r1-0".into(),
+                    media_type: "image/png".into(),
+                    size: 3,
+                    file: "r1-0.png".into(),
+                }],
             },
             ExecutionEvent::PermissionAnswered {
                 request: RequestId::from("p1"),
@@ -577,8 +603,8 @@ mod tests {
             .collect();
         assert_eq!(items.len(), 6);
         assert!(
-            matches!(&items[1], TranscriptItem::ToolCall { output: Some(o), ended_at: Some(at), .. }
-                if o == "content" && *at == events[4].ts)
+            matches!(&items[1], TranscriptItem::ToolCall { output: Some(o), ended_at: Some(at), attachments, .. }
+                if o == "content" && *at == events[4].ts && attachments[0].file == "r1-0.png")
         );
         assert!(matches!(
             &items[2],

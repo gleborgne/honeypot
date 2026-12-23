@@ -50,7 +50,7 @@ pub(super) fn side_panel(
                     AppIcon::HumanGate,
                     tr("ui.cockpit.next_decision"),
                 ))
-                .child(div().text_size(px(theme::TEXT_SECONDARY)).child(trf(
+                .child(div().text_size(theme::text_secondary()).child(trf(
                     "ui.cockpit.next_decision_body",
                     &[
                         ("step", next.step.to_string()),
@@ -89,13 +89,13 @@ pub(super) fn side_panel(
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(px(theme::TEXT_SECONDARY))
+                                .text_size(theme::text_secondary())
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(viewmodel::checkpoint_label(&checkpoint.label)),
                         )
                         .child(
                             div()
-                                .text_size(px(theme::TEXT_META))
+                                .text_size(theme::text_meta())
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(viewmodel::join_meta([
                                     viewmodel::format_age(checkpoint.minutes_ago),
@@ -141,8 +141,8 @@ fn workdirs_section(exec: &ExecutionView, cx: &mut Context<Shell>) -> Option<Div
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .font_family(theme::MONO)
-                        .text_size(px(theme::TEXT_META))
+                        .font_family(theme::mono())
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_STRONG_MUTED))
                         .child(dir.clone()),
                     dir.clone().into(),

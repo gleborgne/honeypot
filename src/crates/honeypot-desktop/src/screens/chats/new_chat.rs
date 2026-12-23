@@ -177,6 +177,7 @@ fn create_chat(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) 
         |shell, id, window, cx| {
             shell.chats.selected = Some(id);
             shell.chats.form_open = false;
+            shell.chats.drawer = None;
             set_form_model(shell, String::new(), window, cx);
         },
     );

@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::cannot_finish::CannotFinish;
+
 /// Why a client call failed. [`fmt::Display`] gives the translated text of the error banner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClientError {
@@ -14,6 +16,8 @@ pub enum ClientError {
         code: String,
         message: String,
     },
+    /// The service started nothing: a step of the recipe could never succeed.
+    CannotFinish(Box<CannotFinish>),
     /// The answer could not be read.
     BadResponse(String),
     NotFound(String),
@@ -52,6 +56,7 @@ impl fmt::Display for ClientError {
                     tr("ui.error.api", &[("detail", known)])
                 }
             }
+            Self::CannotFinish(refusal) => refusal.text(),
             Self::BadResponse(why) => tr("ui.error.bad_response", &[("detail", why.clone())]),
             Self::NotFound(what) => tr("ui.error.not_found", &[("what", what.clone())]),
             Self::Loading => tr("ui.error.loading", &[]),

@@ -110,7 +110,7 @@ fn branch_view(
         div()
             .px(px(SIDE))
             .pb_2()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::DANGER))
             .child(error)
     });
@@ -153,7 +153,7 @@ fn branch_head(
     });
     let agents: Vec<_> = agents.collect();
     let conflict = shell.thread.git().conflict(branch).is_some();
-    let under = div().text_size(px(theme::TEXT_META));
+    let under = div().text_size(theme::text_meta());
     let under = if open {
         under
             .text_color(c(theme::TEXT_SUBTLE))
@@ -262,14 +262,14 @@ fn pile_view(
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
         .child(
             div()
                 .flex_1()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(pile.count.to_string()),
         )
@@ -306,7 +306,7 @@ fn pile_view(
             .mx(px(6.))
             .px(px(SIDE - 6.))
             .rounded(theme::radius_small())
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .cursor_pointer()
             .role(Role::Button)
@@ -401,7 +401,7 @@ fn form_view(branch: &Branch, form: &Form, cx: &mut Context<Shell>) -> Div {
         )
         .children(form.error.clone().map(|error| {
             div()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::DANGER))
                 .child(error)
         }))
@@ -426,14 +426,14 @@ pub(super) fn file_row(
     if file.change == PlaceFileChange::Deleted {
         label = label.line_through();
     }
-    let counted = |sign: &str, count: u32, color: u32| {
+    let counted = |sign: &str, count: u32, color: theme::Color| {
         (count > 0).then(|| div().text_color(c(color)).child(format!("{sign}{count}")))
     };
     let end = div()
         .flex()
         .flex_none()
         .gap_1()
-        .text_size(px(theme::TEXT_META));
+        .text_size(theme::text_meta());
     let end = match file.change {
         PlaceFileChange::Modified if file.added + file.removed > 0 => end
             .children(counted("+", file.added, theme::SUCCESS_TEXT))
@@ -469,7 +469,7 @@ pub(super) fn file_row(
             .truncate()
             // The end of a path says more than its start.
             .text_ellipsis_start()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(folder.to_owned()),
     )
@@ -508,7 +508,7 @@ fn commit_row(branch: &Branch, commit: &PlaceCommit) -> Stateful<Div> {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(commit.title.clone()),
     )
 }
@@ -524,14 +524,14 @@ fn conflict_panel(
         .flex()
         .flex_col()
         .gap_0p5()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META));
+        .font_family(theme::mono())
+        .text_size(theme::text_meta());
     for path in conflict.files.iter().take(SHOWN_FILES) {
         files = files.child(div().child(path.clone()));
     }
     let text = |key: &str| {
         div()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(tr(key))
             .into_any_element()
     };
@@ -569,7 +569,7 @@ fn conflict_panel(
         )
         .child(
             div()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .child(trf("ui.thread.git.conflict.why", &main)),
         )
         .child(files)
@@ -594,7 +594,7 @@ fn fold(id: SharedString, label: SharedString, open: bool) -> Stateful<Div> {
             .gap_2()
             .min_h(px(40.))
             .px(px(SIDE))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .cursor_pointer()
             .role(Role::Button)

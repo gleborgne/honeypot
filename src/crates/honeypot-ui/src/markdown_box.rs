@@ -22,7 +22,6 @@ use crate::theme::{self, c};
 
 /// Height of a row of text.
 const ROW: f32 = 24.;
-const TEXT_SIZE: f32 = 15.;
 /// Space of the editor above and under its text, together.
 const PADDING: f32 = 20.;
 /// Largest picture in the text; a click shows it whole.
@@ -363,8 +362,8 @@ impl MarkdownBox {
         let editor = Editor::new(&self.editor)
             .appearance(false)
             .aria_label(label)
-            .font_family(theme::SANS)
-            .text_size(px(TEXT_SIZE))
+            .font_family(theme::sans())
+            .text_size(theme::text_lead())
             .line_height(px(ROW))
             .h(px(height))
             .on_paste(move |item, window, cx| on_paste(item, window, cx));
@@ -584,7 +583,7 @@ pub fn page(
                 _ => ImageSource::from(uri.clone()),
             }
         })
-        .text_size(px(theme::TEXT_BODY))
+        .text_size(theme::text_body())
         .into_any_element()
 }
 

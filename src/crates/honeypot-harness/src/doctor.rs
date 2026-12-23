@@ -23,7 +23,7 @@ pub const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HarnessHealth {
     pub harness: HarnessKind,
-    /// The command HoneyPot launches (`claude`, `codex-acp`, `agy`).
+    /// The command HoneyPot launches (`claude`, `codex`, `agy`, `opencode`, `pi`).
     pub program: String,
     /// The command was found.
     pub installed: bool,
@@ -35,13 +35,15 @@ pub struct HarnessHealth {
     pub logged_in: Option<bool>,
 }
 
-/// The harnesses that have a connector, checked one after the other.
+/// The harnesses HoneyPot knows the command of, checked one after the other.
 pub async fn check_all() -> Vec<HarnessHealth> {
     let mut all = Vec::new();
     for kind in [
         HarnessKind::Claude,
         HarnessKind::Codex,
         HarnessKind::Antigravity,
+        HarnessKind::Opencode,
+        HarnessKind::Pi,
     ] {
         if let Some(health) = check(kind).await {
             all.push(health);
@@ -50,25 +52,23 @@ pub async fn check_all() -> Vec<HarnessHealth> {
     all
 }
 
-/// Checks one harness; `None` for a harness without a connector.
+/// Checks one harness; `None` when its command is not known here (`acp`, `fake`).
 pub async fn check(kind: HarnessKind) -> Option<HarnessHealth> {
     let home = home_dir();
-    let (program, version_program, logged_in) = match kind {
-        HarnessKind::Claude => (
-            "claude",
-            "claude",
-            ClaudeAccount::shared().signed_in().await,
-        ),
-        // HoneyPot runs `codex-acp`; the `codex` CLI gives the version.
-        HarnessKind::Codex => ("codex-acp", "codex", codex_logged_in(home.as_deref())),
+    let (program, logged_in) = match kind {
+        HarnessKind::Claude => ("claude", ClaudeAccount::shared().signed_in().await),
+        HarnessKind::Codex => ("codex", codex_logged_in(home.as_deref())),
         // Where `agy` keeps its login cannot be told without running it.
-        HarnessKind::Antigravity => ("agy", "agy", None),
-        _ => return None,
+        HarnessKind::Antigravity => ("agy", None),
+        // Both run some models without any login (free ones, local ones).
+        HarnessKind::Opencode => ("opencode", None),
+        HarnessKind::Pi => ("pi", None),
+        HarnessKind::Acp | HarnessKind::Fake => return None,
     };
     let path = find_program(program);
-    let version = match find_program(version_program) {
-        Some(bin) if path.is_some() => version_of(&bin).await,
-        _ => None,
+    let version = match &path {
+        Some(bin) => version_of(bin).await,
+        None => None,
     };
     Some(HarnessHealth {
         harness: kind,
@@ -133,8 +133,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn harnesses_without_a_connector_are_skipped() {
-        assert_eq!(check(HarnessKind::Pi).await, None);
+    async fn harnesses_without_a_known_command_are_skipped() {
+        assert_eq!(check(HarnessKind::Acp).await, None);
         assert_eq!(check(HarnessKind::Fake).await, None);
     }
 }

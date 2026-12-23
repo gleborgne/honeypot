@@ -72,7 +72,7 @@ pub(super) fn header(
                 .min_w(px(240.))
                 .child(
                     div()
-                        .text_size(px(20.))
+                        .text_size(theme::text_headline())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(card.title.clone()),
                 )
@@ -80,7 +80,7 @@ pub(super) fn header(
                     div()
                         .id("exec-meta")
                         .truncate()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(meta.clone()),
                     meta.into(),

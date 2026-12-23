@@ -60,6 +60,55 @@ fn png() -> ImageInput {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_pictures_of_the_agent_are_files_of_the_chat() {
+    let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
+    // Far over what the journal keeps of a tool result.
+    data.resize(100_000, 7);
+    let drawn = ImageInput {
+        media_type: "image/png".into(),
+        data,
+    };
+    let script = serde_json::json!({"turns": [{"events": [
+        {"type": "tool_call", "id": "c1", "name": "generate_image"},
+        {"type": "tool_result", "id": "c1", "output": [
+            {"type": "text", "text": "Done"},
+            {"type": "image", "mimeType": "image/png", "data": drawn.base64()}]},
+        {"type": "image", "image": drawn},
+        {"type": "message", "text": "Here it is."}]}]});
+    let f = Fixture::new(&[("dev", "")], &[], None);
+    f.router.script(CHAT_AGENT, &script.to_string());
+    let mut rx = f.engine.subscribe_chats();
+    let chat = ChatId::new();
+    f.engine
+        .send_chat_message(spec(&f, &chat), "Draw a fox".into(), false)
+        .await
+        .unwrap();
+    turn_end(&mut rx).await;
+
+    let mut files = Vec::new();
+    for entry in transcript(&journal(&f, &chat), CHAT_AGENT) {
+        match entry.item {
+            TranscriptItem::ToolCall {
+                output,
+                attachments,
+                ..
+            } => {
+                let text = serde_json::json!([{"type": "text", "text": "Done"}]);
+                assert_eq!(output, Some(text));
+                files.extend(attachments);
+            }
+            TranscriptItem::AgentImages { attachments } => files.extend(attachments),
+            _ => {}
+        }
+    }
+    assert_eq!(files.len(), 2);
+    let folder = f.layout.chat_attachments(&f.project(), &chat);
+    for file in files {
+        assert_eq!(std::fs::read(folder.join(file.file)).unwrap(), drawn.data);
+    }
+}
+
 const TWO_TURNS: &str = r#"
 turns:
   - events:
