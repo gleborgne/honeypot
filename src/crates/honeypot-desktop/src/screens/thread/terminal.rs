@@ -10,7 +10,9 @@ use honeypot_core::TaskId;
 use super::file_page::{page_head, place_line};
 use super::open_tab;
 use super::panes::change;
+use super::terminal_mouse::LinkFailed;
 use super::terminal_screen::{TerminalScreen, folder_of};
+use super::terminal_search;
 use crate::app::Shell;
 use crate::screens::pickers::{Menu, below, menu_box, menu_title, toggle};
 use honeypot_client::{PlaceKind, TaskPlace};
@@ -169,7 +171,11 @@ pub(super) fn face(
 }
 
 /// The screen of the tab, made the first time.
-fn screen_of(shell: &mut Shell, tab: &Tab, cx: &mut App) -> Option<Entity<TerminalScreen>> {
+fn screen_of(
+    shell: &mut Shell,
+    tab: &Tab,
+    cx: &mut Context<Shell>,
+) -> Option<Entity<TerminalScreen>> {
     let Tab::Terminal { place, folder, .. } = tab else {
         return None;
     };
@@ -178,8 +184,20 @@ fn screen_of(shell: &mut Shell, tab: &Tab, cx: &mut App) -> Option<Entity<Termin
     }
     let folder = folder_of(&place_of(shell, place)?.path, folder);
     let screen = cx.new(|cx| TerminalScreen::new(folder, cx));
+    cx.subscribe(&screen, |shell, _, LinkFailed(error), cx| {
+        shell.store.error = Some(error.clone().into());
+        cx.notify();
+    })
+    .detach();
     shell.thread.page_mut(tab).terminal = Some(screen.clone());
     Some(screen)
+}
+
+/// Ctrl+F.
+pub(super) fn search(shell: &mut Shell, tab: &Tab, window: &mut Window, cx: &mut Context<Shell>) {
+    if let Some(screen) = screen_of(shell, tab, cx) {
+        screen.update(cx, |screen, cx| screen.open_search(window, cx));
+    }
 }
 
 pub(super) fn render(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) -> Div {
@@ -196,7 +214,10 @@ pub(super) fn render(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) -> D
     } else {
         folder.clone().into()
     };
-    let tools = tools(place, folder, &screen, cx);
+    let tools = match terminal_search::bar(&screen, cx) {
+        Some(bar) => vec![bar.min_w(px(420.)).into_any_element()],
+        None => tools(place, folder, &screen, cx),
+    };
     let state = screen.read(cx);
     let (asking, over, error) = (state.asking, state.is_over(), state.error());
     page.child(page_head(title, place.map(place_line), tools).gap_y_1())
@@ -215,7 +236,7 @@ fn tools(
     let square = |id: &'static str, sign, label| {
         square_button(id, sign, vec![tr(label)], SquareKind::Outline)
     };
-    let (stopped, cleared) = (screen.clone(), screen.clone());
+    let (stopped, cleared, searched) = (screen.clone(), screen.clone(), screen.clone());
     let mut buttons = div().flex().flex_none().gap_1p5();
     if running {
         buttons = buttons.child(
@@ -230,6 +251,13 @@ fn tools(
             }),
         );
     }
+    buttons = buttons.child(
+        square("terminal-search", AppIcon::Search, "ui.terminal.search").on_click(
+            move |_, window, cx| {
+                searched.update(cx, |screen, cx| screen.open_search(window, cx));
+            },
+        ),
+    );
     buttons = buttons.child(
         square("terminal-clear", AppIcon::Erase, "ui.terminal.clear").on_click(
             move |_, window, cx| {

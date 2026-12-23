@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use honeypot_terminal::{Palette, Row, Session, Size, Spot, Start, TerminalError};
+use honeypot_terminal::{
+    Act, Button, Finder, Mouse, Palette, Row, Session, Size, Spot, Start, TerminalError,
+};
 
 const SIZE: Size = Size {
     columns: 100,
@@ -15,6 +17,8 @@ const PALETTE: Palette = Palette {
     text: 0,
     background: 0xFFFFFF,
     selection: 0xDCE8FF,
+    found: 0xFDF1DB,
+    found_here: 0xE9A422,
     ansi: [0; 16],
 };
 
@@ -34,7 +38,7 @@ fn start(folder: &std::path::Path) -> (Session, Arc<AtomicUsize>) {
 }
 
 fn text(session: &Session) -> String {
-    let rows = session.screen().rows;
+    let rows = session.screen(None).rows;
     rows.iter().map(|row| Row::text(row) + "\n").collect()
 }
 
@@ -61,7 +65,7 @@ fn a_command_runs_in_the_folder_and_its_text_is_selected() {
     wait(&session, "file", || text(&session).contains("honey.txt"));
     assert!(changes.load(Ordering::Relaxed) > 0);
 
-    let rows = session.screen().rows;
+    let rows = session.screen(None).rows;
     let (row, column) = rows
         .iter()
         .enumerate()
@@ -77,6 +81,17 @@ fn a_command_runs_in_the_folder_and_its_text_is_selected() {
     assert_eq!(session.selected().as_deref(), Some("honey"));
     session.unselect();
     assert_eq!(session.selected(), None);
+
+    let mut finder = Finder::new("HONEY.TXT");
+    session.find(&mut finder, 0);
+    assert_eq!(finder.total(), 1);
+    assert_eq!(session.link(spot(column, false)), None);
+    let press = Mouse {
+        act: Act::Press(Button::Left),
+        alt: false,
+        ctrl: false,
+    };
+    assert!(!session.mouse(press, spot(column, false)), "nobody asked");
 
     session.clear(true);
     wait(&session, "empty screen", || {

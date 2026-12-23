@@ -18,8 +18,11 @@ use alacritty_terminal::vte::ansi::{ClearMode, Handler, Rgb};
 
 use crate::colors::Palette;
 use crate::keys::{self, Press};
+use crate::links::{self, Link};
+use crate::mouse::{self, Act, Mouse};
 use crate::running::{Watch, any_alive};
 use crate::screen::{self, Screen};
+use crate::search::Finder;
 use crate::shell::{hear_interrupts, shell};
 
 /// Lines of the past kept.
@@ -229,8 +232,35 @@ impl Session {
         }
     }
 
-    pub fn screen(&self) -> Screen {
-        screen::read(&self.term.lock(), &self.shared.palette)
+    /// `finder`: the search whose matches are marked.
+    pub fn screen(&self, finder: Option<&mut Finder>) -> Screen {
+        let term = self.term.lock();
+        let marks = finder.map(|finder| finder.on_screen(&term));
+        screen::read(&term, &self.shared.palette, &marks.unwrap_or_default())
+    }
+
+    /// Goes `by` matches further, and brings the match on screen. 0: the one shown.
+    pub fn find(&self, finder: &mut Finder, by: isize) {
+        finder.step(&mut self.term.lock(), by);
+    }
+
+    /// Counts the matches again: the text changed.
+    pub fn count(&self, finder: &mut Finder) {
+        finder.count(&self.term.lock());
+    }
+
+    /// The web link at `spot`.
+    pub fn link(&self, spot: Spot) -> Option<Link> {
+        let term = self.term.lock();
+        let inside = spot.row < term.screen_lines() && spot.column < term.columns();
+        inside
+            .then(|| place(&term, spot).0)
+            .and_then(|point| links::at(&term, point))
+    }
+
+    /// A program has the whole screen: an editor, a pager.
+    pub fn is_full_screen(&self) -> bool {
+        !self.is_over() && self.term.lock().mode().contains(TermMode::ALT_SCREEN)
     }
 
     /// The shell is over; its text stays.
@@ -320,11 +350,17 @@ impl Session {
     pub fn wheel(&self, lines: i32, spot: Spot) {
         let mode = *self.term.lock().mode();
         let times = lines.unsigned_abs() as usize;
-        if mode.intersects(TermMode::MOUSE_MODE) && mode.contains(TermMode::SGR_MOUSE) {
-            let button = if lines > 0 { 64 } else { 65 };
-            let (column, row) = (spot.column + 1, spot.row + 1);
-            let turn = format!("\x1b[<{button};{column};{row}M");
-            self.shared.send(turn.repeat(times).into_bytes());
+        let turn = Mouse {
+            act: if lines > 0 {
+                Act::WheelUp
+            } else {
+                Act::WheelDown
+            },
+            alt: false,
+            ctrl: false,
+        };
+        if let Some(turn) = mouse::bytes(turn, spot, mode).filter(|_| !self.is_over()) {
+            self.shared.send(turn.repeat(times));
         } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
             let press = Press {
                 key: if lines > 0 { "up" } else { "down" },
@@ -335,6 +371,28 @@ impl Session {
         } else {
             self.scroll(Step::Lines(lines));
         }
+    }
+
+    /// Sends what the mouse did; `false`: no program wants it, or the person reads the past.
+    pub fn mouse(&self, mouse: Mouse, spot: Spot) -> bool {
+        let mut term = self.term.lock();
+        if self.is_over() || term.grid().display_offset() > 0 {
+            return false;
+        }
+        let spot = Spot {
+            row: spot.row.min(term.screen_lines() - 1),
+            column: spot.column.min(term.columns() - 1),
+            ..spot
+        };
+        let Some(bytes) = mouse::bytes(mouse, spot, *term.mode()) else {
+            return false;
+        };
+        if matches!(mouse.act, Act::Press(_)) {
+            term.selection = None;
+        }
+        drop(term);
+        self.shared.send(bytes);
+        true
     }
 
     /// Starts a selection: characters, words (2 clicks) or lines (3).

@@ -5,6 +5,7 @@ use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::point_to_viewport;
+use alacritty_terminal::term::search::Match;
 use alacritty_terminal::vte::ansi;
 
 use crate::colors::{Palette, mix, readable};
@@ -89,7 +90,12 @@ pub enum CursorShape {
     Bar,
 }
 
-pub(crate) fn read<T: EventListener>(term: &Term<T>, palette: &Palette) -> Screen {
+/// `marks`: the matches of the search on screen, and which one is the one shown.
+pub(crate) fn read<T: EventListener>(
+    term: &Term<T>,
+    palette: &Palette,
+    marks: &[(Match, bool)],
+) -> Screen {
     let content = term.renderable_content();
     let mut rows = vec![Row::default(); term.screen_lines()];
     for cell in content.display_iter {
@@ -102,7 +108,14 @@ pub(crate) fn read<T: EventListener>(term: &Term<T>, palette: &Palette) -> Scree
         let selected = content
             .selection
             .is_some_and(|selection| selection.contains(cell.point));
-        put(row, at.column.0, cell.cell, selected, palette);
+        let mark = marks.iter().find(|(hit, _)| hit.contains(&cell.point));
+        let over = match mark {
+            _ if selected => Some(palette.selection),
+            Some((_, true)) => Some(palette.found_here),
+            Some(_) => Some(palette.found),
+            None => None,
+        };
+        put(row, at.column.0, cell.cell, over, palette);
     }
     let shape = match content.cursor.shape {
         ansi::CursorShape::Hidden => None,
@@ -138,15 +151,16 @@ fn columns_of(cell: &Cell) -> usize {
     }
 }
 
-/// Adds the cell `column` to a row filled from left to right.
-fn put(row: &mut Row, column: usize, cell: &Cell, selected: bool, palette: &Palette) {
+/// Adds the cell `column` to a row filled from left to right. `over`: a background that hides
+/// its own.
+fn put(row: &mut Row, column: usize, cell: &Cell, over: Option<u32>, palette: &Palette) {
     let flags = cell.flags;
     let (mut text, mut back) = (palette.of(cell.fg), palette.of(cell.bg));
     if flags.contains(Flags::INVERSE) {
         std::mem::swap(&mut text, &mut back);
     }
-    if selected {
-        back = palette.selection;
+    if let Some(over) = over {
+        back = over;
     }
     if back != palette.background {
         match row.fills.last_mut() {
@@ -214,7 +228,7 @@ fn put(row: &mut Row, column: usize, cell: &Cell, selected: bool, palette: &Pale
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use alacritty_terminal::event::VoidListener;
     use alacritty_terminal::term::Config;
     use alacritty_terminal::term::test::TermSize;
@@ -222,12 +236,22 @@ mod tests {
 
     use super::*;
     use crate::colors::tests::LIGHT;
+    use crate::search::Finder;
+
+    /// 20 columns, 4 rows.
+    pub(crate) fn term(output: &str) -> Term<VoidListener> {
+        let mut term = Term::new(Config::default(), &TermSize::new(20, 4), VoidListener);
+        feed(&mut term, output);
+        term
+    }
+
+    pub(crate) fn feed(term: &mut Term<VoidListener>, output: &str) {
+        let mut parser: Processor = Processor::new();
+        parser.advance(term, output.as_bytes());
+    }
 
     fn screen(output: &str) -> Screen {
-        let mut term = Term::new(Config::default(), &TermSize::new(20, 4), VoidListener);
-        let mut parser: Processor = Processor::new();
-        parser.advance(&mut term, output.as_bytes());
-        read(&term, &LIGHT)
+        read(&term(output), &LIGHT, &[])
     }
 
     fn texts(screen: &Screen) -> Vec<String> {
@@ -282,6 +306,21 @@ mod tests {
     #[test]
     fn a_hidden_cursor_does_not_show() {
         assert_eq!(screen("\x1b[?25l").cursor, None);
+    }
+
+    #[test]
+    fn the_matches_of_a_search_are_marked() {
+        let mut term = term("ab ab");
+        let mut finder = Finder::new("ab");
+        finder.step(&mut term, 0);
+        let screen = read(&term, &LIGHT, &finder.on_screen(&term));
+        let marked = |column, color| Fill {
+            column,
+            columns: 2,
+            color,
+        };
+        let fills = [marked(0, LIGHT.found), marked(3, LIGHT.found_here)];
+        assert_eq!(screen.rows[0].fills, fills);
     }
 
     #[test]

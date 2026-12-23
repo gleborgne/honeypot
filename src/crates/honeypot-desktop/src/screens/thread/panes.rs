@@ -14,8 +14,9 @@ use honeypot_view::tabs::{Tab, Tabs};
 actions!(thread, [CloseTab, NextTab, PreviousTab, Find, NewTerminal]);
 
 /// Ctrl+W closes the tab, Ctrl+Tab goes round the tabs of the pane, Ctrl+F searches in the
-/// conversation of an agent, Ctrl+T opens a terminal. A terminal keeps Ctrl+W for its shell:
-/// Ctrl+Shift+W closes any tab.
+/// conversation of an agent or the text of a terminal, Ctrl+T opens a terminal. A terminal keeps
+/// Ctrl+W for its shell, and Ctrl+F for a program that takes its whole screen: with Shift, they
+/// work everywhere.
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some("Thread");
     let mut keys = vec![
@@ -23,6 +24,7 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(primary!("shift-w"), CloseTab, ctx),
         KeyBinding::new(primary!("t"), NewTerminal, ctx),
         KeyBinding::new(primary!("f"), Find, ctx),
+        KeyBinding::new(primary!("shift-f"), Find, ctx),
         KeyBinding::new("ctrl-tab", NextTab, ctx),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, ctx),
     ];
@@ -37,8 +39,10 @@ pub(super) fn on_keys(page: Div, cx: &mut Context<Shell>) -> Div {
     }))
     .on_action(cx.listener(|this, _: &Find, window, cx| {
         let tab = this.thread.tabs().active().clone();
-        if matches!(tab, Tab::Agent(_)) {
-            agent_search::open(this, &tab, window, cx);
+        match tab {
+            Tab::Agent(_) => agent_search::open(this, &tab, window, cx),
+            Tab::Terminal { .. } => terminal::search(this, &tab, window, cx),
+            _ => {}
         }
     }))
     .on_action(cx.listener(|this, _: &NewTerminal, _, cx| terminal::open_new(this, cx)))

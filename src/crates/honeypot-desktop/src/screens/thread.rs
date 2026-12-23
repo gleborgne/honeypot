@@ -46,6 +46,7 @@ mod page_parts;
 mod panes;
 mod reading;
 mod request_tip;
+mod search_bar;
 mod side_edge;
 mod state;
 mod tab_bar;
@@ -54,7 +55,9 @@ mod task_item;
 mod task_list;
 mod task_rail;
 mod terminal;
+mod terminal_mouse;
 mod terminal_screen;
+mod terminal_search;
 
 use drawers::Drawer;
 pub use file_editor::leave_dialog;

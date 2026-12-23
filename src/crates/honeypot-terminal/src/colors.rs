@@ -9,6 +9,9 @@ pub struct Palette {
     pub text: u32,
     pub background: u32,
     pub selection: u32,
+    /// Behind the matches of a search, and behind the one shown.
+    pub found: u32,
+    pub found_here: u32,
     /// Black, red, green, yellow, blue, magenta, cyan, white; then the same, bright.
     pub ansi: [u32; 16],
 }
@@ -98,6 +101,8 @@ pub(crate) mod tests {
         text: 0x1C1B19,
         background: 0xFFFFFF,
         selection: 0xDCE8FF,
+        found: 0xFDF1DB,
+        found_here: 0xE9A422,
         ansi: [
             0x1C1B19, 0x9A2C20, 0x1F5A37, 0x7A4B00, 0x2F5FC4, 0x6B3FA0, 0x0B5F6E, 0xE4E1D9,
             0x6A665E, 0x9A2C20, 0x2F7D4F, 0x7A4B00, 0x3E7BFA, 0x6B3FA0, 0x0B5F6E, 0xFFFFFF,

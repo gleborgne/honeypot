@@ -1,5 +1,5 @@
-//! The screen of a terminal: it starts the shell, paints its text, and sends it the keys and the
-//! wheel. What stands around it (head, questions) is in `terminal.rs`.
+//! The screen of a terminal: it starts the shell, paints its text, and sends it the keys. The
+//! mouse is in `terminal_mouse.rs`, what stands around it (head, questions) in `terminal.rs`.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -10,18 +10,19 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use honeypot_terminal::keys::Press;
 use honeypot_terminal::{
-    CursorShape, Palette, Piece, Screen, Session, Size as Grid, Spot, Start, Step, TerminalError,
-    Watch,
+    CursorShape, Palette, Piece, Screen, Session, Size as Grid, Start, Step, TerminalError, Watch,
 };
 use tokio::sync::Notify;
 
+use super::terminal_mouse::{Pointer, follow, paint_link};
+use super::terminal_search::TerminalSearch;
 use crate::app::primary;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 
 const TEXT_SIZE: f32 = 13.;
-const LINE: f32 = 21.;
-const SIDE: f32 = 24.;
+pub(super) const LINE: f32 = 21.;
+pub(super) const SIDE: f32 = 24.;
 const TOP: f32 = 14.;
 /// Between two drawings of a shell that writes without end.
 const FRAME: Duration = Duration::from_millis(16);
@@ -32,6 +33,8 @@ const PALETTE: Palette = Palette {
     text: theme::TEXT,
     background: theme::SURFACE,
     selection: theme::BUBBLE_YOU,
+    found: theme::YOUR_TURN_BG,
+    found_here: theme::ACCENT,
     ansi: [
         theme::TEXT,
         theme::DANGER,
@@ -53,25 +56,27 @@ const PALETTE: Palette = Palette {
 };
 
 /// The keys of the app that belong to the shell while it has the keyboard. Closing the tab moves
-/// to Ctrl+Shift+W; Ctrl+T, Ctrl+Tab and Ctrl+1 to 4 stay with the app.
+/// to Ctrl+Shift+W; Ctrl+F, Ctrl+T, Ctrl+Tab and Ctrl+1 to 4 stay with the app. A program that
+/// takes the whole screen has its own Ctrl+F: the next page.
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
-    [
-        primary!("n"),
-        primary!("f"),
-        primary!("w"),
-        "escape",
-        "tab",
-        "shift-tab",
-    ]
-    .into_iter()
-    .map(|key| KeyBinding::new(key, NoAction, Some("Terminal")))
-    .collect()
+    let mut keys: Vec<_> = [primary!("n"), primary!("w"), "escape", "tab", "shift-tab"]
+        .into_iter()
+        .map(|key| KeyBinding::new(key, NoAction, Some("Terminal")))
+        .collect();
+    if !cfg!(target_os = "macos") {
+        keys.push(KeyBinding::new(
+            "ctrl-f",
+            NoAction,
+            Some("Terminal && FullScreen"),
+        ));
+    }
+    keys
 }
 
 pub struct TerminalScreen {
     folder: PathBuf,
     /// Starts at the first drawing, once its size is known.
-    session: Option<Session>,
+    pub(super) session: Option<Session>,
     error: Option<SharedString>,
     grid: Option<Grid>,
     running: bool,
@@ -79,14 +84,15 @@ pub struct TerminalScreen {
     pub(super) asking: bool,
     pub(super) focus: FocusHandle,
     /// Where the text was drawn last.
-    area: Bounds<Pixels>,
-    cell: Pixels,
+    pub(super) area: Bounds<Pixels>,
+    pub(super) cell: Pixels,
     caret: Bounds<Pixels>,
     /// What an input method is composing.
     marked: String,
-    dragging: bool,
-    /// The part of a line the wheel turned.
-    turned: f32,
+    pub(super) pointer: Pointer,
+    pub(super) search: Option<TerminalSearch>,
+    /// The text changed since the matches of the search were counted.
+    pub(super) stale: bool,
     changed: Arc<Notify>,
     _tasks: [Task<()>; 2],
 }
@@ -98,7 +104,11 @@ impl TerminalScreen {
         let redraw = cx.spawn(async move |this, cx| {
             loop {
                 heard.notified().await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                let told = this.update(cx, |this, cx| {
+                    this.stale = true;
+                    cx.notify();
+                });
+                if told.is_err() {
                     return;
                 }
                 cx.background_executor().timer(FRAME).await;
@@ -119,6 +129,7 @@ impl TerminalScreen {
                         this.running = running;
                         cx.notify();
                     }
+                    this.count_again(cx);
                 });
                 if told.is_err() {
                     return;
@@ -137,8 +148,9 @@ impl TerminalScreen {
             cell: px(8.),
             caret: Bounds::default(),
             marked: String::new(),
-            dragging: false,
-            turned: 0.,
+            pointer: Pointer::default(),
+            search: None,
+            stale: false,
             changed,
             _tasks: [redraw, look],
         }
@@ -181,6 +193,7 @@ impl TerminalScreen {
         if let Some(session) = &self.session {
             session.clear(!self.runs_now());
         }
+        self.stale = true;
         cx.notify();
     }
 
@@ -189,6 +202,7 @@ impl TerminalScreen {
         self.session = None;
         self.error = None;
         self.running = false;
+        self.pointer = Pointer::default();
         cx.notify();
     }
 
@@ -229,6 +243,7 @@ impl TerminalScreen {
             rows: (area.size.height / px(LINE)).floor() as usize,
             cell: (f32::from(cell).round() as u16, LINE as u16),
         };
+        let before = self.grid;
         // A tab about to show: no room yet.
         if grid.columns >= 2 && grid.rows >= 1 {
             match &self.session {
@@ -239,7 +254,10 @@ impl TerminalScreen {
                 }
                 // The text of a stopped shell only gets shorter when it no longer fits.
                 Some(session) => {
-                    if let Some(last) = self.grid.filter(|_| grid.rows < used(&session.screen())) {
+                    if let Some(last) = self
+                        .grid
+                        .filter(|_| grid.rows < used(&session.screen(None)))
+                    {
                         let grid = Grid {
                             rows: grid.rows,
                             ..last
@@ -251,65 +269,14 @@ impl TerminalScreen {
                 None => {}
             }
         }
-        let screen = self.session.as_ref().map(Session::screen);
+        self.stale |= self.grid != before;
+        let finder = self.search.as_mut().map(|search| &mut search.finder);
+        let screen = self.session.as_ref().map(|session| session.screen(finder));
         let screen = screen.unwrap_or_default();
         self.caret = screen.cursor.as_ref().map_or_else(Bounds::default, |at| {
             cells(area.origin, cell, at.row, at.column, at.columns)
         });
         screen
-    }
-
-    fn spot(&self, at: Point<Pixels>) -> Spot {
-        let at = at - self.area.origin;
-        let column = (at.x / self.cell).max(0.);
-        Spot {
-            row: (at.y / px(LINE)).max(0.) as usize,
-            column: column as usize,
-            right_half: column.fract() >= 0.5,
-        }
-    }
-
-    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus.focus(window, cx);
-        window.prevent_default();
-        let spot = self.spot(event.position);
-        if let Some(session) = &self.session {
-            if event.modifiers.shift {
-                session.select_to(spot);
-            } else {
-                session.select(spot, event.click_count);
-            }
-            self.dragging = true;
-        }
-        cx.notify();
-    }
-
-    fn drag(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.dragging = false;
-            return;
-        }
-        if let Some(session) = &self.session {
-            // Past an edge, the text follows.
-            if event.position.y < self.area.top() {
-                session.scroll(Step::Lines(1));
-            } else if event.position.y > self.area.bottom() {
-                session.scroll(Step::Lines(-1));
-            }
-            session.select_to(self.spot(event.position));
-        }
-        cx.notify();
-    }
-
-    fn turn(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        self.turned += event.delta.pixel_delta(px(LINE)).y / px(LINE);
-        let lines = self.turned.trunc();
-        self.turned -= lines;
-        if let Some(session) = self.session.as_ref().filter(|_| lines != 0.) {
-            session.wheel(lines as i32, self.spot(event.position));
-            cx.notify();
-        }
-        cx.stop_propagation();
     }
 
     fn copy(&self, cx: &mut Context<Self>) -> bool {
@@ -333,6 +300,7 @@ impl TerminalScreen {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.forget_pointer();
         let (key, held) = (event.keystroke.key.as_str(), event.keystroke.modifiers);
         if self.act(key, held, cx) {
             cx.stop_propagation();
@@ -396,7 +364,7 @@ fn used(screen: &Screen) -> usize {
 }
 
 /// The rectangle of `columns` characters.
-fn cells(
+pub(super) fn cells(
     origin: Point<Pixels>,
     cell: Pixels,
     row: usize,
@@ -485,14 +453,21 @@ impl EntityInputHandler for TerminalScreen {
 }
 
 impl Render for TerminalScreen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.look_under_pointer();
+        let opens = self.pointer.link.is_some() && window.modifiers().secondary(cx);
+        let full = (self.session.as_ref()).is_some_and(Session::is_full_screen);
         // What follows a stopped shell stands right under its text.
         let over = (self.session.as_ref()).filter(|session| session.is_over());
-        let height = over.map(|session| used(&session.screen()) as f32 * LINE + 2. * TOP);
+        let height = over.map(|session| used(&session.screen(None)) as f32 * LINE + 2. * TOP);
         let (fitted, painted) = (cx.entity(), cx.entity());
         div()
             .id("terminal")
-            .key_context("Terminal")
+            .key_context(if full {
+                "Terminal FullScreen"
+            } else {
+                "Terminal"
+            })
             .track_focus(&self.focus)
             .role(Role::Terminal)
             .aria_label(tr("ui.terminal.screen"))
@@ -501,10 +476,22 @@ impl Render for TerminalScreen {
             .when_some(height, |d, height| d.max_h(px(height)))
             .px(px(SIDE))
             .py(px(TOP))
+            .relative()
             .overflow_hidden()
-            .cursor_text()
+            .map(|d| {
+                if opens {
+                    d.cursor_pointer()
+                } else {
+                    d.cursor_text()
+                }
+            })
             .on_key_down(cx.listener(Self::key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
+            .on_mouse_move(cx.listener(|this, event, _, cx| this.hover(event, cx)))
+            // Ctrl held over a link: the hand comes.
+            .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
             .on_scroll(cx.listener(|this, event, _, cx| this.turn(event, cx)))
             .child(
                 canvas(
@@ -518,6 +505,7 @@ impl Render for TerminalScreen {
                 )
                 .size_full(),
             )
+            .children(self.link_line())
     }
 }
 
@@ -530,22 +518,11 @@ fn paint(
 ) {
     let this = entity.read(cx);
     let (cell, focus) = (this.cell, this.focus.clone());
-    let (dragging, live, marked) = (this.dragging, this.live().is_some(), this.marked.clone());
+    let (live, marked) = (this.live().is_some(), this.marked.clone());
+    let link = this.pointer.link.clone();
     let origin = area.origin;
     window.handle_input(&focus, ElementInputHandler::new(area, entity.clone()), cx);
-    if dragging {
-        let (moved, released) = (entity.clone(), entity.clone());
-        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-            if phase == DispatchPhase::Bubble {
-                moved.update(cx, |this, cx| this.drag(event, cx));
-            }
-        });
-        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-            if phase == DispatchPhase::Bubble {
-                released.update(cx, |this, _| this.dragging = false);
-            }
-        });
-    }
+    follow(entity, window);
     for (y, row) in screen.rows.iter().enumerate() {
         for band in &row.fills {
             let place = cells(origin, cell, y, band.column, band.columns);
@@ -582,6 +559,9 @@ fn paint(
             window.paint_quad(fill(under, c(theme::BUBBLE_YOU)));
             paint_text(&marked, theme::TEXT, place.origin, window, cx);
         }
+    }
+    if let Some(link) = link {
+        paint_link(&link, area, cell, window);
     }
     paint_thumb(area, screen, window);
 }
