@@ -25,7 +25,7 @@ pub(super) fn body(
     let [agent, tool, command, reason] = said;
     let mut body = div().flex().flex_col().gap_2().min_w_0().child(
         div()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .child(viewmodel::wants_text(facts, agent, tool)),
     );
     // Why comes first: it says how to read the command.
@@ -160,7 +160,7 @@ fn command_block(
                 .items_center()
                 .gap_2()
                 .cursor_pointer()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .hover(|s| s.text_color(c(theme::TEXT)))
                 .child(icon_colored(icon, ICON_SMALL, theme::TEXT_SUBTLE))
@@ -209,8 +209,8 @@ fn step_row(key: &str, ix: usize, step: &CommandStep, marked: bool, open: bool) 
             div()
                 .flex_1()
                 .min_w_0()
-                .font_family(theme::MONO)
-                .text_size(px(theme::TEXT_LOG))
+                .font_family(theme::mono())
+                .text_size(theme::text_log())
                 .text_color(c(color))
                 .child(text),
         )
@@ -222,7 +222,7 @@ fn workdir_line(dir: &str) -> Div {
         .items_center()
         .gap_1p5()
         .min_w_0()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(icon_colored(
             AppIcon::Worktree,
@@ -230,16 +230,9 @@ fn workdir_line(dir: &str) -> Div {
             theme::TEXT_SUBTLE,
         ))
         .child(div().flex_none().child(tr("ui.permission.workdir")))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_family(theme::MONO)
-                .child(viewmodel::display_path(
-                    dir,
-                    viewmodel::user_home().as_deref(),
-                )),
-        )
+        .child(div().min_w_0().truncate().font_family(theme::mono()).child(
+            viewmodel::display_path(dir, viewmodel::user_home().as_deref()),
+        ))
 }
 
 /// What the two "Always" buttons remember, one command per row, inside the card.
@@ -249,14 +242,14 @@ fn always_line(always: &Always) -> Div {
         .flex_col()
         .gap_1()
         .min_w_0()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(viewmodel::always_text(always));
     match always {
         Always::These(items) => line.children(items.iter().map(|item| {
             div()
                 .min_w_0()
-                .font_family(theme::MONO)
+                .font_family(theme::mono())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(viewmodel::clipped(item).unwrap_or_else(|| item.clone()))
         })),

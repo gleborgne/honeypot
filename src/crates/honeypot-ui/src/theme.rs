@@ -1,64 +1,117 @@
-//! Design tokens. One place for every color, radius, font and size, named like the tokens of
-//! `DESIGN.md` (kebab-case there, SCREAMING_SNAKE here). Do not write a hex value anywhere else.
+//! The active theme, in the types of GPUI: colors, fonts, text sizes, corners and shadows, named
+//! like the tokens of `DESIGN.md`. The values are in `honeypot_view::theme`; do not write a color,
+//! a text size or a radius anywhere else (`honeypot-view/tests/styles.rs` fails otherwise).
 
-use gpui_kit::{BoxShadow, Hsla, Pixels, StyleRefinement, Styled, hsla, point, px, rgb};
+use gpui_kit::{BoxShadow, Hsla, Pixels, SharedString, StyleRefinement, Styled, point, px, rgb};
 
-/// `0xRRGGBB` to a GPUI color.
-pub fn c(hex: u32) -> Hsla {
+pub use honeypot_view::palette::*;
+use honeypot_view::theme::active;
+
+/// The color of a role in the active theme.
+pub fn c(color: Color) -> Hsla {
+    raw(active().color(color))
+}
+
+/// A `0xRRGGBB` that a program of the terminal chose. The screens use [`c`].
+pub fn raw(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
-pub use honeypot_view::palette::*;
-
 /// Accent with the 0x33 alpha of the "accent-soft" token.
 pub fn accent_soft() -> Hsla {
-    let mut color = c(ACCENT);
-    color.a = 0x33 as f32 / 255.0;
-    color
+    c(ACCENT).alpha(0x33 as f32 / 255.0)
 }
 
-/// The keyboard focus ring: a 2 px white gap, then a 2 px `focus-ring` line. Use it as
+/// The keyboard focus ring: a 2 px gap, then a 2 px `focus-ring` line. Use it as
 /// `.focus_visible(theme::focus_ring)`: it only shows when focus came from the keyboard.
 pub fn focus_ring(style: StyleRefinement) -> StyleRefinement {
-    let ring = |color: Hsla, spread: f32| BoxShadow {
+    let ring = |color: Hsla, spread: f32| shadow(color, 0., 0., spread);
+    style.shadow(vec![ring(c(FOCUS_RING), 4.), ring(c(SURFACE), 2.)])
+}
+
+fn shadow(color: Hsla, down: f32, blur: f32, spread: f32) -> BoxShadow {
+    BoxShadow {
         color,
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
+        offset: point(px(0.), px(down)),
+        blur_radius: px(blur),
         spread_radius: px(spread),
         inset: false,
-    };
-    style.shadow(vec![ring(c(FOCUS_RING), 4.), ring(c(SURFACE), 2.)])
+    }
+}
+
+/// Under what floats: menus, dialogs, notices.
+pub fn shadow_floating() -> Vec<BoxShadow> {
+    let color = c(SCRIM).alpha(active().shadows.floating);
+    vec![shadow(color, 10., 15., -3.), shadow(color, 4., 6., -4.)]
+}
+
+/// Under the small raised parts of a control.
+pub fn shadow_raised() -> Vec<BoxShadow> {
+    let color = c(SCRIM).alpha(active().shadows.raised);
+    vec![shadow(color, 1., 3., 0.), shadow(color, 1., 2., -1.)]
 }
 
 /// Backdrop behind a modal dialog.
 pub fn scrim() -> Hsla {
-    hsla(0.0, 0.0, 0.0, 0.35)
+    c(SCRIM).alpha(active().shadows.scrim)
 }
 
-// Fonts (bundled, see `fonts.rs`).
-pub const SANS: &str = "IBM Plex Sans";
-pub const MONO: &str = "IBM Plex Mono";
+// Fonts (the usual ones are bundled, see `fonts.rs`).
+pub fn sans() -> SharedString {
+    active().fonts.sans.clone().into()
+}
+pub fn mono() -> SharedString {
+    active().fonts.mono.clone().into()
+}
 
 // Radii (DESIGN.md "Shape and spacing").
+pub fn radius_tiny() -> Pixels {
+    px(active().radii.tiny)
+}
 pub fn radius_small() -> Pixels {
-    px(8.)
+    px(active().radii.small)
 }
 pub fn radius() -> Pixels {
-    px(10.)
+    px(active().radii.card)
 }
 pub fn radius_menu() -> Pixels {
-    px(12.)
+    px(active().radii.menu)
 }
 pub fn radius_section() -> Pixels {
-    px(14.)
+    px(active().radii.section)
 }
 
-// Type sizes.
-pub const TEXT_BODY: f32 = 14.0;
-pub const TEXT_SECONDARY: f32 = 13.0;
-pub const TEXT_META: f32 = 12.0;
-pub const TEXT_LOG: f32 = 12.5;
-pub const TEXT_PAGE_TITLE: f32 = 26.0;
+// Text sizes (DESIGN.md "Typography").
+pub fn text_tiny() -> Pixels {
+    px(active().text_sizes.tiny)
+}
+pub fn text_meta() -> Pixels {
+    px(active().text_sizes.meta)
+}
+pub fn text_log() -> Pixels {
+    px(active().text_sizes.log)
+}
+pub fn text_secondary() -> Pixels {
+    px(active().text_sizes.secondary)
+}
+pub fn text_body() -> Pixels {
+    px(active().text_sizes.body)
+}
+pub fn text_lead() -> Pixels {
+    px(active().text_sizes.lead)
+}
+pub fn text_heading() -> Pixels {
+    px(active().text_sizes.heading)
+}
+pub fn text_title() -> Pixels {
+    px(active().text_sizes.title)
+}
+pub fn text_headline() -> Pixels {
+    px(active().text_sizes.headline)
+}
+pub fn text_page_title() -> Pixels {
+    px(active().text_sizes.page_title)
+}
 
 /// Fixed row height of virtualized lists (log, diff).
 pub const ROW_HEIGHT: f32 = 20.0;

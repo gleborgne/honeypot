@@ -84,7 +84,8 @@ impl Dimensions for Size {
 pub struct Start<'a> {
     pub folder: &'a Path,
     pub size: Size,
-    pub palette: Palette,
+    /// Asked again at each drawing: the theme of the app may change while the shell runs.
+    pub palette: fn() -> Palette,
     /// Called from another thread each time the screen changes.
     pub changed: Box<dyn Fn() + Send + Sync>,
 }
@@ -110,7 +111,7 @@ struct Shared {
     /// Known once the thread that reads the shell is ready.
     input: OnceLock<EventLoopSender>,
     size: Mutex<Size>,
-    palette: Palette,
+    palette: fn() -> Palette,
     ended: AtomicBool,
     changed: Box<dyn Fn() + Send + Sync>,
 }
@@ -138,7 +139,7 @@ impl EventListener for Listener {
             Event::PtyWrite(answer) => shared.send(answer.into_bytes()),
             // A program asks whether the window is dark.
             Event::ColorRequest(index, answer) => {
-                let [_, r, g, b] = shared.palette.at(index).to_be_bytes();
+                let [_, r, g, b] = (shared.palette)().at(index).to_be_bytes();
                 shared.send(answer(Rgb { r, g, b }).into_bytes());
             }
             Event::TextAreaSizeRequest(answer) => {
@@ -236,7 +237,7 @@ impl Session {
     pub fn screen(&self, finder: Option<&mut Finder>) -> Screen {
         let term = self.term.lock();
         let marks = finder.map(|finder| finder.on_screen(&term));
-        screen::read(&term, &self.shared.palette, &marks.unwrap_or_default())
+        screen::read(&term, &(self.shared.palette)(), &marks.unwrap_or_default())
     }
 
     /// Goes `by` matches further, and brings the match on screen. 0: the one shown.

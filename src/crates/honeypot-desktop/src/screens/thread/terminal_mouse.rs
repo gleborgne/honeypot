@@ -203,13 +203,13 @@ impl TerminalScreen {
                 .border_1()
                 .border_color(c(theme::BORDER))
                 .rounded(theme::radius_small())
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 // The address the program hides behind another text has to be read.
                 .children(link.hidden.then(|| {
                     div()
                         .min_w_0()
                         .truncate()
-                        .font_family(theme::MONO)
+                        .font_family(theme::mono())
                         .child(link.url.clone())
                 }))
                 .child(

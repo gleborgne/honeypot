@@ -174,7 +174,7 @@ fn row(
     };
     tree_row(format!("tree-menu-{id}"), 0, sign, tr(label), hint, true)
         .min_h(px(38.))
-        .text_size(px(theme::TEXT_BODY))
+        .text_size(theme::text_body())
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_menu = None;
             act(this, window, cx);

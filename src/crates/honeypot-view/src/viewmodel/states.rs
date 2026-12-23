@@ -30,7 +30,7 @@ pub enum StateFamily {
 
 impl StateFamily {
     /// Color of the family's dots, icons and group titles (token).
-    pub fn color(self) -> u32 {
+    pub fn color(self) -> theme::Color {
         match self {
             Self::Runs => theme::RUNNING,
             Self::YourTurn => theme::ACCENT,
@@ -41,7 +41,7 @@ impl StateFamily {
     }
 
     /// `(background, text)` tokens of a chip of the family.
-    pub fn chip(self) -> (u32, u32) {
+    pub fn chip(self) -> (theme::Color, theme::Color) {
         match self {
             Self::Runs => (theme::RUNNING_BG, theme::RUNNING_TEXT),
             Self::YourTurn => (theme::SURFACE_MUTED, theme::ACCENT_TEXT_ON_SOFT),
@@ -120,7 +120,7 @@ pub fn status_label_key(status: ExecutionStatus) -> &'static str {
 }
 
 /// `(background, text, dot)` tokens of the state chip (DESIGN.md "States to colors").
-pub fn status_colors(status: ExecutionStatus) -> (u32, u32, u32) {
+pub fn status_colors(status: ExecutionStatus) -> (theme::Color, theme::Color, theme::Color) {
     let family = TaskState::of_status(Some(status), false).family();
     let (bg, fg) = family.chip();
     (bg, fg, family.color())

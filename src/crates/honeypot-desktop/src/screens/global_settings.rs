@@ -61,13 +61,13 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         match &st.status {
             Some(Ok(())) => Some(
                 div()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(theme::SUCCESS_TEXT))
                     .child(tr("ui.global.saved")),
             ),
             Some(Err(e)) => Some(
                 div()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(theme::DANGER))
                     .child(e.clone()),
             ),

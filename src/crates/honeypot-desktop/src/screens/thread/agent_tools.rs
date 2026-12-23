@@ -139,8 +139,8 @@ pub(super) fn fold_line(id: SharedString, name: &str, open: bool) -> Stateful<Di
             .gap(px(10.))
             .min_h(px(LINE))
             .min_w_0()
-            .rounded(px(6.))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .rounded(theme::radius_tiny())
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_SUBTLE))
             .cursor_pointer()
             .role(Role::Button)
@@ -181,11 +181,11 @@ fn tool(reader: &Reader, line: &ToolLine, cx: &mut Context<Shell>) -> Div {
         theme::TEXT_SUBTLE
     };
     let name = SharedString::from(format!("tool-{}", line.seq));
-    let sign = |text: String, color: u32| {
+    let sign = |text: String, color: theme::Color| {
         div()
             .flex_none()
-            .font_family(theme::MONO)
-            .text_size(px(theme::TEXT_META))
+            .font_family(theme::mono())
+            .text_size(theme::text_meta())
             .text_color(c(color))
             .child(text)
     };
@@ -205,7 +205,7 @@ fn tool(reader: &Reader, line: &ToolLine, cx: &mut Context<Shell>) -> Div {
             .gap(px(10.))
             .min_h(px(LINE))
             .min_w_0()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_SUBTLE))
     };
     let row = row
@@ -215,7 +215,7 @@ fn tool(reader: &Reader, line: &ToolLine, cx: &mut Context<Shell>) -> Div {
             div()
                 .min_w_0()
                 .truncate()
-                .font_family(theme::MONO)
+                .font_family(theme::mono())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(line.what.clone()),
         )
@@ -225,7 +225,7 @@ fn tool(reader: &Reader, line: &ToolLine, cx: &mut Context<Shell>) -> Div {
         .children(line.note().map(|note| {
             div()
                 .flex_none()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(color))
                 .child(note)
         }))
@@ -253,8 +253,8 @@ fn detail_box(id: String) -> Stateful<Div> {
         .border_1()
         .border_color(c(theme::BORDER))
         .bg(c(theme::SURFACE_SOFT))
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .line_height(px(20.))
 }
 

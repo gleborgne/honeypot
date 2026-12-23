@@ -56,7 +56,7 @@ pub fn harness_notice(used: &[&str]) -> Option<Div> {
             .py_2()
             .rounded(theme::radius_small())
             .bg(c(theme::SURFACE_MUTED))
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .child(div().pt(px(2.)).child(icon(AppIcon::Info, ICON_SMALL)))
             .child(div().flex_1().min_w_0().child(text)),

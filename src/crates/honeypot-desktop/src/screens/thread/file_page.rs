@@ -171,7 +171,7 @@ fn read_page(shell: &Shell, tab: &Tab, place: &str, path: &str, text: String) ->
     let (dir, path) = (place.map(|p| p.path.clone()), path.to_owned());
     let view = markdown_file(SharedString::from(format!("{id}-text")), text)
         .selectable(true)
-        .text_size(px(15.))
+        .text_size(theme::text_lead())
         .image_source(move |uri: &SharedUri| {
             match dir
                 .as_ref()
@@ -215,8 +215,8 @@ fn head(
             .flex()
             .flex_none()
             .gap_1p5()
-            .font_family(theme::MONO)
-            .text_size(px(theme::TEXT_SECONDARY))
+            .font_family(theme::mono())
+            .text_size(theme::text_secondary())
             .child(
                 div()
                     .text_color(c(theme::SUCCESS_TEXT))
@@ -308,7 +308,7 @@ pub(super) fn place_line(place: &TaskPlace) -> Div {
         .min_w_0()
         .items_center()
         .gap_1p5()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(icon(name, ICON_SMALL))
         .child(
@@ -341,7 +341,7 @@ pub(super) fn page_head(title: SharedString, line: Option<Div>, tools: Vec<AnyEl
                 .gap_0p5()
                 .child(
                     div()
-                        .font_family(theme::MONO)
+                        .font_family(theme::mono())
                         .font_weight(FontWeight::MEDIUM)
                         .child(title),
                 )
@@ -388,8 +388,8 @@ fn lines(
     .min_h_0()
     .w_full()
     .py_2()
-    .font_family(theme::MONO)
-    .text_size(px(theme::TEXT_LOG));
+    .font_family(theme::mono())
+    .text_size(theme::text_log());
     list.into_any_element()
 }
 

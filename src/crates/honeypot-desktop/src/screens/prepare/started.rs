@@ -142,7 +142,7 @@ pub fn criteria_section(
             .child(
                 div()
                     .flex_1()
-                    .text_size(px(15.))
+                    .text_size(theme::text_lead())
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(tr("ui.prepare.criteria")),
             )

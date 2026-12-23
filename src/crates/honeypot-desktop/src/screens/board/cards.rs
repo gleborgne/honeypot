@@ -91,7 +91,7 @@ fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         .text_ellipsis()
         .child(row.sentence.clone());
     let sentence = if yours {
-        sentence.min_h(px(44.)).text_size(px(15.))
+        sentence.min_h(px(44.)).text_size(theme::text_lead())
     } else {
         sentence.text_color(c(if alert {
             theme::DANGER
@@ -111,7 +111,7 @@ fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(16.))
+                        .text_size(theme::text_heading())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(task.title.clone()),
                 )

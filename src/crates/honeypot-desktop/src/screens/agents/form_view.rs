@@ -144,7 +144,7 @@ pub(super) fn form_view(
                         .w(px(190.))
                         .flex_none()
                         .pt(px(5.))
-                        .text_size(px(theme::TEXT_SECONDARY))
+                        .text_size(theme::text_secondary())
                         .text_color(c(theme::TEXT_STRONG_MUTED))
                         .child(tr(draft::category_key(category))),
                 )

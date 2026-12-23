@@ -123,8 +123,8 @@ fn place_row(place: &TaskPlace, cx: &mut Context<Shell>) -> Stateful<Div> {
                 div()
                     .min_w_0()
                     .truncate()
-                    .font_family(theme::MONO)
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .font_family(theme::mono())
+                    .text_size(theme::text_secondary())
                     .child(place.name.clone()),
             ),
     )
@@ -140,7 +140,7 @@ pub(super) fn face(
     shell: &Shell,
     tab: &Tab,
     cx: &App,
-) -> Option<(String, SharedString, Option<u32>)> {
+) -> Option<(String, SharedString, Option<theme::Color>)> {
     let Tab::Terminal {
         place,
         folder,
@@ -284,7 +284,7 @@ fn tools(
             .flex()
             .items_center()
             .gap_1p5()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .child(status_dot(Some(theme::RUNNING)))
             .child(tr("ui.terminal.running"))

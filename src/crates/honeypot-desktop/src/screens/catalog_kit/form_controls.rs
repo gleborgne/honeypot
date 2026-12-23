@@ -15,7 +15,7 @@ pub fn field(label: SharedString, hint: Option<SharedString>, control: impl Into
         .gap_1()
         .child(
             div()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(label),
@@ -24,7 +24,7 @@ pub fn field(label: SharedString, hint: Option<SharedString>, control: impl Into
     if let Some(hint) = hint {
         f = f.child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(hint),
         );
@@ -62,7 +62,7 @@ pub fn field_error(text: impl Into<SharedString>) -> Div {
         .flex()
         .items_start()
         .gap_1()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::DANGER))
         .child(
             div()

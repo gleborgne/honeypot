@@ -235,7 +235,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .px_1()
                 .pb_1()
                 .min_w_0()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(icon_colored(
                     AppIcon::Worktree,
@@ -291,14 +291,14 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
             .child(
                 div()
                     .truncate()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .font_weight(FontWeight::MEDIUM)
                     .child(title(chat)),
             )
             .child(
                 div()
                     .truncate()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(format!(
                         "{} · {}",
@@ -403,7 +403,7 @@ fn empty_conversation() -> impl IntoElement {
         .p_8()
         .child(
             div()
-                .text_size(px(18.))
+                .text_size(theme::text_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr("ui.chats.empty_title")),
         )
@@ -455,7 +455,7 @@ fn header(detail: &ChatDetail, started: bool, cx: &mut Context<Shell>) -> AnyEle
         .child(
             div()
                 .min_w_0()
-                .text_size(px(20.))
+                .text_size(theme::text_headline())
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title(&detail.summary)),
         )
@@ -466,7 +466,7 @@ fn header(detail: &ChatDetail, started: bool, cx: &mut Context<Shell>) -> AnyEle
                 .py(px(2.))
                 .rounded_full()
                 .bg(c(theme::SURFACE_MUTED))
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(engine),
         )
@@ -508,7 +508,7 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
             .flex()
             .items_center()
             .gap_1p5()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .font_weight(FontWeight::SEMIBOLD)
             .child(icon_colored(name, ICON_SMALL, theme::TEXT_SUBTLE))
             .child(text)
@@ -539,8 +539,8 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .font_family(theme::MONO)
-                        .text_size(px(theme::TEXT_META))
+                        .font_family(theme::mono())
+                        .text_size(theme::text_meta())
                         .child(viewmodel::display_path(
                             &detail.home,
                             viewmodel::user_home().as_deref(),
@@ -609,8 +609,8 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
-                        .font_family(theme::MONO)
-                        .text_size(px(theme::TEXT_META))
+                        .font_family(theme::mono())
+                        .text_size(theme::text_meta())
                         .child(name.clone()),
                 )
                 .child(tag(tr(key), kind)),
@@ -646,7 +646,7 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
             .flex()
             .items_center()
             .gap_1p5()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .font_weight(FontWeight::SEMIBOLD)
             .child(icon_colored(
                 AppIcon::Shield,
@@ -658,14 +658,14 @@ fn side_panel(st: &ChatsState, detail: &ChatDetail, cx: &mut Context<Shell>) -> 
     );
     let mut permissions = block().child(shield).child(
         div()
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::TEXT_STRONG_MUTED))
             .child(summary),
     );
     permissions = permissions.child(
         div()
             .id("chat-perm-settings")
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .text_color(c(theme::LINK))
             .cursor_pointer()
             .hover(|s| s.text_color(c(theme::LINK_HOVER)))

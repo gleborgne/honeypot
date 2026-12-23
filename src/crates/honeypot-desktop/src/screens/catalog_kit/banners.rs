@@ -10,8 +10,8 @@ use honeypot_ui::theme::{self, c};
 /// A banner across the editor: an icon, a title, a sentence, and its buttons.
 pub fn banner(
     glyph: AppIcon,
-    tone: u32,
-    bg: u32,
+    tone: theme::Color,
+    bg: theme::Color,
     title: SharedString,
     body: SharedString,
     actions: Vec<AnyElement>,
@@ -36,7 +36,7 @@ pub fn banner(
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(
                     div()
-                        .text_size(px(theme::TEXT_SECONDARY))
+                        .text_size(theme::text_secondary())
                         .text_color(c(theme::TEXT_STRONG_MUTED))
                         .child(body),
                 )
@@ -50,7 +50,7 @@ pub fn quiet_line(text: impl Into<SharedString>) -> Div {
         .flex()
         .items_center()
         .gap_1p5()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(icon(AppIcon::Info, ICON_SMALL))
         .child(text.into())
@@ -122,7 +122,7 @@ pub fn pending_banner(
     banner(
         AppIcon::Failure,
         theme::ACCENT,
-        0xFFF8E8,
+        theme::UNSAVED_BG,
         trf("ui.catalog.guard.title", &[("name", name.to_owned())]),
         tr("ui.catalog.guard.body"),
         vec![

@@ -409,7 +409,7 @@ fn image_chips(
                     .py_1()
                     .rounded(theme::radius_small())
                     .bg(c(theme::SURFACE_MUTED))
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .children(composer.previews.get(n).cloned().map(|preview| {
                         pictures::thumbnail(
                             SharedString::from(format!("{id}-preview-{n}")),
@@ -505,7 +505,7 @@ fn working_line(text: SharedString) -> Div {
         .flex()
         .items_center()
         .gap_2()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(status_dot(Some(theme::SUCCESS)))
         .child(text)
@@ -555,9 +555,9 @@ pub fn bubbles_with_status(
                     .px_3p5()
                     .py_2p5()
                     .rounded(theme::radius_section())
-                    .rounded_br(px(4.))
-                    .bg(c(theme::TEXT))
-                    .text_color(c(theme::SURFACE));
+                    .rounded_br(theme::radius_tiny())
+                    .bg(c(theme::INVERSE))
+                    .text_color(c(theme::ON_INVERSE));
                 if !text.is_empty() {
                     bubble = bubble.child(text.clone());
                 }
@@ -568,8 +568,8 @@ pub fn bubbles_with_status(
                 if *waiting {
                     bubble = bubble.child(
                         div()
-                            .text_size(px(theme::TEXT_SECONDARY))
-                            .text_color(c(theme::BORDER_STRONG))
+                            .text_size(theme::text_secondary())
+                            .text_color(c(theme::INVERSE_MUTED))
                             .child(tr("ui.chats.waiting")),
                     );
                 }
@@ -592,10 +592,10 @@ pub fn bubbles_with_status(
                                 .gap_1()
                                 .px_2()
                                 .py(px(2.))
-                                .rounded(px(6.))
+                                .rounded(theme::radius_tiny())
                                 .bg(c(theme::SURFACE_MUTED))
-                                .text_size(px(theme::TEXT_META))
-                                .font_family(theme::MONO)
+                                .text_size(theme::text_meta())
+                                .font_family(theme::mono())
                                 .text_color(c(theme::TEXT_STRONG_MUTED))
                                 .child(icon_colored(
                                     tool_icon(tool),
@@ -615,7 +615,7 @@ pub fn bubbles_with_status(
                         .px_3p5()
                         .py_2p5()
                         .rounded(theme::radius_section())
-                        .rounded_bl(px(4.))
+                        .rounded_bl(theme::radius_tiny())
                         .bg(c(theme::SURFACE_SOFT))
                         .border_1()
                         .border_color(c(theme::BORDER));

@@ -6,12 +6,13 @@
 use std::cell::Cell;
 use std::sync::{Arc, OnceLock};
 
-use gpui_kit::component::Theme;
+use gpui_kit::component::Theme as KitTheme;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::*;
 use honeypot_client::{DiffData, DiffKind, DiffLine};
 use honeypot_syntax::{Pieces, Side, Word, paint};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::theme::{Theme, active};
 
 type Job = Box<dyn FnOnce() -> Vec<Pieces> + Send>;
 
@@ -111,7 +112,7 @@ fn paint_lines(path: &str, lines: &[DiffLine]) -> Vec<Pieces> {
     paint(path, &lines)
 }
 
-fn word_color(word: Word) -> u32 {
+fn word_color(word: Word) -> theme::Color {
     match word {
         Word::Keyword => theme::CODE_KEYWORD,
         Word::String => theme::CODE_STRING,
@@ -126,12 +127,12 @@ fn word_color(word: Word) -> u32 {
 /// Gives the same colours to the editors and to the code blocks of the Markdown texts.
 pub fn set_editor_colors(cx: &mut App) {
     // A test reads these colours: they cannot fail in the app.
-    if let Some(colors) = editor_colors() {
-        Theme::update(cx, |theme| theme.highlight_theme = Arc::new(colors));
+    if let Some(colors) = editor_colors(&active()) {
+        KitTheme::update(cx, |theme| theme.highlight_theme = Arc::new(colors));
     }
 }
 
-fn editor_colors() -> Option<HighlightTheme> {
+fn editor_colors(theme: &Theme) -> Option<HighlightTheme> {
     let names = [
         ("keyword", Word::Keyword),
         ("preproc", Word::Keyword),
@@ -155,7 +156,7 @@ fn editor_colors() -> Option<HighlightTheme> {
     let mut syntax: serde_json::Map<_, _> = names
         .into_iter()
         .map(|(name, word)| {
-            let color = format!("#{:06X}", word_color(word));
+            let color = format!("#{:06X}", theme.color(word_color(word)));
             (name.to_owned(), serde_json::json!({ "color": color }))
         })
         .collect();
@@ -167,15 +168,25 @@ fn editor_colors() -> Option<HighlightTheme> {
         "emphasis.strong".into(),
         serde_json::json!({ "font_weight": 700 }),
     );
-    let mut colors = HighlightTheme::clone(&HighlightTheme::default_light());
+    let base = if theme.dark {
+        HighlightTheme::default_dark()
+    } else {
+        HighlightTheme::default_light()
+    };
+    let mut colors = HighlightTheme::clone(&base);
     colors.style.syntax = serde_json::from_value(syntax.into()).ok()?;
+    if theme.dark {
+        // The kit would make it grey, like a field.
+        colors.style.editor_background = Some(theme::raw(theme.color(theme::SURFACE)));
+    }
     Some(colors)
 }
 
 #[cfg(test)]
 mod tests {
     // No glob: GPUI has its own `test`.
-    use super::{CodeColors, DiffData, DiffKind, DiffLine, Pieces, Word, c, editor_colors, theme};
+    use super::{CodeColors, DiffData, DiffKind, DiffLine, Pieces, Word, editor_colors, theme};
+    use honeypot_view::theme::Theme;
 
     fn line(kind: DiffKind, new_no: Option<u32>, text: &str) -> DiffLine {
         DiffLine {
@@ -230,9 +241,12 @@ mod tests {
 
     #[test]
     fn the_editors_take_our_colours() {
-        let colors = editor_colors().expect("the names are known");
-        let keyword = colors.style.syntax.style("keyword");
-        assert_eq!(keyword.and_then(|s| s.color), Some(c(theme::CODE_KEYWORD)));
-        assert!(colors.style.syntax.style("emphasis.strong").is_some());
+        for ours in [Theme::light(), Theme::dark()] {
+            let colors = editor_colors(&ours).expect("the names are known");
+            let keyword = colors.style.syntax.style("keyword");
+            let expected = theme::raw(ours.color(theme::CODE_KEYWORD));
+            assert_eq!(keyword.and_then(|s| s.color), Some(expected));
+            assert!(colors.style.syntax.style("emphasis.strong").is_some());
+        }
     }
 }

@@ -213,7 +213,7 @@ pub fn delete_body(
                     .justify_center()
                     .size(px(16.))
                     .flex_none()
-                    .rounded(px(3.))
+                    .rounded(theme::radius_tiny())
                     .border_1()
                     .border_color(c(if ack {
                         theme::DANGER

@@ -14,9 +14,9 @@ use honeypot_view::viewmodel::{self};
 
 /// The agents of a step (harness, model, who it may call) and why it waits for a slot.
 fn step_extra(exec: &ExecutionView, step: &StepView) -> Vec<Div> {
-    let line = |text: String, color: u32| {
+    let line = |text: String, color: theme::Color| {
         div()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(color))
             .child(text)
     };
@@ -69,7 +69,7 @@ fn step_marker(look: StepLook, step: &StepView, number: usize) -> Div {
         .justify_center()
         .size(px(22.))
         .rounded_full()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .font_weight(FontWeight::SEMIBOLD);
     let human = step.kind == StepKind::HumanGate;
     match look {
@@ -90,7 +90,7 @@ fn step_marker(look: StepLook, step: &StepView, number: usize) -> Div {
         StepLook::Yours => base.bg(c(theme::ACCENT)).child(icon_colored(
             AppIcon::HumanGate,
             ICON_SMALL,
-            theme::TEXT,
+            theme::ON_ACCENT,
         )),
         StepLook::Upcoming if human => base
             .border_1()
@@ -106,7 +106,7 @@ fn step_marker(look: StepLook, step: &StepView, number: usize) -> Div {
 
 /// "Running" with a pulsing dot, or "Your turn": the badge of the current step.
 fn step_badge(look: StepLook, ix: usize) -> Option<AnyElement> {
-    let pill = |bg: u32, fg: u32| {
+    let pill = |bg: theme::Color, fg: theme::Color| {
         div()
             .flex()
             .flex_none()
@@ -116,7 +116,7 @@ fn step_badge(look: StepLook, ix: usize) -> Option<AnyElement> {
             .py(px(1.))
             .rounded_full()
             .bg(c(bg))
-            .text_size(px(11.))
+            .text_size(theme::text_tiny())
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(c(fg))
     };
@@ -179,7 +179,7 @@ pub(super) fn step_row(
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .font_weight(weight)
                     .text_color(c(name_color))
                     .child(step.id.to_string()),
@@ -187,7 +187,7 @@ pub(super) fn step_row(
             .children(took.clone().map(|took| {
                 div()
                     .flex_none()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(took)
             }))
@@ -202,7 +202,7 @@ pub(super) fn step_row(
         body = body
             .child(
                 div()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(meta),
             )
@@ -286,7 +286,7 @@ pub(super) fn steps_strip(shell: &mut Shell, exec: &ExecutionView) -> Stateful<D
             .child(step_marker(look, step, ix + 1))
             .child(
                 div()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .font_weight(weight)
                     .text_color(c(color))
                     .child(step.id.to_string()),

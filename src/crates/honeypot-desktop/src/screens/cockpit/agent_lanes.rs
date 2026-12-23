@@ -29,7 +29,7 @@ fn agent_row(
         .px_2()
         .py(px(5.))
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .child(
             div()
                 .flex_none()
@@ -52,7 +52,7 @@ fn agent_row(
                 .child(
                     div()
                         .truncate()
-                        .text_size(px(theme::TEXT_SECONDARY))
+                        .text_size(theme::text_secondary())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(c(theme::TEXT))
                         .child(row.name.clone()),
@@ -77,7 +77,7 @@ fn agent_row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .font_family(theme::MONO)
+                .font_family(theme::mono())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(row.file.clone().unwrap_or_default()),
         );
@@ -145,7 +145,7 @@ pub(super) fn lanes_and_steps(
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(icon_colored(AppIcon::Info, ICON_SMALL, theme::TEXT_SUBTLE))
                 .child(idle),
@@ -155,7 +155,7 @@ pub(super) fn lanes_and_steps(
     for queued in exec.queue.iter().filter(|q| q.step.is_none()) {
         agents = agents.child(
             div()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::LINK))
                 .child(viewmodel::queue_text(queued)),
         );

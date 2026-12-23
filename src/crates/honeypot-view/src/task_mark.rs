@@ -13,7 +13,7 @@ use crate::viewmodel::{TaskState, scheduled_when};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mark {
     pub icon: AppIcon,
-    pub color: u32,
+    pub color: palette::Color,
     pub look: MarkLook,
 }
 

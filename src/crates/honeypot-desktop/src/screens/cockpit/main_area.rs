@@ -118,7 +118,7 @@ pub(super) fn main_area(
                 .bottom_0()
                 .flex()
                 .bg(c(theme::BG))
-                .shadow_lg()
+                .shadow(theme::shadow_floating())
                 .child(side_panel(shell, &exec, panel_width, cx)),
         );
     }

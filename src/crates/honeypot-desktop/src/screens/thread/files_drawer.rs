@@ -317,12 +317,12 @@ fn row_view(shell: &Shell, ix: usize, row: &FileRow, cx: &mut Context<Shell>) ->
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_size(px(theme::TEXT_META))
+            .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
             .child(at)
     }))
     .children(terminal)
-    .children(end.map(|end| end.flex_none().text_size(px(theme::TEXT_META))));
+    .children(end.map(|end| end.flex_none().text_size(theme::text_meta())));
     if !file {
         item = item.aria_expanded(row.open);
     }

@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! honeypot-desktop [--mock] [--url http://127.0.0.1:7420] [--token <token>] [--lang fr|en] [--screen <name>]
-//!                  [--task <id> [--execution <id>]] [--window <W>x<H>] [--quiet]
+//!                  [--task <id> [--execution <id>]] [--window <W>x<H>] [--theme light|dark] [--quiet]
 //! ```
 //!
 //! `--quiet` is for the checks run on a hidden desktop (`quiet.rs`).
@@ -56,6 +56,7 @@
 //! screens at several sizes). Without it the window opens at 1360x860.
 
 mod app;
+mod appearance;
 mod code_colors;
 mod conversation_commands;
 mod demo;
@@ -85,6 +86,7 @@ use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::mock::MockClient;
 use honeypot_ui::i18n::tr;
+use honeypot_view::theme::Theme;
 use screens::thread::Leave;
 use service_process::Supervisor;
 
@@ -117,6 +119,8 @@ struct Args {
     url: Option<String>,
     token: Option<String>,
     lang: Option<String>,
+    /// `--theme dark`.
+    dark: bool,
     screen: Option<String>,
     task: Option<String>,
     execution: Option<String>,
@@ -140,6 +144,7 @@ fn parse_args() -> Args {
             "--url" => args.url = it.next(),
             "--token" => args.token = it.next(),
             "--lang" => args.lang = it.next(),
+            "--theme" => args.dark = it.next().as_deref() == Some("dark"),
             "--screen" => args.screen = it.next(),
             "--task" => args.task = it.next(),
             "--execution" => args.execution = it.next(),
@@ -204,6 +209,7 @@ fn show_window(cx: &mut App) {
             cx.set_global(MainShell(shell.downgrade()));
             let asked = shell.downgrade();
             let _ = handle.update(cx, |_, window, cx| {
+                appearance::follow(window);
                 window.on_window_should_close(cx, move |_, cx| {
                     let may = asked.update(cx, |shell, cx| {
                         screens::thread::may_leave(shell, Leave::Window, cx)
@@ -327,8 +333,13 @@ fn main() {
         .with_quit_mode(quit_mode)
         .run(move |cx| {
             gpui_kit::init(cx);
-            code_colors::set_editor_colors(cx);
             honeypot_ui::fonts::register(cx);
+            let theme = if args.dark {
+                Theme::dark()
+            } else {
+                Theme::light()
+            };
+            appearance::apply(theme, cx);
             // Ctrl+N, Ctrl+1 … Ctrl+4, Esc, and the shortcuts of each screen.
             app::bind_keys(cx);
             cx.set_global(Config {

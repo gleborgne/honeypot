@@ -72,7 +72,10 @@ pub(super) fn drawer(
                     .gap_3()
                     .px(px(side))
                     .py_1()
-                    .child(group_heading(Group::Later, rows.len(), cx).text_size(px(16.)))
+                    .child(
+                        group_heading(Group::Later, rows.len(), cx)
+                            .text_size(theme::text_heading()),
+                    )
                     .children(
                         (!proposals.is_empty())
                             .then(|| muted(trn("ui.board.proposed", proposals.len()))),

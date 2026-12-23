@@ -99,7 +99,7 @@ pub(super) fn tab_bar(
 }
 
 /// A tab on screen joins its page: white, a line on top, none under it.
-fn cell(id: SharedString, on: bool, mark: u32) -> Stateful<Div> {
+fn cell(id: SharedString, on: bool, mark: theme::Color) -> Stateful<Div> {
     let cell = focusable(
         div()
             .id(id)
@@ -125,7 +125,13 @@ fn cell(id: SharedString, on: bool, mark: u32) -> Stateful<Div> {
     }
 }
 
-fn home_tab(row: &Row, named: bool, on: bool, mark: u32, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn home_tab(
+    row: &Row,
+    named: bool,
+    on: bool,
+    mark: theme::Color,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let tip = tr("ui.thread.tabs.home");
     let tab = cell("tab-home".into(), on, mark)
         .aria_label(tip.clone())
@@ -143,7 +149,7 @@ fn home_tab(row: &Row, named: bool, on: bool, mark: u32, cx: &mut Context<Shell>
 }
 
 /// The icon, the name and the state of what a tab shows.
-fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<u32>) {
+fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<theme::Color>) {
     match tab {
         Tab::Home => (AppIcon::Home, tr("ui.thread.tabs.home").into(), None),
         Tab::Agent(agent) => {
@@ -181,7 +187,7 @@ fn open_tab_view(
     shell: &Shell,
     tab: &Tab,
     on: bool,
-    mark: u32,
+    mark: theme::Color,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let (name_icon, name, dot) = face(shell, tab, cx);

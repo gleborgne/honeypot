@@ -21,7 +21,7 @@ const DEPENDS_SHOWN: usize = 6;
 
 pub(super) fn label(text: SharedString) -> Div {
     div()
-        .text_size(px(theme::TEXT_BODY))
+        .text_size(theme::text_body())
         .font_weight(FontWeight::SEMIBOLD)
         .child(text)
 }

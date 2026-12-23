@@ -148,7 +148,7 @@ pub fn menu_box(id: &'static str) -> Stateful<Div> {
         .border_1()
         .border_color(c(theme::BORDER_STRONG))
         .rounded(theme::radius_menu())
-        .shadow_lg()
+        .shadow(theme::shadow_floating())
 }
 
 pub fn menu_title(text: SharedString) -> Div {
@@ -156,7 +156,7 @@ pub fn menu_title(text: SharedString) -> Div {
         .px_2()
         .pt_2()
         .pb_1()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(text)
 }
@@ -171,7 +171,7 @@ pub(super) fn menu_row(id: String, name: String, hint: String, selected: bool) -
         .px_2()
         .py(px(7.))
         .rounded(theme::radius_small())
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .cursor_pointer()
         .role(Role::MenuItem)
         .aria_label(name.clone())
@@ -182,7 +182,7 @@ pub(super) fn menu_row(id: String, name: String, hint: String, selected: bool) -
                 .flex_none()
                 .max_w(px(130.))
                 .truncate()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(hint)
         }));

@@ -28,7 +28,7 @@ fn start(folder: &std::path::Path) -> (Session, Arc<AtomicUsize>) {
     let session = Session::start(Start {
         folder,
         size: SIZE,
-        palette: PALETTE,
+        palette: || PALETTE,
         changed: Box::new(move || {
             seen.fetch_add(1, Ordering::Relaxed);
         }),
@@ -129,7 +129,7 @@ fn a_folder_that_went_away_is_an_error() {
     let error = Session::start(Start {
         folder: std::path::Path::new("/no/such/honeypot"),
         size: SIZE,
-        palette: PALETTE,
+        palette: || PALETTE,
         changed: Box::new(|| {}),
     })
     .err();

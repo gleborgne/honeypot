@@ -55,8 +55,8 @@ impl Render for Shell {
             .flex_col()
             .bg(c(theme::BG))
             .text_color(c(theme::TEXT))
-            .font_family(theme::SANS)
-            .text_size(px(theme::TEXT_BODY));
+            .font_family(theme::sans())
+            .text_size(theme::text_body());
         // Until the service runs: its state (first launch, connecting, failed) and nothing else.
         if !matches!(self.service.state(), ServiceState::Running { .. }) {
             let startup = onboarding::render_startup(self, cx);
@@ -176,7 +176,7 @@ impl Render for Shell {
                     .justify_center()
                     .gap_3()
                     .p_6()
-                    .bg(gpui_kit::black().opacity(0.78))
+                    .bg(c(theme::SCRIM).opacity(0.78))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.lightbox = None;
@@ -191,8 +191,8 @@ impl Render for Shell {
                     )
                     .child(
                         div()
-                            .text_color(gpui_kit::white())
-                            .text_size(px(theme::TEXT_SECONDARY))
+                            .text_color(c(theme::ON_SCRIM))
+                            .text_size(theme::text_secondary())
                             .child(tr("ui.chats.image_close")),
                     ),
             );

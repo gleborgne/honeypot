@@ -214,7 +214,7 @@ fn report_line(line: &ReleasedLine) -> Div {
     div()
         .flex()
         .gap_2()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .text_color(c(color))
         .child(div().flex_none().pt(px(2.)).child(icon(mark, ICON_SMALL)))
         .child(div().flex_1().min_w_0().child(text))
@@ -260,7 +260,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                     div()
                         .px_3()
                         .py_2()
-                        .rounded_md()
+                        .rounded(theme::radius_tiny())
                         .bg(c(theme::DANGER_BG))
                         .text_color(c(theme::DANGER))
                         .child(error.clone()),

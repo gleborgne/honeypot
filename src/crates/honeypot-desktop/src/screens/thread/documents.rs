@@ -31,7 +31,7 @@ fn signature(document: &DocumentSummary) -> String {
 
 pub(super) fn heading(text: SharedString) -> Div {
     div()
-        .text_size(px(15.))
+        .text_size(theme::text_lead())
         .font_weight(FontWeight::SEMIBOLD)
         .child(text)
 }
@@ -83,7 +83,7 @@ fn document_row(document: &DocumentSummary, cx: &mut Context<Shell>) -> Stateful
             )
             .child(
                 div()
-                    .text_size(px(theme::TEXT_SECONDARY))
+                    .text_size(theme::text_secondary())
                     .text_color(c(theme::TEXT_STRONG_MUTED))
                     .child(text),
             )
@@ -119,7 +119,7 @@ fn document_row(document: &DocumentSummary, cx: &mut Context<Shell>) -> Stateful
             .gap_0p5()
             .child(
                 div()
-                    .text_size(px(15.))
+                    .text_size(theme::text_lead())
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(document.title.clone()),
             )
@@ -295,7 +295,7 @@ pub(super) fn document(
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(16.))
+                            .text_size(theme::text_heading())
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(model::handled_text(&counts)),
                     )
@@ -336,7 +336,7 @@ pub(super) fn document(
                 detail.text.clone(),
             )
             .selectable(true)
-            .text_size(px(15.)),
+            .text_size(theme::text_lead()),
         ),
         Some(detail) => items(shell, &tab, &row.task.id, detail, cx),
     };
@@ -407,7 +407,7 @@ fn items(
                 .px(px(14.))
                 .rounded_full()
                 .border_1()
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(label.clone())
@@ -511,7 +511,7 @@ fn item_row(
     };
     let (id, tab) = (item.id.clone(), tab.clone());
     let title = div()
-        .text_size(px(15.))
+        .text_size(theme::text_lead())
         .font_weight(FontWeight::SEMIBOLD)
         .child(item.title.clone());
     let title = if item.status == ItemStatus::Dropped {
@@ -632,13 +632,14 @@ fn status_pill(status: ItemStatus) -> Div {
         .h(px(26.))
         .rounded_full()
         .border_1()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .text_size(theme::text_secondary())
         .child(tr(if status == ItemStatus::Done {
             "ui.thread.items.to_verify"
         } else {
             status_key(status)
         }));
-    let colors = |bg: u32, fg: u32, border: u32| (c(bg), c(fg), c(border));
+    let colors =
+        |bg: theme::Color, fg: theme::Color, border: theme::Color| (c(bg), c(fg), c(border));
     let (bg, fg, border) = match status {
         ItemStatus::Verified => colors(theme::SUCCESS_BG, theme::SUCCESS_TEXT, theme::SUCCESS_BG),
         ItemStatus::Done => colors(theme::SURFACE, theme::SUCCESS_TEXT, theme::SUCCESS),

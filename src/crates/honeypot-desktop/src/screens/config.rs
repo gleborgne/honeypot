@@ -105,7 +105,7 @@ pub fn render(
             div()
                 .px_2()
                 .pb_2()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(tr("ui.nav.config")),
@@ -122,7 +122,7 @@ pub fn render(
             .h(px(32.))
             .px_2()
             .rounded(theme::radius_small())
-            .text_size(px(theme::TEXT_SECONDARY))
+            .text_size(theme::text_secondary())
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .overflow_hidden()

@@ -57,7 +57,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
         head = head.child(with_tooltip_lines(
             div()
                 .id("digest-published")
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(vm::published_text(digest, now)),
             shared(vm::published_tooltip(digest, now, &tz)),
@@ -69,7 +69,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .text_size(px(theme::TEXT_META))
+                    .text_size(theme::text_meta())
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(author),
             );
@@ -142,7 +142,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
             body = body.child(
                 markdown("digest-text", digest.text.clone())
                     .selectable(true)
-                    .text_size(px(theme::TEXT_BODY))
+                    .text_size(theme::text_body())
                     .on_link_click(open_digest_link(cx.entity().downgrade(), known)),
             );
         }
@@ -158,7 +158,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(icon(AppIcon::CircleAlert, ICON_SMALL))
                 .child(vm::failure_text(failure)),

@@ -88,7 +88,7 @@ pub fn used_by_row(label: &str, used_by: &[UsedBy], tasks: &[TaskUse]) -> Div {
         .flex_wrap()
         .items_center()
         .gap_1p5()
-        .text_size(px(theme::TEXT_META))
+        .text_size(theme::text_meta())
         .child(div().text_color(c(theme::TEXT_SUBTLE)).child(tr(label)));
     if used_by.is_empty() && tasks.is_empty() {
         return row.child(

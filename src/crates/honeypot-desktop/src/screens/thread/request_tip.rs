@@ -26,7 +26,7 @@ impl Render for RequestTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .pl(self.offset)
-            .font_family(theme::SANS)
+            .font_family(theme::sans())
             .child(body(&self.preview))
     }
 }
@@ -81,7 +81,7 @@ fn body(preview: &RequestPreview) -> Div {
         .child(
             div()
                 .flex_none()
-                .text_size(px(theme::TEXT_META))
+                .text_size(theme::text_meta())
                 .text_color(c(theme::TEXT_SUBTLE))
                 .child(preview.when.clone()),
         );
@@ -95,13 +95,13 @@ fn body(preview: &RequestPreview) -> Div {
         .bg(c(theme::SURFACE))
         .border_1()
         .border_color(c(theme::BORDER_STRONG))
-        .shadow_lg()
-        .text_size(px(theme::TEXT_SECONDARY))
+        .shadow(theme::shadow_floating())
+        .text_size(theme::text_secondary())
         .text_color(c(theme::TEXT))
         .child(head)
         .child(
             div()
-                .text_size(px(theme::TEXT_BODY))
+                .text_size(theme::text_body())
                 .font_weight(FontWeight::SEMIBOLD)
                 .line_clamp(3)
                 .text_ellipsis()
@@ -131,8 +131,8 @@ fn part(part: &Part) -> Div {
                 .bg(c(theme::SURFACE_SOFT))
                 .border_1()
                 .border_color(c(theme::BORDER))
-                .font_family(theme::MONO)
-                .text_size(px(theme::TEXT_META)),
+                .font_family(theme::mono())
+                .text_size(theme::text_meta()),
             |block, line| block.child(div().min_w_0().child(line.clone())),
         ),
         Part::Choices(items) => list(items, |_| "•".into()),

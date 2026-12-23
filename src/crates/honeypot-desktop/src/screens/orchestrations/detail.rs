@@ -223,7 +223,7 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
                         .flex()
                         .items_center()
                         .gap_1p5()
-                        .text_size(px(theme::TEXT_META))
+                        .text_size(theme::text_meta())
                         .text_color(c(theme::SUCCESS_TEXT))
                         .child(icon(AppIcon::CircleCheck, ICON_SMALL))
                         .child(tr("ui.catalog.yaml_ok")),
@@ -328,7 +328,7 @@ fn flow_item(step: &draft::FlowStep) -> Div {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(theme::TEXT_META))
+                            .text_size(theme::text_meta())
                             .text_color(c(theme::TEXT_SUBTLE))
                             .child(detail),
                     ),

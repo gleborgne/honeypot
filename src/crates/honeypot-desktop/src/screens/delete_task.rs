@@ -174,8 +174,8 @@ fn risk(work: &WorkAtRisk) -> Div {
         .child(div().font_weight(FontWeight::MEDIUM).child(what))
         .child(
             div()
-                .font_family(theme::MONO)
-                .text_size(px(theme::TEXT_META))
+                .font_family(theme::mono())
+                .text_size(theme::text_meta())
                 .child(target),
         )
 }
@@ -272,7 +272,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         .children(dialog.error.clone().map(|error| {
             div()
                 .text_color(c(theme::DANGER))
-                .text_size(px(theme::TEXT_SECONDARY))
+                .text_size(theme::text_secondary())
                 .child(error)
         }));
     let cancel = button(

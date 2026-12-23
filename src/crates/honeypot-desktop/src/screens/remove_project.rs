@@ -119,7 +119,7 @@ fn tick(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(4.))
+        .rounded(theme::radius_tiny())
         .border_1();
     boxed = if checked {
         boxed
@@ -169,8 +169,8 @@ fn tick(
 
 fn mono(text: impl Into<SharedString>) -> Div {
     div()
-        .font_family(theme::MONO)
-        .text_size(px(theme::TEXT_META))
+        .font_family(theme::mono())
+        .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .overflow_hidden()
         .text_ellipsis()
