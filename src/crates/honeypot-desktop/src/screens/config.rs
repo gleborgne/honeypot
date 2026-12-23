@@ -9,8 +9,9 @@ use crate::app::{Route, Shell};
 use crate::screens::settings;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::layout::Breakpoint;
+use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::chat_layout::config_nav_width;
 
 /// A page of the section: `(element id, label key, icon, route)`.
 const PAGES: [(&str, &str, AppIcon, ConfigPage); 6] = [
@@ -82,11 +83,7 @@ pub fn render(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let width = if Breakpoint::of(window) == Breakpoint::Compact {
-        168.
-    } else {
-        208.
-    };
+    let width = config_nav_width(viewport_width(window));
     let mut nav = div()
         .id("config-nav")
         .flex()

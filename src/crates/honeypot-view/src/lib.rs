@@ -5,6 +5,7 @@
 pub mod board;
 pub mod branches;
 pub mod catalog_draft;
+pub mod chat_layout;
 pub mod concierge;
 pub mod dropped_folder;
 pub mod engine_choice;

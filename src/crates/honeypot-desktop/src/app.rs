@@ -381,6 +381,9 @@ impl Shell {
             self.cockpit.life.confirm = None;
             return true;
         }
+        if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
+            return true;
+        }
         if std::mem::take(&mut self.review.confirm_rollback) {
             return true;
         }
