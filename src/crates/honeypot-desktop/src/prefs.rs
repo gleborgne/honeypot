@@ -24,8 +24,8 @@ struct Prefs {
     tasks_folded: Option<bool>,
     /// The same for the column of the open task.
     column_folded: Option<bool>,
-    /// The open sections of that column: agents, git, files.
-    drawers: [bool; 3],
+    /// The open section of that column (agents, git, files); `None`: they are all closed.
+    drawer: Option<usize>,
     /// How wide the conversations are.
     reading_width: ReadingWidth,
     /// The last place read in the conversation of each agent, the latest read at the end.
@@ -42,7 +42,7 @@ impl Default for Prefs {
             agents_inbox: false,
             tasks_folded: None,
             column_folded: None,
-            drawers: [true, false, false],
+            drawer: Some(0),
             reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
             // For later, and finished earlier.
@@ -170,13 +170,18 @@ pub fn set_column_folded(folded: bool) {
 pub fn drawer_open(ix: usize) -> bool {
     let mut st = state();
     load(&mut st);
-    st.prefs.drawers[ix]
+    st.prefs.drawer == Some(ix)
 }
 
+/// Opening a section closes the others.
 pub fn set_drawer_open(ix: usize, open: bool) {
     let mut st = state();
     load(&mut st);
-    st.prefs.drawers[ix] = open;
+    if open {
+        st.prefs.drawer = Some(ix);
+    } else if st.prefs.drawer == Some(ix) {
+        st.prefs.drawer = None;
+    }
     save(&st);
 }
 
@@ -251,6 +256,20 @@ mod tests {
         }
         assert_eq!(last_seen("run/old"), None);
         assert_eq!(last_seen("run/0"), Some(1));
+    }
+
+    #[test]
+    fn opening_a_section_closes_the_others() {
+        keep_in_memory();
+        let open = || [0, 1, 2].map(drawer_open);
+        set_drawer_open(1, true);
+        assert_eq!(open(), [false, true, false]);
+        set_drawer_open(2, true);
+        assert_eq!(open(), [false, false, true]);
+        set_drawer_open(1, false);
+        assert_eq!(open(), [false, false, true]);
+        set_drawer_open(2, false);
+        assert_eq!(open(), [false, false, false]);
     }
 
     #[test]

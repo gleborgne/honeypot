@@ -1,5 +1,5 @@
-//! The column of the open task: its name, then sections stacked like drawers. Several may be open:
-//! they share the height. Folded, the column leaves one icon per section.
+//! The column of the open task: its name, then sections stacked like drawers. One is open at a
+//! time and takes all the height. Folded, the column leaves one icon per section.
 
 use gpui_kit::*;
 use jiff::Timestamp;

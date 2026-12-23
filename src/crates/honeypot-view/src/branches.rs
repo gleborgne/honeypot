@@ -1,7 +1,7 @@
 //! The branches of a task: where the work of each one is (not committed, here, on the server, in
 //! `main`) and what the human may do next.
 
-use honeypot_client::{PlaceFileChange, PlaceGit, PlaceKind, TaskPlace};
+use honeypot_client::{PlaceCommit, PlaceFileChange, PlaceGit, PlaceKind, TaskPlace};
 use honeypot_i18n::{tr, trf, trn};
 
 /// What moves the work one place further.
@@ -12,12 +12,23 @@ pub enum Step {
     Merge,
 }
 
-/// One place, as a card.
+/// Work that waits at one point of its way, with the step that moves it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pile {
+    pub step: Step,
+    pub count: u32,
+    /// The step may run now.
+    pub ready: bool,
+}
+
+/// One place, with its work.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Branch<'a> {
     pub place: &'a TaskPlace,
     pub git: &'a PlaceGit,
     pub title: String,
+    /// Said under the title.
+    pub subtitle: String,
     /// The branch the work goes to: nothing to merge, a push gives the work to the team.
     pub on_main: bool,
     /// Files not committed.
@@ -81,14 +92,17 @@ fn branch(place: &TaskPlace) -> Option<Branch<'_>> {
             steps.push(Step::Merge);
         }
     }
-    let title = match place.kind {
-        PlaceKind::Project => tr("ui.thread.git.project_folder"),
-        PlaceKind::Worktree => place.name.clone(),
+    let name = git.branch.clone();
+    let name = name.unwrap_or_else(|| tr("ui.thread.git.detached"));
+    let (title, subtitle) = match place.kind {
+        PlaceKind::Project => (name, tr("ui.thread.git.project_folder")),
+        PlaceKind::Worktree => (place.name.clone(), name),
     };
     Some(Branch {
         place,
         git,
         title,
+        subtitle,
         on_main,
         files,
         here,
@@ -118,15 +132,50 @@ impl Branch<'_> {
             .collect()
     }
 
-    /// "See the files and the commits"; `None`: nothing to see.
-    pub fn details_label(&self) -> Option<String> {
-        let key = match (self.files > 0, !self.git.commits.is_empty()) {
-            (true, true) => "ui.thread.git.see_all",
-            (true, false) => "ui.thread.git.see_files",
-            (false, true) => "ui.thread.git.see_commits",
-            (false, false) => return None,
+    /// Where the work waits, in the order of its way.
+    pub fn piles(&self) -> Vec<Pile> {
+        // Without a server, every commit waits for the merge.
+        let (push, merge) = if self.on_main || self.git.has_remote {
+            (self.here, self.server)
+        } else {
+            (0, self.here + self.server)
         };
-        Some(tr(key))
+        [
+            (Step::Commit, self.files),
+            (Step::Push, push),
+            (Step::Merge, merge),
+        ]
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(step, count)| Pile {
+            step,
+            count,
+            ready: self.steps.contains(&step),
+        })
+        .collect()
+    }
+
+    /// The commits that wait for this step, newest first. Git gives 50 of them at most.
+    pub fn commits(&self, step: Step) -> Vec<&PlaceCommit> {
+        let all = self.on_main || !self.git.has_remote;
+        self.git
+            .commits
+            .iter()
+            .filter(|commit| all || commit.pushed == (step == Step::Merge))
+            .collect()
+    }
+
+    /// One line for a folded branch.
+    pub fn summary(&self) -> String {
+        if self.steps.first() == Some(&Step::Merge) {
+            return tr("ui.thread.git.ready");
+        }
+        let parts = parts(0, self.files, self.here, 0);
+        if parts.is_empty() {
+            tr("ui.thread.git.empty")
+        } else {
+            parts
+        }
     }
 
     /// What a step asks before it runs: a question, and what will happen.
@@ -223,6 +272,20 @@ fn repo_name(places: &[TaskPlace], place: &TaskPlace, key: &str) -> String {
     }
 }
 
+fn parts(conflicts: usize, files: u32, here: u32, ready: usize) -> String {
+    let parts: Vec<String> = [
+        (conflicts, "ui.thread.git.note.conflicts"),
+        (files as usize, "ui.thread.git.note.files"),
+        (here as usize, "ui.thread.git.note.commits"),
+        (ready, "ui.thread.git.note.ready"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, key)| trn(key, count))
+    .collect();
+    parts.join(", ")
+}
+
 /// "5 files not committed, 3 commits not sent"; `None`: the task has no branch. `conflicts`:
 /// merges that git refused.
 pub fn note(places: &[TaskPlace], conflicts: usize) -> Option<GitNote> {
@@ -238,19 +301,9 @@ pub fn note(places: &[TaskPlace], conflicts: usize) -> Option<GitNote> {
         .filter(|b| b.steps.first() == Some(&Step::Merge))
         .count()
         .saturating_sub(conflicts);
-    let mut parts = Vec::new();
-    for (count, key) in [
-        (conflicts, "ui.thread.git.note.conflicts"),
-        (files as usize, "ui.thread.git.note.files"),
-        (here as usize, "ui.thread.git.note.commits"),
-        (ready, "ui.thread.git.note.ready"),
-    ] {
-        if count > 0 {
-            parts.push(trn(key, count));
-        }
-    }
+    let parts = parts(conflicts, files, here, ready);
     let text = if !parts.is_empty() {
-        parts.join(", ")
+        parts
     } else if open.is_empty() {
         tr("ui.thread.git.note.all_merged")
     } else {
@@ -319,6 +372,51 @@ mod tests {
             (git.unpushed, git.to_merge, git.has_remote) = (2, 2, false);
         });
         assert_eq!(steps(&alone), [Step::Merge], "no server: merge at once");
+    }
+
+    #[test]
+    fn the_work_waits_in_piles_with_its_commits() {
+        let commit = |id: &str, pushed| PlaceCommit {
+            id: id.into(),
+            short: id.into(),
+            title: id.into(),
+            author: String::new(),
+            at: Default::default(),
+            pushed,
+        };
+        let piles = |place: &TaskPlace| -> Vec<(Step, u32, bool)> {
+            let piles = branch(place).unwrap().piles();
+            piles.iter().map(|p| (p.step, p.count, p.ready)).collect()
+        };
+        let work = |has_remote| {
+            place("lot", "lot", |git| {
+                git.files = vec![file("a.rs", PlaceFileChange::Added)];
+                git.commits = vec![commit("new", false), commit("old", has_remote)];
+                (git.unpushed, git.to_merge) = (if has_remote { 1 } else { 2 }, 2);
+                git.has_remote = has_remote;
+            })
+        };
+        let sent = work(true);
+        assert_eq!(
+            piles(&sent),
+            [
+                (Step::Commit, 1, true),
+                (Step::Push, 1, true),
+                (Step::Merge, 1, false)
+            ]
+        );
+        let ids = |place: &TaskPlace, step| -> Vec<String> {
+            let branch = branch(place).unwrap();
+            branch.commits(step).iter().map(|c| c.id.clone()).collect()
+        };
+        assert_eq!(ids(&sent, Step::Push), ["new"]);
+        assert_eq!(ids(&sent, Step::Merge), ["old"]);
+        let alone = work(false);
+        assert_eq!(
+            piles(&alone),
+            [(Step::Commit, 1, true), (Step::Merge, 2, false)]
+        );
+        assert_eq!(ids(&alone, Step::Merge), ["new", "old"]);
     }
 
     #[test]

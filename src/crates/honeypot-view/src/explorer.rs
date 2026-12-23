@@ -48,7 +48,8 @@ fn changes(place: &TaskPlace) -> &[ChangedFile] {
     place.git.as_ref().map_or(&[], |git| &git.files)
 }
 
-fn split(path: &str) -> (&str, &str) {
+/// The folder, then the name.
+pub fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 

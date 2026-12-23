@@ -111,6 +111,14 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   the conversation), then the agents either as a **tree** (without a worktree, one group per
   worktree, finished, earlier runs) or as an **inbox** (who asks you first, then latest
   activity). An agent that asks has an amber background.
+- **Agents, Git and Files** are the sections of the column of the open task. One is open at a time:
+  it takes all the height, and the headings of the others stay in sight. A closed Git section says
+  what waits ("5 files not committed").
+- **Git**: the branches of the task. A branch shows up to three lists: changed files, commits to
+  push, commits to merge. Each has its count and the one button that moves it; the first button is
+  the black one, and its question opens right under it. A file reads name first, then folder, then
+  what changed. Eight lines per list, then "show the others". With several branches, each one folds
+  to its name and one line; the branch in conflict, else the first with something to do, is open.
 - **Task header**: title, project, run actions, "technical details" icon, progress and one
   sentence, then two tabs: **Conversation** and **Description**.
 - **Conversation**: one thread for the whole task (you, the concierge, the agents, documents,

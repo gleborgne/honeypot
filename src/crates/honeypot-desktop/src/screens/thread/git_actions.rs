@@ -18,8 +18,10 @@ pub struct GitWork {
     pub(super) form: Option<Form>,
     /// By place.
     conflicts: HashMap<String, Conflict>,
-    /// Places whose files and commits show.
-    pub(super) details: HashSet<String>,
+    /// The branches the human unfolded or folded, by place.
+    pub(super) unfolded: HashMap<String, bool>,
+    /// The long lists shown whole.
+    pub(super) whole: HashSet<String>,
     /// Projects whose merged branches show.
     pub(super) merged: HashSet<String>,
 }

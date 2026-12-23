@@ -390,9 +390,7 @@ fn control_demo(
 /// Only this section of the column is open.
 fn demo_drawer(shell: &mut Shell, drawer: Drawer) {
     prefs::set_column_folded(false);
-    for (ix, one) in Drawer::ALL.into_iter().enumerate() {
-        prefs::set_drawer_open(ix, one == drawer);
-    }
+    drawer.open();
     reload(shell);
 }
 
