@@ -145,6 +145,7 @@ impl EngineTools {
                     label: None,
                     worktree: None,
                     items: Vec::new(),
+                    optional: false,
                 },
             )
             .await?
@@ -154,13 +155,14 @@ impl EngineTools {
         }
     }
 
+    /// The results known when the wait ends: the failure of another agent cuts it short.
     pub async fn wait_agent(
         &self,
         caller: &Caller,
         agents: Vec<AgentId>,
     ) -> Result<Vec<SubAgentResult>, ToolError> {
         match self.call(caller, ToolRequest::WaitAgent { agents }).await? {
-            ToolResponse::Waited { results } => Ok(results),
+            ToolResponse::Waited { results, .. } => Ok(results),
             other => Err(unexpected(other)),
         }
     }

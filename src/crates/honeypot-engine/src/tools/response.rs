@@ -105,6 +105,10 @@ pub enum ToolResponse {
     },
     Waited {
         results: Vec<SubAgentResult>,
+        /// Other agents of the caller that failed meanwhile. Not empty: the wait was cut
+        /// short, `results` may lack some agents.
+        #[serde(default)]
+        failed: Vec<SubAgentResult>,
     },
     ArtifactWritten {
         name: String,

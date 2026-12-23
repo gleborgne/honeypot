@@ -27,6 +27,8 @@ pub(crate) struct SpawnSpec {
     pub worktree: Option<String>,
     /// Items of the documents it is put in charge of.
     pub items: Vec<ItemKey>,
+    /// The caller can finish without it: its failure is not urgent.
+    pub optional: bool,
 }
 
 /// What `spawn` did.
@@ -290,7 +292,7 @@ fn start(
         Arc::clone(&team),
         None,
     );
-    team.add(id.clone(), key, ending, task, false);
+    team.add(id.clone(), key, ending, task, false, spec.optional);
     Ok(Spawned {
         agent: id,
         existing: false,

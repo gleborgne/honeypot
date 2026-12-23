@@ -114,6 +114,9 @@ pub enum ToolRequest {
         /// Items (`<document>#<item>`) it is put in charge of.
         #[serde(default)]
         items: Vec<String>,
+        /// The caller can finish without it: its failure waits for the end of the others.
+        #[serde(default)]
+        optional: bool,
     },
     /// Creates a named worktree, starting from the last commit of the caller.
     CreateWorktree {

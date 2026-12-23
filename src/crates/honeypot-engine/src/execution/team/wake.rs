@@ -10,18 +10,20 @@ use super::Team;
 pub(super) const MAX_REPORT_CHARS: usize = 8_000;
 
 impl ExecutionCtx {
-    /// The prompt that wakes `id` up: messages of other agents and, once no agent of its own
-    /// works any more, the results it has not read. `None`: nothing new, it is finished.
+    /// The prompt that wakes `id` up: messages of other agents, and the results it has not
+    /// read once no agent of its own works any more. The failure of an agent it needs does not
+    /// wait for the others. `None`: nothing new, it is finished.
     pub fn wake_prompt(&self, id: &AgentId, team: &Team) -> Option<String> {
         let mail = self
             .with_agent(id, |e| std::mem::take(&mut e.mailbox))
             .unwrap_or_default();
-        let results = if team.running().is_empty() {
+        let running = team.running();
+        let results = if running.is_empty() || team.has_failures() {
             team.take_untold()
         } else {
             Vec::new()
         };
-        (!mail.is_empty() || !results.is_empty()).then(|| wake_text(&mail, &results))
+        (!mail.is_empty() || !results.is_empty()).then(|| wake_text(&mail, &results, &running))
     }
 
     pub fn has_mail(&self, id: &AgentId) -> bool {
@@ -30,7 +32,12 @@ impl ExecutionCtx {
     }
 }
 
-pub(super) fn wake_text(mail: &[AgentMail], results: &[SubAgentResult]) -> String {
+/// `running`: the agents of the reader that still work.
+pub(super) fn wake_text(
+    mail: &[AgentMail],
+    results: &[SubAgentResult],
+    running: &[AgentId],
+) -> String {
     let mut out = String::new();
     if !mail.is_empty() {
         out.push_str("Messages from other agents:\n");
@@ -42,7 +49,18 @@ pub(super) fn wake_text(mail: &[AgentMail], results: &[SubAgentResult]) -> Strin
         if !out.is_empty() {
             out.push('\n');
         }
-        out.push_str("What you started has finished. Continue your work with the results.\n");
+        if running.is_empty() {
+            out.push_str("What you started has finished. Continue your work with the results.\n");
+        } else {
+            let names: Vec<&str> = running.iter().map(AgentId::as_str).collect();
+            out.push_str(&format!(
+                "An agent you started has failed. These ones still work, nothing stopped them: \
+                 {}. Decide what to do about the failure: start again, change the plan, stop \
+                 an agent that has become useless. Then end your turn: you are woken up with \
+                 the other results.\n",
+                names.join(", ")
+            ));
+        }
         for r in results {
             let (outcome, text) = if r.succeeded {
                 ("succeeded", r.message.as_deref())

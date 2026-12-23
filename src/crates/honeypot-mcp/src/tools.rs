@@ -170,7 +170,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Create an agent that works for you, with a given profile and a self-contained task. \
              Returns immediately with the agent id. Give a `key` so that calling again never \
              creates a duplicate. Then either go on, or simply end your turn: you are woken up \
-             with the results once your agents have finished. It works in the same files as you \
+             with the results once your agents have finished, or at once when one of them fails. \
+             It works in the same files as you \
              unless you give it a `worktree`: do so when several agents write at the same \
              time, then merge each one with `integrate_worktree`. It never has more permissions than you. Use it \
              for independent work worth a separate context, not for small things you can do \
@@ -193,7 +194,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "wait_agent",
             "Wait until an agent you created finishes and return its final status and report. \
              Blocks, possibly for a long time: when you have nothing else to do, end your turn \
-             instead, you are woken up with the results.",
+             instead, you are woken up with the results. Returns early, with status `running`, \
+             when another of your agents fails.",
         ),
         spec::<ReadResultRequest>(
             "read_result",

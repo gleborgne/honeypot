@@ -45,6 +45,10 @@ pub struct SpawnAgentRequest {
     /// become `doing`, and the agent is told to report on each one.
     #[serde(default)]
     pub items: Vec<String>,
+    /// True when you can finish your work without this agent: its failure is then told with
+    /// the results of the others, instead of at once.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -99,11 +103,23 @@ pub struct WaitAgentRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WaitAgentResponse {
-    /// Final status of the agent: `done`, `failed` or `cancelled`.
+    /// Final status of the agent: `done` or `failed`. `running`: it still works, the wait
+    /// ended because of `failed_meanwhile`. Call again to go on waiting.
     pub status: String,
     /// The agent's final report, if any.
     #[serde(default)]
     pub result: Option<String>,
+    /// Other agents of yours that failed while you were waiting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_meanwhile: Vec<FailedAgent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct FailedAgent {
+    pub agent_id: String,
+    /// Why it failed, when known.
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

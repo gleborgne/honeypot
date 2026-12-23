@@ -50,9 +50,14 @@ pub(super) enum Sleep {
     Long,
 }
 
-/// Until the agents it created have all finished, or somebody writes to it.
+/// Until the agents it created have all finished or one it needs has failed, or until
+/// somebody writes to it.
 pub(super) async fn nap(ctx: &ExecutionCtx, run: &AgentRun, inbox: &Mailbox) {
-    while !run.team.running().is_empty() && !inbox.has_messages() && !ctx.has_mail(&run.id) {
+    while !run.team.running().is_empty()
+        && !run.team.has_failures()
+        && !inbox.has_messages()
+        && !ctx.has_mail(&run.id)
+    {
         tokio::select! {
             () = inbox.news() => {}
             () = run.team.wake.notified() => {}

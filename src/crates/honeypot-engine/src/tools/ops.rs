@@ -10,7 +10,7 @@ use crate::checks::run_locked_check;
 use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
-use crate::execution::team::{Crew, SpawnSpec, Team, spawn};
+use crate::execution::team::{Crew, SpawnSpec, Team, Waited, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
 use crate::runs::{self, RunSpec};
@@ -19,8 +19,8 @@ use crate::slot::AgentSlot;
 use crate::workspace::Workspace;
 
 use super::{
-    AgentId, AgentInfo, AgentStatus, CheckResult, Role, SubAgentResult, TaskProposal, ToolError,
-    ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
+    AgentId, AgentInfo, AgentStatus, CheckResult, Role, TaskProposal, ToolError, ToolErrorCode,
+    ToolRequest, ToolResponse, VerdictRecord,
 };
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -223,6 +223,7 @@ async fn run(
             label,
             worktree,
             items,
+            optional,
         } => {
             let items = items
                 .iter()
@@ -236,6 +237,7 @@ async fn run(
                 label,
                 worktree,
                 items,
+                optional,
             };
             let spawned = spawn(ctx, &me.id, spec).await?;
             Ok(ToolResponse::Spawned {
@@ -274,8 +276,10 @@ async fn run(
             })
         }
         ToolRequest::WaitAgent { agents } => {
-            let results = wait_agents(caller, agents).await?;
-            Ok(ToolResponse::Waited { results })
+            // The place in the queue is given back meanwhile.
+            let wait = caller.team.wait_for(agents);
+            let Waited { results, failed } = caller.slot.wait(WaitReason::SubAgents, wait).await?;
+            Ok(ToolResponse::Waited { results, failed })
         }
         ToolRequest::ReadResult { agent } => {
             let result = team_of(ctx, me, &agent)?.result(&agent).flatten();
@@ -434,27 +438,6 @@ fn team_of(ctx: &ExecutionCtx, me: &AgentInfo, id: &AgentId) -> Result<Arc<Team>
         .filter_map(|above| ctx.with_agent(&above, |e| Arc::clone(&e.team)))
         .find(|team| team.result(id).is_some())
         .ok_or_else(|| ToolError::invalid(format!("{id} is not one of your agents")))
-}
-
-async fn wait_agents(
-    caller: &CallerView,
-    agents: Vec<AgentId>,
-) -> Result<Vec<SubAgentResult>, ToolError> {
-    let receivers = caller.team.follow(agents)?;
-    let wait = async move {
-        let mut results = Vec::with_capacity(receivers.len());
-        for mut rx in receivers {
-            if let Ok(result) = rx.wait_for(Option::is_some).await {
-                results.extend(result.clone());
-            }
-        }
-        results
-    };
-    let results = caller.slot.wait(WaitReason::SubAgents, wait).await;
-    caller
-        .team
-        .mark_told(results.iter().map(|r| r.agent.clone()));
-    Ok(results)
 }
 
 async fn run_check(

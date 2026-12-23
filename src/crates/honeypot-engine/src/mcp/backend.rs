@@ -5,7 +5,7 @@ use honeypot_core::{ItemSpec, PermissionDecision};
 use honeypot_mcp::{
     Ack, AgentInfo as McpAgentInfo, AgentMessage, AskHumanRequest, AskHumanResponse,
     CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest,
-    CreateWorktreeRequest, CreateWorktreeResponse, IntegrateWorktreeRequest,
+    CreateWorktreeRequest, CreateWorktreeResponse, FailedAgent, IntegrateWorktreeRequest,
     IntegrateWorktreeResponse, ListAgentsRequest, ListAgentsResponse, MergedRepo,
     PermissionDecision as McpDecision, PermissionRequest, ProposeTaskRequest, ProposeTaskResponse,
     PublishDocumentRequest, PublishedDocument, ReadDocumentRequest, ReadMessagesRequest,
@@ -331,6 +331,7 @@ impl ToolBackend for McpBackend {
             label: req.name,
             worktree: req.worktree,
             items: req.items,
+            optional: req.optional,
         };
         match self.call(caller, request).await? {
             ToolResponse::Spawned {
@@ -435,18 +436,24 @@ impl ToolBackend for McpBackend {
             agents: vec![AgentId::from(req.agent_id)],
         };
         match self.call(caller, request).await? {
-            ToolResponse::Waited { results } => {
-                let result = results
+            ToolResponse::Waited { results, failed } => {
+                let failed_meanwhile: Vec<FailedAgent> = failed
                     .into_iter()
-                    .next()
-                    .ok_or_else(|| McpToolError::NotFound("no such sub-agent".to_owned()))?;
+                    .map(|r| FailedAgent {
+                        agent_id: r.agent.to_string(),
+                        error: r.error,
+                    })
+                    .collect();
+                let (status, result) = match results.into_iter().next() {
+                    Some(r) if r.succeeded => ("done", r.message),
+                    Some(r) => ("failed", r.error),
+                    None if !failed_meanwhile.is_empty() => ("running", None),
+                    None => return Err(McpToolError::NotFound("no such sub-agent".to_owned())),
+                };
                 Ok(WaitAgentResponse {
-                    status: if result.succeeded { "done" } else { "failed" }.to_owned(),
-                    result: if result.succeeded {
-                        result.message
-                    } else {
-                        result.error
-                    },
+                    status: status.to_owned(),
+                    result,
+                    failed_meanwhile,
                 })
             }
             other => Err(unexpected(&other)),

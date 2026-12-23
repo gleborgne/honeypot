@@ -536,6 +536,14 @@ fn restore_child(
     };
     parent
         .team
-        .add(saved.id.clone(), saved.key.clone(), ending, task, told);
+        // Whether its parent could do without it is not in the journal: a failure is told.
+        .add(
+            saved.id.clone(),
+            saved.key.clone(),
+            ending,
+            task,
+            told,
+            false,
+        );
     Ok(state)
 }

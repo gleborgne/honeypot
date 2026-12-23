@@ -61,6 +61,7 @@ fn spawn(profile: &str, key: Option<&str>) -> ToolRequest {
         label: Some("Helping".into()),
         worktree: None,
         items: Vec::new(),
+        optional: false,
     }
 }
 

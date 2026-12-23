@@ -297,7 +297,7 @@ pub(crate) fn run_sub_agent(
             message,
             error,
         });
-        parent.wake.notify_one();
+        parent.child_ended();
     })
     .abort_handle()
 }

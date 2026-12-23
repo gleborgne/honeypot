@@ -9,6 +9,7 @@ mod spawn;
 #[cfg(test)]
 mod tests;
 mod tree;
+mod waiting;
 mod wake;
 
 use std::collections::BTreeMap;
@@ -20,10 +21,11 @@ use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 
 use crate::sync::lock;
-use crate::tools::{AgentId, SubAgentResult, ToolError};
+use crate::tools::{AgentId, SubAgentResult};
 
 pub(crate) use rights::{Crew, Grant};
 pub(crate) use spawn::{SpawnSpec, spawn};
+pub(crate) use waiting::Waited;
 
 /// Levels of agents below the first agent of a step.
 pub(crate) const MAX_DEPTH: u32 = 3;
@@ -64,6 +66,20 @@ struct Child {
     told: bool,
     /// A whole run (`runs`): its id stands for the agent id.
     run: bool,
+    /// The parent can do without it: its failure waits for the end of the others.
+    optional: bool,
+    /// Calls of `wait_agent` waiting for it: they get its result.
+    waits: usize,
+}
+
+impl Child {
+    /// It failed, the parent needs it and does not know yet.
+    fn is_bad_news(&self) -> bool {
+        !self.told
+            && !self.optional
+            && self.waits == 0
+            && (self.ending.result.borrow().as_ref()).is_some_and(|r| !r.succeeded)
+    }
 }
 
 /// The agents one agent created, and the runs it started.
@@ -72,6 +88,8 @@ pub(crate) struct Team {
     children: Mutex<BTreeMap<AgentId, Child>>,
     /// Wakes the agent while it sleeps: a child ended or a message arrived.
     pub wake: Notify,
+    /// Moves each time a child ends, for the calls of `wait_agent`.
+    changes: watch::Sender<u64>,
     /// The agent is over: it creates nothing any more.
     closed: AtomicBool,
     /// Supervisors: `complete_step` was accepted.
@@ -102,26 +120,10 @@ impl Team {
             .map(|c| c.ending.result.borrow().clone())
     }
 
-    /// Follows `ids`, or every child when empty.
-    pub fn follow(
-        &self,
-        ids: Vec<AgentId>,
-    ) -> Result<Vec<watch::Receiver<Option<SubAgentResult>>>, ToolError> {
-        let children = lock(&self.children);
-        if ids.is_empty() {
-            return Ok(children
-                .values()
-                .map(|c| c.ending.result.subscribe())
-                .collect());
-        }
-        ids.iter()
-            .map(|id| {
-                children
-                    .get(id)
-                    .map(|c| c.ending.result.subscribe())
-                    .ok_or_else(|| ToolError::invalid(format!("{id} is not one of your agents")))
-            })
-            .collect()
+    /// A child has just ended: its parent may sleep or wait for it.
+    pub fn child_ended(&self) {
+        self.changes.send_modify(|n| *n += 1);
+        self.wake.notify_one();
     }
 
     pub fn mark_told(&self, ids: impl IntoIterator<Item = AgentId>) {
@@ -135,9 +137,23 @@ impl Team {
 
     /// The results the agent has not read yet; it is considered to know them from now on.
     fn take_untold(&self) -> Vec<SubAgentResult> {
+        self.take(|c| !c.told)
+    }
+
+    /// The failures the agent has to hear of while its other agents work.
+    fn take_failures(&self) -> Vec<SubAgentResult> {
+        self.take(Child::is_bad_news)
+    }
+
+    /// A child the agent needs failed, and it does not know.
+    pub fn has_failures(&self) -> bool {
+        lock(&self.children).values().any(Child::is_bad_news)
+    }
+
+    fn take(&self, which: impl Fn(&Child) -> bool) -> Vec<SubAgentResult> {
         lock(&self.children)
             .values_mut()
-            .filter(|c| !c.told)
+            .filter(|c| which(c))
             .filter_map(|c| {
                 let result = c.ending.result.borrow().clone()?;
                 c.told = true;
@@ -166,6 +182,7 @@ impl Team {
         ending: Arc<Ending>,
         task: AbortHandle,
         told: bool,
+        optional: bool,
     ) {
         let child = Child {
             key,
@@ -173,6 +190,8 @@ impl Team {
             task,
             told,
             run: false,
+            optional,
+            waits: 0,
         };
         lock(&self.children).insert(id, child);
     }
@@ -190,6 +209,8 @@ impl Team {
             task: follow(ending),
             told: false,
             run: true,
+            optional: false,
+            waits: 0,
         };
         lock(&self.children).insert(AgentId::from(run.as_str()), child);
     }
@@ -242,7 +263,7 @@ impl Team {
         if let Some(c) = lock(&self.children).get(child) {
             c.ending.publish(result);
         }
-        self.wake.notify_one();
+        self.child_ended();
     }
 
     /// The run or the step is over: every child task stops, nobody reads the results.
