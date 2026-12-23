@@ -28,6 +28,8 @@ pub enum DecisionBody {
     DiffReview {
         summary: String,
         files: u32,
+        /// Approving it ends the run: the task can be closed right after.
+        last_step: bool,
     },
     StepFailure {
         agent: Option<String>,

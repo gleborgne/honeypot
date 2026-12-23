@@ -55,6 +55,13 @@ pub trait ServiceClient:
     /// Closes a finished task and frees its worktrees, checkpoints and merged branches; returns
     /// what was freed and what was kept. The service refuses while an execution is live.
     fn close_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<Vec<ReleasedLine>>;
+    /// Approves the review that ends the run of a task, then closes the task like
+    /// [`Self::close_task`]. The service refuses when steps are left after the review.
+    fn approve_and_close(
+        &self,
+        task: &TaskId,
+        review: &RequestId,
+    ) -> ClientResult<Vec<ReleasedLine>>;
     /// Puts a closed task back on the Board.
     fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()>;
 

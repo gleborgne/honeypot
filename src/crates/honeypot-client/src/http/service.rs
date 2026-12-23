@@ -110,6 +110,18 @@ impl ServiceClient for HttpClient {
         Ok(report.resources)
     }
 
+    fn approve_and_close(
+        &self,
+        task: &TaskId,
+        review: &RequestId,
+    ) -> ClientResult<Vec<ReleasedLine>> {
+        let report: api::ApiCloseReport = self.post(
+            &format!("/tasks/{}/approve-and-close", segment(task.as_str())),
+            &json!({ "request": review }),
+        )?;
+        Ok(report.resources)
+    }
+
     fn reopen_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<()> {
         self.send(
             Method::POST,

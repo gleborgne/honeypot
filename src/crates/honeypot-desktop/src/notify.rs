@@ -441,6 +441,7 @@ mod tests {
                 DecisionBody::DiffReview {
                     summary: String::new(),
                     files: 2,
+                    last_step: false,
                 },
                 "HoneyPot — Review requested",
                 "demo · Add login",

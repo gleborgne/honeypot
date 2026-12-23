@@ -51,6 +51,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
         "review" => DecisionBody::DiffReview {
             summary: prompt,
             files: 0,
+            last_step: p.last_step,
         },
         "step_failure" | "loop_max" => DecisionBody::StepFailure {
             agent: p.agent.clone(),

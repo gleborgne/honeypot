@@ -1,6 +1,7 @@
 //! REST API v1 (JSON) and the WebSocket. Documented in `API.md`.
 
 mod afterword;
+mod approve_close;
 mod catalog;
 mod chats;
 mod concierge;
@@ -239,6 +240,7 @@ fn task_actions() -> Router<AppState> {
             get(task_attachments::get).delete(task_attachments::remove),
         )
         .route("/close", post(tasks::close))
+        .route("/approve-and-close", post(approve_close::approve_and_close))
         .route("/reopen", post(tasks::reopen))
         .route(
             "/executions",

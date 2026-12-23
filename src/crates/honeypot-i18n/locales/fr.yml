@@ -191,6 +191,8 @@ api:
     invalid_code: "ce n'est pas un code de connexion"
     nobody_to_write_to: "aucun agent n'a encore travaillé sur cette tâche"
     agent_talking: "un agent est en train de te répondre : attends la fin de sa réponse, ou arrête-le"
+    steps_left: "il reste des étapes après cette relecture : valide-la, puis ferme la tâche quand elles sont finies"
+    still_finishing: "le travail est validé, mais l'exécution se termine encore : réessaie dans un instant"
     workspace_gone: "le dossier où cet agent travaillait n'existe plus : relance la tâche"
     empty_message: "le message est vide"
     unknown_place: "ce dossier de travail n'existe plus"
@@ -1266,6 +1268,8 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 
 # --- rest batch 3 ---
 "ui.close_task.title_done": "« %{task} » est fermée"
+"ui.close_task.title_approve": "Valider et fermer « %{task} » ?"
+"ui.close_task.explain_approve": "Le travail est validé sans passer par la relecture, puis la tâche est fermée."
 
 # --- first run and error states ---
 "ui.onboarding.step.tools": "Outils"
@@ -1342,6 +1346,10 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.inbox.failure.message_placeholder": "Une piste, une contrainte… L'erreur leur est déjà envoyée."
 "ui.inbox.tip.fix": "Renvoie l'erreur et ton message à l'agent de l'étape : il corrige, puis l'exécution reprend."
 "ui.review.approve_anyway": "Approuver quand même"
+"ui.review.quick.approve": "Valider"
+"ui.review.quick.approve_tip": "Valide sans ouvrir la relecture. Le travail passe à l'étape suivante."
+"ui.review.quick.approve_close": "Valider et fermer"
+"ui.review.quick.approve_close_tip": "Valide sans ouvrir la relecture, puis ferme la tâche."
 "ui.review.send_changes": "Envoyer les corrections"
 "ui.review.cancel_changes": "Annuler"
 "ui.chats.allowed_at": "Autorisé à %{time}"

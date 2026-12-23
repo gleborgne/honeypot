@@ -138,6 +138,16 @@ fn choices_follow_the_card_order_and_answers_are_primary() {
         decision_choices(&question),
         [Choice::Option(0), Choice::Option(1), Choice::PauseTask]
     );
+    let review = DecisionBody::DiffReview {
+        summary: String::new(),
+        files: 0,
+        last_step: true,
+    };
+    assert_eq!(
+        decision_choices(&review),
+        [Choice::OpenReview, Choice::ApproveReview]
+    );
+    assert_eq!(choice_style(Choice::ApproveReview), BtnKind::Secondary);
     // No answer is amber: the accent only marks "your turn".
     for choice in [
         Choice::AllowOnce,

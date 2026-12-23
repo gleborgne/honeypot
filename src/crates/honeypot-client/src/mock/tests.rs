@@ -219,3 +219,26 @@ fn every_task_in_a_waiting_column_has_a_pending_decision() {
         }
     }
 }
+
+#[test]
+fn the_last_review_is_approved_and_its_task_closed_in_one_go() {
+    let client = MockClient::new();
+    let review = client
+        .inbox()
+        .unwrap()
+        .into_iter()
+        .find(|d| {
+            matches!(
+                d.body,
+                DecisionBody::DiffReview {
+                    last_step: true,
+                    ..
+                }
+            )
+        })
+        .expect("a review that ends its run");
+    let report = client.approve_and_close(&review.task, &review.id).unwrap();
+    assert!(!report.is_empty());
+    assert_eq!(client.closed_tasks().unwrap()[0].id, review.task);
+    assert!(client.inbox().unwrap().iter().all(|d| d.id != review.id));
+}

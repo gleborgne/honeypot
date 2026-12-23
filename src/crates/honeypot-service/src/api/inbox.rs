@@ -14,16 +14,17 @@ use axum::http::StatusCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use honeypot_core::projection::{ExecutionState, PendingKind};
+use honeypot_core::projection::{ExecutionState, PendingKind, PendingRequest};
 use honeypot_core::stall::{StallDetails, StallRule, is_overdue, stall_alerts};
 use honeypot_core::{
-    ExecutionId, HumanAnswer, PermissionDecision, ProjectId, RequestId, StepId, TaskEvent, TaskId,
+    ExecutionId, HumanAnswer, HumanRequestKind, PermissionDecision, ProjectId, RequestId, StepId,
+    TaskEvent, TaskId,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::runs::OriginView;
+use super::runs::{OriginView, is_last_step};
 use super::{ApiJson, execution_id};
 use crate::AppState;
 use crate::core::{Core, Frame, NewTask, StoredProposal};
@@ -43,6 +44,8 @@ pub struct PendingView {
     agent: Option<String>,
     tool: Option<String>,
     input: Option<Value>,
+    /// A review after which nothing is left to run: approving it finishes the run.
+    last_step: bool,
     seq: u64,
     requested_at: Timestamp,
 }
@@ -52,6 +55,18 @@ fn snake<T: Serialize>(value: &T) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default()
+}
+
+/// Is it a review gate that ends its run?
+pub fn is_final_review(state: &ExecutionState, pending: &PendingRequest) -> bool {
+    let review = matches!(
+        pending.kind,
+        PendingKind::Human {
+            kind: HumanRequestKind::Review,
+            ..
+        }
+    );
+    review && is_last_step(state, &pending.step)
 }
 
 pub fn pending_views(state: &ExecutionState) -> Vec<PendingView> {
@@ -79,6 +94,7 @@ pub fn pending_views(state: &ExecutionState) -> Vec<PendingView> {
                 ),
             };
             PendingView {
+                last_step: is_final_review(state, p),
                 request: request.clone(),
                 step: p.step.clone(),
                 kind,

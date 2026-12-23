@@ -6,7 +6,7 @@
 //! The service does the work and decides what is safe to delete: the UI only asks and shows.
 
 use gpui_kit::*;
-use honeypot_core::{ExecutionStatus, ProjectId, TaskId};
+use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 
 use crate::app::Shell;
 use honeypot_client::board::BoardTask;
@@ -20,6 +20,8 @@ pub struct CloseTaskDialog {
     pub project: ProjectId,
     pub task: TaskId,
     pub title: String,
+    /// The last review of the task, approved on the way: the human did not open it.
+    pub approve: Option<RequestId>,
     /// The request is on its way.
     pub busy: bool,
     /// What the service freed and kept; `None` while confirming.
@@ -63,10 +65,19 @@ pub fn ask(shell: &mut Shell, project: &ProjectId, task: &TaskId, title: &str) {
         project: project.clone(),
         task: task.clone(),
         title: title.to_owned(),
+        approve: None,
         busy: false,
         report: None,
         error: None,
     });
+}
+
+/// Opens the confirmation for a task whose last review is approved without being opened.
+pub fn ask_approved(shell: &mut Shell, review: &Decision) {
+    ask(shell, &review.project, &review.task, &review.task_title);
+    if let Some(dialog) = shell.close_task.as_mut() {
+        dialog.approve = Some(review.id.clone());
+    }
 }
 
 fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
@@ -79,12 +90,18 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     dialog.busy = true;
     dialog.error = None;
     let (project, task) = (dialog.project.clone(), dialog.task.clone());
+    let approve = dialog.approve.clone();
     // The result is handled here: a refused close (an execution started meanwhile) closes the
     // dialog and shows the service's message in the banner.
     shell.call(
         window,
         cx,
-        move |client| Ok(client.close_task(&project, &task)),
+        move |client| {
+            Ok(match &approve {
+                Some(review) => client.approve_and_close(&task, review),
+                None => client.close_task(&project, &task),
+            })
+        },
         |shell, result, _, cx| {
             shell.store.refresh();
             match result {
@@ -206,6 +223,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     };
     let title_key = if dialog.report.is_some() {
         "ui.close_task.title_done"
+    } else if dialog.approve.is_some() {
+        "ui.close_task.title_approve"
     } else {
         "ui.close_task.title"
     };
@@ -223,7 +242,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     let actions = div().flex().justify_end().gap_2();
     let actions = match &dialog.report {
         None => {
+            let approve = dialog.approve.is_some();
             panel = panel
+                .children(approve.then(|| div().child(tr("ui.close_task.explain_approve"))))
                 .child(div().child(tr("ui.close_task.explain")))
                 .child(div().child(tr("ui.close_task.keeps")));
             if let Some(error) = &dialog.error {
@@ -237,12 +258,14 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                         .child(error.clone()),
                 );
             }
-            let confirm = button_with_icon(
-                "close-task-go",
-                AppIcon::Archive,
-                tr("ui.close_task.confirm"),
-                BtnKind::Danger,
-            );
+            let (name, label, kind) = if approve {
+                let label = tr("ui.review.quick.approve_close");
+                (AppIcon::Check, label, BtnKind::Primary)
+            } else {
+                let label = tr("ui.close_task.confirm");
+                (AppIcon::Archive, label, BtnKind::Danger)
+            };
+            let confirm = button_with_icon("close-task-go", name, label, kind);
             let confirm = if dialog.busy {
                 disabled(confirm)
             } else {

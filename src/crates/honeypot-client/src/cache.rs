@@ -479,6 +479,14 @@ impl ServiceClient for CachedClient {
         self.wrote(self.inner.close_task(project, task))
     }
 
+    fn approve_and_close(
+        &self,
+        task: &TaskId,
+        review: &RequestId,
+    ) -> ClientResult<Vec<ReleasedLine>> {
+        self.wrote(self.inner.approve_and_close(task, review))
+    }
+
     fn reopen_task(&self, project: &ProjectId, task: &TaskId) -> ClientResult<()> {
         self.wrote(self.inner.reopen_task(project, task))
     }

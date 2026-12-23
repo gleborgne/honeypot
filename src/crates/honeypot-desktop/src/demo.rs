@@ -242,6 +242,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 project: ProjectId::from("honeypot"),
                 task,
                 title,
+                approve: None,
                 busy: false,
                 report: (name == "dialog-close-task-report").then(report),
                 error: None,

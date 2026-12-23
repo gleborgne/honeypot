@@ -112,7 +112,7 @@ fn body_parts(body: &DecisionBody) -> Vec<Part> {
                 parts.push(Part::Steps(items(steps.iter().map(String::as_str))));
             }
         }
-        DecisionBody::DiffReview { summary, files } => {
+        DecisionBody::DiffReview { summary, files, .. } => {
             push_text(&mut parts, summary);
             if *files > 0 {
                 parts.push(Part::Note(trn("ui.inbox.diff.files", *files)));

@@ -177,6 +177,14 @@ pub(crate) fn lone_agent_brief(core: &Core, record: &TaskRecord) -> Option<Steps
     })
 }
 
+/// Is `step` the last one of the recipe? A step inside a loop or a sub-recipe never is.
+pub(super) fn is_last_step(state: &ExecutionState, step: &StepId) -> bool {
+    serde_json::from_value::<ResolvedOrchestration>(state.resolved_config.clone())
+        .ok()
+        .and_then(|resolved| resolved.root.steps.last().map(|s| s.id() == step.as_str()))
+        .unwrap_or(false)
+}
+
 /// URLs of the pull requests a `create_pr` step wrote in its output artifacts.
 pub(crate) fn pull_requests(core: &Core, exec: &ExecutionId, st: &ExecutionState) -> Vec<String> {
     fn outputs(value: &serde_json::Value, out: &mut Vec<String>) {

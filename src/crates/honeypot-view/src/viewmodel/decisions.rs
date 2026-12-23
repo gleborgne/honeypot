@@ -109,6 +109,8 @@ pub enum Choice {
     ApprovePlan,
     PlanChanges,
     OpenReview,
+    /// Approve without opening the review; closes the task too when nothing is left to run.
+    ApproveReview,
     /// "Have the agents fix it": the failure (and the human's message) goes back to the run.
     FixIt,
     Retry,
@@ -133,7 +135,7 @@ pub fn decision_choices(body: &DecisionBody) -> Vec<Choice> {
             .chain([Choice::PauseTask])
             .collect(),
         DecisionBody::PlanReview { .. } => vec![Choice::ApprovePlan, Choice::PlanChanges],
-        DecisionBody::DiffReview { .. } => vec![Choice::OpenReview],
+        DecisionBody::DiffReview { .. } => vec![Choice::OpenReview, Choice::ApproveReview],
         DecisionBody::StepFailure { .. } => {
             vec![Choice::FixIt, Choice::Retry, Choice::Skip, Choice::Abort]
         }

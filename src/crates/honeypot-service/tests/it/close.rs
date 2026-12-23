@@ -238,3 +238,74 @@ async fn closing_keeps_unmerged_and_uncommitted_work() {
     assert!(!branch_exists(&env.repo, &env.branch_of(&first)));
     service.shutdown();
 }
+
+/// A recipe with a second gate after its first review.
+const TWO_GATES: &str = r#"
+name: two-gates
+steps:
+  - id: spec
+    type: agent
+    agent: fake-analyst
+    input: task.md
+    output: plan.md
+  - { id: first-review, type: human_gate, kind: review, show: plan.md }
+  - { id: last-review, type: human_gate, kind: review, show: plan.md }
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_last_review_is_approved_and_the_task_closed_in_one_call() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Good as it is").await;
+    let (execution, request) = run_to_gate(&service, &task).await;
+    let item = service.wait_for_inbox().await;
+    assert_eq!(item["last_step"], true, "{item}");
+    std::fs::write(env.worktree_of(&execution).join("draft.txt"), "draft\n").unwrap();
+
+    let at = format!("/tasks/{task}/approve-and-close");
+    let report = service.post(&at, json!({ "request": request })).await;
+    assert!(report["task"]["closed_at"].is_string(), "{report}");
+    let run = service.get(&format!("/executions/{execution}")).await;
+    assert_eq!(run["status"], "succeeded", "{run}");
+    // Work nobody committed is kept, as with a plain close.
+    assert_eq!(
+        line(&report, "worktree", &execution)["reason"],
+        "uncommitted_changes"
+    );
+    assert!(env.worktree_of(&execution).join("draft.txt").exists());
+
+    // Sent again: the review is answered, the task stays closed.
+    let again = service.post(&at, json!({ "request": request })).await;
+    assert!(again["task"]["closed_at"].is_string(), "{again}");
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_review_with_steps_left_after_it_does_not_close_the_task() {
+    let env = Env::new();
+    std::fs::write(env.root.join("orchestrations/two-gates.yaml"), TWO_GATES).unwrap();
+    let service = env.start();
+    let task = service.new_task("Two reviews").await;
+    service
+        .post(
+            &format!("/projects/{PROJECT}/tasks/{task}/executions"),
+            json!({ "orchestration": "two-gates", "mode": "worktree" }),
+        )
+        .await;
+    let item = service.wait_for_inbox().await;
+    assert_eq!(item["last_step"], false, "{item}");
+
+    let (status, error) = service
+        .call(
+            Method::POST,
+            &format!("/tasks/{task}/approve-and-close"),
+            Some(json!({ "request": item["request"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "steps_left");
+    // Nothing was approved.
+    let still = service.wait_for_inbox().await;
+    assert_eq!(still["request"], item["request"]);
+    service.shutdown();
+}

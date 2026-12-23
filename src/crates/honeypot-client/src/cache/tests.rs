@@ -115,6 +115,9 @@ fn errors_are_kept_and_retried() {
         fn close_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
             unimplemented!()
         }
+        fn approve_and_close(&self, _: &TaskId, _: &RequestId) -> ClientResult<Vec<ReleasedLine>> {
+            unimplemented!()
+        }
         fn reopen_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<()> {
             unimplemented!()
         }

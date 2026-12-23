@@ -160,6 +160,9 @@ pub struct ApiPending {
     pub tool: Option<String>,
     #[serde(default)]
     pub input: Option<Value>,
+    /// A review that ends its run (older services: never said).
+    #[serde(default)]
+    pub last_step: bool,
     pub requested_at: Timestamp,
 }
 

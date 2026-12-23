@@ -191,6 +191,8 @@ api:
     invalid_code: "this is not a sign-in code"
     nobody_to_write_to: "no agent has worked on this task yet"
     agent_talking: "an agent is answering you: wait for the end of its answer, or stop it"
+    steps_left: "steps are left after this review: approve it, then close the task once they are done"
+    still_finishing: "the work is approved, but the run is still finishing: try again in a moment"
     workspace_gone: "the folder where this agent worked no longer exists: run the task again"
     empty_message: "the message is empty"
     unknown_place: "this work folder no longer exists"
@@ -1266,6 +1268,8 @@ ui.settings.no_project.title: "No project yet"
 
 # --- rest batch 3 ---
 "ui.close_task.title_done": "“%{task}” is closed"
+"ui.close_task.title_approve": "Approve and close “%{task}”?"
+"ui.close_task.explain_approve": "The work is approved without opening the review, then the task is closed."
 
 # --- first run and error states ---
 "ui.onboarding.step.tools": "Tools"
@@ -1342,6 +1346,10 @@ ui.settings.no_project.title: "No project yet"
 "ui.inbox.failure.message_placeholder": "A lead, a constraint… The error is already sent to them."
 "ui.inbox.tip.fix": "Sends the error and your message to the step's agent: it fixes the cause, then the run goes on."
 "ui.review.approve_anyway": "Approve anyway"
+"ui.review.quick.approve": "Approve"
+"ui.review.quick.approve_tip": "Approves without opening the review. The work moves on to the next step."
+"ui.review.quick.approve_close": "Approve and close"
+"ui.review.quick.approve_close_tip": "Approves without opening the review, then closes the task."
 "ui.review.send_changes": "Send the changes"
 "ui.review.cancel_changes": "Cancel"
 "ui.chats.allowed_at": "Allowed at %{time}"

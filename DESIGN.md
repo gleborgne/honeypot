@@ -240,6 +240,9 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   files, links, then folded options (planned launch, dependencies, success criteria, working
   mode, repos, ticket). It saves on its own shortly after you stop typing. The top bar holds back,
   delete, who does the work and **Launch**.
+- **A review** can be answered without opening it, on its card (Board and Thread): **Review** leads,
+  then **Approve and close**, which opens the "Close the task" dialog. When steps are left after the
+  review, the second button is **Approve** and the task stays open.
 - **Delete the task** first says what would be lost (uncommitted files, unmerged commits) before
   it removes everything. If the work changes meanwhile, it asks again with the new list. Its trash
   icon is next to "Close the task" once the runs are over, and next to "Reopen" on a closed task.

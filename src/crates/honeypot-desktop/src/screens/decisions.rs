@@ -123,6 +123,12 @@ pub fn run_choice(
             shell.go(Route::Review(decision.task.clone()), window, cx);
             return;
         }
+        Choice::ApproveReview if ends_run(decision) => {
+            super::close_task::ask_approved(shell, decision);
+            cx.notify();
+            return;
+        }
+        Choice::ApproveReview => Answer::Approve,
         Choice::FixIt => {
             // The message is optional: the failure itself goes back to the agents.
             let text = match shell.decisions.replies.get(&id.to_string()) {
@@ -355,7 +361,7 @@ pub fn decision_card(
                 .child(crit)
                 .child(choice_row(decision, None, cx))
         }
-        DecisionBody::DiffReview { summary, files } => div()
+        DecisionBody::DiffReview { summary, files, .. } => div()
             .flex()
             .flex_col()
             .gap_2()
@@ -493,6 +499,35 @@ fn workdir_of(shell: &mut Shell, decision: &Decision) -> Option<String> {
         .and_then(|exec| exec.workdirs.first().cloned())
 }
 
+/// Is it a review after which nothing is left to run?
+fn ends_run(decision: &Decision) -> bool {
+    matches!(
+        decision.body,
+        DecisionBody::DiffReview {
+            last_step: true,
+            ..
+        }
+    )
+}
+
+/// The button that approves a review without opening it.
+pub fn approve_label(decision: &Decision) -> SharedString {
+    if ends_run(decision) {
+        tr("ui.review.quick.approve_close")
+    } else {
+        tr("ui.review.quick.approve")
+    }
+}
+
+/// What that button does, for its tooltip.
+pub fn approve_tip(decision: &Decision) -> SharedString {
+    if ends_run(decision) {
+        tr("ui.review.quick.approve_close_tip")
+    } else {
+        tr("ui.review.quick.approve_tip")
+    }
+}
+
 /// The label of an answer button.
 fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
     let agent = agent_of(decision).unwrap_or_default();
@@ -511,6 +546,7 @@ fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
         Choice::ApprovePlan => tr("ui.inbox.plan.approve"),
         Choice::PlanChanges => tr("ui.inbox.plan.changes"),
         Choice::OpenReview => tr("ui.inbox.diff.open"),
+        Choice::ApproveReview => approve_label(decision),
         Choice::FixIt => tr("ui.inbox.failure.fix"),
         Choice::Retry => tr("ui.inbox.failure.retry"),
         Choice::Skip => tr("ui.inbox.failure.skip"),
@@ -543,6 +579,7 @@ fn choice_tips(decision: &Decision, choice: Choice, always: Option<&Always>) -> 
         Choice::ApprovePlan => vec![tr("ui.inbox.tip.plan_approve")],
         Choice::PlanChanges => vec![tr("ui.inbox.tip.plan_changes")],
         Choice::OpenReview => vec![tr("ui.inbox.tip.review")],
+        Choice::ApproveReview => vec![approve_tip(decision)],
         Choice::FixIt => vec![tr("ui.inbox.tip.fix")],
         Choice::Retry => vec![tr("ui.inbox.tip.retry")],
         Choice::Skip => vec![tr("ui.inbox.tip.skip")],

@@ -250,6 +250,13 @@ fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
                 Choice::OpenReview,
                 cx,
             ),
+            answer(
+                decision,
+                1,
+                decisions::approve_label(decision),
+                Choice::ApproveReview,
+                cx,
+            ),
             open_icon(AppIcon::OpenTask, cx),
         ],
         DecisionBody::StepFailure { .. } => vec![

@@ -552,7 +552,7 @@ pub(super) fn decision_view(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     if let DecisionBody::DiffReview { summary, .. } = &decision.body {
-        let review = decision.clone();
+        let (review, approved) = (decision.clone(), decision.clone());
         return stack()
             .gap_3()
             .w_full()
@@ -570,14 +570,44 @@ pub(super) fn decision_view(
             )
             .children((!summary.trim().is_empty()).then(|| div().child(summary.clone())))
             .child(
-                tall(button(
-                    SharedString::from(format!("review-{}", decision.id)),
-                    tr("ui.board.act.review"),
-                    BtnKind::Primary,
-                ))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    decisions::run_choice(this, &review, Choice::OpenReview, window, cx);
-                })),
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        tall(button(
+                            SharedString::from(format!("review-{}", decision.id)),
+                            tr("ui.board.act.review"),
+                            BtnKind::Primary,
+                        ))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                decisions::run_choice(
+                                    this,
+                                    &review,
+                                    Choice::OpenReview,
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )),
+                    )
+                    .child(
+                        with_tooltip(
+                            tall(button(
+                                SharedString::from(format!("approve-{}", decision.id)),
+                                decisions::approve_label(decision),
+                                BtnKind::Secondary,
+                            )),
+                            decisions::approve_tip(decision),
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                let choice = Choice::ApproveReview;
+                                decisions::run_choice(this, &approved, choice, window, cx);
+                            },
+                        )),
+                    ),
             )
             .into_any_element();
     }

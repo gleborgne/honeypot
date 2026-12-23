@@ -193,6 +193,25 @@ impl ServiceClient for MockClient {
         ])
     }
 
+    fn approve_and_close(
+        &self,
+        task: &TaskId,
+        review: &RequestId,
+    ) -> ClientResult<Vec<ReleasedLine>> {
+        let approve = AnswerRequest {
+            answer: Answer::Approve,
+            comment: None,
+        };
+        self.answer(review, approve)?;
+        let project = {
+            let mut s = self.lock();
+            let card = s.task_mut(task)?;
+            card.status = Some(ExecutionStatus::Succeeded);
+            card.project.clone()
+        };
+        self.close_task(&project, task)
+    }
+
     fn reopen_task(&self, _: &ProjectId, task: &TaskId) -> ClientResult<()> {
         let mut s = self.lock();
         let at = s
