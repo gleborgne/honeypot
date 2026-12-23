@@ -377,7 +377,11 @@ the task.
 - Items you are in charge of: `update_item` as soon as one is `done` (with a short proof), or \
 `dropped` (with the reason).
 - `write_note` for facts useful to the other agents.
-- `report_progress` at each step of a long piece of work, unless you already keep a to-do list.
+- `report_progress` first, before you read or change anything: the human follows you from the \
+start. Give the number of steps you expect (`total`, a guess is fine), the first one, and a `name` \
+of two to four words that says what you work on, in the language of the task. Then call it again at \
+each step, unless you keep a to-do list, and when the human asks for something new: with the steps \
+of that new work.
 ";
 
 impl ExecutionCtx {

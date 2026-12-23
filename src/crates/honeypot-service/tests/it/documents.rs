@@ -35,6 +35,10 @@ struct Setup {
 }
 
 async fn start(env: &Env) -> Setup {
+    start_with(env, "team").await
+}
+
+async fn start_with(env: &Env, orchestration: &str) -> Setup {
     std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
     std::fs::write(env.root.join("orchestrations/team.yaml"), TEAM).unwrap();
     let puppets = Puppets::default();
@@ -47,7 +51,7 @@ async fn start(env: &Env) -> Setup {
     let run = service
         .post(
             &format!("/projects/{PROJECT}/tasks/{task}/executions"),
-            json!({ "orchestration": "team" }),
+            json!({ "orchestration": orchestration }),
         )
         .await;
     Setup {
@@ -344,5 +348,89 @@ async fn artifacts_notes_and_progress_are_visible() {
         .await;
     assert_eq!(agents["agents"][0]["progress"]["current"], 2, "{agents}");
     assert_eq!(agents["agents"][0]["progress"]["total"], 5);
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_steps_of_a_lone_agent_are_the_progress_of_the_task() {
+    let env = Env::new();
+    let s = start_with(&env, "agent:lead").await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let path = format!("/tasks/{}", s.task);
+    let task = s.service.get(&path).await;
+    assert!(task["progress"].is_null(), "{task}");
+
+    lead.ok(
+        "report_progress",
+        json!({ "current": 3, "total": 5, "step": "Compiling", "name": " Review\nscreen " }),
+    )
+    .await;
+    // The first name stays.
+    let again = json!({ "current": 3, "total": 5, "step": "Compiling", "name": "Other" });
+    lead.ok("report_progress", again).await;
+    let agents = s
+        .service
+        .get(&format!("/executions/{}/agents", s.run))
+        .await;
+    assert_eq!(agents["agents"][0]["label"], "Review screen", "{agents}");
+    assert_eq!(agents["agents"][0]["id"], "lead-1");
+    assert!(lead.prompts()[0].contains("`report_progress` first"));
+    let task = s.service.get(&path).await;
+    assert_eq!(task["progress"]["done"], 2, "{task}");
+    assert_eq!(task["progress"]["total"], 5);
+    assert_eq!(task["progress"]["current"], "Compiling");
+
+    // With a helper, the steps of one agent no longer say where the task is.
+    spawn(&lead, &[]).await;
+    s.puppets.wait("fake-analyst", 0).await;
+    let task = s.service.get(&path).await;
+    assert!(task["progress"].is_null(), "{task}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_agent_leaves_no_step_behind() {
+    let env = Env::new();
+    let s = start_with(&env, "agent:lead").await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok(
+        "report_progress",
+        json!({ "current": 3, "total": 5, "step": "Compiling" }),
+    )
+    .await;
+    lead.end_turn();
+    s.service.wait_for_inbox().await;
+    let task = s.service.get(&format!("/tasks/{}", s.task)).await;
+    assert_eq!(task["progress"]["done"], 5, "{task}");
+    assert!(task["progress"]["current"].is_null(), "{task}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_silent_agent_is_asked_where_it_is() {
+    let env = Env::new();
+    let s = start_with(&env, "agent:lead").await;
+    let lead = s.puppets.wait("lead", 0).await;
+    // News on the way: nothing to ask.
+    lead.uses("Read", 19);
+    lead.uses("mcp__honeypot__report_progress", 1);
+    lead.uses("Read", 19);
+    lead.uses("Edit", 1);
+    wait_for("the question", || async {
+        (lead.prompts().len() > 1).then_some(())
+    })
+    .await;
+    lead.end_turn();
+    s.service.wait_for_inbox().await;
+
+    let prompts = lead.prompts();
+    assert_eq!(prompts.len(), 2, "asked once: {prompts:?}");
+    assert!(prompts[1].contains("report_progress"), "{}", prompts[1]);
+    // The question is not a message of the human.
+    let thread = s.service.get(&format!("/tasks/{}/thread", s.task)).await;
+    assert!(
+        !thread.to_string().contains("no news of your progress"),
+        "{thread}"
+    );
     s.service.shutdown();
 }

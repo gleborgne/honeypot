@@ -1,5 +1,6 @@
 //! The cards of the tasks in progress. The ones that wait for the human take the answer on the spot.
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::{counts, group_color, mono_label};
@@ -10,6 +11,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, Tone};
+use honeypot_view::task_mark::has_progress;
 use honeypot_view::viewmodel::{Choice, TaskState};
 
 /// The longest option of a question that still fits a button of a card.
@@ -142,7 +144,12 @@ fn card(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
                 .items_center()
                 .gap(px(10.))
                 .child(mono_label(honeypot_view::board::linked_text(task)).max_w(relative(0.4)))
-                .child(progress_bar(row.done, group_color(row.group)).flex_1())
+                .child(
+                    // Unknown: the room stays, the empty bar does not.
+                    progress_bar(row.done, group_color(row.group))
+                        .flex_1()
+                        .when(!has_progress(row), |bar| bar.invisible()),
+                )
                 .child(muted(row.progress.clone()).flex_none())
                 .children(task.status.is_some().then(|| counts(task))),
         )

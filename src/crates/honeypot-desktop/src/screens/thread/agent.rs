@@ -391,7 +391,13 @@ fn steps(
     cx: &mut Context<Shell>,
 ) -> Option<Stateful<Div>> {
     let progress = agent.progress.as_ref()?;
+    // "Finished" and "step 3 of 5" would contradict each other: only the list stays, if any.
+    let over = state == Some(AgentState::Done);
+    if over && progress.steps.is_empty() {
+        return None;
+    }
     let title = match progress.total {
+        _ if over => tr("ui.talk.steps"),
         Some(total) if total > 0 => trf(
             "ui.thread.agent.step_title",
             &[
@@ -405,10 +411,10 @@ fn steps(
         ),
     };
     let title = match &progress.step {
-        Some(step) => format!("{title}, {step}"),
-        None => title.to_string(),
+        Some(step) if !over => format!("{title}, {step}"),
+        _ => title.to_string(),
     };
-    let segments = model::step_segments(progress, state == Some(AgentState::Asks));
+    let segments = model::step_segments(progress, state);
     let line = div()
         .id("agent-steps")
         .flex()

@@ -138,7 +138,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<ReportProgressRequest>(
             "report_progress",
             "Say which step of your work you are starting, out of how many, so that the human \
-             sees where you are. Not needed if you keep a to-do list.",
+             sees where you are. Call it once before you start, with your `name` and the \
+             `total`; later calls are not needed if you keep a to-do list.",
         ),
         spec::<SendMessageRequest>(
             "send_message",

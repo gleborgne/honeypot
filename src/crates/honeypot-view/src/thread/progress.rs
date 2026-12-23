@@ -5,6 +5,8 @@ use honeypot_i18n::{trf, trn};
 
 use crate::board::{Group, Row};
 
+use super::agents::AgentState;
+
 /// One piece of a progress line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Segment {
@@ -55,8 +57,12 @@ pub fn task_segments(row: &Row) -> Vec<Segment> {
         .collect()
 }
 
-/// The steps an agent announced; empty when it did not say how many.
-pub fn step_segments(progress: &Progress, asks: bool) -> Vec<Segment> {
+/// The steps an agent announced; empty when it did not say how many, or once it has finished: its
+/// last report is then out of date. No step of a failed agent is shown as moving.
+pub fn step_segments(progress: &Progress, state: Option<AgentState>) -> Vec<Segment> {
+    if state == Some(AgentState::Done) {
+        return Vec::new();
+    }
     let total = progress.total.unwrap_or(0) as usize;
     if total == 0 || total > MAX_SEGMENTS {
         return Vec::new();
@@ -72,10 +78,10 @@ pub fn step_segments(progress: &Progress, asks: bool) -> Vec<Segment> {
             {
                 Segment::Done
             } else if n == current {
-                if asks {
-                    Segment::Asking
-                } else {
-                    Segment::Doing
+                match state {
+                    Some(AgentState::Asks) => Segment::Asking,
+                    Some(AgentState::Failed) => Segment::Todo,
+                    _ => Segment::Doing,
                 }
             } else {
                 Segment::Todo

@@ -22,6 +22,7 @@ use crate::execution::ctx::{ExecutionCtx, ParkedRequest};
 
 use super::idle::{Sleep, called, next_turn, sleep_until_news};
 use super::opening::Opening;
+use super::silence::{ASK_PROGRESS, Silence};
 use super::{AgentRun, Attempt};
 
 /// A harness that does not stop its turn within this time is stopped with it; its session is
@@ -132,6 +133,8 @@ struct Player<'a> {
     stopping: Option<Instant>,
     /// What the agent never read, to say before the next message.
     carry: Option<Outgoing>,
+    /// Its actions since it last said where it is.
+    silence: Silence,
 }
 
 pub(super) async fn play_turn(
@@ -156,6 +159,7 @@ pub(super) async fn play_turn(
         reopen: false,
         stopping: None,
         carry: None,
+        silence: Silence::default(),
     };
     let message = opening.outgoing.message();
     if let Err(e) = player.session.send(message).await {
@@ -289,6 +293,7 @@ impl Player<'_> {
             self.delivered(message.id.clone())?;
         }
         self.asked.push(sent);
+        self.silence.broken();
         self.inbox.begin_turn();
         // What came while nothing ran may go to this turn.
         self.inbox.nudge();
@@ -443,8 +448,9 @@ impl Player<'_> {
                 }
             }
             HarnessEvent::Plan { steps } => {
+                self.silence.broken();
                 if let Some(progress) = Progress::of_steps(steps) {
-                    ctx.set_agent_progress(&run.id, progress)?;
+                    ctx.set_agent_progress(&run.id, progress, None)?;
                 }
             }
             HarnessEvent::ToolResult {
@@ -482,6 +488,9 @@ impl Player<'_> {
                 })?;
                 if self.bridged && engine_tool_name(&name).is_some() {
                     return self.bridged_tool(&name, input).await;
+                }
+                if self.silence.action(&name) {
+                    self.ask_progress().await;
                 }
             }
             HarnessEvent::PermissionRequested {
@@ -545,6 +554,24 @@ impl Player<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// Asks a silent agent where it is, in its running turn. The human sees nothing of it.
+    /// A harness that takes no input during a turn is not asked: it would be too late.
+    async fn ask_progress(&mut self) {
+        if self.run.epilogue
+            || self.stopping.is_some()
+            || self.session.mid_turn() != MidTurn::Deliver
+        {
+            return;
+        }
+        let sent = Outgoing::text(ASK_PROGRESS);
+        match self.session.send(sent.message()).await {
+            Ok(()) => self.asked.push(sent),
+            Err(e) => {
+                tracing::debug!(agent = %self.run.id, error = %e, "cannot ask for its progress");
+            }
+        }
     }
 
     /// Runs an engine tool asked in the event stream.

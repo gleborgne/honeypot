@@ -14,6 +14,7 @@ use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, initials};
 use honeypot_view::request_preview::request_preview;
+use honeypot_view::task_mark::has_progress;
 
 pub(super) const WIDTH: f32 = 60.;
 
@@ -72,16 +73,30 @@ pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
 fn ring(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let task = &row.task;
     let id = task.id.clone();
-    let circle = ProgressCircle::new(SharedString::from(format!("ring-{}", task.id)))
-        .value(row.done * 100.)
-        .color(c(group_color(row.group)))
-        .size(px(36.))
-        .child(
-            div()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(initials(&task.title)),
-        );
+    let name = div()
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(initials(&task.title));
+    let circle = if has_progress(row) {
+        ProgressCircle::new(SharedString::from(format!("ring-{}", task.id)))
+            .value(row.done * 100.)
+            .color(c(group_color(row.group)))
+            .size(px(36.))
+            .child(name)
+            .into_any_element()
+    } else {
+        // An empty ring would read as "nothing done": a plain disc says nothing of it.
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(36.))
+            .rounded_full()
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .child(name)
+            .into_any_element()
+    };
     let waits = (row.group == Group::YourTurn).then(|| {
         div()
             .absolute()

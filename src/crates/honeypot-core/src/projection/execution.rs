@@ -59,7 +59,7 @@ pub struct AgentTrack {
     pub step: StepId,
     /// Agent definition name (`dev`).
     pub name: String,
-    /// Short name its parent gave it.
+    /// Short name its parent gave it, else the one it took.
     #[serde(default)]
     pub label: Option<String>,
     pub status: AgentRunStatus,
@@ -469,10 +469,16 @@ impl Projection for ExecutionState {
                 }
             }
             ExecutionEvent::AgentProgress {
-                agent, progress, ..
+                agent,
+                progress,
+                label,
+                ..
             } => {
                 if let Some(track) = self.agents.get_mut(agent) {
                     track.progress = Some(progress.clone());
+                    if label.is_some() {
+                        track.label.clone_from(label);
+                    }
                 }
             }
             ExecutionEvent::AgentMessage { .. }

@@ -9,6 +9,7 @@ mod outputs;
 mod prompt;
 mod session;
 mod setup;
+mod silence;
 mod steps;
 mod turn;
 

@@ -186,24 +186,31 @@ impl ExecutionCtx {
         self.next_agent.fetch_max(used + 1, Ordering::SeqCst);
     }
 
-    /// Journals where the agent is in its work, when it moved.
+    /// Journals where the agent is in its work, when it moved. `name`: what the agent calls
+    /// itself; kept only when it has no short name yet, so that it does not change on the way.
     pub fn set_agent_progress(
         &self,
         id: &AgentId,
         progress: honeypot_core::Progress,
+        name: Option<String>,
     ) -> Result<(), EngineError> {
         let step = self
             .with_agent(id, |e| {
-                let moved = e.info.progress.as_ref() != Some(&progress);
+                let label = name.filter(|_| e.info.label.is_none());
+                let moved = label.is_some() || e.info.progress.as_ref() != Some(&progress);
                 e.info.progress = Some(progress.clone());
-                moved.then(|| e.info.step.clone())
+                if label.is_some() {
+                    e.info.label.clone_from(&label);
+                }
+                moved.then(|| (e.info.step.clone(), label))
             })
             .flatten();
         match step {
-            Some(step) => self.append(ExecutionEvent::AgentProgress {
+            Some((step, label)) => self.append(ExecutionEvent::AgentProgress {
                 step,
                 agent: id.to_string(),
                 progress,
+                label,
             }),
             None => Ok(()),
         }

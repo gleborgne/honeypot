@@ -12,7 +12,8 @@ use axum::http::StatusCode;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::projection::{ExecutionRef, ExecutionState, TaskRecord};
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, RunOrigin, StepId, StepState, TaskId,
+    AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionStatus, PlanStatus, ProjectId, RunOrigin,
+    StepId, StepState, TaskId,
 };
 use honeypot_engine::artifacts::SUMMARY_MD;
 use honeypot_engine::runs::{MAX_RUN_DEPTH, MAX_RUNS};
@@ -144,6 +145,36 @@ pub(crate) fn steps_brief(state: &ExecutionState) -> StepsBrief {
         }
     }
     brief
+}
+
+/// The steps of the only agent of the latest run; `None` when it had helpers, when another run
+/// works too, or when it did not say how many steps it has.
+pub(crate) fn lone_agent_brief(core: &Core, record: &TaskRecord) -> Option<StepsBrief> {
+    let latest = record.latest_execution()?;
+    let busy = |run: &ExecutionId| core.engine.agents(run).iter().any(|a| a.status.is_live());
+    let mut others = record.executions.iter().map(|run| &run.execution);
+    if others.any(|run| run != latest && busy(run)) {
+        return None;
+    }
+    let mut agents = core.engine.agents(latest);
+    let agent = agents.pop().filter(|_| agents.is_empty())?;
+    // Finished: its last report may be older than the end of its work.
+    let finished = agent.status == AgentRunStatus::Succeeded;
+    let steps = agent.progress?;
+    let total = steps.total.filter(|total| *total > 0)?;
+    let mut list = steps.steps.iter();
+    let over =
+        finished || !steps.steps.is_empty() && list.all(|s| s.status == PlanStatus::Completed);
+    let done = if over {
+        total
+    } else {
+        steps.current.saturating_sub(1).min(total)
+    };
+    Some(StepsBrief {
+        done: done as usize,
+        total: total as usize,
+        current: steps.step.filter(|step| !over && !step.trim().is_empty()),
+    })
 }
 
 /// URLs of the pull requests a `create_pr` step wrote in its output artifacts.

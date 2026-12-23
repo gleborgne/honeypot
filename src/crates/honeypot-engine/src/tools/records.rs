@@ -54,7 +54,7 @@ pub struct AgentInfo {
     pub repo: Option<String>,
     /// The agent that created it.
     pub parent: Option<AgentId>,
-    /// Short name its parent gave it.
+    /// Short name its parent gave it, else the one it took.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// Named worktree it works in. Absent: the workspace of the run.

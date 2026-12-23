@@ -66,7 +66,8 @@ pub struct BoardTask {
     pub closed_at: Option<Timestamp>,
     #[serde(default)]
     pub documents: DocumentsBrief,
-    /// Items of the plans, or steps of the running recipe; `None` when nothing says it.
+    /// Items of the plans, or steps of the running recipe or of the agent that works alone;
+    /// `None` when nothing says it.
     #[serde(default)]
     pub progress: Option<TaskProgress>,
     /// Agents at work, over all the runs.
@@ -113,7 +114,7 @@ pub struct DocumentsBrief {
 pub struct TaskProgress {
     pub done: usize,
     pub total: usize,
-    /// The running step of a recipe; `None` when the numbers count plan items.
+    /// The running step of a recipe or of a lone agent; `None` when the numbers count plan items.
     #[serde(default)]
     pub current: Option<String>,
 }
@@ -229,7 +230,7 @@ pub struct TaskAgent {
     /// The agent that created it.
     #[serde(default)]
     pub parent: Option<String>,
-    /// Short name its parent gave it.
+    /// Short name its parent gave it, else the one it took.
     #[serde(default)]
     pub label: Option<String>,
     /// Named worktree it works in; `None`: the workspace of the run.

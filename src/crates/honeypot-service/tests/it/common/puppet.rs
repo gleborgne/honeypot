@@ -72,6 +72,18 @@ impl Puppet {
         text
     }
 
+    /// Its harness says that it used `tool`, `count` times.
+    #[allow(dead_code)] // not every test binary makes them work
+    pub fn uses(&self, tool: &str, count: usize) {
+        for n in 0..count {
+            let _ = self.events.send(HarnessEvent::ToolCall {
+                id: format!("{tool}-{n}"),
+                name: tool.to_owned(),
+                input: json!({}),
+            });
+        }
+    }
+
     pub fn end_turn(&self) {
         let _ = self.events.send(HarnessEvent::Message {
             text: "Done.".into(),

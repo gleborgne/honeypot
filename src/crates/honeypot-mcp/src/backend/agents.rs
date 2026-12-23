@@ -10,9 +10,14 @@ pub struct ReportProgressRequest {
     /// What this step is, in a few words.
     #[serde(default)]
     pub step: Option<String>,
-    /// Number of steps, when you know it.
+    /// Number of steps. Without it the human sees no progress bar: give your best estimate, you
+    /// may change it later.
     #[serde(default)]
     pub total: Option<u32>,
+    /// With your first call: a name for you, two to four words that say what you work on, in the
+    /// language of the task (e.g. `Review screen`). The human sees it instead of your id.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

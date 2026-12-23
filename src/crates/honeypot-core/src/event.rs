@@ -418,6 +418,9 @@ pub enum ExecutionEvent {
         step: StepId,
         agent: String,
         progress: Progress,
+        /// Short name the agent takes, when nobody gave it one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
     },
     /// The human, or the concierge for them, wrote to a running agent (text, plus images
     /// stored in the data folder).

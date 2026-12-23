@@ -25,6 +25,8 @@ use super::{
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
+/// Longest name an agent takes.
+const MAX_NAME_CHARS: usize = 40;
 const ONE_SOURCE: &str = "give exactly one of `content` and `path`";
 
 /// What the engine knows about the caller.
@@ -160,6 +162,7 @@ async fn run(
             current,
             step,
             total,
+            name,
         } => {
             if current == 0 || total.is_some_and(|t| t < current) {
                 return Err(ToolError::invalid(
@@ -172,7 +175,12 @@ async fn run(
                 total,
                 steps: Vec::new(),
             };
-            ctx.set_agent_progress(&me.id, progress)?;
+            // One short line: it is the title of a tab.
+            let name = name
+                .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
+                .map(|n| n.chars().take(MAX_NAME_CHARS).collect::<String>())
+                .filter(|n| !n.is_empty());
+            ctx.set_agent_progress(&me.id, progress, name)?;
             Ok(ToolResponse::Ok)
         }
         ToolRequest::SendMessage { to, text } => {

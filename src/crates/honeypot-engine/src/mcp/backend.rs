@@ -220,6 +220,7 @@ impl ToolBackend for McpBackend {
             current: req.current,
             step: req.step,
             total: req.total,
+            name: req.name,
         };
         self.call_ack(caller, request).await
     }

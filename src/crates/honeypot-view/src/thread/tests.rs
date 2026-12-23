@@ -141,7 +141,7 @@ fn the_steps_of_an_agent_read_as_segments() {
     let agent = find_agent(&runs, &agent).unwrap();
     let progress = agent.progress.as_ref().unwrap();
     assert_eq!(
-        step_segments(progress, true),
+        step_segments(progress, Some(AgentState::Asks)),
         [
             Segment::Done,
             Segment::Done,
@@ -150,5 +150,8 @@ fn the_steps_of_an_agent_read_as_segments() {
             Segment::Todo
         ]
     );
+    // Finished: its last report is out of date.
+    assert!(step_segments(progress, Some(AgentState::Done)).is_empty());
+    assert!(!step_segments(progress, Some(AgentState::Failed)).contains(&Segment::Doing));
     assert_eq!(harness_title("claude · opus"), "Claude Opus");
 }

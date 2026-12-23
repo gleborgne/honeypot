@@ -17,7 +17,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::afterword::check_quiet;
-use super::runs::{OriginView, StepsBrief, steps_brief};
+use super::runs::{OriginView, StepsBrief, lone_agent_brief, steps_brief};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
 use crate::core::{Core, NewTask};
@@ -88,7 +88,8 @@ pub struct TaskView {
     /// the kanban columns and of the default lists.
     closed_at: Option<Timestamp>,
     documents: DocumentsBrief,
-    /// How far the work is: the items of the plans, or else the steps of the running recipe.
+    /// How far the work is: the items of the plans, or else the steps of the running recipe,
+    /// or else those of an agent that works alone.
     /// `null` when nothing says it.
     progress: Option<StepsBrief>,
     /// Agents at work, over all the runs; those waiting for an answer count.
@@ -162,16 +163,18 @@ fn progress(
     // Only a running recipe is worth reading its state for.
     status.filter(|s| is_active(*s))?;
     let state = core.exec_state(record.latest_execution()?)?;
-    // One agent alone has no recipe: "step 1 of 2" would say nothing about its work.
+    // One agent has no recipe: "step 1 of 2" would say nothing about its work. Its own steps do,
+    // as long as it is alone.
     let recipe = state.resolved_config["root"]["name"].as_str();
     if recipe.and_then(honeypot_config::single_agent).is_some() {
-        return None;
+        return lone_agent_brief(core, record);
     }
     let brief = steps_brief(&state);
     (brief.total > 0).then_some(brief)
 }
 
-/// Where the task stands: the items of its plans, else the steps of its running recipe.
+/// Where the task stands: the items of its plans, else the steps of its running recipe,
+/// else those of the agent that works alone.
 pub(crate) fn task_progress(core: &Core, id: &TaskId, record: &TaskRecord) -> Option<StepsBrief> {
     let status = record.current_status(|e| core.exec_status(e));
     let (_, _, plans) = core.task(id).ok()?.documents_summary();

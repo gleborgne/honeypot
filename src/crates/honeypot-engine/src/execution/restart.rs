@@ -162,9 +162,15 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                 });
             }
             ExecutionEvent::AgentProgress {
-                agent, progress, ..
+                agent,
+                progress,
+                label,
+                ..
             } => find(&mut out, agent, &mut |s| {
                 s.progress = Some(progress.clone());
+                if label.is_some() {
+                    s.label.clone_from(label);
+                }
             }),
             ExecutionEvent::AgentSessionStarted { agent, name, .. } => {
                 find(&mut out, agent, &mut |s| {

@@ -79,6 +79,9 @@ pub enum ToolRequest {
         step: Option<String>,
         #[serde(default)]
         total: Option<u32>,
+        /// What the agent calls itself.
+        #[serde(default)]
+        name: Option<String>,
     },
     SendMessage {
         /// Agent id, agent name, or the id of a run of the task.

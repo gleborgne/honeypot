@@ -25,7 +25,7 @@ pub struct AgentLane {
     pub repo: Option<String>,
     /// Running id of the agent that created it.
     pub parent: Option<String>,
-    /// Short name its parent gave it.
+    /// Short name its parent gave it, else the one it took.
     pub label: Option<String>,
     /// Named worktree it works in (`None`: the workspace of the run).
     #[serde(default)]
@@ -76,10 +76,16 @@ pub fn lanes(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<AgentLane> {
                 }
             }
             ExecutionEvent::AgentProgress {
-                agent, progress, ..
+                agent,
+                progress,
+                label,
+                ..
             } => {
                 if let Some(lane) = out.iter_mut().find(|l| l.id == *agent) {
                     lane.progress = Some(progress.clone());
+                    if label.is_some() {
+                        lane.label.clone_from(label);
+                    }
                 }
             }
             _ => {}

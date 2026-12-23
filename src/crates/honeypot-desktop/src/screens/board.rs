@@ -4,6 +4,7 @@
 //! at the bottom.
 //! The groups, sentences and numbers come from `honeypot_view::board`.
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use jiff::Timestamp;
 
@@ -16,6 +17,7 @@ use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row, Tone, linked_text};
+use honeypot_view::task_mark::has_progress;
 
 mod cards;
 mod groups;
@@ -278,7 +280,9 @@ fn row_view(row: &Row, content: f32, cx: &mut Context<Shell>) -> Stateful<Div> {
             .child(
                 progress_bar(row.done, theme::SUCCESS)
                     .w(px(84.))
-                    .flex_none(),
+                    .flex_none()
+                    // Unknown: the room stays, the empty bar does not.
+                    .when(!has_progress(row) && row.done == 0., |bar| bar.invisible()),
             )
             .child(muted(row.progress.clone()).whitespace_nowrap()),
     )
