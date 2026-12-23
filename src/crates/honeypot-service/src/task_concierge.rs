@@ -35,10 +35,12 @@ use crate::error::ApiError;
 #[cfg(doc)]
 use tools::check_quote;
 
+mod messages;
 mod prompt;
 mod tools;
 mod wake;
 
+use messages::Messages;
 use prompt::{agent_named, human_texts, prompt};
 pub use tools::{is_wake, tool};
 use wake::{say, start};
@@ -92,8 +94,10 @@ stop. Do nothing else.
 `read_document` and `read_result` give more when the state is not enough.
 - An instruction or information for the agents: hand it over with `message_agent`, complete, to \
 the agent it concerns; to the agent in charge when it is about the whole task or when you \
-hesitate. Then say in one line with `reply` who has it.
+hesitate. The human sees who got it: do not repeat it with `reply`.
 - New work goes to the agent in charge, which decides how to split it.
+- Each message has a name (`M1`). Give in `messages` those a call handles, and only those: \
+HoneyPot hands every message you leave to the agent in charge.
 
 ## A question of an agent
 - Answer with `answer_question` only if the answer is already written: in the description or \
@@ -143,7 +147,10 @@ struct Question {
 
 #[derive(Clone)]
 enum News {
-    Message(String),
+    Message {
+        id: String,
+        text: String,
+    },
     Question(RequestId),
     Stuck {
         execution: ExecutionId,
@@ -156,9 +163,8 @@ struct Wake {
     news: Vec<News>,
     /// The questions as the prompt names them.
     labels: BTreeMap<String, RequestId>,
+    messages: Messages,
     actions: u32,
-    /// It wrote to the human or to an agent.
-    spoke: bool,
 }
 
 impl Desks {
@@ -215,15 +221,16 @@ pub fn attends(core: &Core, record: &TaskRecord) -> bool {
 
 /// The human wrote to the task.
 pub fn message(core: &Arc<Core>, task: &TaskId, text: String) -> Result<(), ApiError> {
+    let id = honeypot_engine::messages::new_message_id();
     core.append_task(
         task,
         TaskEvent::MessagePosted {
-            id: honeypot_engine::messages::new_message_id(),
+            id: id.clone(),
             by: Actor::Human,
             text: text.clone(),
         },
     )?;
-    add(core, task, News::Message(text));
+    add(core, task, News::Message { id, text });
     start(core, task);
     Ok(())
 }

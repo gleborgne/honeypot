@@ -9,6 +9,7 @@ use honeypot_core::{Actor, AgentRef, HumanAnswer, TaskId};
 use honeypot_engine::ConciergeToolError;
 use jiff::Timestamp;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use super::{News, STUCK_LOG_EVENTS};
@@ -250,11 +251,18 @@ pub(super) fn prompt(
         .tasks
         .get(task)
         .ok_or_else(|| crate::api::unknown_task(task))?;
-    let (news, labels) = {
+    let (news, labels, names) = {
         let desks = lock(&core.desks.desks);
         let wake = desks.get(task).and_then(|d| d.wake.as_ref());
-        wake.map(|w| (w.news.clone(), w.labels.clone()))
-            .unwrap_or_default()
+        wake.map(|w| {
+            let named = w.news.iter().filter_map(|n| match n {
+                News::Message { id, .. } => Some((id.clone(), w.messages.label_of(id)?.to_owned())),
+                _ => None,
+            });
+            let names: HashMap<String, String> = named.collect();
+            (w.news.clone(), w.labels.clone(), names)
+        })
+        .unwrap_or_default()
     };
     // Who asked what, in the order of the labels.
     let asked: Vec<(String, AgentRef, String, Vec<String>)> = labels
@@ -374,10 +382,11 @@ pub(super) fn prompt(
     out.push_str("\n# News\n");
     for item in &news {
         match item {
-            News::Message(text) => {
+            News::Message { id, text } => {
                 let _ = write!(
                     out,
-                    "\n- The human wrote to the task:\n\n{}\n",
+                    "\n- {}. The human wrote to the task:\n\n{}\n",
+                    names.get(id).map_or("?", String::as_str),
                     quoted(text)
                 );
             }

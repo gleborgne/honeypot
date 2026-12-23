@@ -1,6 +1,7 @@
 //! One wake-up of the concierge of a task: start, run, end, and what it says.
 
 use crate::api::{hand_over, recipient};
+use crate::concierge::excerpt;
 use crate::core::{Core, lock};
 use crate::error::ApiError;
 use honeypot_core::concierge::ConciergeEvent;
@@ -9,7 +10,12 @@ use honeypot_engine::{ConciergeOutcome, ConciergeRun};
 use jiff::Timestamp;
 use std::sync::Arc;
 
-use super::{News, SLOT_WAIT, WAKE_MAX, WAKE_PREFIX, Wake, agent_now, is_pending, prompt, release};
+use super::{
+    Messages, News, SLOT_WAIT, WAKE_MAX, WAKE_PREFIX, Wake, agent_now, is_pending, prompt, release,
+};
+
+/// Longest part of a message that a notice repeats.
+const NOTICE_CHARS: usize = 200;
 
 /// Starts a wake-up when there are news and none runs.
 pub(super) fn start(core: &Arc<Core>, task: &TaskId) {
@@ -38,7 +44,12 @@ pub(super) fn start(core: &Arc<Core>, task: &TaskId) {
             News::Question(request) => Some(request.clone()),
             _ => None,
         });
+        let written = news.iter().filter_map(|n| match n {
+            News::Message { id, text } => Some((id.clone(), text.clone())),
+            _ => None,
+        });
         desk.wake = Some(Wake {
+            messages: Messages::new(written),
             id: id.clone(),
             labels: questions
                 .enumerate()
@@ -46,7 +57,6 @@ pub(super) fn start(core: &Arc<Core>, task: &TaskId) {
                 .collect(),
             news,
             actions: 0,
-            spoke: false,
         });
         desk.seen.replace(core.now())
     };
@@ -130,32 +140,25 @@ fn finish(core: &Core, task: &TaskId) {
     };
     let left: Vec<RequestId> = wake.labels.into_values().collect();
     release(core, task, &left);
-    let messages: Vec<&str> = wake
-        .news
-        .iter()
-        .filter_map(|n| match n {
-            News::Message(text) => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    if wake.spoke || messages.is_empty() {
-        return;
-    }
-    let text = messages.join("\n\n");
-    let board = core.board();
-    let to = board.tasks.get(task).and_then(|r| recipient(core, r));
-    let sent = to.is_some_and(|to| match hand_over(core, &to, text) {
-        Ok(()) => true,
-        Err(e) => {
-            tracing::warn!(%task, error = %e.message, "cannot hand over a message to the task");
-            false
+    // One by one: a message no agent takes does not hold back the others.
+    for message in wake.messages.left() {
+        let board = core.board();
+        let to = board.tasks.get(task).and_then(|r| recipient(core, r));
+        let sent = to.is_some_and(|to| {
+            let sent = hand_over(core, &to, message.text.clone());
+            if let Err(e) = &sent {
+                tracing::warn!(%task, message = %message.id, error = %e.message, "cannot hand over a message to the task");
+            }
+            sent.is_ok()
+        });
+        if sent {
+            continue;
         }
-    });
-    if !sent {
-        let text =
-            honeypot_i18n::translate_in(&core.concierge.language(), "concierge.task.nobody", &[]);
+        let about = [("message", excerpt(&message.text, NOTICE_CHARS))];
+        let locale = core.concierge.language();
+        let text = honeypot_i18n::translate_in(&locale, "concierge.task.nobody", &about);
         if let Err(e) = say(core, task, text) {
-            tracing::warn!(%task, error = %e.message, "cannot write in the thread of a task");
+            tracing::warn!(%task, message = %message.id, error = %e.message, "cannot write in the thread of a task");
         }
     }
 }

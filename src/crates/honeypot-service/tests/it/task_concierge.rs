@@ -297,6 +297,60 @@ async fn a_message_it_forgets_goes_to_the_agent_in_charge() {
     s.service.shutdown();
 }
 
+/// Two messages in one wake-up, the first one written while another wake-up ran.
+async fn two_messages(s: &Setup) -> Puppet {
+    s.write("Hello.").await;
+    let first = s.puppets.wait("concierge", 0).await;
+    s.write("Where are we?").await;
+    s.write("Also look at the images.").await;
+    first.ok("reply", json!({ "text": "Hello!" })).await;
+    first.end_turn();
+    s.puppets.wait("concierge", 1).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_to_one_message_does_not_settle_the_other() {
+    let env = Env::new();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    let concierge = two_messages(&s).await;
+    let prompt = concierge.prompts().remove(0);
+    assert!(prompt.contains("- M2. The human wrote"), "{prompt}");
+
+    // It has to say which one it answers: nothing goes out before.
+    let refused = concierge
+        .refused("reply", json!({ "text": "Half way." }))
+        .await;
+    assert!(refused.contains("M1, M2"), "{refused}");
+    let to_first = json!({ "text": "Half way.", "messages": ["M1"] });
+    concierge.ok("reply", to_first).await;
+    concierge.end_turn();
+
+    heard(&s.lead, "Also look at the images.").await;
+    let prompts = s.lead.prompts().join("\n");
+    assert!(!prompts.contains("Where are we?"), "{prompts}");
+    assert!(!prompts.contains("Hello."), "{prompts}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_an_agent_refuses_goes_to_the_agent_in_charge() {
+    let env = Env::new();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    let concierge = two_messages(&s).await;
+    let ok = json!({ "agent": "r1/fake-analyst-2", "text": "Where are we?", "messages": ["M1"] });
+    concierge.ok("message_agent", ok).await;
+    // No such agent in the run: the engine refuses.
+    let gone = json!({ "agent": "r1/dev-9", "text": "The images.", "messages": ["M2"] });
+    concierge.refused("message_agent", gone).await;
+    // Saying that it went well changes nothing.
+    let claim = json!({ "text": "The developer has it.", "messages": ["M2"] });
+    concierge.ok("reply", claim).await;
+    concierge.end_turn();
+    heard(&s.lead, "Also look at the images.").await;
+    assert!(!s.lead.prompts().join("\n").contains("Where are we?"));
+    s.service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_task_works_without_it() {
     let env = Env::new();

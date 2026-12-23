@@ -12,8 +12,8 @@ use honeypot_engine::ConciergeToolError;
 use serde_json::{Value, json};
 
 use super::{
-    Desk, MAX_ACTIONS, MAX_RESULT_CHARS, MAX_TEXT_BYTES, MIN_QUOTE_CHARS, News, WAKE_PREFIX,
-    agent_named, human_texts, release, say,
+    Desk, MAX_ACTIONS, MAX_RESULT_CHARS, MAX_TEXT_BYTES, MIN_QUOTE_CHARS, News, WAKE_PREFIX, Wake,
+    agent_named, human_texts, messages::By, release, say,
 };
 
 pub fn is_wake(wake: &str) -> bool {
@@ -114,26 +114,57 @@ pub fn tool(
         }
         "reply" => {
             let text = text_arg(args)?;
-            count_action(core, &task, true)?;
-            say(core, &task, text).map_err(|e| failed(&e))?;
-            Ok(json!({ "ok": true }))
+            handling(core, &task, args, By::Reply, || {
+                say(core, &task, text).map_err(|e| failed(&e))
+            })
         }
         other => Err(ConciergeToolError::NotFound(format!("tool {other}"))),
     }
 }
 
 /// Takes one of the actions of the wake-up.
-fn count_action(core: &Core, task: &TaskId, speaks: bool) -> Result<(), ConciergeToolError> {
-    let mut desks = lock(&core.desks.desks);
-    let wake = desks.get_mut(task).and_then(|d| d.wake.as_mut());
+fn count_action(wake: Option<&mut Wake>) -> Result<&mut Wake, ConciergeToolError> {
     let Some(wake) = wake.filter(|w| w.actions < MAX_ACTIONS) else {
         return Err(ConciergeToolError::Failed(
             "too many messages in one wake-up: stop here".to_owned(),
         ));
     };
     wake.actions += 1;
-    wake.spoke |= speaks;
-    Ok(())
+    Ok(wake)
+}
+
+/// Sends something about messages of the human, then writes down what became of them. All
+/// under the lock: a wake-up that ends meanwhile sees each message as handled or as left, and
+/// no message goes twice.
+fn handling(
+    core: &Core,
+    task: &TaskId,
+    args: &Value,
+    by: By,
+    send: impl FnOnce() -> Result<(), ConciergeToolError>,
+) -> Result<Value, ConciergeToolError> {
+    let names: Option<Vec<String>> = serde_json::from_value(args["messages"].clone())
+        .map_err(|e| ConciergeToolError::Invalid(format!("messages: {e}")))?;
+    let mut desks = lock(&core.desks.desks);
+    let wake = desks.get_mut(task).and_then(|d| d.wake.as_mut());
+    let wake = wake.ok_or_else(|| ConciergeToolError::Invalid("this wake-up is over".into()))?;
+    let which = wake
+        .messages
+        .named(names.as_deref(), wake.news.len() == 1)
+        .map_err(ConciergeToolError::Invalid)?;
+    let wake = count_action(Some(wake))?;
+    match send() {
+        Ok(()) => {
+            wake.messages.done(&which, by);
+            Ok(json!({ "ok": true }))
+        }
+        Err(e) => {
+            if by == By::Forward {
+                wake.messages.refused(&which);
+            }
+            Err(e)
+        }
+    }
 }
 
 fn labelled(core: &Core, task: &TaskId, label: &str) -> Result<RequestId, ConciergeToolError> {
@@ -209,11 +240,12 @@ pub(super) fn message_agent(
              `answer_question` or `leave_to_human`"
         )));
     }
-    count_action(core, task, true)?;
-    core.engine
-        .send_concierge_message(&agent.execution, &agent.agent, text)
-        .map_err(|e| ConciergeToolError::Failed(e.to_string()))?;
-    Ok(json!({ "ok": true }))
+    handling(core, task, args, By::Forward, || {
+        core.engine
+            .send_concierge_message(&agent.execution, &agent.agent, text)
+            .map(|_| ())
+            .map_err(|e| ConciergeToolError::Failed(e.to_string()))
+    })
 }
 
 pub(super) fn answer_question(
@@ -248,9 +280,9 @@ pub(super) fn answer_question(
         }
     };
     check_quote(quote, &texts, from == SourceKind::Human)?;
-    count_action(core, task, false)?;
     // Under the lock: either the concierge answers, or the human has the question.
     let mut desks = lock(&core.desks.desks);
+    count_action(desks.get_mut(task).and_then(|d| d.wake.as_mut()))?;
     let question = desks
         .get_mut(task)
         .and_then(|d| d.questions.get_mut(&request))
