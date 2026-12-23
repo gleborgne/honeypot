@@ -162,6 +162,8 @@ app_icons! {
     Waiting,
     Width,
     StopTurn,
+    // Empties the screen of a terminal.
+    Erase,
     SignIn,
     Spinner,
 }

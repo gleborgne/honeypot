@@ -33,6 +33,9 @@ impl Shell {
             self.new_task.forget_focus();
             self.take_focus(None, window, cx);
         }
+        if self.route == Route::Thread && route != Route::Thread {
+            thread::let_go(self, window, cx);
+        }
         self.route = route;
         self.project_menu = false;
         self.open_menu = None;

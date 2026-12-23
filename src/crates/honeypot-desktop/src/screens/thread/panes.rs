@@ -4,24 +4,30 @@ use gpui_kit::*;
 
 use super::{
     agent, agent_search, documents, file_editor, file_page, home, open_tab, reload, tab_bar,
+    terminal, terminal_screen,
 };
 use crate::app::{Shell, primary};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::{Tab, Tabs};
 
-actions!(thread, [CloseTab, NextTab, PreviousTab, Find]);
+actions!(thread, [CloseTab, NextTab, PreviousTab, Find, NewTerminal]);
 
 /// Ctrl+W closes the tab, Ctrl+Tab goes round the tabs of the pane, Ctrl+F searches in the
-/// conversation of an agent.
+/// conversation of an agent, Ctrl+T opens a terminal. A terminal keeps Ctrl+W for its shell:
+/// Ctrl+Shift+W closes any tab.
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     let ctx = Some("Thread");
-    vec![
+    let mut keys = vec![
         KeyBinding::new(primary!("w"), CloseTab, ctx),
+        KeyBinding::new(primary!("shift-w"), CloseTab, ctx),
+        KeyBinding::new(primary!("t"), NewTerminal, ctx),
         KeyBinding::new(primary!("f"), Find, ctx),
         KeyBinding::new("ctrl-tab", NextTab, ctx),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, ctx),
-    ]
+    ];
+    keys.extend(terminal_screen::key_bindings());
+    keys
 }
 
 pub(super) fn on_keys(page: Div, cx: &mut Context<Shell>) -> Div {
@@ -35,6 +41,7 @@ pub(super) fn on_keys(page: Div, cx: &mut Context<Shell>) -> Div {
             agent_search::open(this, &tab, window, cx);
         }
     }))
+    .on_action(cx.listener(|this, _: &NewTerminal, _, cx| terminal::open_new(this, cx)))
     .on_action(cx.listener(|this, _: &NextTab, _, cx| change(this, |tabs| tabs.step(1), cx)))
     .on_action(cx.listener(|this, _: &PreviousTab, _, cx| change(this, |tabs| tabs.step(-1), cx)))
 }
@@ -53,6 +60,11 @@ pub(super) fn tab_id(tab: &Tab) -> SharedString {
         Tab::Agent(agent) => format!("page-agent-{}-{}", agent.execution, agent.agent).into(),
         Tab::Document(name) => format!("page-document-{name}").into(),
         Tab::File { place, path } => format!("page-file-{place}-{path}").into(),
+        Tab::Terminal {
+            place,
+            folder,
+            number,
+        } => format!("page-terminal-{place}-{number}-{folder}").into(),
     }
 }
 
@@ -111,6 +123,7 @@ fn pane_view(
             let closed = row.task.closed_at.is_some();
             file_page::render(shell, &tab, place, path, closed, cx)
         }
+        Tab::Terminal { .. } => terminal::render(shell, &tab, cx).into_any_element(),
     };
     div()
         .id(("pane", pane))

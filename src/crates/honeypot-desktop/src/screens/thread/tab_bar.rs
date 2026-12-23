@@ -5,6 +5,7 @@ use gpui_kit::*;
 use super::file_editor::{close_tab, is_dirty};
 use super::page_parts::agent_state;
 use super::panes::{change, shows, tab_id};
+use super::terminal;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -91,6 +92,7 @@ pub(super) fn tab_bar(
             .px(px(4.))
             .border_b_1()
             .border_color(c(theme::BORDER))
+            .children(terminal::new_button(shell, pane, cx))
             .children(split)
             .children(join),
     )
@@ -168,6 +170,10 @@ fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<u32>) {
             let dot = is_dirty(shell, tab, cx).then_some(theme::WRITE);
             (AppIcon::Ide, name.to_owned(), dot)
         }
+        Tab::Terminal { .. } => {
+            let (name, _, dot) = terminal::face(shell, tab, cx).unwrap_or_default();
+            (AppIcon::Terminal, name, dot)
+        }
     }
 }
 
@@ -212,5 +218,6 @@ fn open_tab_view(
             cx.listener(move |this, _, window, cx| close_tab(this, &middle, window, cx)),
         )
         .on_click(shows(tab, cx));
-    with_tooltip(view, name.into())
+    let tip = terminal::face(shell, tab, cx).map_or_else(|| name.into(), |(_, tip, _)| tip);
+    with_tooltip(view, tip)
 }

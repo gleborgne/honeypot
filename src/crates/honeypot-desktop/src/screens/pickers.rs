@@ -38,6 +38,8 @@ pub enum Menu {
     Model(EntityId),
     /// How wide the conversations are, from the page of this agent.
     Width(u64),
+    /// Where to open a terminal, from the tabs of this pane.
+    Terminal(usize),
     /// The models of a harness.
     Models(ModelPlace),
     /// What can be done on a line of the Projects view.

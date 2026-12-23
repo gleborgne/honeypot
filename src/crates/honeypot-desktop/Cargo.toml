@@ -1,7 +1,7 @@
 # HoneyPot desktop app (GPUI). Standalone workspace: excluded from src/Cargo.toml,
 # built from this directory with `cargo build`.
 [workspace]
-members = ["../honeypot-ui", "../honeypot-mermaid", "../honeypot-syntax"]
+members = ["../honeypot-ui", "../honeypot-mermaid", "../honeypot-syntax", "../honeypot-terminal"]
 
 [workspace.dependencies]
 # Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
@@ -24,6 +24,7 @@ honeypot-client = { path = "../honeypot-client" }
 honeypot-view = { path = "../honeypot-view" }
 honeypot-ui = { path = "../honeypot-ui" }
 honeypot-syntax = { path = "../honeypot-syntax" }
+honeypot-terminal = { path = "../honeypot-terminal" }
 tray-icon = "=0.27.0"
 # OS notifications (WinRT toasts on Windows, Notification Center, D-Bus). See src/notify.rs.
 notify-rust = "=4.19.0"

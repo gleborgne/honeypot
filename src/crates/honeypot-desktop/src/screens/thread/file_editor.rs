@@ -8,6 +8,7 @@ use honeypot_core::TaskId;
 
 use super::page_parts::PAGE_SIDE;
 use super::panes::change;
+use super::terminal;
 use crate::app::{Shell, primary};
 use crate::screens::description::{spawn, unsaved_dot};
 use honeypot_client::{ClientError, FileContent};
@@ -272,6 +273,8 @@ pub(super) fn close_tab(
 ) {
     if draft(shell, tab).is_some() {
         ask_leave(shell, tab, true, window, cx);
+    } else if matches!(tab, Tab::Terminal { .. }) {
+        terminal::close(shell, tab, cx);
     } else {
         change(shell, |tabs| tabs.close(tab), cx);
     }

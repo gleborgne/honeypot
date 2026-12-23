@@ -6,7 +6,7 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use crate::app::{Route, Shell};
-use crate::screens::description;
+use crate::screens::{description, thread};
 use honeypot_client::ClientError;
 use honeypot_client::board::{DeletionPreview, RiskKind, WorkAtRisk};
 use honeypot_ui::components::*;
@@ -99,11 +99,16 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     dialog.error = None;
     let task = dialog.task.clone();
     let sent = task.clone();
+    // Its folders can go only when no shell stands in them.
+    let stopped = thread::stop_all(shell, &task, cx);
     description::spawn(
         shell,
         window,
         cx,
-        move |client| client.delete_task(&sent, &token),
+        move |client| {
+            stopped();
+            client.delete_task(&sent, &token)
+        },
         move |shell, result, window, cx| {
             match result {
                 Ok(report) => {
@@ -260,6 +265,10 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
             close,
         ))
         .child(body(dialog))
+        .children(
+            (!done && thread::runs_in(shell, &dialog.task, cx))
+                .then(|| div().child(tr("ui.terminal.with_task"))),
+        )
         .children(dialog.error.clone().map(|error| {
             div()
                 .text_color(c(theme::DANGER))

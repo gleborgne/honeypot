@@ -10,7 +10,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
-use super::{open_tab, reload};
+use super::{open_tab, reload, terminal};
 use crate::app::Shell;
 use honeypot_client::{ClientError, FolderEntry, FoundFile, PlaceFileChange, PlaceKind};
 use honeypot_ui::components::*;
@@ -344,8 +344,10 @@ fn terminal_icon(
     cx: &mut Context<Shell>,
 ) -> Option<Stateful<Div>> {
     let (place, folder) = &row.spot;
-    let place = shell.thread.places.iter().find(|p| p.id == *place)?;
-    let (dir, folder) = (place.path.clone(), folder.clone());
+    if !shell.thread.places.iter().any(|p| p.id == *place) {
+        return None;
+    }
+    let (place, folder) = (place.clone(), folder.clone());
     let button = icon_button(
         ("file-terminal", ix),
         AppIcon::Terminal,
@@ -355,10 +357,7 @@ fn terminal_icon(
     .on_click(cx.listener(move |this, _, _, cx| {
         // Not a click on the line: the folder stays as it is.
         cx.stop_propagation();
-        this.store.error = crate::opener::open_terminal_in(&dir, &folder)
-            .err()
-            .map(Into::into);
-        cx.notify();
+        terminal::open_in(this, &place, &folder, cx);
     }));
     Some(match row.kind {
         RowKind::Place(_) => button,

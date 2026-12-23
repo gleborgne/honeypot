@@ -169,6 +169,7 @@ app_icons! {
     Waiting => Clock,
     Width => MoveHorizontal,
     StopTurn => Square,
+    Erase => Eraser,
     SignIn => LogIn,
     Spinner => LoaderCircle,
 }

@@ -197,6 +197,8 @@ impl Render for Shell {
                     ),
             );
         }
+        // Asked from the tray too, whatever is on screen.
+        root = root.children(thread::quit_dialog(self, cx));
         if self.open_menu.is_some() {
             // Above the dialogs, whose forms have menus; the menu itself is drawn after it.
             root = root.child(

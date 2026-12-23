@@ -85,6 +85,7 @@ use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::mock::MockClient;
 use honeypot_ui::i18n::tr;
+use screens::thread::Leave;
 use service_process::Supervisor;
 
 /// What the windows need to build a shell. Lives as long as the process (the tray keeps it alive).
@@ -104,6 +105,11 @@ struct Config {
 }
 
 impl Global for Config {}
+
+/// The shell of the main window, asked before the app quits.
+struct MainShell(WeakEntity<Shell>);
+
+impl Global for MainShell {}
 
 #[derive(Default)]
 struct Args {
@@ -193,10 +199,39 @@ fn show_window(cx: &mut App) {
             shell
         })
     });
-    if let Err(error) = opened {
-        eprintln!("honeypot-desktop: cannot open the window: {error}");
+    match opened {
+        Ok((handle, shell)) => {
+            cx.set_global(MainShell(shell.downgrade()));
+            let asked = shell.downgrade();
+            let _ = handle.update(cx, |_, window, cx| {
+                window.on_window_should_close(cx, move |_, cx| {
+                    let may = asked.update(cx, |shell, cx| {
+                        screens::thread::may_leave(shell, Leave::Window, cx)
+                    });
+                    may.unwrap_or(true)
+                });
+            });
+        }
+        Err(error) => eprintln!("honeypot-desktop: cannot open the window: {error}"),
     }
     cx.activate(true);
+}
+
+/// "Quit" of the tray: at once, unless a command runs in a terminal.
+fn quit(service: &Supervisor, cx: &mut App) {
+    let shell = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
+    let may = shell.is_none_or(|shell| {
+        shell.update(cx, |shell, cx| {
+            screens::thread::may_leave(shell, Leave::App, cx)
+        })
+    });
+    if may {
+        // The service the app started stops with it, cleanly.
+        service.shutdown_managed();
+        cx.quit();
+    } else {
+        show_window(cx);
+    }
 }
 
 /// The tray icon: the HoneyPot logo, decoded from the embedded 32 px PNG.
@@ -229,6 +264,7 @@ fn main() {
         let (state, ready) = demo::startup_service(args.screen.as_deref());
         harness_check::set_fixed(demo::mock_harnesses(args.screen.as_deref()));
         harness_models::set_mock();
+        screens::thread::set_demo_terminals();
         // Some screens need a demo in a given state (nothing waits, a review without verdict).
         args.screen = args.screen.map(|s| demo::canonical(&s).to_owned());
         screens::catalog_kit::set_demo(args.screen.clone());
@@ -340,9 +376,7 @@ fn main() {
                         if event.id == show_id {
                             cx.update(show_window);
                         } else if event.id == quit_id {
-                            // The service the app started stops with it, cleanly.
-                            on_quit.shutdown_managed();
-                            cx.update(|cx| cx.quit());
+                            cx.update(|cx| quit(&on_quit, cx));
                         }
                     }
                     while let Ok(event) = TrayIconEvent::receiver().try_recv() {

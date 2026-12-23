@@ -13,6 +13,8 @@ use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
 use super::page_parts::agent_state;
 use super::reading::Reading;
+use super::terminal::Leave;
+use super::terminal_screen::TerminalScreen;
 use crate::app::Shell;
 use crate::harness_check;
 use crate::screens::conversation::{Composer, WriteTo};
@@ -31,6 +33,8 @@ pub struct Page {
     pub(super) source: Source,
     /// The file of the tab is being written.
     pub(super) draft: Option<Draft>,
+    /// Terminal tab: its shell stops when the page goes away.
+    pub(super) terminal: Option<Entity<TerminalScreen>>,
     /// Agent tab: how the human reads the conversation.
     pub(super) reading: Reading,
     /// The whole conversation, not its last part only.
@@ -97,6 +101,10 @@ pub struct ThreadState {
     pub(super) bars: [ScrollHandle; MAX_PANES],
     /// Asked before losing what is written in a file.
     pub leaving: Option<Leaving>,
+    /// Asked before leaving the app while a command runs in a terminal.
+    pub quitting: Option<Leave>,
+    /// The tab the keyboard was given to.
+    pub(super) shown: Option<Tab>,
     pub focus: FocusHandle,
 }
 
@@ -120,6 +128,8 @@ impl ThreadState {
             reveal: false,
             bars: std::array::from_fn(|_| ScrollHandle::new()),
             leaving: None,
+            quitting: None,
+            shown: None,
             focus: cx.focus_handle(),
         }
     }
@@ -149,6 +159,34 @@ impl ThreadState {
         self.places_read = false;
         self.toggled.clear();
         self.leaving = None;
+        self.shown = None;
+    }
+
+    /// The terminals of every task.
+    pub(super) fn terminals(&self) -> impl Iterator<Item = &Entity<TerminalScreen>> {
+        let works = self.kept.values().chain([&self.work]);
+        works.flat_map(|work| work.pages.values().filter_map(|p| p.terminal.as_ref()))
+    }
+
+    pub(super) fn terminals_of(
+        &self,
+        task: &TaskId,
+    ) -> impl Iterator<Item = (&Tab, &Entity<TerminalScreen>)> {
+        let work = if self.task.as_ref() == Some(task) {
+            Some(&self.work)
+        } else {
+            self.kept.get(task)
+        };
+        let pages = work.into_iter().flat_map(|work| &work.pages);
+        pages.filter_map(|(tab, page)| Some((tab, page.terminal.as_ref()?)))
+    }
+
+    /// Closes a tab of any task.
+    pub(super) fn close_in(&mut self, task: &TaskId, tab: &Tab) {
+        if let Some(work) = self.work_of(task) {
+            work.tabs.close(tab);
+            work.pages.remove(tab);
+        }
     }
 
     /// The text fields keep their hint from their creation: made again in the new language.
@@ -190,6 +228,8 @@ impl ThreadState {
 
     /// Changes the tabs, and forgets the pages of the closed ones.
     pub(super) fn change_tabs(&mut self, change: impl FnOnce(&mut Tabs)) {
+        // A terminal it leaves on screen gets the keyboard.
+        self.shown = None;
         change(&mut self.work.tabs);
         let tabs = &self.work.tabs;
         for (tab, page) in &mut self.work.pages {

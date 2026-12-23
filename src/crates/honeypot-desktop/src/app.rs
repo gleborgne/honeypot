@@ -175,7 +175,7 @@ impl Route {
 }
 
 pub struct Shell {
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
     pub store: Store,
     pub route: Route,
     /// Project filter of the header (`None` = all projects).
@@ -341,6 +341,9 @@ impl Shell {
     /// A screen with its own dialog adds one line here, so Esc closes it too.
     pub fn close_top_dialog(&mut self, cx: &App) -> bool {
         if self.lightbox.take().is_some() {
+            return true;
+        }
+        if self.thread.quitting.take().is_some() {
             return true;
         }
         if self.project_menu {

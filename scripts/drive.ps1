@@ -29,6 +29,8 @@
 #                            tab, space, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1 to
 #                            f12, or one letter or digit. No modifier: Ctrl or Shift held is the real keyboard's state,
 #                            which a posted message does not change. Typed text goes through set:, not key:
+#   type:<text>              post characters to the application's window (WM_CHAR), to whatever has the keyboard there, for
+#                            what is not a field: a terminal. A field takes set:
 #   scroll:<pattern>:<n>     turn the mouse wheel n notches over the first element whose name matches (positive: down),
 #                            as messages to the application's window, to bring an element low on a page into view
 #   focus:<pattern>          give the first element whose name matches the accessibility focus (a field)
@@ -87,7 +89,7 @@ public static class WinD { [DllImport("user32.dll")] public static extern bool P
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class WinF { delegate bool CB(IntPtr h, IntPtr l);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", EntryPoint="PostMessageW")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
@@ -245,6 +247,13 @@ try {
         Start-Sleep -Milliseconds 60
         [void][WinF]::PostMessage($main, 0x0101, [IntPtr]$vk, [IntPtr]([int64]0xC0000001 -bor ($scan -shl 16)))   # WM_KEYUP
         "key: $name"
+      }
+      'type' {
+        foreach ($char in $rest.ToCharArray()) {
+          [void][WinF]::PostMessage($main, 0x0102, [IntPtr][int]$char, [IntPtr]1)   # WM_CHAR
+          Start-Sleep -Milliseconds 10
+        }
+        "typed: $rest"
       }
       'scroll' {
         # scroll:<pattern>:<notches> posts mouse wheel messages over the first element whose name matches, as

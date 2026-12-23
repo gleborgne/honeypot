@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 # The GPUI desktop app has its own workspace while the framework is being evaluated
 # (milestone 1): its heavy build stays separate from the core crates.
-exclude = ["crates/honeypot-desktop", "crates/honeypot-ui", "crates/honeypot-mermaid", "crates/honeypot-syntax"]
+exclude = ["crates/honeypot-desktop", "crates/honeypot-ui", "crates/honeypot-mermaid", "crates/honeypot-syntax", "crates/honeypot-terminal"]
 
 [workspace.package]
 version = "0.1.0"
