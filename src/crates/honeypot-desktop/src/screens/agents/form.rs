@@ -4,6 +4,7 @@ use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::*;
 use honeypot_config::model::{AgentDef, Effort, PermissionPolicy};
 use honeypot_core::HarnessKind;
+use honeypot_core::command_line::split_command;
 
 use crate::app::Shell;
 use crate::screens::catalog_kit::*;
@@ -25,6 +26,8 @@ pub(super) struct AgentForm {
     /// What "Always allow" remembered for this agent, less the rules taken out here.
     pub(super) learned: PermissionPolicy,
     pub(super) model: Entity<InputState>,
+    /// The command that starts the agent: shown for the `acp` harness only.
+    pub(super) command: Entity<InputState>,
     pub(super) instructions: Entity<TextareaState>,
     pub(super) skills: Entity<InputState>,
     pub(super) tools_allow: Entity<InputState>,
@@ -71,6 +74,12 @@ impl AgentForm {
             window,
             cx,
         );
+        let command = text_input(
+            def.command.as_deref().unwrap_or_default(),
+            tr("ui.catalog.agent.command_placeholder"),
+            window,
+            cx,
+        );
         let skills = text_input(
             &draft::join_list(&def.skills),
             tr("ui.catalog.agent.list_placeholder"),
@@ -97,6 +106,7 @@ impl AgentForm {
             permissions,
             learned: def.learned_permissions.clone(),
             model,
+            command,
             instructions,
             skills,
             tools_allow,
@@ -115,6 +125,9 @@ impl AgentForm {
         def.fallback = self.fallback.clone();
         let model = value(&self.model);
         def.model = (!model.trim().is_empty()).then(|| model.trim().to_owned());
+        let command = value(&self.command);
+        def.command = (self.harness == HarnessKind::Acp && !command.trim().is_empty())
+            .then(|| command.trim().to_owned());
         let instructions = self.instructions.read(cx).value().to_string();
         def.instructions = (!instructions.trim().is_empty()).then_some(instructions);
         def.skills = draft::split_list(&value(&self.skills));
@@ -174,9 +187,14 @@ impl AgentForm {
             .update(cx, |input, cx| input.set_value(model, window, cx));
     }
 
-    /// Fields the form cannot save as they are: `(category, message)`.
+    /// Fields the form cannot save as they are: `(category or "command", message)`.
     pub(super) fn errors(&self, cx: &App) -> Vec<(&'static str, SharedString)> {
         let mut errors = Vec::new();
+        if self.harness == HarnessKind::Acp
+            && split_command(&self.command.read(cx).value()).is_none()
+        {
+            errors.push(("command", tr("ui.catalog.agent.command_required")));
+        }
         for (category, (choice, patterns)) in PERMISSION_CATEGORIES.iter().zip(&self.permissions) {
             if *choice == PermissionChoice::Patterns
                 && draft::split_list(&patterns.read(cx).value()).is_empty()

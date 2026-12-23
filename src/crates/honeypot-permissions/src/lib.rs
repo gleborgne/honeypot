@@ -298,6 +298,13 @@ fn inside(path: &str, roots: &[PathBuf]) -> bool {
     if path.components().any(|c| c == Component::ParentDir) {
         return false;
     }
+    // Some agents read `~/a` as a file of the home folder, and `file:///a` as `/a`.
+    if let Some(Component::Normal(name)) = path.components().next() {
+        let name = name.to_string_lossy();
+        if name.starts_with('~') || name.eq_ignore_ascii_case("file:") {
+            return false;
+        }
+    }
     // On Windows `/etc/a` and `C:a` are "relative" too, but not to the working directory.
     let rooted = path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_)));
     if !rooted {

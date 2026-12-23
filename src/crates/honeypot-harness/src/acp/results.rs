@@ -6,33 +6,13 @@
 //! ([`super::ToolTranslator::drawn`]).
 
 use std::path::Path;
-use std::time::SystemTime;
 
 use serde_json::{Value, json};
 
 use super::AcpSession;
 use crate::{HarnessEvent, pictures};
 
-/// A tool call whose result has not come.
-pub(super) struct RunningCall {
-    tool: String,
-    input: Value,
-    since: SystemTime,
-}
-
 impl AcpSession {
-    /// Remembers a call, for an agent whose results do not name the pictures they made.
-    pub(super) fn call_started(&mut self, id: &str, tool: &str, input: &Value) {
-        if self.options.tools.is_some() {
-            let call = RunningCall {
-                tool: tool.to_owned(),
-                input: input.clone(),
-                since: SystemTime::now(),
-            };
-            self.running.insert(id.to_owned(), call);
-        }
-    }
-
     /// Emits a `ToolResult` when the update carries a terminal status.
     pub(super) fn maybe_tool_result(&mut self, update: &Value) {
         let status = update.get("status").and_then(Value::as_str);
@@ -43,13 +23,15 @@ impl AcpSession {
             .get("toolCallId")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let call = self.running.remove(id);
+        let at = self.calls.iter().position(|c| c.id == id);
+        let call = at.map(|at| self.calls.remove(at));
         let is_error = status == Some("failed");
         let mut output = output_of(update);
         if !is_error
             && !pictures::has_picture(&output)
             && let (Some(call), Some(tools)) = (call, &self.options.tools)
-            && let Some(file) = tools.drawn(&self.session_id, &call.tool, &call.input, call.since)
+            && let Some((tool, input)) = &call.told
+            && let Some(file) = tools.drawn(&self.session_id, tool, input, call.since)
             && let Some(picture) = pictures::block_of_file(&file)
         {
             output = with_picture(output, picture);

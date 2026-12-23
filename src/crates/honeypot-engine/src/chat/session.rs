@@ -185,6 +185,7 @@ async fn start_session(
     let session_spec = SessionSpec {
         workdir: spec.home.clone(),
         additional_dirs: spec.repos.clone(),
+        command: agent.command.clone(),
         model: applied.model.clone(),
         effort: applied.effort.clone(),
         system_prompt: agent.instructions.clone(),

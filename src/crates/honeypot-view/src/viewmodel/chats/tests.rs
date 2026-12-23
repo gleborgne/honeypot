@@ -173,6 +173,8 @@ fn harness_choices_come_from_the_scheduler() {
         chat_harnesses(&[usage("codex/work"), usage("codex/perso"), usage("claude")]),
         ["codex", "claude"]
     );
+    // Only an agent says which command `acp` starts.
+    assert_eq!(chat_harnesses(&[usage("acp"), usage("pi")]), ["pi"]);
 }
 
 #[test]

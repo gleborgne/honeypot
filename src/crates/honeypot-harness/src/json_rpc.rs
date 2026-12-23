@@ -59,6 +59,16 @@ fn decode(line: &[u8]) -> Option<Incoming> {
 }
 
 pub(crate) async fn read_loop(reader: impl AsyncRead + Unpin, tx: mpsc::UnboundedSender<Incoming>) {
+    read_lines(reader, tx.clone(), decode).await;
+    let _ = tx.send(Incoming::Closed);
+}
+
+/// Sends every line that `decode` reads. Closes `tx` at the end.
+pub(crate) async fn read_lines<T>(
+    reader: impl AsyncRead + Unpin,
+    tx: mpsc::UnboundedSender<T>,
+    decode: impl Fn(&[u8]) -> Option<T>,
+) {
     let mut reader = BufReader::new(reader);
     let mut buf = Vec::new();
     loop {
@@ -75,7 +85,6 @@ pub(crate) async fn read_loop(reader: impl AsyncRead + Unpin, tx: mpsc::Unbounde
             }
         }
     }
-    let _ = tx.send(Incoming::Closed);
 }
 
 /// Writes one message. A broken pipe means the agent is gone.

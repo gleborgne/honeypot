@@ -108,7 +108,7 @@ All Rust code lives in [`src/`](src) (a Cargo workspace):
 | `honeypot-config` | YAML of agents / orchestrations / projects, `validate`, JSON schemas. |
 | `honeypot-git` | Git plumbing: checkpoints, worktrees, branches (through the git CLI). |
 | `honeypot-process` | Supervised child processes: no orphan process. |
-| `honeypot-harness` | Harness contract (ACP-inspired), Claude Code and Codex connectors, fake harness. |
+| `honeypot-harness` | Harness contract (ACP-inspired), connectors (Claude Code, Codex, Antigravity, OpenCode, Pi, any ACP agent), fake harness. |
 | `honeypot-mcp` | Internal MCP server given to every agent HoneyPot launches. |
 | `honeypot-engine` | Orchestration engine and scheduler. |
 | `honeypot-service` | Local service: HTTP and WebSocket API on 127.0.0.1, Bearer token. |

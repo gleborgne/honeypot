@@ -67,6 +67,7 @@ pub fn default_chat_agent(harness: HarnessKind, model: Option<String>) -> Resolv
     ResolvedAgent {
         name: CHAT_AGENT.to_owned(),
         harness,
+        command: None,
         model,
         effort: None,
         instructions: None,

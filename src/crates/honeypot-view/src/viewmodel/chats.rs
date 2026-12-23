@@ -159,12 +159,13 @@ pub const CHAT_AGENT: &str = "chat";
 const DEFAULT_HARNESSES: [&str; 2] = ["claude", "codex"];
 
 /// The harnesses to choose from: those the scheduler knows (`GET /harnesses`; a quota is
-/// `codex/work`, the harness is the part before the slash), else the V1 ones.
+/// `codex/work`, the harness is the part before the slash), else the V1 ones. Not `acp`: its
+/// command is in the file of an agent.
 pub fn chat_harnesses(usage: &[HarnessUsage]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for u in usage {
         let harness = u.name.split('/').next().unwrap_or_default();
-        if !harness.is_empty() && !out.iter().any(|h| h == harness) {
+        if !matches!(harness, "" | "acp") && !out.iter().any(|h| h == harness) {
             out.push(harness.to_owned());
         }
     }

@@ -15,10 +15,12 @@ pub enum HarnessKind {
     Codex,
     /// Antigravity, via `agy` (V1.1).
     Antigravity,
-    /// OpenCode (later).
+    /// OpenCode, via `opencode acp`.
     Opencode,
-    /// Pi (later).
+    /// Pi, via `pi --mode rpc`.
     Pi,
+    /// Any other agent that speaks ACP (Agent Client Protocol): the agent's `command` starts it.
+    Acp,
     /// Fake harness that replays scripted scenarios (tests, demos).
     Fake,
 }
@@ -31,6 +33,7 @@ impl fmt::Display for HarnessKind {
             Self::Antigravity => "antigravity",
             Self::Opencode => "opencode",
             Self::Pi => "pi",
+            Self::Acp => "acp",
             Self::Fake => "fake",
         };
         f.write_str(name)

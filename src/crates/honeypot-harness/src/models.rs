@@ -32,7 +32,8 @@ pub enum ListError {
     /// The command is not on the `PATH`.
     #[error("`{0}` is not installed")]
     NotInstalled(&'static str),
-    /// This harness has no list of models (the fake one).
+    /// This harness has no list of models (the fake one, and an ACP agent HoneyPot does not
+    /// know: the command is in the file of the agent).
     #[error("this harness has no list of models")]
     Unsupported,
     #[error("no answer after {} s", LIST_TIMEOUT.as_secs())]
@@ -54,7 +55,7 @@ pub async fn list(kind: HarnessKind) -> Result<HarnessModels, ListError> {
         HarnessKind::Antigravity => "agy",
         HarnessKind::Opencode => "opencode",
         HarnessKind::Pi => "pi",
-        HarnessKind::Fake => return Err(ListError::Unsupported),
+        HarnessKind::Acp | HarnessKind::Fake => return Err(ListError::Unsupported),
     };
     let path = find_program(program).ok_or(ListError::NotInstalled(program))?;
     list_with(kind, &path).await
@@ -70,7 +71,7 @@ pub async fn list_with(kind: HarnessKind, program: &Path) -> Result<HarnessModel
             HarnessKind::Antigravity => antigravity(spec).await,
             HarnessKind::Opencode => opencode(spec).await,
             HarnessKind::Pi => pi(spec).await,
-            HarnessKind::Fake => Err(ListError::Unsupported),
+            HarnessKind::Acp | HarnessKind::Fake => Err(ListError::Unsupported),
         }
     };
     // Dropping the question kills the process tree, on a timeout too.

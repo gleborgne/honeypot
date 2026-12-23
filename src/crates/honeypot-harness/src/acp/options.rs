@@ -14,13 +14,20 @@ pub enum ResumeMethod {
     Load,
     /// `session/resume`: no replay.
     Resume,
+    /// The one the agent declares in `initialize`; an agent that declares none cannot resume.
+    Declared,
 }
 
 impl ResumeMethod {
-    pub(super) fn method(self) -> &'static str {
+    /// The method to call, given the `agentCapabilities` of the agent.
+    pub(super) fn method(self, capabilities: &Value) -> Option<&'static str> {
+        let resumes = !capabilities["sessionCapabilities"]["resume"].is_null();
         match self {
-            Self::Load => "session/load",
-            Self::Resume => "session/resume",
+            Self::Load => Some("session/load"),
+            Self::Resume => Some("session/resume"),
+            Self::Declared if resumes => Some("session/resume"),
+            Self::Declared if capabilities["loadSession"] == true => Some("session/load"),
+            Self::Declared => None,
         }
     }
 }
@@ -43,6 +50,16 @@ pub struct AcpOptions {
     /// `(configId, value)` pairs set with `session/set_config_option`, in this order, once
     /// the session is opened or resumed. A refused value fails the start.
     pub config: Vec<(&'static str, String)>,
+    /// The model and the effort, for an agent whose options are found by category
+    /// (`settings.rs`) rather than by an id known in advance.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The input of a call that is still `pending` is not complete: wait for the next message
+    /// about it.
+    pub late_input: bool,
+    /// Refuse to start with an agent that cannot reach an MCP server over HTTP, as HoneyPot's
+    /// own: it would run without HoneyPot's tools.
+    pub needs_http_mcp: bool,
 }
 
 /// Reads the tool calls of one agent.

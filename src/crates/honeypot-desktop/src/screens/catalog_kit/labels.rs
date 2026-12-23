@@ -55,6 +55,7 @@ pub fn harness_label(harness: &str) -> SharedString {
         "antigravity" => "Antigravity".into(),
         "opencode" => "OpenCode".into(),
         "pi" => "Pi".into(),
+        "acp" => tr("ui.catalog.agent.acp"),
         other => other.to_owned().into(),
     }
 }

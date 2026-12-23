@@ -37,7 +37,7 @@ fn effort_label(effort: Option<&str>) -> SharedString {
     }
 }
 
-/// The text field of the model with the button of its list. `pick` gets the model chosen in
+/// The text field of the model with the button of its list, when the harness has one. `pick` gets the model chosen in
 /// the list, empty for the default of the harness.
 pub fn model_field(
     place: ModelPlace,
@@ -47,6 +47,9 @@ pub fn model_field(
     pick: fn(&mut Shell, String, &mut Window, &mut Context<Shell>),
     cx: &mut Context<Shell>,
 ) -> Div {
+    if !harness_models::has_list(harness) {
+        return div().child(Input::new(input));
+    }
     harness_models::ensure(harness, cx);
     let menu = Menu::Models(place);
     let asked = harness.to_owned();
