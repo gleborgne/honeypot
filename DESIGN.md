@@ -199,6 +199,7 @@ disagree, this file wins.
 | `success` | `#2F7D4F` | Done steps, "running fine" dot; chip bg `#E3F1E8`, chip text `#1F5A37` |
 | `danger` | `#9A2C20` | Destructive buttons (border `#E0B4AE`), errors; bg `#FBECEA` |
 | `read` | `#C9CDD5` | "Reads" blocks in agent lanes |
+| `code-type` / `code-function` | `#6B3FA0` / `#0B5F6E` | Types and functions in source code. The other words reuse a token: keywords `write`, strings `success` text, comments `text-subtle`, values `link`, properties `running` text |
 
 ## Typography
 

@@ -1,12 +1,13 @@
 # HoneyPot desktop app (GPUI). Standalone workspace: excluded from src/Cargo.toml,
 # built from this directory with `cargo build`.
 [workspace]
-members = ["../honeypot-ui", "../honeypot-mermaid"]
+members = ["../honeypot-ui", "../honeypot-mermaid", "../honeypot-syntax"]
 
 [workspace.dependencies]
 # Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).
-# `tree-sitter-markdown`: highlighting of the task description editor (Markdown).
-gpui-kit = { version = "=0.12.0", features = ["tree-sitter-markdown"] }
+# `syntect`: colours in the editors (Markdown, YAML) and in the code blocks of Markdown texts. It
+# only works without any `tree-sitter` feature. Same library as `honeypot-syntax` (code files).
+gpui-kit = { version = "=0.12.0", features = ["syntect"] }
 
 [package]
 name = "honeypot-desktop"
@@ -22,6 +23,7 @@ gpui-kit.workspace = true
 honeypot-client = { path = "../honeypot-client" }
 honeypot-view = { path = "../honeypot-view" }
 honeypot-ui = { path = "../honeypot-ui" }
+honeypot-syntax = { path = "../honeypot-syntax" }
 tray-icon = "=0.27.0"
 # OS notifications (WinRT toasts on Windows, Notification Center, D-Bus). See src/notify.rs.
 notify-rust = "=4.19.0"
@@ -63,3 +65,9 @@ tempfile = "=3.27.0"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# The colours of code run thousands of regexes: too slow without optimization, even in a debug build.
+[profile.dev.package]
+syntect.opt-level = 3
+fancy-regex.opt-level = 3
+regex-automata.opt-level = 3

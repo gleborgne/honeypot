@@ -36,6 +36,14 @@ pub const DIFF_ADD_BG: u32 = 0xE9F4EC;
 pub const DIFF_ADD_FG: u32 = SUCCESS_TEXT;
 pub const DIFF_DEL_BG: u32 = DANGER_BG;
 pub const DIFF_DEL_FG: u32 = DANGER;
+/// Words of the source code. Each one stays readable on the green and red of a diff.
+pub const CODE_KEYWORD: u32 = WRITE;
+pub const CODE_STRING: u32 = SUCCESS_TEXT;
+pub const CODE_COMMENT: u32 = TEXT_SUBTLE;
+pub const CODE_VALUE: u32 = LINK;
+pub const CODE_TYPE: u32 = 0x6B3FA0;
+pub const CODE_FUNCTION: u32 = 0x0B5F6E;
+pub const CODE_PROPERTY: u32 = RUNNING_TEXT;
 /// Decision inbox: question and review icon backgrounds.
 pub const KIND_QUESTION_BG: u32 = 0xE3ECFF;
 pub const KIND_REVIEW_BG: u32 = 0xEDE6FF;

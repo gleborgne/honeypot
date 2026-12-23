@@ -6,6 +6,7 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionId, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
+use crate::code_colors::CodeColors;
 use crate::screens::conversation::{Composer, WriteTo};
 use crate::screens::lifecycle::LifecycleState;
 use crate::store::Store;
@@ -58,6 +59,7 @@ pub struct CockpitState {
     log_scroll: UniformListScrollHandle,
     log_focus: FocusHandle,
     diff_lines: Vec<DiffLine>,
+    diff_colors: CodeColors,
     diff_scroll: UniformListScrollHandle,
     /// Name and text of the artifact being read.
     artifact: Option<(String, String)>,
@@ -120,6 +122,7 @@ impl CockpitState {
             log_scroll: UniformListScrollHandle::new(),
             log_focus: cx.focus_handle(),
             diff_lines: vec![],
+            diff_colors: CodeColors::default(),
             diff_scroll: UniformListScrollHandle::new(),
             artifact: None,
             message,
@@ -203,7 +206,7 @@ impl CockpitState {
         self.life.reload(&task, store);
         self.entries.clear();
         self.rows.clear();
-        self.diff_lines.clear();
+        let old_lines = std::mem::take(&mut self.diff_lines);
         let Some(id) = self.exec.as_ref().map(|e| e.id.clone()) else {
             return;
         };
@@ -211,10 +214,11 @@ impl CockpitState {
         self.entries = store.keep(log).unwrap_or_default();
         self.rows = self.entries.iter().map(viewmodel::log_row).collect();
         let diff = store.client.diff(&id);
-        self.diff_lines = store
-            .keep(diff)
-            .map(|d| viewmodel::flatten_diff(&d))
-            .unwrap_or_default();
+        let diff = store.keep(diff).unwrap_or_default();
+        self.diff_lines = viewmodel::flatten_diff(&diff);
+        if self.diff_lines != old_lines {
+            self.diff_colors = CodeColors::of_diff(&diff);
+        }
         let sessions = store.client.sessions(&id);
         if let Some(sessions) = store.keep(sessions) {
             self.sessions = sessions;

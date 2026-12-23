@@ -3,6 +3,7 @@
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::code_colors::CodeColors;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trf;
@@ -16,13 +17,19 @@ pub(super) fn diff_tab(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let state = &shell.cockpit;
+    state.diff_colors.start(cx);
     let count = state.diff_lines.len();
     let view = cx.entity();
     let list = uniform_list("diff-rows", count, move |range, _, cx| {
-        let lines = &view.read(cx).cockpit.diff_lines;
-        range
-            .filter_map(|ix| lines.get(ix).map(diff_row_element))
-            .collect::<Vec<_>>()
+        let state = &view.read(cx).cockpit;
+        let row = |ix| {
+            Some(diff_row_element(
+                ix,
+                state.diff_lines.get(ix)?,
+                &state.diff_colors,
+            ))
+        };
+        range.filter_map(row).collect::<Vec<_>>()
     })
     .track_scroll(&state.diff_scroll)
     .flex_1()
@@ -47,7 +54,7 @@ pub(super) fn diff_tab(
         .child(list)
 }
 
-pub fn diff_row_element(line: &DiffLine) -> Div {
+pub fn diff_row_element(ix: usize, line: &DiffLine, colors: &CodeColors) -> Div {
     let (bg, fg) = viewmodel::diff_colors(line.kind);
     let number = |n: Option<u32>| {
         div()
@@ -81,6 +88,10 @@ pub fn diff_row_element(line: &DiffLine) -> Div {
                 .flex_none()
                 .child(viewmodel::diff_sign(line.kind)),
         )
-        .child(line.text.clone());
+        .child(
+            div()
+                .text_color(c(theme::TEXT))
+                .child(colors.text(ix, &line.text)),
+        );
     row
 }

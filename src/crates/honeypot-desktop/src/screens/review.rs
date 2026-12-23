@@ -9,6 +9,7 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use crate::app::Shell;
+use crate::code_colors::CodeColors;
 use crate::screens::cockpit::diff_row_element;
 use crate::screens::diff_split::{self, SplitRow, split_row_element};
 use crate::store::Store;
@@ -33,6 +34,8 @@ use verdict_and_files::{file_list, layout_toggle, verdict_banner};
 pub struct ReviewState {
     review: Option<ReviewView>,
     diff_lines: Vec<DiffLine>,
+    /// The colours of `diff_lines`, also for the side by side view.
+    diff_colors: CodeColors,
     diff_scroll: UniformListScrollHandle,
     /// The same diff, side by side (wide windows).
     split_rows: Vec<SplitRow>,
@@ -59,6 +62,7 @@ impl ReviewState {
         Self {
             review: None,
             diff_lines: vec![],
+            diff_colors: CodeColors::default(),
             diff_scroll: UniformListScrollHandle::new(),
             split_rows: vec![],
             split_scroll: UniformListScrollHandle::new(),
@@ -99,6 +103,7 @@ impl ReviewState {
         if review != self.review {
             let diff = review.as_ref().map(|r| &r.diff);
             self.diff_lines = diff.map(viewmodel::flatten_diff).unwrap_or_default();
+            self.diff_colors = diff.map(CodeColors::of_diff).unwrap_or_default();
             self.unified_starts = diff.map(diff_split::unified_starts).unwrap_or_default();
             (self.split_rows, self.split_starts) =
                 diff.map(diff_split::split_rows).unwrap_or_default();
@@ -286,23 +291,27 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     // Side by side only where both halves keep a readable width.
     let wide = layout::Breakpoint::of(window) == layout::Breakpoint::Wide;
     let split = wide && !shell.review.prefer_unified;
+    shell.review.diff_colors.start(cx);
     let view = cx.entity();
     let diff = (if split {
         let count = shell.review.split_rows.len();
         uniform_list("review-diff-split", count, move |range, _, cx| {
-            let rows = &view.read(cx).review.split_rows;
+            let review = &view.read(cx).review;
             range
-                .filter_map(|ix| rows.get(ix).map(split_row_element))
+                .filter_map(|ix| review.split_rows.get(ix))
+                .map(|row| split_row_element(row, &review.diff_colors))
                 .collect::<Vec<_>>()
         })
         .track_scroll(&shell.review.split_scroll)
     } else {
         let count = shell.review.diff_lines.len();
         uniform_list("review-diff", count, move |range, _, cx| {
-            let lines = &view.read(cx).review.diff_lines;
-            range
-                .filter_map(|ix| lines.get(ix).map(diff_row_element))
-                .collect::<Vec<_>>()
+            let review = &view.read(cx).review;
+            let row = |ix| {
+                let line = review.diff_lines.get(ix)?;
+                Some(diff_row_element(ix, line, &review.diff_colors))
+            };
+            range.filter_map(row).collect::<Vec<_>>()
         })
         .track_scroll(&shell.review.diff_scroll)
     })

@@ -46,6 +46,7 @@
 //! screens at several sizes). Without it the window opens at 1360x860.
 
 mod app;
+mod code_colors;
 mod demo;
 mod editor;
 mod focus;
@@ -277,6 +278,7 @@ fn main() {
         .with_quit_mode(quit_mode)
         .run(move |cx| {
             gpui_kit::init(cx);
+            code_colors::set_editor_colors(cx);
             honeypot_ui::fonts::register(cx);
             // Ctrl+N, Ctrl+1 … Ctrl+4, Esc, and the shortcuts of each screen.
             app::bind_keys(cx);

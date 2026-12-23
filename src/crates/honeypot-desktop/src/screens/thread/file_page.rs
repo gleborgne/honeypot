@@ -10,6 +10,7 @@ use honeypot_core::TaskId;
 use super::file_editor;
 use super::page_parts::PAGE_SIDE;
 use crate::app::Shell;
+use crate::code_colors::CodeColors;
 use honeypot_client::{DiffData, DiffKind, DiffLine, FileContent, PlaceKind};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -26,8 +27,10 @@ use honeypot_view::viewmodel::{diff_colors, diff_sign, diff_totals};
 pub struct Source {
     content: Option<FileContent>,
     lines: Rc<Vec<DiffLine>>,
+    line_colors: Rc<CodeColors>,
     diff: Option<DiffData>,
     changes: Rc<Vec<DiffLine>>,
+    change_colors: Rc<CodeColors>,
     /// A Markdown file, read as a page.
     page: bool,
     /// What the human chose; `None`: the changes when there are some.
@@ -72,8 +75,10 @@ impl Source {
     pub(super) fn forget(&mut self) {
         self.content = None;
         self.lines = Rc::default();
+        self.line_colors = Rc::default();
         self.diff = None;
         self.changes = Rc::default();
+        self.change_colors = Rc::default();
     }
 
     pub(super) fn show_whole(&mut self) {
@@ -87,11 +92,14 @@ pub(super) fn read(shell: &mut Shell, task: &TaskId, tab: &Tab, place: &str, pat
     let content = shell.store.keep(client.file(task, place, path));
     let diff = shell.store.keep(client.file_diff(task, place, path));
     let source = &mut shell.thread.page_mut(tab).source;
+    let mut moved = false;
     if content.is_some() && content != source.content {
         source.lines = Rc::new(match &content {
             Some(FileContent::Text { text }) => source::file_lines(text),
             _ => Vec::new(),
         });
+        source.line_colors = Rc::new(CodeColors::of_file(path, &source.lines));
+        moved = true;
         source.page =
             matches!(&content, Some(FileContent::Text { text }) if model::is_page(path, text));
         source.content = content;
@@ -99,6 +107,11 @@ pub(super) fn read(shell: &mut Shell, task: &TaskId, tab: &Tab, place: &str, pat
     if diff.is_some() && diff != source.diff {
         source.changes = Rc::new(diff.as_ref().map(source::changed_lines).unwrap_or_default());
         source.diff = diff;
+        moved = true;
+    }
+    if moved {
+        let colors = CodeColors::of_changes(path, &source.changes, &source.lines);
+        source.change_colors = Rc::new(colors);
     }
 }
 
@@ -133,12 +146,14 @@ pub(super) fn render(
     };
     let say = |text: SharedString| empty_state_icon(AppIcon::FileRead, text).into_any_element();
     let body = match (shown, content) {
-        (Shown::Changes, _) => lines(tab, source, &source.changes, cx),
+        (Shown::Changes, _) => lines(tab, source, &source.changes, &source.change_colors, cx),
         (_, FileContent::Text { text }) if text.is_empty() => say(tr("ui.thread.file.empty")),
         (Shown::Read, FileContent::Text { text }) => {
             read_page(shell, tab, place, path, model::for_editor(text)).into_any_element()
         }
-        (Shown::Lines, FileContent::Text { .. }) => lines(tab, source, &source.lines, cx),
+        (Shown::Lines, FileContent::Text { .. }) => {
+            lines(tab, source, &source.lines, &source.line_colors, cx)
+        }
         (_, FileContent::Binary) => say(tr("ui.thread.file.binary")),
         (_, FileContent::TooLarge { size }) => {
             let size = format!("{:.1}", *size as f64 / 1_000_000.);
@@ -337,9 +352,11 @@ fn lines(
     tab: &Tab,
     source: &Source,
     lines: &Rc<Vec<DiffLine>>,
+    colors: &Rc<CodeColors>,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let rows = lines.clone();
+    colors.start(cx);
+    let (rows, colors) = (lines.clone(), colors.clone());
     let id = SharedString::from(format!(
         "{}-{:?}",
         super::panes::tab_id(tab),
@@ -350,7 +367,7 @@ fn lines(
         lines.len(),
         cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
             range
-                .filter_map(|ix| rows.get(ix).map(line_view))
+                .filter_map(|ix| Some(line_view(rows.get(ix)?, colors.text(ix, &rows[ix].text))))
                 .collect::<Vec<_>>()
         }),
     )
@@ -366,7 +383,7 @@ fn lines(
     list.into_any_element()
 }
 
-fn line_view(line: &DiffLine) -> Div {
+fn line_view(line: &DiffLine, text: StyledText) -> Div {
     let (bg, fg) = diff_colors(line.kind);
     let row = div()
         .flex()
@@ -378,7 +395,7 @@ fn line_view(line: &DiffLine) -> Div {
         .bg(c(bg))
         .text_color(c(fg));
     if line.kind == DiffKind::Hunk {
-        return row.pl(px(80.)).child(line.text.clone());
+        return row.pl(px(80.)).child(text);
     }
     // A removed line has no place in the file any more.
     let number = line.new_no.map(|n| n.to_string()).unwrap_or_default();
@@ -399,10 +416,5 @@ fn line_view(line: &DiffLine) -> Div {
             .w(px(28.))
             .child(diff_sign(line.kind)),
     )
-    .child(
-        div()
-            .flex_none()
-            .text_color(c(theme::TEXT))
-            .child(line.text.clone()),
-    )
+    .child(div().flex_none().text_color(c(theme::TEXT)).child(text))
 }

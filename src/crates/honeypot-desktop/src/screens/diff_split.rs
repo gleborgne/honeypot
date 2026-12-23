@@ -5,6 +5,7 @@
 
 use gpui_kit::*;
 
+use crate::code_colors::CodeColors;
 use honeypot_client::{DiffData, DiffKind, DiffLine};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel;
@@ -15,6 +16,8 @@ pub struct SplitCell {
     pub number: Option<u32>,
     pub kind: DiffKind,
     pub text: String,
+    /// Its place in the flat diff: the colours are in that order.
+    pub flat: usize,
 }
 
 /// One row of the side-by-side diff.
@@ -33,10 +36,13 @@ pub enum SplitRow {
 pub fn split_rows(diff: &DiffData) -> (Vec<SplitRow>, Vec<usize>) {
     let mut rows = Vec::new();
     let mut starts = Vec::with_capacity(diff.files.len());
+    let mut flat = 0;
     for file in &diff.files {
         starts.push(rows.len());
         rows.push(SplitRow::Header(file.path.clone()));
-        pair_lines(&file.lines, &mut rows);
+        // The path has its own line in the flat diff.
+        pair_lines(&file.lines, flat + 1, &mut rows);
+        flat += 1 + file.lines.len();
     }
     (rows, starts)
 }
@@ -54,7 +60,7 @@ pub fn unified_starts(diff: &DiffData) -> Vec<usize> {
         .collect()
 }
 
-fn pair_lines(lines: &[DiffLine], rows: &mut Vec<SplitRow>) {
+fn pair_lines(lines: &[DiffLine], first: usize, rows: &mut Vec<SplitRow>) {
     let mut removed: Vec<SplitCell> = Vec::new();
     let mut added: Vec<SplitCell> = Vec::new();
     let flush = |removed: &mut Vec<SplitCell>, added: &mut Vec<SplitCell>, rows: &mut Vec<_>| {
@@ -68,7 +74,7 @@ fn pair_lines(lines: &[DiffLine], rows: &mut Vec<SplitRow>) {
             });
         }
     };
-    for line in lines {
+    for (line, flat) in lines.iter().zip(first..) {
         match line.kind {
             DiffKind::Removed => {
                 // A removal after additions starts a new change.
@@ -79,12 +85,14 @@ fn pair_lines(lines: &[DiffLine], rows: &mut Vec<SplitRow>) {
                     number: line.old_no,
                     kind: DiffKind::Removed,
                     text: line.text.clone(),
+                    flat,
                 });
             }
             DiffKind::Added => added.push(SplitCell {
                 number: line.new_no,
                 kind: DiffKind::Added,
                 text: line.text.clone(),
+                flat,
             }),
             DiffKind::Context => {
                 flush(&mut removed, &mut added, rows);
@@ -92,6 +100,7 @@ fn pair_lines(lines: &[DiffLine], rows: &mut Vec<SplitRow>) {
                     number,
                     kind: DiffKind::Context,
                     text: line.text.clone(),
+                    flat,
                 };
                 rows.push(SplitRow::Pair {
                     old: Some(cell(line.old_no)),
@@ -108,7 +117,7 @@ fn pair_lines(lines: &[DiffLine], rows: &mut Vec<SplitRow>) {
 }
 
 /// One row of the side-by-side diff, as tall as a unified diff row.
-pub fn split_row_element(row: &SplitRow) -> Div {
+pub fn split_row_element(row: &SplitRow, colors: &CodeColors) -> Div {
     let base = div()
         .h(px(theme::ROW_HEIGHT))
         .w_full()
@@ -126,14 +135,14 @@ pub fn split_row_element(row: &SplitRow) -> Div {
                 .child(text.clone())
         }
         SplitRow::Pair { old, new } => base
-            .child(side(old.as_ref()))
+            .child(side(old.as_ref(), colors))
             .child(div().w(px(1.)).h_full().flex_none().bg(c(theme::BORDER)))
-            .child(side(new.as_ref())),
+            .child(side(new.as_ref(), colors)),
     }
 }
 
 /// Half a row: line number, sign and text; a missing line is a quiet blank cell.
-fn side(cell: Option<&SplitCell>) -> Div {
+fn side(cell: Option<&SplitCell>, colors: &CodeColors) -> Div {
     let half = div()
         .flex_1()
         .min_w_0()
@@ -167,7 +176,8 @@ fn side(cell: Option<&SplitCell>) -> Div {
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()
-                .child(cell.text.clone()),
+                .text_color(c(theme::TEXT))
+                .child(colors.text(cell.flat, &cell.text)),
         )
 }
 
@@ -238,6 +248,22 @@ mod tests {
         assert_eq!(rows[7], SplitRow::Header("b.rs".into()));
         assert_eq!(numbers(&rows[8]), (None, Some(1)));
         assert_eq!(rows.len(), 9);
+    }
+
+    #[test]
+    fn a_cell_knows_its_line_in_the_flat_diff() {
+        let flat = honeypot_view::viewmodel::flatten_diff(&diff());
+        let (rows, _) = split_rows(&diff());
+        let mut cells = 0;
+        for row in &rows {
+            if let SplitRow::Pair { old, new } = row {
+                for cell in [old, new].into_iter().flatten() {
+                    assert_eq!(flat[cell.flat].text, cell.text);
+                    cells += 1;
+                }
+            }
+        }
+        assert_eq!(cells, 10);
     }
 
     #[test]

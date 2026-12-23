@@ -1,0 +1,91 @@
+%YAML 1.2
+---
+# The collection of two-face has no PowerShell for the pure Rust regexes: this one is ours.
+name: PowerShell
+file_extensions: [ps1, psm1, psd1]
+scope: source.powershell
+contexts:
+  main:
+    - include: code
+  code:
+    - match: '<#'
+      push: block_comment
+    - match: '#.*$'
+      scope: comment.line.powershell
+    - match: '@"\s*$'
+      push: here_expandable
+    - match: "@'\\s*$"
+      push: here_literal
+    - match: '"'
+      push: expandable
+    - match: "'"
+      push: literal
+    - include: variables
+    - match: '\[(?=[A-Za-z_])'
+      push: type_name
+    - match: '(?i)\b(function|filter|class|enum)\s+([\w:-]+)'
+      captures:
+        1: keyword.control.powershell
+        2: entity.name.function.powershell
+    - match: '(?i)(?<![\w.-])(if|elseif|else|switch|foreach|for|while|do|until|try|catch|finally|throw|trap|return|break|continue|exit|param|begin|process|end|dynamicparam|in|using|workflow|parallel|hidden|static|data)(?![\w-])'
+      scope: keyword.control.powershell
+    - match: '(?i)(?<=[\s)\]])-(eq|ne|gt|ge|lt|le|i?(?:not)?like|c?(?:not)?like|i?(?:not)?match|c?(?:not)?match|[ic]?replace|[ic]?split|join|(?:not)?contains|(?:not)?in|and|or|xor|not|is|isnot|as|f|b(?:and|or|xor|not)|sh[lr])\b'
+      scope: keyword.control.powershell
+    - match: '\b[A-Za-z]+-[A-Za-z][\w]*'
+      scope: support.function.powershell
+    - match: '(?<=\s)-{1,2}[A-Za-z][\w-]*'
+      scope: entity.other.attribute-name.powershell
+    - match: '(?i)(?<![\w.])(0x[0-9a-f]+|\d+(\.\d+)?(e[+-]?\d+)?)(kb|mb|gb|tb|pb)?\b'
+      scope: constant.numeric.powershell
+  variables:
+    - match: '(?i)\$(true|false|null)\b'
+      scope: constant.language.powershell
+    - match: '[$@](\{[^}]*\}|((script|global|local|private|using|env):)?[A-Za-z_]\w*|[?^$_])'
+      scope: support.variable.powershell
+  type_name:
+    - meta_content_scope: support.type.powershell
+    - match: '\[\]'
+    - match: '(?=[^\w.,\[\s])'
+      pop: true
+  block_comment:
+    - meta_scope: comment.block.powershell
+    - match: '#>'
+      pop: true
+  literal:
+    - meta_scope: string.quoted.single.powershell
+    - match: "''"
+    - match: "'"
+      pop: true
+  expandable:
+    - meta_scope: string.quoted.double.powershell
+    - match: '`.|""'
+      scope: constant.character.escape.powershell
+    - match: '"'
+      pop: true
+    - include: inside_string
+  here_literal:
+    - meta_scope: string.quoted.other.powershell
+    - match: "^'@"
+      pop: true
+  here_expandable:
+    - meta_scope: string.quoted.other.powershell
+    - match: '^"@'
+      pop: true
+    - include: inside_string
+  inside_string:
+    - match: '\$\('
+      push: sub_expression
+    - include: variables
+  sub_expression:
+    - meta_scope: meta.embedded.powershell
+    - match: '\('
+      push: group
+    - match: '\)'
+      pop: true
+    - include: code
+  group:
+    - match: '\('
+      push: group
+    - match: '\)'
+      pop: true
+    - include: code
