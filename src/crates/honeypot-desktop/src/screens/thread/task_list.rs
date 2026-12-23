@@ -5,6 +5,7 @@ use honeypot_core::TaskId;
 
 use super::board;
 use crate::app::Shell;
+use crate::prefs;
 use crate::screens::board::{counts, group_color, mono_label, projects_text};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -42,7 +43,7 @@ fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut 
 }
 
 /// The unfolded parts of the list, in display order.
-fn listed(shell: &Shell, board: &Board) -> Vec<(ListPart, Vec<Row>)> {
+pub(super) fn listed(shell: &Shell, board: &Board) -> Vec<(ListPart, Vec<Row>)> {
     let rows = |groups: &[Group]| -> Vec<Row> {
         groups
             .iter()
@@ -66,14 +67,15 @@ fn listed(shell: &Shell, board: &Board) -> Vec<(ListPart, Vec<Row>)> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ListPart {
+pub(super) enum ListPart {
     Open,
     Later,
     Done,
 }
 
-/// Unfolds the part of the list that holds the task just opened, and scrolls to it.
-fn reveal(shell: &mut Shell, board: &Board) {
+/// Unfolds the part of the list that holds the task just opened, and scrolls to it. `titles`:
+/// the titles of the parts are lines of the list too, folded or not.
+pub(super) fn reveal(shell: &mut Shell, board: &Board, titles: bool) {
     let Some(task) = shell
         .cockpit
         .selected
@@ -89,10 +91,10 @@ fn reveal(shell: &mut Shell, board: &Board) {
     };
     shell.thread.show_later |= holds(&[Group::Later]);
     shell.thread.show_done |= holds(&[Group::DoneToday, Group::DoneEarlier]);
-    // The titles of the parts are lines of the list too, folded or not.
     let mut line = 0;
     for (part, rows) in listed(shell, board) {
         line += match part {
+            _ if !titles => 0,
             ListPart::Open => 0,
             ListPart::Later => usize::from(!board.later.is_empty()),
             ListPart::Done => {
@@ -111,7 +113,7 @@ fn reveal(shell: &mut Shell, board: &Board) {
 
 pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) -> Div {
     let board = board(shell, true);
-    reveal(shell, &board);
+    reveal(shell, &board, true);
     let mut parts = listed(shell, &board);
     let mut take = |part: ListPart| {
         parts
@@ -182,6 +184,37 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
             list = list.child(item(row, cx));
         }
     }
+    frame(shell, width, cx)
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_3()
+                .pt_4()
+                .pb_3()
+                .child(shell.project_filter(false, cx))
+                .child(
+                    square_button(
+                        "tasks-fold",
+                        AppIcon::PanelFold,
+                        vec![tr("ui.thread.list.fold")],
+                        SquareKind::Ghost,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        prefs::set_tasks_folded(true);
+                        this.thread.reveal = true;
+                        cx.notify();
+                    })),
+                ),
+        )
+        .child(list)
+}
+
+/// The column of the tasks, wide or folded: J and K work in it.
+pub(super) fn frame(shell: &Shell, width: f32, cx: &mut Context<Shell>) -> Div {
     div()
         .flex()
         .flex_col()
@@ -198,16 +231,6 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
         .on_action(
             cx.listener(|this, _: &PreviousTask, window, cx| move_selection(this, -1, window, cx)),
         )
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .px_3()
-                .pt_4()
-                .pb_3()
-                .child(shell.project_filter(false, cx)),
-        )
-        .child(list)
 }
 
 /// "For later 4": opens the part of the list under it.

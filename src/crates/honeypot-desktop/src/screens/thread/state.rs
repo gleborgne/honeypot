@@ -1,0 +1,224 @@
+//! What the task page keeps: the data of the open task, and the tabs of each task with what the
+//! human unfolded, wrote and scrolled in them.
+
+use std::collections::{HashMap, HashSet};
+
+use gpui_kit::*;
+use honeypot_core::TaskId;
+
+use crate::app::Shell;
+use crate::screens::conversation::{Composer, WriteTo};
+use honeypot_client::AgentTranscript;
+use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
+use honeypot_ui::i18n::tr;
+use honeypot_view::tabs::{MAX_PANES, Tab, Tabs};
+use honeypot_view::thread::{ItemFilter, Place};
+
+/// One tab: what it read, and how the human left it.
+#[derive(Default)]
+pub struct Page {
+    pub(super) transcript: Option<AgentTranscript>,
+    pub(super) document: Option<DocumentDetail>,
+    /// Long texts and tool calls unfolded, by place in the journal.
+    pub(super) opened: HashSet<u64>,
+    /// The whole conversation, not its last part only.
+    pub(super) show_all: bool,
+    pub(super) show_steps: bool,
+    /// Home tab: the description is unfolded.
+    pub(super) show_description: bool,
+    pub(super) show_notes: bool,
+    /// The report of a document, instead of its points.
+    pub(super) report: bool,
+    pub(super) filter: ItemFilter,
+    /// The point of a document whose history shows.
+    pub(super) open_item: Option<String>,
+    /// Created the first time the page shows its message box.
+    pub(super) message: Option<Composer>,
+    pub(super) scroll: ScrollHandle,
+    /// Home tab: the blocks and the questions of the last draw, to notice the new ones.
+    pub(super) seen: (usize, usize),
+}
+
+/// The tabs of one task and their pages.
+#[derive(Default)]
+struct Work {
+    tabs: Tabs,
+    pages: HashMap<Tab, Page>,
+}
+
+pub struct ThreadState {
+    /// The task the fields below belong to.
+    pub(super) task: Option<TaskId>,
+    /// The thread arrived at least once.
+    pub(super) ready: bool,
+    pub(super) thread: TaskThread,
+    pub(super) runs: Vec<RunAgents>,
+    pub(super) documents: Vec<DocumentSummary>,
+    pub(super) notes: Vec<TaskNote>,
+
+    work: Work,
+    /// The tabs of the other tasks.
+    kept: HashMap<TaskId, Work>,
+    /// A page never opened: the default of each choice.
+    blank: Page,
+
+    /// Groups of agents whose fold is not the default one.
+    pub(super) toggled: HashSet<Place>,
+    pub(super) show_later: bool,
+    pub(super) show_done: bool,
+    pub(super) list_scroll: ScrollHandle,
+    /// The list has yet to show the open task (once: the human may then fold or scroll).
+    pub(super) reveal: bool,
+    /// The row of tabs of each pane.
+    pub(super) bars: [ScrollHandle; MAX_PANES],
+    pub focus: FocusHandle,
+}
+
+impl ThreadState {
+    pub fn new(cx: &mut Context<Shell>) -> Self {
+        Self {
+            task: None,
+            ready: false,
+            thread: TaskThread::default(),
+            runs: Vec::new(),
+            documents: Vec::new(),
+            notes: Vec::new(),
+            work: Work::default(),
+            kept: HashMap::new(),
+            blank: Page::default(),
+            toggled: HashSet::new(),
+            show_later: false,
+            show_done: false,
+            list_scroll: ScrollHandle::new(),
+            reveal: false,
+            bars: std::array::from_fn(|_| ScrollHandle::new()),
+            focus: cx.focus_handle(),
+        }
+    }
+
+    /// Another task: its own tabs come back, nothing else of the last one stays.
+    pub(super) fn enter(&mut self, task: &TaskId) {
+        let work = self.kept.remove(task).unwrap_or_default();
+        let mut left = std::mem::replace(&mut self.work, work);
+        if let Some(last) = self.task.replace(task.clone()) {
+            // Read again when the human comes back.
+            for page in left.pages.values_mut() {
+                page.transcript = None;
+                page.document = None;
+            }
+            self.kept.insert(last, left);
+        }
+        self.ready = false;
+        self.reveal = true;
+        self.thread = TaskThread::default();
+        self.runs.clear();
+        self.documents.clear();
+        self.notes.clear();
+        self.toggled.clear();
+    }
+
+    /// The message boxes keep their hint from their creation: made again in the new language.
+    pub fn forget_composers(&mut self) {
+        let works = self.kept.values_mut().chain([&mut self.work]);
+        for page in works.flat_map(|work| work.pages.values_mut()) {
+            page.message = None;
+        }
+    }
+
+    pub(super) fn tabs(&self) -> &Tabs {
+        &self.work.tabs
+    }
+
+    /// Changes the tabs, and forgets the pages of the closed ones.
+    pub(super) fn change_tabs(&mut self, change: impl FnOnce(&mut Tabs)) {
+        change(&mut self.work.tabs);
+        let tabs = &self.work.tabs;
+        self.work
+            .pages
+            .retain(|tab, _| *tab == Tab::Home || tabs.open().any(|open| open == tab));
+        let pane = tabs.focus();
+        if let Some(ix) = tabs.panes()[pane].active_index() {
+            self.bars[pane].scroll_to_item(ix);
+        }
+    }
+
+    pub(super) fn page(&self, tab: &Tab) -> &Page {
+        self.work.pages.get(tab).unwrap_or(&self.blank)
+    }
+
+    pub(super) fn page_mut(&mut self, tab: &Tab) -> &mut Page {
+        self.work.pages.entry(tab.clone()).or_default()
+    }
+
+    fn page_of(&mut self, task: &TaskId, tab: &Tab) -> Option<&mut Page> {
+        let work = if self.task.as_ref() == Some(task) {
+            &mut self.work
+        } else {
+            self.kept.get_mut(task)?
+        };
+        work.pages.get_mut(tab)
+    }
+
+    /// The message box of a tab; `None` when the tab was closed.
+    pub fn composer(&mut self, task: &TaskId, tab: &Tab) -> Option<&mut Composer> {
+        self.page_of(task, tab)?.message.as_mut()
+    }
+
+    pub(super) fn agent_count(&self) -> usize {
+        self.runs.iter().map(|r| r.agents.len()).sum()
+    }
+}
+
+/// Makes the message box of a page the first time it shows; returns whom it writes to.
+pub(super) fn message_box(
+    shell: &mut Shell,
+    tab: &Tab,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Option<WriteTo> {
+    let to = WriteTo::Task(shell.thread.task.clone()?, tab.clone());
+    if shell.thread.page(tab).message.is_none() {
+        let hint = match tab {
+            Tab::Agent(_) => "ui.thread.write_agent",
+            _ => "ui.thread.write",
+        };
+        let composer = Composer::new(tr(hint), to.clone(), window, cx);
+        shell.thread.page_mut(tab).message = Some(composer);
+    }
+    Some(to)
+}
+
+/// Writes to the task (HoneyPot chooses who reads it), or to the agent of the tab: the message
+/// then shows in the thread of the task too.
+pub fn send(
+    shell: &mut Shell,
+    task: &TaskId,
+    tab: &Tab,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let agent = match tab {
+        Tab::Agent(agent) => Some(agent.clone()),
+        _ if shell.thread.thread.can_write() => None,
+        _ => return,
+    };
+    let Some(page) = shell.thread.page_of(task, tab) else {
+        return;
+    };
+    let Some(message) = page.message.as_ref().and_then(|m| m.message(cx)) else {
+        return;
+    };
+    page.scroll.scroll_to_bottom();
+    let (task, tab) = (task.clone(), tab.clone());
+    let to = task.clone();
+    shell.call(
+        window,
+        cx,
+        move |client| client.write_to_task(&to, message, agent),
+        move |shell, _, window, cx| {
+            if let Some(composer) = shell.thread.composer(&task, &tab) {
+                composer.clear(window, cx);
+            }
+        },
+    );
+}

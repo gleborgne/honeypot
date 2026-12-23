@@ -19,12 +19,6 @@ pub enum Block {
         text: String,
         alert: bool,
     },
-    /// The description of the task, where the thread begins.
-    Start {
-        id: String,
-        text: String,
-        stamp: String,
-    },
     Human {
         id: String,
         text: String,
@@ -82,13 +76,8 @@ pub enum Block {
     },
 }
 
-/// The thread as the human reads it. `description` opens it.
-pub fn blocks(
-    thread: &TaskThread,
-    runs: &[RunAgents],
-    description: &str,
-    now: Timestamp,
-) -> Vec<Block> {
+/// The thread as the human reads it.
+pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Block> {
     thread
         .entries
         .iter()
@@ -101,14 +90,9 @@ pub fn blocks(
                 alert,
             };
             Some(match &entry.item {
-                ThreadItem::TaskCreated if description.trim().is_empty() => {
+                ThreadItem::TaskCreated => {
                     event(trf("ui.thread.event.created", &[("time", stamp())]), false)
                 }
-                ThreadItem::TaskCreated => Block::Start {
-                    id,
-                    text: description.trim().to_owned(),
-                    stamp: stamp(),
-                },
                 ThreadItem::RunStarted {
                     orchestration,
                     origin,

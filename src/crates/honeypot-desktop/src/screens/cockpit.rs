@@ -6,7 +6,7 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionId, RequestId, TaskId};
 
 use crate::app::{Route, Shell};
-use crate::screens::conversation::Composer;
+use crate::screens::conversation::{Composer, WriteTo};
 use crate::screens::lifecycle::LifecycleState;
 use crate::store::Store;
 use honeypot_client::*;
@@ -91,7 +91,7 @@ impl CockpitState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let message = Composer::new(
             tr("ui.cockpit.message.placeholder"),
-            send_message,
+            WriteTo::Run,
             window,
             cx,
         );
@@ -260,11 +260,11 @@ impl CockpitState {
     }
 }
 
-fn composer(shell: &mut Shell) -> &mut Composer {
+pub fn composer(shell: &mut Shell) -> &mut Composer {
     &mut shell.cockpit.message
 }
 
-fn send_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+pub fn send_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let state = &shell.cockpit;
     let Some(exec) = state.exec.as_ref() else {
         return;

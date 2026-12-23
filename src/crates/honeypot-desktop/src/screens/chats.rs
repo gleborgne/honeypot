@@ -6,7 +6,7 @@ use gpui_kit::*;
 use honeypot_core::{ChatId, ProjectId, RequestId};
 
 use crate::app::Shell;
-use crate::screens::conversation::{self, Composer};
+use crate::screens::conversation::{self, Composer, WriteTo};
 use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -38,7 +38,7 @@ impl ChatsState {
             list: vec![],
             selected: None,
             detail: None,
-            composer: Composer::new(tr("ui.chats.placeholder"), send, window, cx),
+            composer: Composer::new(tr("ui.chats.placeholder"), WriteTo::Chat, window, cx),
             agents: vec![],
             agent_settings: vec![],
             form_open: false,
@@ -111,11 +111,11 @@ impl ChatsState {
     }
 }
 
-fn composer(shell: &mut Shell) -> &mut Composer {
+pub fn composer(shell: &mut Shell) -> &mut Composer {
     &mut shell.chats.composer
 }
 
-fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(chat) = shell.chats.selected.clone() else {
         return;
     };
@@ -451,8 +451,7 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .child(conversation::render(
             &st.composer,
             "chat",
-            composer,
-            send,
+            &WriteTo::Chat,
             hint,
             cx,
         ));

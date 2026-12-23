@@ -104,6 +104,8 @@ app_icons! {
     Workflow => Workflow,
     // Project page.
     Branch => GitBranch,
+    Merge => GitMerge,
+    Push => CloudUpload,
     FormView => Form,
     YamlView => Code,
     Save => Save,
@@ -124,6 +126,7 @@ app_icons! {
     PanelFold => PanelLeftClose,
     PanelShow => PanelLeftOpen,
     PanelDetails => PanelRight,
+    PaneJoin => ArrowLeftToLine,
     Later => Bookmark,
     Asking => CircleQuestionMark,
     Verified => BadgeCheck,

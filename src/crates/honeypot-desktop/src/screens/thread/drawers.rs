@@ -1,0 +1,273 @@
+//! The column of the open task: its name, then sections stacked like drawers. Several may be open:
+//! they share the height. Folded, the column leaves one icon per section.
+
+use gpui_kit::*;
+use jiff::Timestamp;
+
+use super::agent_list;
+use crate::app::Shell;
+use crate::prefs;
+use crate::screens::board::{mono_label, projects_text};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Row;
+use honeypot_view::thread::{self as model, AgentGroup, AgentState};
+
+/// A section of the column. Its place in [`Drawer::ALL`] is its place in the preferences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Drawer {
+    Agents,
+}
+
+impl Drawer {
+    const ALL: [Self; 1] = [Self::Agents];
+
+    fn title(self) -> SharedString {
+        match self {
+            Self::Agents => tr("ui.thread.agents.title"),
+        }
+    }
+
+    fn icon(self) -> AppIcon {
+        match self {
+            Self::Agents => AppIcon::Agent,
+        }
+    }
+}
+
+/// What a section says when it is closed; `alert`: something waits for the human.
+struct Note {
+    text: SharedString,
+    alert: bool,
+}
+
+fn agent_groups(shell: &Shell) -> Vec<AgentGroup> {
+    model::agent_groups(&shell.thread.runs, &shell.thread.thread, Timestamp::now())
+}
+
+fn agents_note(groups: &[AgentGroup]) -> Option<Note> {
+    let count = |states: &[AgentState]| {
+        groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .filter(|row| states.contains(&row.state))
+            .count()
+    };
+    let asking = count(&[AgentState::Asks]);
+    let working = count(&[AgentState::Working]);
+    if asking > 0 {
+        Some(Note {
+            text: trn("ui.thread.agents.asking", asking),
+            alert: true,
+        })
+    } else if working > 0 {
+        Some(Note {
+            text: trn("ui.thread.agents.working", working),
+            alert: false,
+        })
+    } else {
+        None
+    }
+}
+
+pub(super) fn column(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
+    let head = div()
+        .flex()
+        .flex_none()
+        .items_start()
+        .gap_2()
+        .pl_4()
+        .pr(px(8.))
+        .pt(px(14.))
+        .pb_3()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    div()
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .line_clamp(2)
+                        .text_ellipsis()
+                        .child(row.task.title.clone()),
+                )
+                .child(mono_label(projects_text(&row.task))),
+        )
+        .child(
+            square_button(
+                "column-fold",
+                AppIcon::PanelFold,
+                vec![tr("ui.thread.column.fold")],
+                SquareKind::Ghost,
+            )
+            .on_click(cx.listener(|_, _, _, cx| {
+                prefs::set_column_folded(true);
+                cx.notify();
+            })),
+        );
+    let groups = agent_groups(shell);
+    let mut column = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(px(300.))
+        .h_full()
+        .bg(c(theme::SURFACE_SOFT))
+        .border_r_1()
+        .border_color(c(theme::BORDER))
+        .child(head);
+    for (ix, drawer) in Drawer::ALL.into_iter().enumerate() {
+        let open = prefs::drawer_open(ix);
+        let (note, body, tools) = match drawer {
+            Drawer::Agents => (
+                agents_note(&groups),
+                open.then(|| agent_list::agents(shell, &groups, cx)),
+                open.then(|| view_button(cx)),
+            ),
+        };
+        let section = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .border_t_1()
+            .border_color(c(theme::BORDER))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(44.))
+                    .pr(px(8.))
+                    .child(heading(ix, drawer, note, open, cx))
+                    .children(tools),
+            )
+            .children(body);
+        column = column.child(if open {
+            section.flex_1()
+        } else {
+            section.flex_none()
+        });
+    }
+    column
+}
+
+fn heading(
+    ix: usize,
+    drawer: Drawer,
+    note: Option<Note>,
+    open: bool,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    focusable(
+        div()
+            .id(("drawer", ix))
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .items_center()
+            .gap_2()
+            .pl(px(14.))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(drawer.title())
+            .aria_expanded(open)
+            .on_click(cx.listener(move |_, _, _, cx| {
+                prefs::set_drawer_open(ix, !open);
+                cx.notify();
+            })),
+    )
+    .child(icon_colored(
+        if open {
+            AppIcon::ChevronDown
+        } else {
+            AppIcon::ChevronRight
+        },
+        ICON_SMALL,
+        theme::TEXT_SUBTLE,
+    ))
+    .child(
+        div()
+            .flex_none()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(drawer.title()),
+    )
+    .children(note.map(|note| {
+        div()
+            .min_w_0()
+            .truncate()
+            .text_size(px(theme::TEXT_SECONDARY))
+            .text_color(c(if note.alert {
+                theme::LINK
+            } else {
+                theme::TEXT_SUBTLE
+            }))
+            .child(note.text)
+    }))
+}
+
+/// Switches between the tree and the inbox: shows the view it leads to.
+fn view_button(cx: &mut Context<Shell>) -> Stateful<Div> {
+    let inbox = prefs::agents_inbox();
+    let (name, label) = if inbox {
+        (AppIcon::ViewTree, "ui.thread.agents.tree")
+    } else {
+        (AppIcon::Inbox, "ui.thread.agents.inbox")
+    };
+    square_button("agents-view", name, vec![tr(label)], SquareKind::Ghost)
+        .size(px(36.))
+        .on_click(cx.listener(move |_, _, _, cx| {
+            prefs::set_agents_inbox(!inbox);
+            cx.notify();
+        }))
+}
+
+/// The folded column: a click on a section unfolds the column with this section open.
+pub(super) fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let groups = agent_groups(shell);
+    let mut strip = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .w(px(57.))
+        .h_full()
+        .pt_3()
+        .bg(c(theme::SURFACE_SOFT))
+        .border_r_1()
+        .border_color(c(theme::BORDER));
+    for (ix, drawer) in Drawer::ALL.into_iter().enumerate() {
+        let note = match drawer {
+            Drawer::Agents => agents_note(&groups),
+        };
+        let alert = note.as_ref().is_some_and(|note| note.alert);
+        let mut lines = vec![drawer.title()];
+        lines.extend(note.map(|note| note.text));
+        strip = strip.child(
+            div()
+                .relative()
+                .child(
+                    square_button(("strip", ix), drawer.icon(), lines, SquareKind::Ghost).on_click(
+                        cx.listener(move |_, _, _, cx| {
+                            prefs::set_column_folded(false);
+                            prefs::set_drawer_open(ix, true);
+                            cx.notify();
+                        }),
+                    ),
+                )
+                .children(alert.then(|| {
+                    status_dot(Some(theme::ACCENT))
+                        .absolute()
+                        .top(px(5.))
+                        .right(px(5.))
+                })),
+        );
+    }
+    strip
+}

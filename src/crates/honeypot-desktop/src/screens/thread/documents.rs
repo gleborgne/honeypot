@@ -6,17 +6,17 @@ use gpui_kit::*;
 use honeypot_core::{Actor, ItemStatus, ProjectId, TaskId};
 use jiff::Timestamp;
 
-use super::{
-    INDENT, Panel, SIDE, agent_chip, breadcrumb, open_panel, panel_tab, segment_line, task_header,
-};
+use super::open_tab;
+use super::page_parts::{COLUMN, PAGE_SIDE, agent_chip, page_choice, page_heading, segment_line};
 use crate::app::Shell;
 use crate::screens::pickers::{self, Place};
-use crate::screens::{description, lifecycle, prepare};
+use crate::screens::{description, prepare};
 use honeypot_client::board::{DocumentDetail, DocumentItem, DocumentSummary};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
+use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, ItemFilter};
 
 /// "Audit, yesterday at 16:05".
@@ -39,15 +39,15 @@ fn section(title: SharedString) -> Div {
     div().flex().flex_col().gap_3().child(heading(title))
 }
 
-// ---------------------------------------------------------------- the description tab
+// ---------------------------------------------------------------- the description
 
-pub fn description(
+/// What the unfolded description shows on the first page.
+pub(super) fn description(
     shell: &mut Shell,
     row: &Row,
-    agents_hidden: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> AnyElement {
+) -> Div {
     let text = match shell.store.task(&row.task.id).cloned() {
         Some(card) => description::panel(shell, &card, window, cx),
         // A closed task: nothing to write any more.
@@ -55,15 +55,7 @@ pub fn description(
             .selectable(true)
             .into_any_element(),
     };
-    let mut column = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w_full()
-        .gap(px(28.))
-        .px(px(SIDE))
-        .py_6()
-        .child(text);
+    let mut column = div().flex().flex_col().w_full().gap(px(28.)).child(text);
     if !shell.thread.documents.is_empty() {
         let mut list = card().overflow_hidden();
         for (ix, document) in shell.thread.documents.iter().enumerate() {
@@ -79,24 +71,9 @@ pub fn description(
     if !shell.thread.notes.is_empty() {
         column = column.child(notes(shell, cx));
     }
-    column = column.child(projects(shell, row, cx));
-    column = column.child(prepare::details(shell, &row.task, window, cx));
-    div()
-        .flex()
-        .flex_col()
-        .size_full()
-        .child(task_header(shell, row, agents_hidden, cx))
-        .children(lifecycle::error_line(shell, cx))
-        .child(
-            div()
-                .id("description-page")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&shell.thread.scroll)
-                .child(column),
-        )
-        .into_any_element()
+    column
+        .child(projects(shell, row, cx))
+        .child(prepare::details(shell, &row.task, window, cx))
 }
 
 fn document_row(document: &DocumentSummary, cx: &mut Context<Shell>) -> Stateful<Div> {
@@ -139,7 +116,7 @@ fn document_row(document: &DocumentSummary, cx: &mut Context<Shell>) -> Stateful
             .aria_label(document.title.clone())
             .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                open_panel(this, Panel::Document(name.clone()), cx);
+                open_tab(this, Tab::Document(name.clone()), cx);
             })),
     )
     .child(
@@ -179,7 +156,7 @@ fn document_row(document: &DocumentSummary, cx: &mut Context<Shell>) -> Stateful
 
 /// What the agents wrote for each other: folded, it is not meant for the human.
 fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let open = shell.thread.show_notes;
+    let open = shell.thread.page(&Tab::Home).show_notes;
     let title = trn("ui.thread.notes", shell.thread.notes.len());
     let head = focusable(
         div()
@@ -193,7 +170,8 @@ fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             .aria_label(title.clone())
             .aria_expanded(open)
             .on_click(cx.listener(|this, _, _, cx| {
-                this.thread.show_notes = !this.thread.show_notes;
+                let page = this.thread.page_mut(&Tab::Home);
+                page.show_notes = !page.show_notes;
                 cx.notify();
             })),
     )
@@ -270,11 +248,14 @@ fn projects(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
 
 // ---------------------------------------------------------------- one document
 
-pub fn document(shell: &mut Shell, row: &Row, name: &str, cx: &mut Context<Shell>) -> AnyElement {
-    let back = match &shell.thread.from {
-        Panel::Description => Panel::Description,
-        _ => Panel::Talk,
-    };
+pub(super) fn document(
+    shell: &Shell,
+    row: &Row,
+    name: &str,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let tab = Tab::Document(name.to_owned());
+    let page = shell.thread.page(&tab);
     let summary = shell
         .thread
         .documents
@@ -284,26 +265,21 @@ pub fn document(shell: &mut Shell, row: &Row, name: &str, cx: &mut Context<Shell
     let title = summary
         .as_ref()
         .map_or_else(|| name.to_owned(), |d| d.title.clone());
-    let detail = shell
-        .thread
-        .document
-        .clone()
-        .filter(|d| d.summary.name == name);
+    let detail = page.document.as_ref();
     let counts = summary.as_ref().map(|d| d.counts).unwrap_or_default();
     let points = counts.total > 0;
-    let report = shell.thread.report || !points;
+    let report = page.report || !points;
 
     let mut head = div()
         .flex()
         .flex_none()
         .flex_col()
         .gap_2()
-        .pt(px(14.))
-        .pl_6()
-        .pr(px(SIDE))
+        .pt_5()
+        .px(px(PAGE_SIDE))
         .border_b_1()
         .border_color(c(theme::BORDER))
-        .child(breadcrumb(row, back, title, cx));
+        .child(page_heading(title));
     if let Some(summary) = &summary {
         let by = match &summary.updated_by.actor {
             Actor::Agent(agent) => {
@@ -316,7 +292,6 @@ pub fn document(shell: &mut Shell, row: &Row, name: &str, cx: &mut Context<Shell
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .pl(px(INDENT - 24.))
                 .children(by)
                 .child(muted(trf(
                     "ui.thread.document.published",
@@ -332,7 +307,6 @@ pub fn document(shell: &mut Shell, row: &Row, name: &str, cx: &mut Context<Shell
                     .items_center()
                     .gap(px(14.))
                     .pt_1()
-                    .pl(px(INDENT - 24.))
                     .child(
                         div()
                             .flex_none()
@@ -357,28 +331,19 @@ pub fn document(shell: &mut Shell, row: &Row, name: &str, cx: &mut Context<Shell
                     .flex()
                     .gap_3()
                     .mb(px(-1.))
-                    .pl(px(INDENT - 24.))
                     .child(
-                        panel_tab("doc-points", tr("ui.thread.document.items"), !report).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.thread.report = false;
-                                cx.notify();
-                            }),
-                        ),
+                        page_choice("doc-points", tr("ui.thread.document.items"), !report)
+                            .on_click(shows_report(&tab, false, cx)),
                     )
                     .child(
-                        panel_tab("doc-report", tr("ui.thread.document.report"), report).on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.thread.report = true;
-                                cx.notify();
-                            }),
-                        ),
+                        page_choice("doc-report", tr("ui.thread.document.report"), report)
+                            .on_click(shows_report(&tab, true, cx)),
                     ),
             );
     } else {
         head = head.pb_4();
     }
-    let body = match &detail {
+    let body = match detail {
         None => muted(tr("ui.project.loading")),
         Some(detail) if report => div().max_w(px(760.)).min_w_0().child(
             TextView::markdown(
@@ -388,7 +353,7 @@ pub fn document(shell: &mut Shell, row: &Row, name: &str, cx: &mut Context<Shell
             .selectable(true)
             .text_size(px(15.)),
         ),
-        Some(detail) => items(shell, &row.task.id, detail, cx),
+        Some(detail) => items(shell, &tab, &row.task.id, detail, cx),
     };
     div()
         .flex()
@@ -401,14 +366,14 @@ pub fn document(shell: &mut Shell, row: &Row, name: &str, cx: &mut Context<Shell
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .track_scroll(&shell.thread.scroll)
+                .track_scroll(&page.scroll)
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .flex_none()
-                        .pl(px(INDENT))
-                        .pr(px(SIDE))
+                        .max_w(px(COLUMN + 2. * PAGE_SIDE))
+                        .px(px(PAGE_SIDE))
                         .pt_4()
                         .pb_8()
                         .child(body),
@@ -417,8 +382,27 @@ pub fn document(shell: &mut Shell, row: &Row, name: &str, cx: &mut Context<Shell
         .into_any_element()
 }
 
-fn items(shell: &Shell, task: &TaskId, detail: &DocumentDetail, cx: &mut Context<Shell>) -> Div {
-    let chosen = shell.thread.filter;
+/// Chooses between the points and the text of the document.
+fn shows_report(
+    tab: &Tab,
+    report: bool,
+    cx: &mut Context<Shell>,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let tab = tab.clone();
+    cx.listener(move |this: &mut Shell, _: &ClickEvent, _, cx| {
+        this.thread.page_mut(&tab).report = report;
+        cx.notify();
+    })
+}
+
+fn items(
+    shell: &Shell,
+    tab: &Tab,
+    task: &TaskId,
+    detail: &DocumentDetail,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let chosen = shell.thread.page(tab).filter;
     let mut filters = div().flex().flex_wrap().gap_1p5().pb_3();
     for filter in ItemFilter::ALL {
         let n = detail
@@ -427,6 +411,7 @@ fn items(shell: &Shell, task: &TaskId, detail: &DocumentDetail, cx: &mut Context
             .filter(|i| filter.keeps(i.status))
             .count();
         let on = filter == chosen;
+        let page = tab.clone();
         let label = format!("{}, {n}", tr(filter.label_key()));
         let pill = focusable(
             div()
@@ -442,7 +427,7 @@ fn items(shell: &Shell, task: &TaskId, detail: &DocumentDetail, cx: &mut Context
                 .role(Role::Button)
                 .aria_label(label.clone())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.thread.filter = filter;
+                    this.thread.page_mut(&page).filter = filter;
                     cx.notify();
                 })),
         )
@@ -460,7 +445,7 @@ fn items(shell: &Shell, task: &TaskId, detail: &DocumentDetail, cx: &mut Context
     let mut shown = 0;
     for item in detail.items.iter().filter(|i| chosen.keeps(i.status)) {
         shown += 1;
-        list = list.child(item_row(shell, task, &detail.summary.name, item, cx));
+        list = list.child(item_row(shell, tab, task, &detail.summary.name, item, cx));
     }
     if shown == 0 {
         list = list.child(muted(tr("ui.thread.items.none")));
@@ -513,6 +498,7 @@ fn sets(
 
 fn item_row(
     shell: &Shell,
+    tab: &Tab,
     task: &TaskId,
     document: &str,
     item: &DocumentItem,
@@ -525,7 +511,7 @@ fn item_row(
         ItemStatus::Todo => (AppIcon::CircleTodo, theme::TEXT_SUBTLE),
         ItemStatus::Dropped => (AppIcon::Kept, theme::TEXT_SUBTLE),
     };
-    let open = shell.thread.open_item.as_ref() == Some(&item.id);
+    let open = shell.thread.page(tab).open_item.as_ref() == Some(&item.id);
     let note = model::item_note(item);
     let check: AnyElement = if item.status == ItemStatus::Done {
         let button = square_button(
@@ -538,7 +524,7 @@ fn item_row(
     } else {
         div().flex_none().size(px(TALL)).into_any_element()
     };
-    let id = item.id.clone();
+    let (id, tab) = (item.id.clone(), tab.clone());
     let title = div()
         .text_size(px(15.))
         .font_weight(FontWeight::SEMIBOLD)
@@ -561,7 +547,7 @@ fn item_row(
             .aria_label(item.title.clone())
             .aria_expanded(open)
             .on_click(cx.listener(move |this, _, _, cx| {
-                let open = &mut this.thread.open_item;
+                let open = &mut this.thread.page_mut(&tab).open_item;
                 *open = (open.as_ref() != Some(&id)).then(|| id.clone());
                 cx.notify();
             })),

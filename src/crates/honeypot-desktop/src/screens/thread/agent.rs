@@ -1,46 +1,26 @@
-//! The work of one agent, in place of the conversation of its task: what it was asked, what it
-//! says, the tools it uses (folded), and a box to write to it.
+//! The tab of one agent: what it was asked, what it says, the tools it uses (folded), and a box
+//! to write to it.
 
 use gpui_kit::component::text::TextView;
 use gpui_kit::*;
 use honeypot_core::{AgentRef, PlanStatus};
 use jiff::Timestamp;
 
-use super::{INDENT, Panel, SIDE, breadcrumb, follow, older, segment_line, talk};
+use super::page_parts::{PAGE_SIDE, agent_state, follow, older, page_heading, segment_line};
+use super::state::message_box;
+use super::talk;
 use crate::app::Shell;
 use crate::screens::board::mono_label;
-use crate::screens::conversation::{self, Composer};
+use crate::screens::conversation;
 use honeypot_client::AttachmentSource;
 use honeypot_client::board::TaskAgent;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
+use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, AgentState, Work};
 use honeypot_view::viewmodel;
-
-fn composer(shell: &mut Shell) -> &mut Composer {
-    &mut shell.thread.agent_message
-}
-
-/// Writes to the open agent; the message shows in the thread of the task too.
-pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let (Some(task), Panel::Agent(agent)) =
-        (shell.cockpit.selected.clone(), shell.thread.panel.clone())
-    else {
-        return;
-    };
-    let Some(message) = shell.thread.agent_message.message(cx) else {
-        return;
-    };
-    shell.thread.scroll.scroll_to_bottom();
-    shell.call(
-        window,
-        cx,
-        move |client| client.write_to_task(&task, message, Some(agent)),
-        |shell, _, window, cx| shell.thread.agent_message.clear(window, cx),
-    );
-}
 
 pub fn render(
     shell: &mut Shell,
@@ -51,13 +31,11 @@ pub fn render(
 ) -> AnyElement {
     let now = Timestamp::now();
     let agent = model::find_agent(&shell.thread.runs, id).cloned();
-    let state = model::agent_groups(&shell.thread.runs, &shell.thread.thread, now)
-        .into_iter()
-        .flat_map(|g| g.rows)
-        .find(|r| r.agent == *id)
-        .map(|r| r.state);
+    let state = agent_state(shell, id);
+    let tab = Tab::Agent(id.clone());
     let work = shell
         .thread
+        .page(&tab)
         .transcript
         .as_ref()
         .map(|t| model::work(&t.entries, now));
@@ -66,23 +44,17 @@ pub fn render(
         .flex_none()
         .flex_col()
         .gap_2()
-        .pt(px(14.))
+        .pt_5()
         .pb_4()
-        .pl_6()
-        .pr(px(SIDE))
+        .px(px(PAGE_SIDE))
         .border_b_1()
         .border_color(c(theme::BORDER))
-        .child(breadcrumb(
-            row,
-            Panel::Talk,
-            model::agent_title(&shell.thread.runs, id),
-            cx,
-        ))
+        .child(page_heading(model::agent_title(&shell.thread.runs, id)))
         .children(agent.as_ref().map(|agent| identity(agent, state)))
         .children(
             agent
                 .as_ref()
-                .and_then(|agent| steps(shell, agent, state, cx)),
+                .and_then(|agent| steps(shell, &tab, agent, state, cx)),
         );
 
     let mut column = div()
@@ -91,17 +63,16 @@ pub fn render(
         .flex_none()
         .w_full()
         .gap(px(18.))
-        .pl(px(INDENT))
-        .pr(px(SIDE))
-        .py_6();
+        .px(px(PAGE_SIDE))
+        .py_5();
     match work {
         None => column = column.child(muted(tr("ui.project.loading"))),
         Some(work) => {
             let empty = work.is_empty();
-            let (skip, more) = older(shell, work.len(), cx);
+            let (skip, more) = older(shell, &tab, work.len(), cx);
             column = column.children(more);
             for block in work.into_iter().skip(skip) {
-                column = column.children(work_view(shell, id, block, cx));
+                column = column.children(work_view(shell, &tab, id, block, cx));
             }
             if empty {
                 column = column.child(muted(tr("ui.thread.agent.nothing_yet")));
@@ -121,7 +92,8 @@ pub fn render(
                 .child(muted(tr("ui.chats.working"))),
         );
     }
-    follow(&shell.thread.scroll);
+    let scroll = shell.thread.page(&tab).scroll.clone();
+    follow(&scroll);
 
     let live = agent.as_ref().is_some_and(|a| a.status.is_live());
     let foot = div()
@@ -129,19 +101,14 @@ pub fn render(
         .flex_none()
         .flex_col()
         .gap_2()
-        .pl(px(INDENT))
-        .pr(px(SIDE))
+        .px(px(PAGE_SIDE))
         .pt_2()
         .pb_4();
-    let foot = if live {
-        foot.child(conversation::write_box(
-            &shell.thread.agent_message,
-            "agent-message",
-            composer,
-            send,
-            cx,
-        ))
-        .child(muted(tr("ui.thread.agent.also_in_task")))
+    let to = live.then(|| message_box(shell, &tab, window, cx)).flatten();
+    let message = shell.thread.page(&tab).message.as_ref();
+    let foot = if let (Some(to), Some(message)) = (to, message) {
+        foot.child(conversation::write_box(message, "agent-message", &to, cx))
+            .child(muted(tr("ui.thread.agent.also_in_task")))
     } else {
         foot.children(
             agent
@@ -160,7 +127,7 @@ pub fn render(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .track_scroll(&shell.thread.scroll)
+                .track_scroll(&scroll)
                 .child(column),
         )
         .child(foot)
@@ -187,7 +154,6 @@ fn identity(agent: &TaskAgent, state: Option<AgentState>) -> Div {
         .flex()
         .items_center()
         .gap(px(10.))
-        .pl(px(INDENT - 24.))
         .child(status_dot(Some(color)))
         .child(muted(format!("{who}, {}", tr(key))))
         .children(agent.worktree.clone().map(mono_label))
@@ -196,6 +162,7 @@ fn identity(agent: &TaskAgent, state: Option<AgentState>) -> Div {
 /// "Step 3 of 5", the pieces, what it does now; the whole list under it on demand.
 fn steps(
     shell: &Shell,
+    tab: &Tab,
     agent: &TaskAgent,
     state: Option<AgentState>,
     cx: &mut Context<Shell>,
@@ -215,7 +182,8 @@ fn steps(
         ),
     };
     let segments = model::step_segments(progress, state == Some(AgentState::Asks));
-    let open = shell.thread.show_steps;
+    let open = shell.thread.page(tab).show_steps;
+    let tab = tab.clone();
     let has_list = !progress.steps.is_empty();
     let line = div()
         .id("agent-steps")
@@ -240,8 +208,9 @@ fn steps(
             .cursor_pointer()
             .role(Role::Button)
             .aria_expanded(open)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.thread.show_steps = !this.thread.show_steps;
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let page = this.thread.page_mut(&tab);
+                page.show_steps = !page.show_steps;
                 cx.notify();
             }))
             .child(icon(
@@ -255,13 +224,7 @@ fn steps(
     } else {
         line
     };
-    let mut block = div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .pt_2()
-        .pl(px(INDENT - 24.))
-        .child(line);
+    let mut block = div().flex().flex_col().gap_2().pt_2().child(line);
     if open && has_list {
         for step in &progress.steps {
             let (name, color) = match step.status {
@@ -287,6 +250,7 @@ const LONG_ORDER: usize = 700;
 
 fn work_view(
     shell: &Shell,
+    tab: &Tab,
     agent: &AgentRef,
     block: Work,
     cx: &mut Context<Shell>,
@@ -313,7 +277,7 @@ fn work_view(
                 "ui.thread.agent.order_more"
             };
             let long = text.chars().count() > LONG_ORDER;
-            let open = !long || shell.thread.opened.contains(&seq);
+            let open = !long || shell.thread.page(tab).opened.contains(&seq);
             let body = div().min_w_0().child(markdown(seq, text));
             let body = if open {
                 body
@@ -341,7 +305,7 @@ fn work_view(
                             }),
                             BtnKind::Ghost,
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| toggle(this, seq, cx))),
+                        .on_click(toggles(tab, seq, cx)),
                     )
                 }))
                 .into_any_element()
@@ -398,7 +362,7 @@ fn work_view(
                 .into_any_element()
         }
         Work::Tools { seq, title, lines } => {
-            let open = shell.thread.opened.contains(&seq);
+            let open = shell.thread.page(tab).opened.contains(&seq);
             let failed = lines.iter().any(|l| l.failed);
             let head = focusable(
                 div()
@@ -412,7 +376,7 @@ fn work_view(
                     .role(Role::Button)
                     .aria_label(title.clone())
                     .aria_expanded(open)
-                    .on_click(cx.listener(move |this, _, _, cx| toggle(this, seq, cx))),
+                    .on_click(toggles(tab, seq, cx)),
             )
             .children(failed.then(|| icon_colored(AppIcon::CircleAlert, ICON_SMALL, theme::DANGER)))
             .child(
@@ -473,11 +437,20 @@ fn work_view(
     })
 }
 
-fn toggle(shell: &mut Shell, seq: u64, cx: &mut Context<Shell>) {
-    if !shell.thread.opened.remove(&seq) {
-        shell.thread.opened.insert(seq);
-    }
-    cx.notify();
+/// A click that folds or unfolds one block of the page.
+fn toggles(
+    tab: &Tab,
+    seq: u64,
+    cx: &mut Context<Shell>,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let tab = tab.clone();
+    cx.listener(move |this: &mut Shell, _: &ClickEvent, _, cx| {
+        let opened = &mut this.thread.page_mut(&tab).opened;
+        if !opened.remove(&seq) {
+            opened.insert(seq);
+        }
+        cx.notify();
+    })
 }
 
 /// One tool call: what it did, then what it gave back.

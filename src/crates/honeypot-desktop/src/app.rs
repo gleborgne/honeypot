@@ -242,7 +242,7 @@ impl Shell {
             delete_task: None,
             open_menu: None,
             cockpit: cockpit::CockpitState::new(window, cx),
-            thread: thread::ThreadState::new(window, cx),
+            thread: thread::ThreadState::new(cx),
             board: board::BoardState::default(),
             last_config: Route::Settings,
             tooltip_gallery: false,
@@ -292,7 +292,7 @@ impl Shell {
     pub fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         honeypot_i18n::set_locale(code);
         self.cockpit = self.cockpit.rebuilt(&mut self.store, window, cx);
-        self.thread = thread::ThreadState::new(window, cx);
+        self.thread.forget_composers();
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.prepare = prepare::PrepareState::new(window, cx);
         self.review = review::ReviewState::new(window, cx);

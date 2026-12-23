@@ -1,0 +1,131 @@
+//! The tabs of the open task on screen, in one to four panes, and their keys.
+
+use gpui_kit::*;
+
+use super::{agent, documents, home, open_tab, reload, tab_bar};
+use crate::app::{Shell, primary};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Row;
+use honeypot_view::tabs::{Tab, Tabs};
+
+actions!(thread, [CloseTab, NextTab, PreviousTab]);
+
+/// Ctrl+W closes the tab, Ctrl+Tab goes round the tabs of the pane.
+pub(super) fn key_bindings() -> Vec<KeyBinding> {
+    let ctx = Some("Thread");
+    vec![
+        KeyBinding::new(primary!("w"), CloseTab, ctx),
+        KeyBinding::new("ctrl-tab", NextTab, ctx),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, ctx),
+    ]
+}
+
+pub(super) fn on_keys(page: Div, cx: &mut Context<Shell>) -> Div {
+    page.on_action(cx.listener(|this, _: &CloseTab, _, cx| {
+        let tab = this.thread.tabs().active().clone();
+        change(this, |tabs| tabs.close(&tab), cx);
+    }))
+    .on_action(cx.listener(|this, _: &NextTab, _, cx| change(this, |tabs| tabs.step(1), cx)))
+    .on_action(cx.listener(|this, _: &PreviousTab, _, cx| change(this, |tabs| tabs.step(-1), cx)))
+}
+
+/// Changes the tabs, then reads what the ones on screen show.
+pub(super) fn change(shell: &mut Shell, change: impl FnOnce(&mut Tabs), cx: &mut Context<Shell>) {
+    shell.thread.change_tabs(change);
+    reload(shell);
+    cx.notify();
+}
+
+/// Tells the tabs apart in the ids of the elements.
+pub(super) fn tab_id(tab: &Tab) -> SharedString {
+    match tab {
+        Tab::Home => "page-home".into(),
+        Tab::Agent(agent) => format!("page-agent-{}-{}", agent.execution, agent.agent).into(),
+        Tab::Document(name) => format!("page-document-{name}").into(),
+        Tab::File { place, path } => format!("page-file-{place}-{path}").into(),
+    }
+}
+
+/// `named`: the column does not show the title of the task, the home tab does.
+pub(super) fn panes(
+    shell: &mut Shell,
+    row: &Row,
+    named: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let mut area = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .bg(c(theme::SURFACE));
+    for (x, panes) in shell.thread.tabs().columns().into_iter().enumerate() {
+        let mut column = div().flex().flex_col().flex_1().min_w_0().h_full();
+        if x > 0 {
+            column = column.border_l_1().border_color(c(theme::PANE_LINE));
+        }
+        for (y, pane) in panes.into_iter().enumerate() {
+            let view = pane_view(shell, row, pane, named, window, cx);
+            column = column.child(if y > 0 {
+                view.border_t_1().border_color(c(theme::PANE_LINE))
+            } else {
+                view
+            });
+        }
+        area = area.child(column);
+    }
+    area
+}
+
+fn pane_view(
+    shell: &mut Shell,
+    row: &Row,
+    pane: usize,
+    named: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let tab = shell.thread.tabs().panes()[pane].active().clone();
+    let bar = tab_bar::tab_bar(shell, row, pane, named, cx);
+    let page = match &tab {
+        Tab::Home => home::render(shell, row, window, cx),
+        Tab::Agent(agent) => agent::render(shell, row, agent, window, cx),
+        Tab::Document(name) => documents::document(shell, row, name, cx),
+        Tab::File { .. } => div().into_any_element(),
+    };
+    div()
+        .id(("pane", pane))
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        // Before the click does its work: what it opens comes in this pane.
+        .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
+            if this.thread.tabs().focus() != pane {
+                this.thread.change_tabs(|tabs| tabs.set_focus(pane));
+                cx.notify();
+            }
+        }))
+        .child(bar)
+        .child(
+            div()
+                .id(tab_id(&tab))
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .child(page),
+        )
+}
+
+/// A click that shows `tab`.
+pub(super) fn shows(
+    tab: &Tab,
+    cx: &mut Context<Shell>,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let tab = tab.clone();
+    cx.listener(move |this: &mut Shell, _: &ClickEvent, _, cx| open_tab(this, tab.clone(), cx))
+}

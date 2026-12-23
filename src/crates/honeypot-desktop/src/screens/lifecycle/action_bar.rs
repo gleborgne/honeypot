@@ -210,7 +210,7 @@ pub fn action_bar(
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_task(&task, window, cx);
-                thread::open_panel(this, thread::Panel::Description, cx);
+                thread::open_description(this, cx);
             })),
         );
     }

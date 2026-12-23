@@ -8,6 +8,7 @@ use crate::screens::{
     agents, cockpit, concierge, global_settings, orchestrations, settings, thread,
 };
 use crate::service_process::ServiceState;
+use honeypot_view::tabs::Tab;
 
 impl Shell {
     pub fn go(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
@@ -95,8 +96,12 @@ impl Shell {
     }
 
     pub fn open_task(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Self>) {
+        // Each task keeps its tabs; opened again, it shows its first page.
+        let again = self.cockpit.selected.as_ref() == Some(task);
         self.cockpit.select(task, &mut self.store, window, cx);
-        thread::open_panel(self, thread::Panel::Talk, cx);
+        if again {
+            thread::open_tab(self, Tab::Home, cx);
+        }
         self.go(Route::Thread, window, cx);
     }
 

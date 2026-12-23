@@ -11,18 +11,44 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::screens::{chats, cockpit, thread};
 use honeypot_client::{AttachmentSource, ImageAttachment, OutgoingMessage};
-use honeypot_core::RequestId;
+use honeypot_core::{RequestId, TaskId};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::images::{self, Thumb, Thumbs};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::tabs::Tab;
 use honeypot_view::viewmodel::{self, ChatMessage, TagKind};
 
-/// Finds a composer in the shell (the chats screen's or the cockpit's).
-pub type Pick = fn(&mut Shell) -> &mut Composer;
-/// Sends what the composer holds.
-pub type Send = fn(&mut Shell, &mut Window, &mut Context<Shell>);
+/// The message boxes of the app: where each one is kept, and who reads what it sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteTo {
+    Chat,
+    /// An agent of the run shown by the technical details.
+    Run,
+    /// A task, or one of its agents: the box of this tab.
+    Task(TaskId, Tab),
+}
+
+impl WriteTo {
+    /// `None`: its tab was closed meanwhile.
+    fn composer<'a>(&self, shell: &'a mut Shell) -> Option<&'a mut Composer> {
+        match self {
+            Self::Chat => Some(chats::composer(shell)),
+            Self::Run => Some(cockpit::composer(shell)),
+            Self::Task(task, tab) => shell.thread.composer(task, tab),
+        }
+    }
+
+    fn send(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+        match self {
+            Self::Chat => chats::send(shell, window, cx),
+            Self::Run => cockpit::send_message(shell, window, cx),
+            Self::Task(task, tab) => thread::send(shell, task, tab, window, cx),
+        }
+    }
+}
 
 pub struct Composer {
     pub input: Entity<InputState>,
@@ -36,7 +62,7 @@ pub struct Composer {
 impl Composer {
     pub fn new(
         placeholder: SharedString,
-        send: Send,
+        to: WriteTo,
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Self {
@@ -46,7 +72,7 @@ impl Composer {
             window,
             move |shell: &mut Shell, _, event: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = event {
-                    send(shell, window, cx);
+                    to.send(shell, window, cx);
                 }
             },
         )
@@ -77,11 +103,13 @@ impl Composer {
 }
 
 /// Adds images to a composer; a refused one goes to the error banner.
-fn add_images(shell: &mut Shell, pick: Pick, images: Vec<Result<ImageAttachment, String>>) {
+fn add_images(shell: &mut Shell, to: &WriteTo, images: Vec<Result<ImageAttachment, String>>) {
     for image in images {
         let refused = match image {
             Ok(mut image) => {
-                let composer = pick(shell);
+                let Some(composer) = to.composer(shell) else {
+                    return;
+                };
                 if image.name.is_empty() {
                     composer.pasted += 1;
                     image.name = viewmodel::pasted_image_name(composer.pasted, &image.media_type);
@@ -152,7 +180,7 @@ fn clipboard_images(item: &ClipboardItem) -> Vec<Result<ImageAttachment, String>
 }
 
 /// Opens the system file picker and adds the chosen images.
-fn pick_files(pick: Pick, window: &mut Window, cx: &mut Context<Shell>) {
+fn pick_files(to: WriteTo, window: &mut Window, cx: &mut Context<Shell>) {
     let chosen = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: false,
@@ -165,7 +193,7 @@ fn pick_files(pick: Pick, window: &mut Window, cx: &mut Context<Shell>) {
         };
         let images: Vec<_> = paths.iter().map(|p| read_image(p)).collect();
         let _ = this.update(cx, |shell, cx| {
-            add_images(shell, pick, images);
+            add_images(shell, &to, images);
             cx.notify();
         });
     })
@@ -177,11 +205,11 @@ fn pick_files(pick: Pick, window: &mut Window, cx: &mut Context<Shell>) {
 pub fn render(
     composer: &Composer,
     id: &'static str,
-    pick: Pick,
-    send: Send,
+    to: &WriteTo,
     hint: Option<&'static str>,
     cx: &mut Context<Shell>,
 ) -> Div {
+    let (attach, send) = (to.clone(), to.clone());
     let mut column = div()
         .flex()
         .flex_none()
@@ -191,7 +219,7 @@ pub fn render(
         .py_3()
         .border_t_1()
         .border_color(c(theme::BORDER));
-    if let Some(chips) = image_chips(composer, id, pick, cx) {
+    if let Some(chips) = image_chips(composer, id, to, cx) {
         column = column.child(chips);
     }
     if let Some(key) = hint {
@@ -209,9 +237,11 @@ pub fn render(
                     tr("ui.icons.attach_image"),
                     IconBtnKind::Ghost,
                 )
-                .on_click(cx.listener(move |_, _, window, cx| pick_files(pick, window, cx))),
+                .on_click(
+                    cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)),
+                ),
             )
-            .child(div().flex_1().child(text_input(composer, pick, cx)))
+            .child(div().flex_1().child(text_input(composer, to, cx)))
             .child(
                 button_with_icon(
                     SharedString::from(format!("{id}-send")),
@@ -219,7 +249,7 @@ pub fn render(
                     tr("ui.chats.send"),
                     BtnKind::Primary,
                 )
-                .on_click(cx.listener(move |shell, _, window, cx| send(shell, window, cx))),
+                .on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx))),
             ),
     )
 }
@@ -228,16 +258,16 @@ pub fn render(
 pub fn write_box(
     composer: &Composer,
     id: &'static str,
-    pick: Pick,
-    send: Send,
+    to: &WriteTo,
     cx: &mut Context<Shell>,
 ) -> Div {
+    let (attach, send) = (to.clone(), to.clone());
     div()
         .flex()
         .flex_none()
         .flex_col()
         .gap_2()
-        .children(image_chips(composer, id, pick, cx))
+        .children(image_chips(composer, id, to, cx))
         .child(
             div()
                 .flex()
@@ -260,7 +290,7 @@ pub fn write_box(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(text_input(composer, pick, cx).appearance(false)),
+                                .child(text_input(composer, to, cx).appearance(false)),
                         )
                         .child(
                             square_button(
@@ -270,9 +300,9 @@ pub fn write_box(
                                 SquareKind::Ghost,
                             )
                             .size(px(38.))
-                            .on_click(
-                                cx.listener(move |_, _, window, cx| pick_files(pick, window, cx)),
-                            ),
+                            .on_click(cx.listener(
+                                move |_, _, window, cx| pick_files(attach.clone(), window, cx),
+                            )),
                         ),
                 )
                 .child(
@@ -284,7 +314,9 @@ pub fn write_box(
                     )
                     .size(px(48.))
                     .rounded(theme::radius())
-                    .on_click(cx.listener(move |shell, _, window, cx| send(shell, window, cx))),
+                    .on_click(
+                        cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)),
+                    ),
                 ),
         )
 }
@@ -293,7 +325,7 @@ pub fn write_box(
 fn image_chips(
     composer: &Composer,
     id: &'static str,
-    pick: Pick,
+    to: &WriteTo,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
     if composer.images.is_empty() {
@@ -302,6 +334,7 @@ fn image_chips(
     let mut chips = div().flex().flex_wrap().gap_2();
     {
         for (n, image) in composer.images.iter().enumerate() {
+            let to = to.clone();
             chips = chips.child(
                 div()
                     .flex()
@@ -333,8 +366,9 @@ fn image_chips(
                             IconBtnKind::Danger,
                         )
                         .on_click(cx.listener(move |shell, _, _, cx| {
-                            let composer = pick(shell);
-                            if n < composer.images.len() {
+                            if let Some(composer) = to.composer(shell)
+                                && n < composer.images.len()
+                            {
                                 composer.images.remove(n);
                                 composer.previews.remove(n);
                             }
@@ -348,15 +382,16 @@ fn image_chips(
 }
 
 /// The text field; an image pasted in it joins the message.
-fn text_input(composer: &Composer, pick: Pick, cx: &mut Context<Shell>) -> Input {
+fn text_input(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Input {
     let weak = cx.weak_entity();
+    let to = to.clone();
     Input::new(&composer.input).on_paste(move |item, _, app| {
         let images = clipboard_images(item);
         if images.is_empty() {
             return false;
         }
         let _ = weak.update(app, |shell, cx| {
-            add_images(shell, pick, images);
+            add_images(shell, &to, images);
             cx.notify();
         });
         true

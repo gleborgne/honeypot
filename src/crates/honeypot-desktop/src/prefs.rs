@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Prefs {
     /// The `published_at` (RFC 3339) of the digest the user folded: a newer digest opens again.
@@ -18,6 +18,25 @@ struct Prefs {
     last_recipe: Option<String>,
     /// The Agents column shows its inbox view, not the tree.
     agents_inbox: bool,
+    /// The list of the tasks is folded into its rail; `None`: by the width of the window.
+    tasks_folded: Option<bool>,
+    /// The same for the column of the open task.
+    column_folded: Option<bool>,
+    /// The open sections of that column: agents, git, files.
+    drawers: [bool; 3],
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            folded_digest: None,
+            last_recipe: None,
+            agents_inbox: false,
+            tasks_folded: None,
+            column_folded: None,
+            drawers: [true, false, false],
+        }
+    }
 }
 
 struct State {
@@ -106,6 +125,46 @@ pub fn set_agents_inbox(inbox: bool) {
     let mut st = state();
     load(&mut st);
     st.prefs.agents_inbox = inbox;
+    save(&st);
+}
+
+pub fn tasks_folded() -> Option<bool> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.tasks_folded
+}
+
+pub fn set_tasks_folded(folded: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.tasks_folded = Some(folded);
+    save(&st);
+}
+
+pub fn column_folded() -> Option<bool> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.column_folded
+}
+
+pub fn set_column_folded(folded: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.column_folded = Some(folded);
+    save(&st);
+}
+
+/// Is this section of the column of a task open?
+pub fn drawer_open(ix: usize) -> bool {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.drawers[ix]
+}
+
+pub fn set_drawer_open(ix: usize, open: bool) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.drawers[ix] = open;
     save(&st);
 }
 

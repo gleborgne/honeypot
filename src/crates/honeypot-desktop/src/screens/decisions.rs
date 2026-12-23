@@ -13,11 +13,12 @@ use honeypot_core::{AgentRef, RequestId};
 use crate::app::{Route, Shell};
 use crate::screens::board::proposal_view;
 use crate::screens::cockpit::Tab;
-use crate::screens::thread::{self, Panel};
+use crate::screens::thread;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::tabs;
 use honeypot_view::viewmodel::{self, Choice, DecisionKind, TagKind};
 
 #[derive(Default)]
@@ -489,7 +490,7 @@ fn stuck_body(
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_task(&task, window, cx);
-                thread::open_panel(this, Panel::Agent(agent.clone()), cx);
+                thread::open_tab(this, tabs::Tab::Agent(agent.clone()), cx);
             })),
         );
     }

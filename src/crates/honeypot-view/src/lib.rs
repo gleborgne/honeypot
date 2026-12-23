@@ -7,5 +7,6 @@ pub mod catalog_draft;
 pub mod concierge;
 pub mod palette;
 pub mod style;
+pub mod tabs;
 pub mod thread;
 pub mod viewmodel;

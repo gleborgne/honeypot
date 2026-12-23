@@ -134,6 +134,9 @@ const OWN: &[(&str, &str)] = &[
     ("thread-item", "thread"),
     ("thread-simple", "thread"),
     ("thread-done", "thread"),
+    ("thread-tabs", "thread"),
+    ("thread-panes", "thread"),
+    ("thread-folded", "thread"),
 ];
 
 /// `dialog-` names of the dialogs a screen demo already opens.

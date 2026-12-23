@@ -12,6 +12,8 @@ pub const TEXT_SUBTLE: u32 = 0x6A665E;
 pub const PLACEHOLDER: u32 = 0x76726A;
 pub const BORDER: u32 = 0xE4E1D9;
 pub const BORDER_STRONG: u32 = 0xD6D2C8;
+/// Between the home tab and the others, and between two panes.
+pub const PANE_LINE: u32 = 0xC9C4B8;
 pub const ACCENT: u32 = 0xE9A422;
 /// Primary button background on hover: `text`, one step lighter.
 pub const PRIMARY_HOVER: u32 = 0x3A3833;

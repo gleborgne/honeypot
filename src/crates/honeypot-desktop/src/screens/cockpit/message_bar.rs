@@ -2,9 +2,8 @@
 
 use gpui_kit::*;
 
-use super::{composer, send_message};
 use crate::app::Shell;
-use crate::screens::conversation::{self};
+use crate::screens::conversation::{self, WriteTo};
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -140,8 +139,7 @@ pub(super) fn message_bar(
         .child(conversation::render(
             &state.message,
             "cockpit-message",
-            composer,
-            send_message,
+            &WriteTo::Run,
             hint,
             cx,
         ))

@@ -98,6 +98,8 @@ app_icons! {
     Workflow,
     // Project page.
     Branch,
+    Merge,
+    Push,
     FormView,
     YamlView,
     Save,
@@ -118,6 +120,7 @@ app_icons! {
     PanelFold,
     PanelShow,
     PanelDetails,
+    PaneJoin,
     Later,
     Asking,
     Verified,

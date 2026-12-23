@@ -8,151 +8,22 @@ use honeypot_core::projection::ProposalResolution;
 use honeypot_core::{Actor, AgentRef, ExecutionId, RequestId};
 use jiff::Timestamp;
 
-use super::{Panel, SIDE, agent_chip, follow, older, open_panel, task_header};
+use super::{agent_chip, open_tab, page_parts::COLUMN};
 use crate::app::Shell;
 use crate::screens::board::proposal_view;
-use crate::screens::conversation::{self, Composer};
+use crate::screens::conversation;
 use crate::screens::decisions;
-use crate::screens::lifecycle;
 use honeypot_client::{Answer, AttachmentSource, Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
+use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Block};
 use honeypot_view::viewmodel::{Choice, ImageRef};
 
 /// Widest line of text.
 const TEXT_WIDTH: f32 = 660.;
-
-fn composer(shell: &mut Shell) -> &mut Composer {
-    &mut shell.thread.message
-}
-
-/// Writes to the task; HoneyPot chooses who reads it.
-pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let Some(task) = shell.cockpit.selected.clone() else {
-        return;
-    };
-    let Some(message) = shell.thread.message.message(cx) else {
-        return;
-    };
-    if !shell.thread.thread.can_write() {
-        return;
-    }
-    shell.thread.scroll.scroll_to_bottom();
-    shell.call(
-        window,
-        cx,
-        move |client| client.write_to_task(&task, message, None),
-        |shell, _, window, cx| shell.thread.message.clear(window, cx),
-    );
-}
-
-pub fn render(
-    shell: &mut Shell,
-    row: &Row,
-    agents_hidden: bool,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
-    let now = Timestamp::now();
-    let blocks = if shell.thread.ready {
-        model::blocks(
-            &shell.thread.thread,
-            &shell.thread.runs,
-            &row.task.description,
-            now,
-        )
-    } else {
-        Vec::new()
-    };
-    // What waits for the human without a place in the thread: a stuck task.
-    let elsewhere: Vec<Decision> = shell
-        .store
-        .inbox
-        .iter()
-        .filter(|d| d.task == row.task.id)
-        .filter(|d| {
-            !blocks.iter().any(|b| match b {
-                Block::Ask { request, .. } => *request == d.id,
-                Block::Proposal { proposal, .. } => *proposal == d.id,
-                _ => false,
-            })
-        })
-        .cloned()
-        .collect();
-    let (skip, more) = older(shell, blocks.len(), cx);
-    let mut column = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w_full()
-        .gap(px(22.))
-        .px(px(SIDE))
-        .py_6()
-        .children(more);
-    if !shell.thread.ready {
-        column = column.child(muted(tr("ui.project.loading")));
-    }
-    for block in blocks.into_iter().skip(skip) {
-        column = column.child(block_view(shell, row, block, window, cx));
-    }
-    for decision in &elsewhere {
-        column = column.child(decision_view(shell, decision, window, cx));
-    }
-    follow(&shell.thread.scroll);
-    let reason = shell
-        .cockpit
-        .exec
-        .clone()
-        .and_then(|exec| lifecycle::reason_panel(shell, &exec, cx))
-        .map(|panel| panel.mx(px(SIDE)));
-    let write: AnyElement = if shell.thread.thread.can_write() {
-        div()
-            .flex_none()
-            .px(px(SIDE))
-            .pt_2()
-            .pb_5()
-            .child(conversation::write_box(
-                &shell.thread.message,
-                "thread-message",
-                composer,
-                send,
-                cx,
-            ))
-            .into_any_element()
-    } else if shell.thread.ready {
-        div()
-            .flex_none()
-            .px(px(SIDE))
-            .py_4()
-            .border_t_1()
-            .border_color(c(theme::BORDER))
-            .child(muted(tr("ui.thread.nobody")))
-            .into_any_element()
-    } else {
-        div().into_any_element()
-    };
-    div()
-        .flex()
-        .flex_col()
-        .size_full()
-        .child(task_header(shell, row, agents_hidden, cx))
-        .children(lifecycle::error_line(shell, cx))
-        .children(reason)
-        .child(
-            div()
-                .id("thread-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&shell.thread.scroll)
-                .child(column),
-        )
-        .child(write)
-        .into_any_element()
-}
 
 /// "The task, 9:14", then what was said.
 fn said(who: String, stamp: &str) -> Div {
@@ -174,7 +45,7 @@ fn stack() -> Div {
     div().flex().flex_col().items_start().min_w_0().gap_1p5()
 }
 
-fn block_view(
+pub(super) fn block_view(
     shell: &mut Shell,
     row: &Row,
     block: Block,
@@ -194,28 +65,6 @@ fn block_view(
             }))
             .children(alert.then(|| icon(AppIcon::CircleAlert, ICON_SMALL)))
             .child(div().min_w_0().child(text))
-            .into_any_element(),
-        Block::Start { text, stamp, .. } => stack()
-            .child(said(tr("ui.thread.tab.description").into(), &stamp))
-            .child(
-                focusable(
-                    div()
-                        .id("thread-start")
-                        .max_w(px(TEXT_WIDTH))
-                        .px_4()
-                        .py_3()
-                        .rounded(theme::radius())
-                        .bg(c(theme::SURFACE_MUTED))
-                        .text_size(px(15.))
-                        .cursor_pointer()
-                        .role(Role::Button)
-                        .aria_label(tr("ui.thread.tab.description"))
-                        .on_click(
-                            cx.listener(|this, _, _, cx| open_panel(this, Panel::Description, cx)),
-                        ),
-                )
-                .child(div().line_clamp(6).text_ellipsis().child(text)),
-            )
             .into_any_element(),
         Block::Human {
             id,
@@ -414,12 +263,7 @@ pub fn asks_of(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
-    let blocks = model::blocks(
-        &shell.thread.thread,
-        &shell.thread.runs,
-        "",
-        Timestamp::now(),
-    );
+    let blocks = model::blocks(&shell.thread.thread, &shell.thread.runs, Timestamp::now());
     blocks
         .into_iter()
         .filter(|b| matches!(b, Block::Ask { from: Some(from), .. } if from == agent))
@@ -534,7 +378,7 @@ fn document_card(
             .aria_label(title.clone())
             .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                open_panel(this, Panel::Document(name.clone()), cx);
+                open_tab(this, Tab::Document(name.clone()), cx);
             })),
     )
     .child(div().flex_none().child(icon(AppIcon::FileRead, ICON)))
@@ -601,7 +445,7 @@ fn question(
     let card = stack()
         .gap_3()
         .w_full()
-        .max_w(px(TEXT_WIDTH))
+        .max_w(px(COLUMN))
         .p(px(18.))
         .rounded(theme::radius_section())
         .border_1()
@@ -643,7 +487,7 @@ fn question(
 }
 
 /// The decision card, for everything that is not a plain question.
-fn decision_view(
+pub(super) fn decision_view(
     shell: &mut Shell,
     decision: &Decision,
     window: &mut Window,
@@ -654,7 +498,7 @@ fn decision_view(
         return stack()
             .gap_3()
             .w_full()
-            .max_w(px(TEXT_WIDTH))
+            .max_w(px(COLUMN))
             .p(px(18.))
             .rounded(theme::radius_section())
             .border_1()
@@ -680,7 +524,8 @@ fn decision_view(
             .into_any_element();
     }
     div()
-        .max_w(px(TEXT_WIDTH + 60.))
+        .w_full()
+        .max_w(px(COLUMN))
         .rounded(theme::radius_section())
         .border_1()
         .border_color(c(theme::ACCENT))

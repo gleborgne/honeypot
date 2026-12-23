@@ -1,105 +1,25 @@
-//! The column of the agents of the open task.
+//! The agents of the open task, as a tree of worktrees or as an inbox.
 
 use gpui_kit::*;
-use jiff::Timestamp;
 
-use super::{Panel, open_panel};
+use super::open_tab;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::mono_label;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, AgentGroup, AgentRow, AgentState, Place};
 
-pub(super) fn agents_column(shell: &Shell, width: f32, cx: &mut Context<Shell>) -> Div {
+/// The body of the "Agents" section.
+pub(super) fn agents(
+    shell: &Shell,
+    groups: &[AgentGroup],
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let st = &shell.thread;
     let inbox = prefs::agents_inbox();
-    let groups = model::agent_groups(&st.runs, &st.thread, Timestamp::now());
-    let view = |id: &'static str, name: AppIcon, label: SharedString, on: bool| {
-        let button = square_button(id, name, vec![label], SquareKind::Ghost);
-        if on {
-            button
-                .bg(c(theme::SURFACE_MUTED))
-                .text_color(c(theme::TEXT))
-        } else {
-            button
-        }
-    };
-    let head = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_0p5()
-        .pl(px(8.))
-        .child(
-            div()
-                .flex_1()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(tr("ui.thread.agents.title")),
-        )
-        .child(
-            view(
-                "agents-tree",
-                AppIcon::ViewTree,
-                tr("ui.thread.agents.tree"),
-                !inbox,
-            )
-            .on_click(cx.listener(|_, _, _, cx| {
-                prefs::set_agents_inbox(false);
-                cx.notify();
-            })),
-        )
-        .child(
-            view(
-                "agents-inbox",
-                AppIcon::Inbox,
-                tr("ui.thread.agents.inbox"),
-                inbox,
-            )
-            .on_click(cx.listener(|_, _, _, cx| {
-                prefs::set_agents_inbox(true);
-                cx.notify();
-            })),
-        )
-        .child(
-            view(
-                "agents-fold",
-                AppIcon::PanelFold,
-                tr("ui.thread.agents.fold"),
-                false,
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.thread.agents_shown = Some(false);
-                cx.notify();
-            })),
-        );
-    let on_task = !matches!(st.panel, Panel::Agent(_));
-    let task = focusable(
-        div()
-            .id("agents-task")
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .h(px(TALL))
-            .px(px(9.))
-            .rounded(theme::radius_small())
-            .border_1()
-            .font_weight(FontWeight::SEMIBOLD)
-            .cursor_pointer()
-            .role(Role::Button)
-            .aria_label(tr("ui.thread.agents.task"))
-            .on_click(cx.listener(|this, _, _, cx| open_panel(this, Panel::Talk, cx))),
-    )
-    .child(icon(AppIcon::NavThread, ICON_SMALL))
-    .child(tr("ui.thread.agents.task"));
-    let task = if on_task {
-        task.bg(c(theme::SURFACE)).border_color(c(theme::TEXT))
-    } else {
-        task.border_color(gpui_kit::transparent_black())
-            .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-    };
     let mut list = div()
         .id("agents-list")
         .flex()
@@ -107,16 +27,20 @@ pub(super) fn agents_column(shell: &Shell, width: f32, cx: &mut Context<Shell>) 
         .flex_1()
         .min_h_0()
         .gap_0p5()
+        .px(px(10.))
         .pb_4()
         .overflow_y_scroll();
+    if groups.is_empty() {
+        list = list.child(muted(tr("ui.thread.agents.none")).px(px(8.)).py_1());
+    }
     if inbox {
-        for row in model::agent_inbox(&groups) {
+        for row in model::agent_inbox(groups) {
             list = list.child(agent_item(shell, &row, true, cx));
         }
     } else {
         // Nothing in a worktree: a heading over the only group says nothing.
         let bare = groups.len() == 1 && groups[0].place == Place::Shared;
-        for group in &groups {
+        for group in groups {
             let open = bare || group.starts_folded() == st.toggled.contains(&group.place);
             if !bare {
                 list = list.child(agent_heading(group, open, cx));
@@ -128,21 +52,7 @@ pub(super) fn agents_column(shell: &Shell, width: f32, cx: &mut Context<Shell>) 
             }
         }
     }
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(px(width))
-        .h_full()
-        .gap_1p5()
-        .px(px(10.))
-        .pt_4()
-        .bg(c(theme::SURFACE_SOFT))
-        .border_r_1()
-        .border_color(c(theme::BORDER))
-        .child(head)
-        .child(task)
-        .child(list)
+    list
 }
 
 fn agent_heading(group: &AgentGroup, open: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
@@ -227,7 +137,7 @@ fn agent_item(
     place: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let selected = shell.thread.panel == Panel::Agent(row.agent.clone());
+    let selected = *shell.thread.tabs().active() == Tab::Agent(row.agent.clone());
     let asks = row.state == AgentState::Asks;
     let agent = row.agent.clone();
     let worktree = row.worktree.clone().filter(|_| place);
@@ -256,7 +166,7 @@ fn agent_item(
             .role(Role::Button)
             .aria_label(row.title.clone())
             .on_click(cx.listener(move |this, _, _, cx| {
-                open_panel(this, Panel::Agent(agent.clone()), cx);
+                open_tab(this, Tab::Agent(agent.clone()), cx);
             })),
     )
     .child(div().flex_none().mt(px(2.)).child(state_icon(row)))

@@ -67,13 +67,13 @@ fn agents_of_older_runs_stay_apart() {
 }
 
 #[test]
-fn the_thread_opens_with_the_description_and_ends_with_the_question() {
+fn the_thread_opens_with_the_creation_and_ends_with_the_question() {
     let (mock, task) = big();
     let runs = mock.task_agents(&task).unwrap();
     let thread = mock.thread(&task).unwrap();
     let now = Timestamp::now();
-    let all = blocks(&thread, &runs, "Rendre la page rapide", now);
-    assert!(matches!(&all[0], Block::Start { text, .. } if text == "Rendre la page rapide"));
+    let all = blocks(&thread, &runs, now);
+    assert!(matches!(&all[0], Block::Event { .. }));
     assert!(
         all.iter()
             .any(|b| matches!(b, Block::Document { name, .. } if name == "audit-performance"))
@@ -85,7 +85,7 @@ fn the_thread_opens_with_the_description_and_ends_with_the_question() {
     let (from, held) = ask.unwrap();
     assert_eq!(agent_title(&runs, &from.unwrap()), "Lot 6, écrit le code");
     assert_eq!(held, None);
-    let empty = blocks(&thread, &runs, " ", now);
+    let empty = blocks(&thread, &runs, now);
     assert!(matches!(&empty[0], Block::Event { .. }));
 }
 
@@ -95,7 +95,7 @@ fn a_held_question_does_not_wait_for_the_human() {
     let runs = mock.task_agents(&task).unwrap();
     let mut thread = mock.thread(&task).unwrap();
     let now = Timestamp::now();
-    let request = blocks(&thread, &runs, "", now)
+    let request = blocks(&thread, &runs, now)
         .into_iter()
         .find_map(|b| match b {
             Block::Ask { request, .. } => Some(request),
@@ -112,7 +112,7 @@ fn a_held_question_does_not_wait_for_the_human() {
         .filter(|r| r.state == AgentState::Asks);
     assert_eq!(asks.count(), 0);
     assert!(
-        blocks(&thread, &runs, "", now)
+        blocks(&thread, &runs, now)
             .iter()
             .any(|b| matches!(b, Block::Ask { held: Some(_), .. }))
     );

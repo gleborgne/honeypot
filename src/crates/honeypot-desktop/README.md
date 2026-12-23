@@ -41,7 +41,8 @@ else the user data folder).
 `--screen` also takes a screen in a given state, to review or capture it:
 
 - Thread: `thread-simple`, `thread-done`, `thread-agent`, `thread-agents-inbox`, `thread-description`,
-  `thread-document`, `thread-report`, `thread-item`.
+  `thread-document`, `thread-report`, `thread-item`, `thread-tabs`, `thread-panes`,
+  `thread-folded`.
 - Tasks: `home-empty`, `task-waiting`, `task-failed-fix`, `task-not-started`, `task-not-started-options`,
   `task-activity`, `task-log-filtered`, `task-description`, `task-description-edit`,
   `task-description-empty`.
