@@ -101,6 +101,7 @@ pub fn last_activity(events: &[EventEnvelope<ExecutionEvent>]) -> BTreeMap<Strin
     for env in events {
         let agent = match &env.event {
             ExecutionEvent::AgentMessage { agent, .. }
+            | ExecutionEvent::AgentImages { agent, .. }
             | ExecutionEvent::ToolCall { agent, .. }
             | ExecutionEvent::ToolResult { agent, .. }
             | ExecutionEvent::AgentTurnCompleted { agent, .. }

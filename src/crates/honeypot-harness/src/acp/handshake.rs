@@ -50,6 +50,7 @@ impl AcpSession {
             queued: VecDeque::new(),
             message_buf: String::new(),
             permissions: HashMap::new(),
+            running: HashMap::new(),
             closed: false,
             system_prompt: None,
             images: false,

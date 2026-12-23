@@ -14,7 +14,7 @@ use super::reading::Jump;
 use super::state::Page;
 use crate::app::Shell;
 use crate::prefs;
-use crate::screens::conversation;
+use crate::screens::conversation::{self, DRAWN, SENT};
 use honeypot_client::{AttachmentSource, TaskPlace};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -261,11 +261,14 @@ fn work_view(reader: &Reader, work: &Work, cx: &mut Context<Shell>) -> AnyElemen
                         .bg(c(theme::SURFACE_MUTED))
                         .child(long_text(reader, *seq, text, cx))
                 }))
-                .children((!images.is_empty()).then(|| sent(reader, *seq, images, cx)))
+                .children((!images.is_empty()).then(|| stored(reader, *seq, images, SENT, cx)))
                 .child(meta(format!("{who}, {}", reader.stamp(*at))))
                 .into_any_element()
         }
         Work::Said { seq, text, .. } => div().min_w_0().child(words(*seq, text)).into_any_element(),
+        Work::Drawn { seq, images, .. } => {
+            stored(reader, *seq, images, DRAWN, cx).into_any_element()
+        }
         Work::Tools { seq, lines } => tools(reader, *seq, lines, cx),
         Work::Permission { text, allowed, .. } => div()
             .flex()
@@ -332,21 +335,18 @@ fn long_text(reader: &Reader, seq: u64, text: &str, cx: &mut Context<Shell>) -> 
         }))
 }
 
-fn sent(reader: &Reader, seq: u64, images: &[ImageRef], cx: &mut Context<Shell>) -> Div {
+/// Pictures of the conversation, by their files.
+fn stored(
+    reader: &Reader,
+    seq: u64,
+    images: &[ImageRef],
+    size: f32,
+    cx: &mut Context<Shell>,
+) -> Div {
     let source = AttachmentSource::Execution(reader.agent.execution.clone());
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_2()
-        .children(images.iter().enumerate().map(|(n, image)| {
-            conversation::sent_image(
-                SharedString::from(format!("work-image-{seq}-{n}")),
-                &source,
-                image,
-                &reader.shell.store.thumbs,
-                cx,
-            )
-        }))
+    let thumbs = &reader.shell.store.thumbs;
+    let id = format!("work-image-{seq}");
+    conversation::stored_images(&id, &source, images, size, thumbs, cx)
 }
 
 /// A picture of a tool; a click shows it large.
@@ -523,8 +523,7 @@ pub(super) fn gallery(reader: &Reader, talk: &Talk, cx: &mut Context<Shell>) -> 
             .made
             .iter()
             .filter(|(_, n, _)| *n == 0)
-            .flat_map(|(line, ..)| pictures_of(reader, line))
-            .map(|(id, image)| picture(id, image, cx))
+            .flat_map(|(line, ..)| pictures_of(reader, line, cx))
             .collect();
         let who = if moment.sent.is_empty() {
             model::agent_title(&reader.shell.thread.runs, reader.agent)
@@ -550,7 +549,13 @@ pub(super) fn gallery(reader: &Reader, talk: &Talk, cx: &mut Context<Shell>) -> 
                         })),
                     ),
                 )
-                .children((!moment.sent.is_empty()).then(|| sent(reader, seq, moment.sent, cx)))
+                .children(
+                    (!moment.sent.is_empty()).then(|| stored(reader, seq, moment.sent, SENT, cx)),
+                )
+                .children(
+                    (!moment.drawn.is_empty())
+                        .then(|| stored(reader, seq, moment.drawn, DRAWN, cx)),
+                )
                 .children(
                     (!made.is_empty()).then(|| div().flex().flex_wrap().gap_2().children(made)),
                 )

@@ -1,6 +1,8 @@
 //! What differs from one ACP agent to another.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde_json::Value;
 
@@ -52,4 +54,15 @@ pub trait ToolTranslator: std::fmt::Debug + Send + Sync {
     /// Allowed at once, without asking the permission policy or the human. Takes what
     /// [`ToolTranslator::translate`] returned.
     fn pre_approved(&self, tool: &str, input: &Value) -> bool;
+    /// The file of the picture a finished call made, for an agent whose result does not name
+    /// it. `session` is the id of the ACP session, `since` when the call began.
+    fn drawn(
+        &self,
+        _session: &str,
+        _tool: &str,
+        _input: &Value,
+        _since: SystemTime,
+    ) -> Option<PathBuf> {
+        None
+    }
 }

@@ -1,6 +1,8 @@
 //! Human messages to agent sessions (§6 "Mode chat", §9): the rules a message must follow,
 //! where its images go, and how a running session receives it.
 //!
+//! The pictures an agent makes, or gets from a tool, go to the same place.
+//!
 //! A message is journaled as [`honeypot_core::ExecutionEvent::HumanMessage`] (text and
 //! attachment references); the image bytes are written to the `attachments/` folder next to
 //! the journal, in the data folder, never in the journal itself.
@@ -11,7 +13,7 @@ use honeypot_core::{
     Actor, AnswerSource, Attachment, ContextUse, HumanAnswer, MessageDelivery, SessionControls,
     SessionSettings, SourceKind,
 };
-use honeypot_harness::{IMAGE_MEDIA_TYPES, ImageInput, MidTurn, UserMessage};
+use honeypot_harness::{IMAGE_MEDIA_TYPES, ImageInput, MidTurn, UserMessage, pictures};
 use serde::{Deserialize, Serialize};
 
 use crate::error::EngineError;
@@ -201,6 +203,24 @@ pub(crate) fn load_images(dir: &Path, attachments: &[Attachment]) -> Vec<ImageIn
         .collect()
 }
 
+/// Writes what an agent drew, or got from a tool, to `dir`. A picture which cannot be written is
+/// left out: the work of the agent goes on.
+pub(crate) fn store_pictures(dir: &Path, images: &[ImageInput]) -> Vec<Attachment> {
+    store_attachments(dir, &new_message_id(), images).unwrap_or_else(|error| {
+        tracing::warn!(%error, "pictures of an agent are not kept");
+        Vec::new()
+    })
+}
+
+/// A tool result as kept in the journal: its text, and its pictures as files of `dir`.
+pub(crate) fn journal_result(
+    dir: &Path,
+    mut output: serde_json::Value,
+) -> (serde_json::Value, Vec<Attachment>) {
+    let images = pictures::take(&mut output);
+    (journal_output(output), store_pictures(dir, &images))
+}
+
 /// A tool output as kept in the journal: cut to [`MAX_TOOL_OUTPUT_BYTES`] of text.
 pub fn journal_output(output: serde_json::Value) -> serde_json::Value {
     let text = match &output {
@@ -277,6 +297,28 @@ mod tests {
         assert!(!is_attachment_name("../x.png"));
         assert!(!is_attachment_name("a/b.png"));
         assert_eq!(media_type_of("m1-1.jpg"), Some("image/jpeg"));
+    }
+
+    #[test]
+    fn a_large_picture_of_a_tool_goes_to_a_file_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
+        data.resize(MAX_TOOL_OUTPUT_BYTES * 4, 7);
+        let picture = ImageInput {
+            media_type: "image/png".into(),
+            data,
+        };
+        let output = serde_json::json!([{"type": "text", "text": "Done"},
+            {"type": "image", "mimeType": "image/png", "data": picture.base64()}]);
+        let (kept, files) = journal_result(dir.path(), output);
+        assert_eq!(kept, serde_json::json!([{"type": "text", "text": "Done"}]));
+        assert_eq!(files.len(), 1);
+        let written = std::fs::read(dir.path().join(&files[0].file)).unwrap();
+        assert_eq!(written, picture.data);
+        assert!(is_attachment_name(&files[0].file));
+        // A folder that cannot be made: the text stays.
+        let blocked = dir.path().join(&files[0].file);
+        assert!(store_pictures(&blocked, &[picture]).is_empty());
     }
 
     #[test]

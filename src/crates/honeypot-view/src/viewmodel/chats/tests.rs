@@ -39,6 +39,7 @@ fn call(tool: &str, input: serde_json::Value) -> TranscriptItem {
         output: None,
         is_error: false,
         ended_at: None,
+        attachments: Vec::new(),
     }
 }
 
@@ -77,6 +78,7 @@ fn a_transcript_folds_into_bubbles() {
             ChatMessage::Agent {
                 text: vec!["Reading done.".into()],
                 tools: vec![ToolUse::Read("a.rs".into()), ToolUse::Write("a.rs".into())],
+                images: vec![],
             },
             ChatMessage::User {
                 text: "And the tests?".into(),
@@ -106,10 +108,35 @@ fn a_transcript_folds_into_bubbles() {
             ChatMessage::Agent {
                 text: vec!["Tests pass.".into()],
                 tools: vec![],
+                images: vec![],
             },
             ChatMessage::Error("quota".into()),
         ]
     );
+}
+
+#[test]
+fn the_pictures_of_an_agent_are_in_its_bubble() {
+    let file = |name: &str| honeypot_core::Attachment {
+        id: name.into(),
+        media_type: "image/jpeg".into(),
+        size: 3,
+        file: name.into(),
+    };
+    let mut drawn = call("generate_image", serde_json::json!({ "ImageName": "fox" }));
+    if let TranscriptItem::ToolCall { attachments, .. } = &mut drawn {
+        attachments.push(file("fox.jpg"));
+    }
+    let answered = TranscriptItem::AgentImages {
+        attachments: vec![file("cat.jpg")],
+    };
+    let bubbles = chat_messages(&[at(1, drawn), at(2, say("Here.")), at(3, answered)]);
+    let [ChatMessage::Agent { images, text, .. }] = &bubbles[..] else {
+        panic!("{bubbles:?}");
+    };
+    assert_eq!(text, &["Here."]);
+    let files: Vec<&str> = images.iter().map(|i| i.file.as_str()).collect();
+    assert_eq!(files, ["fox.jpg", "cat.jpg"]);
 }
 
 #[test]
@@ -214,6 +241,7 @@ fn file_call(seq: u64, tool: &str, path: &str, done: bool) -> TranscriptEntry {
             output: done.then(|| serde_json::json!("ok")),
             is_error: false,
             ended_at: None,
+            attachments: Vec::new(),
         },
     )
 }

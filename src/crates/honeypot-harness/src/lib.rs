@@ -43,6 +43,7 @@ mod commands;
 pub mod doctor;
 pub mod fake;
 pub mod models;
+pub mod pictures;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -181,6 +182,10 @@ pub enum HarnessEvent {
     /// Complete agent message, at end of turn.
     Message {
         text: String,
+    },
+    /// A picture the agent put in its answer.
+    Image {
+        image: ImageInput,
     },
     ToolCall {
         #[serde(default)]

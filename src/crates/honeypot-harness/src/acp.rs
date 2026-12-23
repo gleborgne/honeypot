@@ -48,6 +48,9 @@
 //! `initialize` result declares `agentCapabilities.promptCapabilities.image: true` (the ACP
 //! baseline is text and resource links only).
 //!
+//! The other way round, an image block of `agent_message_chunk` becomes a
+//! [`HarnessEvent::Image`], and the pictures of a tool call stay in its output (`results.rs`).
+//!
 //! # Event semantics
 //!
 //! `next_event` returns `None` when the session is idle (no turn running), waits for a
@@ -60,6 +63,7 @@ mod incoming;
 mod launch;
 mod mcp_servers;
 mod options;
+mod results;
 mod session;
 mod wire;
 
@@ -72,6 +76,7 @@ use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use self::results::RunningCall;
 use self::wire::Incoming;
 use crate::{HarnessError, HarnessEvent, UserMessage};
 
@@ -109,6 +114,8 @@ pub struct AcpSession {
     queued: VecDeque<UserMessage>,
     message_buf: String,
     permissions: HashMap<String, PendingPermission>,
+    /// The tool calls of the turn that have no result yet, by id.
+    running: HashMap<String, RunningCall>,
     closed: bool,
     system_prompt: Option<String>,
     /// `agentCapabilities.promptCapabilities.image` of the `initialize` result.

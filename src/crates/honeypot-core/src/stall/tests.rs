@@ -125,6 +125,7 @@ fn result(step: &str, id: &str, output: Value, is_error: bool) -> ExecutionEvent
         call_id: id.into(),
         output,
         is_error,
+        attachments: Vec::new(),
     }
 }
 

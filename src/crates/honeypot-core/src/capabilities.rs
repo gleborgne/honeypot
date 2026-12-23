@@ -177,7 +177,13 @@ impl HarnessKind {
 
 /// The built-in tools HoneyPot can give an Antigravity agent. None of them delegates to
 /// another agent; a name `agy` does not know makes every turn fail, so no other is emitted.
-pub const ANTIGRAVITY_TOOLS: [&str; 4] = ["read_file", "write_file", "edit_file", "run_command"];
+pub const ANTIGRAVITY_TOOLS: [&str; 5] = [
+    "read_file",
+    "write_file",
+    "edit_file",
+    "run_command",
+    "generate_image",
+];
 
 /// The Antigravity name of a tool of `tools.allow` / `tools.deny`, if it is one of
 /// [`ANTIGRAVITY_TOOLS`]. Claude Code names are accepted too.

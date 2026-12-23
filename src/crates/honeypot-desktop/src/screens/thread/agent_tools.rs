@@ -1,18 +1,18 @@
 //! The tool calls of an agent on its page: a line per group, a line per call, then what the call
 //! gave back: its output, the changes it made, its pictures.
 
-use std::sync::Arc;
-
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::agent_talk::{Reader, picture, toggles};
 use crate::app::Shell;
-use honeypot_client::DiffLine;
+use crate::screens::conversation::{SENT, stored_image};
+use honeypot_client::{AttachmentSource, DiffLine};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::trn;
+use honeypot_ui::images::Thumb;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::thread::{self as model, Detail, Fold, Outcome, ToolLine, Verb};
+use honeypot_view::thread::{self as model, Detail, Fold, Outcome, Picture, ToolLine, Verb};
 use honeypot_view::viewmodel::{diff_colors, diff_sign};
 
 /// Tallest detail: the rest scrolls inside.
@@ -49,8 +49,7 @@ pub(super) fn tools(
     };
     let pictures: Vec<_> = lines
         .iter()
-        .flat_map(|line| pictures_of(reader, line))
-        .map(|(id, image)| picture(id, image, cx))
+        .flat_map(|line| pictures_of(reader, line, cx))
         .collect();
     block
         .children(
@@ -60,17 +59,36 @@ pub(super) fn tools(
         .into_any_element()
 }
 
-/// The pictures of a call which can be read, with their ids.
-pub(super) fn pictures_of(reader: &Reader, line: &ToolLine) -> Vec<(SharedString, Arc<Image>)> {
+/// The pictures of a call which can be read.
+pub(super) fn pictures_of(
+    reader: &Reader,
+    line: &ToolLine,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
     let reading = &reader.page().reading;
-    line.pictures
-        .iter()
-        .enumerate()
-        .filter_map(|(n, picture)| {
-            let image = reading.picture(line.seq, n, picture)?;
-            Some((format!("picture-{}-{n}", line.seq).into(), image))
-        })
-        .collect()
+    let source = AttachmentSource::Execution(reader.agent.execution.clone());
+    let thumbs = &reader.shell.store.thumbs;
+    let mut shown = Vec::new();
+    for (n, made) in line.pictures.iter().enumerate() {
+        let id = SharedString::from(format!("picture-{}-{n}", line.seq));
+        let image = match made {
+            Picture::Inline { media_type, .. } => {
+                match reading.picture(line.seq, n, media_type, made) {
+                    Some(image) => image,
+                    None => continue,
+                }
+            }
+            Picture::Stored(file) => match thumbs.get(&source, &file.file, &file.media_type) {
+                Thumb::Ready(image) => image,
+                Thumb::Loading | Thumb::Failed => {
+                    shown.push(stored_image(id, &source, file, SENT, thumbs, cx));
+                    continue;
+                }
+            },
+        };
+        shown.push(picture(id, image, cx));
+    }
+    shown
 }
 
 fn head(

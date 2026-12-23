@@ -239,6 +239,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::AgentContext { .. }
         | ExecutionEvent::ConversationCompacted { .. }
         | ExecutionEvent::AgentSignedOut { .. }
+        | ExecutionEvent::AgentImages { .. }
         | ExecutionEvent::AgentTurnCompleted { .. } => {
             return None;
         }

@@ -38,6 +38,7 @@ fn call(tool: &str, input: serde_json::Value, output: Option<serde_json::Value>)
         output,
         is_error: false,
         ended_at: None,
+        attachments: Vec::new(),
     }
 }
 
@@ -274,6 +275,47 @@ fn a_tool_line_says_what_it_did_and_opens_on_its_result() {
         if lines.iter().all(|l| l.kind == DiffKind::Added))
     );
     assert_eq!(talk.pictures().len(), 1);
+}
+
+#[test]
+fn a_drawing_stays_with_the_answer_when_the_work_folds() {
+    let file = |name: &str| honeypot_core::Attachment {
+        id: name.into(),
+        media_type: "image/png".into(),
+        size: 3,
+        file: name.into(),
+    };
+    let with = |tool: &str, name: &str| {
+        let mut item = call(tool, json!({}), Some(json!([])));
+        if let TranscriptItem::ToolCall { attachments, .. } = &mut item {
+            attachments.push(file(name));
+        }
+        item
+    };
+    let entries = journal(vec![
+        with("mcp__shot", "shot.png"),
+        with("generate_image", "fox.png"),
+        says("Here is the fox."),
+        TranscriptItem::AgentImages {
+            attachments: vec![file("cat.png")],
+        },
+    ]);
+    let talk = talk(&entries, &roots(), false);
+    let turn = &talk.turns[0];
+    assert_eq!(turn.steps.len(), 1);
+    let names = |work: &Work| match work {
+        Work::Drawn { images, .. } => images[0].file.clone(),
+        Work::Said { text, .. } => text.clone(),
+        other => panic!("{other:?}"),
+    };
+    let answer: Vec<String> = turn.answer.iter().map(names).collect();
+    // The screenshot is a view of the work: it folds with it.
+    assert_eq!(answer, ["fox.png", "Here is the fox.", "cat.png"]);
+    // Each picture counts once.
+    assert!(turn.summary().1.contains('3'), "{:?}", turn.summary());
+    let shown = talk.pictures();
+    assert_eq!((shown[0].made.len(), shown[1].drawn.len()), (2, 1));
+    assert_eq!(shown.len(), 2);
 }
 
 #[test]

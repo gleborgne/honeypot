@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 use super::commands::read_update;
 use super::wire::Incoming;
 use super::{AcpSession, PendingPermission};
-use crate::{HarnessEvent, HarnessSession, PermissionDecision, PlanStatus, PlanStep, TokenUsage};
+use crate::{
+    HarnessEvent, HarnessSession, PermissionDecision, PlanStatus, PlanStep, TokenUsage, pictures,
+};
 
 impl AcpSession {
     pub(super) async fn handle_incoming(&mut self, msg: Incoming, drop_updates: bool) {
@@ -62,6 +64,12 @@ impl AcpSession {
                         text: text.to_owned(),
                     });
                 }
+                let mut picture = content.cloned().unwrap_or(Value::Null);
+                for image in pictures::take(&mut picture) {
+                    self.turn_active = true;
+                    self.flush_message();
+                    self.events.push_back(HarnessEvent::Image { image });
+                }
             }
             Some("tool_call") => {
                 self.turn_active = true;
@@ -78,6 +86,7 @@ impl AcpSession {
                         update.get("rawInput").cloned().unwrap_or(Value::Null),
                     ),
                 };
+                self.call_started(&id, &name, &input);
                 self.events
                     .push_back(HarnessEvent::ToolCall { id, name, input });
                 self.maybe_tool_result(update);
@@ -97,27 +106,6 @@ impl AcpSession {
             Some("available_commands_update") => self.commands = read_update(update),
             _ => {}
         }
-    }
-
-    /// Emits a `ToolResult` when the update carries a terminal status.
-    fn maybe_tool_result(&mut self, update: &Value) {
-        let status = update.get("status").and_then(Value::as_str);
-        if !matches!(status, Some("completed" | "failed")) {
-            return;
-        }
-        let output = match update.get("rawOutput") {
-            Some(v) if !v.is_null() => v.clone(),
-            _ => update.get("content").cloned().unwrap_or(Value::Null),
-        };
-        self.events.push_back(HarnessEvent::ToolResult {
-            id: update
-                .get("toolCallId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            output,
-            is_error: status == Some("failed"),
-        });
     }
 
     async fn handle_permission(&mut self, rpc_id: Value, params: &Value) {
@@ -169,6 +157,7 @@ impl AcpSession {
     async fn finish_turn(&mut self, result: Result<Value, Value>) {
         self.flush_message();
         self.turn = None;
+        self.running.clear();
         if std::mem::take(&mut self.interrupting) {
             // Whatever the reason the agent gives, the human stopped this turn.
             let unread = self.queued.len();

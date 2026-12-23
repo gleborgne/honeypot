@@ -35,6 +35,12 @@
 //! [`AgyTools`] gives the requests the names of the permission policy, and approves
 //! HoneyPot's own tools as the Claude connector does.
 //!
+//! # Pictures
+//!
+//! `generate_image` ends without a word on what it made (seen with `agy` 1.6.3). The picture is
+//! in the folder of the conversation, which bears the id of the ACP session:
+//! `~/.gemini/antigravity-cli/brain/<session>/<ImageName>_<epoch ms>.jpg`.
+//!
 //! # Agent options
 //!
 //! | Option | Antigravity | How |
@@ -49,6 +55,7 @@
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::{ANTIGRAVITY_TOOLS, antigravity_tool, hides_honeypot_tools};
@@ -191,28 +198,25 @@ fn write_hooks(folder: &Path) -> Result<(), HarnessError> {
 /// The policy's name for the shell `run_command` uses: it decides how a line is split.
 const SHELL_TOOL: &str = if cfg!(windows) { "PowerShell" } else { "Bash" };
 
+/// Extensions of the pictures `agy` may write.
+const PICTURES: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
+
 /// Reads the tool calls of `agy`: `name` is the tool, `rawInput` its arguments.
 #[derive(Debug)]
 struct AgyTools {
     /// Names of the session's MCP servers, longest first: `mcp_a_b_c` is tool `c` of `a_b`
     /// before being tool `b_c` of `a`.
     servers: Vec<String>,
-    /// The folder where `agy` puts the instructions of HoneyPot's MCP server, which it
-    /// reads before using the tools.
-    instructions: Option<PathBuf>,
+    /// Where `agy` keeps its own files: the instructions of HoneyPot's MCP server, which it
+    /// reads before using the tools, and the pictures it draws.
+    home: Option<PathBuf>,
 }
 
 impl AgyTools {
     fn new(mut servers: Vec<String>) -> Self {
         servers.sort_by_key(|name| std::cmp::Reverse(name.len()));
-        let instructions = std::env::home_dir().map(|home| {
-            home.join(".gemini/antigravity-cli/mcp")
-                .join(HONEYPOT_MCP_SERVER)
-        });
-        Self {
-            servers,
-            instructions,
-        }
+        let home = std::env::home_dir().map(|home| home.join(".gemini/antigravity-cli"));
+        Self { servers, home }
     }
 
     fn mcp_name(&self, name: &str) -> Option<String> {
@@ -264,12 +268,50 @@ impl ToolTranslator for AgyTools {
             .get("file_path")
             .and_then(Value::as_str)
             .map(Path::new);
-        match (tool, path, &self.instructions) {
-            ("Read", Some(path), Some(folder)) => {
-                path.starts_with(folder) && !path.components().any(|c| c == Component::ParentDir)
+        match (tool, path, &self.home) {
+            ("Read", Some(path), Some(home)) => {
+                path.starts_with(home.join("mcp").join(HONEYPOT_MCP_SERVER))
+                    && !path.components().any(|c| c == Component::ParentDir)
             }
             _ => false,
         }
+    }
+
+    fn drawn(
+        &self,
+        session: &str,
+        tool: &str,
+        input: &Value,
+        since: SystemTime,
+    ) -> Option<PathBuf> {
+        let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+        if tool != "generate_image" || session.is_empty() || !session.chars().all(plain) {
+            return None;
+        }
+        let folder = self.home.as_ref()?.join("brain").join(session);
+        let name = input.get("ImageName").and_then(Value::as_str);
+        // Several calls may draw at the same time: the name tells which one made a file.
+        let named = |file: &Path| {
+            let stem = file.file_stem().and_then(|s| s.to_str());
+            stem.and_then(|s| s.rsplit_once('_'))
+                .is_some_and(|(made, _)| Some(made) == name)
+        };
+        // A file system may round the time of a file down.
+        let since = since - Duration::from_secs(2);
+        std::fs::read_dir(folder)
+            .ok()?
+            .flatten()
+            .filter_map(|entry| {
+                let made = entry.metadata().ok().filter(|m| m.is_file())?;
+                let made = made.modified().ok().filter(|at| *at >= since)?;
+                Some((entry.path(), made))
+            })
+            .filter(|(file, _)| {
+                file.extension()
+                    .is_some_and(|e| PICTURES.iter().any(|p| e == *p))
+            })
+            .max_by_key(|(file, made)| (named(file), *made))
+            .map(|(file, _)| file)
     }
 }
 
@@ -388,19 +430,19 @@ mod tests {
     fn tool_selection_becomes_the_tools_list() {
         assert_eq!(
             tool_list(&ToolSelection::default()).unwrap(),
-            ["read_file", "write_file", "edit_file", "run_command"]
+            ANTIGRAVITY_TOOLS
         );
         // Claude names are accepted; MCP entries are not built-in tools.
         assert_eq!(
             tool_list(&selection(
-                Some(&["Bash", "Read", "mcp__github__x"]),
+                Some(&["Bash", "Read", "mcp__github__x", "generate_image"]),
                 &["WebFetch", "*"]
             ))
             .unwrap(),
-            ["read_file", "run_command"]
+            ["read_file", "run_command", "generate_image"]
         );
         assert_eq!(
-            tool_list(&selection(None, &["Bash", "write_file"])).unwrap(),
+            tool_list(&selection(None, &["Bash", "write_file", "generate_image"])).unwrap(),
             ["read_file", "edit_file"]
         );
         let err = tool_list(&selection(Some(&["create_file"]), &[])).unwrap_err();
@@ -501,8 +543,8 @@ mod tests {
     #[test]
     fn only_honeypot_tools_and_their_instructions_are_pre_approved() {
         let mut tools = AgyTools::new(vec!["honeypot".into(), "honeypot_x".into()]);
+        tools.home = Some(std::env::temp_dir());
         let folder = std::env::temp_dir().join("mcp").join("honeypot");
-        tools.instructions = Some(folder.clone());
         let name = |raw: &str| tools.translate(&json!({"name": raw})).0;
         assert!(tools.pre_approved(&name("mcp_honeypot_write_artifact"), &Value::Null));
         assert!(!tools.pre_approved(&name("mcp_honeypot_x_erase"), &Value::Null));
@@ -513,6 +555,30 @@ mod tests {
         assert!(!tools.pre_approved("Read", &read(folder.join("../../settings.json"))));
         assert!(!tools.pre_approved("Read", &read(std::env::temp_dir().join("a"))));
         assert!(!tools.pre_approved("Bash", &json!({"command": "ls"})));
+    }
+
+    #[test]
+    fn a_drawing_is_found_in_the_folder_of_the_session() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("brain").join("s-1");
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in ["red_fox_12.jpg", "cat_13.jpg", "red_fox_14.txt"] {
+            std::fs::write(folder.join(file), "x").unwrap();
+        }
+        let mut tools = AgyTools::new(Vec::new());
+        tools.home = Some(home.path().to_path_buf());
+        let now = SystemTime::now();
+        let fox = json!({"ImageName": "red_fox"});
+        let drawn = |session, tool, since| tools.drawn(session, tool, &fox, since);
+        assert_eq!(
+            drawn("s-1", "generate_image", now),
+            Some(folder.join("red_fox_12.jpg"))
+        );
+        assert_eq!(drawn("s-1", "Read", now), None);
+        assert_eq!(drawn("../brain/s-1", "generate_image", now), None);
+        // A picture made before the call is not its picture.
+        let later = now + Duration::from_secs(60);
+        assert_eq!(drawn("s-1", "generate_image", later), None);
     }
 
     #[test]

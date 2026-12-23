@@ -32,6 +32,28 @@ pub(in crate::mock) fn tool(
             output: None,
             is_error: false,
             ended_at: None,
+            attachments: Vec::new(),
+        },
+    );
+}
+
+/// A tool call which gives a picture back.
+fn drawing(entries: &mut Vec<TranscriptEntry>, file: &str) {
+    say(
+        entries,
+        TranscriptItem::ToolCall {
+            call_id: None,
+            tool: "Image generation".into(),
+            input: serde_json::Value::Null,
+            output: Some(serde_json::json!([])),
+            is_error: false,
+            ended_at: None,
+            attachments: vec![honeypot_core::Attachment {
+                id: file.into(),
+                media_type: "image/png".into(),
+                size: 0,
+                file: file.into(),
+            }],
         },
     );
 }
@@ -244,6 +266,7 @@ pub(in crate::mock) fn sample_chats() -> Vec<ChatDetail> {
                     "WebSearch",
                     serde_json::json!({ "query": "docs Codex" }),
                 );
+                drawing(&mut e, "schema-quotas.png");
                 say(&mut e, TranscriptItem::AgentMessage { text: "Oui, en partie. Codex renvoie ses limites dans chaque réponse du protocole ACP (le protocole standard qui relie un éditeur à un agent).".into() });
                 say(&mut e, TranscriptItem::AgentMessage { text: "HoneyPot peut donc lire le quota restant après le premier appel. Il ne peut pas le lire avant. J'ai noté les détails dans notes/quotas.md, dans le dossier maison.".into() });
                 say(&mut e, TranscriptItem::TurnCompleted);

@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use super::edit_diff::{counts, edit_lines};
-use crate::viewmodel::{self, ToolUse};
+use crate::viewmodel::{self, ImageRef, ToolUse};
 
 /// Lines kept of an output or of an edit: the rest is in the raw log.
 pub(super) const DETAIL_LINES: usize = 200;
@@ -17,6 +17,9 @@ pub(super) const DETAIL_LINES: usize = 200;
 const LONGEST: usize = 400;
 /// A longer command shows whole in the detail.
 const LONG_COMMAND: usize = 90;
+
+/// The tools that draw a picture, in lower case: Antigravity, then Codex.
+const DRAWING_TOOLS: [&str; 2] = ["generate_image", "image generation"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -64,19 +67,24 @@ pub enum Detail {
     },
 }
 
-/// A picture inside the result of a tool, still in base64.
+/// A picture a tool gave back.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Picture {
-    pub media_type: String,
-    pub data: String,
+pub enum Picture {
+    /// Its file in the folder of the conversation.
+    Stored(ImageRef),
+    /// Inside the result, in base64: the journals of older versions.
+    Inline { media_type: String, data: String },
 }
 
 impl Picture {
-    /// `None`: not a picture after all.
+    /// The bytes of a picture inside the result. `None`: to fetch, or not a picture after all.
     pub fn bytes(&self) -> Option<Vec<u8>> {
         use base64::Engine as _;
+        let Self::Inline { data, .. } = self else {
+            return None;
+        };
         base64::engine::general_purpose::STANDARD
-            .decode(self.data.trim())
+            .decode(data.trim())
             .ok()
     }
 }
@@ -100,6 +108,8 @@ pub struct ToolLine {
     pub removed: u32,
     pub detail: Option<Detail>,
     pub pictures: Vec<Picture>,
+    /// It drew them: they are what was asked, not a view of the work.
+    pub draws: bool,
 }
 
 impl ToolLine {
@@ -145,6 +155,7 @@ pub(super) fn tool_line(entry: &TranscriptEntry, roots: &[String]) -> Option<Too
         output,
         is_error,
         ended_at,
+        attachments,
         ..
     } = &entry.item
     else {
@@ -184,7 +195,8 @@ pub(super) fn tool_line(entry: &TranscriptEntry, roots: &[String]) -> Option<Too
         Vec::new()
     };
     let (added, removed) = counts(&changes);
-    let pictures = output.as_ref().map(pictures_of).unwrap_or_default();
+    let mut pictures = output.as_ref().map(pictures_of).unwrap_or_default();
+    pictures.extend(ImageRef::all(attachments).into_iter().map(Picture::Stored));
     let read = (verb == Verb::Read && outcome == Outcome::Done && pictures.is_empty())
         .then(|| text.trim_end().lines().count())
         .filter(|n| *n > 0);
@@ -216,6 +228,7 @@ pub(super) fn tool_line(entry: &TranscriptEntry, roots: &[String]) -> Option<Too
         removed,
         detail,
         pictures,
+        draws: DRAWING_TOOLS.contains(&lower.as_str()),
     })
 }
 
@@ -277,7 +290,7 @@ fn pictures_of(value: &Value) -> Vec<Picture> {
                 .find_map(|key| source.get(*key))
                 .and_then(Value::as_str);
             match (media_type, source.get("data").and_then(Value::as_str)) {
-                (Some(media_type), Some(data)) => vec![Picture {
+                (Some(media_type), Some(data)) => vec![Picture::Inline {
                     media_type: media_type.to_owned(),
                     data: data.to_owned(),
                 }],

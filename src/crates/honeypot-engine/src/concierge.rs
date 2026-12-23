@@ -299,6 +299,7 @@ async fn drive(
             HarnessEvent::SessionStarted { .. }
             | HarnessEvent::MessageDelta { .. }
             | HarnessEvent::Message { .. }
+            | HarnessEvent::Image { .. }
             | HarnessEvent::ToolResult { .. }
             | HarnessEvent::ContextUse { .. }
             | HarnessEvent::Compacted { .. }

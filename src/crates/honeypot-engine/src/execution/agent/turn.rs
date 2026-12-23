@@ -12,7 +12,7 @@ use tokio::time::Instant;
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::mailbox::{InboxMessage, Mailbox};
-use crate::messages::journal_output;
+use crate::messages::{journal_result, store_pictures};
 use crate::scheduler::WaitReason;
 use crate::sync::lock;
 use crate::tools::{AgentStatus, ToolError, ToolRequest, engine_tool_name};
@@ -428,6 +428,7 @@ impl Player<'_> {
         if matches!(
             event,
             HarnessEvent::Message { .. }
+                | HarnessEvent::Image { .. }
                 | HarnessEvent::ToolCall { .. }
                 | HarnessEvent::TurnCompleted { .. }
         ) {
@@ -457,13 +458,28 @@ impl Player<'_> {
                 id,
                 output,
                 is_error,
-            } => ctx.append(ExecutionEvent::ToolResult {
-                step: run.step.clone(),
-                agent,
-                call_id: id,
-                output: journal_output(output),
-                is_error,
-            })?,
+            } => {
+                let dir = ctx.folder.run_attachments(&ctx.id);
+                let (output, attachments) = journal_result(&dir, output);
+                ctx.append(ExecutionEvent::ToolResult {
+                    step: run.step.clone(),
+                    agent,
+                    call_id: id,
+                    output,
+                    is_error,
+                    attachments,
+                })?;
+            }
+            HarnessEvent::Image { image } => {
+                let attachments = store_pictures(&ctx.folder.run_attachments(&ctx.id), &[image]);
+                if !attachments.is_empty() {
+                    ctx.append(ExecutionEvent::AgentImages {
+                        step: run.step.clone(),
+                        agent,
+                        attachments,
+                    })?;
+                }
+            }
             HarnessEvent::MessageDelta { text } => ctx.emit(EngineEvent::Delta {
                 execution: ctx.id.clone(),
                 step: run.step.clone(),

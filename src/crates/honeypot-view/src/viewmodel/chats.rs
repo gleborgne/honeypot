@@ -6,11 +6,23 @@ use honeypot_i18n::trf;
 
 use super::{PermissionFacts, TagKind, ToolUse, permission_facts, tool_use};
 
-/// An image of a human message: its file in the conversation's `attachments/` folder.
+/// An image of a conversation: its file in the conversation's `attachments/` folder.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImageRef {
     pub file: String,
     pub media_type: String,
+}
+
+impl ImageRef {
+    pub fn all(attachments: &[honeypot_core::Attachment]) -> Vec<Self> {
+        attachments
+            .iter()
+            .map(|a| Self {
+                file: a.file.clone(),
+                media_type: a.media_type.clone(),
+            })
+            .collect()
+    }
 }
 
 /// One bubble of a conversation with an agent, folded from its transcript.
@@ -27,6 +39,8 @@ pub enum ChatMessage {
     Agent {
         text: Vec<String>,
         tools: Vec<ToolUse>,
+        /// What it drew, and what its tools gave back.
+        images: Vec<ImageRef>,
     },
     /// The agent asked to run a tool; `decision` is `None` while nobody answered.
     Permission {
@@ -77,14 +91,22 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
                 if text.trim().is_empty() {
                     continue;
                 }
-                agent_bubble(&mut out, &mut open)
-                    .0
-                    .push(text.trim().to_owned());
+                let (texts, ..) = agent_bubble(&mut out, &mut open);
+                texts.push(text.trim().to_owned());
             }
-            TranscriptItem::ToolCall { tool, input, .. } => {
-                agent_bubble(&mut out, &mut open)
-                    .1
-                    .push(tool_use(tool, input));
+            TranscriptItem::AgentImages { attachments } => {
+                let (.., images) = agent_bubble(&mut out, &mut open);
+                images.extend(ImageRef::all(attachments));
+            }
+            TranscriptItem::ToolCall {
+                tool,
+                input,
+                attachments,
+                ..
+            } => {
+                let (_, tools, images) = agent_bubble(&mut out, &mut open);
+                tools.push(tool_use(tool, input));
+                images.extend(ImageRef::all(attachments));
             }
             TranscriptItem::Permission {
                 request,
@@ -111,13 +133,7 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
                 open = false;
                 out.push(ChatMessage::User {
                     text: text.clone(),
-                    images: attachments
-                        .iter()
-                        .map(|a| ImageRef {
-                            file: a.file.clone(),
-                            media_type: a.media_type.clone(),
-                        })
-                        .collect(),
+                    images: ImageRef::all(attachments),
                     waiting: !delivered,
                 });
             }
@@ -245,16 +261,25 @@ pub fn task_draft(entries: &[TranscriptEntry]) -> TaskDraft {
 fn agent_bubble<'a>(
     out: &'a mut Vec<ChatMessage>,
     open: &mut bool,
-) -> (&'a mut Vec<String>, &'a mut Vec<ToolUse>) {
+) -> (
+    &'a mut Vec<String>,
+    &'a mut Vec<ToolUse>,
+    &'a mut Vec<ImageRef>,
+) {
     if !*open || !matches!(out.last(), Some(ChatMessage::Agent { .. })) {
         out.push(ChatMessage::Agent {
             text: Vec::new(),
             tools: Vec::new(),
+            images: Vec::new(),
         });
     }
     *open = true;
     match out.last_mut() {
-        Some(ChatMessage::Agent { text, tools }) => (text, tools),
+        Some(ChatMessage::Agent {
+            text,
+            tools,
+            images,
+        }) => (text, tools, images),
         _ => unreachable!("an agent bubble was just pushed"),
     }
 }

@@ -97,10 +97,16 @@ impl Reading {
     }
 
     /// The picture `n` of a tool call, read once.
-    pub(super) fn picture(&self, call: u64, n: usize, picture: &Picture) -> Option<Arc<Image>> {
+    pub(super) fn picture(
+        &self,
+        call: u64,
+        n: usize,
+        media_type: &str,
+        picture: &Picture,
+    ) -> Option<Arc<Image>> {
         let mut pictures = self.pictures.borrow_mut();
         let read = || {
-            let format = images::format_of(&picture.media_type);
+            let format = images::format_of(media_type);
             Some(Arc::new(Image::from_bytes(format, picture.bytes()?)))
         };
         pictures.entry((call, n)).or_insert_with(read).clone()

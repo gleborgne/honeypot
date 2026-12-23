@@ -374,13 +374,14 @@ fn human(
         for file in files {
             row = row.child(match &execution {
                 Some(execution) if file.media_type.starts_with("image/") => {
-                    conversation::sent_image(
+                    conversation::stored_image(
                         SharedString::from(format!("file-{id}-{}", file.id)),
                         &AttachmentSource::Execution(execution.clone()),
                         &ImageRef {
                             file: file.file.clone(),
                             media_type: file.media_type.clone(),
                         },
+                        conversation::SENT,
                         &shell.store.thumbs,
                         cx,
                     )

@@ -4,8 +4,10 @@
 //!
 //! Limits and wording come from `viewmodel` (unit-tested); this module only wires GPUI.
 
+mod pictures;
 mod slash_menu;
 
+pub use pictures::{DRAWN, SENT, stored_image, stored_images};
 pub use slash_menu::value_choices;
 
 use std::path::Path;
@@ -20,7 +22,7 @@ use honeypot_client::{AttachmentSource, ConversationRef, ImageAttachment, Outgoi
 use honeypot_core::{RequestId, TaskId};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
-use honeypot_ui::images::{self, Thumb, Thumbs};
+use honeypot_ui::images::{self, Thumbs};
 use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::own_commands::Reach;
@@ -409,7 +411,7 @@ fn image_chips(
                     .bg(c(theme::SURFACE_MUTED))
                     .text_size(px(theme::TEXT_META))
                     .children(composer.previews.get(n).cloned().map(|preview| {
-                        thumbnail(
+                        pictures::thumbnail(
                             SharedString::from(format!("{id}-preview-{n}")),
                             preview,
                             28.,
@@ -459,64 +461,6 @@ fn text_input(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Tex
         });
         true
     })
-}
-
-/// A square thumbnail of an image; a click shows it large.
-fn thumbnail(
-    id: impl Into<ElementId>,
-    image: Arc<Image>,
-    size: f32,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
-    let large = Arc::clone(&image);
-    div()
-        .id(id)
-        .flex_none()
-        .size(px(size))
-        .overflow_hidden()
-        .rounded(theme::radius_small())
-        .border_1()
-        .border_color(c(theme::BORDER))
-        .cursor_pointer()
-        .on_click(cx.listener(move |shell, _, _, cx| {
-            shell.lightbox = Some(Arc::clone(&large));
-            cx.notify();
-        }))
-        .child(
-            img(image)
-                .size_full()
-                .rounded(theme::radius_small())
-                .object_fit(ObjectFit::Cover),
-        )
-}
-
-/// A sent image: its thumbnail once fetched, a placeholder while loading, its name if it
-/// cannot be read.
-pub fn sent_image(
-    id: SharedString,
-    source: &AttachmentSource,
-    image: &viewmodel::ImageRef,
-    thumbs: &Thumbs,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
-    const SIZE: f32 = 96.;
-    match thumbs.get(source, &image.file, &image.media_type) {
-        Thumb::Ready(ready) => thumbnail(id, ready, SIZE, cx).into_any_element(),
-        Thumb::Loading | Thumb::Failed => div()
-            .flex_none()
-            .size(px(SIZE))
-            .flex()
-            .items_center()
-            .justify_center()
-            .p_1()
-            .rounded(theme::radius_small())
-            .bg(c(theme::SURFACE_MUTED))
-            .text_size(px(theme::TEXT_META))
-            .text_color(c(theme::TEXT_SUBTLE))
-            .overflow_hidden()
-            .child(image.file.clone())
-            .into_any_element(),
-    }
 }
 
 /// The icon of a tool chip: what the agent did.
@@ -618,12 +562,8 @@ pub fn bubbles_with_status(
                     bubble = bubble.child(text.clone());
                 }
                 if !images.is_empty() {
-                    let mut row = div().flex().flex_wrap().gap_2();
-                    for (i, image) in images.iter().enumerate() {
-                        let id = SharedString::from(format!("{id}-image-{n}-{i}"));
-                        row = row.child(sent_image(id, source, image, thumbs, cx));
-                    }
-                    bubble = bubble.child(row);
+                    let id = format!("{id}-image-{n}");
+                    bubble = bubble.child(stored_images(&id, source, images, SENT, thumbs, cx));
                 }
                 if *waiting {
                     bubble = bubble.child(
@@ -635,7 +575,11 @@ pub fn bubbles_with_status(
                 }
                 div().flex().justify_end().child(bubble)
             }
-            ChatMessage::Agent { text, tools } => {
+            ChatMessage::Agent {
+                text,
+                tools,
+                images,
+            } => {
                 // The tool chips sit above the words of the agent, as in the mockup.
                 let mut group = div().flex().flex_col().gap_2().min_w_0().max_w(px(720.));
                 if !tools.is_empty() {
@@ -683,6 +627,10 @@ pub fn bubbles_with_status(
                         .selectable(true),
                     );
                     group = group.child(bubble);
+                }
+                if !images.is_empty() {
+                    let id = format!("{id}-drawn-{n}");
+                    group = group.child(stored_images(&id, source, images, DRAWN, thumbs, cx));
                 }
                 div().flex().child(group)
             }
