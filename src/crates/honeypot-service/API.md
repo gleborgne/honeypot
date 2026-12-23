@@ -102,6 +102,7 @@ the project of the path, else of the main project: without any, 422 `project_req
 | GET | `/tasks/{t}/agents` | the agents of every run, oldest run first: a list of what `/executions/{e}/agents` answers |
 | POST | `/tasks/{t}/messages` | message body (as for agent sessions) plus `to?: {execution, agent}` -> 201 `{to, answered?, delivery, attachments}`. Without `to`, the concierge of the task sorts it when it attends (`concierge: true` in the thread, no images): `to` is `null` in the response. Otherwise it goes to the agent in charge (the root agent of the latest run of the human that still works); 409 `nobody_to_write_to`. When that agent waits on its own question, the text is the answer, and `answered` is the request |
 | GET | `/tasks/{t}/notes` | notes of the agents: `[{topic, updated_at, text}]` |
+| | `/tasks/{t}/places...`, `/tasks/{t}/files` | see "Places of a task" |
 | GET | `/projects/{p}/tasks` | list of task views (`id, project, project_name, title, ...`; `project_name` is the `name` of `project.yaml`, `null` when the project left the root folder; `documents: {count, items}` counts them; `progress: {done, total, current}` comes from the items of the plans, else from the steps of the active run, else `null`) |
 | POST | `/projects/{p}/tasks` | `{title, description?, success_criteria?, ticket_url?}` -> 201 task view |
 | GET | `/projects/{p}/tasks/{t}` | task view with `executions` |
@@ -145,6 +146,27 @@ execution starts, and before each agent step, the engine copies them to `attachm
 `latest_execution` is the latest run started **by the human**. `status` (and `column`) is its status, or
 the one of a run below it that waits for the human while it works. In `executions`, a run that an agent
 started carries `origin: {execution, agent, key, title}` (§8 "Runs started by agents").
+
+### Places of a task
+A place is one directory where the task works: the repository of a linked project, or a repository
+in a worktree of the task (`tasks/<task>/worktrees/<name>/<repo>`). `{place}` is its opaque and
+stable `id`; anything that is not a place of this task is 404 `unknown_place`. `path` is relative to
+the place, with `/`: absolute paths, `..`, drive prefixes, `.git` and links that lead out of the
+place are 422 `invalid_path`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/tasks/{t}/places` | `{places: [{id, kind: project\|worktree, name, project, path, git}]}`, linked projects first; those that exist. `git` is `null` without git, else `{branch, main, files: [{path, change: added\|modified\|deleted\|renamed\|conflicted, added, removed}], commits: [{id, short, title, author, at, pushed}], unpushed, pushed, to_merge, behind_main, has_remote, agents: [{execution, agent}], error}`. `main`: the default branch of the remote, else `main` or `master`. `commits`: those `main` (local or remote) does not have, 50 at most; on `main`, those not pushed (none without a remote). `error`: what git said when it failed there |
+| GET | `/tasks/{t}/places/{place}/folder?path=` | `{entries: [{name, path, is_dir, ignored}]}`, folders first, never `.git`; without `path`, the top; 404 `unknown_folder` |
+| GET | `/tasks/{t}/places/{place}/file?path=` | `{kind: text, text}`, `{kind: binary}`, `{kind: too_large, size}` (over 2 MiB) or `{kind: missing}` |
+| GET | `/tasks/{t}/places/{place}/diff?path=` | `text/plain` unified diff of one file: its content now against the commit where the branch left `main`; on `main`, against the last commit. Empty when nothing changed |
+| GET | `/tasks/{t}/files?query=` | `{files: [{place, path}]}` over all the places, 200 at most: the files whose path contains `query`, whatever the case; ignored files left out |
+| POST | `/tasks/{t}/places/{place}/commit` | `{message}`: commits everything (`git add -A`) with the git identity of the human; hooks run. 422 `empty_message`; 409 `nothing_to_commit`, `no_git_identity`, `conflicted_files` (`error.files`), `commit_refused` (the message holds what git or the hook said), `git_timeout` (10 min) |
+| POST | `/tasks/{t}/places/{place}/push` | the current branch, under its name, followed from then on; never forced, never asks for a password. 409 `detached_head`, `no_remote`, `push_rejected`, `push_failed`, `git_timeout` (2 min) |
+| POST | `/tasks/{t}/places/{place}/merge` | the branch into `main`, in the directory where `main` is checked out, else without touching any directory -> `{kind: up_to_date}`, `{kind: merged, commit}` or `{kind: conflict, files}` (nothing changed then). 409 `on_main`, `no_main`, `detached_head`, `uncommitted_changes`, `target_dirty` (`error.path`), `no_git_identity` |
+
+The three actions answer 409 `task_closed` on a closed task, `not_a_repository` in a folder without
+git, `git_failed` when git fails otherwise, and send a `places_changed` frame.
 
 ### Planning of the `To do` column
 | Method | Path | Notes |
@@ -279,7 +301,8 @@ Text frames, tagged by `type`:
   exists`: the app wrote a root folder file), `lagged` (`skipped`): the client was too slow and
   deltas were dropped; durable events can be re-read with the catch-up parameters;
   `concierge_changed` (`GET /concierge` changed), `questions_released` (`task`: its concierge leaves
-  its questions to the human, read `/inbox` again).
+  its questions to the human, read `/inbox` again), `places_changed` (`task`: the human committed,
+  pushed or merged in one of its places, read `/tasks/{t}/places` again).
 
 ## Journals
 

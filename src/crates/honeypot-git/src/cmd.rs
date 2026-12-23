@@ -1,7 +1,9 @@
 use std::ffi::{OsStr, OsString};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use crate::error::{GitError, Result};
 
@@ -97,6 +99,46 @@ impl Git {
         Ok(child.wait_with_output()?)
     }
 
+    /// Like [`Git::output`], but the command and everything it started (hooks, transports,
+    /// credential helpers) are killed after `limit`: `None` then. A process a hook leaves
+    /// behind, still holding the output, does not keep the caller waiting either.
+    pub(crate) fn output_within(mut self, limit: Duration) -> Result<Option<Output>> {
+        self.cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::piped());
+        // Its own group: the whole tree is reached through it.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut self.cmd, 0);
+        let mut child = self.cmd.spawn().map_err(GitError::GitNotFound)?;
+        let input = self.stdin.take().unwrap_or_default();
+        if let Some(mut stdin) = child.stdin.take() {
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&input);
+            });
+        }
+        let stdout = Collected::from(child.stdout.take());
+        let stderr = Collected::from(child.stderr.take());
+        let end = Instant::now() + limit;
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if Instant::now() >= end {
+                kill_tree(child.id());
+                let _ = child.kill();
+                child.wait()?;
+                return Ok(None);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        Ok(Some(Output {
+            status,
+            stdout: stdout.take(),
+            stderr: stderr.take(),
+        }))
+    }
+
     /// Runs the command and fails on a non-zero exit status.
     pub(crate) fn run(self) -> Result<Output> {
         let display = self.display();
@@ -117,4 +159,62 @@ impl Git {
         let out = self.run()?;
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     }
+}
+
+/// How long the end of an output is awaited once the command is over.
+const LAST_OUTPUT: Duration = Duration::from_secs(2);
+
+/// An output read by its own thread.
+struct Collected {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    reader: std::thread::JoinHandle<()>,
+}
+
+impl Collected {
+    fn from(source: Option<impl Read + Send + 'static>) -> Self {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let shared = Arc::clone(&bytes);
+        let reader = std::thread::spawn(move || {
+            let Some(mut source) = source else { return };
+            let mut chunk = [0; 8192];
+            while let Ok(n @ 1..) = source.read(&mut chunk) {
+                shared
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .extend_from_slice(&chunk[..n]);
+            }
+        });
+        Self { bytes, reader }
+    }
+
+    fn take(self) -> Vec<u8> {
+        let end = Instant::now() + LAST_OUTPUT;
+        while !self.reader.is_finished() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        std::mem::take(&mut *self.bytes.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// Kills a process we started, with its descendants.
+fn kill_tree(pid: u32) {
+    #[cfg(windows)]
+    let mut kill = {
+        use std::os::windows::process::CommandExt;
+        let mut kill = Command::new("taskkill");
+        kill.args(["/T", "/F", "/PID", &pid.to_string()]);
+        kill.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        kill
+    };
+    #[cfg(not(windows))]
+    let mut kill = {
+        let mut kill = Command::new("kill");
+        kill.args(["-KILL", "--", &format!("-{pid}")]);
+        kill
+    };
+    let _ = kill
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }

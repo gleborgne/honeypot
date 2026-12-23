@@ -27,6 +27,7 @@ honeypot-git.workspace = true
 honeypot-harness.workspace = true
 honeypot-i18n.workspace = true
 honeypot-store.workspace = true
+honeypot-workspace.workspace = true
 jiff.workspace = true
 notify.workspace = true
 serde.workspace = true

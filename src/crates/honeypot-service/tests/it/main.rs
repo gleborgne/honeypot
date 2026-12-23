@@ -14,6 +14,7 @@ mod documents;
 mod error_codes;
 mod lifecycle;
 mod messages;
+mod places;
 mod proposals;
 mod runs;
 mod settings;

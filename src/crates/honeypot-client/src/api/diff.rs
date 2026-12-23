@@ -24,10 +24,12 @@ pub fn parse_diff(text: &str) -> DiffData {
         let Some(file) = files.last_mut() else {
             continue;
         };
-        if let Some(path) = line.strip_prefix("+++ b/") {
-            file.path = path.to_owned();
-        } else if line.starts_with("+++ ")
-            || line.starts_with("--- ")
+        // Inside a hunk, `--- x` is the line `-- x` removed (a comment in SQL).
+        let in_header = file.lines.is_empty();
+        if in_header && let Some(path) = line.strip_prefix("+++ b/") {
+            // Git ends a name that has spaces with a tab.
+            file.path = path.trim_end_matches('\t').to_owned();
+        } else if (in_header && (line.starts_with("+++ ") || line.starts_with("--- ")))
             || line.starts_with("index ")
             || line.starts_with("new file mode")
             || line.starts_with("deleted file mode")

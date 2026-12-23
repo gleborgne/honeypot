@@ -311,19 +311,21 @@ pub struct WorkAtRisk {
 
 /// A worktree set: the names shared by [`release_execution`], [`work_at_risk`] and
 /// [`purge_execution`].
-struct Names {
-    worktrees: PathBuf,
+pub(crate) struct Names {
+    pub name: String,
+    pub worktrees: PathBuf,
     branch: String,
 }
 
 impl Names {
     /// The set of the run itself, then those its agents asked for.
-    fn all(target: &ReleaseTarget) -> Vec<Self> {
+    pub fn all(target: &ReleaseTarget) -> Vec<Self> {
         std::iter::once(TaskLayout::run_worktree_name(&target.execution))
             .chain(target.worktrees.iter().cloned())
             .map(|name| Self {
                 worktrees: target.folder.worktree(&name),
                 branch: Repo::task_branch(target.folder.name(), &name),
+                name,
             })
             .collect()
     }

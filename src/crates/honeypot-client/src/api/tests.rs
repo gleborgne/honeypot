@@ -469,6 +469,17 @@ fn unified_diff_is_parsed_with_line_numbers() {
 }
 
 #[test]
+fn a_removed_line_that_looks_like_a_header_is_kept() {
+    let text = "diff --git a/a b.sql b/a b.sql\n--- a/a b.sql\t\n+++ b/a b.sql\t\n@@ -1,2 +1,2 @@\n--- old\n+++ b/new\n end\n";
+    let diff = parse_diff(text);
+    let file = &diff.files[0];
+    assert_eq!(file.path, "a b.sql");
+    assert_eq!((file.added, file.removed), (1, 1));
+    assert_eq!(file.lines[1].text, "-- old");
+    assert_eq!(file.lines[2].text, "++ b/new");
+}
+
+#[test]
 fn agents_map_to_settings() {
     let entry: ApiCatalogEntry = serde_json::from_value(json!({
         "name": "dev", "scope": "project", "path": "agents/dev.yaml",

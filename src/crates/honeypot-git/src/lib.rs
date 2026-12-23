@@ -7,11 +7,16 @@
 //! * **Restore** puts the working tree back to a checkpoint, after taking an
 //!   automatic safety checkpoint so the restore itself can be undone.
 //! * **Worktrees** and **diffs** support the "worktree" execution mode.
+//! * **Places**: what git says about a directory where a task works ([`WorkState`]), its
+//!   files, and what a human does there: commit, push, merge ([`ActionError`]).
 //!
 //! Every command is run as `git -C <repo> ...`.
 
+mod actions;
 mod cmd;
 mod error;
+mod files;
+mod work_state;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,8 +25,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tempfile::TempDir;
 
+pub use actions::ActionError;
 use cmd::Git;
 pub use error::{GitError, Result};
+pub use work_state::{Change, ChangedPath, OwnCommit, WorkState};
 
 /// Namespace of every hidden ref created by HoneyPot.
 pub const CHECKPOINT_NAMESPACE: &str = "refs/honeypot";
@@ -361,9 +368,8 @@ impl Repo {
             .text()
     }
 
-    /// Writes a tree of the current working tree (tracked + untracked,
-    /// non-ignored) using a throw-away index.
-    fn snapshot_tree(&self) -> Result<String> {
+    /// A throw-away copy of the index.
+    fn copied_index(&self) -> Result<TempIndex> {
         let idx = TempIndex::new()?;
         let real = self
             .git()
@@ -379,6 +385,13 @@ impl Repo {
                 .args(["read-tree", "HEAD"])
                 .run()?;
         }
+        Ok(idx)
+    }
+
+    /// Writes a tree of the current working tree (tracked + untracked,
+    /// non-ignored) using a throw-away index.
+    fn snapshot_tree(&self) -> Result<String> {
+        let idx = self.copied_index()?;
         self.git()
             .env("GIT_INDEX_FILE", &idx.path)
             .args(["add", "-A"])
