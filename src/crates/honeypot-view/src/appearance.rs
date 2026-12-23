@@ -18,9 +18,6 @@ pub enum Appearance {
 }
 
 impl Appearance {
-    /// Those that come with the app, in the order they are offered.
-    pub const OWN: [Self; 3] = [Self::System, Self::Light, Self::Dark];
-
     /// The name of `--theme` on the command line.
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
