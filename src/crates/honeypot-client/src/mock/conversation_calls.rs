@@ -290,7 +290,12 @@ impl ConversationClient for MockClient {
                 kept.clone()
             }
             ConversationRef::Chat(_) => {
-                let state = &mut s.chat_mut(conversation)?.conversation;
+                let chat = s.chat_mut(conversation)?;
+                if let Some(model) = &change.model {
+                    let harness = chat.summary.agent.split(" · ").next().unwrap_or_default();
+                    chat.summary.agent = api::harness_label(harness, Some(model));
+                }
+                let state = &mut chat.conversation;
                 state.settings = state.settings.with(change);
                 state.model = change.model.clone().or(state.model.take());
                 state.effort = change.effort.clone().or(state.effort.take());

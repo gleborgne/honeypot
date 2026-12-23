@@ -12,9 +12,14 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::own_commands::{self, Reach};
+use honeypot_view::thread::session;
 use honeypot_view::viewmodel::{self, TagKind};
 
+mod afresh;
 mod new_chat;
+
+pub use afresh::start_afresh;
 
 pub struct ChatsState {
     project: Option<ProjectId>,
@@ -98,6 +103,12 @@ impl ChatsState {
         self.reload_detail(store);
     }
 
+    /// The selected chat, once read.
+    fn open(&self) -> Option<&ChatDetail> {
+        let detail = self.detail.as_ref()?;
+        (self.selected.as_ref() == Some(&detail.summary.id)).then_some(detail)
+    }
+
     fn reload_detail(&mut self, store: &mut Store) {
         let Some(id) = self.selected.clone() else {
             self.detail = None;
@@ -119,6 +130,20 @@ pub fn composer(shell: &mut Shell) -> &mut Composer {
 
 pub fn selected(shell: &Shell) -> Option<ChatId> {
     shell.chats.selected.clone()
+}
+
+/// What the commands of HoneyPot can do in the open chat. Its settings change even when it does
+/// not run: its next session takes them.
+pub fn reach(shell: &Shell) -> Reach {
+    let Some(detail) = shell.chats.open() else {
+        return Reach::default();
+    };
+    Reach {
+        harness: crate::harness_check::normalize(own_commands::chat_harness(&detail.summary)),
+        state: detail.conversation.clone(),
+        adjustable: true,
+        free_chat: true,
+    }
 }
 
 pub fn send(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
@@ -395,6 +420,14 @@ fn empty_conversation() -> impl IntoElement {
 /// Title, `harness · model`, state, and the actions of the chat.
 fn header(detail: &ChatDetail, started: bool, cx: &mut Context<Shell>) -> AnyElement {
     let (state_key, state_kind) = viewmodel::chat_state(detail.live.as_ref(), started);
+    let engine = match &detail.conversation.effort {
+        Some(effort) => format!(
+            "{} · {}",
+            detail.summary.agent,
+            session::effort_line(effort)
+        ),
+        None => detail.summary.agent.clone(),
+    };
     let mut actions = div().flex().flex_none().items_center().gap_1().child(
         icon_button(
             "chat-to-task",
@@ -435,7 +468,7 @@ fn header(detail: &ChatDetail, started: bool, cx: &mut Context<Shell>) -> AnyEle
                 .bg(c(theme::SURFACE_MUTED))
                 .text_size(px(theme::TEXT_SECONDARY))
                 .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(detail.summary.agent.clone()),
+                .child(engine),
         )
         .child(tag(tr(state_key), state_kind))
         .child(div().flex_1())

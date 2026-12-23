@@ -14,6 +14,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::own_commands::Reach;
 use honeypot_view::viewmodel::{self, LogRow};
 
 mod activity_tab;
@@ -283,6 +284,19 @@ pub fn message_reader(shell: &Shell) -> Option<AgentRef> {
         execution: state.exec.as_ref()?.id.clone(),
         agent: state.target_session()?.agent.clone(),
     })
+}
+
+/// What the commands of HoneyPot can do in its conversation.
+pub fn message_reach(shell: &Shell) -> Reach {
+    let Some(session) = shell.cockpit.target_session() else {
+        return Reach::default();
+    };
+    Reach {
+        harness: crate::harness_check::normalize(&session.harness),
+        state: session.conversation.clone(),
+        adjustable: session.live.is_some(),
+        free_chat: false,
+    }
 }
 
 pub fn send_message(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {

@@ -57,7 +57,7 @@ mod task_rail;
 use drawers::Drawer;
 pub use file_editor::leave_dialog;
 use page_parts::agent_chip;
-pub use state::{ThreadState, send};
+pub use state::{ThreadState, reach, send};
 
 /// The keys of the task page.
 pub fn key_bindings() -> Vec<KeyBinding> {

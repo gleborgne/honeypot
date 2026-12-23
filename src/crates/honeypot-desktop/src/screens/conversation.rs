@@ -21,6 +21,7 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::images::{self, Thumb, Thumbs};
 use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::own_commands::Reach;
 use honeypot_view::tabs::Tab;
 use honeypot_view::viewmodel::{self, ChatMessage, TagKind};
 
@@ -54,7 +55,19 @@ impl WriteTo {
         }
     }
 
+    /// What the commands of HoneyPot can do there.
+    fn reach(&self, shell: &Shell) -> Reach {
+        match self {
+            Self::Chat => chats::reach(shell),
+            Self::Run => cockpit::message_reach(shell),
+            Self::Task(task, tab) => thread::reach(shell, task, tab),
+        }
+    }
+
     fn send(&self, shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+        if slash_menu::run_own(shell, self, window, cx) {
+            return;
+        }
         match self {
             Self::Chat => chats::send(shell, window, cx),
             Self::Run => cockpit::send_message(shell, window, cx),

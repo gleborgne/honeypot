@@ -1,7 +1,9 @@
-//! The "/" menu over a message box: the commands of the harness that reads the messages.
+//! The "/" menu over a message box: the commands of HoneyPot, then those of the harness that
+//! reads the messages.
 //!
-//! The text keeps the focus: the arrows move in the menu, Enter or Tab writes the command, Esc
-//! closes the menu. Which commands fit is worked out by `viewmodel` (unit-tested).
+//! The text keeps the focus: the arrows move in the menu, Enter or Tab takes the row, Esc closes
+//! the menu. A command of the harness is written in the box; one of HoneyPot is done at once, or
+//! lists its values. What fits is worked out by `viewmodel` and `own_commands` (unit-tested).
 
 use std::sync::Arc;
 
@@ -10,11 +12,15 @@ use gpui_kit::*;
 
 use super::{Composer, WriteTo};
 use crate::app::Shell;
-use crate::conversation_commands;
+use crate::screens::catalog_kit::harness_label;
+use crate::screens::chats;
 use crate::screens::pickers::menu_box;
+use crate::{conversation_commands, harness_models};
 use honeypot_client::{ConversationRef, SlashCommand};
-use honeypot_ui::i18n::tr;
+use honeypot_ui::components::{AppIcon, ICON, icon};
+use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::own_commands::{self, OwnCommand, Reach, Value};
 use honeypot_view::viewmodel;
 
 /// The menu of one message box.
@@ -22,6 +28,8 @@ use honeypot_view::viewmodel;
 pub struct SlashMenu {
     /// Whose commands these are, set when the human starts a command.
     reader: Option<ConversationRef>,
+    /// What HoneyPot can do in it, read at the same time.
+    reach: Reach,
     selected: usize,
     scroll: ScrollHandle,
 }
@@ -33,6 +41,19 @@ impl SlashMenu {
     }
 }
 
+#[derive(Clone)]
+enum Row {
+    Command(SlashCommand),
+    Value(Value),
+}
+
+/// What the menu shows now.
+struct Shown {
+    rows: Vec<Row>,
+    /// What is missing, or why there is nothing.
+    note: Option<SharedString>,
+}
+
 enum Key {
     Up,
     Down,
@@ -40,9 +61,10 @@ enum Key {
     Close,
 }
 
-/// The text changed: opens the menu on the first `/`, closes it when the name is over.
+/// The text changed: opens the menu on the first `/` or on the values of a command of HoneyPot,
+/// closes it when the name is over.
 pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<Shell>) {
-    let reader = to.reader(shell);
+    let (reader, reach) = (to.reader(shell), to.reach(shell));
     let client = Arc::clone(&shell.store.client);
     let Some(composer) = to.composer(shell) else {
         return;
@@ -55,26 +77,88 @@ pub(super) fn text_changed(shell: &mut Shell, to: &WriteTo, cx: &mut Context<She
             conversation_commands::refresh(&reader, client, cx);
             menu.close();
             menu.reader = Some(reader);
+            menu.reach = reach;
         }
         (Some(_), _) => {
             menu.selected = 0;
             menu.scroll.scroll_to_item(0);
         }
-        (None, _) => menu.close(),
+        (None, reader) => {
+            let command = own_commands::choosing(&text).map(|(command, _)| command);
+            menu.close();
+            if command.is_some_and(|command| reach.can(command)) {
+                open_values(menu, reader, reach, cx);
+            }
+        }
     }
     cx.notify();
 }
 
-/// The commands the menu shows now, with the name being written. `None`: the menu is closed.
-fn shown(composer: &Composer, cx: &App) -> Option<(String, Vec<SlashCommand>)> {
-    let reader = composer.commands.reader.as_ref()?;
+/// Shows the values of the command written in the box.
+fn open_values(
+    menu: &mut SlashMenu,
+    reader: Option<ConversationRef>,
+    reach: Reach,
+    cx: &mut Context<Shell>,
+) {
+    harness_models::refresh(&reach.harness, cx);
+    menu.close();
+    menu.reader = reader;
+    menu.reach = reach;
+}
+
+/// `None`: the menu is closed.
+fn shown(composer: &Composer, cx: &App) -> Option<Shown> {
+    let state = &composer.commands;
+    let reader = state.reader.as_ref()?;
     let text = composer.input.read(cx).value();
+    if let Some((command, query)) = own_commands::choosing(&text) {
+        return Some(values(command, query, &state.reach));
+    }
     let query = viewmodel::slash_query(&text)?;
-    let list = conversation_commands::known(reader, cx)
-        .list
-        .unwrap_or_default();
-    let found = viewmodel::slash_matches(&list, query);
-    Some((query.to_owned(), found.into_iter().cloned().collect()))
+    let known = conversation_commands::known(reader, cx);
+    let theirs = known.list.as_deref().map_or(&[][..], Vec::as_slice);
+    let all = own_commands::with_own(theirs, &state.reach);
+    let found = viewmodel::slash_matches(&all, query);
+    let note = match &known.list {
+        None if known.failed => Some("ui.commands.failed"),
+        None => Some("ui.commands.loading"),
+        Some(_) if all.is_empty() => Some("ui.commands.none"),
+        // A path or a word that is no command: nothing to say after its first letters.
+        Some(_) if found.is_empty() && query.contains('/') => return None,
+        Some(_) => found.is_empty().then_some("ui.commands.no_match"),
+    };
+    Some(Shown {
+        rows: found.into_iter().cloned().map(Row::Command).collect(),
+        note: note.map(tr),
+    })
+}
+
+/// The values of `/model` or `/effort`.
+fn values(command: OwnCommand, query: &str, reach: &Reach) -> Shown {
+    let known = harness_models::known(&reach.harness);
+    let list = known.list.as_deref();
+    let rows = own_commands::values(command, reach, list, query);
+    let any = |query| !own_commands::values(command, reach, list, query).is_empty();
+    let note = if !rows.is_empty() {
+        None
+    } else if any("") {
+        Some(tr("ui.commands.own.no_value"))
+    } else if command == OwnCommand::Effort {
+        Some(tr("ui.catalog.effort.no_setting"))
+    } else {
+        let key = if known.loading {
+            "ui.catalog.models.loading"
+        } else {
+            "ui.commands.own.no_models"
+        };
+        let harness = harness_label(&reach.harness).to_string();
+        Some(trf(key, &[("harness", harness)]))
+    };
+    Shown {
+        rows: rows.into_iter().map(Row::Value).collect(),
+        note,
+    }
 }
 
 /// Returns `false` when the key is for the text field.
@@ -88,43 +172,115 @@ fn press(
     let Some(composer) = to.composer(shell) else {
         return false;
     };
-    let Some((query, found)) = shown(composer, cx) else {
+    let Some(Shown { rows, .. }) = shown(composer, cx) else {
         return false;
     };
+    let text = composer.input.read(cx).value();
     let menu = &mut composer.commands;
     match key {
         Key::Close => menu.close(),
         // Nothing to choose: the message is sent as it is written.
-        _ if found.is_empty() => return false,
+        _ if rows.is_empty() => return false,
         Key::Up | Key::Down => {
             let down = matches!(key, Key::Down);
-            menu.selected = viewmodel::slash_step(menu.selected, found.len(), down);
+            menu.selected = viewmodel::slash_step(menu.selected, rows.len(), down);
             menu.scroll.scroll_to_item(menu.selected);
         }
         Key::Choose => {
-            let command = &found[menu.selected.min(found.len() - 1)];
-            // Its whole name is already there: Enter sends it.
-            if command.name == query {
+            let row = rows[menu.selected.min(rows.len() - 1)].clone();
+            // The whole name of a command of the harness is already there: Enter sends it.
+            if let Row::Command(command) = &row
+                && OwnCommand::of(&command.name).is_none()
+                && viewmodel::slash_query(&text) == Some(&command.name)
+            {
                 menu.close();
                 return false;
             }
-            write(composer, command, window, cx);
+            take(shell, to, row, window, cx);
         }
     }
     cx.notify();
     true
 }
 
-/// Writes the command in the message box, the caret after it.
-fn write(
-    composer: &mut Composer,
-    command: &SlashCommand,
+/// Does what a row says.
+fn take(shell: &mut Shell, to: &WriteTo, row: Row, window: &mut Window, cx: &mut Context<Shell>) {
+    match row {
+        Row::Command(command) => match OwnCommand::of(&command.name) {
+            Some(own) => start(shell, to, own, "", window, cx),
+            None => {
+                if let Some(composer) = to.composer(shell) {
+                    composer.commands.close();
+                    write(composer, viewmodel::slash_text(&command), window, cx);
+                }
+            }
+        },
+        Row::Value(value) => {
+            let Some(conversation) = to.reader(shell) else {
+                return;
+            };
+            if let Some(composer) = to.composer(shell) {
+                composer.commands.close();
+                write(composer, String::new(), window, cx);
+            }
+            shell.call(
+                window,
+                cx,
+                move |client| client.change_settings(&conversation, &value.change),
+                |_, _, _, _| {},
+            );
+        }
+    }
+}
+
+/// Does the command of HoneyPot written in the box, instead of sending it to the agent. `false`:
+/// this is a message.
+pub(super) fn run_own(
+    shell: &mut Shell,
+    to: &WriteTo,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> bool {
+    let Some(composer) = to.composer(shell) else {
+        return false;
+    };
+    let text = composer.input.read(cx).value();
+    let Some((command, rest)) = own_commands::written(&text) else {
+        return false;
+    };
+    start(shell, to, command, rest, window, cx);
+    true
+}
+
+/// `rest`: what is written after the name of the command.
+fn start(
+    shell: &mut Shell,
+    to: &WriteTo,
+    command: OwnCommand,
+    rest: &str,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let text = viewmodel::slash_text(command);
+    let (reader, reach) = (to.reader(shell), to.reach(shell));
+    if !reach.can(command) {
+        shell.store.error = Some(command.refusal().into());
+        cx.notify();
+        return;
+    }
+    if command == OwnCommand::Clear {
+        chats::start_afresh(shell, rest.to_owned(), window, cx);
+        return;
+    }
+    if let Some(composer) = to.composer(shell) {
+        write(composer, format!("/{} {rest}", command.name()), window, cx);
+        open_values(&mut composer.commands, reader, reach, cx);
+        cx.notify();
+    }
+}
+
+/// Puts `text` in the message box, the caret after it.
+fn write(composer: &mut Composer, text: String, window: &mut Window, cx: &mut Context<Shell>) {
     let end = Position::new(0, text.chars().count() as u32);
-    composer.commands.close();
     composer.input.update(cx, |input, cx| {
         input.set_value(text, window, cx);
         input.set_cursor_position(end, window, cx);
@@ -173,37 +329,24 @@ pub(super) fn around(
 }
 
 fn menu(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Option<Div> {
-    let (query, found) = shown(composer, cx)?;
+    let Shown { rows, note } = shown(composer, cx)?;
     let state = &composer.commands;
-    let known = conversation_commands::known(state.reader.as_ref()?, cx);
     let mut view = menu_box("slash-menu")
         .w(px(520.))
         .max_h(px(320.))
         .track_scroll(&state.scroll);
-    if found.is_empty() {
-        let why = match &known.list {
-            Some(list) if list.is_empty() => "ui.commands.none",
-            Some(_) => "ui.commands.no_match",
-            None if known.failed => "ui.commands.failed",
-            None => "ui.commands.loading",
-        };
-        // A path or a word that is no command: nothing to say after its first letters.
-        if known.list.is_some() && query.contains('/') {
-            return None;
-        }
-        view = view.child(
-            div()
-                .px_2()
-                .py(px(7.))
-                .text_size(px(theme::TEXT_SECONDARY))
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(tr(why)),
-        );
+    let selected = state.selected.min(rows.len().saturating_sub(1));
+    for (n, row) in rows.into_iter().enumerate() {
+        view = view.child(row_view(row, n == selected, to, cx));
     }
-    let selected = state.selected.min(found.len().saturating_sub(1));
-    for (n, command) in found.into_iter().enumerate() {
-        view = view.child(row(command, n == selected, to, cx));
-    }
+    let view = view.children(note.map(|note| {
+        div()
+            .px_2()
+            .py(px(7.))
+            .text_size(px(theme::TEXT_SECONDARY))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(note)
+    }));
     let closed = to.clone();
     let view = view.on_mouse_down_out(cx.listener(move |shell, _, _, cx| {
         if let Some(composer) = closed.composer(shell) {
@@ -221,18 +364,14 @@ fn menu(composer: &Composer, to: &WriteTo, cx: &mut Context<Shell>) -> Option<Di
     )
 }
 
-/// A command: its name and what to write after it, then what it does.
-fn row(
-    command: SlashCommand,
-    selected: bool,
-    to: &WriteTo,
-    cx: &mut Context<Shell>,
-) -> Stateful<Div> {
+fn row_view(row: Row, selected: bool, to: &WriteTo, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let (id, name) = match &row {
+        Row::Command(command) => (&command.name, format!("/{}", command.name)),
+        Row::Value(value) => (&value.id, value.name.clone()),
+    };
     let to = to.clone();
-    let name = SharedString::from(format!("/{}", command.name));
-    let summary = viewmodel::slash_summary(&command).to_owned();
     let view = div()
-        .id(SharedString::from(format!("slash-{}", command.name)))
+        .id(SharedString::from(format!("slash-{id}")))
         .flex()
         .flex_none()
         .flex_col()
@@ -242,46 +381,58 @@ fn row(
         .text_size(px(theme::TEXT_SECONDARY))
         .cursor_pointer()
         .role(Role::MenuItem)
-        .aria_label(name.clone())
-        .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-        .child(
-            div()
-                .flex()
-                .min_w_0()
-                .gap_2()
-                .child(
-                    div()
-                        .flex_none()
-                        .max_w_full()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(name),
-                )
-                .children(command.hint.clone().map(|hint| {
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(c(theme::TEXT_SUBTLE))
-                        .child(hint)
-                })),
-        )
-        .children((!summary.is_empty()).then(|| {
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(theme::TEXT_META))
-                .text_color(c(theme::TEXT_SUBTLE))
-                .child(summary)
-        }))
-        .on_click(cx.listener(move |shell, _, window, cx| {
-            if let Some(composer) = to.composer(shell) {
-                write(composer, &command, window, cx);
-                cx.notify();
-            }
-        }));
+        .aria_label(SharedString::from(name.clone()))
+        .hover(|s| s.bg(c(theme::SURFACE_MUTED)));
+    let view = match &row {
+        Row::Command(command) => command_view(view, name, command),
+        Row::Value(value) => view
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(div().flex_1().min_w_0().truncate().child(name))
+            .children(value.on.then(|| icon(AppIcon::Check, ICON))),
+    };
+    let view = view.on_click(cx.listener(move |shell, _, window, cx| {
+        take(shell, &to, row.clone(), window, cx);
+        cx.notify();
+    }));
     if selected {
         view.bg(c(theme::SURFACE_MUTED))
     } else {
         view
     }
+}
+
+/// A command: its name and what to write after it, then what it does.
+fn command_view(view: Stateful<Div>, name: String, command: &SlashCommand) -> Stateful<Div> {
+    let summary = viewmodel::slash_summary(command).to_owned();
+    view.child(
+        div()
+            .flex()
+            .min_w_0()
+            .gap_2()
+            .child(
+                div()
+                    .flex_none()
+                    .max_w_full()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name),
+            )
+            .children(command.hint.clone().map(|hint| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(c(theme::TEXT_SUBTLE))
+                    .child(hint)
+            })),
+    )
+    .children((!summary.is_empty()).then(|| {
+        div()
+            .min_w_0()
+            .truncate()
+            .text_size(px(theme::TEXT_META))
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(summary)
+    }))
 }

@@ -14,12 +14,14 @@ use super::git_actions::GitWork;
 use super::page_parts::agent_state;
 use super::reading::Reading;
 use crate::app::Shell;
+use crate::harness_check;
 use crate::screens::conversation::{Composer, WriteTo};
 use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
 use honeypot_client::{AgentTranscript, TaskPlace};
 use honeypot_ui::i18n::tr;
+use honeypot_view::own_commands::Reach;
 use honeypot_view::tabs::{MAX_PANES, Tab, Tabs};
-use honeypot_view::thread::{AgentState, ItemFilter, Place};
+use honeypot_view::thread::{AgentState, ItemFilter, Place, find_agent};
 
 /// One tab: what it read, and how the human left it.
 #[derive(Default)]
@@ -251,6 +253,25 @@ pub(super) fn message_box(
         shell.thread.page_mut(tab).message = Some(composer);
     }
     Some(to)
+}
+
+/// What the commands of HoneyPot can do in the conversation of a tab: nothing when it is not the
+/// one of an agent.
+pub fn reach(shell: &Shell, task: &TaskId, tab: &Tab) -> Reach {
+    let st = &shell.thread;
+    let Tab::Agent(id) = tab else {
+        return Reach::default();
+    };
+    let agent = find_agent(&st.runs, id).filter(|_| st.task.as_ref() == Some(task));
+    match (agent, &st.page(tab).transcript) {
+        (Some(agent), Some(transcript)) => Reach {
+            harness: harness_check::normalize(agent.harness.as_deref().unwrap_or_default()),
+            state: transcript.conversation.clone(),
+            adjustable: agent.status.is_live(),
+            free_chat: false,
+        },
+        _ => Reach::default(),
+    }
 }
 
 /// Writes to the task (HoneyPot chooses who reads it), or to the agent of the tab: the message

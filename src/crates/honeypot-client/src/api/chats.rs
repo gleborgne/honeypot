@@ -208,10 +208,14 @@ pub fn harness_label(harness: &str, model: Option<&str>) -> String {
 
 /// A chat of the list. An untitled chat has an empty title: the screen names it.
 pub fn chat_summary(chat: &ApiChat, now: Timestamp) -> ChatSummary {
+    // The one it runs now: the human may have changed it since the creation.
+    let model = (chat.live.as_ref().and_then(|live| live.model.as_deref()))
+        .or(chat.conversation.settings.model.as_deref())
+        .or(chat.model.as_deref());
     ChatSummary {
         id: chat.id.clone(),
         title: chat.title.clone().unwrap_or_default(),
-        agent: harness_label(&chat.harness, chat.model.as_deref()),
+        agent: harness_label(&chat.harness, model),
         agent_def: chat.agent.clone().unwrap_or_else(|| "chat".to_owned()),
         minutes_ago: minutes_between(chat.last_activity, now),
     }
@@ -239,3 +243,6 @@ pub fn chat_detail(detail: ApiChatDetail, now: Timestamp) -> ChatDetail {
         entries,
     }
 }
+
+#[cfg(test)]
+mod tests;
