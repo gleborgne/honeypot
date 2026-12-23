@@ -42,11 +42,61 @@ pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
     actions
 }
 
+/// Why no agent can be launched in a task now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchBlocker {
+    Closed,
+    /// A task it depends on is not done.
+    Dependency,
+    /// The human can only have one run at a time in a task.
+    AlreadyRunning,
+}
+
+/// `None`: an agent can be launched. The service checks the same rules, in the same order.
+pub fn launch_blocker(task: &BoardTask) -> Option<LaunchBlocker> {
+    if task.closed_at.is_some() {
+        Some(LaunchBlocker::Closed)
+    } else if task.blocked {
+        Some(LaunchBlocker::Dependency)
+    } else if task.latest_execution.is_some() && !task.status.is_some_and(api::is_final) {
+        Some(LaunchBlocker::AlreadyRunning)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use honeypot_client::mock::MockClient;
     use honeypot_client::*;
+
+    #[test]
+    fn an_agent_is_launched_when_nothing_runs() {
+        use ExecutionStatus::*;
+        let blocker = |status| launch_blocker(&started(status));
+        for status in [Succeeded, Failed, Cancelled, Interrupted] {
+            assert_eq!(blocker(status), None, "{status:?}");
+        }
+        for status in [
+            Queued,
+            Running,
+            Paused,
+            PausedQuota,
+            WaitingAnswer,
+            WaitingReview,
+        ] {
+            let running = Some(LaunchBlocker::AlreadyRunning);
+            assert_eq!(blocker(status), running, "{status:?}");
+        }
+        let mut task = started(Succeeded);
+        (task.status, task.latest_execution) = (None, None);
+        assert_eq!(launch_blocker(&task), None);
+        task.blocked = true;
+        assert_eq!(launch_blocker(&task), Some(LaunchBlocker::Dependency));
+        task.closed_at = Some(task.updated_at);
+        assert_eq!(launch_blocker(&task), Some(LaunchBlocker::Closed));
+    }
 
     fn started(status: ExecutionStatus) -> BoardTask {
         let board = MockClient::new().board().unwrap();

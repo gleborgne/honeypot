@@ -8,11 +8,13 @@ use super::{agent_list, files_drawer, git_actions, git_drawer, reload};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::mono_label;
+use crate::screens::launch::LaunchDialog;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::branches;
+use honeypot_view::row_actions::{LaunchBlocker, launch_blocker};
 use honeypot_view::thread::{self as model, AgentGroup, AgentState};
 
 /// The folded column.
@@ -158,7 +160,13 @@ pub(super) fn column(shell: &Shell, row: &Row, width: f32, cx: &mut Context<Shel
             Drawer::Agents => (
                 agents_note(&groups),
                 open.then(|| agent_list::agents(shell, &groups, cx)),
-                open.then(|| view_button(cx)),
+                open.then(|| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .child(add_button(row, cx))
+                        .child(view_button(cx))
+                }),
             ),
             Drawer::Git => (
                 git_note(shell).filter(|_| !open),
@@ -246,6 +254,28 @@ fn heading(
                 theme::TEXT_SUBTLE
             }))
             .child(note.text)
+    }))
+}
+
+/// "+": launches an agent in the task. When it is off, its tooltip says why.
+fn add_button(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let blocker = launch_blocker(&row.task);
+    let mut lines = vec![tr("ui.thread.agents.add")];
+    lines.extend(blocker.map(|blocker| {
+        tr(match blocker {
+            LaunchBlocker::Closed => "ui.thread.agents.add_closed",
+            LaunchBlocker::Dependency => "ui.thread.agents.add_blocked",
+            LaunchBlocker::AlreadyRunning => "ui.thread.agents.add_running",
+        })
+    }));
+    let add = square_button("agents-add", AppIcon::Plus, lines, SquareKind::Ghost).size(px(36.));
+    if blocker.is_some() {
+        return disabled(add);
+    }
+    let task = row.task.id.clone();
+    add.on_click(cx.listener(move |this, _, _, cx| {
+        this.launch = Some(LaunchDialog::for_agent(&task, &this.store));
+        cx.notify();
     }))
 }
 

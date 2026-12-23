@@ -2,6 +2,7 @@
 //! execution. Opened by the "Launch" buttons of the board and of the task.
 
 use gpui_kit::*;
+use honeypot_config::single_agent;
 use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
@@ -41,6 +42,18 @@ impl LaunchDialog {
             recipe,
             store,
         )
+    }
+
+    /// Like [`Self::for_task`], with one agent chosen at first instead of a recipe.
+    pub fn for_agent(task: &TaskId, store: &Store) -> Self {
+        let mut dialog = Self::for_task(task, store);
+        if single_agent(&dialog.options.orchestration).is_none() {
+            let (agents, _) = pickers::launchers(store, dialog.projects.first());
+            if let Some(agent) = agents.into_iter().next() {
+                dialog.options.orchestration = agent.id;
+            }
+        }
+        dialog
     }
 
     /// For a task the store does not know yet (just created). `recipe`: the one chosen first.

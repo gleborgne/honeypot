@@ -139,7 +139,9 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **Agents**: shown when the task has more than one, and foldable. "The task" comes first (back to
   the conversation), then the agents either as a **tree** (without a worktree, one group per
   worktree, finished, earlier runs) or as an **inbox** (who asks you first, then latest
-  activity). An agent that asks has an amber background.
+  activity). An agent that asks has an amber background. The **"+"** of the heading launches an
+  agent in the task, through the launch dialog. While a run is in progress it is off, and its
+  tooltip says why.
 - **Widths**: the right edge of the task list and of the open task's column can be dragged (220 to
   640), or moved with the arrow keys; a double-click gives the usual width back. The widths are kept
   between runs. In a small window the columns shrink, so that the conversation keeps its room.
