@@ -227,6 +227,13 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let weak = cx.weak_entity();
+        honeypot_ui::markdown::on_enlarge(cx, move |image, cx| {
+            let _ = weak.update(cx, |shell, cx| {
+                shell.lightbox = Some(image);
+                cx.notify();
+            });
+        });
         let events = client.subscribe();
         let store = Store::new(client);
         let mut shell = Self {
@@ -318,6 +325,9 @@ impl Shell {
             return true;
         }
         if self.open_menu.take().is_some() {
+            return true;
+        }
+        if self.thread.leaving.take().is_some() {
             return true;
         }
         if crate::screens::description::close_dialog(self) {

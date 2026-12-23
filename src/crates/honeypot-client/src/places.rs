@@ -176,6 +176,18 @@ pub trait PlacesClient {
         let _ = (task, place, path);
         Err(ClientError::NotFound("places".into()))
     }
+    /// Replaces the text of a file, if it still holds `was`; else `file_changed`.
+    fn save_file(
+        &self,
+        task: &TaskId,
+        place: &str,
+        path: &str,
+        was: &str,
+        text: &str,
+    ) -> ClientResult<()> {
+        let _ = (task, place, path, was, text);
+        Err(ClientError::NotFound("places".into()))
+    }
     /// What the task changed in a file: the branch's commits and what is not committed. On
     /// `main`: what is not committed.
     fn file_diff(&self, task: &TaskId, place: &str, path: &str) -> ClientResult<DiffData> {
@@ -265,6 +277,23 @@ impl PlacesClient for HttpClient {
         self.get(&file_path(task, place, "file", path))
     }
 
+    fn save_file(
+        &self,
+        task: &TaskId,
+        place: &str,
+        path: &str,
+        was: &str,
+        text: &str,
+    ) -> ClientResult<()> {
+        let body = json!({ "was": was, "text": text });
+        self.send(
+            Method::PUT,
+            &file_path(task, place, "file", path),
+            Some(&body),
+        )?;
+        Ok(())
+    }
+
     fn file_diff(&self, task: &TaskId, place: &str, path: &str) -> ClientResult<DiffData> {
         let text = self.send(Method::GET, &file_path(task, place, "diff", path), None)?;
         Ok(api::parse_diff(&text))
@@ -325,6 +354,17 @@ impl PlacesClient for CachedClient {
             Key::File(task.clone(), place.to_owned(), path.to_owned()),
             File
         )
+    }
+
+    fn save_file(
+        &self,
+        task: &TaskId,
+        place: &str,
+        path: &str,
+        was: &str,
+        text: &str,
+    ) -> ClientResult<()> {
+        self.wrote(self.inner().save_file(task, place, path, was, text))
     }
 
     fn file_diff(&self, task: &TaskId, place: &str, path: &str) -> ClientResult<DiffData> {

@@ -346,6 +346,32 @@ impl PlacesClient for MockClient {
         })
     }
 
+    fn save_file(
+        &self,
+        task: &TaskId,
+        place: &str,
+        path: &str,
+        was: &str,
+        text: &str,
+    ) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.check_open(task)?;
+        s.place(task, place)?;
+        let index = s
+            .place_index(place)
+            .ok_or_else(|| refused("file_changed"))?;
+        let body = s.places.places[index].work.get_mut(path);
+        match body {
+            Some(Body::Text(old)) if *old == was => {
+                // The demo keeps its texts for good: a few saves, no more.
+                *old = Box::leak(text.to_owned().into_boxed_str());
+            }
+            _ => return Err(refused("file_changed")),
+        }
+        s.changed();
+        Ok(())
+    }
+
     fn file_diff(&self, task: &TaskId, place: &str, path: &str) -> ClientResult<DiffData> {
         let place = self.lock().place(task, place)?;
         Ok(compare::diff(

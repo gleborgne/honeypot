@@ -43,6 +43,27 @@ fn the_big_task_has_two_projects_then_three_worktrees() {
 }
 
 #[test]
+fn a_saved_file_is_a_change_to_commit() {
+    let client = MockClient::new();
+    let (task, id, path) = (big(), "w-lot-6", "docs/perf/audit.md");
+    let Ok(FileContent::Text { text }) = client.file(&task, id, path) else {
+        panic!("a text");
+    };
+    let before = git(&client, id).files.len();
+    let save = |was: &str| client.save_file(&task, id, path, was, "# Audit\n");
+    save(&text).unwrap();
+    assert_eq!(git(&client, id).files.len(), before + 1);
+    assert_eq!(code(save(&text)), "file_changed");
+    let saved = client.file(&task, id, path).unwrap();
+    assert_eq!(
+        saved,
+        FileContent::Text {
+            text: "# Audit\n".into()
+        }
+    );
+}
+
+#[test]
 fn work_goes_from_the_files_to_main() {
     let client = MockClient::new();
     let (task, id) = (big(), "w-lot-6");

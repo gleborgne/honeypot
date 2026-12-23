@@ -159,14 +159,16 @@ place are 422 `invalid_path`.
 | GET | `/tasks/{t}/places` | `{places: [{id, kind: project\|worktree, name, project, path, git}]}`, linked projects first; those that exist. `git` is `null` without git, else `{branch, main, files: [{path, change: added\|modified\|deleted\|renamed\|conflicted, added, removed}], commits: [{id, short, title, author, at, pushed}], unpushed, pushed, to_merge, behind_main, has_remote, agents: [{execution, agent}], error}`. `main`: the default branch of the remote, else `main` or `master`. `commits`: those `main` (local or remote) does not have, 50 at most; on `main`, those not pushed (none without a remote). `error`: what git said when it failed there |
 | GET | `/tasks/{t}/places/{place}/folder?path=` | `{entries: [{name, path, is_dir, ignored}]}`, folders first, never `.git`; without `path`, the top; 404 `unknown_folder` |
 | GET | `/tasks/{t}/places/{place}/file?path=` | `{kind: text, text}`, `{kind: binary}`, `{kind: too_large, size}` (over 2 MiB) or `{kind: missing}` |
+| PUT | `/tasks/{t}/places/{place}/file?path=` | `{was, text}`: replaces the text of a file that exists, when it still holds `was` (what the client read). 409 `file_changed` (written, removed, or not UTF-8), `file_unreadable`; 422 `file_not_text` (over 2 MiB, or a NUL character) |
 | GET | `/tasks/{t}/places/{place}/diff?path=` | `text/plain` unified diff of one file: its content now against the commit where the branch left `main`; on `main`, against the last commit. Empty when nothing changed |
 | GET | `/tasks/{t}/files?query=` | `{files: [{place, path}]}` over all the places, 200 at most: the files whose path contains `query`, whatever the case; ignored files left out |
 | POST | `/tasks/{t}/places/{place}/commit` | `{message}`: commits everything (`git add -A`) with the git identity of the human; hooks run. 422 `empty_message`; 409 `nothing_to_commit`, `no_git_identity`, `conflicted_files` (`error.files`), `commit_refused` (the message holds what git or the hook said), `git_timeout` (10 min) |
 | POST | `/tasks/{t}/places/{place}/push` | the current branch, under its name, followed from then on; never forced, never asks for a password. 409 `detached_head`, `no_remote`, `push_rejected`, `push_failed`, `git_timeout` (2 min) |
 | POST | `/tasks/{t}/places/{place}/merge` | the branch into `main`, in the directory where `main` is checked out, else without touching any directory -> `{kind: up_to_date}`, `{kind: merged, commit}` or `{kind: conflict, files}` (nothing changed then). 409 `on_main`, `no_main`, `detached_head`, `uncommitted_changes`, `target_dirty` (`error.path`), `no_git_identity` |
 
-The three actions answer 409 `task_closed` on a closed task, `not_a_repository` in a folder without
-git, `git_failed` when git fails otherwise, and send a `places_changed` frame.
+The three actions and the `PUT` answer 409 `task_closed` on a closed task and send a `places_changed`
+frame. The actions answer 409 `not_a_repository` in a folder without git, and `git_failed` when git
+fails otherwise.
 
 ### Planning of the `To do` column
 | Method | Path | Notes |

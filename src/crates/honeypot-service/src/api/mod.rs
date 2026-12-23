@@ -186,7 +186,12 @@ fn place_routes() -> Router<AppState> {
             "/tasks/{task}/places/{place}/folder",
             get(place_files::folder),
         )
-        .route("/tasks/{task}/places/{place}/file", get(place_files::file))
+        .route(
+            "/tasks/{task}/places/{place}/file",
+            get(place_files::file)
+                .put(place_files::save)
+                .layer(DefaultBodyLimit::max(place_files::SAVE_BODY_LIMIT)),
+        )
         .route("/tasks/{task}/places/{place}/diff", get(place_files::diff))
         .route("/tasks/{task}/places/{place}/commit", post(places::commit))
         .route("/tasks/{task}/places/{place}/push", post(places::push))

@@ -308,7 +308,7 @@ impl ServiceClient for MockClient {
     fn artifact(&self, _execution: &ExecutionId, name: &str) -> ClientResult<String> {
         Ok(match name {
             "task.md" => "# Import des tickets Azure DevOps\n\nQuand je colle un lien de ticket Azure DevOps, HoneyPot crée la tâche avec le titre, la description et les critères du ticket.\n\n## Critères de réussite\n1. Coller un lien de ticket crée une tâche avec ce lien.\n2. Le lien est visible sur la carte et dans task.md.\n",
-            "plan.md" => "# Plan en 4 étapes\n\n1. Lire un lien Azure DevOps et en extraire l'organisation, le projet et l'identifiant.\n2. Appeler l'API pour lire le titre, la description et les critères du ticket.\n3. Créer la tâche avec ces champs, et garder le lien dans task.md.\n4. Ajouter un test avec un faux serveur Azure DevOps.\n",
+            "plan.md" => "# Plan en 4 étapes\n\n1. Lire un lien Azure DevOps et en extraire l'organisation, le projet et l'identifiant.\n2. Appeler l'API pour lire le titre, la description et les critères du ticket.\n3. Créer la tâche avec ces champs, et garder le lien dans task.md.\n4. Ajouter un test avec un faux serveur Azure DevOps.\n\n```mermaid\nsequenceDiagram\n  participant H as HoneyPot\n  participant A as Azure DevOps\n  H->>A: Lire le ticket\n  A-->>H: Titre, description, critères\n  H->>H: Créer la tâche\n```\n",
             "ado_mapping.json" => "{\n  \"System.Title\": \"title\",\n  \"System.Description\": \"description\",\n  \"Microsoft.VSTS.Common.AcceptanceCriteria\": \"criteria\"\n}\n",
             "execution.diff" => "diff --git a/src/tickets/azure.rs b/src/tickets/azure.rs\n@@ -1,3 +1,45 @@\n(…)\n",
             other => return Err(ClientError::NotFound(other.to_owned())),

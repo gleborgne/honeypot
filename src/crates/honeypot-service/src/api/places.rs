@@ -286,6 +286,17 @@ pub async fn list(
     .await
 }
 
+/// Nothing changes any more in the places of a closed task.
+pub(super) fn check_open(core: &Core, task: &TaskId) -> ApiResult<()> {
+    if record_of(core, task)?.is_closed() {
+        return Err(ApiError::conflict(
+            "task_closed",
+            "the task is closed: reopen it first",
+        ));
+    }
+    Ok(())
+}
+
 /// Does something in a place, then tells every client to read it again.
 async fn act<T: Send + 'static>(
     state: &AppState,
@@ -294,12 +305,7 @@ async fn act<T: Send + 'static>(
 ) -> ApiResult<T> {
     let task = task_id(path.task);
     blocking(state, move |core| {
-        if record_of(core, &task)?.is_closed() {
-            return Err(ApiError::conflict(
-                "task_closed",
-                "the task is closed: reopen it first",
-            ));
-        }
+        check_open(core, &task)?;
         let place = find_place(core, &task, &path.place)?;
         let done =
             open_repo(&place).and_then(|repo| action(&repo).map_err(|e| action_error(&place, e)));

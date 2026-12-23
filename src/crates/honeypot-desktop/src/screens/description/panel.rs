@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::component::input::Editor;
-use gpui_kit::component::text::TextView;
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
@@ -19,6 +18,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::images::Thumb;
+use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 
 /// A two-state icon toggle (Write / Preview).
@@ -172,7 +172,7 @@ pub(super) fn preview(shell: &Shell, project: &ProjectId, task: &TaskId, text: &
         );
         images.insert(format!("{}{file}", model::ATTACHMENTS_DIR), image);
     }
-    TextView::markdown("description-preview", text.to_owned())
+    markdown("description-preview", text.to_owned())
         .selectable(true)
         .image_source(move |uri: &SharedUri| match images.get(uri.as_ref()) {
             Some(image) => ImageSource::from(Arc::clone(image)),

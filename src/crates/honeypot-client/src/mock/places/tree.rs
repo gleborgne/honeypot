@@ -287,6 +287,28 @@ const AUDIT: &str = "# Audit de performance\n\n\
 | Chargement du programme | 1,8 s | 0,5 s |\n\
 | Poids des images | 6,2 Mo | 1 Mo |\n";
 
+/// The report once lot 6 is done: with a diagram.
+const AUDIT_LOT_6: &str = "# Audit de performance\n\n\
+Le programme se charge **une seule fois** : les pages demandent la liste au cache, jamais au \
+service.\n\n\
+```mermaid\n\
+flowchart LR\n\
+  programme[Page Programme] --> cache{Déjà en mémoire ?}\n\
+  speakers[Page Intervenants] --> cache\n\
+  cache -->|oui| liste[La liste]\n\
+  cache -->|non| service[(Service)]\n\
+  service --> liste\n\
+```\n\n\
+## Mesures\n\n\
+| Point | Avant | Objectif | Après |\n\
+|-------|-------|----------|-------|\n\
+| Démarrage de l'application | 4,1 s | 2 s | |\n\
+| Chargement du programme | 1,8 s | 0,5 s | 0,4 s |\n\
+| Poids des images | 6,2 Mo | 1 Mo | |\n\n\
+## À faire\n\n\
+- [x] Garder la liste des sessions cinq minutes\n\
+- [ ] Mesurer sur un téléphone, avec `npm run mesure`\n";
+
 const FRONT_README: &str = "# Inwink Front\n\nLe site public des événements.\n\n\
 ```sh\nnpm install\nnpm run dev\n```\n";
 
@@ -349,6 +371,7 @@ pub(super) fn lot_5(tree: &mut Tree) -> Tree {
 
 /// What lot 6 committed.
 pub(super) fn lot_6(tree: &mut Tree) {
+    tree.insert("docs/perf/audit.md", Body::Text(AUDIT_LOT_6));
     tree.insert("src/sessions/cache.ts", Body::Text(SESSION_CACHE));
     tree.insert("src/sessions/loader.ts", Body::Text(LOADER_LOT_6));
     tree.insert("tests/sessions.test.ts", Body::Text(SESSION_CACHE_TEST));

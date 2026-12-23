@@ -6,7 +6,9 @@ use crate::app::Shell;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::markdown::markdown_file;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::markdown_file::is_page;
 use honeypot_view::viewmodel::{self};
 
 pub(super) fn artifacts_tab(
@@ -37,6 +39,8 @@ pub(super) fn artifacts_tab(
         let is_selected = selected.as_deref() == Some(artifact.name.as_str());
         let mut row = div()
             .id(format!("artifact-{}", artifact.name))
+            .role(Role::Button)
+            .aria_label(artifact.name.clone())
             .flex()
             .flex_col()
             .px_2()
@@ -78,6 +82,16 @@ pub(super) fn artifacts_tab(
         list = list.child(row);
     }
     let body = match &shell.cockpit.artifact {
+        Some((name, text)) if is_page(name, text) => div()
+            .px_6()
+            .py_4()
+            .max_w(px(808.))
+            .child(
+                markdown_file(SharedString::from(format!("artifact-{name}")), text.clone())
+                    .selectable(true)
+                    .text_size(px(15.)),
+            )
+            .into_any_element(),
         Some((_, text)) => div()
             .p_4()
             .child(mono_block(text.clone()))

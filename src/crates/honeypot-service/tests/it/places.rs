@@ -39,7 +39,7 @@ async fn refused(
     path: &str,
     body: Value,
 ) -> (StatusCode, String) {
-    let body = (method == Method::POST).then_some(body);
+    let body = (method != Method::GET).then_some(body);
     let (status, error) = service.call(method, path, body).await;
     let code = error["error"]["code"].as_str().unwrap_or_default();
     (status, code.to_owned())
@@ -238,6 +238,36 @@ async fn the_files_of_a_place_and_nothing_else() {
         json!({ "files": [{ "place": id, "path": "src/greeting é.txt" }] })
     );
 
+    // Saved over the text that was read, and only over it.
+    let url = format!("{at}/file?path=src%2Fgreeting%20%C3%A9.txt");
+    let read = service.get(&url).await;
+    let save = json!({ "was": read["text"], "text": "saved\r\n" });
+    let (status, body) = service.call(Method::PUT, &url, Some(save.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(service.get(&url).await["text"], "saved\r\n");
+    let got = refused(&service, Method::PUT, &url, save).await;
+    assert_eq!(got, (StatusCode::CONFLICT, "file_changed".into()));
+    let nul = json!({ "was": "saved\r\n", "text": "a\u{0}b" });
+    let got = refused(&service, Method::PUT, &url, nul).await;
+    assert_eq!(got.1, "file_not_text");
+    // The largest text that can be read can be saved too.
+    let long = "é\n".repeat(600_000);
+    let save = json!({ "was": "saved\r\n", "text": long });
+    let (status, _) = service.call(Method::PUT, &url, Some(save)).await;
+    assert_eq!(status, StatusCode::OK);
+    let save = json!({ "was": long, "text": read["text"] });
+    let (status, _) = service.call(Method::PUT, &url, Some(save)).await;
+    assert_eq!(status, StatusCode::OK);
+    let climb = format!("{at}/file?path=..%2Fsecret.txt");
+    let got = refused(
+        &service,
+        Method::PUT,
+        &climb,
+        json!({ "was": "", "text": "x" }),
+    )
+    .await;
+    assert_eq!(got.1, "invalid_path");
+
     // Nothing outside, whatever the route.
     let outside = env.tmp.path().join("secret.txt");
     let outside = outside.to_string_lossy().replace('\\', "%2F");
@@ -291,6 +321,10 @@ async fn a_closed_task_is_read_only_and_a_broken_place_says_so() {
         let got = refused(&service, Method::POST, &format!("{at}/{what}"), body).await;
         assert_eq!(got, (StatusCode::CONFLICT, "task_closed".into()));
     }
+    let save = json!({ "was": "x", "text": "y" });
+    let url = format!("{at}/file?path=new.txt");
+    let got = refused(&service, Method::PUT, &url, save).await;
+    assert_eq!(got, (StatusCode::CONFLICT, "task_closed".into()));
     let places = service.get(&list).await;
     assert_eq!(places["places"][0]["git"]["files"][0]["path"], "new.txt");
 

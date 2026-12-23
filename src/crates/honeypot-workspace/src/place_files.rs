@@ -1,4 +1,4 @@
-//! The files of a place, read for a client. The path comes from the network: it never leaves
+//! The files of a place, read and written for a client. The path comes from the network: it never leaves
 //! the place, whatever the links on the way, and never enters `.git`.
 
 use std::fs;
@@ -17,6 +17,12 @@ pub enum PlaceFileError {
     /// Absolute, outside of the place, or in `.git`.
     #[error("this path is not in the place: {0:?}")]
     Refused(String),
+    /// Someone else wrote it, or removed it, since the client read it.
+    #[error("the file changed since it was read")]
+    Changed,
+    /// Over [`MAX_FILE_BYTES`], or a NUL byte in it: it could not be read back as text.
+    #[error("this text cannot be saved in the file")]
+    NotText,
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -147,6 +153,23 @@ pub fn read_file(root: &Path, path: &str) -> Result<Content> {
         Ok(text) => text,
         Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
     }))
+}
+
+/// Replaces the text of a file that exists, when it still holds `was`: an agent may be writing in
+/// the same place. In place, not by a renamed copy: the file keeps its rights, and git never
+/// sees another one next to it.
+pub fn write_file(root: &Path, path: &str, was: &str, text: &str) -> Result<()> {
+    if text.len() as u64 > MAX_FILE_BYTES || text.contains('\0') {
+        return Err(PlaceFileError::NotText);
+    }
+    let real = resolve(root, path)?.filter(|real| real.is_file());
+    let real = real.ok_or(PlaceFileError::Changed)?;
+    // A file that is not valid UTF-8 never matches: saving it would lose what was not read.
+    if fs::metadata(&real)?.len() != was.len() as u64 || fs::read(&real)? != was.as_bytes() {
+        return Err(PlaceFileError::Changed);
+    }
+    fs::write(real, text)?;
+    Ok(())
 }
 
 /// The files of a folder without git whose path contains `text`, whatever the case. Links are
@@ -354,5 +377,43 @@ mod tests {
 
         assert_eq!(find_files(&place, "ZED/", 10), ["src/Zed/a.rs"]);
         assert_eq!(find_files(&place, "", 2).len(), 2);
+    }
+
+    #[test]
+    fn a_file_is_saved_only_over_the_text_that_was_read() {
+        let (tmp, place) = lab();
+        let on_disk = |path: &str| fs::read(place.join(path)).unwrap();
+        write_file(&place, "README.md", "# Hi\n", "# Hello\r\n").unwrap();
+        assert_eq!(on_disk("README.md"), b"# Hello\r\n");
+
+        let changed = |path, was| {
+            let done = write_file(&place, path, was, "mine");
+            assert!(matches!(done, Err(PlaceFileError::Changed)), "{path}");
+        };
+        // Written by someone else, gone, a folder, and a text that was read with losses.
+        changed("README.md", "# Hi\n");
+        changed("none.md", "");
+        changed("src", "");
+        write(&place, "latin.md", [b'a', 0xe9]);
+        changed("latin.md", "a\u{fffd}");
+        assert_eq!(on_disk("README.md"), b"# Hello\r\n");
+        assert_eq!(on_disk("latin.md"), [b'a', 0xe9]);
+        assert!(!place.join("none.md").exists());
+
+        let big = "a".repeat(usize::try_from(MAX_FILE_BYTES).unwrap() + 1);
+        for text in ["a\0b", &big] {
+            let done = write_file(&place, "README.md", "# Hello\r\n", text);
+            assert!(matches!(done, Err(PlaceFileError::NotText)));
+        }
+
+        link_dir(&tmp.path().join("outside"), &place.join("out"));
+        for path in ["../outside/secret.txt", "out/secret.txt", ".git/config"] {
+            let done = write_file(&place, path, "secret", "mine");
+            assert!(matches!(done, Err(PlaceFileError::Refused(_))), "{path}");
+        }
+        assert_eq!(
+            fs::read(tmp.path().join("outside/secret.txt")).unwrap(),
+            b"secret"
+        );
     }
 }

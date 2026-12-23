@@ -49,35 +49,6 @@ pub fn changes_message(points: &[String]) -> String {
         .join("\n")
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MdLine {
-    pub bullet: bool,
-    pub text: String,
-}
-
-/// A deliberately tiny reading of `summary.md`: paragraphs and `-` / `1.` bullets. No inline
-/// formatting. Blank lines separate paragraphs and are dropped.
-pub fn markdown_lines(md: &str) -> Vec<MdLine> {
-    md.lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|line| {
-            let line = line.trim_end();
-            let stripped = line.trim_start().trim_start_matches('#').trim_start();
-            if let Some(item) = line.trim_start().strip_prefix("- ") {
-                MdLine {
-                    bullet: true,
-                    text: item.to_owned(),
-                }
-            } else {
-                MdLine {
-                    bullet: false,
-                    text: stripped.to_owned(),
-                }
-            }
-        })
-        .collect()
-}
-
 pub fn proof_text(proof: &Proof) -> String {
     match proof {
         Proof::VerifiedBy(who) => {

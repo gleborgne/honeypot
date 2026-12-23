@@ -27,9 +27,10 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 | `honeypot-client` | What the app knows of the service: DTOs, HTTP client, cache, mock data. |
 | `honeypot-view` | What the screens show, worked out without drawing (no GPUI). |
 | `honeypot-ui` | Visual toolbox: theme, icons, buttons, fonts (GPUI). |
+| `honeypot-mermaid` | Mermaid diagram source to PNG (no GPUI). |
 | `honeypot-desktop` | The app and its screens (GPUI). |
 
-`honeypot-ui` and `honeypot-desktop` form their **own workspace** (`honeypot-desktop/Cargo.toml`),
+`honeypot-ui`, `honeypot-mermaid` and `honeypot-desktop` form their **own workspace** (`honeypot-desktop/Cargo.toml`),
 excluded from `src/Cargo.toml`: run Cargo for them from `src/crates/honeypot-desktop`.
 
 Examples of a root folder: `src/examples/root/`. Generated JSON schemas: `src/schemas/`.

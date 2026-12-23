@@ -1,6 +1,5 @@
 //! The panel of the Board: the digest, or why there is none.
 
-use gpui_kit::component::text::TextView;
 use gpui_kit::*;
 use honeypot_core::TaskId;
 use jiff::Timestamp;
@@ -9,6 +8,7 @@ use super::requests::request_digest;
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{shared, tr};
+use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::concierge as vm;
 
@@ -140,7 +140,7 @@ pub fn home_panel(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> 
         Some(digest) if !folded => {
             let known = shell.store.tasks.iter().map(|t| t.id.clone()).collect();
             body = body.child(
-                TextView::markdown("digest-text", digest.text.clone())
+                markdown("digest-text", digest.text.clone())
                     .selectable(true)
                     .text_size(px(theme::TEXT_BODY))
                     .on_link_click(open_digest_link(cx.entity().downgrade(), known)),

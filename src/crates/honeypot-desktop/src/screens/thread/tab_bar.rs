@@ -2,6 +2,7 @@
 
 use gpui_kit::*;
 
+use super::file_editor::{close_tab, is_dirty};
 use super::page_parts::agent_state;
 use super::panes::{change, shows, tab_id};
 use crate::app::Shell;
@@ -140,7 +141,7 @@ fn home_tab(row: &Row, named: bool, on: bool, mark: u32, cx: &mut Context<Shell>
 }
 
 /// The icon, the name and the state of what a tab shows.
-fn face(shell: &Shell, tab: &Tab) -> (AppIcon, String, Option<u32>) {
+fn face(shell: &Shell, tab: &Tab, cx: &App) -> (AppIcon, String, Option<u32>) {
     match tab {
         Tab::Home => (AppIcon::Home, tr("ui.thread.tabs.home").into(), None),
         Tab::Agent(agent) => {
@@ -164,7 +165,8 @@ fn face(shell: &Shell, tab: &Tab) -> (AppIcon, String, Option<u32>) {
         }
         Tab::File { path, .. } => {
             let name = path.rsplit('/').next().unwrap_or(path);
-            (AppIcon::Ide, name.to_owned(), None)
+            let dot = is_dirty(shell, tab, cx).then_some(theme::WRITE);
+            (AppIcon::Ide, name.to_owned(), dot)
         }
     }
 }
@@ -176,7 +178,7 @@ fn open_tab_view(
     mark: u32,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let (name_icon, name, dot) = face(shell, tab);
+    let (name_icon, name, dot) = face(shell, tab, cx);
     let (middle, cross) = (tab.clone(), tab.clone());
     let id = tab_id(tab);
     let label = div().min_w_0().truncate().child(name.clone());
@@ -200,14 +202,14 @@ fn open_tab_view(
                 SquareKind::Ghost,
             )
             .size(px(28.))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                change(this, |tabs| tabs.close(&cross), cx);
+                close_tab(this, &cross, window, cx);
             })),
         )
         .on_mouse_down(
             MouseButton::Middle,
-            cx.listener(move |this, _, _, cx| change(this, |tabs| tabs.close(&middle), cx)),
+            cx.listener(move |this, _, window, cx| close_tab(this, &middle, window, cx)),
         )
         .on_click(shows(tab, cx));
     with_tooltip(view, name.into())

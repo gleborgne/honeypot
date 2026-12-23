@@ -209,6 +209,8 @@ pub(super) fn sample_documents() -> Vec<DocumentDetail> {
              - Les images : 4,2 Mo, soit deux tiers de la page.\n\
              - Le démarrage : tout le code part avant le premier affichage.\n\
              - Les requêtes : trois appels pour la même liste de sessions.\n\n\
+             ```mermaid\npie title Poids de la page (Mo)\n  \"Images\" : 4.2\n  \
+             \"Code\" : 1.6\n  \"Reste\" : 0.5\n```\n\n\
              ## Comment j'ai mesuré\n\n\
              Cinq chargements de suite, cache vidé, et je garde la valeur du milieu.\n",
         ),

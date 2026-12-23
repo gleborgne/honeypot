@@ -1,7 +1,6 @@
 //! The tab of one agent: what it was asked, what it says, the tools it uses (folded), and a box
 //! to write to it.
 
-use gpui_kit::component::text::TextView;
 use gpui_kit::*;
 use honeypot_core::{AgentRef, PlanStatus};
 use jiff::Timestamp;
@@ -16,6 +15,7 @@ use honeypot_client::AttachmentSource;
 use honeypot_client::board::TaskAgent;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
@@ -262,7 +262,7 @@ fn work_view(
             .child(stamp)
     };
     let markdown = |seq: u64, text: String| {
-        TextView::markdown(SharedString::from(format!("work-{seq}")), text).selectable(true)
+        markdown(SharedString::from(format!("work-{seq}")), text).selectable(true)
     };
     Some(match block {
         Work::Order {

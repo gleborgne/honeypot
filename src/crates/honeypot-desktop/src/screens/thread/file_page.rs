@@ -1,18 +1,22 @@
-//! The tab of a file: what the task changed in it, or the whole file. To read only: the pen is in
-//! the editor of the human, one click away.
+//! The tab of a file: what the task changed in it, or the whole file. A Markdown file also reads
+//! as a page and is written here (`file_editor`); for the others the pen is in the editor of the
+//! human, one click away.
 
 use std::rc::Rc;
 
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
+use super::file_editor;
 use super::page_parts::PAGE_SIDE;
 use crate::app::Shell;
 use honeypot_client::{DiffData, DiffKind, DiffLine, FileContent, PlaceKind};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::markdown::markdown_file;
 use honeypot_ui::theme::{self, c};
 use honeypot_ui::view_switch::segmented;
+use honeypot_view::markdown_file as model;
 use honeypot_view::source;
 use honeypot_view::tabs::Tab;
 use honeypot_view::viewmodel::{diff_colors, diff_sign, diff_totals};
@@ -24,15 +28,19 @@ pub struct Source {
     lines: Rc<Vec<DiffLine>>,
     diff: Option<DiffData>,
     changes: Rc<Vec<DiffLine>>,
+    /// A Markdown file, read as a page.
+    page: bool,
     /// What the human chose; `None`: the changes when there are some.
-    whole: Option<bool>,
+    chosen: Option<Shown>,
     scroll: UniformListScrollHandle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Shown {
     Changes,
-    Whole,
+    /// The page of a Markdown file; the lines of another one.
+    Read,
+    Lines,
 }
 
 impl Source {
@@ -41,10 +49,22 @@ impl Source {
     }
 
     fn shown(&self) -> Shown {
-        if self.has_changes() && !self.whole.unwrap_or(false) {
-            Shown::Changes
-        } else {
-            Shown::Whole
+        match self.chosen {
+            Some(Shown::Changes) | None if self.has_changes() => Shown::Changes,
+            Some(Shown::Lines) => Shown::Lines,
+            _ if self.page => Shown::Read,
+            _ => Shown::Lines,
+        }
+    }
+
+    pub(super) fn content(&self) -> Option<&FileContent> {
+        self.content.as_ref()
+    }
+
+    pub(super) fn text(&self) -> Option<&str> {
+        match &self.content {
+            Some(FileContent::Text { text }) => Some(text),
+            _ => None,
         }
     }
 
@@ -57,7 +77,7 @@ impl Source {
     }
 
     pub(super) fn show_whole(&mut self) {
-        self.whole = Some(true);
+        self.chosen = Some(Shown::Read);
     }
 }
 
@@ -72,6 +92,8 @@ pub(super) fn read(shell: &mut Shell, task: &TaskId, tab: &Tab, place: &str, pat
             Some(FileContent::Text { text }) => source::file_lines(text),
             _ => Vec::new(),
         });
+        source.page =
+            matches!(&content, Some(FileContent::Text { text }) if model::is_page(path, text));
         source.content = content;
     }
     if diff.is_some() && diff != source.diff {
@@ -85,15 +107,26 @@ pub(super) fn render(
     tab: &Tab,
     place: &str,
     path: &str,
+    closed: bool,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let source = &shell.thread.page(tab).source;
+    let kept = shell.thread.page(tab);
+    let source = &kept.source;
     let shown = source.shown();
-    let page = div()
-        .flex()
-        .flex_col()
-        .size_full()
-        .child(head(shell, tab, place, path, cx));
+    let page = div().flex().flex_col().size_full();
+    let page = file_editor::on_keys(page, tab, cx).child(head(shell, tab, place, path, closed, cx));
+    if let Some(draft) = &kept.draft {
+        let conflict = source
+            .content
+            .as_ref()
+            .and_then(|content| file_editor::conflict(tab, draft, content, cx));
+        let page = page.children(conflict);
+        return match file_editor::preview(draft, cx) {
+            Some(text) => page.child(read_page(shell, tab, place, path, text)),
+            None => page.child(file_editor::field(draft, path)),
+        }
+        .into_any_element();
+    }
     // Both come together: showing the whole file first, then its changes, would jump.
     let (Some(content), Some(_)) = (&source.content, &source.diff) else {
         return page.into_any_element();
@@ -101,22 +134,64 @@ pub(super) fn render(
     let say = |text: SharedString| empty_state_icon(AppIcon::FileRead, text).into_any_element();
     let body = match (shown, content) {
         (Shown::Changes, _) => lines(tab, source, &source.changes, cx),
-        (Shown::Whole, FileContent::Text { text }) if text.is_empty() => {
-            say(tr("ui.thread.file.empty"))
+        (_, FileContent::Text { text }) if text.is_empty() => say(tr("ui.thread.file.empty")),
+        (Shown::Read, FileContent::Text { text }) => {
+            read_page(shell, tab, place, path, model::for_editor(text)).into_any_element()
         }
-        (Shown::Whole, FileContent::Text { .. }) => lines(tab, source, &source.lines, cx),
-        (Shown::Whole, FileContent::Binary) => say(tr("ui.thread.file.binary")),
-        (Shown::Whole, FileContent::TooLarge { size }) => {
+        (Shown::Lines, FileContent::Text { .. }) => lines(tab, source, &source.lines, cx),
+        (_, FileContent::Binary) => say(tr("ui.thread.file.binary")),
+        (_, FileContent::TooLarge { size }) => {
             let size = format!("{:.1}", *size as f64 / 1_000_000.);
             say(trf("ui.thread.file.too_large", &[("size", size)]))
         }
-        (Shown::Whole, FileContent::Missing) => say(tr("ui.thread.file.missing")),
+        (_, FileContent::Missing) => say(tr("ui.thread.file.missing")),
     };
     page.child(body).into_any_element()
 }
 
-fn head(shell: &Shell, tab: &Tab, place: &str, path: &str, cx: &mut Context<Shell>) -> Div {
-    let source = &shell.thread.page(tab).source;
+/// A Markdown text as a page, its images read from the place.
+fn read_page(shell: &Shell, tab: &Tab, place: &str, path: &str, text: String) -> Stateful<Div> {
+    let id = super::panes::tab_id(tab);
+    let place = shell.thread.places.iter().find(|p| p.id == place);
+    let (dir, path) = (place.map(|p| p.path.clone()), path.to_owned());
+    let view = markdown_file(SharedString::from(format!("{id}-text")), text)
+        .selectable(true)
+        .text_size(px(15.))
+        .image_source(move |uri: &SharedUri| {
+            match dir
+                .as_ref()
+                .and_then(|dir| model::local_image(dir, &path, uri.as_ref()))
+            {
+                Some(file) => ImageSource::from(file),
+                None => ImageSource::from(uri.clone()),
+            }
+        });
+    div()
+        .id(SharedString::from(format!("{id}-read")))
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(&shell.thread.page(tab).scroll)
+        .child(
+            div()
+                .max_w(px(760. + 2. * PAGE_SIDE))
+                .min_w_0()
+                .px(px(PAGE_SIDE))
+                .py_5()
+                .child(view),
+        )
+}
+
+fn head(
+    shell: &Shell,
+    tab: &Tab,
+    place: &str,
+    path: &str,
+    closed: bool,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let kept = shell.thread.page(tab);
+    let source = &kept.source;
     let place = shell.thread.places.iter().find(|p| p.id == place);
     let line = place.map(|place| {
         let (name, key) = match place.kind {
@@ -158,22 +233,42 @@ fn head(shell: &Shell, tab: &Tab, place: &str, path: &str, cx: &mut Context<Shel
             )
     });
     let page = tab.clone();
-    let switch = source.has_changes().then(|| {
+    let mut views = Vec::new();
+    if source.has_changes() {
+        views.push((Shown::Changes, AppIcon::Diff, tr("ui.thread.file.changes")));
+    }
+    if source.page {
+        views.push((Shown::Read, AppIcon::FileRead, tr("ui.thread.file.read")));
+        views.push((Shown::Lines, AppIcon::YamlView, tr("ui.thread.file.text")));
+    } else {
+        views.push((Shown::Lines, AppIcon::FileRead, tr("ui.thread.file.whole")));
+    }
+    let switch = (views.len() > 1).then(|| {
         segmented(
             "file-shown",
             source.shown(),
-            &[
-                (Shown::Changes, AppIcon::Diff, tr("ui.thread.file.changes")),
-                (Shown::Whole, AppIcon::FileRead, tr("ui.thread.file.whole")),
-            ],
+            &views,
             cx,
             move |this: &mut Shell, shown, _, cx| {
                 let source = &mut this.thread.page_mut(&page).source;
-                source.whole = Some(shown == Shown::Whole);
+                source.chosen = Some(shown);
                 source.scroll = UniformListScrollHandle::default();
                 cx.notify();
             },
         )
+    });
+    let edits = tab.clone();
+    let writable = source.text().is_some_and(|t| model::is_writable(path, t));
+    let edit = (writable && !closed).then(|| {
+        button_with_icon(
+            "file-edit",
+            AppIcon::Edit,
+            tr("ui.thread.file.edit"),
+            BtnKind::Secondary,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            file_editor::start(this, &edits, window, cx);
+        }))
     });
     let gone = matches!(source.content, None | Some(FileContent::Missing));
     let open = place.filter(|_| !gone).map(|place| {
@@ -189,6 +284,18 @@ fn head(shell: &Shell, tab: &Tab, place: &str, path: &str, cx: &mut Context<Shel
             cx.notify();
         }))
     });
+    let tools: Vec<AnyElement> = match &kept.draft {
+        Some(draft) => file_editor::controls(tab, draft, cx),
+        None => [
+            count.map(IntoElement::into_any_element),
+            switch.map(IntoElement::into_any_element),
+            edit.map(IntoElement::into_any_element),
+            open.map(IntoElement::into_any_element),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+    };
     div()
         .flex()
         .flex_none()
@@ -222,9 +329,7 @@ fn head(shell: &Shell, tab: &Tab, place: &str, path: &str, cx: &mut Context<Shel
                 .items_center()
                 .gap_3()
                 .min_h(px(TALL))
-                .children(count)
-                .children(switch)
-                .children(open),
+                .children(tools),
         )
 }
 

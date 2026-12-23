@@ -12,6 +12,7 @@ workspace = "../honeypot-desktop"
 gpui-kit.workspace = true
 honeypot-client = { path = "../honeypot-client" }
 honeypot-i18n = { path = "../honeypot-i18n" }
+honeypot-mermaid = { path = "../honeypot-mermaid" }
 honeypot-view = { path = "../honeypot-view" }
 
 [dev-dependencies]

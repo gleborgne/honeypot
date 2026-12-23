@@ -44,6 +44,7 @@ else the user data folder).
 - Thread: `thread-simple`, `thread-done`, `thread-agent`, `thread-agents-inbox`, `thread-description`,
   `thread-document`, `thread-report`, `thread-item`, `thread-tabs`, `thread-panes`,
   `thread-folded`, `thread-files`, `thread-files-search`, `thread-file`, `thread-file-whole`,
+  `thread-file-markdown`, `thread-file-edit`, `thread-file-conflict`, `thread-file-leave`,
   `thread-git`, `thread-git-commit`, `thread-git-push`, `thread-git-conflict`.
 - Tasks: `home-empty`, `task-waiting`, `task-failed-fix`, `task-not-started`, `task-not-started-options`,
   `task-activity`, `task-log-filtered`, `task-description`, `task-description-edit`,

@@ -17,6 +17,7 @@ use honeypot_core::{RequestId, TaskId};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::images::{self, Thumb, Thumbs};
+use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs::Tab;
 use honeypot_view::viewmodel::{self, ChatMessage, TagKind};
@@ -538,6 +539,7 @@ pub fn bubbles_with_status(
                     .flex()
                     .flex_col()
                     .gap_1()
+                    .min_w_0()
                     .max_w(px(560.))
                     .px_3p5()
                     .py_2p5()
@@ -606,9 +608,13 @@ pub fn bubbles_with_status(
                         .bg(c(theme::SURFACE_SOFT))
                         .border_1()
                         .border_color(c(theme::BORDER));
-                    for paragraph in text {
-                        bubble = bubble.child(div().child(paragraph.clone()));
-                    }
+                    bubble = bubble.child(
+                        markdown(
+                            SharedString::from(format!("{id}-text-{n}")),
+                            text.join("\n\n"),
+                        )
+                        .selectable(true),
+                    );
                     group = group.child(bubble);
                 }
                 div().flex().child(group)

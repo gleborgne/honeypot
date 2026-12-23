@@ -1,7 +1,6 @@
 //! The conversation of a task: what the human, the concierge and the agents said, the documents,
 //! the questions with their answers.
 
-use gpui_kit::component::text::TextView;
 use gpui_kit::*;
 use honeypot_core::event::Attachment;
 use honeypot_core::projection::ProposalResolution;
@@ -16,6 +15,7 @@ use crate::screens::decisions;
 use honeypot_client::{Answer, AttachmentSource, Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
@@ -35,7 +35,7 @@ fn said(who: String, stamp: &str) -> Div {
 
 fn text_of(id: &str, text: String) -> Div {
     div().max_w(px(TEXT_WIDTH)).min_w_0().child(
-        TextView::markdown(SharedString::from(format!("say-{id}")), text)
+        markdown(SharedString::from(format!("say-{id}")), text)
             .selectable(true)
             .text_size(px(15.)),
     )
@@ -458,10 +458,7 @@ fn question(
         .children((!rest.is_empty()).then(|| {
             div()
                 .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(TextView::markdown(
-                    SharedString::from(format!("ask-{id}")),
-                    rest,
-                ))
+                .child(markdown(SharedString::from(format!("ask-{id}")), rest))
         }))
         .children(from.map(|agent| {
             agent_chip(

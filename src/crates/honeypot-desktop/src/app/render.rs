@@ -195,6 +195,11 @@ impl Render for Shell {
         if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
             root = root.child(dialog);
         }
+        if matches!(self.route, Route::Thread)
+            && let Some(dialog) = thread::leave_dialog(self, cx)
+        {
+            root = root.child(dialog);
+        }
         if let Some(guard) = settings::guard_overlay(self, cx) {
             root = root.child(guard);
         }

@@ -16,6 +16,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::layout;
+use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel;
 
@@ -117,15 +118,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     };
     let can_answer = pending_request(shell, &review.task).is_some();
 
-    let mut summary = div().flex().flex_col().gap_2();
-    for line in viewmodel::markdown_lines(&review.summary_md) {
-        let text = div().flex_1().min_w_0().child(line.text);
-        summary = summary.child(if line.bullet {
-            div().flex().gap_2().child(bullet()).child(text)
-        } else {
-            div().flex().child(text)
-        });
-    }
+    let summary = markdown("review-summary", review.summary_md.clone()).selectable(true);
 
     let mut criteria = div().flex().flex_col().gap_2();
     for item in &review.criteria {

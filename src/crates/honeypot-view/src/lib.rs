@@ -7,6 +7,7 @@ pub mod branches;
 pub mod catalog_draft;
 pub mod concierge;
 pub mod explorer;
+pub mod markdown_file;
 pub mod palette;
 pub mod source;
 pub mod style;

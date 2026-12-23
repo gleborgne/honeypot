@@ -24,6 +24,7 @@ mod agent;
 mod agent_list;
 mod documents;
 mod drawers;
+mod file_editor;
 mod file_page;
 mod files_drawer;
 mod git_actions;
@@ -38,6 +39,7 @@ mod task_list;
 mod task_rail;
 
 use drawers::Drawer;
+pub use file_editor::leave_dialog;
 use page_parts::agent_chip;
 pub use state::{ThreadState, send};
 
@@ -45,6 +47,7 @@ pub use state::{ThreadState, send};
 pub fn key_bindings() -> Vec<KeyBinding> {
     let mut keys = task_list::key_bindings();
     keys.extend(panes::key_bindings());
+    keys.extend(file_editor::key_bindings());
     keys
 }
 
@@ -199,6 +202,26 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
                 if name == "thread-file-whole" {
                     shell.thread.page_mut(&file).source.show_whole();
                 }
+            }
+        }
+        "thread-file-markdown"
+        | "thread-file-edit"
+        | "thread-file-conflict"
+        | "thread-file-leave" => {
+            let file = Tab::File {
+                place: "w-lot-6".into(),
+                path: "docs/perf/audit.md".into(),
+            };
+            open_tab(shell, file.clone(), cx);
+            shell.thread.page_mut(&file).source.show_whole();
+            if name != "thread-file-markdown" {
+                file_editor::demo_write(shell, &file, window, cx);
+            }
+            if name == "thread-file-conflict" {
+                file_editor::demo_conflict(shell, &file, window, cx);
+            }
+            if name == "thread-file-leave" {
+                file_editor::close_tab(shell, &file, window, cx);
             }
         }
         "thread-git" => demo_drawer(shell, Drawer::Git),

@@ -1,7 +1,6 @@
 //! What the task is about: its description, the documents the agents publish, their notes, the
 //! linked projects. And one document: the points to handle, or its text.
 
-use gpui_kit::component::text::TextView;
 use gpui_kit::*;
 use honeypot_core::{Actor, ItemStatus, ProjectId, TaskId};
 use jiff::Timestamp;
@@ -14,6 +13,7 @@ use crate::screens::{description, prepare};
 use honeypot_client::board::{DocumentDetail, DocumentItem, DocumentSummary};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
@@ -51,7 +51,7 @@ pub(super) fn description(
     let text = match shell.store.task(&row.task.id).cloned() {
         Some(card) => description::panel(shell, &card, window, cx),
         // A closed task: nothing to write any more.
-        None => TextView::markdown("closed-description", row.task.description.clone())
+        None => markdown("closed-description", row.task.description.clone())
             .selectable(true)
             .into_any_element(),
     };
@@ -201,7 +201,7 @@ fn notes(shell: &Shell, cx: &mut Context<Shell>) -> Div {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(note.topic.clone()),
                     )
-                    .child(TextView::markdown(
+                    .child(markdown(
                         SharedString::from(format!("note-{}", note.topic)),
                         note.text.clone(),
                     )),
@@ -346,7 +346,7 @@ pub(super) fn document(
     let body = match detail {
         None => muted(tr("ui.project.loading")),
         Some(detail) if report => div().max_w(px(760.)).min_w_0().child(
-            TextView::markdown(
+            markdown(
                 SharedString::from(format!("report-{name}")),
                 detail.text.clone(),
             )
@@ -586,7 +586,7 @@ fn item_details(
     let now = Timestamp::now();
     let mut block = div().flex().flex_col().gap_3().pl(px(34.)).pb_4();
     if let Some(section) = item.section.as_ref().filter(|s| !s.trim().is_empty()) {
-        block = block.child(TextView::markdown(
+        block = block.child(markdown(
             SharedString::from(format!("item-text-{}", item.id)),
             section.clone(),
         ));

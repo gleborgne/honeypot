@@ -1,5 +1,5 @@
-//! The file explorer of a task: folders, files, search and diffs of its places. Read-only; the
-//! paths of the clients are checked by `honeypot_workspace::place_files`.
+//! The files of the places of a task: folders, search, texts, diffs, and the texts the human
+//! saves. The paths of the clients are checked by `honeypot_workspace::place_files`.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -9,13 +9,16 @@ use honeypot_workspace::place_files::{self, Content, PlaceFileError};
 use serde::{Deserialize, Serialize};
 
 use super::config::blocking;
-use super::places::{PlacePath, find_place, git_error, open_repo, task_places};
-use super::{ApiQuery, task_id};
+use super::places::{PlacePath, check_open, find_place, git_error, open_repo, task_places};
+use super::{ApiJson, ApiQuery, task_id};
 use crate::AppState;
+use crate::core::Frame;
 use crate::error::{ApiError, ApiResult};
 
 /// Files a search answers.
 const MAX_FOUND: usize = 200;
+/// Two texts of a file, in JSON: each character may take six (`\\u001b`), rarely more than two.
+pub const SAVE_BODY_LIMIT: usize = 6 * place_files::MAX_FILE_BYTES as usize;
 
 #[derive(Deserialize)]
 pub struct FileQuery {
@@ -28,6 +31,13 @@ pub struct FileQuery {
 pub struct FindQuery {
     #[serde(default)]
     query: String,
+}
+
+#[derive(Deserialize)]
+pub struct SaveBody {
+    /// The text the human started from.
+    was: String,
+    text: String,
 }
 
 #[derive(Serialize)]
@@ -66,6 +76,8 @@ pub enum FileView {
 fn file_error(error: PlaceFileError) -> ApiError {
     match error {
         PlaceFileError::Refused(_) => ApiError::invalid("invalid_path", error.to_string()),
+        PlaceFileError::Changed => ApiError::conflict("file_changed", error.to_string()),
+        PlaceFileError::NotText => ApiError::invalid("file_not_text", error.to_string()),
         PlaceFileError::Io(e) => ApiError::conflict("file_unreadable", e.to_string()),
     }
 }
@@ -152,6 +164,26 @@ pub async fn file(
             Content::TooLarge(size) => FileView::TooLarge { size },
             Content::Missing => FileView::Missing,
         }))
+    })
+    .await
+}
+
+/// `PUT /tasks/{t}/places/{p}/file?path=`: the text of a file that exists, if it still holds
+/// what the human read.
+pub async fn save(
+    State(state): State<AppState>,
+    Path(at): Path<PlacePath>,
+    ApiQuery(query): ApiQuery<FileQuery>,
+    ApiJson(body): ApiJson<SaveBody>,
+) -> ApiResult<Json<serde_json::Value>> {
+    blocking(&state, move |core| {
+        let task = task_id(at.task);
+        check_open(core, &task)?;
+        let place = find_place(core, &task, &at.place)?;
+        place_files::write_file(&place.dir, &query.path, &body.was, &body.text)
+            .map_err(file_error)?;
+        core.publish(Frame::PlacesChanged { task });
+        Ok(Json(serde_json::json!({})))
     })
     .await
 }

@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
+use super::file_editor::{Draft, Leaving};
 use super::file_page::Source;
 use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
@@ -23,6 +24,8 @@ pub struct Page {
     pub(super) transcript: Option<AgentTranscript>,
     pub(super) document: Option<DocumentDetail>,
     pub(super) source: Source,
+    /// The file of the tab is being written.
+    pub(super) draft: Option<Draft>,
     /// Long texts and tool calls unfolded, by place in the journal.
     pub(super) opened: HashSet<u64>,
     /// The whole conversation, not its last part only.
@@ -80,6 +83,8 @@ pub struct ThreadState {
     pub(super) reveal: bool,
     /// The row of tabs of each pane.
     pub(super) bars: [ScrollHandle; MAX_PANES],
+    /// Asked before losing what is written in a file.
+    pub leaving: Option<Leaving>,
     pub focus: FocusHandle,
 }
 
@@ -103,6 +108,7 @@ impl ThreadState {
             list_scroll: ScrollHandle::new(),
             reveal: false,
             bars: std::array::from_fn(|_| ScrollHandle::new()),
+            leaving: None,
             focus: cx.focus_handle(),
         }
     }
@@ -129,6 +135,7 @@ impl ThreadState {
         self.places.clear();
         self.places_read = false;
         self.toggled.clear();
+        self.leaving = None;
     }
 
     /// The text fields keep their hint from their creation: made again in the new language.
@@ -195,7 +202,7 @@ impl ThreadState {
         }
     }
 
-    fn page_of(&mut self, task: &TaskId, tab: &Tab) -> Option<&mut Page> {
+    pub(super) fn page_of(&mut self, task: &TaskId, tab: &Tab) -> Option<&mut Page> {
         self.work_of(task)?.pages.get_mut(tab)
     }
 

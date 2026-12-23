@@ -7,5 +7,6 @@ pub mod i18n;
 pub mod images;
 pub mod layout;
 pub mod logo;
+pub mod markdown;
 pub mod theme;
 pub mod view_switch;

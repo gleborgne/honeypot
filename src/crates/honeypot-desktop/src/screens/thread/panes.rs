@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use super::{agent, documents, file_page, home, open_tab, reload, tab_bar};
+use super::{agent, documents, file_editor, file_page, home, open_tab, reload, tab_bar};
 use crate::app::{Shell, primary};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
@@ -21,9 +21,9 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
 }
 
 pub(super) fn on_keys(page: Div, cx: &mut Context<Shell>) -> Div {
-    page.on_action(cx.listener(|this, _: &CloseTab, _, cx| {
+    page.on_action(cx.listener(|this, _: &CloseTab, window, cx| {
         let tab = this.thread.tabs().active().clone();
-        change(this, |tabs| tabs.close(&tab), cx);
+        file_editor::close_tab(this, &tab, window, cx);
     }))
     .on_action(cx.listener(|this, _: &NextTab, _, cx| change(this, |tabs| tabs.step(1), cx)))
     .on_action(cx.listener(|this, _: &PreviousTab, _, cx| change(this, |tabs| tabs.step(-1), cx)))
@@ -92,7 +92,11 @@ fn pane_view(
         Tab::Home => home::render(shell, row, window, cx),
         Tab::Agent(agent) => agent::render(shell, row, agent, window, cx),
         Tab::Document(name) => documents::document(shell, row, name, cx),
-        Tab::File { place, path } => file_page::render(shell, &tab, place, path, cx),
+        Tab::File { place, path } => {
+            file_editor::follow(shell, &tab, window, cx);
+            let closed = row.task.closed_at.is_some();
+            file_page::render(shell, &tab, place, path, closed, cx)
+        }
     };
     div()
         .id(("pane", pane))

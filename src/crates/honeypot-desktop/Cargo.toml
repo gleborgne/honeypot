@@ -1,7 +1,7 @@
 # HoneyPot desktop app (GPUI). Standalone workspace: excluded from src/Cargo.toml,
 # built from this directory with `cargo build`.
 [workspace]
-members = ["../honeypot-ui"]
+members = ["../honeypot-ui", "../honeypot-mermaid"]
 
 [workspace.dependencies]
 # Exact pins, on purpose (see README.md): gpui-kit re-exports GPUI (gpui-pre snapshot).

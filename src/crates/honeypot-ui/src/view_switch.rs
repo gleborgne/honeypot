@@ -75,6 +75,8 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + std::fmt::Debug + 'static>(
             .rounded(theme::radius_small())
             .text_size(px(theme::TEXT_SECONDARY))
             .font_weight(FontWeight::MEDIUM)
+            .role(Role::Tab)
+            .aria_label(label.clone())
             .child(icon(*name, ICON_SMALL))
             .child(label.clone());
         if value == current {
