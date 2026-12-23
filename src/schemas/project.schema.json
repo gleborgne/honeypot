@@ -76,7 +76,7 @@
         },
         {
           "const": "codex",
-          "description": "Codex, via `codex-acp` (V1).",
+          "description": "Codex, via `codex app-server` (V1).",
           "type": "string"
         },
         {

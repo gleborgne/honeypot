@@ -158,8 +158,8 @@ impl HarnessKind {
     pub fn supports(self, option: AgentOption) -> bool {
         match self {
             Self::Claude | Self::Fake => true,
-            // MCP servers go through ACP `session/new`; a few built-in tools can be turned
-            // off by config overrides ([`codex_tool_switch`]). Codex has no allow list, finds
+            // MCP servers go in the config of the conversation; a few built-in tools can be
+            // turned off there too ([`codex_tool_switch`]). Codex has no allow list, finds
             // skills only from its cwd / home folder, and keeps its settings and login in
             // the same `CODEX_HOME`.
             Self::Codex => matches!(option, AgentOption::McpServers | AgentOption::ToolsDeny),

@@ -4,7 +4,7 @@
 //! subset is small, and we need to map it onto [`HarnessEvent`] anyway.
 //!
 //! # Protocol points verified (agentclientprotocol.com, schema + tool-calls +
-//! session-setup pages; codex-acp README)
+//! session-setup pages)
 //!
 //! - Transport: one JSON-RPC message per line on stdio.
 //! - `initialize` `{protocolVersion: 1, clientCapabilities: {fs: {readTextFile,
@@ -65,19 +65,18 @@ mod mcp_servers;
 mod options;
 mod results;
 mod session;
-mod wire;
 
 use std::collections::{HashMap, VecDeque};
 
 use honeypot_core::{SessionControls, SlashCommand};
 use honeypot_process::SupervisedChild;
 use serde_json::{Value, json};
-use tokio::io::{AsyncWrite, AsyncWriteExt};
+use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use self::results::RunningCall;
-use self::wire::Incoming;
+use crate::json_rpc::{Incoming, write_message};
 use crate::{HarnessError, HarnessEvent, UserMessage};
 
 pub(crate) use launch::launch;
@@ -137,18 +136,7 @@ impl Drop for AcpSession {
 
 impl AcpSession {
     async fn write(&mut self, value: &Value) -> Result<(), HarnessError> {
-        let mut line =
-            serde_json::to_vec(value).map_err(|e| HarnessError::Script(e.to_string()))?;
-        line.push(b'\n');
-        let res = async {
-            self.writer.write_all(&line).await?;
-            self.writer.flush().await
-        }
-        .await;
-        res.map_err(|e| match e.kind() {
-            std::io::ErrorKind::BrokenPipe => HarnessError::Closed,
-            _ => HarnessError::Io(e),
-        })
+        write_message(&mut self.writer, value).await
     }
 
     async fn start_prompt(&mut self, message: UserMessage) -> Result<(), HarnessError> {

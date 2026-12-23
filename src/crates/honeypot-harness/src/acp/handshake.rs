@@ -7,9 +7,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 
-use super::incoming::error_text;
-use super::wire::{Incoming, read_loop};
 use super::{AcpOptions, AcpSession, session_mcp_servers};
+use crate::json_rpc::{Incoming, error_text, read_loop};
 use crate::{HarnessError, HarnessEvent, SessionSpec};
 
 const PROTOCOL_VERSION: u64 = 1;

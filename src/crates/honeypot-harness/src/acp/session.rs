@@ -7,7 +7,9 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
 use super::AcpSession;
-use crate::{HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, UserMessage};
+use crate::{
+    HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, UserMessage, json_rpc,
+};
 
 /// Grace period between closing the agent's input and killing its process tree.
 const STOP_GRACE: Duration = Duration::from_millis(300);
@@ -129,13 +131,8 @@ impl HarnessSession for AcpSession {
             let _ = self.write(&cancel).await;
             let _ = self.writer.shutdown().await;
             if let Some(child) = &mut self.child {
-                // Short grace period for a clean exit, then kill what is left of the tree
-                // (subprocesses may outlive the agent).
-                if !self.options.kill_on_stop {
-                    let _ = tokio::time::timeout(STOP_GRACE, child.wait()).await;
-                }
-                child.kill_tree();
-                let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+                let grace = (!self.options.kill_on_stop).then_some(STOP_GRACE);
+                json_rpc::end(child, grace).await;
             }
         }
         self.closed = true;

@@ -50,7 +50,6 @@ pub enum ListError {
 pub async fn list(kind: HarnessKind) -> Result<HarnessModels, ListError> {
     let program = match kind {
         HarnessKind::Claude => "claude",
-        // The list comes from `codex` itself: `codex-acp` only runs sessions.
         HarnessKind::Codex => "codex",
         HarnessKind::Antigravity => "agy",
         HarnessKind::Opencode => "opencode",

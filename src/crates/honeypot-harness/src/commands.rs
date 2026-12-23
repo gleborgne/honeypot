@@ -7,7 +7,8 @@
 //! | Harness | Question |
 //! |---|---|
 //! | Claude Code | `claude -p`, control request `initialize` |
-//! | Codex, Antigravity | a new ACP session, `available_commands_update` |
+//! | Codex | `codex app-server`, `skills/list` |
+//! | Antigravity | a new ACP session, `available_commands_update` |
 
 use std::path::PathBuf;
 use std::time::Duration;

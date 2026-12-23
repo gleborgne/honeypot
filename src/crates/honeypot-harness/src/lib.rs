@@ -8,8 +8,7 @@
 //! - [`fake::FakeHarness`]: replays scripted scenarios, with no LLM and no quota.
 //!
 //! Connectors: [`claude::ClaudeHarness`] (Claude Code CLI), [`codex::CodexHarness`]
-//! (`codex-acp`) and [`antigravity::AntigravityHarness`] (`agy acp`), the last two over
-//! [`acp`].
+//! (`codex app-server`) and [`antigravity::AntigravityHarness`] (`agy acp`, over [`acp`]).
 //!
 //! # Agent options per harness
 //!
@@ -20,10 +19,10 @@
 //!
 //! | Option | Claude Code | Codex | Antigravity | OpenCode | Pi | Fake |
 //! |---|---|---|---|---|---|---|
-//! | `mcp_servers` | `--mcp-config` | ACP `mcpServers` | ACP `mcpServers` | no connector | no connector | recorded |
+//! | `mcp_servers` | `--mcp-config` | thread `config` | ACP `mcpServers` | no connector | no connector | recorded |
 //! | `skills` | session dir + `--add-dir` | no | no | no connector | no connector | recorded |
 //! | `tools.allow` | `--tools` | no | agent definition | no connector | no connector | recorded |
-//! | `tools.deny` | `--disallowedTools` | a few `-c` switches | agent definition | no connector | no connector | recorded |
+//! | `tools.deny` | `--disallowedTools` | a few `config` switches | agent definition | no connector | no connector | recorded |
 //! | `user_settings: false` | `--setting-sources project,local` | no | no | no connector | no connector | recorded |
 //!
 //! OpenCode and Pi have no connector yet. What their docs offer, for when one is written:
@@ -42,6 +41,7 @@ pub mod codex;
 mod commands;
 pub mod doctor;
 pub mod fake;
+mod json_rpc;
 pub mod models;
 pub mod pictures;
 

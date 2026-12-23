@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 pub enum HarnessKind {
     /// Claude Code, via the official `claude` binary (V1).
     Claude,
-    /// Codex, via `codex-acp` (V1).
+    /// Codex, via `codex app-server` (V1).
     Codex,
     /// Antigravity, via `agy` (V1.1).
     Antigravity,

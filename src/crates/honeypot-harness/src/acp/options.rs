@@ -25,8 +25,7 @@ impl ResumeMethod {
     }
 }
 
-/// Where an ACP agent departs from the default behaviour. The default is what `codex-acp`
-/// expects.
+/// Where an ACP agent departs from the default behaviour.
 #[derive(Debug, Clone, Default)]
 pub struct AcpOptions {
     pub resume: ResumeMethod,
@@ -39,7 +38,7 @@ pub struct AcpOptions {
     /// front process may exit and leave its workers behind.
     pub kill_on_stop: bool,
     /// For an agent whose tool calls do not carry the names and fields the permission policy
-    /// knows. Without it a tool is named by its `title`, as `codex-acp` expects.
+    /// knows. Without it a tool is named by its `title`.
     pub tools: Option<Arc<dyn ToolTranslator>>,
     /// `(configId, value)` pairs set with `session/set_config_option`, in this order, once
     /// the session is opened or resumed. A refused value fails the start.

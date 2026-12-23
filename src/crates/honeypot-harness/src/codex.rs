@@ -1,44 +1,60 @@
-//! Codex connector: an ACP client that launches `codex-acp` (spec §6).
+//! Codex connector: a client of `codex app-server`, the JSON-RPC server of the Codex CLI
+//! (spec §6). It is what the editors of OpenAI talk to; no other program is needed.
 //!
-//! `codex-acp` (<https://github.com/zed-industries/codex-acp>, development moved to
-//! `agentclientprotocol/codex-acp`) is a regular ACP agent on stdio; credentials come
-//! from the environment (`OPENAI_API_KEY` / `CODEX_API_KEY`) or the ChatGPT login.
-//! Everything protocol-related lives in [`crate::acp`].
+//! # Protocol (checked against codex 0.180.0; `codex app-server generate-ts` writes the types)
 //!
-//! `spec.model` / `spec.effort` are forwarded as Codex config overrides
-//! (`-c model="..."`, `-c model_reasoning_effort="..."`); this relies on `codex-acp`
-//! accepting `-c` overrides like the Codex CLI and is not verified against a real binary.
-//! The Rust `codex-acp` parsed `-c`; the newer TypeScript rewrite reads overrides from the
-//! `CODEX_CONFIG` JSON environment variable instead, which this connector does not set yet.
+//! - One JSON-RPC message per line on stdio, in both directions; no `jsonrpc` field.
+//! - `initialize`, then the notification `initialized`.
+//! - `thread/start` or `thread/resume` opens the conversation, with the settings of the user's
+//!   `config.toml` and the overrides of `config` on top.
+//! - `turn/start` runs a turn, `turn/steer` adds a message to it, `turn/interrupt` stops it.
+//!   What happens comes as `item/started`, `item/completed` and `turn/completed`.
+//! - Codex asks before some actions with a request of its own (`…/requestApproval`).
 //!
-//! # Agent options (`mcp_servers`, `skills`, `tools`, `user_settings`)
+//! # Permissions
+//!
+//! Codex decides **when** to ask: its `approval_policy`, `approvals_reviewer` and `sandbox_mode`
+//! are those of the user's `config.toml`, never changed here. What it asks goes to the
+//! permission policy of HoneyPot, in the words that policy knows (`approvals.rs`).
+//!
+//! # Agent options
 //!
 //! | Option | Codex | How |
 //! |---|---|---|
-//! | `mcp_servers` | yes | appended to the ACP `session/new` `mcpServers` after HoneyPot's own entry ([`crate::acp::session_mcp_servers`]); stdio and HTTP verified in the ACP schema, SSE depends on the agent's `mcpCapabilities.sse` |
-//! | `tools.deny` | partly | only the built-in tools Codex can switch off: `WebSearch` → `-c web_search="disabled"`, `Bash`/`shell` → `-c features.shell_tool=false`, `view_image` → `-c features.view_image=false` ([`codex_tool_switch`]) |
+//! | `mcp_servers` | yes | `config.mcp_servers`, after HoneyPot's own; they add to the user's |
+//! | `tools.deny` | partly | only the built-in tools Codex can switch off: `WebSearch` → `web_search = "disabled"`, `Bash`/`shell` → `features.shell_tool = false`, `view_image` → `features.view_image = false` ([`codex_tool_switch`](honeypot_core::capabilities::codex_tool_switch)) |
 //! | `tools.allow` | no | Codex has no allow list of tools |
 //! | `skills` | no | Codex only loads skills from `<cwd>/.agents/skills` (up to the repo root), `$HOME/.agents/skills` and `/etc/codex/skills`; no option adds a directory, and HoneyPot never writes to the repository or the home folder |
 //! | `user_settings: false` | no | moving `CODEX_HOME` would also lose the login (`auth.json`) |
 //!
 //! Unsupported options are ignored here; `honeypot validate` warns about them
 //! (`config.diag.harness_option_unsupported`, `config.diag.harness_tool_unsupported`).
-//! Sources: <https://developers.openai.com/codex/config-reference>,
-//! <https://developers.openai.com/codex/skills>, <https://agentclientprotocol.com/protocol/session-setup>.
+//! Sources: <https://developers.openai.com/codex/app-server>,
+//! <https://developers.openai.com/codex/config-reference>,
+//! <https://developers.openai.com/codex/skills>.
+
+mod approvals;
+mod command_line;
+mod commands;
+mod handshake;
+mod incoming;
+mod items;
+mod params;
+mod session;
+mod turns;
 
 use async_trait::async_trait;
-use honeypot_core::capabilities::codex_tool_switch;
 use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
 
-use crate::acp::{self, AcpOptions};
-use crate::commands::Question;
-use crate::{Harness, HarnessError, HarnessSession, SessionSpec};
+use self::session::CodexSession;
+use crate::commands::{Question, within_time};
+use crate::{Harness, HarnessError, HarnessSession, SessionSpec, json_rpc};
 
-/// Harness that launches `codex-acp` and talks ACP to it.
+/// Harness that launches `codex app-server`.
 #[derive(Debug, Clone)]
 pub struct CodexHarness {
     program: String,
-    base_args: Vec<String>,
+    args: Vec<String>,
 }
 
 impl Default for CodexHarness {
@@ -48,47 +64,23 @@ impl Default for CodexHarness {
 }
 
 impl CodexHarness {
-    /// Uses `codex-acp` from the `PATH`.
+    /// Uses `codex` from the `PATH`.
     pub fn new() -> Self {
-        Self::with_command("codex-acp", Vec::new())
+        Self::with_command("codex", vec!["app-server".into()])
     }
 
-    /// Custom launch command (absolute path, `npx @zed-industries/codex-acp`, ...).
+    /// Custom launch command; `args` must start its app server.
     pub fn with_command(program: impl Into<String>, args: Vec<String>) -> Self {
         Self {
             program: program.into(),
-            base_args: args,
+            args,
         }
     }
 
-    fn args_for(&self, spec: &SessionSpec) -> Vec<String> {
-        let mut args = self.base_args.clone();
-        if let Some(model) = &spec.model {
-            args.push("-c".into());
-            args.push(format!("model=\"{model}\""));
-        }
-        if let Some(effort) = &spec.effort {
-            args.push("-c".into());
-            args.push(format!("model_reasoning_effort=\"{effort}\""));
-        }
-        // `tools.deny`: the few built-in tools Codex can turn off. Others are ignored
-        // (`honeypot validate` warns).
-        let mut switches: Vec<&str> = Vec::new();
-        for switch in spec
-            .tools
-            .denied()
-            .iter()
-            .filter_map(|t| codex_tool_switch(t))
-        {
-            if !switches.contains(&switch) {
-                switches.push(switch);
-            }
-        }
-        for switch in switches {
-            args.push("-c".into());
-            args.push(switch.to_owned());
-        }
-        args
+    /// A process that said hello, without a conversation.
+    async fn launch(&self, spec: &SessionSpec) -> Result<CodexSession, HarnessError> {
+        let (child, stdin, stdout) = json_rpc::spawn(&self.program, &self.args, spec)?;
+        CodexSession::connect(stdout, stdin, child, &spec.workdir).await
     }
 }
 
@@ -99,22 +91,30 @@ impl Harness for CodexHarness {
     }
 
     fn controls(&self) -> SessionControls {
-        // Codex decides by itself what to ask: no mode of HoneyPot could promise more.
         SessionControls {
+            stop_turn: true,
+            // Codex decides by itself what to ask: no mode of HoneyPot could promise more.
             access_mode: false,
-            ..acp::CONTROLS
+            model: true,
+            effort: true,
+            context_use: true,
         }
     }
 
     async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
         let question = Question::new(spec);
-        let args = self.args_for(&question.spec);
-        acp::commands::list(&self.program, &args, &question.spec, AcpOptions::default()).await
+        within_time(async {
+            let mut session = self.launch(&question.spec).await?;
+            let commands = session.offered_commands().await;
+            session.stop().await?;
+            commands
+        })
+        .await
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
-        let args = self.args_for(&spec);
-        let session = acp::launch(&self.program, &args, &spec, AcpOptions::default()).await?;
+        let mut session = self.launch(&spec).await?;
+        session.open_thread(&spec).await?;
         Ok(Box::new(session))
     }
 }
@@ -122,46 +122,6 @@ impl Harness for CodexHarness {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn model_and_effort_become_config_overrides() {
-        let harness = CodexHarness::new();
-        let spec = SessionSpec {
-            model: Some("gpt-5".into()),
-            effort: Some("high".into()),
-            ..SessionSpec::default()
-        };
-        assert_eq!(
-            harness.args_for(&spec),
-            vec![
-                "-c",
-                "model=\"gpt-5\"",
-                "-c",
-                "model_reasoning_effort=\"high\""
-            ]
-        );
-    }
-
-    #[test]
-    fn denied_tools_become_codex_switches() {
-        let harness = CodexHarness::new();
-        let spec = SessionSpec {
-            tools: crate::ToolSelection {
-                allow: Some(vec!["Read".into()]),
-                deny: Some(vec!["WebSearch".into(), "Bash".into(), "WebFetch".into()]),
-            },
-            ..SessionSpec::default()
-        };
-        assert_eq!(
-            harness.args_for(&spec),
-            vec![
-                "-c",
-                "web_search=\"disabled\"",
-                "-c",
-                "features.shell_tool=false"
-            ]
-        );
-    }
 
     #[tokio::test]
     async fn missing_binary_is_a_spawn_error() {
