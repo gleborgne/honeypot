@@ -61,7 +61,7 @@ impl Core {
         self.project(id)?;
         let live = self
             .engine
-            .live_executions()
+            .open_executions()
             .into_iter()
             .any(|e| self.exec_ref(&e).is_some_and(|r| r.project == *id));
         if live {

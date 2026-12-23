@@ -1,0 +1,128 @@
+//! Writing to an agent, whether it works or has finished (spec §8 "Thread of a task"): a
+//! finished agent takes its conversation up again, and an interrupted run goes on.
+
+use std::sync::Arc;
+
+use honeypot_core::projection::{TaskRecord, lanes};
+use honeypot_core::{AgentRef, ExecutionEvent, ExecutionId, ExecutionStatus, TaskId};
+use honeypot_engine::messages::SentMessage;
+use honeypot_engine::{EngineError, Left};
+use honeypot_harness::UserMessage;
+
+use super::control::resume_locked;
+use super::runs::{started_runs, task_spec};
+use super::tasks::unknown_task;
+use crate::core::Core;
+use crate::error::{ApiError, ApiResult};
+
+/// Sends a message of the human to an agent of `execution`.
+pub(super) async fn write_to(
+    core: &Core,
+    execution: &ExecutionId,
+    agent: &str,
+    message: UserMessage,
+    hold: bool,
+) -> ApiResult<SentMessage> {
+    match core
+        .engine
+        .send_message(execution, agent, message.clone(), hold)
+    {
+        Err(
+            EngineError::UnknownExecution(_)
+            | EngineError::UnknownAgent(_)
+            | EngineError::AgentNotRunning(_),
+        ) => {}
+        sent => return Ok(sent?),
+    }
+    let exec = core.exec_ref(execution).ok_or_else(|| {
+        ApiError::not_found("unknown_execution", format!("no execution {execution}"))
+    })?;
+    // Neither a launch, a resume, a close nor a deletion of the task meanwhile.
+    let runtime = core.task(&exec.task)?;
+    let _gate = runtime.gate.lock().await;
+    let board = core.board();
+    let record = board
+        .tasks
+        .get(&exec.task)
+        .ok_or_else(|| unknown_task(&exec.task))?;
+    if record.is_closed() {
+        return Err(ApiError::conflict("task_closed", "the task is closed"));
+    }
+    if core.exec_status(execution) == Some(ExecutionStatus::Interrupted) {
+        let engine = core.engine.clone();
+        let (id, folder) = (execution.clone(), exec.folder.clone());
+        let (to, text) = (agent.to_owned(), message.clone());
+        // It reads the journal of the run.
+        let left =
+            tokio::task::spawn_blocking(move || engine.leave_message(&id, &folder, &to, &text))
+                .await
+                .map_err(ApiError::internal)??;
+        match left {
+            Left::ForResume(sent) => {
+                resume_locked(core, execution, &exec, record).await?;
+                return Ok(sent);
+            }
+            Left::AfterResume => resume_locked(core, execution, &exec, record).await?,
+            Left::Alone => {}
+        }
+    }
+    let origin = record.execution(execution).and_then(|e| e.origin.as_ref());
+    let mut task = task_spec(&exec.task, record, origin);
+    task.started_runs = started_runs(core, record, execution);
+    let sent = core
+        .engine
+        .continue_agent(
+            &exec.project,
+            execution,
+            &exec.folder,
+            task,
+            agent,
+            message,
+            hold,
+        )
+        .await?;
+    // Its journal grows again.
+    core.forget_settled(execution);
+    Ok(sent)
+}
+
+/// The agent that answers for a task where nobody works: the one in charge of the last run
+/// the human started. `None` on a closed task, whose folders are gone.
+pub(super) fn last_in_charge(core: &Core, record: &TaskRecord) -> Option<AgentRef> {
+    if record.is_closed() {
+        return None;
+    }
+    let mut runs = record.executions.iter().rev();
+    runs.find_map(|run| {
+        let path = core
+            .exec_ref(&run.execution)
+            .filter(|_| run.origin.is_none())?
+            .folder
+            .run_events(&run.execution);
+        let events = honeypot_store::read_from::<ExecutionEvent>(path, 1).ok()?;
+        let lane = lanes(&events)
+            .into_iter()
+            .rev()
+            .find(|l| l.parent.is_none())?;
+        Some(AgentRef {
+            execution: run.execution.clone(),
+            agent: lane.id,
+        })
+    })
+}
+
+/// Refuses while an agent of the task answers the human: its folder must not go away.
+pub(super) fn check_quiet(core: &Arc<Core>, task: &TaskId, record: &TaskRecord) -> ApiResult<()> {
+    let open = core.engine.open_executions();
+    match record
+        .executions
+        .iter()
+        .find(|e| open.contains(&e.execution))
+    {
+        Some(_) => Err(ApiError::conflict(
+            "agent_talking",
+            format!("an agent of task {task} is answering the human"),
+        )),
+        None => Ok(()),
+    }
+}

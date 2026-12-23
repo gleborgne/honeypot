@@ -218,7 +218,11 @@ impl ExecutionCtx {
         reason: &str,
     ) -> Result<(), EngineError> {
         let set: BTreeSet<&StepId> = steps.iter().collect();
-        let withdrawn: Vec<RequestId> = self.withdraw_requests(|step, _| set.contains(step));
+        // The human talks to them: their work is not that of the step any more.
+        let talking = self.talking();
+        let withdrawn: Vec<RequestId> = self.withdraw_requests(|step, agent| {
+            set.contains(step) && !agent.is_some_and(|a| talking.contains(a))
+        });
         if !withdrawn.is_empty() {
             self.append(ExecutionEvent::RequestsWithdrawn {
                 requests: withdrawn,
@@ -228,7 +232,8 @@ impl ExecutionCtx {
         let mut stopped = Vec::new();
         let agents = {
             let _guard = lock(&self.spawn_lock);
-            let agents = self.live_agents(|step| set.contains(step));
+            let mut agents = self.live_agents(|step| set.contains(step));
+            agents.retain(|(id, _, _)| !talking.contains(id));
             for (_, _, team) in &agents {
                 stopped.extend(team.shut_down());
             }

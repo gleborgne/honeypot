@@ -221,6 +221,12 @@ impl Team {
         self.closed.store(true, Ordering::SeqCst);
     }
 
+    /// The human writes to the agent after its end: it may create agents again.
+    pub fn reopen(&self) {
+        self.closed.store(false, Ordering::SeqCst);
+        self.completed.store(false, Ordering::SeqCst);
+    }
+
     /// Stops the task of `child`; false when it had already ended.
     fn abort(&self, child: &AgentId) -> bool {
         lock(&self.children).get(child).is_some_and(|c| {

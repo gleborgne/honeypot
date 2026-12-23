@@ -24,6 +24,14 @@ impl Engine {
             .ok_or_else(|| EngineError::UnknownExecution(execution.clone()))
     }
 
+    /// The same, while its steps run: not a finished run whose agent answers the human.
+    fn driven(&self, execution: &ExecutionId) -> Result<Arc<ExecutionCtx>, EngineError> {
+        self.live(execution)
+            .ok()
+            .filter(|ctx| ctx.is_driven())
+            .ok_or_else(|| EngineError::UnknownExecution(execution.clone()))
+    }
+
     /// Answers a pending `HumanRequested` (journaled before the step resumes).
     pub fn answer_human(
         &self,
@@ -67,7 +75,7 @@ impl Engine {
         execution: &ExecutionId,
         step: &StepId,
     ) -> Result<(), EngineError> {
-        self.live(execution)?.request_loop_exit(step.clone());
+        self.driven(execution)?.request_loop_exit(step.clone());
         Ok(())
     }
 
@@ -75,7 +83,7 @@ impl Engine {
     /// starts until [`Engine::resume`]; a turn already running ends first (its session is
     /// kept, so the work resumes where it stopped). Journals `Paused`. Idempotent.
     pub fn pause(&self, execution: &ExecutionId) -> Result<(), EngineError> {
-        let ctx = self.live(execution)?;
+        let ctx = self.driven(execution)?;
         if ctx.control.set_paused(true) {
             ctx.set_status(
                 ExecutionStatus::Paused,
@@ -87,7 +95,7 @@ impl Engine {
 
     /// Resumes a paused execution. Journals `Running`. Idempotent.
     pub fn resume(&self, execution: &ExecutionId) -> Result<(), EngineError> {
-        let ctx = self.live(execution)?;
+        let ctx = self.driven(execution)?;
         if ctx.control.set_paused(false) {
             ctx.set_status(ExecutionStatus::Running, None)?;
         }
@@ -118,7 +126,7 @@ impl Engine {
         execution: &ExecutionId,
         step: Option<&StepId>,
     ) -> Result<StepId, EngineError> {
-        self.live(execution)?.control.cancel_step(step)
+        self.driven(execution)?.control.cancel_step(step)
     }
 
     /// "Go back before step `to`" (§8): restores the checkpoint taken before `to` (with a
@@ -131,7 +139,7 @@ impl Engine {
         to: &StepId,
         force: bool,
     ) -> Result<(), EngineError> {
-        let ctx = self.live(execution)?;
+        let ctx = self.driven(execution)?;
         let has_checkpoint = ctx
             .journal
             .with_state(|s| s.checkpoints.iter().any(|c| &c.step == to));
@@ -179,14 +187,30 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    /// The executions whose steps run now.
     pub fn live_executions(&self) -> Vec<ExecutionId> {
+        lock(&self.services.executions)
+            .iter()
+            .filter(|(_, ctx)| ctx.is_driven())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// The live ones, and the finished ones with an agent that answers the human.
+    pub fn open_executions(&self) -> Vec<ExecutionId> {
         lock(&self.services.executions).keys().cloned().collect()
     }
 
     /// Cancels a live execution: its task stops, its agents are released, and
-    /// `Cancelled` is journaled.
+    /// `Cancelled` is journaled. A finished one only stops the agents that answer the human.
     pub async fn cancel(&self, execution: &ExecutionId) -> Result<(), EngineError> {
         let ctx = self.live(execution)?;
+        let driven = ctx.is_driven();
+        let talks = ctx.stop_talks("cancelled by the human").await;
+        super::control::processes_gone(talks.iter()).await;
+        if !driven {
+            return Ok(());
+        }
         let driver = lock(&ctx.abort).take();
         if let Some(driver) = &driver {
             driver.abort();
@@ -208,6 +232,7 @@ impl Engine {
         let mut stopped = Vec::new();
         for ctx in live {
             ctx.control.set_paused(true);
+            stopped.extend(ctx.stop_talks("the service stops").await);
             let driver = lock(&ctx.abort).take();
             if let Some(driver) = driver {
                 driver.abort();
@@ -227,7 +252,7 @@ impl Engine {
         &self,
         folder: &TaskLayout,
     ) -> Result<Vec<ExecutionId>, EngineError> {
-        let live: Vec<ExecutionId> = self.live_executions();
+        let live: Vec<ExecutionId> = self.open_executions();
         crate::recovery::mark_interrupted(folder, &live)
     }
 }

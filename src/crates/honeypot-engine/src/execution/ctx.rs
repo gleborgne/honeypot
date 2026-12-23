@@ -9,6 +9,7 @@ mod approvals;
 mod checkpoints;
 mod coordination;
 mod requests;
+mod talks;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -42,6 +43,7 @@ use super::worktrees::NamedWorktree;
 
 pub(crate) use agents::{AgentEntry, NewAgent, Registered};
 pub(crate) use requests::{ParkedRequest, Question};
+pub(crate) use talks::Talk;
 
 use approvals::Learned;
 
@@ -207,6 +209,8 @@ pub(crate) struct ExecutionCtx {
     pub abort: Mutex<Option<AbortHandle>>,
     /// True once the final status is in the journal.
     pub done: watch::Sender<bool>,
+    /// Who keeps the run in memory: its driver, the agents the human talks to.
+    talks: Mutex<talks::Talks>,
     /// Pause flag and running steps (human control).
     pub control: super::control::Control,
 }
@@ -253,6 +257,7 @@ impl ExecutionCtx {
             spawn_lock: Mutex::new(()),
             abort: Mutex::new(None),
             done: watch::Sender::new(false),
+            talks: Mutex::default(),
             control: super::control::Control::default(),
         }
     }

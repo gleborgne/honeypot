@@ -19,6 +19,7 @@ use honeypot_harness::UserMessage;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use super::afterword::{last_in_charge, write_to};
 use super::control::{AgentsView, agents_view};
 use super::sessions::MessageBody;
 use super::tasks::unknown_task;
@@ -80,7 +81,9 @@ pub struct ThreadView {
     entries: Vec<ThreadEntry>,
     /// How many there are without `limit`.
     total: usize,
-    /// The agent that gets a message written to the task now; `null` when nobody works.
+    /// The agent that gets a message written to the task: one at work, or else the last one
+    /// in charge, which takes its conversation up again. `null`: nobody ever worked, or the
+    /// task is closed.
     recipient: Option<AgentRef>,
     /// The concierge reads the messages written to the task, and the questions first.
     concierge: bool,
@@ -112,7 +115,7 @@ pub async fn get(
     Ok(Json(ThreadView {
         entries,
         total,
-        recipient: recipient(core, record),
+        recipient: recipient(core, record).or_else(|| last_in_charge(core, record)),
         concierge: task_concierge::attends(core, record),
         held: task_concierge::held(core, &task),
     }))
@@ -176,7 +179,7 @@ fn reachable(core: &Core, record: &TaskRecord) -> Vec<(bool, AgentRef, AgentInfo
         .collect()
 }
 
-/// Who answers for the task: its only agent, or the one in charge.
+/// Who answers for the task among those at work: its only agent, or the one in charge.
 pub(crate) fn recipient(core: &Core, record: &TaskRecord) -> Option<AgentRef> {
     let agents = reachable(core, record);
     let in_charge = agents
@@ -241,11 +244,13 @@ pub async fn write(
             belongs(record, &task, &to)?;
             to
         }
-        None => recipient(core, record).ok_or_else(|| {
-            ApiError::conflict("nobody_to_write_to", "no agent works on the task now")
-        })?,
+        None => recipient(core, record)
+            .or_else(|| last_in_charge(core, record))
+            .ok_or_else(|| {
+                ApiError::conflict("nobody_to_write_to", "no agent worked on the task")
+            })?,
     };
-    let written = deliver(core, to, message, hold)?;
+    let written = deliver(core, to, message, hold).await?;
     Ok((StatusCode::CREATED, Json(written)))
 }
 
@@ -291,12 +296,15 @@ pub(crate) fn hand_over(core: &Core, to: &AgentRef, text: String) -> ApiResult<(
 
 /// Hands a message to an agent. An agent that waits on its question reads nothing else, so
 /// the text answers it.
-fn deliver(core: &Core, to: AgentRef, message: UserMessage, hold: bool) -> ApiResult<Written> {
+async fn deliver(
+    core: &Core,
+    to: AgentRef,
+    message: UserMessage,
+    hold: bool,
+) -> ApiResult<Written> {
     let question = open_question(core, &to).filter(|_| !message.text.trim().is_empty());
     let Some(request) = question else {
-        let sent = core
-            .engine
-            .send_message(&to.execution, &to.agent, message, hold)?;
+        let sent = write_to(core, &to.execution, &to.agent, message, hold).await?;
         return Ok(Written {
             to: Some(to),
             answered: None,

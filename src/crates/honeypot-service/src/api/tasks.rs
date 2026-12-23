@@ -16,6 +16,7 @@ use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, rel
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use super::afterword::check_quiet;
 use super::runs::{OriginView, StepsBrief, steps_brief};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
@@ -658,13 +659,16 @@ pub struct CloseReport {
 }
 
 /// `POST /tasks/{t}/close` (§8): only when every execution of the task is
-/// finished. Journals `TaskClosed`, then frees the resources of each execution, best
+/// finished and nobody answers the human. Journals `TaskClosed`, then frees the resources of each execution, best
 /// effort. Closing a closed task again retries the freeing.
 pub async fn close(
     State(state): State<AppState>,
     Path(path): Path<TaskPath>,
 ) -> ApiResult<Json<CloseReport>> {
     let core = &state.core;
+    let runtime = core.task(&path.task)?;
+    // No launch, and no message to a finished agent, until the end.
+    let _gate = runtime.gate.lock().await;
     let pstate = path.board(core)?;
     let record = path.find(&pstate)?;
     let task = path.task;
@@ -678,6 +682,7 @@ pub async fn close(
             "the task has an execution in progress",
         ));
     }
+    check_quiet(core, &task, record)?;
     if !record.is_closed() {
         core.append_task(&task, TaskEvent::TaskClosed)?;
     }

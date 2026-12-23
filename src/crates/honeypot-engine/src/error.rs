@@ -84,6 +84,12 @@ pub enum EngineError {
     /// Only an execution the service stopped by crashing or closing can be resumed.
     #[error("execution {0} was not interrupted: there is nothing to resume")]
     NotInterrupted(ExecutionId),
+    /// An agent of this finished or interrupted execution answers the human.
+    #[error("an agent of execution {0} is answering the human: wait for the end of its turn")]
+    Talking(ExecutionId),
+    /// The folder where the agent worked was removed (the task was closed, for example).
+    #[error("the folder where this agent worked no longer exists")]
+    WorkspaceGone,
 }
 
 impl From<honeypot_workspace::WorkspaceError> for EngineError {

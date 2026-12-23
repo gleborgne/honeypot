@@ -26,7 +26,7 @@ use super::turn::{Turn, play_turn};
 use super::{AgentRun, Attempt, effort_name, role_name};
 
 /// While no process runs, human messages wait for the next session.
-fn hold_messages(ctx: &ExecutionCtx, run: &AgentRun) {
+pub(super) fn hold_messages(ctx: &ExecutionCtx, run: &AgentRun) {
     ctx.with_agent(&run.id, |e| {
         e.live.get_or_insert(LiveSession {
             mid_turn: MidTurn::Queue,
@@ -195,7 +195,7 @@ async fn play_session(
     result
 }
 
-async fn play_sessions(
+pub(super) async fn play_sessions(
     ctx: &Arc<ExecutionCtx>,
     run: &AgentRun,
     first: Next,

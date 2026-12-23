@@ -9,7 +9,6 @@ use honeypot_core::{
 };
 use honeypot_engine::chat::{CHAT_AGENT, ChatSpec, default_chat_agent};
 use honeypot_engine::{Engine, EngineConfig, EngineError, HarnessRegistry};
-use honeypot_store::EventLog;
 
 const HANGS: &str = "
 turns:
@@ -54,7 +53,7 @@ impl Chat {
 
     fn journal(&self) -> Vec<EventEnvelope<ExecutionEvent>> {
         let path = self.f.layout.chat_events(&self.f.project(), &self.id);
-        EventLog::<ExecutionEvent>::open(path).unwrap().1
+        honeypot_store::read_from(path, 1).unwrap()
     }
 
     async fn until(&self, what: &str, probe: impl Fn(&Self) -> bool) {

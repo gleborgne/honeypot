@@ -51,8 +51,9 @@ pub fn render(
     let talk = reading::read(shell, &tab, id, working, roots, window);
     // What this agent waits for, at the end of its work.
     let asks = talk::asks_of(shell, row, id, window, cx);
-    let live = agent.as_ref().is_some_and(|a| a.status.is_live());
-    if live {
+    // Finished, it takes the conversation up again; closed, the task has no folder any more.
+    let closed = row.task.closed_at.is_some();
+    if agent.is_some() && !closed {
         message_box(shell, &tab, window, cx);
     }
     let reading = &mut shell.thread.page_mut(&tab).reading;
@@ -143,7 +144,7 @@ pub fn render(
                 .children(map)
                 .children((left > FAR).then(|| to_the_end(scroll, cx))),
         )
-        .child(foot(&reader, agent.as_ref(), talk.as_deref(), live, cx))
+        .child(foot(&reader, agent.as_ref(), talk.as_deref(), closed, cx))
         .into_any_element()
 }
 
@@ -475,7 +476,7 @@ fn foot(
     reader: &Reader,
     agent: Option<&TaskAgent>,
     talk: Option<&Talk>,
-    live: bool,
+    closed: bool,
     cx: &mut Context<Shell>,
 ) -> Div {
     let page = div()
@@ -486,12 +487,15 @@ fn foot(
         .px(px(PAGE_SIDE))
         .pt_2()
         .pb_3();
-    let message = reader.page().message.as_ref().filter(|_| live);
+    let live = agent.is_some_and(|a| a.status.is_live());
+    let message = reader.page().message.as_ref().filter(|_| !closed);
     let page = match (message, &reader.shell.thread.task) {
         (Some(message), Some(task)) => {
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
-            let extras = agent_controls::extras(reader, message.input.entity_id(), cx);
+            let extras = agent_controls::extras(reader, live, message.input.entity_id(), cx);
+            let over = agent.filter(|_| !live);
             page.children(agent_waiting::card(reader, talk, cx))
+                .children(over.map(|_| muted(tr("ui.thread.agent.finished")).px(px(10.)).pb_2()))
                 .child(conversation::write_box(
                     message,
                     "agent-message",
@@ -500,7 +504,7 @@ fn foot(
                     cx,
                 ))
         }
-        _ => page.children(agent.map(|_| muted(tr("ui.thread.agent.finished")))),
+        _ => page.children(agent.map(|_| muted(tr("ui.thread.closed")))),
     };
     div()
         .flex()

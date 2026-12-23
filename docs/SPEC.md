@@ -304,7 +304,7 @@ Real sessions can be recorded from the event journal to become test scenarios: a
 **Chat mode**: any running agent (in a run or in a free chat) can be opened in chat view: follow its work live, answer it, give it an instruction mid-way.
 
 - **Open**: in the cockpit, the "Conversations" section lists the run's agents (a green dot while the session runs). "Open the discussion" shows its conversation in a "Discussion · agent" tab: agent messages, actions (read, write, command, web, other tools), permission requests with "Allow" / "Deny" in place, errors. The message bar addresses this agent.
-- **The conversation is read from the journal**: human messages, agent messages and tool calls, end of turns, errors. It stays readable after the agent ends; you can no longer write to it (refusal `agent_not_running`).
+- **The conversation is read from the journal**: human messages, agent messages and tool calls, end of turns, errors. It stays readable after the agent ends, and you can still write to it (§8 "Thread of a task").
 - **Mid-turn message**, depending on the harness:
   - Claude Code (JSON stream): the message is sent **right away**, the agent reads it during its turn;
   - ACP harnesses (Codex…): a turn receives nothing new; the message **waits for the end of the turn** then starts the next turn. The interface says so before sending and shows "waiting for end of turn" on the bubble until it is delivered.
@@ -549,6 +549,17 @@ A message goes to the agent it names, else to the agent in charge: the root agen
 run of the human that still works. When that agent waits on its own question, the message is the
 answer. Rules decide this, never a model. A question keeps its answer, who gave it, and the source
 when it was not the human.
+
+**Writing to an agent that has finished**: it takes its conversation up again, in the same folder,
+with the same rights, and answers; it may work again if the message asks for it.
+- Neither the state of the agent, nor that of its step and of its run changes: a finished run stays
+  finished, and its next steps are not run again.
+- When nobody works, a message to the task goes to the agent in charge of the latest run.
+- When its harness lost the conversation, a new session starts with what the agent had been asked
+  and its last message.
+- When its run was interrupted by a stop of the service, the message resumes the run.
+- Refused when the task is closed (`task_closed`) or when the folder is gone (`workspace_gone`). A
+  task cannot be closed while an agent answers (`agent_talking`).
 
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.

@@ -402,10 +402,7 @@ fn opens_agents_and_free_chats_of_the_real_service() {
             ..OutgoingMessage::default()
         },
     );
-    assert!(
-        matches!(&late, Err(ClientError::Api { code, .. }) if code == "agent_not_running"),
-        "{late:?}"
-    );
+    assert!(late.is_ok(), "it takes the conversation up again: {late:?}");
 
     // A free chat with the root folder's `chat` agent: text and an image.
     let chat = client.create_chat(&project, NewChat::default()).unwrap();

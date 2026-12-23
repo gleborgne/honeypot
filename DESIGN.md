@@ -140,8 +140,10 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   - At right, one tick per message: hover shows the map of the conversation, a click goes there.
     "Go to the end" shows as soon as you scroll up.
   - Foot: your messages the agent has not read yet (send now, edit, remove), the box to write to it
-    while it lives (Enter sends, Shift+Enter makes a new line) with its model, its rights and the
-    stop button, then its project and branch. Those messages also show in the task's thread.
+    (Enter sends, Shift+Enter makes a new line), then its project and branch. While it works, the
+    box has its model, its rights and the stop button. Once it has finished, the box stays: a
+    message makes it take its conversation up again. Only closing the task takes the box away.
+    Those messages also show in the task's thread.
   - Signed out of Claude: a bar on top of the app offers to sign in again. The agents wait and go
     on by themselves afterwards.
 - **Permission card**: one sentence (who wants to do what), why, then the command, one simple

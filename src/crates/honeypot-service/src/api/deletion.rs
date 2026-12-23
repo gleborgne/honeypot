@@ -139,7 +139,7 @@ async fn delete(
     check(&preview_of(core, task).await?, confirm)?;
 
     let ids = executions(core, task)?;
-    let live = core.engine.live_executions();
+    let live = core.engine.open_executions();
     let mut stopped = false;
     for id in ids.iter().filter(|id| live.contains(id)) {
         stopped = true;

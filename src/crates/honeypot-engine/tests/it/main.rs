@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod afterword;
 mod agent_control;
 mod chat;
 mod chat_control;

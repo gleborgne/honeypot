@@ -47,23 +47,23 @@ pub(crate) struct Restart {
 #[derive(Debug, Clone)]
 pub(crate) struct Saved {
     pub id: AgentId,
-    name: String,
-    step: StepId,
-    role: Role,
+    pub name: String,
+    pub step: StepId,
+    pub role: Role,
     pub repo: Option<String>,
-    parent: Option<AgentId>,
-    label: Option<String>,
+    pub parent: Option<AgentId>,
+    pub label: Option<String>,
     pub worktree: Option<String>,
     key: Option<String>,
-    prompt: Option<String>,
+    pub prompt: Option<String>,
     pub status: AgentStatus,
     /// Sequence number of the last change of `status`.
     status_seq: u64,
     pub progress: Option<Progress>,
     /// Definition its last session ran: its own, or a quota fallback.
     pub running_as: Option<String>,
-    session: Option<String>,
-    last_message: Option<String>,
+    pub session: Option<String>,
+    pub last_message: Option<String>,
     last_error: Option<String>,
     heard: bool,
     pub settings: SessionSettings,
@@ -80,7 +80,35 @@ pub(crate) struct Interrupted {
     agents: Vec<Saved>,
 }
 
-fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
+impl Interrupted {
+    /// The agent `id`, when resuming the step brings it back to work: neither it nor those
+    /// above it had finished.
+    pub fn at_work(&self, id: &str) -> Option<&Saved> {
+        let agent = self.agents.iter().find(|s| s.id.as_str() == id)?;
+        let mut current = agent;
+        while current.status.is_live() {
+            if current.id == self.root.id {
+                return Some(agent);
+            }
+            let parent = current.parent.as_ref()?;
+            current = self.agents.iter().find(|s| s.id == *parent)?;
+        }
+        None
+    }
+}
+
+impl Saved {
+    /// The same agent, which does not work: whatever it was doing was cut.
+    pub fn over(&self) -> Self {
+        let mut saved = self.clone();
+        if saved.status.is_live() {
+            saved.status = AgentStatus::Failed;
+        }
+        saved
+    }
+}
+
+pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
     let mut out: Vec<Saved> = Vec::new();
     let find = |out: &mut Vec<Saved>, id: &str, f: &mut dyn FnMut(&mut Saved)| {
         if let Some(saved) = out.iter_mut().find(|s| s.id.as_str() == id) {
@@ -200,7 +228,7 @@ pub(crate) fn find(
 }
 
 /// `agent`, or the fallback of it named `name`.
-fn running_as(agent: &ResolvedAgent, name: &str) -> Option<ResolvedAgent> {
+pub(crate) fn running_as(agent: &ResolvedAgent, name: &str) -> Option<ResolvedAgent> {
     let mut next = Some(agent);
     while let Some(candidate) = next {
         if candidate.name == name {
@@ -209,6 +237,37 @@ fn running_as(agent: &ResolvedAgent, name: &str) -> Option<ResolvedAgent> {
         next = candidate.fallback.as_deref();
     }
     None
+}
+
+pub(crate) fn no_profile(name: &str) -> String {
+    format!("profile {name:?} no longer exists")
+}
+
+/// Whether the agents of a parent with this role keep their own rights.
+fn keeps_rights(crew: &Crew, parent: Role) -> bool {
+    crew.recipe && parent == Role::Supervisor
+}
+
+/// The definition `saved` last ran, within the rights of its parent, which runs `parent`.
+pub(crate) fn child_definition(
+    crew: &Crew,
+    parent_role: Role,
+    parent: &ResolvedAgent,
+    saved: &Saved,
+) -> Result<ResolvedAgent, String> {
+    let mut agent = crew
+        .allowed
+        .iter()
+        .find(|a| a.name == saved.name)
+        .cloned()
+        .ok_or_else(|| no_profile(&saved.name))?;
+    if !keeps_rights(crew, parent_role) {
+        Grant::of(parent).restrict(&mut agent);
+    }
+    match &saved.running_as {
+        Some(name) => running_as(&agent, name).ok_or_else(|| no_profile(name)),
+        None => Ok(agent),
+    }
 }
 
 /// Where the runs that agents started stand after a restart. `None` when there are none.
@@ -227,13 +286,13 @@ pub(crate) fn runs_note<'a>(runs: impl Iterator<Item = &'a StartedRun>) -> Optio
 }
 
 /// An agent whose children come back.
-struct Parent<'a> {
-    saved: &'a Saved,
-    team: &'a Arc<Team>,
-    crew: &'a Arc<Crew>,
-    depth: u32,
+pub(crate) struct Parent<'a> {
+    pub saved: &'a Saved,
+    pub team: &'a Arc<Team>,
+    pub crew: &'a Arc<Crew>,
+    pub depth: u32,
     /// Its definition, as it runs now.
-    agent: &'a ResolvedAgent,
+    pub agent: &'a ResolvedAgent,
 }
 
 /// Puts the first agent of the step back to work, with every agent below it.
@@ -309,7 +368,7 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
 }
 
 /// Brings back the agents `parent` had created. Returns where each one stands, in words.
-fn restore_team(
+pub(crate) fn restore_team(
     ctx: &Arc<ExecutionCtx>,
     scope: &Scope,
     agents: &[Saved],
@@ -342,26 +401,13 @@ fn restore_child(
     parent: &Parent<'_>,
     saved: &Saved,
 ) -> Result<&'static str, crate::error::EngineError> {
-    let free = parent.crew.recipe && parent.saved.role == Role::Supervisor;
+    let free = keeps_rights(parent.crew, parent.saved.role);
     // What it needs to work again.
     let ready = || -> Result<_, String> {
         if !parent.saved.status.is_live() {
             return Err("stopped: the agent that created it is over".to_owned());
         }
-        let mut agent = parent
-            .crew
-            .allowed
-            .iter()
-            .find(|a| a.name == saved.name)
-            .cloned()
-            .ok_or_else(|| format!("profile {:?} no longer exists", saved.name))?;
-        if !free {
-            Grant::of(parent.agent).restrict(&mut agent);
-        }
-        if let Some(name) = &saved.running_as {
-            agent = running_as(&agent, name)
-                .ok_or_else(|| format!("profile {name:?} no longer exists"))?;
-        }
+        let agent = child_definition(parent.crew, parent.saved.role, parent.agent, saved)?;
         let place = match &saved.worktree {
             Some(name) => ctx.named_place(name).map_err(|e| e.to_string())?,
             None => ctx.run_place(),

@@ -7,7 +7,7 @@ use crate::common::puppet::Puppets;
 use crate::common::*;
 use honeypot_core::HarnessKind;
 use honeypot_engine::HarnessRegistry;
-use honeypot_service::HarnessSetup;
+use honeypot_service::{HarnessSetup, ServiceConfig};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -25,6 +25,14 @@ steps:
 /// A 1x1 PNG.
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
+fn config(env: &Env, puppets: &Puppets) -> ServiceConfig {
+    let mut config = env.config();
+    let mut registry = HarnessRegistry::new();
+    registry.register(HarnessKind::Fake, Arc::new(puppets.clone()));
+    config.harnesses = HarnessSetup::Custom(registry);
+    config
+}
+
 struct Setup {
     service: Running,
     puppets: Puppets,
@@ -36,11 +44,7 @@ impl Setup {
         std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
         std::fs::write(env.root.join("orchestrations/team.yaml"), TEAM).unwrap();
         let puppets = Puppets::default();
-        let mut config = env.config();
-        let mut registry = HarnessRegistry::new();
-        registry.register(HarnessKind::Fake, Arc::new(puppets.clone()));
-        config.harnesses = HarnessSetup::Custom(registry);
-        let service = Running::start(config);
+        let service = Running::start(config(env, &puppets));
         let task = service.new_task("Speed up the site").await;
         Self {
             service,
@@ -225,6 +229,115 @@ async fn a_message_answers_the_question_its_agent_waits_on() {
     lead.end_turn();
     s.service.wait_for_status(&run, "succeeded").await;
     assert_eq!(s.entries("run_ended").await[0]["status"], "succeeded");
+    // Nobody works: the one who was in charge still answers.
+    let chief = json!({ "execution": run, "agent": "lead-1" });
+    assert_eq!(s.thread().await["recipient"], chief);
+    s.service.shutdown();
+}
+
+impl Setup {
+    /// A run whose supervisor did its work and left.
+    async fn finished(&self) -> String {
+        let run = self.start().await;
+        let lead = self.puppets.wait("lead", 0).await;
+        lead.ok("complete_step", json!({ "summary": "Done." }))
+            .await;
+        lead.end_turn();
+        self.service.wait_for_status(&run, "succeeded").await;
+        run
+    }
+
+    async fn close(&self) -> (StatusCode, Value) {
+        let path = format!("/projects/{PROJECT}/tasks/{}/close", self.task);
+        self.service.call(Method::POST, &path, None).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_task_still_answers_until_it_is_closed() {
+    let env = Env::new();
+    let s = Setup::new(&env).await;
+    let run = s.finished().await;
+    let chief = json!({ "execution": run, "agent": "lead-1" });
+    let sent = s
+        .service
+        .post(&s.messages(), json!({ "text": "Why this cache?" }))
+        .await;
+    assert_eq!(sent["to"], chief);
+    let lead = s.puppets.wait("lead", 1).await;
+    assert!(lead.resume.is_some(), "the same conversation");
+    assert!(lead.prompts()[0].contains("Why this cache?"));
+
+    // It shows at work, and its run is still over.
+    let runs = s.service.get(&format!("/tasks/{}/agents", s.task)).await;
+    assert_eq!(runs[0]["live"], true);
+    assert_eq!(runs[0]["agents"][0]["status"], "running", "{runs}");
+    let execution = s.service.get(&format!("/executions/{run}")).await;
+    assert_eq!(execution["status"], "succeeded");
+
+    // Its question reaches the inbox like any other.
+    let asking = tokio::spawn({
+        let lead = lead.clone();
+        async move { lead.ok("ask_human", json!({ "question": "Sure?" })).await }
+    });
+    assert_eq!(s.service.wait_for_inbox().await["agent"], "lead-1");
+    let answered = s
+        .service
+        .post(&s.messages(), json!({ "text": "Yes." }))
+        .await;
+    assert!(answered["answered"].is_string(), "{answered}");
+    asking.await.unwrap();
+
+    let (status, error) = s.close().await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["error"]["code"], "agent_talking");
+    lead.end_turn();
+    wait_for("the end of its answer", || async {
+        let runs = s.service.get(&format!("/tasks/{}/agents", s.task)).await;
+        (runs[0]["live"] == false).then_some(())
+    })
+    .await;
+    assert_eq!(s.close().await.0, StatusCode::OK);
     assert_eq!(s.thread().await["recipient"], Value::Null);
+    let late = s.refused(json!({ "text": "Hello?", "to": chief })).await;
+    assert_eq!(late, (StatusCode::CONFLICT, json!("task_closed")));
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_wakes_up_an_interrupted_run() {
+    let env = Env::new();
+    let s = Setup::new(&env).await;
+    let run = s.start().await;
+    s.puppets.wait("lead", 0).await;
+    let Setup {
+        service,
+        puppets,
+        task,
+    } = s;
+    service.crash();
+    let s = Setup {
+        service: Running::start(config(&env, &puppets)),
+        puppets,
+        task,
+    };
+    s.service.wait_for_status(&run, "interrupted").await;
+    let chief = json!({ "execution": run, "agent": "lead-1" });
+    assert_eq!(s.thread().await["recipient"], chief);
+    let sent = s
+        .service
+        .post(&s.messages(), json!({ "text": "And the docs." }))
+        .await;
+    assert_eq!(sent["to"], chief);
+    let lead = s.puppets.wait("lead", 1).await;
+    wait_for("the message after the restart", || async {
+        let said = lead.prompts().join("\n");
+        said.contains("And the docs.").then_some(())
+    })
+    .await;
+    lead.ok("complete_step", json!({ "summary": "Done." }))
+        .await;
+    lead.end_turn();
+    s.service.wait_for_status(&run, "succeeded").await;
     s.service.shutdown();
 }

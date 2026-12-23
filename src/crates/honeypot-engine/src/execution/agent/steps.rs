@@ -17,14 +17,23 @@ use crate::execution::team::{Crew, Ending, Team};
 
 use super::outputs::{adopt_bare_outputs, missing_outputs};
 use super::prompt::build_prompt;
-use super::{AgentOutcome, AgentRun, Reminder, run_with_fallback};
+use super::{AgentOutcome, AgentRun, Reminder, Trace, run_with_fallback};
 
 /// Why agents are stopped with the one that created them.
-const PARENT_ENDED: &str = "stopped: the agent that created it is over";
+pub(super) const PARENT_ENDED: &str = "stopped: the agent that created it is over";
 
 // ---------------------------------------------------------------------------
 // agent step
 // ---------------------------------------------------------------------------
+
+/// What the agents of an `agent` step may create.
+pub(super) fn step_crew(ctx: &ExecutionCtx, scope: &Scope) -> Crew {
+    Crew {
+        allowed: ctx.resolved.agents.clone(),
+        recipe: false,
+        max_agents: scope.max_agents,
+    }
+}
 
 pub(crate) async fn agent_step(
     ctx: &Arc<ExecutionCtx>,
@@ -42,11 +51,7 @@ pub(crate) async fn agent_step(
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
     ctx.materialize(scope, inputs.iter().map(String::as_str))?;
     let prompt = build_prompt(ctx, scope, &inputs, &outputs, None);
-    let crew = Arc::new(Crew {
-        allowed: ctx.resolved.agents.clone(),
-        recipe: false,
-        max_agents: scope.max_agents,
-    });
+    let crew = Arc::new(step_crew(ctx, scope));
     let interrupted = ctx.take_restart(id);
     let Registered {
         id: agent_id,
@@ -82,6 +87,8 @@ pub(crate) async fn agent_step(
         reminder: Reminder::default(),
         restart: None,
         heard: AtomicBool::new(false),
+        epilogue: false,
+        trace: Trace::default(),
     };
     if let Some(interrupted) = &interrupted {
         restart::go_on(ctx, scope, &mut run, &crew, interrupted);
@@ -133,6 +140,15 @@ fn supervisor_instructions(step: &ResolvedSupervisedStep, max_agents: Option<u32
     out
 }
 
+/// What the agents of a `supervised` step may create.
+pub(super) fn supervised_crew(step: &ResolvedSupervisedStep, scope: &Scope) -> Crew {
+    Crew {
+        allowed: step.allowed_agents.clone(),
+        recipe: true,
+        max_agents: min_limit(step.max_agents, scope.max_agents),
+    }
+}
+
 pub(crate) async fn supervised_step(
     ctx: &Arc<ExecutionCtx>,
     scope: &Scope,
@@ -153,11 +169,7 @@ pub(crate) async fn supervised_step(
         instructions.push('\n');
     }
     let prompt = build_prompt(ctx, scope, &inputs, &outputs, Some(&instructions));
-    let crew = Arc::new(Crew {
-        allowed: step.allowed_agents.clone(),
-        recipe: true,
-        max_agents: min_limit(step.max_agents, scope.max_agents),
-    });
+    let crew = Arc::new(supervised_crew(step, scope));
     let Registered {
         id: agent_id,
         slot,
@@ -192,6 +204,8 @@ pub(crate) async fn supervised_step(
         reminder: Reminder::default(),
         restart: None,
         heard: AtomicBool::new(false),
+        epilogue: false,
+        trace: Trace::default(),
     };
     if let Some(interrupted) = &interrupted {
         restart::go_on(ctx, scope, &mut run, &crew, interrupted);
@@ -253,6 +267,8 @@ pub(crate) fn run_sub_agent(
         reminder: Reminder::default(),
         restart,
         heard: AtomicBool::new(false),
+        epilogue: false,
+        trace: Trace::default(),
     };
     tokio::spawn(async move {
         let outcome = run_with_fallback(&ctx, &mut run, None).await;

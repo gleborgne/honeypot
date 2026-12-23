@@ -251,6 +251,13 @@ impl Mailbox {
             .collect()
     }
 
+    /// The agent is over, unless somebody just wrote to it. True when it is closed.
+    pub fn close_if_empty(&self) -> bool {
+        let mut state = lock(&self.state);
+        state.closed |= state.waiting.is_empty();
+        state.closed
+    }
+
     /// The agent is over. Returns what it never read.
     pub fn close(&self) -> Vec<InboxMessage> {
         let mut state = lock(&self.state);

@@ -18,18 +18,24 @@ use honeypot_view::thread::session;
 /// Height of the buttons of the message box.
 const BUTTON: f32 = 36.;
 
-/// The buttons to put in the message box; `composer` keeps the menus of two panes apart.
-pub(super) fn extras(reader: &Reader, composer: EntityId, cx: &mut Context<Shell>) -> Extras {
+/// The buttons to put in the message box; `composer` keeps the menus of two panes apart. An
+/// agent which is not `live` has no settings to change.
+pub(super) fn extras(
+    reader: &Reader,
+    live: bool,
+    composer: EntityId,
+    cx: &mut Context<Shell>,
+) -> Extras {
     let Some(transcript) = &reader.page().transcript else {
         return Extras::default();
     };
     let state = &transcript.conversation;
     let controls = state.controls;
     let mut extras = Extras::default();
-    if controls.access_mode {
+    if live && controls.access_mode {
         extras.left.push(rights(reader, state, composer, cx));
     }
-    if controls.model || controls.effort {
+    if live && (controls.model || controls.effort) {
         extras.right.push(model(reader, state, composer, cx));
     }
     if let Some(gauge) = gauge(state) {

@@ -187,19 +187,22 @@ pub(super) fn thread(state: &State, card: &TaskCard) -> TaskThread {
         });
     entries.extend(pending);
     entries.sort_by_key(|e| e.ts);
-    let recipient = runs_of(state, card)
+    // The one in charge, at work or finished; nobody once the task is closed.
+    let closed = state.closed.iter().any(|(c, _)| c.id == card.id);
+    let in_charge = runs_of(state, card)
         .into_iter()
-        .filter(|run| run.live)
+        .filter(|_| !closed)
         .flat_map(|run| run.agents)
-        .find(|a| a.parent.is_none() && a.status.is_live())
-        .map(|a| AgentRef {
-            execution: exec,
-            agent: a.id,
-        });
+        .find(|a| a.parent.is_none());
+    let at_work = in_charge.as_ref().is_some_and(|a| a.status.is_live());
+    let recipient = in_charge.map(|a| AgentRef {
+        execution: exec,
+        agent: a.id,
+    });
     TaskThread {
         total: entries.len(),
         entries,
-        concierge: recipient.is_some(),
+        concierge: at_work,
         recipient,
         held: state
             .decisions

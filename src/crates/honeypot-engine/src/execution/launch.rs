@@ -24,10 +24,23 @@ use super::ctx::ExecutionCtx;
 use super::{Engine, TaskSpec};
 
 /// Every event of an execution journal, from the start.
-fn journal_events(
+pub(super) fn journal_events(
     path: &std::path::Path,
 ) -> Result<Vec<honeypot_core::EventEnvelope<ExecutionEvent>>, EngineError> {
     Ok(honeypot_store::read_from::<ExecutionEvent>(path, 1)?)
+}
+
+/// Index of the first top-level step that did not succeed; `None`: they all did.
+pub(super) fn first_unfinished(
+    resolved: &ResolvedOrchestration,
+    state: &ExecutionState,
+) -> Option<usize> {
+    resolved.root.steps.iter().position(|s| {
+        !state
+            .steps
+            .get(&StepId::from(s.id()))
+            .is_some_and(|r| matches!(r.state, StepState::Succeeded | StepState::Skipped))
+    })
 }
 
 /// What to launch.
@@ -242,8 +255,12 @@ impl Engine {
         folder: &TaskLayout,
         task: TaskSpec,
     ) -> Result<ExecutionHandle, EngineError> {
-        if self.services.execution(execution).is_some() {
-            return Err(EngineError::NotInterrupted(execution.clone()));
+        if let Some(ctx) = self.services.execution(execution) {
+            return Err(if ctx.is_driven() {
+                EngineError::NotInterrupted(execution.clone())
+            } else {
+                EngineError::Talking(execution.clone())
+            });
         }
         let events = folder.run_events(execution);
         if !events.exists() {
@@ -254,39 +271,19 @@ impl Engine {
         if state.lifecycle != ExecutionStatus::Interrupted {
             return Err(EngineError::NotInterrupted(execution.clone()));
         }
-        let resolved: ResolvedOrchestration =
-            serde_json::from_value(state.resolved_config.clone())?;
-        if let Some(max) = resolved.project.max_agents {
-            self.services
-                .scheduler
-                .set_project_limit(project.clone(), Some(max as usize));
-        }
-        let record = state.workspace.clone().ok_or_else(|| {
-            EngineError::Invalid("the execution never prepared its workspace".to_owned())
-        })?;
-        let run_dir = folder.run_dir(execution);
-        let workspace = Workspace::reopen(&record, &resolved.project.repos, &run_dir)?;
-
+        let ctx = self.reopen(project, journal, execution, folder, task)?;
         let reason = crate::recovery::INTERRUPTED_REASON.to_owned();
         if !state.pending.is_empty() {
-            journal.append(ExecutionEvent::RequestsWithdrawn {
+            ctx.append(ExecutionEvent::RequestsWithdrawn {
                 requests: state.pending.keys().cloned().collect(),
                 reason: Some(reason.clone()),
             })?;
         }
-        let start = resolved
-            .root
-            .steps
-            .iter()
-            .position(|s| {
-                !state
-                    .steps
-                    .get(&StepId::from(s.id()))
-                    .is_some_and(|r| matches!(r.state, StepState::Succeeded | StepState::Skipped))
-            })
-            .unwrap_or(resolved.root.steps.len());
+        let start =
+            first_unfinished(&ctx.resolved, &state).unwrap_or(ctx.resolved.root.steps.len());
         let past = journal_events(&events)?;
-        let in_place = resolved
+        let in_place = ctx
+            .resolved
             .root
             .steps
             .get(start)
@@ -299,27 +296,14 @@ impl Engine {
                 record.state,
                 StepState::Queued | StepState::Running | StepState::WaitingHuman
             ) {
-                journal.append(ExecutionEvent::StepStateChanged {
+                ctx.append(ExecutionEvent::StepStateChanged {
                     step: step.clone(),
                     state: StepState::Failed,
                     reason: Some(reason.clone()),
                 })?;
             }
         }
-        let used_agents = honeypot_core::projection::lanes(&past).len() as u64;
-
-        let ctx = Arc::new(ExecutionCtx::new(
-            execution.clone(),
-            project.clone(),
-            task,
-            resolved,
-            Arc::clone(&self.services),
-            journal,
-            workspace,
-            folder.clone(),
-        ));
-        ctx.skip_agent_ids(used_agents);
-        ctx.reopen_worktrees(&state.worktrees);
+        let ctx = Arc::new(ctx);
         if let Some(interrupted) = in_place {
             ctx.set_restart(interrupted);
         } else if let Some(step) = ctx.resolved.root.steps.get(start) {
@@ -343,5 +327,48 @@ impl Engine {
             ctx,
             join,
         })
+    }
+
+    /// The run of `journal` in memory again, with its frozen configuration and its files.
+    /// Nothing runs yet.
+    pub(super) fn reopen(
+        &self,
+        project: &ProjectId,
+        journal: Journal,
+        execution: &ExecutionId,
+        folder: &TaskLayout,
+        task: TaskSpec,
+    ) -> Result<ExecutionCtx, EngineError> {
+        let state = journal.state();
+        let resolved: ResolvedOrchestration =
+            serde_json::from_value(state.resolved_config.clone())?;
+        if let Some(max) = resolved.project.max_agents {
+            self.services
+                .scheduler
+                .set_project_limit(project.clone(), Some(max as usize));
+        }
+        let record = state.workspace.clone().ok_or_else(|| {
+            EngineError::Invalid("the execution never prepared its workspace".to_owned())
+        })?;
+        if record.repos.iter().any(|r| !r.workdir.is_dir()) {
+            return Err(EngineError::WorkspaceGone);
+        }
+        let run_dir = folder.run_dir(execution);
+        let workspace = Workspace::reopen(&record, &resolved.project.repos, &run_dir)?;
+        let used = honeypot_core::projection::lanes(&journal_events(&folder.run_events(execution))?)
+            .len() as u64;
+        let ctx = ExecutionCtx::new(
+            execution.clone(),
+            project.clone(),
+            task,
+            resolved,
+            Arc::clone(&self.services),
+            journal,
+            workspace,
+            folder.clone(),
+        );
+        ctx.skip_agent_ids(used);
+        ctx.reopen_worktrees(&state.worktrees);
+        Ok(ctx)
     }
 }

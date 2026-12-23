@@ -101,7 +101,10 @@ pub(crate) async fn resume_locked(
     .await
     .map_err(ApiError::internal)?
     .map_err(|e| match e {
-        EngineError::NotInterrupted(_) | EngineError::UnknownRepo(_) => ApiError::from(e),
+        EngineError::NotInterrupted(_)
+        | EngineError::UnknownRepo(_)
+        | EngineError::Talking(_)
+        | EngineError::WorkspaceGone => ApiError::from(e),
         other => ApiError::invalid("resume_failed", other.to_string()),
     })?;
     core.forget_settled(id);
@@ -215,7 +218,7 @@ pub async fn agents(
 
 pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView> {
     let (exec, st) = lookup(core, id)?;
-    let live = core.engine.live_executions().contains(id);
+    let live = core.engine.open_executions().contains(id);
     let path = exec.folder.run_events(id);
     let events = honeypot_store::read_from::<honeypot_core::ExecutionEvent>(path, 1)?;
     let last_activity = honeypot_core::projection::last_activity(&events);

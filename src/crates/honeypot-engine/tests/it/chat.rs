@@ -9,7 +9,6 @@ use honeypot_core::{
 };
 use honeypot_engine::chat::{CHAT_AGENT, ChatEvent, ChatSpec, default_chat_agent};
 use honeypot_harness::{ImageInput, UserMessage};
-use honeypot_store::EventLog;
 use tokio::sync::broadcast;
 
 fn spec(f: &Fixture, chat: &ChatId) -> ChatSpec {
@@ -51,9 +50,7 @@ async fn turn_end(rx: &mut broadcast::Receiver<ChatEvent>) {
 }
 
 fn journal(f: &Fixture, chat: &ChatId) -> Vec<honeypot_core::EventEnvelope<ExecutionEvent>> {
-    EventLog::<ExecutionEvent>::open(f.layout.chat_events(&f.project(), chat))
-        .unwrap()
-        .1
+    honeypot_store::read_from(f.layout.chat_events(&f.project(), chat), 1).unwrap()
 }
 
 fn png() -> ImageInput {

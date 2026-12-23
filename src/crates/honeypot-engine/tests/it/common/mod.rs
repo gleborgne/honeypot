@@ -24,7 +24,7 @@ use honeypot_harness::{
     Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
     SessionSpec, UserMessage,
 };
-use honeypot_store::{DataLayout, EventLog, TaskLayout};
+use honeypot_store::{DataLayout, TaskLayout};
 use tempfile::TempDir;
 use tokio::sync::broadcast;
 
@@ -432,9 +432,9 @@ impl Fixture {
         self.folder_of(execution).run_events(execution)
     }
 
+    /// Read only: `EventLog::open` would cut a line the engine is writing.
     pub fn journal(&self, execution: &ExecutionId) -> Vec<EventEnvelope<ExecutionEvent>> {
-        let (_, events) = EventLog::<ExecutionEvent>::open(self.journal_path(execution)).unwrap();
-        events
+        honeypot_store::read_from(self.journal_path(execution), 1).unwrap()
     }
 
     pub fn replay(&self, execution: &ExecutionId) -> ExecutionState {

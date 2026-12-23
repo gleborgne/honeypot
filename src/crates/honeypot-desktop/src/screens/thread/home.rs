@@ -102,7 +102,7 @@ pub(super) fn render(
                 .track_scroll(&scroll)
                 .child(column),
         )
-        .children(foot(shell, window, cx))
+        .children(foot(shell, row, window, cx))
         .into_any_element()
 }
 
@@ -301,7 +301,7 @@ fn description_card(
 }
 
 /// The message box, or why there is none.
-fn foot(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> Option<Div> {
+fn foot(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<Shell>) -> Option<Div> {
     if !shell.thread.ready {
         return None;
     }
@@ -312,7 +312,11 @@ fn foot(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> Opti
         .mx_auto()
         .px(px(SIDE));
     if !shell.thread.thread.can_write() {
-        return Some(foot.py_4().child(muted(tr("ui.thread.nobody"))));
+        let why = match row.task.closed_at {
+            Some(_) => "ui.thread.closed",
+            None => "ui.thread.nobody",
+        };
+        return Some(foot.py_4().child(muted(tr(why))));
     }
     let to = message_box(shell, &Tab::Home, window, cx)?;
     let message = shell.thread.page(&Tab::Home).message.as_ref()?;

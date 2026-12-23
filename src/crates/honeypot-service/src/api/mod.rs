@@ -1,5 +1,6 @@
 //! REST API v1 (JSON) and the WebSocket. Documented in `API.md`.
 
+mod afterword;
 mod catalog;
 mod chats;
 mod concierge;

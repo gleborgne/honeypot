@@ -14,6 +14,7 @@ use crate::events::EngineEvent;
 use crate::mailbox::{InboxMessage, Mailbox};
 use crate::messages::journal_output;
 use crate::scheduler::WaitReason;
+use crate::sync::lock;
 use crate::tools::{AgentStatus, ToolError, ToolRequest, engine_tool_name};
 use crate::turns::{Asked, Outgoing, difference};
 
@@ -335,6 +336,12 @@ impl Player<'_> {
             agent: self.run.id.to_string(),
             waiting: self.inbox.hold_unread(humans),
         })?;
+        if self.run.epilogue && !self.inbox.has_messages() {
+            // It was finished before the human wrote: it is again.
+            return Ok(Some(Turn::End(Attempt::Completed(
+                self.last_message.take(),
+            ))));
+        }
         if !alive {
             return Ok(Some(self.leave()));
         }
@@ -402,6 +409,7 @@ impl Player<'_> {
     }
 
     fn error(&self, message: String) -> Result<(), EngineError> {
+        *lock(&self.run.trace.error) = Some(message.clone());
         self.ctx.append(ExecutionEvent::AgentError {
             step: self.run.step.clone(),
             agent: self.run.id.to_string(),
@@ -430,6 +438,7 @@ impl Player<'_> {
                             session_id: id.clone(),
                         })?;
                     }
+                    *lock(&run.trace.session) = Some(id.clone());
                     self.session_id = Some(id);
                 }
             }

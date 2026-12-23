@@ -310,14 +310,16 @@ impl ExecutionCtx {
     }
 
     /// Stops what still runs (cancellation): sub-agent tasks are aborted, every
-    /// scheduler slot goes back, unfinished agents are marked failed. Returns the tasks told
-    /// to stop.
+    /// scheduler slot goes back, unfinished agents are marked failed. Those the human talks
+    /// to go on. Returns the tasks told to stop.
     pub async fn shutdown_agents(&self) -> Vec<AbortHandle> {
         let mut stopped = Vec::new();
+        let talking = self.talking();
         let entries: Vec<(AgentId, Arc<AgentSlot>)> = {
             let _guard = lock(&self.spawn_lock);
             lock(&self.agents)
                 .values()
+                .filter(|e| !talking.contains(&e.info.id))
                 .map(|e| {
                     stopped.extend(e.team.shut_down());
                     (e.info.id.clone(), Arc::clone(&e.slot))
@@ -325,6 +327,9 @@ impl ExecutionCtx {
                 .collect()
         };
         for (id, slot) in entries {
+            if self.is_in_talk(&id) {
+                continue; // Since a moment ago.
+            }
             slot.release().await;
             if let Some(entry) = lock(&self.agents).get_mut(&id)
                 && entry.info.status.is_live()

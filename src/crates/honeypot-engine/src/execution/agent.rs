@@ -1,6 +1,7 @@
 //! Agent sessions: the `agent` and `supervised` steps, sub-agents, and the quota
 //! fallback.
 
+mod afterword;
 mod idle;
 mod opening;
 mod outputs;
@@ -28,6 +29,7 @@ use super::ctx::ExecutionCtx;
 use super::restart::Restart;
 use super::team::Team;
 
+pub use afterword::Left;
 pub(crate) use setup::{TokenGuard, skill_sources};
 pub(crate) use steps::{agent_step, run_sub_agent, supervised_step};
 pub(crate) use turn::{STOP_TURN_LIMIT, until};
@@ -52,6 +54,20 @@ pub(crate) struct AgentRun {
     pub restart: Option<Restart>,
     /// It said or did something since this service runs it.
     pub heard: AtomicBool,
+    /// Its work was over before: it only answers the human (see `afterword`).
+    pub epilogue: bool,
+    pub trace: Trace,
+}
+
+/// What its sessions leave behind them.
+#[derive(Debug, Default)]
+pub(crate) struct Trace {
+    /// The last known session.
+    session: Mutex<Option<String>>,
+    /// The last error in the journal.
+    error: Mutex<Option<String>>,
+    /// Its last message before a talk.
+    report: Mutex<Option<String>>,
 }
 
 /// The one reminder an agent gets when it stops before the end of its work.

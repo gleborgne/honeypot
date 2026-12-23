@@ -20,6 +20,7 @@ use honeypot_engine::messages::{self, SentMessage, SessionInfo};
 use honeypot_harness::{ImageInput, UserMessage};
 use serde::{Deserialize, Serialize};
 
+use super::afterword::write_to;
 use super::{ApiJson, execution_id};
 use crate::AppState;
 use crate::core::Core;
@@ -147,7 +148,8 @@ pub async fn get_transcript(
     }))
 }
 
-/// Writes to a running agent; answered once the message is journaled (and its images stored).
+/// Writes to an agent; answered once the message is journaled (and its images stored). One
+/// that has finished takes its conversation up again.
 pub async fn send(
     State(state): State<AppState>,
     Path((execution, agent)): Path<(String, String)>,
@@ -162,7 +164,7 @@ pub async fn send(
         ));
     }
     let hold = body.hold;
-    let sent = core.engine.send_message(&id, &agent, body.into(), hold)?;
+    let sent = write_to(core, &id, &agent, body.into(), hold).await?;
     Ok((StatusCode::CREATED, Json(sent)))
 }
 

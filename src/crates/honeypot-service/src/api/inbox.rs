@@ -242,7 +242,7 @@ fn inbox_items(core: &Arc<Core>) -> Vec<InboxItem> {
     let stall = core.stall_settings();
     let now = core.now();
     let mut items = Vec::new();
-    for id in core.engine.live_executions() {
+    for id in core.engine.open_executions() {
         let (Some(exec), Some(st)) = (core.exec_ref(&id), core.engine.state(&id)) else {
             continue;
         };
@@ -406,7 +406,7 @@ pub async fn answer(
     let request = RequestId::from(request);
     let execution = core
         .engine
-        .live_executions()
+        .open_executions()
         .into_iter()
         .find(|id| {
             core.engine

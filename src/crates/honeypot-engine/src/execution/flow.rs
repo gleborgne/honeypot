@@ -129,7 +129,7 @@ pub(crate) async fn drive_from(ctx: Arc<ExecutionCtx>, start: usize) -> Executio
     if let Err(e) = ctx.set_status(status, reason.clone()) {
         tracing::error!(execution = %ctx.id, error = %e, "cannot journal the final status");
     }
-    crate::sync::lock(&ctx.services.executions).remove(&ctx.id);
+    ctx.driver_left();
     ctx.done.send_replace(true);
     ExecutionOutcome { status, reason }
 }

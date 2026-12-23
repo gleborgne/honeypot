@@ -22,7 +22,7 @@ pub(super) async fn next_turn(
     mut news: Option<String>,
     last_message: &mut Option<String>,
 ) -> Option<Outgoing> {
-    if !inbox.has_messages() && news.is_none() && !run.reminder.is_sent() {
+    if !inbox.has_messages() && news.is_none() && !run.epilogue && !run.reminder.is_sent() {
         news = reminder_of(ctx, run).await;
         if news.is_some() {
             run.reminder.sent(last_message.take());

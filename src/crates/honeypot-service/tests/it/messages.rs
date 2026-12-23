@@ -184,14 +184,21 @@ async fn a_running_agent_reads_the_human_and_reads_as_a_chat() {
         "refused messages are not journaled"
     );
 
-    // The agent is done: writing to it is a conflict.
-    expect_error(
-        &service,
-        &path,
-        json!({ "text": "late" }),
-        StatusCode::CONFLICT,
-        "agent_not_running",
-    )
+    // The agent is done: it takes the conversation up again, and its run stays over.
+    let sent = service.post(&path, json!({ "text": "late" })).await;
+    assert!(sent["id"].is_string(), "{sent}");
+    wait_for("the late message read", || async {
+        let session = service
+            .get(&format!(
+                "/executions/{execution}/sessions/{agent}/transcript"
+            ))
+            .await;
+        let entries = session["entries"].as_array().unwrap();
+        entries
+            .iter()
+            .any(|e| e["text"] == "late" && e["delivered"] == true)
+            .then_some(())
+    })
     .await;
     service.shutdown();
 }
