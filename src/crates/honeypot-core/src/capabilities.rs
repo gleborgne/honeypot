@@ -154,7 +154,7 @@ impl AgentOption {
 impl HarnessKind {
     /// Whether the connector of this harness honours `option` (support table in
     /// `honeypot-harness` and spec §6). The fake harness accepts everything (it plays a
-    /// script). Harnesses without a connector yet (OpenCode, Pi) support nothing.
+    /// script).
     pub fn supports(self, option: AgentOption) -> bool {
         match self {
             Self::Claude | Self::Fake => true,
@@ -170,7 +170,11 @@ impl HarnessKind {
                 option,
                 AgentOption::McpServers | AgentOption::ToolsAllow | AgentOption::ToolsDeny
             ),
-            Self::Opencode | Self::Pi => false,
+            // Tools and skills go in the settings or the flags given at start. Both read the
+            // person's own settings, with the login, whatever HoneyPot does.
+            Self::Opencode | Self::Pi => option != AgentOption::NoUserSettings,
+            // The protocol only carries MCP servers.
+            Self::Acp => option == AgentOption::McpServers,
         }
     }
 }
@@ -204,6 +208,55 @@ pub fn antigravity_tool(tool: &str) -> Option<&'static str> {
 pub fn antigravity_deny_unsupported(entry: &str) -> bool {
     let entry = entry.trim();
     !hides_honeypot_tools(entry) && (entry.starts_with("mcp__") || entry.contains('('))
+}
+
+/// The built-in tools of OpenCode that HoneyPot names in its settings. Its `task` (another
+/// agent) and `question` (a dialog HoneyPot cannot show) are never given.
+pub const OPENCODE_TOOLS: [&str; 12] = [
+    "read",
+    "edit",
+    "write",
+    "apply_patch",
+    "bash",
+    "grep",
+    "glob",
+    "list",
+    "lsp",
+    "webfetch",
+    "websearch",
+    "codesearch",
+];
+
+/// The OpenCode name of a tool of `tools.allow` / `tools.deny`. Claude Code names are accepted
+/// too.
+pub fn opencode_tool(tool: &str) -> &str {
+    match tool.trim() {
+        "Read" => "read",
+        "Write" => "write",
+        "Edit" | "MultiEdit" => "edit",
+        "Bash" | "PowerShell" | "shell" => "bash",
+        "Grep" => "grep",
+        "Glob" => "glob",
+        "LS" => "list",
+        "WebFetch" => "webfetch",
+        "WebSearch" => "websearch",
+        "Skill" => "skill",
+        other => other,
+    }
+}
+
+/// The Pi name of a tool of `tools.allow` / `tools.deny`. Claude Code names are accepted too.
+pub fn pi_tool(tool: &str) -> &str {
+    match tool.trim() {
+        "Read" => "read",
+        "Write" => "write",
+        "Edit" | "MultiEdit" => "edit",
+        "Bash" | "PowerShell" | "shell" => "bash",
+        "Grep" => "grep",
+        "Glob" => "find",
+        "LS" => "ls",
+        other => other,
+    }
 }
 
 /// The Codex config override (`key=value`, TOML value) that removes a built-in tool named in
@@ -275,6 +328,17 @@ mod tests {
         assert!(antigravity_deny_unsupported("Bash(rm *)"));
         assert!(!antigravity_deny_unsupported("WebFetch"));
         assert!(!antigravity_deny_unsupported("mcp__*"));
+    }
+
+    #[test]
+    fn claude_names_are_understood_by_opencode_and_pi() {
+        assert_eq!((opencode_tool("Bash"), pi_tool("Bash")), ("bash", "bash"));
+        assert_eq!((opencode_tool("LS"), pi_tool("LS")), ("list", "ls"));
+        assert_eq!(pi_tool("codemode"), "codemode");
+        assert!(HarnessKind::Pi.supports(AgentOption::Skills));
+        assert!(!HarnessKind::Opencode.supports(AgentOption::NoUserSettings));
+        assert!(HarnessKind::Acp.supports(AgentOption::McpServers));
+        assert!(!HarnessKind::Acp.supports(AgentOption::ToolsDeny));
     }
 
     #[test]

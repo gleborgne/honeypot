@@ -8,7 +8,9 @@
 //! - [`fake::FakeHarness`]: replays scripted scenarios, with no LLM and no quota.
 //!
 //! Connectors: [`claude::ClaudeHarness`] (Claude Code CLI), [`codex::CodexHarness`]
-//! (`codex app-server`) and [`antigravity::AntigravityHarness`] (`agy acp`, over [`acp`]).
+//! (`codex app-server`), [`pi::PiHarness`] (`pi --mode rpc`), and over [`acp`]:
+//! [`antigravity::AntigravityHarness`] (`agy acp`), [`opencode::OpencodeHarness`]
+//! (`opencode acp`) and [`acp_agent::AcpAgentHarness`] (any other agent that speaks ACP).
 //!
 //! # Agent options per harness
 //!
@@ -17,32 +19,32 @@
 //! rest. [`honeypot_core::HarnessKind::supports`] is the single source of truth, and
 //! `honeypot validate` warns for every option the agent's harness ignores.
 //!
-//! | Option | Claude Code | Codex | Antigravity | OpenCode | Pi | Fake |
-//! |---|---|---|---|---|---|---|
-//! | `mcp_servers` | `--mcp-config` | thread `config` | ACP `mcpServers` | no connector | no connector | recorded |
-//! | `skills` | session dir + `--add-dir` | no | no | no connector | no connector | recorded |
-//! | `tools.allow` | `--tools` | no | agent definition | no connector | no connector | recorded |
-//! | `tools.deny` | `--disallowedTools` | a few `config` switches | agent definition | no connector | no connector | recorded |
-//! | `user_settings: false` | `--setting-sources project,local` | no | no | no connector | no connector | recorded |
-//!
-//! OpenCode and Pi have no connector yet. What their docs offer, for when one is written:
-//! OpenCode takes MCP servers over ACP and reads skills from `.opencode/skills`,
-//! `.claude/skills` and `.agents/skills`; Pi has `--tools`,
-//! `--exclude-tools`, `--skill <path>` and reads MCP servers only from `mcp.json`.
+//! | Option | Claude Code | Codex | Antigravity | OpenCode | Pi | Other ACP agent | Fake |
+//! |---|---|---|---|---|---|---|---|
+//! | `mcp_servers` | `--mcp-config` | thread `config` | ACP `mcpServers` | ACP `mcpServers` | extension | ACP `mcpServers` | recorded |
+//! | `skills` | session dir + `--add-dir` | no | no | `skills.paths` | `--skill` | no | recorded |
+//! | `tools.allow` | `--tools` | no | agent definition | `permission` | `--tools` | no | recorded |
+//! | `tools.deny` | `--disallowedTools` | a few `config` switches | agent definition | `permission` | `--exclude-tools` | no | recorded |
+//! | `user_settings: false` | `--setting-sources project,local` | no | no | no | no | no | recorded |
 //!
 //! Skills are copied ([`install_skills`]) into the session directory
 //! ([`SessionSpec::session_dir`], in the data folder): never into the repository, the
 //! worktree or the home folder, and never as symlinks.
 
 pub mod acp;
+pub mod acp_agent;
 pub mod antigravity;
 pub mod claude;
 pub mod codex;
 mod commands;
 pub mod doctor;
+mod failures;
 pub mod fake;
+mod instructions;
 mod json_rpc;
 pub mod models;
+pub mod opencode;
+pub mod pi;
 pub mod pictures;
 
 use std::collections::BTreeMap;
@@ -65,6 +67,9 @@ pub struct SessionSpec {
     /// Additional accessible repositories (or worktrees) ("additional directories").
     #[serde(default)]
     pub additional_dirs: Vec<PathBuf>,
+    /// The command that starts the agent, for the ACP harness ([`acp_agent`]) only.
+    #[serde(default)]
+    pub command: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
@@ -152,6 +157,7 @@ impl Default for SessionSpec {
         Self {
             workdir: PathBuf::new(),
             additional_dirs: Vec::new(),
+            command: None,
             model: None,
             effort: None,
             system_prompt: None,

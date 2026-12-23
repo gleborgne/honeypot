@@ -372,7 +372,7 @@ recipe. Without either, HoneyPot shows agent counts and no percentage rather tha
 
 ## 9. Harnesses
 
-Scope: **Claude, Codex and Antigravity**. OpenCode, Pi and others come later through the same
+Scope: **Claude, Codex and Antigravity**. OpenCode, Pi and any ACP agent (`acp`) came later through the same
 contract.
 
 Two plugs: **ACP** (Agent Client Protocol) from HoneyPot to the agent, and **MCP** from the agent to
@@ -419,8 +419,8 @@ Not tested: long sessions, several agents in parallel, real code changes.
 
 ### Others
 
-- **OpenCode**, for later: it shares MCP servers between the sessions of a same folder within one
-  process, so two agents could use each other's badge. It will need one process per agent.
+- **OpenCode** shares MCP servers between the sessions of a same folder within one process, so two
+  agents could use each other's badge. HoneyPot starts one process per agent.
 - When a harness cannot turn off its own sub-agents, they are shown as internal work of their
   parent: no row of their own, no badge, stopped with the parent.
 

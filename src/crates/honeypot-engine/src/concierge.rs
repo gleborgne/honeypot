@@ -196,6 +196,7 @@ impl Engine {
         let spec = SessionSpec {
             workdir: dir.clone(),
             additional_dirs: Vec::new(),
+            command: None,
             model: run.agent.model.clone(),
             effort: effort_name(&run.agent),
             system_prompt: run.agent.instructions.clone(),
@@ -327,6 +328,7 @@ mod tests {
         ResolvedAgent {
             name: CONCIERGE_AGENT.to_owned(),
             harness: HarnessKind::Fake,
+            command: None,
             model: None,
             effort: None,
             instructions: Some("digest".to_owned()),

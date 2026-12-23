@@ -31,8 +31,11 @@
 //!   "cancelled"}}`.
 //! - Error codes: -32601 method not found, -32000 auth required.
 //!
-//! Not verified against a live agent: the shape of usage in the prompt response (we read
-//! an optional `usage.{inputTokens, outputTokens}`), and quota error wording (heuristic).
+//! - `session/update` with `sessionUpdate: usage_update` carries `used` and `size`: what the
+//!   context holds, emitted as [`HarnessEvent::ContextUse`]. The prompt response may carry
+//!   `usage.{inputTokens, outputTokens}`: the tokens of the turn.
+//!
+//! The quota error wording is a heuristic.
 //!
 //! # Mid-turn messages
 //!
@@ -57,6 +60,7 @@
 //! permission answer, or has ended. Agent message text is emitted as `MessageDelta`; the
 //! accumulated text is flushed as one `Message` before each tool call and at end of turn.
 
+mod calls;
 pub(crate) mod commands;
 mod handshake;
 mod incoming;
@@ -65,6 +69,8 @@ mod mcp_servers;
 mod options;
 mod results;
 mod session;
+mod settings;
+pub(crate) mod tool_names;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -75,7 +81,7 @@ use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use self::results::RunningCall;
+use self::calls::Call;
 use crate::json_rpc::{Incoming, write_message};
 use crate::{HarnessError, HarnessEvent, UserMessage};
 
@@ -84,14 +90,13 @@ pub use mcp_servers::{acp_mcp_entry, session_mcp_servers};
 pub use options::{AcpOptions, ResumeMethod, ToolTranslator};
 
 /// What the human can do with a session of an ACP agent. The model and the effort are given
-/// when the session opens or resumes, so they change by resuming it. The tokens an agent
-/// reports are those of the turn, not what its context holds.
+/// when the session opens or resumes, so they change by resuming it.
 pub(crate) const CONTROLS: SessionControls = SessionControls {
     stop_turn: true,
     access_mode: true,
     model: true,
     effort: true,
-    context_use: false,
+    context_use: true,
 };
 
 struct PendingPermission {
@@ -113,8 +118,10 @@ pub struct AcpSession {
     queued: VecDeque<UserMessage>,
     message_buf: String,
     permissions: HashMap<String, PendingPermission>,
-    /// The tool calls of the turn that have no result yet, by id.
-    running: HashMap<String, RunningCall>,
+    /// The tool calls of the turn that have no result yet, oldest first.
+    calls: Vec<Call>,
+    /// The last `configOptions` of the agent.
+    offered: Value,
     closed: bool,
     system_prompt: Option<String>,
     /// `agentCapabilities.promptCapabilities.image` of the `initialize` result.
@@ -163,5 +170,7 @@ impl AcpSession {
     }
 }
 
+#[cfg(test)]
+mod generic_tests;
 #[cfg(test)]
 mod tests;

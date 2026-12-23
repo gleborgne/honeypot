@@ -4,8 +4,8 @@ use crate::core::Core;
 use honeypot_config::model::AgentDef;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_config::{Catalog, Severity};
-use honeypot_core::ToolSelection;
 use honeypot_core::concierge::CONCIERGE_AGENT;
+use honeypot_core::{HarnessKind, ToolSelection};
 use std::path::PathBuf;
 
 /// What the root folder says about the concierge agent.
@@ -58,6 +58,7 @@ fn concierge_agent(def: &AgentDef, fallback: Option<ResolvedAgent>) -> ResolvedA
     ResolvedAgent {
         name: def.name.clone(),
         harness: def.harness,
+        command: None,
         model: def.model.clone(),
         effort: def.effort.clone(),
         instructions: def.instructions.clone(),
@@ -74,12 +75,14 @@ fn concierge_agent(def: &AgentDef, fallback: Option<ResolvedAgent>) -> ResolvedA
     }
 }
 
-/// The resolved concierge and its fallback (a root-level agent, run the same way).
+/// The resolved concierge and its fallback (a root-level agent, run the same way). An ACP agent
+/// is no fallback: HoneyPot cannot take its tools away.
 pub(super) fn resolved(catalog: &Catalog, def: &AgentDef) -> ResolvedAgent {
     let fallback = def
         .fallback
         .as_deref()
         .and_then(|name| catalog.agents.get(name))
+        .filter(|f| f.value.harness != HarnessKind::Acp)
         .map(|f| concierge_agent(&f.value, None));
     concierge_agent(def, fallback)
 }

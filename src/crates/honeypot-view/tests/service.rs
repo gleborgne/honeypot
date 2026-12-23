@@ -737,7 +737,7 @@ fn machine_settings_round_trip_through_the_real_service() {
 
     let health = client.harness_health().unwrap();
     let names: Vec<&str> = health.iter().map(|h| h.harness.as_str()).collect();
-    assert_eq!(names, ["claude", "codex", "antigravity"]);
+    assert_eq!(names, ["claude", "codex", "antigravity", "opencode", "pi"]);
 
     drop(client);
     drop(service);

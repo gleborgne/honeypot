@@ -4,6 +4,7 @@
 //! All other crates build on it (spec §3: "UI-independent core").
 
 pub mod capabilities;
+pub mod command_line;
 pub mod commands;
 pub mod concierge;
 pub mod document;

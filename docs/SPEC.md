@@ -204,7 +204,7 @@ An agent is defined in YAML:
 ```yaml
 # agents/dev.yaml
 name: dev
-harness: claude          # claude | codex | antigravity | opencode | pi
+harness: claude          # claude | codex | antigravity | opencode | pi | acp (with `command`)
 model: sonnet
 effort: medium           # a level of the harness and model (low, high, xhigh…), if it has any
 instructions: |
@@ -278,21 +278,24 @@ Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Cl
 | **Claude Code** | **In-house connector** that drives the unmodified official `claude` binary (`-p --input-format stream-json --output-format stream-json`, `--permission-prompt-tool` pointing to the HoneyPot MCP, `--mcp-config`). **No third-party ACP adapter** (Anthropic's terms). | Yes | Yes | `--resume` |
 | **Codex** | **In-house connector** that talks directly to the official `codex app-server` (bidirectional JSON-RPC over stdio). No ACP adapter, no Node program in between. | Yes | Yes | Yes (threads) |
 | **Antigravity** (`agy`) | **ACP through `agy acp --process-per-session`**, run in the agent's session folder with a HoneyPot agent definition. | No: delivered at the end of the turn | Yes: a `PreToolUse` hook of the session folder makes it ask for every tool, whatever the user's settings are | `session/resume` |
-| OpenCode (later) | native ACP or `opencode serve` | Yes | Yes | Yes |
-| Pi (later) | `pi --mode rpc` or `pi-acp` | Yes | No (Pi does not ask) | Yes |
+| **OpenCode** | **ACP through `opencode acp`**, with an agent definition of HoneyPot in `OPENCODE_CONFIG_CONTENT`. | No: delivered at the end of the turn | Yes: the definition makes it ask for every tool. Its own sub-agents are off | `session/resume` |
+| **Pi** | **In-house connector** on `pi --mode rpc` (JSON lines over stdio). Pi has no ACP mode of its own. | Yes | Yes: Pi does not ask, an extension HoneyPot loads for the session asks before every tool. The session does not start without it | `--session-id` |
+| **Any other ACP agent** (`acp`) | The agent file gives the `command` that starts it (`goose acp`, `gemini --acp`…). | No: delivered at the end of the turn | Only when the agent asks: how much it asks is its own setting | If the agent has it |
 
-Gemini CLI is not targeted: it no longer serves consumer subscribers since June 2026 (replaced by Antigravity).
+The concierge cannot run on the `acp` harness: HoneyPot could not limit what it may use.
+
+Gemini CLI has no connector of its own: it no longer serves consumer subscribers since June 2026 (replaced by Antigravity). It can run through `acp`.
 
 ### Agent options per harness
 An agent's YAML stays neutral; each connector translates what its harness can do and ignores the rest. `honeypot validate` emits a **warning** for each option ignored by the agent's harness.
 
-| Option | Claude Code | Codex | Antigravity | OpenCode | Pi |
-|---|---|---|---|---|---|
-| `mcp_servers` | Yes (`--mcp-config`) | Yes (`mcp_servers` of the conversation) | Yes (ACP `mcpServers`) | No (no connector; ACP allows it) | No (no connector; `mcp.json` only) |
-| `skills` | Yes (copy + `--add-dir`) | No (only read in the repository and the home directory) | No | No (no connector) | No (no connector; `--skill` exists) |
-| `tools.allow` | Yes (`--tools`) | No (no tool list) | Yes (`tools` of the agent definition) | No | No (no connector; `--tools` exists) |
-| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (config of the conversation) | Yes for built-in tools (removed from the definition), not for the tools of an MCP server | No | No (no connector; `--exclude-tools` exists) |
-| `user_settings: false` | Yes (`--setting-sources project,local`) | No (moving `CODEX_HOME` would lose the login) | No | No | No |
+| Option | Claude Code | Codex | Antigravity | OpenCode | Pi | `acp` |
+|---|---|---|---|---|---|---|
+| `mcp_servers` | Yes (`--mcp-config`) | Yes (`mcp_servers` of the conversation) | Yes (ACP `mcpServers`) | Yes (ACP `mcpServers`) | Yes, except the `sse` type (extension) | Yes (ACP `mcpServers`) |
+| `skills` | Yes (copy + `--add-dir`) | No (only read in the repository and the home directory) | No | Yes (copy + `skills.paths`) | Yes (copy + `--skill`) | No |
+| `tools.allow` | Yes (`--tools`) | No (no tool list) | Yes (`tools` of the agent definition) | Yes (`permission`) | Yes (`--tools`) | No |
+| `tools.deny` | Yes (`--disallowedTools`) | Partly: `WebSearch`, `Bash`/`shell`, `view_image` (config of the conversation) | Yes for built-in tools (removed from the definition), not for the tools of an MCP server | Yes for whole tools (`permission`) | Yes for whole tools (`--exclude-tools`) | No |
+| `user_settings: false` | Yes (`--setting-sources project,local`) | No (moving `CODEX_HOME` would lose the login) | No | No | No | No |
 
 The fake harness accepts everything (it records the session request for tests).
 
@@ -711,7 +714,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 - **`honeypot doctor` command / screen**: one-click diagnosis of the installed CLIs (`claude`, `codex`, `agy`), supported versions, login state, `git`, and `ntfy`.
 - **Task presets / templates**: quick buttons ("Bugfix", "Feature", "Exploration") tied to a default orchestration and mode (worktree / current branch).
 - Automatic import of the content of a GitHub / Azure DevOps ticket (title, description, comments).
-- OpenCode, Pi and other harnesses.
+- Harnesses that do not speak ACP (OpenCode, Pi and any ACP agent are done, see §6).
 - Graphical orchestration editor.
 - Automatic triggering from tickets.
 - Remote access via Tailscale, self-signed local TLS, web push.

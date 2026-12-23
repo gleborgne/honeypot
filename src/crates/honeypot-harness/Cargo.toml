@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# Builds the fake `claude`, `agy` and `codex` executables used by the connector tests.
+# Builds the fake `claude`, `agy`, `codex` and `pi` executables used by the connector tests.
 test-support = []
 
 [[bin]]
@@ -26,6 +26,11 @@ name = "fake_codex"
 path = "src/bin/fake_codex.rs"
 required-features = ["test-support"]
 
+[[bin]]
+name = "fake_pi"
+path = "src/bin/fake_pi.rs"
+required-features = ["test-support"]
+
 [[test]]
 name = "claude_process"
 required-features = ["test-support"]
@@ -36,6 +41,10 @@ required-features = ["test-support"]
 
 [[test]]
 name = "codex_process"
+required-features = ["test-support"]
+
+[[test]]
+name = "pi_process"
 required-features = ["test-support"]
 
 [dependencies]

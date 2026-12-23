@@ -27,6 +27,13 @@
       "additionalProperties": false,
       "description": "Override of an agent by an orchestration or a project. `tools` can be overridden like\n`permissions` (it narrows what a step may use); `skills` and `mcp_servers` belong to the\nagent's definition and are not overridable: use another agent.",
       "properties": {
+        "command": {
+          "description": "The command that starts the agent, when its harness is `acp`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "effort": {
           "anyOf": [
             {
@@ -212,12 +219,17 @@
         },
         {
           "const": "opencode",
-          "description": "OpenCode (later).",
+          "description": "OpenCode, via `opencode acp`.",
           "type": "string"
         },
         {
           "const": "pi",
-          "description": "Pi (later).",
+          "description": "Pi, via `pi --mode rpc`.",
+          "type": "string"
+        },
+        {
+          "const": "acp",
+          "description": "Any other agent that speaks ACP (Agent Client Protocol): the agent's `command` starts it.",
           "type": "string"
         },
         {

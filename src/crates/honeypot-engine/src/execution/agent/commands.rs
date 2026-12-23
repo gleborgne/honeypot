@@ -78,6 +78,7 @@ impl Engine {
         let spec = SessionSpec {
             workdir,
             additional_dirs,
+            command: agent.command.clone(),
             env,
             user_settings: agent.user_settings,
             skills: skill_sources(agent),

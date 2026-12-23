@@ -388,6 +388,7 @@ fn options(spec: &SessionSpec) -> AcpOptions {
         kill_on_stop: true,
         tools: Some(Arc::new(AgyTools::new(servers))),
         config,
+        ..AcpOptions::default()
     }
 }
 
