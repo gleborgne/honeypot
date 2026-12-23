@@ -202,6 +202,7 @@ fn facts(facts: &Facts) -> Option<Div> {
     let lines: Vec<Div> = doing
         .chain(more)
         .chain(facts.still.clone().map(line))
+        .chain(facts.requests.clone().map(line))
         .chain(facts.files.clone().map(line))
         .chain(check)
         .collect();

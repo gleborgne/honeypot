@@ -4,7 +4,7 @@ use honeypot_client::TaskPlace;
 use honeypot_client::board::{RunAgents, TaskAgent, TaskThread};
 use honeypot_core::projection::ThreadItem;
 use honeypot_core::{AgentRef, AgentRunStatus, Progress, RequestId};
-use honeypot_i18n::{tr, trf};
+use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::pulse::{Facts, facts};
@@ -27,7 +27,7 @@ pub struct AgentRow {
     pub agent: AgentRef,
     pub title: String,
     pub state: AgentState,
-    /// "2 of 3 · Compares before and after"; empty for a finished agent.
+    /// "2 of 3 · Compares before and after"; for a finished agent, only what it left behind.
     pub line: String,
     pub age: String,
     pub worktree: Option<String>,
@@ -137,8 +137,11 @@ fn agent_row(
         AgentState::Asleep if agent.status == AgentRunStatus::WaitingSignIn => {
             tr("ui.thread.agent.waiting_sign_in")
         }
-        AgentState::Done => String::new(),
-        AgentState::Failed => tr("ui.thread.agent.failed"),
+        AgentState::Done => lost_requests(agent).unwrap_or_default(),
+        AgentState::Failed => match lost_requests(agent) {
+            Some(lost) => format!("{} · {lost}", tr("ui.thread.agent.failed")),
+            None => tr("ui.thread.agent.failed"),
+        },
         AgentState::Asks => tr("ui.thread.agent.asks"),
         AgentState::Queued => tr("ui.thread.agent.queued"),
         AgentState::Asleep => steps.unwrap_or_else(|| tr("ui.thread.agent.asleep")),
@@ -166,6 +169,12 @@ fn agent_row(
         at: agent.last_activity_at,
         agent: id,
     }
+}
+
+/// "never received 1 request of another agent".
+fn lost_requests(agent: &TaskAgent) -> Option<String> {
+    let lost = agent.requests.lost;
+    (lost > 0).then(|| trn("ui.thread.agent.lost_requests", lost))
 }
 
 /// "2 of 3 · Compares before and after".

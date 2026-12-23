@@ -4,7 +4,7 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use honeypot_core::projection::{AgentPulse, AgentWait, ExecutionState, TaskRecord};
+use honeypot_core::projection::{AgentPulse, AgentWait, ExecutionState, RequestCount, TaskRecord};
 use honeypot_core::{ExecutionId, StepId};
 use honeypot_engine::tools::{AgentInfo, AgentStatus, Role};
 use honeypot_engine::{Engine, EngineError};
@@ -226,6 +226,8 @@ pub struct AgentView {
     last_activity_at: Option<jiff::Timestamp>,
     /// What its events show of its work.
     pulse: AgentPulse,
+    /// What other agents expect from it, or expected when it ended.
+    requests: RequestCount,
     /// What it is known to wait for.
     #[serde(skip_serializing_if = "Option::is_none")]
     wait: Option<AgentWait>,
@@ -290,6 +292,7 @@ pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView
                     last_activity_at: pulse.seen_at,
                     wait: st.agent_wait(info.id.as_str()).filter(|_| live),
                     pulse,
+                    requests: st.requests_to(info.id.as_str()),
                     info,
                 }
             })

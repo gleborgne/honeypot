@@ -5,6 +5,7 @@
 
 mod afterword;
 mod agent_control;
+mod agent_mail;
 mod chat;
 mod chat_control;
 mod child_failures;

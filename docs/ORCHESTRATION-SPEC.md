@@ -1,14 +1,14 @@
 # Internal orchestration, progress and concierges
 
-Status: phase A is implemented (see "State of the implementation" just below). Phases B, C and
-D are still proposals: nothing of them runs.
+Status: phase A is implemented, and the core of phase B (see "State of the implementation" just
+below). Phases C and D are still proposals: nothing of them runs.
 
 ### State of the implementation
 
 | Phase | State |
 |---|---|
 | A: trust and visibility | Done, with the gaps below. |
-| B: dependable coordination | Not started. |
+| B: dependable coordination | Early failures and tracked agent mail done. The rest is listed below. |
 | C: useful assistance | Not started. |
 | D: measured refinement | Not started. |
 
@@ -28,15 +28,42 @@ Gaps of A:
 - The label of an agent still comes from its parent or its first report (4.3): there is no
   fallback from the step.
 
+Done in B:
+
+- Early failures (6.1): an agent whose child fails is woken up at once, once, and is told which
+  children still work; nobody else is stopped. `wait_agent` is released the same way
+  (`failed_meanwhile`). **Difference with 6.1**: every child is needed by default, whether or not it
+  has a declared deliverable. `optional: true` in `spawn_agent` makes its failure wait for the
+  others. After a restart of the service, an optional child counts as needed.
+- Tracked mail (5.1, 5.2): each message between agents has an id and is journaled with its outcome
+  (`submitted`, `answered`, `undelivered`). A request (`needs_reply`) and the answer to one
+  (`reply_to`) wake their reader up, and it does not finish before it has received them. News does
+  neither. The author of a request that never reached its reader is told. A name held by several live
+  agents is refused with their ids. The Thread shows the requests that wait for an agent, and those
+  an ended agent never received.
+
+Acceptance scenarios covered by tests for B: the request received before the end, the news that holds
+nobody back, the lost request told to its author, and the early failure.
+
+Gaps of B:
+
+- Mail is handed over between two turns, or with `read_messages`. It is not joined to tool results
+  (5.1), and there are no batch limits, no deadlines and no expiry (5.2).
+- Human messages, results of children and agent mail still have their own queues: the outcomes are
+  shared ideas, not one module.
+- A step whose `complete_step` was accepted ends even with unread requests. They are reported as
+  never received.
+- After a restart, unread mail reaches its reader again when its run goes on. No test covers it.
+- No `any` mode for `wait_agent`, and no per-completion wake for pipelines (6.1).
+
 Next, in this order:
 
-1. B, early failures (6.1): `engine/src/execution/team/wake.rs` wakes a parent only when no child
-   runs. Wake it on a blocking failure, and release `wait_agent` with a typed outcome.
-2. B, unread requests (5.2): an agent may finish with unread mail in `AgentEntry::mailbox`, which
-   is then lost. Deliver it before the end, or tell its author.
-3. B, one delivery module (5.1): give agent mail an id, a class and journaled outcomes, and
-   address an agent by id only.
-4. C, then D, as described in section 9. No usage baseline was measured yet for D.
+1. C, questions that wait for their answer (6.2): `send_message` with a bounded wait of 120 s, the
+   caller giving its slot back, and a refusal of known cycles. The ids and `reply_to` exist.
+2. C, pulse facts in the prompt of the task concierge (7.1, 7.3), then the optional narrative update
+   (7.4, second layer).
+3. B leftovers: `any` in `wait_agent`, mail joined to tool results where the harness allows it.
+4. D: toolsets filtered by capability (8.1), after a baseline of usage. No baseline was measured yet.
 
 Section 2 describes the code as it was before phase A.
 

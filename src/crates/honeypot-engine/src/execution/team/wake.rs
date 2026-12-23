@@ -14,9 +14,7 @@ impl ExecutionCtx {
     /// read once no agent of its own works any more. The failure of an agent it needs does not
     /// wait for the others. `None`: nothing new, it is finished.
     pub fn wake_prompt(&self, id: &AgentId, team: &Team) -> Option<String> {
-        let mail = self
-            .with_agent(id, |e| std::mem::take(&mut e.mailbox))
-            .unwrap_or_default();
+        let mail = self.take_mail(id);
         let running = team.running();
         let results = if running.is_empty() || team.has_failures() {
             team.take_untold()
@@ -24,11 +22,6 @@ impl ExecutionCtx {
             Vec::new()
         };
         (!mail.is_empty() || !results.is_empty()).then(|| wake_text(&mail, &results, &running))
-    }
-
-    pub fn has_mail(&self, id: &AgentId) -> bool {
-        self.with_agent(id, |e| !e.mailbox.is_empty())
-            .unwrap_or(false)
     }
 }
 
@@ -42,7 +35,24 @@ pub(super) fn wake_text(
     if !mail.is_empty() {
         out.push_str("Messages from other agents:\n");
         for m in mail {
-            out.push_str(&format!("\n- {} ({}): {}\n", m.from, m.from_name, m.text));
+            let m = &m.mail;
+            let kind = if m.needs_reply {
+                format!(", request {}", m.id)
+            } else if let Some(request) = &m.reply_to {
+                format!(", answer to {request}")
+            } else {
+                String::new()
+            };
+            out.push_str(&format!(
+                "\n- {} ({}{kind}): {}\n",
+                m.from, m.from_name, m.text
+            ));
+        }
+        if mail.iter().any(|m| m.mail.needs_reply) {
+            out.push_str(
+                "\nA request expects an answer or an action of yours. Answer its author with \
+                 `send_message`, with the id of the request in `reply_to`.\n",
+            );
         }
     }
     if !results.is_empty() {

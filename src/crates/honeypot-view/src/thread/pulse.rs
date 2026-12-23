@@ -37,6 +37,8 @@ pub struct Facts {
     pub files: Option<String>,
     /// Whether its last check passed, and the sentence that says it.
     pub check: Option<(bool, String)>,
+    /// "1 request of another agent waits for it".
+    pub requests: Option<String>,
 }
 
 impl Facts {
@@ -77,6 +79,8 @@ pub(super) fn facts(run: &RunAgents, agent: &TaskAgent, now: Timestamp) -> Facts
             let args = [("name", check.name.clone()), ("age", age(check.at, now))];
             (check.passed, trf(key, &args))
         }),
+        requests: (agent.requests.waiting > 0)
+            .then(|| trn("ui.thread.pulse.requests", agent.requests.waiting)),
         doing,
     }
 }

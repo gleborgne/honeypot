@@ -143,7 +143,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<SendMessageRequest>(
             "send_message",
-            "Send a message to another agent of this execution. Use list_agents to find ids.",
+            "Send a message to another agent of this execution. Use list_agents to find ids. By \
+             default it is news, read when the agent next stops. Set `needs_reply` for a \
+             question or a request; its answer reaches you as a message between two turns. For \
+             a decision of the human, use ask_human.",
         ),
         spec::<ReadMessagesRequest>(
             "read_messages",

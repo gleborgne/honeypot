@@ -146,7 +146,8 @@ A parent does not hold a call open while its children work:
 1. it calls `spawn_agent` as often as needed, each call returning at once;
 2. it ends its turn; the service marks it **asleep** and frees its slot;
 3. when **all** its children have finished, the service sends one new message with their results.
-   A message from the human or from another agent wakes it up earlier.
+   A message from the human, a request of another agent or the answer to one wakes it up earlier.
+   Mere news of another agent waits for its next turn.
 
 The same applies to `ask`. This only needs "send a message to a session", which all targeted
 harnesses offer, and avoids their different tool timeouts. After a long sleep (the same delay as a

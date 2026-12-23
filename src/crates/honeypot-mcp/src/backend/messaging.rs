@@ -5,10 +5,18 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SendMessageRequest {
-    /// Id or name of the agent to message, as returned by `list_agents`.
+    /// Id of the agent to message, as returned by `list_agents`. A name works too when only
+    /// one agent has it.
     pub to: String,
     /// Message text.
     pub body: String,
+    /// True when you need an answer or an action: the agent is woken up if it sleeps, and does
+    /// not finish without having received your message. Leave it out for mere news.
+    #[serde(default)]
+    pub needs_reply: bool,
+    /// Id of the request this message answers.
+    #[serde(default)]
+    pub reply_to: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -24,10 +32,18 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AgentMessage {
+    #[serde(default)]
+    pub id: String,
     pub from: String,
     pub body: String,
     /// RFC 3339 timestamp.
     pub sent_at: String,
+    /// It expects an answer or an action: answer with its `id` in `reply_to`.
+    #[serde(default)]
+    pub needs_reply: bool,
+    /// The request of yours it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

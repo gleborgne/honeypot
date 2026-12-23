@@ -265,6 +265,8 @@ turns:
             ToolRequest::SendMessage {
                 to: "dev-1".into(),
                 text: "Half way.".into(),
+                needs_reply: true,
+                reply_to: None,
             },
         )
         .await

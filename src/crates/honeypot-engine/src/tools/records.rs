@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use honeypot_core::{ExecutionId, Progress, StepId};
+use honeypot_core::{AgentMailSent, ExecutionId, Progress, StepId};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{AgentStatus, Role};
@@ -68,9 +69,9 @@ pub struct AgentInfo {
 /// A direct message between agents of one execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentMail {
-    pub from: AgentId,
-    pub from_name: String,
-    pub text: String,
+    #[serde(flatten)]
+    pub mail: AgentMailSent,
+    pub sent_at: Timestamp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

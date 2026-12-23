@@ -29,9 +29,10 @@ pub use document::{
     ItemStatus, Progress,
 };
 pub use event::{
-    AnswerSource, Attachment, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent,
-    HumanAnswer, HumanRequestKind, LearnScope, MessageDelivery, PermissionDecision, ProjectEvent,
-    RunOrigin, SourceKind, TaskEvent, WorkMode, WorkspaceRepo, WorktreeRepo,
+    AgentMailSent, AnswerSource, Attachment, EventEnvelope, EventPayload, ExecutionEvent,
+    GlobalEvent, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery,
+    PermissionDecision, ProjectEvent, RunOrigin, SourceKind, TaskEvent, WorkMode, WorkspaceRepo,
+    WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};

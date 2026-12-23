@@ -214,6 +214,8 @@ turns:
             ToolRequest::SendMessage {
                 to: child.to_string(),
                 text: "Keep it short.".into(),
+                needs_reply: false,
+                reply_to: None,
             },
         )
         .await

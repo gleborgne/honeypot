@@ -12,6 +12,7 @@ mod board;
 mod execution;
 mod global;
 mod lanes;
+mod mail;
 mod project;
 mod pulse;
 mod session;
@@ -31,6 +32,7 @@ pub use execution::{
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes};
+pub use mail::{MailRecord, RequestCount};
 pub use project::{ChatRecord, ProjectState};
 pub use pulse::{
     Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, PlanSource, PlanTrack,

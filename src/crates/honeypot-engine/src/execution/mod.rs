@@ -9,6 +9,7 @@ mod flow;
 mod inbox;
 mod launch;
 mod live;
+pub(crate) mod mail;
 mod restart;
 mod task;
 pub(crate) mod team;

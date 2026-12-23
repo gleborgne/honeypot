@@ -10,6 +10,7 @@ use crate::checks::run_locked_check;
 use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
+use crate::execution::mail::NewMail;
 use crate::execution::team::{Crew, SpawnSpec, Team, Waited, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
@@ -183,25 +184,39 @@ async fn run(
             ctx.set_agent_progress(&me.id, progress, name)?;
             Ok(ToolResponse::Ok)
         }
-        ToolRequest::SendMessage { to, text } => {
-            let mut recipients = ctx.deliver(me, &to, &text);
+        ToolRequest::SendMessage {
+            to,
+            text,
+            needs_reply,
+            reply_to,
+        } => {
+            let mail = NewMail {
+                text,
+                needs_reply,
+                reply_to: reply_to.filter(|id| !id.trim().is_empty()),
+            };
+            if let Some(request) = &mail.reply_to {
+                ctx.check_request(&me.id, request)?;
+            }
+            let mut recipients = ctx.deliver(me, &to, &mail)?;
             if recipients.is_empty()
                 && let Some(run) = ctx.services.execution(&ExecutionId::from(to.as_str()))
                 && run.task.id == ctx.task.id
             {
-                recipients = run.deliver_from_run(&format!("{} of {}", me.id, ctx.id), &text);
+                recipients = run.deliver_from_run(&format!("{} of {}", me.id, ctx.id), &mail)?;
             }
             if recipients.is_empty() {
                 return Err(ToolError::not_found(format!(
                     "no live agent or run called {to:?}"
                 )));
             }
+            if let Some(request) = &mail.reply_to {
+                ctx.mail_answered(request);
+            }
             Ok(ToolResponse::MessageSent { recipients })
         }
         ToolRequest::ReadMessages => {
-            let messages = ctx
-                .with_agent(&me.id, |e| std::mem::take(&mut e.mailbox))
-                .unwrap_or_default();
+            let messages = ctx.take_mail(&me.id);
             Ok(ToolResponse::Messages { messages })
         }
         ToolRequest::ListAgents => Ok(ToolResponse::Agents {

@@ -233,11 +233,12 @@ impl ToolBackend for McpBackend {
         let request = ToolRequest::SendMessage {
             to: req.to,
             text: req.body,
+            needs_reply: req.needs_reply,
+            reply_to: req.reply_to,
         };
         self.call_ack(caller, request).await
     }
 
-    /// The engine keeps no timestamp per message: `sent_at` is the time of reading.
     /// Messages are consumed when read, so `unread_only` is always honoured.
     async fn read_messages(
         &self,
@@ -245,19 +246,19 @@ impl ToolBackend for McpBackend {
         _req: ReadMessagesRequest,
     ) -> ToolResult<ReadMessagesResponse> {
         match self.call(caller, ToolRequest::ReadMessages).await? {
-            ToolResponse::Messages { messages } => {
-                let now = jiff::Timestamp::now().to_string();
-                Ok(ReadMessagesResponse {
-                    messages: messages
-                        .into_iter()
-                        .map(|m| AgentMessage {
-                            from: m.from.to_string(),
-                            body: m.text,
-                            sent_at: now.clone(),
-                        })
-                        .collect(),
-                })
-            }
+            ToolResponse::Messages { messages } => Ok(ReadMessagesResponse {
+                messages: messages
+                    .into_iter()
+                    .map(|m| AgentMessage {
+                        id: m.mail.id,
+                        from: m.mail.from,
+                        body: m.mail.text,
+                        sent_at: m.sent_at.to_string(),
+                        needs_reply: m.mail.needs_reply,
+                        reply_to: m.mail.reply_to,
+                    })
+                    .collect(),
+            }),
             other => Err(unexpected(&other)),
         }
     }

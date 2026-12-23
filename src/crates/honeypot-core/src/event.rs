@@ -23,8 +23,10 @@ use crate::{
 };
 
 mod global;
+mod mail;
 
 pub use global::GlobalEvent;
+pub use mail::{AgentMailSent, MailOutcome};
 
 /// Envelope shared by all journal lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -540,6 +542,13 @@ pub enum ExecutionEvent {
         /// Running id of the agent that merged it.
         #[serde(default)]
         agent: Option<String>,
+    },
+    /// An agent wrote to an agent of this run.
+    AgentMailSent(AgentMailSent),
+    /// What became of the message `message`. A run that ends settles all of them.
+    AgentMailSettled {
+        message: String,
+        outcome: MailOutcome,
     },
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {

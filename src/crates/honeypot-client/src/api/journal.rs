@@ -226,6 +226,8 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::WorktreeCreated { .. }
         | ExecutionEvent::WorktreeRemoved { .. }
         | ExecutionEvent::WorktreeIntegrated { .. }
+        | ExecutionEvent::AgentMailSent(_)
+        | ExecutionEvent::AgentMailSettled { .. }
         | ExecutionEvent::AgentRegistered { .. }
         | ExecutionEvent::AgentStatusChanged { .. }
         | ExecutionEvent::AgentProgress { .. }

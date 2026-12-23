@@ -65,3 +65,11 @@ pub(super) fn wait_of(agent: &str) -> Option<AgentWait> {
         agents,
     })
 }
+
+/// Another agent expects something from the one that runs the work.
+pub(super) fn requests_to(agent: &str) -> honeypot_core::projection::RequestCount {
+    honeypot_core::projection::RequestCount {
+        waiting: usize::from(agent == "chantier"),
+        lost: 0,
+    }
+}

@@ -84,9 +84,16 @@ pub enum ToolRequest {
         name: Option<String>,
     },
     SendMessage {
-        /// Agent id, agent name, or the id of a run of the task.
+        /// Agent id, name of the only agent called so, or the id of a run of the task.
         to: String,
         text: String,
+        /// The caller expects an answer or an action: the reader is woken up, and does not
+        /// finish without having received it.
+        #[serde(default)]
+        needs_reply: bool,
+        /// The request it answers.
+        #[serde(default)]
+        reply_to: Option<String>,
     },
     ReadMessages,
     ListAgents,

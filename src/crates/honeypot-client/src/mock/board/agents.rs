@@ -252,6 +252,7 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
                     last_activity_at: Some(mock_ago(minutes * 60)),
                     pulse: pulse::pulse_of(id, minutes),
                     wait: pulse::wait_of(id),
+                    requests: pulse::requests_to(id),
                 }
             },
         )
@@ -322,6 +323,7 @@ fn lane_agents(status: ExecutionStatus) -> Vec<TaskAgent> {
                 last_activity_at: lane.last_activity,
                 pulse: Default::default(),
                 wait: None,
+                requests: Default::default(),
                 id: lane.name,
             }
         })
@@ -361,6 +363,7 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             last_activity_at: card.activity.last_event_at,
             pulse: Default::default(),
             wait: None,
+            requests: Default::default(),
         }],
     };
     let agents = agents

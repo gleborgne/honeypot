@@ -247,6 +247,9 @@ pub struct TaskAgent {
     pub pulse: honeypot_core::projection::AgentPulse,
     #[serde(default)]
     pub wait: Option<honeypot_core::projection::AgentWait>,
+    /// What other agents expect from it, or expected when it ended.
+    #[serde(default)]
+    pub requests: honeypot_core::projection::RequestCount,
 }
 
 impl TaskAgent {

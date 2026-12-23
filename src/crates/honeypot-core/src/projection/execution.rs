@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
-use super::{AgentPulse, Projection};
+use super::{AgentPulse, MailRecord, Projection};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
@@ -54,6 +54,9 @@ pub struct ExecutionState {
     /// Sequence number of the last `submit_verdict` call with the verdict `approved`.
     #[serde(default)]
     pub last_approved_seq: Option<u64>,
+    /// Messages between agents: those that wait, and every request.
+    #[serde(default)]
+    pub mail: Vec<MailRecord>,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -248,6 +251,7 @@ impl Default for ExecutionState {
             agents: BTreeMap::new(),
             step_runs: BTreeMap::new(),
             last_approved_seq: None,
+            mail: Vec::new(),
         }
     }
 }
@@ -424,8 +428,8 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 6: the lane and the pulse of each agent.
-    const STATE_VERSION: u32 = 6;
+    /// Version 7: the messages between agents.
+    const STATE_VERSION: u32 = 7;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -552,6 +556,7 @@ impl Projection for ExecutionState {
                 if self.is_finished() {
                     // Nobody will answer requests of a finished execution.
                     self.pending.clear();
+                    self.mail_over();
                 }
                 if self.is_finished() || *status == ExecutionStatus::Interrupted {
                     // Its processes are gone, whatever they last said.
@@ -644,6 +649,10 @@ impl Projection for ExecutionState {
             }
             ExecutionEvent::WorktreeRemoved { name } => {
                 self.worktrees.retain(|w| w.name != *name);
+            }
+            ExecutionEvent::AgentMailSent(mail) => self.mail_sent(mail, ts),
+            ExecutionEvent::AgentMailSettled { message, outcome } => {
+                self.mail_settled(message, *outcome);
             }
             ExecutionEvent::RequestsWithdrawn { requests, .. } => {
                 for request in requests {

@@ -166,7 +166,7 @@ impl ExecutionCtx {
                 scope: scope.clone(),
                 place,
                 workdir: workdir.clone(),
-                mailbox: Vec::new(),
+                mailbox: saved.map_or_else(Vec::new, |s| self.waiting_mail(s.id.as_str())),
                 team: Arc::clone(&team),
                 crew,
                 depth,
@@ -252,20 +252,28 @@ impl ExecutionCtx {
             match agents.get_mut(id) {
                 Some(entry) if entry.info.status != status => {
                     entry.info.status = status;
-                    Some(entry.info.step.clone())
+                    // Nobody writes to it from now on.
+                    let unread = if status.is_live() {
+                        Vec::new()
+                    } else {
+                        std::mem::take(&mut entry.mailbox)
+                    };
+                    Some((entry.info.step.clone(), unread))
                 }
                 _ => None,
             }
         };
-        if let Some(step) = changed
-            && let Err(e) = self.append(ExecutionEvent::AgentStatusChanged {
-                step,
-                agent: id.to_string(),
-                status,
-            })
-        {
+        let Some((step, unread)) = changed else {
+            return;
+        };
+        if let Err(e) = self.append(ExecutionEvent::AgentStatusChanged {
+            step,
+            agent: id.to_string(),
+            status,
+        }) {
             tracing::warn!(agent = %id, error = %e, "journaling the agent status");
         }
+        self.mail_lost(id, unread);
     }
 
     pub fn with_agent<R>(&self, id: &AgentId, f: impl FnOnce(&mut AgentEntry) -> R) -> Option<R> {
@@ -375,44 +383,5 @@ impl ExecutionCtx {
             }
         }
         stopped
-    }
-
-    /// Delivers a message to every live agent whose id or name is `to`.
-    /// Returns the recipients.
-    pub fn deliver(&self, from: &AgentInfo, to: &str, text: &str) -> Vec<AgentId> {
-        let mut agents = lock(&self.agents);
-        let mut recipients = Vec::new();
-        for entry in agents.values_mut() {
-            let matches = entry.info.id.as_str() == to || entry.info.name == to;
-            if matches && entry.info.status.is_live() && entry.info.id != from.id {
-                entry.mailbox.push(AgentMail {
-                    from: from.id.clone(),
-                    from_name: from.name.clone(),
-                    text: text.to_owned(),
-                });
-                entry.team.wake.notify_one();
-                recipients.push(entry.info.id.clone());
-            }
-        }
-        recipients
-    }
-
-    /// Delivers a message from another run of the task to the first agents of this one.
-    /// Returns the recipients.
-    pub fn deliver_from_run(&self, from: &str, text: &str) -> Vec<AgentId> {
-        let mut agents = lock(&self.agents);
-        let mut recipients = Vec::new();
-        for entry in agents.values_mut() {
-            if entry.info.parent.is_none() && entry.info.status.is_live() {
-                entry.mailbox.push(AgentMail {
-                    from: AgentId::from(from),
-                    from_name: from.to_owned(),
-                    text: text.to_owned(),
-                });
-                entry.team.wake.notify_one();
-                recipients.push(entry.info.id.clone());
-            }
-        }
-        recipients
     }
 }

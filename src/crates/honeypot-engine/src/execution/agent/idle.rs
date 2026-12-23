@@ -51,12 +51,12 @@ pub(super) enum Sleep {
 }
 
 /// Until the agents it created have all finished or one it needs has failed, or until
-/// somebody writes to it.
+/// the human writes to it or another agent expects something from it.
 pub(super) async fn nap(ctx: &ExecutionCtx, run: &AgentRun, inbox: &Mailbox) {
     while !run.team.running().is_empty()
         && !run.team.has_failures()
         && !inbox.has_messages()
-        && !ctx.has_mail(&run.id)
+        && !ctx.has_pressing_mail(&run.id)
     {
         tokio::select! {
             () = inbox.news() => {}
@@ -94,10 +94,11 @@ pub(super) async fn sleep_until_news(
         ctx.set_agent_status(&run.id, AgentStatus::Running);
         return Sleep::News(ctx.wake_prompt(&run.id, &run.team));
     }
-    // Results it never asked for; a message it never read does not hold it back.
+    // Results it never asked for, and what other agents expect from it. Mere news does not
+    // hold it back.
+    let expected = run.team.has_untold() || ctx.has_pressing_mail(&run.id);
     Sleep::News(
-        run.team
-            .has_untold()
+        expected
             .then(|| ctx.wake_prompt(&run.id, &run.team))
             .flatten(),
     )
