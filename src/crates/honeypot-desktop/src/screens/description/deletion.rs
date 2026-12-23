@@ -48,7 +48,7 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 }
                 Err(error) => {
                     shell.description.confirm_delete = None;
-                    shell.store.error = Some(error.to_string());
+                    shell.store.error = Some(error.into());
                 }
             }
             cx.notify();

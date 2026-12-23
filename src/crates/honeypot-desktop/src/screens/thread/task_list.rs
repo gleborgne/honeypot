@@ -8,7 +8,7 @@ use super::{board, tasks_folded};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::{counts, group_color, group_heading, mono_label, projects_text};
-use crate::screens::decisions;
+use crate::screens::{decisions, row_actions};
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -55,12 +55,13 @@ fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut 
 }
 
 /// The groups from top to bottom: the drawer comes last.
-const GROUPS: [Group; 6] = [
+const GROUPS: [Group; 7] = [
     Group::YourTurn,
     Group::Moving,
     Group::Waiting,
     Group::DoneToday,
     Group::DoneEarlier,
+    Group::Closed,
     Group::Later,
 ];
 
@@ -294,7 +295,16 @@ fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div
             .gap_2()
             .pl(px(17.))
             .child(mono_label(projects_text(task)))
-            .children((running && !yours).then(|| counts(task))),
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .children((running && !yours).then(|| counts(task)))
+                    // The icons reach into the padding: the line stays as low as its text.
+                    .child(row_actions::icons(row, cx).my(px(-6.)).mr(px(-6.))),
+            ),
     )
     .children((running && (!yours || row.done > 0.)).then(|| {
         progress_bar(row.done, group_color(row.group))

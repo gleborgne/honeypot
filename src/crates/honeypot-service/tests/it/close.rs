@@ -114,6 +114,12 @@ async fn closing_frees_the_resources_of_merged_work() {
     assert!(!git_out(&env.repo, &["worktree", "list"]).contains("run-"));
     assert!(git_out(&env.repo, &["for-each-ref", "refs/honeypot/"]).is_empty());
     assert!(!sessions.exists());
+    // What the changes are compared with is gone: said as such, not as a failure.
+    let (status, error) = service
+        .call(Method::GET, &format!("/executions/{execution}/diff"), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "diff_gone");
     // History stays: the execution and its artifacts.
     service.get(&format!("/executions/{execution}")).await;
     let artifacts = service

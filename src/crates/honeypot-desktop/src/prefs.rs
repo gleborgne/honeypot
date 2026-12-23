@@ -34,7 +34,8 @@ struct Prefs {
     /// The last place read in the conversation of each agent, the latest read at the end.
     last_seen: Vec<(String, u64)>,
     /// The folded groups of tasks, on the Board and in the list, in the order of `Group::ALL`.
-    groups_folded: [bool; 6],
+    /// A group without a place here (a newer one) is as in [`folded_at_first`].
+    groups_folded: Vec<bool>,
 }
 
 impl Default for Prefs {
@@ -50,8 +51,7 @@ impl Default for Prefs {
             column_width: None,
             reading_width: ReadingWidth::default(),
             last_seen: Vec::new(),
-            // For later, and finished earlier.
-            groups_folded: [false, false, false, true, false, true],
+            groups_folded: Vec::new(),
         }
     }
 }
@@ -254,6 +254,10 @@ pub fn set_last_seen(agent: &str, at: u64) {
     save(&st);
 }
 
+fn folded_at_first(group: Group) -> bool {
+    matches!(group, Group::Later | Group::DoneEarlier | Group::Closed)
+}
+
 fn group_place(group: Group) -> usize {
     Group::ALL.iter().position(|g| *g == group).unwrap_or(0)
 }
@@ -262,13 +266,17 @@ fn group_place(group: Group) -> usize {
 pub fn group_open(group: Group) -> bool {
     let mut st = state();
     load(&mut st);
-    !st.prefs.groups_folded[group_place(group)]
+    let folded = st.prefs.groups_folded.get(group_place(group));
+    !folded.copied().unwrap_or(folded_at_first(group))
 }
 
 pub fn set_group_open(group: Group, open: bool) {
     let mut st = state();
     load(&mut st);
-    st.prefs.groups_folded[group_place(group)] = !open;
+    let folds = &mut st.prefs.groups_folded;
+    let known = folds.len().min(Group::ALL.len());
+    folds.extend(Group::ALL[known..].iter().map(|g| folded_at_first(*g)));
+    folds[group_place(group)] = !open;
     save(&st);
 }
 
@@ -288,6 +296,20 @@ mod tests {
         }
         assert_eq!(last_seen("run/old"), None);
         assert_eq!(last_seen("run/0"), Some(1));
+    }
+
+    #[test]
+    fn choices_written_before_a_group_existed_are_kept() {
+        let old = r#"{"last_recipe":"dev","groups_folded":[false,false,false,true,false,false]}"#;
+        let prefs: Prefs = serde_json::from_str(old).unwrap();
+        assert_eq!(prefs.last_recipe.as_deref(), Some("dev"));
+        keep_in_memory();
+        state().prefs.groups_folded = prefs.groups_folded;
+        assert!(group_open(Group::DoneEarlier));
+        assert!(!group_open(Group::Closed));
+        set_group_open(Group::Closed, true);
+        assert!(group_open(Group::Closed) && group_open(Group::DoneEarlier));
+        assert!(!group_open(Group::Later));
     }
 
     #[test]

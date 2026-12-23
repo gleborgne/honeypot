@@ -632,6 +632,14 @@ async fn diff_of(id: &ExecutionId, exec: &ExecRef, st: &ExecutionState) -> ApiRe
             if git.head().map_err(ApiError::internal)?.is_none() && !bases.contains_key(name) {
                 continue;
             }
+            // Closing the task removes the checkpoints: nothing left to compare with.
+            if bases.contains_key(name) && git.resolve(base).map_err(ApiError::internal)?.is_none()
+            {
+                return Err(ApiError::conflict(
+                    "diff_gone",
+                    "the checkpoints of this run were removed when its task was closed",
+                ));
+            }
             let diff = git.diff(base).map_err(ApiError::internal)?;
             if selected.len() > 1 {
                 out.push_str(&format!("# repository: {name}\n"));

@@ -11,6 +11,7 @@ pub mod explorer;
 pub mod markdown_file;
 pub mod palette;
 pub mod request_summary;
+pub mod row_actions;
 pub mod safety_mode;
 pub mod source;
 pub mod style;

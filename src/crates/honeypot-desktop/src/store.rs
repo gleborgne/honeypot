@@ -9,6 +9,29 @@ use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::images::Thumbs;
 
+/// What the banner says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Problem {
+    pub text: String,
+    /// The technical reason, shown on demand.
+    pub detail: Option<String>,
+}
+
+impl From<String> for Problem {
+    fn from(text: String) -> Self {
+        Self { text, detail: None }
+    }
+}
+
+impl From<ClientError> for Problem {
+    fn from(error: ClientError) -> Self {
+        Self {
+            text: error.to_string(),
+            detail: error.detail(),
+        }
+    }
+}
+
 pub struct Store {
     pub client: Arc<dyn ServiceClient>,
     pub projects: Vec<ProjectSummary>,
@@ -19,9 +42,11 @@ pub struct Store {
     pub inbox: Vec<Decision>,
     /// Why the last action was refused, shown in a banner until the human closes it or acts
     /// again.
-    pub error: Option<String>,
+    pub error: Option<Problem>,
     /// Why the last read failed, shown until a refresh succeeds.
-    pub read_error: Option<String>,
+    pub read_error: Option<Problem>,
+    /// The problem whose detail is unfolded in the banner.
+    pub detail_open: Option<Problem>,
     /// The live event stream is down (translated reason); cleared when it comes back.
     pub connection: Option<String>,
     /// Images of the conversations (thumbnails).
@@ -42,6 +67,7 @@ impl Store {
             inbox: vec![],
             error: None,
             read_error: None,
+            detail_open: None,
             connection: None,
             concierge: None,
         };
@@ -78,7 +104,7 @@ impl Store {
             Ok(value) => Some(value),
             Err(ClientError::Loading) => None,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.error = Some(error.into());
                 None
             }
         }
@@ -91,7 +117,7 @@ impl Store {
             Ok(value) => Some(value),
             Err(ClientError::Loading) => None,
             Err(error) => {
-                self.read_error = Some(error.to_string());
+                self.read_error = Some(error.into());
                 None
             }
         }

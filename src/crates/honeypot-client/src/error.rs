@@ -23,12 +23,23 @@ pub enum ClientError {
     BadDate(String),
 }
 
+impl ClientError {
+    /// What the service said, as it said it: the text shown leaves it out.
+    pub fn detail(&self) -> Option<String> {
+        match self {
+            Self::Api { code, message } => Some(format!("{code}: {message}")),
+            _ => None,
+        }
+    }
+}
+
 impl fmt::Display for ClientError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let tr = honeypot_i18n::translate;
         let text = match self {
             Self::Unavailable(why) => tr("ui.error.unavailable", &[("detail", why.clone())]),
             Self::Unauthorized => tr("ui.error.unauthorized", &[]),
+            Self::Api { code, .. } if code == "internal" => tr("ui.error.internal", &[]),
             Self::Api { code, .. } => {
                 // The service's codes are translated in the `api.error.*` catalogue.
                 let key = format!("api.error.{code}");

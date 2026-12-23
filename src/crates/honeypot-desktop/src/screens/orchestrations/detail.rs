@@ -71,7 +71,7 @@ pub(super) fn detail(shell: &mut Shell, dirty: bool, cx: &mut Context<Shell>) ->
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Err(reason) = crate::editor::open(&path) {
-                    this.store.error = Some(reason);
+                    this.store.error = Some(reason.into());
                 }
                 cx.notify();
             })),

@@ -107,7 +107,8 @@ pub fn open_in(shell: &mut Shell, path: &str, terminal: bool, cx: &mut Context<S
                 "ui.review.open_failed",
                 &[("path", path.to_owned()), ("reason", reason)],
             )
-            .to_string(),
+            .to_string()
+            .into(),
         );
         cx.notify();
     }

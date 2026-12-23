@@ -1,6 +1,7 @@
 //! "Close the task" (spec §8): a button on a finished task of the Tasks screen, a confirmation
 //! dialog that says what will be removed, then the service's report (what was freed, what was
-//! kept and why). Closed tasks are listed under the task list, where they can be reopened.
+//! kept and why). Closed tasks have their own group on the Board and in the task list, where they
+//! can be reopened or deleted.
 //!
 //! The service does the work and decides what is safe to delete: the UI only asks and shows.
 
@@ -8,6 +9,7 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionStatus, ProjectId, TaskId};
 
 use crate::app::Shell;
+use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -26,7 +28,6 @@ pub struct CloseTaskDialog {
     pub error: Option<String>,
 }
 
-/// The "Closed" section under the task list.
 /// A task can be closed once its latest execution is over (only one runs at a time).
 pub fn can_close(status: Option<ExecutionStatus>) -> bool {
     status.is_some_and(api::is_final)
@@ -50,17 +51,22 @@ pub fn close_button(
             IconBtnKind::Ghost,
         )
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.close_task = Some(CloseTaskDialog {
-                project: project.clone(),
-                task: task.clone(),
-                title: title.clone(),
-                busy: false,
-                report: None,
-                error: None,
-            });
+            ask(this, &project, &task, &title);
             cx.notify();
         })),
     )
+}
+
+/// Opens the confirmation.
+pub fn ask(shell: &mut Shell, project: &ProjectId, task: &TaskId, title: &str) {
+    shell.close_task = Some(CloseTaskDialog {
+        project: project.clone(),
+        task: task.clone(),
+        title: title.to_owned(),
+        busy: false,
+        report: None,
+        error: None,
+    });
 }
 
 fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
@@ -100,6 +106,27 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             cx.notify();
         },
     );
+}
+
+/// "Reopen" on the row of a closed task, which opens the task.
+pub fn reopen_icon(task: &BoardTask, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let (project, id) = (project_of(task), task.id.clone());
+    icon_button(
+        SharedString::from(format!("reopen-task-{id}")),
+        AppIcon::Reopen,
+        tr("ui.icons.reopen"),
+        IconBtnKind::Ghost,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        cx.stop_propagation();
+        reopen(this, project.clone(), id.clone(), window, cx);
+    }))
+}
+
+pub fn project_of(task: &BoardTask) -> ProjectId {
+    task.project()
+        .cloned()
+        .unwrap_or_else(|| api::NO_PROJECT.into())
 }
 
 pub fn reopen(

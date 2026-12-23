@@ -81,7 +81,7 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
 - One list of all tasks. The title says it in words: "4 tasks in progress, 2 wait for you". The
   concierge digest, when there is one, comes above the groups.
 - The groups fold: a click on their title. The folds are remembered, and shared with the task list of
-  the Thread. **For later** and **Finished earlier** start folded. Folded, **Your turn** shows its
+  the Thread. **For later**, **Finished earlier** and **Closed** start folded. Folded, **Your turn** shows its
   count on amber, so that it is not forgotten.
 - **Your turn** comes first, as cards in a grid (one to three columns) that take the answer on the
   spot: title, the request (two lines), at most two answers (and an "open" icon), project,
@@ -89,8 +89,11 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   to-review tasks are here too.
 - Then **Moving without you** and **Waiting**, as quieter cards: title, since when, one sentence on
   where it stands (red when something is wrong), project, progress, agent and worktree counts. Then
-  **Finished today** and **Finished earlier**, as rows. Empty groups are hidden. A click opens the
-  task.
+  **Finished today**, **Finished earlier** and **Closed** (the last closed first), as rows. A row
+  ends with its action icons (see below). Empty groups are hidden. A click opens the task.
+- **Actions on a task**, in the task list of the Thread and on the rows of the Board: small grey icons
+  with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
+  relaunch, close, reopen, delete. Close and delete still ask first.
 - **For later** is a drawer at the bottom, outside the scroll: one line when folded, half of the page
   at most when open. It holds the tasks not started (the last line written in them, a launch icon),
   then the tasks the agents propose.
@@ -164,7 +167,14 @@ the task list of the Thread, and in the Configuration (agents, orchestrations, c
   mode, repos, ticket). It saves on its own shortly after you stop typing. The top bar holds back,
   delete, who does the work and **Launch**.
 - **Delete the task** first says what would be lost (uncommitted files, unmerged commits) before
-  it removes everything. If the work changes meanwhile, it asks again with the new list.
+  it removes everything. If the work changes meanwhile, it asks again with the new list. Its trash
+  icon is next to "Close the task" once the runs are over, and next to "Reopen" on a closed task.
+
+## Error banner
+
+A red line under the header: one plain sentence and a cross. When the service gave a technical reason,
+a chevron comes first and a click anywhere on the line unfolds it: the exact words of the service, and
+an icon that opens its log.
 
 ## Technical details
 

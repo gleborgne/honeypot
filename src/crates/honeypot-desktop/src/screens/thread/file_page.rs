@@ -295,7 +295,9 @@ fn head(
             SquareKind::Outline,
         )
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.store.error = crate::opener::open_file_in_ide(&dir, &path).err();
+            this.store.error = crate::opener::open_file_in_ide(&dir, &path)
+                .err()
+                .map(Into::into);
             cx.notify();
         }))
     });

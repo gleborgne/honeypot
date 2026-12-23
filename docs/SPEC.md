@@ -563,7 +563,8 @@ with the same rights, and answers; it may work again if the message asks for it.
 
 ### Closing a task **[MVP]**
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
-- A closed task **leaves the kanban and the lists** by default; a **"Closed"** filter still shows it. Its history, artifacts and journals are kept.
+- A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
+- Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
 - Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
 - HoneyPot shows a **report**: what was freed, what was kept and why. Closing again retries the release. Reopening does not recreate the worktrees.
 

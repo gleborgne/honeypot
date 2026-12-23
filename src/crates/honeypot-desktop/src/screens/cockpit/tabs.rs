@@ -104,7 +104,12 @@ pub(super) fn tabs_panel(
             .child(log_tab(shell, cx))
             .into_any_element(),
         Tab::Diff if shell.cockpit.diff_lines.is_empty() => {
-            empty_state(tr("ui.diff.empty")).into_any_element()
+            empty_state(tr(if shell.cockpit.diff_gone {
+                "ui.diff.gone"
+            } else {
+                "ui.diff.empty"
+            }))
+            .into_any_element()
         }
         Tab::Diff => list_frame(window)
             .child(diff_tab(shell, exec, cx))

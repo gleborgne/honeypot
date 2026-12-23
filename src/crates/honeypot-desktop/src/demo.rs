@@ -108,6 +108,10 @@ const OWN: &[(&str, &str)] = &[
     ("dialog-review-rollback", "review"),
     ("menu-project", "board"),
     ("tooltips", "cockpit"),
+    // The error banner with its detail, and the tasks put away.
+    ("banner", "board"),
+    ("board-closed", "board"),
+    ("thread-closed", "thread"),
     // Decide fast and safely: the decision card on the task screen, the review asking for
     // changes.
     ("task-waiting", "cockpit"),
@@ -235,6 +239,15 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         "menu-project" => shell.open_project_menu(window, cx),
         "thread-simple" => shell.open_task(&TaskId::from(RUNNING), window, cx),
         "thread-done" => shell.open_task(&TaskId::from(FINISHED), window, cx),
+        "board-closed" | "thread-closed" => {
+            let task = TaskId::from(FINISHED);
+            let _ = shell.store.client.close_task(&"honeypot".into(), &task);
+            shell.store.refresh();
+            crate::prefs::set_group_open(honeypot_view::board::Group::Closed, true);
+            if name == "thread-closed" {
+                shell.open_task(&task, window, cx);
+            }
+        }
         name if name.starts_with("thread-") => {
             crate::screens::thread::demo(shell, name, window, cx)
         }
@@ -283,6 +296,15 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         "dialog-new-task-paste" => {
             let shot = honeypot_client::mock::task_attachments::screenshot([217, 119, 6], 2);
             crate::screens::new_task::demo_paste(shell, shot, window, cx);
+        }
+        "banner" => {
+            let problem: crate::store::Problem = honeypot_client::ClientError::Api {
+                code: "internal".into(),
+                message: "git diff failed (exit 128): fatal: bad revision".into(),
+            }
+            .into();
+            shell.store.detail_open = None;
+            shell.store.error = Some(problem);
         }
         "tooltips" => shell.tooltip_gallery = true,
         _ => return,

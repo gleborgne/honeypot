@@ -9,7 +9,7 @@ use jiff::Timestamp;
 
 use crate::app::{Route, Shell};
 use crate::prefs;
-use crate::screens::concierge;
+use crate::screens::{concierge, row_actions};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -77,7 +77,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .then(|| cards::resume_all(shell, rows, cx))
             .flatten();
         let body = prefs::group_open(group).then(|| match group {
-            Group::DoneToday | Group::DoneEarlier => table(rows, content, cx),
+            Group::DoneToday | Group::DoneEarlier | Group::Closed => table(rows, content, cx),
             _ => cards::grid(rows, content, cx),
         });
         page = page.child(
@@ -305,5 +305,10 @@ fn row_view(row: &Row, content: f32, cx: &mut Context<Shell>) -> Stateful<Div> {
             .justify_end()
             .w(px(72.))
             .whitespace_nowrap(),
+    )
+    .child(
+        row_actions::icons(row, cx)
+            .justify_end()
+            .w(px(3. * ICON_BUTTON)),
     )
 }

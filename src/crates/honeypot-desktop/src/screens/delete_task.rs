@@ -50,6 +50,21 @@ pub fn ask(
     cx.notify();
 }
 
+/// The trash of a finished or closed task. It may sit in a row that opens the task.
+pub fn delete_icon(task: &TaskId, title: &str, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let (id, title) = (task.clone(), title.to_owned());
+    icon_button(
+        SharedString::from(format!("delete-task-{task}")),
+        AppIcon::Trash,
+        tr("ui.delete_task.button"),
+        IconBtnKind::Danger,
+    )
+    .on_click(cx.listener(move |this, _, window, cx| {
+        cx.stop_propagation();
+        ask(this, &id, &title, window, cx);
+    }))
+}
+
 fn look(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let Some(task) = shell.delete_task.as_ref().map(|d| d.task.clone()) else {
         return;

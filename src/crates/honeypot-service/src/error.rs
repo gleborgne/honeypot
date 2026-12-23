@@ -69,6 +69,10 @@ impl std::error::Error for ApiError {}
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        // The client shows a general sentence: the reason must be in the log too.
+        if self.status.is_server_error() {
+            tracing::error!(code = self.code, "{}", self.message);
+        }
         let mut error = self.extra;
         error.insert("code".to_owned(), json!(self.code));
         error.insert("message".to_owned(), json!(self.message));

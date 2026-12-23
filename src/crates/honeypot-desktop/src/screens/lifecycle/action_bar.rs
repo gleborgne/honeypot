@@ -256,6 +256,13 @@ pub fn action_bar(
             );
     }
     tools = tools.children(crate::screens::close_task::close_button(card, status, cx));
+    if crate::screens::close_task::can_close(Some(status)) {
+        tools = tools.child(crate::screens::delete_task::delete_icon(
+            &card.id,
+            &card.title,
+            cx,
+        ));
+    }
     if compact {
         return bar.child(tools);
     }

@@ -79,7 +79,8 @@ pub fn request_digest(shell: &mut Shell, window: &mut Window, cx: &mut Context<S
         |shell, result, _, _| match result {
             Ok(view) => shell.store.concierge = view,
             Err(e) => {
-                shell.store.error = Some(format!("{} {e}", tr("ui.concierge.refresh_failed")));
+                shell.store.error =
+                    Some(format!("{} {e}", tr("ui.concierge.refresh_failed")).into());
                 reload_quietly(shell);
             }
         },

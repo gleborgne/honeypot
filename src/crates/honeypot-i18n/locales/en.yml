@@ -142,6 +142,7 @@ api:
     bad_request: "invalid request"
     empty_title: "the title is empty"
     forbidden_origin: "the Origin header is not a local address"
+    diff_gone: "the changes can no longer be compared: closing the task removed its checkpoints"
     internal: "internal error of the service"
     invalid: "invalid request"
     invalid_artifact_name: "invalid artifact name"
@@ -322,6 +323,8 @@ ui:
   app:
     connection_lost: "Connection to the service lost, retrying…"
     service_error: "Service error:"
+    show_detail: "Show the detail"
+    hide_detail: "Hide the detail"
   artifact:
     by_engine: "engine"
     by_you: "you"
@@ -409,10 +412,10 @@ ui:
     cancel: "Keep it open"
     confirm: "Close the task"
     done: "The task is closed. What was freed and what was kept:"
-    explain: "The task leaves the kanban and the task lists. Its history, artifacts and journals are kept. HoneyPot removes the worktrees of its runs, their checkpoints, their session folders, and the hp/ branches already merged into the base branch."
+    explain: "The task moves to the “Closed” group, at the bottom of the board. Its history, artifacts and journals are kept. HoneyPot removes the worktrees of its runs, their checkpoints, their session folders, and the hp/ branches already merged into the base branch."
     failed: "%{kind} %{target}: not freed (%{error})"
     freed: "%{kind} %{target}: removed"
-    keeps: "Nothing is lost: an unmerged branch and a worktree with uncommitted changes are kept. You can reopen the task later."
+    keeps: "Nothing is lost: an unmerged branch and a worktree with uncommitted changes are kept. From the “Closed” group you can reopen the task, or delete it for good."
     kept: "%{kind} %{target}: kept, %{reason}"
     kind:
       branch: "Branch"
@@ -484,6 +487,7 @@ ui:
       upload: "the service refused it"
   diff:
     empty: "No change yet."
+    gone: "Nothing left to compare: closing the task removed the checkpoints of this work."
     stats:
       one: "%{files} file · +%{added} −%{removed}"
       other: "%{files} files · +%{added} −%{removed}"
@@ -491,6 +495,7 @@ ui:
     api: "the service refused: %{detail}"
     bad_date: "cannot read the date and time “%{value}” (expected 2026-12-02 09:00)"
     bad_response: "unexpected answer from the service (%{detail})"
+    internal: "the service ran into an unexpected problem"
     loading: "loading…"
     not_found: "not found: %{what}"
     unauthorized: "the service refused the token (check the token file or --token)"
@@ -1561,6 +1566,7 @@ api.error.invalid_stall_alerts: "the stall alert settings are out of range"
 "ui.board.group.later": "For later"
 "ui.board.group.done_today": "Finished today"
 "ui.board.group.done_earlier": "Finished earlier"
+"ui.board.group.closed": "Closed"
 "ui.board.proposed.one": "%{n} proposed by an agent"
 "ui.board.proposed.other": "%{n} proposed by agents"
 "ui.board.title.none": "No task in progress"

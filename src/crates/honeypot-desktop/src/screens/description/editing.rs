@@ -172,9 +172,9 @@ pub(super) fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
                     if let Some(task) = st.task.clone() {
                         st.closed.insert(task);
                     }
-                    shell.store.error = Some(tr("ui.description.read_only").to_string());
+                    shell.store.error = Some(tr("ui.description.read_only").to_string().into());
                 }
-                Err(error) => shell.store.error = Some(error.to_string()),
+                Err(error) => shell.store.error = Some(error.into()),
             }
             cx.notify();
         },

@@ -59,6 +59,8 @@ pub struct CockpitState {
     log_scroll: UniformListScrollHandle,
     log_focus: FocusHandle,
     diff_lines: Vec<DiffLine>,
+    /// Closing the task removed what the changes are compared with.
+    diff_gone: bool,
     diff_colors: CodeColors,
     diff_scroll: UniformListScrollHandle,
     /// Name and text of the artifact being read.
@@ -122,6 +124,7 @@ impl CockpitState {
             log_scroll: UniformListScrollHandle::new(),
             log_focus: cx.focus_handle(),
             diff_lines: vec![],
+            diff_gone: false,
             diff_colors: CodeColors::default(),
             diff_scroll: UniformListScrollHandle::new(),
             artifact: None,
@@ -214,7 +217,12 @@ impl CockpitState {
         self.entries = store.keep(log).unwrap_or_default();
         self.rows = self.entries.iter().map(viewmodel::log_row).collect();
         let diff = store.client.diff(&id);
-        let diff = store.keep(diff).unwrap_or_default();
+        self.diff_gone = matches!(&diff, Err(ClientError::Api { code, .. }) if code == "diff_gone");
+        let diff = if self.diff_gone {
+            Default::default()
+        } else {
+            store.keep(diff).unwrap_or_default()
+        };
         self.diff_lines = viewmodel::flatten_diff(&diff);
         if self.diff_lines != old_lines {
             self.diff_colors = CodeColors::of_diff(&diff);

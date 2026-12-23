@@ -24,17 +24,20 @@ pub enum Group {
     DoneToday,
     /// Finished before today, or closed.
     DoneEarlier,
+    /// Closed by the human (§8): put away, to reopen or to delete.
+    Closed,
 }
 
 impl Group {
     /// In display order: the place of a group here is its place in the preferences of the app.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::YourTurn,
         Self::Moving,
         Self::Waiting,
         Self::Later,
         Self::DoneToday,
         Self::DoneEarlier,
+        Self::Closed,
     ];
 
     pub fn title_key(self) -> &'static str {
@@ -45,6 +48,7 @@ impl Group {
             Self::Later => "ui.board.group.later",
             Self::DoneToday => "ui.board.group.done_today",
             Self::DoneEarlier => "ui.board.group.done_earlier",
+            Self::Closed => "ui.board.group.closed",
         }
     }
 }
@@ -85,6 +89,7 @@ pub struct Board {
     pub proposals: Vec<Decision>,
     pub done_today: Vec<Row>,
     pub done_earlier: Vec<Row>,
+    pub closed: Vec<Row>,
 }
 
 impl Board {
@@ -96,6 +101,7 @@ impl Board {
             Group::Later => &self.later,
             Group::DoneToday => &self.done_today,
             Group::DoneEarlier => &self.done_earlier,
+            Group::Closed => &self.closed,
         }
     }
 
@@ -160,6 +166,7 @@ pub fn board(
             Group::Later => board.later.push(row),
             Group::DoneToday => board.done_today.push(row),
             Group::DoneEarlier => board.done_earlier.push(row),
+            Group::Closed => board.closed.push(row),
         }
     }
     // Overdue first, then the oldest request.
@@ -184,6 +191,9 @@ pub fn board(
     for rows in [&mut board.done_today, &mut board.done_earlier] {
         rows.sort_by_key(|row| std::cmp::Reverse(row.task.updated_at));
     }
+    board
+        .closed
+        .sort_by_key(|row| std::cmp::Reverse(row.task.closed_at));
     board.proposals = inbox
         .iter()
         .filter(|d| matches!(d.body, DecisionBody::TaskProposal { .. }))
@@ -226,7 +236,7 @@ fn row(
     let finished = matches!(task.column, KanbanColumn::Done | KanbanColumn::Cancelled);
 
     let (group, sentence, tone) = if task.closed_at.is_some() {
-        (Group::DoneEarlier, tr("ui.board.say.closed"), Tone::Plain)
+        (Group::Closed, tr("ui.board.say.closed"), Tone::Plain)
     } else if let Some(first) = yours.first() {
         let tone = match &first.body {
             DecisionBody::StepFailure { .. } => Tone::Alert,
@@ -287,6 +297,7 @@ fn row(
             &[("time", viewmodel::local_clock(task.updated_at))],
         ),
         Group::YourTurn if !yours.is_empty() => viewmodel::format_duration(yours[0].minutes_ago),
+        Group::Closed => span(task.closed_at.unwrap_or(task.updated_at), now),
         Group::Moving => span(started.unwrap_or(task.created_at), now),
         _ => span(task.updated_at, now),
     };
@@ -407,7 +418,7 @@ pub fn decision_text(decision: &Decision) -> String {
 /// The part done and its words.
 fn progress(task: &BoardTask, group: Group) -> (f32, String) {
     match group {
-        Group::DoneToday | Group::DoneEarlier => {
+        Group::DoneToday | Group::DoneEarlier | Group::Closed => {
             let key = if task.column == KanbanColumn::Cancelled {
                 "ui.board.progress.cancelled"
             } else if task.status.is_none() {
@@ -591,6 +602,25 @@ mod tests {
             .take_while(|r| r.tone == Tone::Alert)
             .count();
         assert!(b.moving[alerts..].iter().all(|r| r.tone == Tone::Plain));
+    }
+
+    #[test]
+    fn a_closed_task_has_its_own_group() {
+        let mut data = data();
+        let now = Timestamp::now();
+        let ago = |hours: i64| now - jiff::Span::new().hours(hours);
+        let ended: Vec<usize> = (0..data.tasks.len())
+            .filter(|ix| data.tasks[*ix].column == KanbanColumn::Done)
+            .take(2)
+            .collect();
+        data.tasks[ended[0]].closed_at = Some(ago(2));
+        data.tasks[ended[1]].closed_at = Some(ago(1));
+        let b = view(&data, None);
+        // The last one closed comes first.
+        let expected = [ended[1], ended[0]].map(|ix| data.tasks[ix].id.as_str());
+        assert_eq!(ids(&b.closed), expected);
+        assert!(b.done_today.iter().all(|r| r.task.closed_at.is_none()));
+        assert!(b.done_earlier.iter().all(|r| r.task.closed_at.is_none()));
     }
 
     #[test]

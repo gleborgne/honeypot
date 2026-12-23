@@ -8,7 +8,7 @@ use super::page_parts::{SIDE, column, older, segment_line};
 use super::state::message_box;
 use super::{documents, open_tab, reload, talk};
 use crate::app::{Route, Shell};
-use crate::screens::{conversation, lifecycle, prepare};
+use crate::screens::{close_task, conversation, delete_task, lifecycle, prepare};
 use honeypot_client::Decision;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -71,6 +71,8 @@ pub(super) fn render(
                 .cockpit
                 .exec
                 .clone()
+                // Closed, the task cannot be resumed: nothing to explain.
+                .filter(|_| row.task.closed_at.is_none())
                 .and_then(|exec| lifecycle::reason_panel(shell, &exec, cx)),
         );
     for ask in asks {
@@ -159,31 +161,20 @@ fn progress(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
 fn actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
     let mut bar = div().flex().flex_none().items_center().gap_2();
     if row.task.closed_at.is_some() {
-        let (project, task) = (
-            row.task
-                .project()
-                .cloned()
-                .unwrap_or_else(|| honeypot_client::api::NO_PROJECT.into()),
-            row.task.id.clone(),
-        );
+        let (project, task) = (close_task::project_of(&row.task), row.task.id.clone());
         return Some(
             bar.child(
-                button_with_icon(
+                square_button(
                     "reopen-task",
                     AppIcon::Reopen,
-                    tr("ui.icons.reopen"),
-                    BtnKind::Secondary,
+                    vec![tr("ui.icons.reopen")],
+                    SquareKind::Outline,
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    crate::screens::close_task::reopen(
-                        this,
-                        project.clone(),
-                        task.clone(),
-                        window,
-                        cx,
-                    );
+                    close_task::reopen(this, project.clone(), task.clone(), window, cx);
                 })),
-            ),
+            )
+            .child(delete_task::delete_icon(&row.task.id, &row.task.title, cx)),
         );
     }
     let card = shell.store.task(&row.task.id)?;

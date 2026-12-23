@@ -58,7 +58,7 @@ fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         move |shell, result, window, cx| {
             let refused = result.err();
             if let Some(error) = &refused {
-                shell.store.error = Some(error.to_string());
+                shell.store.error = Some(error.clone().into());
             }
             let st = &mut shell.prepare;
             if st.task.as_ref() != Some(&task) {
@@ -106,7 +106,7 @@ pub(super) fn sync(
                 move |client| client.change_task(&previous, change),
                 |shell, result, _, _| {
                     if let Err(error) = result {
-                        shell.store.error = Some(error.to_string());
+                        shell.store.error = Some(error.into());
                     }
                 },
             );

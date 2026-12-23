@@ -225,11 +225,7 @@ impl ServiceClient for MockClient {
 
     fn execution(&self, task: &TaskId) -> ClientResult<Option<ExecutionView>> {
         let s = self.lock();
-        let card = s
-            .tasks
-            .iter()
-            .find(|t| &t.id == task)
-            .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
+        let (card, _) = s.card(task)?;
         let Some(status) = card.status else {
             return Ok(None);
         };

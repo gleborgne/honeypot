@@ -32,6 +32,7 @@
 //!   (nothing shown), `concierge-settings`, `concierge-settings-new` (no agent file yet),
 //!   `concierge-settings-error` (an agent file that does not read).
 //! - Menus: `menu-project` (the project switcher, open).
+//! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the

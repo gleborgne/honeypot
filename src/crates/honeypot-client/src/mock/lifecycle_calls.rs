@@ -6,11 +6,7 @@ use honeypot_core::{ExecutionId, ExecutionStatus, TaskId};
 impl LifecycleClient for MockClient {
     fn task_info(&self, task: &TaskId) -> ClientResult<TaskInfo> {
         let s = self.lock();
-        let card = s
-            .tasks
-            .iter()
-            .find(|t| &t.id == task)
-            .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
+        let (card, _) = s.card(task)?;
         let (description, criteria) = s.details.get(task).cloned().unwrap_or_else(|| {
             (
                 format!(
@@ -59,11 +55,7 @@ impl LifecycleClient for MockClient {
         execution: &ExecutionId,
     ) -> ClientResult<ExecutionView> {
         let s = self.lock();
-        let card = s
-            .tasks
-            .iter()
-            .find(|t| &t.id == task)
-            .ok_or_else(|| ClientError::NotFound(task.to_string()))?;
+        let (card, _) = s.card(task)?;
         if execution.as_str() == OLDER_EXEC && task.as_str() == "t-journal" {
             let mut older = card.clone();
             older.steps_done = 2;

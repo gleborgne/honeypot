@@ -293,7 +293,7 @@ fn finish(
         Ok(outcome) => outcome,
         Err(error) => {
             // Nothing exists: the form stays as it was.
-            shell.store.error = Some(error.to_string());
+            shell.store.error = Some(error.into());
             cx.notify();
             return;
         }
@@ -312,7 +312,7 @@ fn finish(
         description::fail(shell, &outcome.task, file, reason);
     }
     if let Some(Err(error)) = &outcome.launched {
-        shell.store.error = Some(error.to_string());
+        shell.store.error = Some(error.clone().into());
     }
     shell.store.refresh();
     // The human may have gone elsewhere meanwhile: they stay there.

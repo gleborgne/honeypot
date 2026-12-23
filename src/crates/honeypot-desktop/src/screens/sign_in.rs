@@ -156,7 +156,7 @@ fn in_progress(
         )
         .on_click(cx.listener(move |shell, _, _, cx| {
             if let Err(error) = crate::opener::open_url(&url) {
-                shell.store.error = Some(error);
+                shell.store.error = Some(error.into());
             }
             cx.notify();
         }));

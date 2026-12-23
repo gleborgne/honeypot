@@ -15,7 +15,7 @@ pub fn group_color(group: Group) -> u32 {
         Group::YourTurn => theme::ACCENT,
         Group::Moving => theme::RUNNING,
         Group::Waiting => theme::TEXT_SUBTLE,
-        Group::Later => theme::BORDER_STRONG,
+        Group::Later | Group::Closed => theme::BORDER_STRONG,
         Group::DoneToday | Group::DoneEarlier => theme::SUCCESS,
     }
 }

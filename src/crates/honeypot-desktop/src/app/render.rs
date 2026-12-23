@@ -11,7 +11,6 @@ use crate::screens::{
     sign_in, thread,
 };
 use crate::service_process::ServiceState;
-use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 
@@ -97,41 +96,7 @@ impl Render for Shell {
             }
         };
         root = root.child(self.header(cx));
-        // A lost connection explains the other errors: it is shown alone.
-        let store = &self.store;
-        let refused = store.connection.is_none() && store.error.is_some();
-        let banner = match (&store.connection, &store.error, &store.read_error) {
-            (Some(reason), _, _) => Some(format!("{} {reason}", tr("ui.app.connection_lost"))),
-            (None, Some(error), _) => Some(error.clone()),
-            (None, None, Some(error)) => Some(format!("{} {error}", tr("ui.app.service_error"))),
-            (None, None, None) => None,
-        };
-        if let Some(text) = banner {
-            root = root.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_4()
-                    .py(px(6.))
-                    .bg(c(theme::DANGER_BG))
-                    .text_color(c(theme::DANGER))
-                    .text_size(px(theme::TEXT_SECONDARY))
-                    .child(div().flex_1().min_w_0().child(text))
-                    .children(refused.then(|| {
-                        icon_button(
-                            "dismiss-banner",
-                            AppIcon::Close,
-                            tr("ui.lifecycle.notice.dismiss"),
-                            IconBtnKind::Ghost,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.store.error = None;
-                            cx.notify();
-                        }))
-                    })),
-            );
-        }
+        root = root.children(super::banner::render(&self.store, cx));
         root = root.children(sign_in::render(self, window, cx));
         root = root.child(div().flex_1().min_h_0().child(body));
         if self.project_menu {

@@ -137,7 +137,7 @@ fn add_images(shell: &mut Shell, to: &WriteTo, images: Vec<Result<ImageAttachmen
             Err(why) => Some(why),
         };
         if let Some(why) = refused {
-            shell.store.error = Some(why);
+            shell.store.error = Some(why.into());
         }
     }
 }

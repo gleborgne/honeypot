@@ -26,6 +26,7 @@ pub mod project_form;
 pub mod project_learned;
 pub mod remove_project;
 pub mod review;
+pub mod row_actions;
 pub mod settings;
 pub mod sign_in;
 pub mod thread;

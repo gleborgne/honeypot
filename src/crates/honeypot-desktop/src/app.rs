@@ -18,6 +18,7 @@ use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::i18n::trf;
 
+mod banner;
 mod header;
 mod navigation;
 mod projects;

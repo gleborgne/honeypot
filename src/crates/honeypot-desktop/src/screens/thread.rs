@@ -416,6 +416,7 @@ pub fn default_task(shell: &Shell) -> Option<TaskId> {
         Group::Later,
         Group::DoneToday,
         Group::DoneEarlier,
+        Group::Closed,
     ]
     .into_iter()
     .find_map(|group| board.rows(group).first().map(|row| row.task.id.clone()))

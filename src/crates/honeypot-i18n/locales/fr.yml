@@ -142,6 +142,7 @@ api:
     bad_request: "requête invalide"
     empty_title: "le titre est vide"
     forbidden_origin: "l'en-tête Origin n'est pas une adresse locale"
+    diff_gone: "la comparaison n’est plus possible : fermer la tâche a effacé ses points de reprise"
     internal: "erreur interne du service"
     invalid: "requête invalide"
     invalid_artifact_name: "nom d'artefact invalide"
@@ -322,6 +323,8 @@ ui:
   app:
     connection_lost: "Connexion au service perdue, nouvelle tentative…"
     service_error: "Erreur du service :"
+    show_detail: "Voir le détail"
+    hide_detail: "Masquer le détail"
   artifact:
     by_engine: "moteur"
     by_you: "toi"
@@ -409,10 +412,10 @@ ui:
     cancel: "La garder ouverte"
     confirm: "Fermer la tâche"
     done: "La tâche est fermée. Ce qui a été libéré et ce qui a été gardé :"
-    explain: "La tâche quitte le kanban et les listes de tâches. Son historique, ses artefacts et ses journaux sont conservés. HoneyPot supprime les worktrees de ses exécutions, leurs points de reprise, leurs dossiers de session et les branches hp/ déjà fusionnées dans la branche de base."
+    explain: "La tâche passe dans le groupe « Fermées », en bas du tableau. Son historique, ses artefacts et ses journaux sont conservés. HoneyPot supprime les worktrees de ses exécutions, leurs points de reprise, leurs dossiers de session et les branches hp/ déjà fusionnées dans la branche de base."
     failed: "%{kind} %{target} : non libéré (%{error})"
     freed: "%{kind} %{target} : supprimé"
-    keeps: "Rien n’est perdu : une branche non fusionnée et un worktree avec des modifications non commitées sont gardés. Tu pourras rouvrir la tâche plus tard."
+    keeps: "Rien n’est perdu : une branche non fusionnée et un worktree avec des modifications non commitées sont gardés. Depuis le groupe « Fermées », tu pourras rouvrir la tâche, ou la supprimer pour de bon."
     kept: "%{kind} %{target} : gardé, %{reason}"
     kind:
       branch: "Branche"
@@ -484,6 +487,7 @@ ui:
       upload: "le service l'a refusé"
   diff:
     empty: "Pas encore de changement."
+    gone: "Plus rien à comparer : fermer la tâche a effacé les points de reprise de ce travail."
     stats:
       one: "%{files} fichier · +%{added} −%{removed}"
       other: "%{files} fichiers · +%{added} −%{removed}"
@@ -491,6 +495,7 @@ ui:
     api: "le service a refusé : %{detail}"
     bad_date: "impossible de lire la date et l’heure « %{value} » (attendu : 2026-12-02 09:00)"
     bad_response: "réponse inattendue du service (%{detail})"
+    internal: "le service a rencontré un problème imprévu"
     loading: "chargement…"
     not_found: "introuvable : %{what}"
     unauthorized: "le service a refusé le jeton (vérifie le fichier du jeton ou --token)"
@@ -1561,6 +1566,7 @@ ui.settings.no_project.title: "Aucun projet pour l'instant"
 "ui.board.group.later": "Pour plus tard"
 "ui.board.group.done_today": "Finies aujourd'hui"
 "ui.board.group.done_earlier": "Finies plus tôt"
+"ui.board.group.closed": "Fermées"
 "ui.board.proposed.one": "%{n} proposée par un agent"
 "ui.board.proposed.other": "%{n} proposées par des agents"
 "ui.board.title.none": "Aucune tâche en cours"

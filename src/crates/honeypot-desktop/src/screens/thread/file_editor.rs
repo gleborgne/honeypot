@@ -213,7 +213,7 @@ fn saved(
         .and_then(|page| page.draft.as_mut())
     else {
         if let Err(error) = result {
-            shell.store.error = Some(error.to_string());
+            shell.store.error = Some(error.into());
         }
         return;
     };
@@ -230,7 +230,7 @@ fn saved(
             }
         }
         Err(ClientError::Api { code, .. }) if code == "file_changed" => draft.refused = true,
-        Err(error) => shell.store.error = Some(error.to_string()),
+        Err(error) => shell.store.error = Some(error.into()),
     }
 }
 

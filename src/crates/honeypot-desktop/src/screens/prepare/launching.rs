@@ -136,7 +136,7 @@ pub(super) fn launch(
                         shell.open_task(&id, window, cx);
                     }
                 }
-                Err(error) => shell.store.error = Some(error.to_string()),
+                Err(error) => shell.store.error = Some(error.into()),
             }
             cx.notify();
         },
