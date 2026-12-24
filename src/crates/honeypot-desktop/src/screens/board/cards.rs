@@ -5,6 +5,7 @@ use gpui_kit::*;
 
 use super::{Ruler, counts, group_color, mono_label};
 use crate::app::{Route, Shell};
+use crate::screens::task_tip::with_task_tip_under;
 use crate::screens::{decisions, lifecycle};
 use honeypot_client::{ControlAction, Decision, DecisionBody, TaskCard};
 use honeypot_ui::components::*;
@@ -42,11 +43,18 @@ pub(super) fn columns(content: f32) -> u16 {
     }
 }
 
-pub(super) fn grid(rows: &[Row], content: f32, ruler: &Ruler, cx: &mut Context<Shell>) -> Div {
+pub(super) fn grid(
+    shell: &Shell,
+    rows: &[Row],
+    content: f32,
+    ruler: &Ruler,
+    cx: &mut Context<Shell>,
+) -> Div {
     let mut cards = div().grid().grid_cols(columns(content)).gap(px(14.));
     for (ix, row) in rows.iter().enumerate() {
         let first = ix < usize::from(columns(content));
-        cards = cards.child(card(row, first.then_some((ruler, ix)), cx));
+        let view = card(row, first.then_some((ruler, ix)), cx);
+        cards = cards.child(with_task_tip_under(view, row, shell));
     }
     cards
 }

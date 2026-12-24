@@ -10,6 +10,7 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::decisions;
 use crate::screens::launch::LaunchDialog;
+use crate::screens::task_tip::with_task_tip_under;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -31,7 +32,7 @@ pub(super) fn drawer(
     let body = prefs::group_open(Group::Later).then(|| {
         let mut grid = div().grid().grid_cols(columns(content)).gap_2();
         for row in rows {
-            grid = grid.child(draft(row, cx));
+            grid = grid.child(with_task_tip_under(draft(row, cx), row, shell));
         }
         let mut proposed = div()
             .flex()

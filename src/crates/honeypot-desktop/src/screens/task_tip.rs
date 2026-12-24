@@ -1,5 +1,6 @@
-//! The card shown when the pointer rests on a task of the list or of the rail. It opens beside the
-//! task, so that it never covers the buttons of the list.
+//! The card shown when the pointer rests on a task: in the list and the rail of the Thread, and on
+//! the Board. It opens beside a narrow task and under a wide one, so that it does not cover the
+//! buttons of the task.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -18,42 +19,75 @@ const WIDTH: f32 = 400.;
 /// Between the task and the card.
 const GAP: f32 = 8.;
 
+enum Place {
+    /// On the right of the task, this far from the pointer.
+    Beside(Pixels),
+    /// Under this part of the window, or above it when there is more room there.
+    Under(Bounds<Pixels>),
+}
+
 struct TaskTip {
     preview: TaskPreview,
-    /// From the pointer to the place of the card.
-    offset: Pixels,
+    place: Place,
 }
 
 impl Render for TaskTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .pl(self.offset)
-            .font_family(theme::sans())
-            .child(body(&self.preview))
+        let card = body(&self.preview);
+        let tip = div().font_family(theme::sans());
+        match self.place {
+            Place::Beside(offset) => tip.pl(offset).child(card),
+            Place::Under(target) => tip.child(
+                anchored()
+                    .attach(target, Anchor::BottomLeft)
+                    .anchor(Anchor::TopLeft)
+                    .offset(point(Pixels::ZERO, px(GAP)))
+                    .child(card),
+            ),
+        }
     }
 }
 
 /// Shows the preview of `row` beside `element` when the pointer rests on it. A button inside keeps
 /// its own tooltip: GPUI shows the innermost one.
-pub(super) fn with_task_tip(element: Stateful<Div>, row: &Row, shell: &Shell) -> Stateful<Div> {
-    let preview = task_preview(row, |id| shell.store.project_name(id));
+pub fn with_task_tip(element: Stateful<Div>, row: &Row, shell: &Shell) -> Stateful<Div> {
     // GPUI places a tooltip from the pointer: the right edge of the element says how far to push.
-    let right = Rc::new(Cell::new(Pixels::ZERO));
-    let measured = right.clone();
+    with_tip(element, row, shell, |bounds, pointer| {
+        Place::Beside((bounds.right() - pointer.x).max(Pixels::ZERO) + px(GAP))
+    })
+}
+
+/// The same for an element that leaves no room beside it, as on the Board: the card opens under
+/// it, at the pointer, or above it at the bottom of the window.
+pub fn with_task_tip_under(element: Stateful<Div>, row: &Row, shell: &Shell) -> Stateful<Div> {
+    with_tip(element, row, shell, |bounds, pointer| {
+        Place::Under(Bounds::new(
+            point(pointer.x, bounds.top()),
+            size(Pixels::ZERO, bounds.size.height),
+        ))
+    })
+}
+
+fn with_tip(
+    element: Stateful<Div>,
+    row: &Row,
+    shell: &Shell,
+    place: fn(Bounds<Pixels>, Point<Pixels>) -> Place,
+) -> Stateful<Div> {
+    let preview = task_preview(row, |id| shell.store.project_name(id));
+    let bounds = Rc::new(Cell::new(Bounds::default()));
+    let measured = bounds.clone();
     element
         .relative()
         .child(
-            canvas(
-                move |bounds, _, _| measured.set(bounds.right()),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .inset_0(),
+            canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
+                .absolute()
+                .inset_0(),
         )
         .tooltip(move |window, cx| {
-            let offset = (right.get() - window.mouse_position().x).max(Pixels::ZERO) + px(GAP);
+            let place = place(bounds.get(), window.mouse_position());
             let preview = preview.clone();
-            cx.new(|_| TaskTip { preview, offset }).into()
+            cx.new(|_| TaskTip { preview, place }).into()
         })
 }
 

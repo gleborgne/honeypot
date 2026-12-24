@@ -96,6 +96,8 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **Actions on a task**, in the task list of the Thread and on the rows of the Board: small grey icons
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first.
+- Resting the pointer on any task (card, row or draft) opens the same light card as in the task
+  list of the Thread, under the task, or above it at the bottom of the window.
 - **For later** is a drawer at the bottom, outside the scroll: one line when folded, half of the page
   at most when open. It holds the tasks not started (the last line written in them, how long ago,
   a launch icon), then the tasks the agents propose. The age reads "just now" or "5 min ago", never

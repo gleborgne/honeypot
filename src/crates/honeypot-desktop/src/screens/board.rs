@@ -10,6 +10,7 @@ use jiff::Timestamp;
 
 use crate::app::Shell;
 use crate::prefs;
+use crate::screens::task_tip::with_task_tip_under;
 use crate::screens::{concierge, new_task, row_actions};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
@@ -111,8 +112,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .then(|| cards::resume_all(shell, rows, cx))
             .flatten();
         let body = prefs::group_open(group).then(|| match group {
-            Group::DoneToday | Group::DoneEarlier | Group::Closed => table(rows, content, cx),
-            _ => cards::grid(rows, content, &ruler, cx),
+            Group::DoneToday | Group::DoneEarlier | Group::Closed => {
+                table(shell, rows, content, cx)
+            }
+            _ => cards::grid(shell, rows, content, &ruler, cx),
         });
         page = page.child(
             div()
@@ -238,7 +241,7 @@ pub fn counts(task: &BoardTask) -> Div {
 
 // ---------------------------------------------------------------- finished tasks
 
-fn table(rows: &[Row], content: f32, cx: &mut Context<Shell>) -> Div {
+fn table(shell: &Shell, rows: &[Row], content: f32, cx: &mut Context<Shell>) -> Div {
     let mut list = div()
         .flex()
         .flex_col()
@@ -248,7 +251,8 @@ fn table(rows: &[Row], content: f32, cx: &mut Context<Shell>) -> Div {
         .border_color(c(theme::BORDER))
         .rounded(theme::radius_section());
     for (ix, row) in rows.iter().enumerate() {
-        list = list.child(divided(row_view(row, content, cx), ix > 0));
+        let view = with_task_tip_under(row_view(row, content, cx), row, shell);
+        list = list.child(divided(view, ix > 0));
     }
     list
 }
@@ -265,7 +269,6 @@ fn row_view(row: &Row, content: f32, cx: &mut Context<Shell>) -> Stateful<Div> {
     let task = &row.task;
     let id = task.id.clone();
     let sentence = div()
-        .id(format!("say-{}", task.id))
         .flex()
         .flex_1()
         .min_w_0()
@@ -315,7 +318,7 @@ fn row_view(row: &Row, content: f32, cx: &mut Context<Shell>) -> Stateful<Div> {
             )
             .child(mono_label(linked_text(task)).flex_shrink_0()),
     )
-    .child(with_tooltip(sentence, row.sentence.clone().into()))
+    .child(sentence)
     .child(
         div()
             .flex()

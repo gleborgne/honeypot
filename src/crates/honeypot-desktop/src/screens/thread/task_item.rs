@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use gpui_kit::*;
 
-use super::task_tip::with_task_tip;
 use crate::app::Shell;
 use crate::screens::board::{counts, group_color, mono_label};
+use crate::screens::task_tip::with_task_tip;
 use crate::screens::{decisions, row_actions};
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;

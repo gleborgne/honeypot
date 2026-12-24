@@ -5,10 +5,10 @@ use gpui_kit::*;
 
 use super::board;
 use super::task_list::{frame, in_rail};
-use super::task_tip::with_task_tip;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::group_color;
+use crate::screens::task_tip::with_task_tip;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};

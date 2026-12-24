@@ -53,7 +53,6 @@ mod talk;
 mod task_item;
 mod task_list;
 mod task_rail;
-mod task_tip;
 mod terminal;
 mod terminal_mouse;
 mod terminal_screen;
