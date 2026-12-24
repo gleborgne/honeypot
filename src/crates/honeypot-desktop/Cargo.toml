@@ -58,10 +58,16 @@ jiff = "=1.0.3"
 image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }
 
 [target.'cfg(windows)'.dependencies]
-# The title bar of the window in the colors of the theme (`appearance.rs`). Both are already in the
-# lock through GPUI.
+# The title bar of the window in the colors of the theme (`appearance.rs`), and who the app is for
+# Windows (`identity.rs`). Both are already in the lock through GPUI.
 raw-window-handle = "=0.6.2"
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
 
 [build-dependencies]
 # Windows icon resource (window, taskbar, .exe). See build.rs.

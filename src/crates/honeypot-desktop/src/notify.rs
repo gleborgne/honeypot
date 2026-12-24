@@ -254,16 +254,22 @@ fn finished_toast(lang: &str, card: &TaskCard) -> Toast {
 /// the freedesktop D-Bus service on Linux.
 ///
 /// Windows: a toast needs an AppUserModelID. An unpackaged exe has none registered, and a toast
-/// sent under an unknown id is dropped silently. `notify-rust` therefore uses the id of Windows
-/// PowerShell, which is always registered: the toast shows and works, but its source line reads
-/// "Windows PowerShell". A proper id needs a Start Menu shortcut carrying it (installer work).
+/// sent under an unknown id is dropped silently. The installer registers one ([`identity::toast_id`]).
+/// Without it, `notify-rust` uses the id of Windows PowerShell, which is always registered: the
+/// toast shows and works, but its source line reads "Windows PowerShell".
+///
+/// [`identity::toast_id`]: crate::identity::toast_id
 pub struct OsNotifier;
 
 impl Notifier for OsNotifier {
     fn show(&self, toast: &Toast) -> Result<(), String> {
-        notify_rust::Notification::new()
-            .summary(&toast.title)
-            .body(&toast.body)
+        let mut notification = notify_rust::Notification::new();
+        notification.summary(&toast.title).body(&toast.body);
+        #[cfg(windows)]
+        if let Some(id) = crate::identity::toast_id() {
+            notification.app_id(id);
+        }
+        notification
             .show()
             .map(|_| ())
             .map_err(|error| error.to_string())

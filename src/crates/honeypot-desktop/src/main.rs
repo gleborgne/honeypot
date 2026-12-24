@@ -61,6 +61,10 @@
 //! `--window 1280x760` sets the initial window size in logical pixels (dev aid, to capture the
 //! screens at several sizes). Without it the window opens at 1360x860.
 
+// The installed app is a window, without the black console window behind it. A debug build keeps
+// the console, for its messages.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod appearance;
 mod code_colors;
@@ -70,6 +74,7 @@ mod editor;
 mod focus;
 mod harness_check;
 mod harness_models;
+mod identity;
 mod notify;
 mod opener;
 mod prefs;
@@ -274,6 +279,7 @@ fn init_language(lang: Option<&str>) {
 }
 
 fn main() {
+    identity::declare();
     let mut args = parse_args();
     init_language(args.lang.as_deref());
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
