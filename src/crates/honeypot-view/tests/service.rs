@@ -172,6 +172,7 @@ fn fake_flow() -> LaunchOptions {
         orchestration: "fake-flow".into(),
         mode: WorkMode::Worktree,
         repos: Vec::new(),
+        engine: None,
     }
 }
 

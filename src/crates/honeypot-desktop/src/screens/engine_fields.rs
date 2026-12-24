@@ -16,6 +16,7 @@ use honeypot_view::engine_choice::{self, EffortNote};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelPlace {
     Agent,
+    NewTask,
     ConciergeNew,
     Concierge,
     Chat,

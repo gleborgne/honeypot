@@ -168,7 +168,12 @@ impl HttpClient {
         let repos = (!options.repos.is_empty()).then(|| options.repos.clone());
         let exec: ApiExecution = self.post(
             &format!("/tasks/{}/executions", segment(task.as_str())),
-            &json!({ "orchestration": options.orchestration, "mode": mode, "repos": repos }),
+            &json!({
+                "orchestration": options.orchestration,
+                "mode": mode,
+                "repos": repos,
+                "engine": options.engine,
+            }),
         )?;
         Ok(exec.id)
     }

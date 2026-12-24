@@ -68,6 +68,38 @@ async fn one_agent_runs_a_task_without_a_recipe() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_launch_chooses_the_model_and_the_effort_of_its_agent() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("With another model").await;
+    let path = format!("/tasks/{task}/executions");
+    let body = |orchestration: &str, model: &str| {
+        json!({
+            "orchestration": orchestration,
+            "engine": { "model": model, "effort": "high" },
+        })
+    };
+    for (orchestration, model, code) in [
+        ("agent:fake-analyst", "--danger", "invalid_model"),
+        ("fake-flow", "opus", "engine_of_recipe"),
+    ] {
+        let (status, error) = service
+            .call(Method::POST, &path, Some(body(orchestration, model)))
+            .await;
+        assert!(status.is_client_error(), "{error}");
+        assert_eq!(error["error"]["code"], code);
+    }
+    let run = service
+        .post(&path, body("agent:fake-analyst", "opus"))
+        .await;
+    let run = run["id"].as_str().unwrap();
+    service.wait_for_inbox().await;
+    let view = service.get(&format!("/executions/{run}")).await;
+    let agent = &view["step_agents"]["work"][0];
+    assert_eq!(agent["model"], "opus", "{view}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pause_resume_rewind_and_cancel_a_step() {
     let env = Env::new();
     let service = env.start();

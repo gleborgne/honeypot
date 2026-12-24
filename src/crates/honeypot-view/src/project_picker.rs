@@ -1,6 +1,8 @@
 //! Choosing groups and projects: the lines of the menu that links them to a task, and the
 //! places a group or a project can move to.
 
+use std::collections::HashSet;
+
 use honeypot_client::{Links, ProjectSummary};
 use honeypot_core::{GroupId, ProjectId, ProjectTree};
 
@@ -24,14 +26,26 @@ pub struct PickLine {
     /// For a group: how many projects it covers.
     pub projects: usize,
     pub pick: Pick,
+    /// A group that can be folded, and whether it is. `None`: nothing to fold, or a search,
+    /// which shows all it finds.
+    pub folded: Option<bool>,
 }
 
-/// The groups and the projects that match `query`, with the groups they are in.
+/// The groups whose content a menu shows.
+#[derive(Debug, Clone, Copy)]
+pub enum Unfolded<'a> {
+    All,
+    Only(&'a HashSet<GroupId>),
+}
+
+/// The groups and the projects that match `query`, with the groups they are in. Without a query,
+/// only what the `unfolded` groups hold.
 pub fn lines(
     tree: &ProjectTree,
     projects: &[ProjectSummary],
     links: &Links,
     query: &str,
+    unfolded: Unfolded<'_>,
 ) -> Vec<PickLine> {
     let mut found = Vec::new();
     let menu = Menu {
@@ -39,6 +53,7 @@ pub fn lines(
         projects,
         links,
         query,
+        unfolded,
     };
     menu.write(None, 0, false, false, &mut found);
     found
@@ -49,11 +64,20 @@ struct Menu<'a> {
     projects: &'a [ProjectSummary],
     links: &'a Links,
     query: &'a str,
+    unfolded: Unfolded<'a>,
 }
 
 impl Menu<'_> {
     fn matches(&self, name: &str) -> bool {
         self.query.trim().is_empty() || find(name, self.query).is_some()
+    }
+
+    /// `None`: this menu does not fold now.
+    fn folds(&self, group: &GroupId) -> Option<bool> {
+        match self.unfolded {
+            Unfolded::Only(open) if self.query.trim().is_empty() => Some(!open.contains(group)),
+            _ => None,
+        }
     }
 
     fn known(&self, group: &GroupId) -> usize {
@@ -81,15 +105,22 @@ impl Menu<'_> {
             let name = self.tree.name(id).unwrap_or_default().to_owned();
             let chosen = self.links.groups.contains(id);
             let named = within || self.matches(&name);
-            let line = PickLine {
+            let mut line = PickLine {
                 depth,
                 node: Node::Group(id.clone()),
                 name,
                 projects: self.known(id),
                 pick: pick(chosen),
+                folded: None,
             };
             let at = out.len();
             self.write(Some(id), depth + 1, named, covered || chosen, out);
+            if out.len() > at {
+                line.folded = self.folds(id);
+                if line.folded == Some(true) {
+                    out.truncate(at);
+                }
+            }
             if named || out.len() > at {
                 out.insert(at, line);
             }
@@ -109,6 +140,7 @@ impl Menu<'_> {
                     name,
                     projects: 1,
                     pick: pick(self.links.projects.contains(&project.id)),
+                    folded: None,
                 });
             }
         }
@@ -249,7 +281,7 @@ mod tests {
     }
 
     fn names(links: &Links, query: &str) -> Vec<(usize, String, Pick)> {
-        lines(&tree(), &projects(), links, query)
+        lines(&tree(), &projects(), links, query, Unfolded::All)
             .into_iter()
             .map(|l| (l.depth, l.name, l.pick))
             .collect()
@@ -277,6 +309,36 @@ mod tests {
             ]
         );
         assert_eq!(names(&Links::default(), "zzz"), []);
+    }
+
+    #[test]
+    fn groups_stay_folded_until_opened_or_searched() {
+        let shown = |open: &[&str], query: &str| -> Vec<(String, Option<bool>)> {
+            let open: HashSet<GroupId> = open.iter().map(|id| GroupId::from(*id)).collect();
+            let open = Unfolded::Only(&open);
+            lines(&tree(), &projects(), &Links::default(), query, open)
+                .into_iter()
+                .map(|l| (l.name, l.folded))
+                .collect()
+        };
+        let line = |name: &str, folded| (name.to_owned(), folded);
+        assert_eq!(
+            shown(&[], ""),
+            [line("Work", Some(true)), line("solo", None)]
+        );
+        assert_eq!(
+            shown(&["work"], ""),
+            [
+                line("Work", Some(false)),
+                line("Shop", Some(true)),
+                line("api", None),
+                line("solo", None),
+            ]
+        );
+        assert_eq!(
+            shown(&[], "web"),
+            [line("Work", None), line("Shop", None), line("web", None)]
+        );
     }
 
     #[test]
