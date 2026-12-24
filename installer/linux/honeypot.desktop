@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=HoneyPot
+Comment=Orchestrator of coding agents
+Comment[fr]=Orchestrateur d'agents de développement
+Exec=honeypot-desktop
+Icon=honeypot
+Terminal=false
+Categories=Development;
+StartupWMClass=honeypot

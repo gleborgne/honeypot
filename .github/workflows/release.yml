@@ -1,7 +1,7 @@
 name: Release
 
-# A tag `v1.2.3` (pushed by scripts/release.ps1) builds the installer and publishes the release.
-# Started by hand, it only builds: the installer is then a file attached to the run.
+# A tag `v1.2.3` (pushed by scripts/release.ps1) builds the packages and publishes the release.
+# Started by hand, it only builds: the packages are then files attached to the run.
 on:
   push:
     tags: ["v*"]
@@ -15,7 +15,7 @@ jobs:
     name: Windows installer
     runs-on: windows-2025
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
       # Inno Setup is part of the runner image.
@@ -24,19 +24,53 @@ jobs:
         run: scripts/build-installer.ps1
       - uses: actions/upload-artifact@v7
         with:
-          name: installer
+          name: windows
           path: dist/*
           if-no-files-found: error
-      - name: Publish the release
-        if: github.event_name == 'push'
-        shell: pwsh
+
+  linux:
+    name: Linux packages
+    # The oldest system the packages must run on: a program built on a newer one refuses to start there.
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the build libraries
+        run: |
+          sudo apt-get update
+          xargs -a scripts/linux-build-deps.txt sudo apt-get install -y --no-install-recommends
+      - name: Build the packages
+        run: scripts/build-linux-package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  # Only once every package is built: a release is never half there.
+  publish:
+    name: Publish the release
+    if: github.event_name == 'push'
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          $setup = "dist/HoneyPot-$($tag.Substring(1))-windows-x64-setup.exe"
-          if (-not (Test-Path $setup)) { throw "The tag $tag is not the version of the sources: use scripts/release.ps1." }
-          $options = @('--verify-tag', '--generate-notes', '--title', "HoneyPot $($tag.Substring(1))")
-          if ($tag.Contains('-')) { $options += '--prerelease' }
-          gh release create $tag $setup "$setup.sha256" @options
-          if ($LASTEXITCODE) { exit 1 }
+          version=${GITHUB_REF_NAME#v}
+          if [ ! -f "dist/HoneyPot-$version-windows-x64-setup.exe" ]; then
+            echo "The tag $GITHUB_REF_NAME is not the version of the sources: use scripts/release.ps1." >&2
+            exit 1
+          fi
+          options=(--verify-tag --generate-notes --title "HoneyPot $version")
+          case $version in *-*) options+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* "${options[@]}"
