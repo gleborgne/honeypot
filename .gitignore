@@ -14,3 +14,7 @@ Thumbs.db
 
 # Agent worktrees
 /.claude/worktrees/
+
+# The phone page: its packages and its build.
+/src/mobile-web/node_modules/
+/src/mobile-web/dist/

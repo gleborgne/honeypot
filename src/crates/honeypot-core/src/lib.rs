@@ -14,6 +14,7 @@ pub mod groups;
 pub mod harness;
 pub mod ids;
 pub mod launch;
+pub mod mobile;
 pub mod models;
 pub mod plan;
 pub mod projection;

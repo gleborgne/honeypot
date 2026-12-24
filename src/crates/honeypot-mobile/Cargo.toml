@@ -1,0 +1,20 @@
+[package]
+name = "honeypot-mobile"
+description = "The door of the phones: their own listeners, a closed list of routes, pairing and the page."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+honeypot-client.workspace = true
+honeypot-core.workspace = true
+honeypot-i18n.workspace = true
+honeypot-view.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true
+
+[lints]
+workspace = true
