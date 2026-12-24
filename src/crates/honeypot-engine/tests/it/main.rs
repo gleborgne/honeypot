@@ -17,6 +17,7 @@ mod gates_loops;
 mod lanes;
 #[cfg(windows)]
 mod long_paths;
+mod mail_between_runs;
 mod mail_delivery;
 mod mail_races;
 mod mcp_e2e;

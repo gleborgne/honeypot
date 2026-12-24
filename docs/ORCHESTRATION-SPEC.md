@@ -36,7 +36,8 @@ before the service stopped is handled again at the next start.
   of a request that never reached its reader is told, even in another run of the task.
 - Waiting mail comes with the result of the next HoneyPot tool call: 5 whole messages or 2,000
   characters at most, the rest later. Never with a permission request nor with an error.
-- `reply_within` gives a request a deadline. Past it, its author is told once and the Thread shows it.
+- `reply_within` gives a request a deadline. Past it, or when the run of the reader ends
+  first, its author is told once and the Thread shows it.
 - After a restart, unread mail reaches its reader, and `optional` and `early_result` still hold.
 
 **C.**
@@ -45,8 +46,10 @@ before the service stopped is handled again at the next start.
   meanwhile, one at a time, refused when it would close a circle of waits. A question without an
   answer in time shows in the Thread as late.
 - The same facts per agent for the Thread, the task concierge and the global digest (7.1).
-- The message that wakes the task concierge up has a size limit of 8,000 characters, about 2,000
-  tokens (7.3). What is cut says so. A question of an agent keeps the whole description.
+- The message that wakes the task concierge up aims at 8,000 characters, about 2,000 tokens
+  (7.3). Old lines of the thread give way first, then the description, and what is cut says so. It can be
+  longer: news, what the human wrote and the agents at work are never cut. With a question of an agent, the
+  description keeps 6,000 characters instead of 2,000.
 - `write_note` with an audience and a kind (7.4, second layer).
 - Two agents at work that change the same file of the same worktree are told to the human and to the
   concierge (6.3).
@@ -83,7 +86,7 @@ before the service stopped is handled again at the next start.
 - An answer is journaled as received when the tool returns it. If the connection of the agent breaks at
   that very moment, HoneyPot does not know that the agent never saw it. In the same way, a message
   written to the task can reach an agent twice after a crash of the service.
-- A `wait_agent` that starts just after another one brought news is not ended by it.
+- A `wait_agent` that starts more than 250 ms after another one brought news is not ended by it.
 - A question to an agent of another run cannot be waited for (`wait_seconds`).
 
 ### Not done

@@ -4,8 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::execution::AgentTrack;
-use super::{ExecutionState, FileOutcome};
-use crate::AgentRunStatus;
+use super::{ExecutionState, FileOutcome, WaitReason};
 
 /// A file of an agent that others change too.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,15 +24,15 @@ struct Place<'a> {
 
 impl ExecutionState {
     /// The files `agent` changed which another agent at work changed too, its latest first.
-    /// An agent that sleeps or is over does not count: it is not writing.
+    /// An agent that waits for its own agents or is over does not count: it is not writing.
     pub fn shared_files(&self, agent: &str) -> Vec<SharedFile> {
-        let Some(track) = self.agents.get(agent).filter(|t| works(t)) else {
+        let Some(track) = self.agents.get(agent).filter(|_| self.writes(agent)) else {
             return Vec::new();
         };
         let others: Vec<(&String, Vec<Place>)> = self
             .agents
             .iter()
-            .filter(|(id, other)| *id != agent && works(other))
+            .filter(|(id, _)| *id != agent && self.writes(id))
             .map(|(id, other)| (id, written(other).map(|(_, place)| place).collect()))
             .collect();
         let shared = written(track).filter_map(|(path, place)| {
@@ -49,10 +48,12 @@ impl ExecutionState {
         });
         shared.collect()
     }
-}
 
-fn works(track: &AgentTrack) -> bool {
-    track.status.is_live() && track.status != AgentRunStatus::Asleep
+    fn writes(&self, agent: &str) -> bool {
+        let live = self.agents.get(agent).is_some_and(|t| t.status.is_live());
+        let wait = self.agent_wait(agent).map(|w| w.reason);
+        live && wait != Some(WaitReason::Children)
+    }
 }
 
 fn written(track: &AgentTrack) -> impl Iterator<Item = (&str, Place<'_>)> {
@@ -84,10 +85,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::AgentRole;
     use crate::event::ExecutionEvent;
     use crate::projection::Projection;
     use crate::projection::test_util::envelopes;
+    use crate::{AgentRole, AgentRunStatus};
 
     fn agent(id: &str, worktree: Option<&str>) -> Vec<ExecutionEvent> {
         let registered = ExecutionEvent::AgentRegistered {
@@ -152,6 +153,21 @@ mod tests {
         // Who sleeps or is over writes nothing.
         events.push(status("b", AgentRunStatus::Asleep));
         events.push(status("c", AgentRunStatus::Succeeded));
+        assert_eq!(shared(events), []);
+    }
+
+    #[test]
+    fn a_parent_that_waits_for_its_child_is_no_conflict() {
+        let mut events = [agent("a", None), agent("b", None)].concat();
+        events.extend([edit("a", "src/a.rs"), edit("b", "src/a.rs")]);
+        assert_eq!(shared(events.clone()).len(), 1);
+        events.push(ExecutionEvent::ToolCall {
+            step: "build".into(),
+            agent: "a".into(),
+            tool: "mcp__honeypot__wait_agent".into(),
+            input: json!({ "agent": "b" }),
+            call_id: Some("w1".into()),
+        });
         assert_eq!(shared(events), []);
     }
 

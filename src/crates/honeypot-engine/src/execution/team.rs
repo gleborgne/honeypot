@@ -14,7 +14,7 @@ mod wake;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use honeypot_core::ExecutionId;
@@ -41,9 +41,8 @@ pub(crate) const EARLY_NEWS_DELAY: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub(crate) struct Ending {
     claimed: AtomicBool,
-    result: watch::Sender<Option<SubAgentResult>>,
-    /// When the result came, seen from here.
-    at: OnceLock<Instant>,
+    /// The result and when it came. One value: nobody sees one without the other.
+    result: watch::Sender<Option<(Instant, SubAgentResult)>>,
 }
 
 impl Ending {
@@ -51,7 +50,6 @@ impl Ending {
         Self {
             claimed: AtomicBool::new(false),
             result: watch::Sender::new(None),
-            at: OnceLock::new(),
         }
     }
 
@@ -61,12 +59,18 @@ impl Ending {
     }
 
     pub fn publish(&self, result: SubAgentResult) {
-        let _ = self.at.set(Instant::now());
-        self.result.send_replace(Some(result));
+        self.result.send_replace(Some((Instant::now(), result)));
     }
 
     fn at(&self) -> Option<Instant> {
-        self.at.get().copied()
+        self.result.borrow().as_ref().map(|(at, _)| *at)
+    }
+
+    fn result(&self) -> Option<SubAgentResult> {
+        self.result
+            .borrow()
+            .as_ref()
+            .map(|(_, result)| result.clone())
     }
 }
 
@@ -99,7 +103,7 @@ impl Child {
         !self.told
             && !self.needs.optional
             && self.waits == 0
-            && (self.ending.result.borrow().as_ref()).is_some_and(|r| !r.succeeded)
+            && (self.ending.result.borrow().as_ref()).is_some_and(|(_, r)| !r.succeeded)
     }
 
     fn has_ended(&self) -> bool {
@@ -141,16 +145,14 @@ impl Team {
     pub fn running(&self) -> Vec<AgentId> {
         lock(&self.children)
             .iter()
-            .filter(|(_, c)| c.ending.result.borrow().is_none())
+            .filter(|(_, c)| !c.has_ended())
             .map(|(id, _)| id.clone())
             .collect()
     }
 
     /// The result of `child` once it ended. The first `None`: not a child.
     pub fn result(&self, child: &AgentId) -> Option<Option<SubAgentResult>> {
-        lock(&self.children)
-            .get(child)
-            .map(|c| c.ending.result.borrow().clone())
+        lock(&self.children).get(child).map(|c| c.ending.result())
     }
 
     /// A child has just ended, or another agent expects something: the agent may sleep or wait
@@ -204,7 +206,7 @@ impl Team {
             .values_mut()
             .filter(|c| which(c))
             .filter_map(|c| {
-                let result = c.ending.result.borrow().clone()?;
+                let result = c.ending.result()?;
                 c.told = true;
                 Some(result)
             })
@@ -214,7 +216,7 @@ impl Team {
     pub fn has_untold(&self) -> bool {
         lock(&self.children)
             .values()
-            .any(|c| !c.told && c.ending.result.borrow().is_some())
+            .any(|c| !c.told && c.has_ended())
     }
 
     fn by_key(&self, key: &str) -> Option<AgentId> {

@@ -23,6 +23,23 @@ pub(crate) fn is_of_run(author: &str, run: &str) -> bool {
         .is_some_and(|(_, author)| author == run)
 }
 
+/// Writes `notice` in the journal of a run the service left in the middle of its work.
+fn leave(journal: &Journal, from: &str, agent: &str, notice: &NewMail) -> Result<(), EngineError> {
+    if journal.with_state(|state| state.lifecycle == ExecutionStatus::Interrupted) {
+        journal.append(ExecutionEvent::AgentMailSent(AgentMailSent {
+            id: new_message_id(),
+            to: agent.to_owned(),
+            from: from.to_owned(),
+            from_name: "HoneyPot".to_owned(),
+            text: notice.text.clone(),
+            needs_reply: false,
+            reply_to: notice.reply_to.clone(),
+            deadline: None,
+        }))?;
+    }
+    Ok(())
+}
+
 impl ExecutionCtx {
     /// How the agents of the other runs name `agent`.
     pub(super) fn address(&self, agent: &AgentId) -> String {
@@ -91,11 +108,14 @@ impl ExecutionCtx {
         let Some((agent, run)) = address.rsplit_once(OF) else {
             return Ok(());
         };
-        if self.services.execution(&ExecutionId::from(run)).is_some() {
-            return Ok(());
-        }
-        self.leave_for(from, agent, &ExecutionId::from(run), notice)
-            .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))
+        let run = ExecutionId::from(run);
+        let left = match self.services.execution(&run) {
+            // Only there for the human to talk to one of its agents: it may still go on later.
+            Some(open) if !open.is_driven() => leave(&open.journal, from, agent, notice),
+            Some(_) => Ok(()),
+            None => self.leave_for(from, agent, &run, notice),
+        };
+        left.map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))
     }
 
     fn leave_for(
@@ -111,25 +131,40 @@ impl ExecutionCtx {
             return Ok(());
         }
         let journal = Journal::open(&events, run.clone(), self.services.events.clone())?;
-        let waits = journal.with_state(|state| state.lifecycle == ExecutionStatus::Interrupted);
-        if waits {
-            journal.append(ExecutionEvent::AgentMailSent(AgentMailSent {
-                id: new_message_id(),
-                to: agent.to_owned(),
-                from: from.to_owned(),
-                from_name: "HoneyPot".to_owned(),
-                text: notice.text.clone(),
-                needs_reply: false,
-                reply_to: notice.reply_to.clone(),
-                deadline: None,
-            }))?;
-        }
-        Ok(())
+        leave(&journal, from, agent, notice)
     }
 
-    /// This run is over: the agents of the other runs hear of the requests it leaves unread.
-    /// An agent the human still talks to may read its own: its end says what became of them.
+    /// This run is over: the agents of the other runs hear of the requests it leaves unread, and
+    /// of those it read without an answer, when they were promised to hear of it.
     pub fn tell_the_other_runs(&self) {
+        self.tell_unread();
+        self.tell_unanswered();
+    }
+
+    /// Nobody waits for the deadline of a run that is over.
+    fn tell_unanswered(&self) {
+        let open: Vec<_> = self.journal.with_state(|state| {
+            let read = (state.mail.iter()).filter(|m| m.is_open() && m.outcome.is_some());
+            read.filter(|m| m.mail.deadline.is_some() && m.mail.from.contains(OF))
+                .map(|m| m.mail.clone())
+                .collect()
+        });
+        for request in open {
+            if self.mail_overdue(&request.id) {
+                let reader = AgentId::from(request.to.as_str());
+                self.tell_author(&reader, &request, |from, _| {
+                    format!(
+                        "The run of {from} ended without an answer to your request {}. Go on \
+                         without it, or ask the human if only they can decide.",
+                        request.id
+                    )
+                });
+            }
+        }
+    }
+
+    /// An agent the human still talks to may read its own: its end says what became of them.
+    fn tell_unread(&self) {
         let unread: Vec<_> = self.journal.with_state(|state| {
             state
                 .mail

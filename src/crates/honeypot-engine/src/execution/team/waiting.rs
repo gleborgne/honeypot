@@ -178,7 +178,7 @@ impl<'a> Watch<'a> {
         let result = first.and_then(|(_, id)| {
             let child = children.get_mut(id)?;
             child.told = true;
-            child.ending.result.borrow().clone()
+            child.ending.result()
         });
         let left = |id: &&AgentId| children.get(*id).is_some_and(|c| !c.told);
         (result, self.ids.iter().filter(left).cloned().collect())

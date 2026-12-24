@@ -6,6 +6,7 @@ use honeypot_harness::OwnMeans;
 
 use crate::execution::ctx::ExecutionCtx;
 use crate::execution::team::MAX_DEPTH;
+use crate::tools::Role;
 
 use super::AgentRun;
 
@@ -15,6 +16,8 @@ struct Situation {
     /// What its harness does by itself.
     own: OwnMeans,
     may_create_agents: bool,
+    /// It may start runs, followed like the agents it creates.
+    supervises: bool,
     /// It created agents, which it can follow whatever it may create now.
     has_agents: bool,
     /// Same for the worktrees it asked for.
@@ -29,11 +32,12 @@ fn hidden(situation: Situation, texts: &[&str]) -> Vec<String> {
     let Situation {
         own,
         may_create_agents,
+        supervises,
         has_agents,
         has_worktrees,
         has_checks,
     } = situation;
-    let follows = may_create_agents || has_agents;
+    let follows = may_create_agents || supervises || has_agents;
     [
         ("request_permission", !own.permissions),
         ("report_progress", !own.plan),
@@ -53,10 +57,11 @@ fn hidden(situation: Situation, texts: &[&str]) -> Vec<String> {
 
 /// The tools the next session of `run` is not shown.
 pub(super) fn hidden_tools(ctx: &ExecutionCtx, run: &AgentRun) -> Vec<String> {
-    let (may_create_agents, has_checks) = ctx
+    let (may_create_agents, supervises, has_checks) = ctx
         .with_agent(&run.id, |e| {
             (
                 !e.crew.allowed.is_empty() && e.depth < MAX_DEPTH,
+                e.info.role == Role::Supervisor,
                 e.place
                     .workspace
                     .repos()
@@ -64,10 +69,11 @@ pub(super) fn hidden_tools(ctx: &ExecutionCtx, run: &AgentRun) -> Vec<String> {
                     .any(|r| !r.checks.is_empty()),
             )
         })
-        .unwrap_or((true, true));
+        .unwrap_or((true, true, true));
     let situation = Situation {
         own: own_means(ctx, &run.agent),
         may_create_agents,
+        supervises,
         has_agents: !ctx.descendants(&run.id).is_empty(),
         has_worktrees: ctx.has_worktrees(&run.id),
         has_checks,
@@ -102,6 +108,7 @@ mod tests {
             permissions: false,
         },
         may_create_agents: true,
+        supervises: false,
         has_agents: false,
         has_worktrees: false,
         has_checks: true,
@@ -135,6 +142,19 @@ mod tests {
             ..deep
         };
         assert_eq!(hidden(owner, &[]), ["spawn_agent", "create_worktree"]);
+    }
+
+    #[test]
+    fn a_supervisor_without_agents_follows_the_runs_it_starts() {
+        let alone = Situation {
+            may_create_agents: false,
+            supervises: true,
+            ..LEAD
+        };
+        assert_eq!(
+            hidden(alone, &[]),
+            ["spawn_agent", "create_worktree", "integrate_worktree"]
+        );
     }
 
     #[test]

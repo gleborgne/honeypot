@@ -112,6 +112,7 @@ impl Engine {
         agent: &str,
         message: &UserMessage,
     ) -> Result<Left, EngineError> {
+        let _guard = lock(&self.services.reopening);
         if self.services.execution(execution).is_some() {
             return Ok(Left::Alone);
         }
@@ -187,6 +188,8 @@ impl Engine {
         if !path.exists() {
             return Err(EngineError::UnknownExecution(execution.clone()));
         }
+        // Until the run is in memory. Not longer: the end of a talk may take it too.
+        let guard = lock(&self.services.reopening);
         let agents = restart::fold(&journal_events(&path)?);
         let saved = agents
             .iter()
@@ -210,6 +213,7 @@ impl Engine {
         let Some(talk) = Talk::open(&ctx, &saved.id, before) else {
             return Ok(None);
         };
+        drop(guard);
         let (run, session) = revive(&ctx, &agents, saved)?;
         hold_messages(&ctx, &run);
         let sent = ctx.send_human_message(agent, message, Actor::Human, false)?;
