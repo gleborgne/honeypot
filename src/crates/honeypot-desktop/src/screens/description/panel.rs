@@ -1,13 +1,12 @@
 //! The Description panel: toolbar, preview, editor and empty state.
 
-use std::sync::Arc;
-
 use gpui_kit::*;
-use honeypot_core::{ProjectId, TaskId};
+use honeypot_core::TaskId;
 
 use super::editing::{discard, is_closed, save, saved_text, start_writing, sync};
 use super::files::{pictures, strip};
 use super::incoming::{attach_tool, on_paste, take_drop};
+use super::reading::reading;
 use super::uploads::paste;
 use super::{KEY_CONTEXT, Mode, SaveDescription};
 use crate::app::Shell;
@@ -15,7 +14,7 @@ use honeypot_client::description as model;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::markdown_box::{self, BoxView};
+use honeypot_ui::markdown_box::BoxView;
 use honeypot_ui::theme::{self, c};
 
 /// A two-state icon toggle (Write / Preview).
@@ -173,13 +172,6 @@ pub fn unsaved_dot() -> Div {
         .bg(c(theme::WRITE))
 }
 
-/// The rendered Markdown, images inline.
-pub(super) fn preview(shell: &Shell, project: &ProjectId, task: &TaskId, text: &str) -> AnyElement {
-    let blank = Arc::clone(&shell.description.blank);
-    let pictures = pictures(shell, project, task, text);
-    markdown_box::page("description", text, pictures, Some(blank))
-}
-
 /// The invitation shown when the task has no description.
 fn empty(task: &TaskId, read_only: bool, cx: &mut Context<Shell>) -> Div {
     let task = task.clone();
@@ -260,9 +252,12 @@ pub fn panel(
         }
         (_, None) => muted(tr("ui.catalog.loading")).into_any_element(),
         (_, Some(text)) if text.trim().is_empty() => empty(&task, read_only, cx).into_any_element(),
-        (_, Some(text)) => preview(shell, &project, &task, text),
+        (_, Some(text)) => {
+            reading(shell, "description", &project, &task, text, cx).into_any_element()
+        }
     };
-    let strip = strip(shell, &project, &task, read_only, cx);
+    let text = shown.as_deref().unwrap_or_default();
+    let strip = strip(shell, &project, &task, text, read_only, cx);
     let toolbar = toolbar(shell, &task, read_only, dirty, heading, cx);
     let mut root = div()
         .id("description")

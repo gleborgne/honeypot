@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use honeypot_core::{ExecutionEvent, StepId};
+use honeypot_workspace::marks;
 
 use crate::artifacts::EXECUTION_DIFF;
 use crate::error::EngineError;
@@ -19,6 +20,10 @@ impl ExecutionCtx {
     // -----------------------------------------------------------------------
 
     pub fn checkpoint(&self, step: &StepId) -> Result<(), EngineError> {
+        let known: BTreeSet<String> = self.journal.with_state(|state| {
+            let repos = state.checkpoints.iter();
+            repos.map(|c| c.repo.clone()).collect()
+        });
         for r in self.workspace.checkpoint(self.id.as_str(), step.as_str())? {
             self.append(ExecutionEvent::Checkpoint {
                 step: step.clone(),
@@ -26,11 +31,24 @@ impl ExecutionCtx {
                 git_ref: r.git_ref,
             })?;
         }
+        // The step may run again, and take its checkpoint again: the code before the run is
+        // kept apart, to show all that the run changed.
+        let first = self.workspace.places().into_iter().map(|p| p.repo);
+        let first: Vec<String> = first.filter(|repo| !known.contains(repo)).collect();
+        self.workspace
+            .keep_start(self.id.as_str(), step.as_str(), &first)?;
         Ok(())
     }
 
     /// Puts the code back to the checkpoint taken before `step` (where one exists).
     pub fn restore(&self, step: &StepId) -> Result<(), EngineError> {
+        let known = self
+            .journal
+            .with_state(|state| state.checkpoints.iter().any(|c| c.step == *step));
+        if !known {
+            return Ok(());
+        }
+        self.note_hand_edits()?;
         for (r, safety) in self.workspace.restore(self.id.as_str(), step.as_str())? {
             self.append(ExecutionEvent::CheckpointRestored {
                 step: step.clone(),
@@ -80,6 +98,14 @@ impl ExecutionCtx {
             }
             bases
         });
+        let mut starts = BTreeMap::new();
+        for place in self.workspace.places() {
+            let first = bases.get(&place.repo).map(String::as_str);
+            if let Some(start) = marks::start_ref(&place.workdir, self.id.as_str(), first)? {
+                starts.insert(place.repo, start);
+            }
+        }
+        let bases = starts;
         Ok(self.workspace.diff(&bases)?)
     }
 

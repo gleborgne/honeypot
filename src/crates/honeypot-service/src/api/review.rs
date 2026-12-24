@@ -1,0 +1,303 @@
+//! What there is to review in a run (spec §8 "Reviewing the result"): all its changes, those since
+//! the last review, and the files changed by hand while the gate waits.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use honeypot_config::ResolvedOrchestration;
+use honeypot_config::model::{OnReject, RepoConfig};
+use honeypot_config::resolve::ResolvedStep;
+use honeypot_core::projection::ExecutionState;
+use honeypot_core::{
+    ExecutionId, ExecutionStatus, RepoEdits, RepoMark, RequestId, ReviewNote, StepId,
+};
+use honeypot_engine::ReviewWords;
+use honeypot_engine::marks::{self, Base, Place, RepoSince};
+use honeypot_git::Repo;
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use super::execution_id;
+use super::executions::lookup;
+use crate::AppState;
+use crate::core::ExecRef;
+use crate::error::{ApiError, ApiResult};
+
+/// What comes with an answer to a review, beside the answer itself.
+#[derive(Deserialize, Default)]
+pub struct Words {
+    /// `revision` of the review the human had before them.
+    #[serde(default)]
+    seen: Option<String>,
+    /// What they wrote, without the comments the feedback also holds.
+    #[serde(default)]
+    message: Option<String>,
+    #[serde(default)]
+    comments: Vec<ReviewNote>,
+}
+
+impl From<Words> for ReviewWords {
+    fn from(words: Words) -> Self {
+        Self {
+            seen: words.seen,
+            message: words.message,
+            comments: words.comments,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ReviewView {
+    /// The review or question that waits; `null` without one.
+    request: Option<RequestId>,
+    /// To send back as `seen` with the answer. `null` when no gate waits, or when an agent
+    /// works for the human on what there is to review.
+    revision: Option<String>,
+    /// The run works directly on the branch: another program may have made these edits.
+    shared: bool,
+    /// Asking for corrections takes the code back: the edits are put aside.
+    puts_aside: bool,
+    /// What changed since the gate opened, by repository.
+    hand_edits: Vec<RepoEdits>,
+    last_review: Option<LastReviewView>,
+}
+
+#[derive(Serialize)]
+struct LastReviewView {
+    at: Timestamp,
+    message: Option<String>,
+    comments: Vec<ReviewNote>,
+    /// What each repository is compared with in `diff`.
+    repos: Vec<RepoSince>,
+    /// The changes since that review; all of them where its code is gone.
+    diff: String,
+}
+
+/// `GET /executions/{e}/review`.
+pub async fn get(
+    State(state): State<AppState>,
+    Path(execution): Path<String>,
+) -> ApiResult<Json<ReviewView>> {
+    let core = &state.core;
+    let id = execution_id(execution);
+    let (exec, st) = lookup(core, &id)?;
+    let engine = core.engine.clone();
+    let run = id.clone();
+    let gate = blocking(move || match engine.state(&run) {
+        Some(_) => Ok(engine.gate_edits(&run)?),
+        // Nothing waits in a run that is over.
+        None => Ok(None),
+    })
+    .await?;
+    let asked = st
+        .pending
+        .iter()
+        .find(|(_, p)| p.kind.waiting_status() == ExecutionStatus::WaitingReview)
+        .or_else(|| {
+            let step = gate.as_ref().map(|gate| &gate.step);
+            st.pending.iter().find(|(_, p)| Some(&p.step) == step)
+        })
+        .map(|(request, pending)| (request.clone(), pending.step.clone()));
+    let goes_back = asked.as_ref().is_some_and(|(_, step)| goes_back(&st, step));
+    let last = match st.gates.last_review.clone() {
+        Some(review) => {
+            let (repos, diff) = since(&id, &exec, &st, review.repos).await?;
+            Some(LastReviewView {
+                at: review.at,
+                message: review.message,
+                comments: review.comments,
+                repos,
+                diff,
+            })
+        }
+        None => None,
+    };
+    Ok(Json(ReviewView {
+        request: asked.map(|(request, _)| request),
+        puts_aside: goes_back && gate.as_ref().is_some_and(|gate| !gate.crowded),
+        shared: gate.as_ref().is_some_and(|gate| gate.shared),
+        revision: gate.as_ref().map(|gate| gate.edits.revision.clone()),
+        hand_edits: gate.map(|gate| gate.edits.repos).unwrap_or_default(),
+        last_review: last,
+    }))
+}
+
+/// Does a rejection at the gate `step` put the code back to an earlier checkpoint?
+fn goes_back(state: &ExecutionState, step: &StepId) -> bool {
+    fn find(steps: &[ResolvedStep], path: &str) -> bool {
+        steps.iter().any(|step| match step {
+            ResolvedStep::HumanGate(gate) => {
+                gate.id == path && gate.rollback && matches!(gate.on_reject, OnReject::Goto(_))
+            }
+            ResolvedStep::Loop(inner) => find(&inner.steps, path),
+            ResolvedStep::Orchestration(sub) => path
+                .strip_prefix(&sub.id)
+                .and_then(|s| s.strip_prefix('.'))
+                .is_some_and(|rest| find(&sub.scope.steps, rest)),
+            _ => false,
+        })
+    }
+    serde_json::from_value::<ResolvedOrchestration>(state.resolved_config.clone())
+        .is_ok_and(|plan| find(&plan.root.steps, step.as_str()))
+}
+
+/// `GET /executions/{e}/diff`: unified diff of the repositories of the execution against the
+/// code before its first step.
+pub async fn diff(
+    State(state): State<AppState>,
+    Path(execution): Path<String>,
+) -> ApiResult<Response> {
+    let core = &state.core;
+    let id = execution_id(execution);
+    let (exec, st) = lookup(core, &id)?;
+    let text = diff_of(&id, &exec, &st).await?;
+    let mut response = text.into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    Ok(response)
+}
+
+/// The repositories of a run, and the first checkpoint of each.
+struct Compared {
+    execution: ExecutionId,
+    places: Vec<Place>,
+    first: BTreeMap<String, String>,
+}
+
+impl Compared {
+    fn new(id: &ExecutionId, exec: &ExecRef, st: &ExecutionState) -> Self {
+        let repos: Vec<RepoConfig> = st
+            .resolved_config
+            .get("project")
+            .and_then(|p| p.get("repos"))
+            .cloned()
+            .and_then(|r| serde_json::from_value(r).ok())
+            .unwrap_or_default();
+        let mut first: BTreeMap<String, String> = BTreeMap::new();
+        for c in &st.checkpoints {
+            first
+                .entry(c.repo.clone())
+                .or_insert_with(|| c.git_ref.clone());
+        }
+        let worktrees = exec
+            .folder
+            .worktree(&honeypot_store::TaskLayout::run_worktree_name(id));
+        let places = repos
+            .into_iter()
+            .filter_map(|repo| {
+                let worktree = worktrees.join(&repo.name);
+                let workdir = if worktree.is_dir() {
+                    worktree
+                } else if first.contains_key(&repo.name) {
+                    // Current-branch mode: only repositories that got a checkpoint were selected.
+                    PathBuf::from(&repo.path)
+                } else {
+                    return None;
+                };
+                Some(Place {
+                    repo: repo.name,
+                    workdir,
+                })
+            })
+            .collect();
+        Self {
+            execution: id.clone(),
+            places,
+            first,
+        }
+    }
+
+    /// The diff of every repository, `base` naming what to compare it with (its first
+    /// checkpoint when it does not).
+    fn diff(&self, base: impl Fn(&Place) -> Option<String>) -> ApiResult<String> {
+        let mut out = String::new();
+        for place in &self.places {
+            let git = Repo::open(&place.workdir).map_err(ApiError::internal)?;
+            let base = match base(place) {
+                Some(base) => Some(base),
+                None => self.start(place)?,
+            };
+            if base.is_none() && git.head().map_err(ApiError::internal)?.is_none() {
+                continue;
+            }
+            // Closing the task removes the checkpoints: nothing left to compare with.
+            if let Some(base) = &base
+                && git.resolve(base).map_err(ApiError::internal)?.is_none()
+            {
+                return Err(ApiError::conflict(
+                    "diff_gone",
+                    "the checkpoints of this run were removed when its task was closed",
+                ));
+            }
+            let diff = git
+                .diff(base.as_deref().unwrap_or("HEAD"))
+                .map_err(ApiError::internal)?;
+            if self.places.len() > 1 {
+                out.push_str(&format!("# repository: {}\n", place.repo));
+            }
+            out.push_str(&diff);
+        }
+        Ok(out)
+    }
+
+    fn start(&self, place: &Place) -> ApiResult<Option<String>> {
+        let first = self.first.get(&place.repo).map(String::as_str);
+        marks::start_ref(&place.workdir, self.execution.as_str(), first).map_err(ApiError::internal)
+    }
+}
+
+pub(super) async fn diff_of(
+    id: &ExecutionId,
+    exec: &ExecRef,
+    st: &ExecutionState,
+) -> ApiResult<String> {
+    let run = Compared::new(id, exec, st);
+    blocking(move || run.diff(|_| None)).await
+}
+
+/// The changes since the last review, whose code is `marks`.
+async fn since(
+    id: &ExecutionId,
+    exec: &ExecRef,
+    st: &ExecutionState,
+    marks: Vec<RepoMark>,
+) -> ApiResult<(Vec<RepoSince>, String)> {
+    let run = Compared::new(id, exec, st);
+    blocking(move || {
+        let mut repos = Vec::new();
+        let mut bases = BTreeMap::new();
+        for place in &run.places {
+            let mark = marks.iter().find(|mark| mark.repo == place.repo);
+            let (base, git_ref) =
+                marks::review_base(&place.workdir, mark).map_err(ApiError::internal)?;
+            if base == Base::LastReview {
+                bases.insert(place.repo.clone(), git_ref);
+            }
+            repos.push(RepoSince {
+                repo: place.repo.clone(),
+                base,
+            });
+        }
+        let diff = match run.diff(|place| bases.get(&place.repo).cloned().flatten()) {
+            // Its task is closed: the comments can still be read.
+            Err(e) if e.code == "diff_gone" => String::new(),
+            other => other?,
+        };
+        Ok((repos, diff))
+    })
+    .await
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(ApiError::internal)?
+}

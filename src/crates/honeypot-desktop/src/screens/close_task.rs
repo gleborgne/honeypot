@@ -9,6 +9,7 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 
 use crate::app::Shell;
+use crate::screens::code_changed::{self, Resend};
 use crate::screens::decisions::sending;
 use crate::screens::thread;
 use honeypot_client::board::BoardTask;
@@ -24,6 +25,8 @@ pub struct CloseTaskDialog {
     pub title: String,
     /// The last review of the task, approved on the way: the human did not open it.
     pub approve: Option<RequestId>,
+    /// The code of that review, once the human saw what was changed by hand.
+    pub seen: Option<String>,
     /// The request is on its way.
     pub busy: bool,
     /// What the service freed and kept; `None` while confirming.
@@ -68,6 +71,7 @@ pub fn ask(shell: &mut Shell, project: &ProjectId, task: &TaskId, title: &str) {
         task: task.clone(),
         title: title.to_owned(),
         approve: None,
+        seen: None,
         busy: false,
         report: None,
         error: None,
@@ -79,6 +83,19 @@ pub fn ask_approved(shell: &mut Shell, review: &Decision) {
     ask(shell, &review.project, &review.task, &review.task_title);
     if let Some(dialog) = shell.close_task.as_mut() {
         dialog.approve = Some(review.id.clone());
+    }
+}
+
+/// Approves and closes, now that the human saw the code.
+pub fn close_seen(
+    shell: &mut Shell,
+    seen: Option<String>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    if let Some(dialog) = shell.close_task.as_mut() {
+        dialog.seen = seen;
+        close(shell, window, cx);
     }
 }
 
@@ -101,6 +118,7 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     dialog.busy = true;
     dialog.error = None;
     let (project, task) = (dialog.project.clone(), dialog.task.clone());
+    let seen = dialog.seen.clone();
     let answered = approve.clone();
     // Its folders can go only when no shell stands in them.
     let stopped = thread::stop_all(shell, &task, cx);
@@ -112,7 +130,7 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         move |client| {
             stopped();
             Ok(match &approve {
-                Some(review) => client.approve_and_close(&task, review),
+                Some(review) => client.approve_and_close(&task, review, seen),
                 None => client.close_task(&project, &task),
             })
         },
@@ -135,6 +153,11 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                     if let Some(dialog) = shell.close_task.as_mut() {
                         dialog.busy = false;
                         dialog.error = Some(error.to_string());
+                    }
+                    if let Some(review) = &answered {
+                        let words = tr("ui.review.quick.approve_close");
+                        let (id, resend) = (review.as_str(), Resend::CloseTask);
+                        code_changed::ask(shell, id, &error, resend, words, window, cx);
                     }
                 }
             }
@@ -182,7 +205,7 @@ pub fn reopen(
     );
 }
 
-fn report_line(line: &ReleasedLine) -> Div {
+pub(super) fn report_line(line: &ReleasedLine) -> Div {
     let kind = tr(&format!("ui.close_task.kind.{}", line.kind));
     let (text, color, mark) = match line.outcome {
         ReleaseOutcome::Freed => (

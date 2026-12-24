@@ -139,6 +139,7 @@ const OWN: &[(&str, &str)] = &[
     ("dialog-rewind", "cockpit"),
     ("dialog-force-rewind", "cockpit"),
     ("dialog-review-rollback", "review"),
+    ("dialog-hand-edits", "review"),
     ("menu-project", "board"),
     ("new-task", "board"),
     ("menu-links", "board"),
@@ -197,6 +198,7 @@ const OWN: &[(&str, &str)] = &[
     // Calm task screen: a task not started, the activity summary, the raw log filtered, and
     // the confirmation of "Stop".
     ("task-not-started", "cockpit"),
+    ("task-not-started-points", "cockpit"),
     ("task-activity", "cockpit"),
     ("task-log-filtered", "cockpit"),
     ("dialog-stop-steer", "cockpit"),
@@ -301,6 +303,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 task,
                 title,
                 approve: None,
+                seen: None,
                 busy: false,
                 report: (name == "dialog-close-task-report").then(report),
                 error: None,
@@ -349,6 +352,8 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         // `Route::Review` loads the review, which resets the question: ask it after.
         "dialog-review-rollback" => shell.review.confirm_rollback = true,
+        // Approved from the queue: the human did not see what was changed by hand.
+        "dialog-hand-edits" => crate::screens::code_changed::demo(shell, window, cx),
         "menu-project" => shell.open_project_menu(window, cx),
         "menu-links" => crate::screens::link_picker::open(
             shell,
@@ -413,6 +418,17 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             crate::screens::description::demo_write(shell, &task, window, cx);
         }
         // A task never started, with no description: the invitation sits in its sheet.
+        "task-not-started-points" => {
+            let task = TaskId::from(TO_DO);
+            for text in [
+                "Garder le tri choisi quand on revient sur la page.",
+                "Montrer la flèche du tri sur la colonne.",
+            ] {
+                let _ = shell.store.client.add_point(&task, text, false, None);
+            }
+            shell.store.refresh();
+            shell.open_task(&task, window, cx);
+        }
         "task-not-started-options" => {
             let task = TaskId::from(TO_DO);
             shell.open_task(&task, window, cx);

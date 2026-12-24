@@ -9,6 +9,7 @@ pub use icons::*;
 use gpui_kit::base::SelectableText;
 use gpui_kit::*;
 
+use crate::layers;
 use crate::theme::{self, c};
 use honeypot_view::viewmodel::TagKind;
 
@@ -426,30 +427,20 @@ pub fn modal_panel(width: f32) -> Div {
 
 /// A modal dialog over the whole window: the scrim, which blocks the screen below, and the
 /// panel centred on it. Build the panel with [`modal_panel`], its title with [`dialog_title`].
+/// It takes the keyboard, keeps it and gives it back: see [`crate::layers`].
 pub fn modal(id: impl Into<ElementId>, panel: Div) -> AnyElement {
-    div()
-        .id(id)
+    // The scrim covers the bar of the window: its top still moves the window.
+    let bar = div()
         .absolute()
         .top_0()
         .left_0()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme::scrim())
-        .occlude()
-        // The scrim covers the bar of the window: its top still moves the window.
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .w_full()
-                .h(px(40.))
-                .window_control_area(WindowControlArea::Drag),
-        )
-        .child(panel)
-        .into_any_element()
+        .w_full()
+        .h(px(40.))
+        .window_control_area(WindowControlArea::Drag);
+    layers::over(id, layers::Shade::Dialog, |layer| {
+        let layer = layer.flex().items_center().justify_center();
+        layer.child(bar).child(panel)
+    })
 }
 
 /// The title row of a dialog: the title, then its "close" icon button on the right.

@@ -158,14 +158,17 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
                 .map(|n| div().flex_none().px_6().pt_4().child(n)),
         )
         .child(div().flex_1().min_h_0().flex().child(body));
-    let mut root = div().relative().size_full().flex().child(list).child(body);
-    if shell.agents.new.is_some() {
-        root = root.child(new_dialog(shell, cx));
-    }
+    let page = div().relative().size_full().flex().child(list).child(body);
+    page.into_any_element()
+}
+
+/// The "new" and "delete" dialogs, drawn over the whole window.
+pub fn dialogs(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     if shell.agents.delete.is_some() {
-        root = root.child(delete_dialog(shell, cx));
+        return Some(delete_dialog(shell, cx));
     }
-    root.into_any_element()
+    let open = shell.agents.new.is_some();
+    open.then(|| new_dialog(shell, cx))
 }
 
 /// No file open: nothing in the list yet, or a file being read.
@@ -200,16 +203,16 @@ fn empty_page(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     )
 }
 
-/// Esc: closes the "new" or "delete" dialog, unless it is working. `true` when one closed.
+/// Esc: closes the "new" or "delete" dialog, unless it is working. `false`: none was open.
 pub fn close_dialog(shell: &mut Shell) -> bool {
     let st = &mut shell.agents;
-    if st.delete.as_ref().is_some_and(|d| !d.busy) {
-        st.delete = None;
-        return true;
-    }
-    if st.new.as_ref().is_some_and(|d| !d.busy) {
+    let open = st.delete.is_some() || st.new.is_some();
+    if let Some(delete) = &st.delete {
+        if !delete.busy {
+            st.delete = None;
+        }
+    } else if st.new.as_ref().is_some_and(|d| !d.busy) {
         st.new = None;
-        return true;
     }
-    false
+    open
 }

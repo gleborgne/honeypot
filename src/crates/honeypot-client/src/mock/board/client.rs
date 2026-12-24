@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::mock::{MockClient, mock_project_name};
-use honeypot_core::projection::ThreadItem;
+use honeypot_core::projection::{TaskPoint, ThreadItem};
 use honeypot_core::{Actor, AgentRef, ItemStatus, ProjectId, TaskId};
 use jiff::Timestamp;
 
@@ -38,13 +38,7 @@ impl BoardClient for MockClient {
         if let Some(old) = replaces {
             list.retain(|p| p.id != old);
         }
-        list.push(honeypot_core::projection::TaskPoint {
-            id,
-            text: text.into(),
-            review,
-            created_at: Timestamp::now(),
-            submitted: None,
-        });
+        list.push(TaskPoint::new(id, Timestamp::now(), text, review));
         s.changed();
         Ok(())
     }
@@ -54,12 +48,14 @@ impl BoardClient for MockClient {
         request: &RequestId,
         points: &[u64],
         comment: &str,
+        words: ReviewWords,
     ) -> ClientResult<()> {
         self.answer(
             request,
             AnswerRequest {
                 answer: Answer::RequestChanges,
                 comment: Some(comment.into()),
+                words,
             },
         )?;
         let mut s = self.lock();
@@ -113,13 +109,7 @@ impl BoardClient for MockClient {
                 _ => None,
             })
             .ok_or_else(|| ClientError::NotFound(proposal.to_string()))?;
-        self.answer(
-            proposal,
-            AnswerRequest {
-                answer: Answer::AcceptProposal(edits),
-                comment: None,
-            },
-        )?;
+        self.answer(proposal, Answer::AcceptProposal(edits).into())?;
         let s = self.lock();
         Ok(s.tasks.last().expect("the new task").id.clone())
     }
@@ -338,9 +328,9 @@ impl BoardClient for MockClient {
 
     fn documents(&self, task: &TaskId) -> ClientResult<Vec<DocumentSummary>> {
         let s = self.lock();
-        s.card(task)?;
+        let (card, _) = s.card(task)?;
         if task.as_str() != BIG_TASK {
-            return Ok(Vec::new());
+            return Ok(outcome(card).into_iter().map(|d| d.summary).collect());
         }
         Ok(s.board
             .documents
@@ -350,12 +340,15 @@ impl BoardClient for MockClient {
     }
 
     fn document(&self, task: &TaskId, name: &str) -> ClientResult<DocumentDetail> {
-        self.lock()
-            .board
-            .documents
-            .iter()
-            .find(|d| task.as_str() == BIG_TASK && d.summary.name == name)
-            .cloned()
+        let s = self.lock();
+        let (card, _) = s.card(task)?;
+        let known = match task.as_str() {
+            BIG_TASK => s.board.documents.clone(),
+            _ => outcome(card).into_iter().collect(),
+        };
+        known
+            .into_iter()
+            .find(|d| d.summary.name == name)
             .ok_or_else(|| ClientError::NotFound(name.to_owned()))
     }
 

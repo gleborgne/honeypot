@@ -2,8 +2,8 @@
 
 use crate::error::{ApiError, ApiResult};
 use honeypot_core::{
-    DocumentKind, EventEnvelope, GroupId, ItemCounts, ProjectId, TaskBoard, TaskEvent, TaskId,
-    TaskState,
+    DocumentKind, EventEnvelope, GroupId, ItemCounts, ItemStatus, PlanStatus, PlanStep, ProjectId,
+    TaskBoard, TaskEvent, TaskId, TaskState,
 };
 use honeypot_store::TaskLayout;
 use std::sync::{Arc, Mutex};
@@ -35,17 +35,32 @@ impl TaskRuntime {
             .collect()
     }
 
-    /// How many documents the task has, their items, and those of its plans only.
-    pub fn documents_summary(&self) -> (usize, ItemCounts, ItemCounts) {
+    /// How many documents the task has, and their items.
+    pub fn documents_summary(&self) -> (usize, ItemCounts) {
         let journal = lock(&self.journal);
         let documents = &journal.state().documents;
         let items = documents.values().flat_map(|d| &d.items);
-        let plans = documents.values().filter(|d| d.kind == DocumentKind::Plan);
-        (
-            documents.len(),
-            ItemCounts::of(items),
-            ItemCounts::of(plans.flat_map(|d| &d.items)),
-        )
+        (documents.len(), ItemCounts::of(items))
+    }
+
+    /// The items of its plans, as the steps of the task.
+    pub fn plan_steps(&self) -> Vec<PlanStep> {
+        let journal = lock(&self.journal);
+        let documents = journal.state().documents.values();
+        documents
+            .filter(|d| d.kind == DocumentKind::Plan)
+            .flat_map(|d| &d.items)
+            .map(|item| PlanStep {
+                title: item.title.clone(),
+                status: match item.status {
+                    ItemStatus::Todo => PlanStatus::Pending,
+                    ItemStatus::Doing => PlanStatus::InProgress,
+                    ItemStatus::Done | ItemStatus::Verified | ItemStatus::Dropped => {
+                        PlanStatus::Completed
+                    }
+                },
+            })
+            .collect()
     }
 }
 

@@ -262,8 +262,13 @@ async fn the_last_review_is_approved_and_the_task_closed_in_one_call() {
     assert_eq!(item["last_step"], true, "{item}");
     std::fs::write(env.worktree_of(&execution).join("draft.txt"), "draft\n").unwrap();
 
+    // The file written by hand is seen first.
+    let review = service
+        .get(&format!("/executions/{execution}/review"))
+        .await;
+    let body = json!({ "request": request, "seen": review["revision"] });
     let at = format!("/tasks/{task}/approve-and-close");
-    let report = service.post(&at, json!({ "request": request })).await;
+    let report = service.post(&at, body).await;
     assert!(report["task"]["closed_at"].is_string(), "{report}");
     let run = service.get(&format!("/executions/{execution}")).await;
     assert_eq!(run["status"], "succeeded", "{run}");

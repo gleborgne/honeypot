@@ -11,7 +11,7 @@ use super::state::message_box;
 use super::{home_request, home_status, talk};
 use crate::app::{Route, Shell};
 use crate::screens::decisions::alerts_card;
-use crate::screens::{close_task, conversation, delete_task, lifecycle, prepare};
+use crate::screens::{close_task, cockpit, conversation, delete_task, lifecycle, prepare};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -71,7 +71,7 @@ pub(super) fn render(
             let talk = talk_column(shell, row, said, false, window, cx);
             let request = home_request::request(shell, row, window, cx);
             let status = scrolled("home-side", &scroll)
-                .child(padded(home_status::status(shell, cx)))
+                .child(padded(home_status::status(shell, row, cx)))
                 .child(padded(request).border_t_1().border_color(c(theme::BORDER)));
             columns = columns.child(talk).child(
                 side_column(side)
@@ -80,9 +80,13 @@ pub(super) fn render(
                     .child(status),
             );
         }
-        HomeLayout::Three { request, status } => {
+        HomeLayout::Three { request, status }
+        | HomeLayout::Four {
+            request, status, ..
+        } => {
             let page = shell.thread.page(&Tab::Home);
             let (left, right) = (page.request_scroll.clone(), page.side_scroll.clone());
+            let far = page.details_scroll.clone();
             let asked = home_request::request(shell, row, window, cx);
             let waiting =
                 waiting(shell, cards, COLUMN_SIDE, 0.8).map(|(zone, cards)| zone.child(cards));
@@ -94,9 +98,21 @@ pub(super) fn render(
                         .child(scrolled("home-request", &left).child(padded(asked))),
                 )
                 .child(talk)
-                .child(side_column(status).border_l_1().children(waiting).child(
-                    scrolled("home-side", &right).child(padded(home_status::status(shell, cx))),
-                ));
+                .child(
+                    side_column(status).border_l_1().children(waiting).child(
+                        scrolled("home-side", &right)
+                            .child(padded(home_status::status(shell, row, cx))),
+                    ),
+                );
+            if let HomeLayout::Four { details, .. } = layout {
+                columns = columns.children(cockpit::technical(shell, cx).map(|short| {
+                    let title = home_status::column_title(tr("ui.thread.details"));
+                    side_column(details).border_l_1().child(
+                        scrolled("home-details", &far)
+                            .child(padded(div().child(title.pb_2()).child(short))),
+                    )
+                }));
+            }
         }
     }
     div()
@@ -246,7 +262,7 @@ fn talk_column(
         column = column.child(talk::block_view(shell, row, block, window, cx));
     }
     if alone {
-        column = column.children(home_status::live(shell, cx));
+        column = column.children(home_status::live(shell, row, cx));
     }
     div()
         .flex()

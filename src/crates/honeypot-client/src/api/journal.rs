@@ -1,7 +1,7 @@
 //! Journal events read as log lines.
 
 use super::*;
-use honeypot_core::{EventEnvelope, ExecutionEvent, HumanRequestKind, StepState};
+use honeypot_core::{EventEnvelope, ExecutionEvent, HumanRequestKind, RepoEdits, StepState};
 use honeypot_i18n::trf;
 use serde_json::Value;
 
@@ -192,6 +192,23 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
             LogKind::You,
             trf("ui.log.rewound", &[("step", to.to_string())]).to_string(),
         ),
+        ExecutionEvent::HandEdits(edits) if edits.repos.is_empty() => return None,
+        ExecutionEvent::HandEdits(edits) => {
+            step = Some(edits.step.to_string());
+            let files: u32 = edits.repos.iter().map(RepoEdits::file_count).sum();
+            let commits: u32 = edits.repos.iter().map(RepoEdits::commit_count).sum();
+            (
+                LogKind::You,
+                trf(
+                    "ui.log.hand_edits",
+                    &[
+                        ("files", files.to_string()),
+                        ("commits", commits.to_string()),
+                    ],
+                )
+                .to_string(),
+            )
+        }
         ExecutionEvent::RequestsWithdrawn { requests, .. } => (
             LogKind::Event,
             trf("ui.log.withdrawn", &[("n", requests.len().to_string())]).to_string(),
@@ -235,6 +252,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::AgentRegistered { .. }
         | ExecutionEvent::AgentStatusChanged { .. }
         | ExecutionEvent::AgentProgress { .. }
+        | ExecutionEvent::AgentReminded { .. }
         | ExecutionEvent::AgentSessionStarted { .. }
         | ExecutionEvent::HarnessSessionId { .. }
         | ExecutionEvent::HumanMessageDelivered { .. }
@@ -248,6 +266,8 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::AgentSignedOut { .. }
         | ExecutionEvent::AgentImages { .. }
         | ExecutionEvent::TaskUpdate(_)
+        | ExecutionEvent::GateOpened(_)
+        | ExecutionEvent::GateAnswered(_)
         | ExecutionEvent::AgentTurnCompleted { .. } => {
             return None;
         }

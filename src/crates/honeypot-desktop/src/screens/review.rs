@@ -8,16 +8,13 @@
 //! goes to another screen and comes back.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::*;
 use honeypot_core::{ExecutionId, StepId, TaskId};
 
 use crate::app::{CloseDialog, Route, Shell};
-use crate::code_colors::CodeColors;
-use crate::prefs;
-use crate::screens::diff_split::{self, SplitRow};
-use crate::screens::side_edge;
 use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -25,21 +22,36 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::layout;
 use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::hand_edits::LastLook;
+use honeypot_view::previous_comments::{PreviousComment, previous_comments};
 use honeypot_view::review_comments::ReviewComments;
-use honeypot_view::thread::{Side, fit_files};
+use honeypot_view::review_places::Changes;
 use honeypot_view::viewmodel;
 
 mod action_bar;
 mod answers;
 mod comments;
+mod diff_view;
+pub(super) mod hand_edits;
+mod previous;
+mod selection;
 mod verdict_and_files;
 
 use action_bar::action_bar;
 use answers::{ApproveReview, RequestChanges};
-pub use answers::{ask_changes, key_bindings, open_in};
+pub use answers::{ask_changes, back_to_work, open_in};
 use answers::{on_key, pending_request};
-use comments::{CommentState, comment_list, diff_row};
-use verdict_and_files::{file_list, layout_toggle, verdict_banner};
+use comments::{CommentState, comment_list};
+use diff_view::DiffView;
+use previous::previous_list;
+use verdict_and_files::verdict_banner;
+
+/// The keys of the review, and those of its changes.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    let mut keys = answers::key_bindings();
+    keys.extend(selection::key_bindings());
+    keys
+}
 
 /// The step that asks for the review. Its next review starts without the comments of this one.
 type Round = (ExecutionId, StepId);
@@ -61,20 +73,16 @@ pub struct ReviewState {
     /// The other reviews left with something written.
     drafts: HashMap<TaskId, Draft>,
     comments: CommentState,
-    review: Option<ReviewView>,
-    diff_lines: Vec<DiffLine>,
-    /// The colours of `diff_lines`, also for the side by side view.
-    diff_colors: CodeColors,
-    diff_scroll: ListState,
-    /// The same diff, side by side (wide windows).
-    split_rows: Vec<SplitRow>,
-    split_scroll: ListState,
-    /// First line of each file in `diff_lines`, then in `split_rows` (file list jumps).
-    unified_starts: Vec<usize>,
-    split_starts: Vec<usize>,
-    /// The user chose the unified view on a wide window (side by side is the default there).
-    /// Kept while the app runs, not across restarts.
-    pub prefer_unified: bool,
+    review: Option<Rc<ReviewView>>,
+    changes: DiffView,
+    /// What the human said last time, and what became of it.
+    previous: Vec<PreviousComment>,
+    /// The code the human saw: it goes with the answer.
+    look: LastLook,
+    /// The answer held back until the human saw what changed since.
+    fresh: Option<Answer>,
+    /// The files changed by hand are listed above the answers.
+    edits_shown: bool,
     comment: Entity<TextareaState>,
     /// "Reject and roll back" waits for a second click.
     pub confirm_rollback: bool,
@@ -90,8 +98,6 @@ pub struct ReviewState {
 
 impl ReviewState {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        // Rows with a comment are taller than the others.
-        let rows = || ListState::new(0, ListAlignment::Top, px(200.));
         Self {
             task: None,
             round: None,
@@ -99,14 +105,11 @@ impl ReviewState {
             drafts: HashMap::new(),
             comments: CommentState::new(window, cx),
             review: None,
-            diff_lines: vec![],
-            diff_colors: CodeColors::default(),
-            diff_scroll: rows(),
-            split_rows: vec![],
-            split_scroll: rows(),
-            unified_starts: vec![],
-            split_starts: vec![],
-            prefer_unified: false,
+            changes: DiffView::new(cx),
+            previous: vec![],
+            look: LastLook::default(),
+            fresh: None,
+            edits_shown: true,
             comment: cx.new(|cx| {
                 TextareaState::new(window, cx)
                     .auto_grow(2, 6)
@@ -131,13 +134,16 @@ impl ReviewState {
         self.confirm_override = false;
         self.message_error = None;
         self.asking_changes = false;
+        self.look = LastLook::default();
+        self.fresh = None;
         self.put_away(cx);
         let draft = self.drafts.remove(task).unwrap_or_default();
         self.task = Some(task.clone());
         self.round.clone_from(&draft.round);
         self.comments.list = draft.comments;
-        self.reload(task, store);
-        self.measure_again();
+        self.reload(task, store, cx);
+        self.changes.show(false);
+        self.place_notes();
         // A message written for an earlier review says nothing about this one.
         let message = if draft.round == self.round {
             draft.message
@@ -177,11 +183,30 @@ impl ReviewState {
         }
     }
 
+    /// What goes with an answer to the review of `task`, beside the answer.
+    pub(super) fn words(&self, task: &TaskId, cx: &App) -> ReviewWords {
+        let none = Draft::default();
+        let here = self.task.as_ref() == Some(task);
+        let (comments, message) = if here {
+            let message = self.comment.read(cx).value().to_string();
+            (&self.comments.list, message)
+        } else {
+            let draft = self.drafts.get(task).unwrap_or(&none);
+            (&draft.comments, draft.message.clone())
+        };
+        let message = message.trim().to_owned();
+        ReviewWords {
+            seen: self.look.revision().filter(|_| here),
+            message: (!message.is_empty()).then_some(message),
+            comments: comments.notes(),
+        }
+    }
+
     pub(super) fn forget(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
         self.drafts.remove(task);
         if self.task.as_ref() == Some(task) {
             self.comments.clear();
-            self.measure_again();
+            self.place_notes();
             self.comment
                 .update(cx, |input, cx| input.set_value("", window, cx));
         }
@@ -197,44 +222,58 @@ impl ReviewState {
         }
     }
 
-    /// Scrolls the changes to a row of the view on screen.
-    fn show_row(&self, row: usize, split: bool) {
-        let rows = if split {
-            &self.split_scroll
-        } else {
-            &self.diff_scroll
-        };
-        rows.scroll_to(ListOffset {
-            item_ix: row,
-            offset_in_item: px(0.),
-        });
-    }
-
     /// Reads the review again (service events); the comment being typed stays.
-    pub fn reload(&mut self, task: &TaskId, store: &mut Store) {
+    pub fn reload(&mut self, task: &TaskId, store: &mut Store, cx: &App) {
         let result = store.client.review(task);
         let review = store.keep(result);
+        if self.review.as_deref() == review.as_ref() {
+            return;
+        }
         if let Some(review) = &review {
             let round = Some((review.execution.clone(), review.step.clone()));
             if self.round.is_some() && self.round != round {
                 self.comments.clear();
+                self.look = LastLook::default();
             }
             self.round = round;
+            self.look.keep(&review.code);
+            // The code is back to what the human saw.
+            if !self.look.is_old(&review.code) {
+                self.fresh = None;
+            }
         }
-        let diff = review.as_ref().map(|r| &r.diff);
-        if diff != self.review.as_ref().map(|r| &r.diff) {
-            self.diff_lines = diff.map(viewmodel::flatten_diff).unwrap_or_default();
-            self.diff_colors = diff.map(CodeColors::of_diff).unwrap_or_default();
-            self.unified_starts = diff.map(diff_split::unified_starts).unwrap_or_default();
-            (self.split_rows, self.split_starts) =
-                diff.map(diff_split::split_rows).unwrap_or_default();
-            let row = px(theme::ROW_HEIGHT);
-            self.diff_scroll
-                .reset_with_uniform_height(self.diff_lines.len(), row);
-            self.split_scroll
-                .reset_with_uniform_height(self.split_rows.len(), row);
+        self.changes.set(review.as_ref());
+        self.previous = review.as_ref().map(|r| self.follow(r)).unwrap_or_default();
+        self.review = review.map(Rc::new);
+        self.keep_lost_comment(cx);
+        self.place_notes();
+    }
+
+    /// What became of the comments of the last review.
+    fn follow(&self, review: &ReviewView) -> Vec<PreviousComment> {
+        let Some(last) = &review.code.last_review else {
+            return Vec::new();
+        };
+        let since = Changes::since(last.diff.clone(), &last.repos);
+        let mut previous = previous_comments(last, self.changes.all(), &since);
+        if self.changes.since().is_none() {
+            // These changes are not offered: no comment is shown in them.
+            previous.iter_mut().for_each(|c| c.in_since = None);
         }
-        self.review = review;
+        previous
+    }
+
+    /// The keyboard focus of the changes.
+    pub fn changes_focus(&self) -> &FocusHandle {
+        &self.changes.focus
+    }
+
+    /// The human sees the code as it is now.
+    fn look_again(&mut self) {
+        if let Some(review) = &self.review {
+            self.look.take(&review.code);
+        }
+        self.fresh = None;
     }
 }
 
@@ -273,9 +312,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .into_any_element();
     };
     let can_answer = pending_request(shell, &review.task).is_some();
-    // Side by side only where both halves keep a readable width.
-    let wide = layout::Breakpoint::of(window) == layout::Breakpoint::Wide;
-    let split = wide && !shell.review.prefer_unified;
+    let split = shell.review.changes.is_split(window);
 
     let summary = markdown("review-summary", review.summary_md.clone()).selectable(true);
 
@@ -432,6 +469,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         content = content.children(crate::screens::points::entry(t, cx));
     }
     content = content.children(comment_list(&shell.review, can_answer, split, cx));
+    content = content.children(previous_list(&shell.review, split, cx));
     // While asking for changes the message field sits in the action bar instead.
     if can_answer && !shell.review.asking_changes {
         content = content
@@ -449,63 +487,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .border_r_1()
         .border_color(c(theme::BORDER))
         .child(content)
-        .child(action_bar(shell, &review, can_answer, cx));
+        .child(action_bar(shell, &review, can_answer, window, cx));
 
-    shell.review.diff_colors.start(cx);
-    let view = cx.entity();
-    let rows = if split {
-        &shell.review.split_scroll
-    } else {
-        &shell.review.diff_scroll
-    };
-    let diff = list(rows.clone(), move |ix, _, cx| {
-        diff_row(&view, ix, split, cx)
-    })
-    .flex_1()
-    .min_w_0()
-    .h_full()
-    .font_family(theme::mono())
-    .text_size(theme::text_log());
-    let totals = viewmodel::diff_totals(&review.diff);
-    let toggle = wide.then(|| layout_toggle(split, cx));
-    let starts = if split {
-        shell.review.split_starts.clone()
-    } else {
-        shell.review.unified_starts.clone()
-    };
-    let files = (review.diff.files.len() > 1).then(|| {
-        let files_width = fit_files(window_width - width, prefs::side_width(Side::ReviewFiles));
-        let files = file_list(shell, &review, &starts, split, cx).w(px(files_width));
-        let column = div().h_full().child(files);
-        side_edge::with_edge(Side::ReviewFiles, files_width, column, cx)
-    });
-    let right = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .bg(c(theme::SURFACE))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_4()
-                .py_2()
-                .min_h(px(44.))
-                .border_b_1()
-                .border_color(c(theme::BORDER))
-                .child(div().flex_1().min_w_0().child(muted(trf(
-                    "ui.diff.stats",
-                    &[
-                        ("files", totals.files.to_string()),
-                        ("added", totals.added.to_string()),
-                        ("removed", totals.removed.to_string()),
-                    ],
-                ))))
-                .children(toggle),
-        )
-        .child(div().flex_1().min_h_0().flex().children(files).child(diff));
+    let right = diff_view::pane(shell, &review, window_width - width, window, cx);
 
     div()
         .id("review")
@@ -517,6 +501,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             if !comments::cancel(this, window, cx) {
                 cx.propagate();
             }
+        }))
+        .on_action(cx.listener(|this, _: &selection::ToChanges, window, cx| {
+            selection::to_changes(this, window, cx)
         }))
         .on_action(cx.listener(|this, _: &ApproveReview, window, cx| {
             on_key(this, Answer::Approve, window, cx)

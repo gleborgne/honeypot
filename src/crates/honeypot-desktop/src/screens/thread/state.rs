@@ -30,6 +30,7 @@ use honeypot_view::thread::{AgentState, ItemFilter, Place, find_agent};
 #[derive(Default)]
 pub struct Page {
     pub(super) transcript: Option<AgentTranscript>,
+    /// Document tab; on the home tab, the summary the agents left.
     pub(super) document: Option<DocumentDetail>,
     pub(super) source: Source,
     /// The file of the tab is being written.
@@ -59,6 +60,8 @@ pub struct Page {
     /// Home tab: the column of the request when it has its own, and the one at the right.
     pub(super) request_scroll: ScrollHandle,
     pub(super) side_scroll: ScrollHandle,
+    /// Home tab: the technical details, in a very wide window.
+    pub(super) details_scroll: ScrollHandle,
     /// Home tab: what waits for the human, above what scrolls.
     pub(super) waiting_scroll: ScrollHandle,
     /// Home tab: the blocks of the last draw, to notice the new ones.
@@ -80,7 +83,7 @@ pub struct ThreadState {
     /// The thread arrived at least once.
     pub(super) ready: bool,
     pub(super) thread: TaskThread,
-    pub(super) runs: Vec<RunAgents>,
+    pub(in crate::screens) runs: Vec<RunAgents>,
     pub(super) documents: Vec<DocumentSummary>,
     pub(super) notes: Vec<TaskNote>,
     /// The folders where the task works, with the state of their branch.
@@ -95,6 +98,8 @@ pub struct ThreadState {
 
     /// Groups of agents whose fold is not the default one.
     pub(super) toggled: HashSet<Place>,
+    /// Handled points of the human, shown whole on the first page.
+    pub(super) open_points: HashSet<(TaskId, u64)>,
     pub(super) list_scroll: ScrollHandle,
     /// The drawer "For later" under the list.
     pub(super) later_scroll: ScrollHandle,
@@ -133,6 +138,7 @@ impl ThreadState {
             kept: HashMap::new(),
             blank: Page::default(),
             toggled: HashSet::new(),
+            open_points: HashSet::new(),
             list_scroll: ScrollHandle::new(),
             later_scroll: ScrollHandle::new(),
             reveal: false,
@@ -325,7 +331,7 @@ pub fn reach(shell: &Shell, task: &TaskId, tab: &Tab) -> Reach {
                 agent.harness.as_deref().unwrap_or_default(),
             )),
             state: transcript.conversation.clone(),
-            adjustable: agent.status.is_live(),
+            adjustable: true,
             free_chat: false,
         },
         _ => Reach::default(),

@@ -30,10 +30,43 @@ pub(super) fn side_panel(
         .border_l_1()
         .border_color(c(theme::BORDER))
         .overflow_y_scroll();
-    let older = shell.cockpit.life.viewing.is_some();
     panel = panel
         .child(lifecycle::task_section(shell, cx))
-        .child(lifecycle::history_section(shell, &exec.id, cx));
+        .child(lifecycle::history_section(shell, &exec.id, cx))
+        .child(facts(shell, exec, cx));
+    panel
+}
+
+/// How often each agent said where it is: the measure that tells whether the rule is followed.
+fn tracking_section(shell: &Shell, exec: &ExecutionView) -> Option<Div> {
+    let run = (shell.thread.runs.iter()).find(|run| run.execution == exec.id)?;
+    let rows = honeypot_view::thread::tracking(run);
+    (!rows.is_empty()).then(|| {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(section_label(tr("ui.thread.tracking")))
+            .children(rows.into_iter().map(|(name, count)| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(theme::text_secondary())
+                            .child(name),
+                    )
+                    .child(muted(count))
+            }))
+    })
+}
+
+/// The next decision, the folders, the news of the agents and the checkpoints of a run.
+pub(super) fn facts(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>) -> Div {
+    let mut panel = div().flex().flex_col().gap_3();
+    let older = shell.cockpit.life.viewing.is_some();
     if let Some(next) = &exec.next_decision {
         panel = panel.child(
             div()
@@ -60,6 +93,7 @@ pub(super) fn side_panel(
         );
     }
     panel = panel.children(workdirs_section(exec, cx));
+    panel = panel.children(tracking_section(shell, exec));
     panel = panel.child(section_label(tr("ui.cockpit.checkpoints")));
     if exec.checkpoints.is_empty() {
         panel = panel.child(muted(tr("ui.cockpit.no_checkpoints")));

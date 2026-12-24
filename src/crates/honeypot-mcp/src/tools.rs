@@ -118,9 +118,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<ReportProgressRequest>(
             "report_progress",
-            "Say which stage of your work you are starting, out of how many, with your `name`. \
-             The human already sees the tools you use: call it for a new stage or a new plan, \
-             not for each action. It does not replace a to-do list that has work left.",
+            "Say which step of your work you are starting. First call: your `name` and the titles \
+             of all your `steps`. Then once at the start of each step, with its number. The human \
+             follows your work there. Not for each action: the tools you use are already shown. \
+             It does not replace a to-do list that has work left.",
         ),
         spec::<SendMessageRequest>(
             "send_message",

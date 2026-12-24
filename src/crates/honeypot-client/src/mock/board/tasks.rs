@@ -2,29 +2,43 @@
 
 use super::*;
 use crate::mock::{State, exec_id, mock_ago, mock_project_name};
-use honeypot_core::{DocumentKind, ItemCounts, KanbanColumn, TaskId};
+use honeypot_core::{
+    DocumentKind, ItemCounts, ItemStatus, KanbanColumn, PlanStatus, PlanStep, TaskId,
+};
 use jiff::Timestamp;
 
 /// `(done, total)` the way the service counts: the items of the plans, else the steps.
 pub(super) fn progress(state: &State, card: &TaskCard) -> Option<TaskProgress> {
     if card.id.as_str() == BIG_TASK {
         let mut all = ItemCounts::default();
+        let mut steps = Vec::new();
         for doc in &state.board.documents {
             if doc.summary.kind == DocumentKind::Plan {
                 all.total += doc.summary.counts.total;
                 all.done += doc.summary.counts.handled();
+                steps.extend(doc.items.iter().map(|item| PlanStep {
+                    title: item.title.clone(),
+                    status: match item.status {
+                        ItemStatus::Todo => PlanStatus::Pending,
+                        ItemStatus::Doing => PlanStatus::InProgress,
+                        _ => PlanStatus::Completed,
+                    },
+                }));
             }
         }
+        let doing = steps.iter().find(|s| s.status == PlanStatus::InProgress);
         return Some(TaskProgress {
             done: all.done,
             total: all.total,
-            current: None,
+            current: doing.map(|s| s.title.clone()),
+            steps,
         });
     }
     card.status.map(|_| TaskProgress {
         done: card.steps_done,
         total: card.steps_total,
         current: card.current_step.clone(),
+        steps: Vec::new(),
     })
 }
 
@@ -68,6 +82,43 @@ fn branches(card: &TaskCard) -> Vec<String> {
     started.then(|| format!("hp/{slug}")).into_iter().collect()
 }
 
+/// The worktrees of [`BIG_TASK`] with their agents, and the one of each run at work.
+fn worktree_list(state: &State, card: &TaskCard) -> Vec<TaskWorktree> {
+    let tree = |name: Option<&str>, branch: String, agents: Vec<WorktreeAgent>| TaskWorktree {
+        name: name.map(str::to_owned),
+        repo: match card.project.as_str() {
+            api::NO_PROJECT => "app".into(),
+            project => project.to_owned(),
+        },
+        path: format!("C:/Users/demo/HoneyPot/{branch}"),
+        branch: Some(branch),
+        agents,
+    };
+    let live = |agent: &&TaskAgent| agent.status.is_live();
+    let known = |agent: &TaskAgent| WorktreeAgent {
+        id: agent.id.clone(),
+        label: agent.label.clone(),
+    };
+    let runs = runs_of(state, card);
+    let agents: Vec<&TaskAgent> = runs.iter().flat_map(|r| &r.agents).filter(live).collect();
+    match (card.id.as_str(), card.status) {
+        (BIG_TASK, _) => [Some("images"), Some("refacto-hooks"), None]
+            .into_iter()
+            .zip(branches(card))
+            .map(|(name, branch)| {
+                let inside = |a: &&&TaskAgent| a.worktree.as_deref() == name;
+                let agents = agents.iter().filter(inside).map(|a| known(a)).collect();
+                tree(name, branch, agents)
+            })
+            .collect(),
+        (_, Some(ExecutionStatus::Succeeded | ExecutionStatus::Cancelled) | None) => Vec::new(),
+        _ => branches(card)
+            .into_iter()
+            .map(|branch| tree(None, branch, agents.iter().map(|a| known(a)).collect()))
+            .collect(),
+    }
+}
+
 fn agent_count(state: &State, card: &TaskCard) -> usize {
     runs_of(state, card)
         .iter()
@@ -88,9 +139,9 @@ pub(super) fn board_task(
     });
     let projects = links.scope(&state.tree);
     let documents = if card.id.as_str() == BIG_TASK {
-        &state.board.documents[..]
+        state.board.documents.clone()
     } else {
-        &[]
+        outcome(card).into_iter().collect()
     };
     let scheduled = card.badges.iter().find_map(|b| match b {
         Badge::Scheduled(at) => Some(Scheduled { at: *at }),
@@ -166,6 +217,7 @@ pub(super) fn board_task(
             (_, Some(ExecutionStatus::Succeeded | ExecutionStatus::Cancelled) | None) => 0,
             _ => 1,
         },
+        worktree_list: worktree_list(state, card),
         doing: doing(card),
         executions: Vec::new(),
     }

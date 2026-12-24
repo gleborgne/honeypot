@@ -55,7 +55,7 @@ fn pending(record: &TaskRecord, id: u64) -> ApiResult<&str> {
     record
         .points
         .iter()
-        .find(|p| p.id == id && p.submitted.is_none())
+        .find(|p| p.id == id && p.is_waiting())
         .map(|p| p.text.as_str())
         .ok_or_else(|| ApiError::conflict("stale_points", "the selected points have changed"))
 }
@@ -92,6 +92,8 @@ pub struct ReviewPoints {
     request: RequestId,
     points: Vec<u64>,
     comment: String,
+    #[serde(flatten)]
+    words: super::review::Words,
 }
 pub async fn review(
     State(state): State<AppState>,
@@ -130,10 +132,11 @@ pub async fn review(
             "this gate has no correction step",
         ));
     }
-    core.engine.answer_human(
+    core.engine.answer_gate(
         &execution.execution,
         &body.request,
         HumanAnswer::Reject { feedback },
+        body.words.into(),
     )?;
     submitted(core, &path.task, body.points, execution.execution.clone())?;
     Ok(StatusCode::NO_CONTENT)

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::Projection;
+use super::{Projection, TASK_POINTS, TaskPoint};
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
 use crate::{
     DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd, ProjectId,
@@ -65,6 +65,8 @@ pub struct ScheduledLaunch {
     pub repos: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end: Option<LaunchEnd>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<u64>,
     pub scheduled_at: Timestamp,
 }
 
@@ -107,16 +109,6 @@ pub struct ExecutionRef {
     /// The agent that started it; `None` for a run of the human.
     #[serde(default)]
     pub origin: Option<RunOrigin>,
-}
-
-/// A human addition, independent of the description and of any live run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TaskPoint {
-    pub id: u64,
-    pub created_at: Timestamp,
-    pub text: String,
-    pub review: bool,
-    pub submitted: Option<ExecutionId>,
 }
 
 impl TaskRecord {
@@ -234,13 +226,17 @@ fn unique<T: Ord + Clone>(ids: &[T]) -> Vec<T> {
 
 impl TaskState {
     fn item_mut(&mut self, document: &str, item: &str) -> Option<&mut ItemRecord> {
+        if document == TASK_POINTS {
+            let points = self.record.as_mut()?.points.iter_mut();
+            return points.map(|p| &mut p.item).find(|i| i.id == item);
+        }
         self.documents.get_mut(document)?.item_mut(item)
     }
 }
 
 impl Projection for TaskState {
     type Event = TaskEvent;
-    const STATE_VERSION: u32 = 4;
+    const STATE_VERSION: u32 = 5;
 
     fn apply(&mut self, envelope: &EventEnvelope<TaskEvent>) {
         let ts = envelope.ts;
@@ -281,14 +277,12 @@ impl Projection for TaskState {
                 if let Some(record) = self.record.as_mut() {
                     if let Some(id) = replaces {
                         record.points.retain(|p| p.id != *id);
+                        // A planned launch takes the point as it reads now.
+                        let planned = self.scheduled.iter_mut().flat_map(|s| &mut s.points);
+                        planned.filter(|p| *p == id).for_each(|p| *p = envelope.seq);
                     }
-                    record.points.push(TaskPoint {
-                        id: envelope.seq,
-                        created_at: ts,
-                        text: text.clone(),
-                        review: *review,
-                        submitted: None,
-                    });
+                    let point = TaskPoint::new(envelope.seq, ts, text, *review);
+                    record.points.push(point);
                 }
             }
             TaskEvent::PointsSubmitted { ids, execution } => {
@@ -364,6 +358,7 @@ impl Projection for TaskState {
                 mode,
                 repos,
                 end,
+                points,
             } => {
                 self.scheduled = Some(ScheduledLaunch {
                     at: *at,
@@ -371,6 +366,7 @@ impl Projection for TaskState {
                     mode: *mode,
                     repos: repos.clone(),
                     end: end.clone(),
+                    points: points.clone(),
                     scheduled_at: ts,
                 });
             }
@@ -775,6 +771,7 @@ mod tests {
                 mode: WorkMode::Worktree,
                 repos: None,
                 end: None,
+                points: vec![],
             },
         ];
         assert_eq!(replay(events.clone()).scheduled.unwrap().at, at);

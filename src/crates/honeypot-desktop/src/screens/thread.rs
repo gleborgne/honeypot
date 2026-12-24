@@ -22,7 +22,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row};
 use honeypot_view::branches::Step;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{Fold, Side, fit};
+use honeypot_view::thread::{Fold, Side, fit, summary_document};
 
 mod agent;
 mod agent_controls;
@@ -41,12 +41,15 @@ mod files_drawer;
 mod git_actions;
 mod git_drawer;
 mod home;
+mod home_points;
+mod home_recap;
 mod home_request;
 mod home_status;
 mod page_parts;
 mod panes;
 mod reading;
 mod search_bar;
+mod spoken;
 mod state;
 mod tab_bar;
 mod talk;
@@ -103,6 +106,12 @@ pub fn reload(shell: &mut Shell) {
             Tab::Home => {
                 if let Some(notes) = shell.store.keep(client.notes(&task)) {
                     st.notes = notes;
+                }
+                let summary = summary_document(&shell.thread.documents).map(|d| d.name.clone());
+                if let Some(name) = summary
+                    && let Some(document) = shell.store.keep(client.document(&task, &name))
+                {
+                    shell.thread.page_mut(&tab).document = Some(document);
                 }
             }
             Tab::Agent(agent) => {
@@ -280,7 +289,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
                 file_editor::demo_conflict(shell, &file, window, cx);
             }
             if name == "thread-file-leave" {
-                file_editor::close_tab(shell, &file, window, cx);
+                file_editor::close_tab(shell, &file, cx);
             }
         }
         "thread-terminal"
@@ -359,7 +368,7 @@ fn agent_demo(
             }
         }
         "thread-agent-pictures" => shell.thread.page_mut(tab).reading.only_pictures = true,
-        "thread-agent-map" => shell.thread.page_mut(tab).reading.map_open = true,
+        "thread-agent-map" => shell.thread.page_mut(tab).reading.peek.show(),
         _ => {
             let entries = entries(shell);
             let middle = entries.get(entries.len() / 2).map(|e| e.seq);

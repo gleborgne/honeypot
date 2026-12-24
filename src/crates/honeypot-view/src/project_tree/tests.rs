@@ -33,12 +33,14 @@ fn drawn(data: &Data, query: &str, running_only: bool, open: &BTreeMap<String, b
     };
     lines(&data.tree, &data.projects, &data.board, look)
         .iter()
+        .filter(|line| !matches!(line.kind, Kind::Worktree(_)))
         .map(|line| {
             let text = match &line.kind {
                 Kind::Head(head) => head.node.key(),
                 Kind::Task(task) => format!("task/{}", task.row.task.id),
                 Kind::Finished { count, .. } => format!("finished/{count}"),
                 Kind::Empty(_) => "empty".into(),
+                Kind::Worktree(_) => unreachable!(),
             };
             format!("{}{text}", "  ".repeat(line.depth))
         })
@@ -59,6 +61,31 @@ fn head(data: &Data, key: &str, open: &BTreeMap<String, bool>) -> Head {
             _ => None,
         })
         .unwrap()
+}
+
+#[test]
+fn the_worktrees_are_under_their_task_and_counted_on_its_project() {
+    let data = data(&MockClient::new());
+    let open = opened(&["project/inwink-front"]);
+    let look = Look {
+        query: "",
+        running_only: false,
+        open: &open,
+    };
+    let lines = lines(&data.tree, &data.projects, &data.board, look);
+    let at = lines
+        .iter()
+        .position(|l| matches!(&l.kind, Kind::Task(t) if t.row.task.worktree_list.len() == 3))
+        .unwrap();
+    let names: Vec<_> = lines[at + 1..]
+        .iter()
+        .map_while(|line| match &line.kind {
+            Kind::Worktree(w) => Some(w.worktree.name.as_deref()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, [Some("images"), Some("refacto-hooks"), None]);
+    assert!(head(&data, "project/inwink-front", &open).worktrees >= 3);
 }
 
 #[test]
@@ -158,6 +185,7 @@ fn only_what_is_under_way_hides_the_drafts_and_the_finished_tasks() {
         match line.kind {
             Kind::Head(head) => assert!(head.live(), "{}", head.name),
             Kind::Task(task) => assert!(is_live(task.row), "{}", task.row.task.id),
+            Kind::Worktree(_) => {}
             Kind::Finished { .. } | Kind::Empty(_) => panic!("nothing finished or empty"),
         }
     }

@@ -222,11 +222,7 @@ pub fn file_chip(id: impl Into<ElementId>, name: &str, image: Option<Arc<Image>>
 /// The files of a task as chips, those on their way included; a click shows an image in large.
 pub fn chips(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let (project, task) = (&card.project, &card.id);
-    let listed = shell
-        .store
-        .client
-        .task_attachments(project, task)
-        .unwrap_or_default();
+    let listed = given(shell, project, task);
     let mut out = Vec::new();
     for attachment in &listed {
         let file = attachment.file.clone();
@@ -286,26 +282,38 @@ pub fn chips(shell: &Shell, card: &TaskCard, cx: &mut Context<Shell>) -> Vec<Any
     out
 }
 
-/// The files of the task, with the uploads in progress and the failures.
-pub(super) fn strip(
-    shell: &Shell,
-    project: &ProjectId,
-    task: &TaskId,
-    read_only: bool,
-    cx: &mut Context<Shell>,
-) -> Option<Div> {
-    let st = &shell.description;
-    let listed = shell
+/// The files given with the request: those of its points show with them.
+fn given(shell: &Shell, project: &ProjectId, task: &TaskId) -> Vec<TaskAttachment> {
+    let mut files = shell
         .store
         .client
         .task_attachments(project, task)
         .unwrap_or_default();
+    files.retain(|a| !a.file.starts_with(model::POINT_FILE));
+    files
+}
+
+/// The files of the task, with the uploads in progress and the failures. When it is read, the
+/// pictures `text` shows are not shown again.
+pub(super) fn strip(
+    shell: &Shell,
+    project: &ProjectId,
+    task: &TaskId,
+    text: &str,
+    read_only: bool,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    let st = &shell.description;
+    let writing = st.editing && st.mode == Mode::Write;
+    let mut listed = given(shell, project, task);
+    if !writing {
+        listed.retain(|a| !model::is_referenced(text, &a.file));
+    }
     let uploading: Vec<&Upload> = st.uploads.iter().filter(|u| &u.task == task).collect();
     let failures = failures_box(shell, task, cx);
     if listed.is_empty() && uploading.is_empty() && failures.is_none() {
         return None;
     }
-    let writing = st.editing && st.mode == Mode::Write;
     let mut column = div().flex().flex_col().gap_2().flex_none();
     for upload in &uploading {
         column = column.child(

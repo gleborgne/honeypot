@@ -479,7 +479,7 @@ fn part(p: &TaskProgress) -> f32 {
     (p.done as f32 / p.total as f32).clamp(0., 1.)
 }
 
-/// "step 2 of 5" for the steps of a recipe, `≈ 55 %` for the items of a plan.
+/// "step 2 of 5" when a step or a plan item is being handled, else `≈ 55 %`.
 pub fn progress_text(p: &TaskProgress) -> String {
     if p.current.is_some() {
         let step = (p.done + 1).min(p.total);
@@ -775,6 +775,7 @@ mod tests {
             done: 1,
             total: 5,
             current: Some("plan".into()),
+            steps: Vec::new(),
         };
         assert!(progress_text(&steps).contains('2') && progress_text(&steps).contains('5'));
         let last = TaskProgress { done: 5, ..steps };
@@ -783,6 +784,7 @@ mod tests {
             done: 4,
             total: 7,
             current: None,
+            steps: Vec::new(),
         };
         assert!(progress_text(&items).contains("57"));
     }

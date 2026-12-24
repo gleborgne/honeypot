@@ -1,25 +1,21 @@
-//! The comments on the changes: a click on a line or on the name of a file opens a small editor
-//! under it. They leave with the answer to the review.
+//! The comments on the changes: the lines chosen, or the name of a file, open a small editor
+//! under them. They leave with the answer to the review.
 
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, Position, Textarea, TextareaState};
 use gpui_kit::*;
 
 use super::ReviewState;
-use super::answers::pending_request;
+use super::diff_view::Under;
+use super::previous::previous_card;
 use crate::app::Shell;
-use crate::screens::cockpit::diff_row_element;
-use crate::screens::diff_split::{SplitRow, split_row_element};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::review_comments::{
-    Anchor, ReviewComment, ReviewComments, anchor_at, comment_action, flat_line, place_text,
-};
+use honeypot_view::review_comments::{ReviewComment, ReviewComments, place_text};
+use honeypot_view::review_places::{Anchor, Changes, Version};
 
 /// A comment stays readable on a wide window.
 const WIDEST: f32 = 760.;
-/// The icon fits in the margin of a line: it hides neither the number nor the code.
-const MARGIN_ICON: f32 = 11.;
 
 pub(super) struct CommentState {
     pub(super) list: ReviewComments,
@@ -58,6 +54,14 @@ impl CommentState {
         self.list = ReviewComments::default();
         self.editing = None;
     }
+
+    /// Whether a comment, written or being written, is about this line on this side.
+    pub(super) fn is_about(&self, changes: &Changes, flat: usize, version: Version) -> bool {
+        let written = self.list.iter().map(|comment| &comment.anchor);
+        written
+            .chain(self.editing.iter().map(|(anchor, _)| anchor))
+            .any(|anchor| changes.covers(anchor, flat, version))
+    }
 }
 
 impl ReviewState {
@@ -68,64 +72,125 @@ impl ReviewState {
         };
         let text = self.comments.input.read(cx).value().to_string();
         self.comments.list.set(anchor, code, &text);
-        if let Some(review) = &self.review {
-            self.comments.list.sort(&review.diff);
-        }
-        self.measure_again();
+        self.place_notes();
     }
 
-    /// The height of some rows changed, maybe out of sight.
-    pub(super) fn measure_again(&self) {
-        for rows in [&self.diff_scroll, &self.split_scroll] {
-            rows.remeasure_items(0..rows.item_count());
+    /// Puts every comment under its line, in the changes on screen.
+    pub(super) fn place_notes(&mut self) {
+        let changes = self.changes.shown();
+        self.comments.list.sort(changes);
+        let since = self.changes.shows_since();
+        let previous = self.previous.iter().enumerate().filter_map(|(ix, old)| {
+            let flat = if since { old.in_since } else { old.in_all };
+            Some((flat?, Under::Previous(ix)))
+        });
+        let editing = self.comments.editing.as_ref().map(|(anchor, _)| anchor);
+        let written = self.comments.list.iter().map(|comment| &comment.anchor);
+        let written = written.filter(|anchor| Some(*anchor) != editing);
+        let written = written.filter_map(|anchor| {
+            Some((changes.flat_line(anchor)?, Under::Comment(anchor.clone())))
+        });
+        let editor = editing
+            .and_then(|anchor| Some((changes.flat_line(anchor)?, Under::Editor(anchor.clone()))));
+        let notes: Vec<_> = previous.chain(written).chain(editor).collect();
+        self.changes.put_under(notes);
+    }
+
+    /// The line being written about left the changes on screen: what is typed joins the others.
+    pub(super) fn keep_lost_comment(&mut self, cx: &App) {
+        let editing = self.comments.editing.as_ref();
+        if editing.is_some_and(|(place, _)| self.changes.shown().flat_line(place).is_none()) {
+            self.keep_comment(cx);
         }
     }
 
-    /// The row on screen of a line of the flat diff.
-    fn row_of(&self, flat: usize, split: bool) -> Option<usize> {
-        if !split {
-            return Some(flat);
+    /// Shows all the changes, or those since the last review.
+    pub(super) fn show_since(&mut self, since: bool, cx: &App) {
+        self.keep_comment(cx);
+        self.changes.show(since);
+        self.place_notes();
+    }
+
+    /// Goes to a comment, in the changes that have its line.
+    fn go_to(&mut self, anchor: &Anchor, split: bool, cx: &App) {
+        if self.changes.shown().flat_line(anchor).is_none() {
+            self.show_since(!self.changes.shows_since(), cx);
         }
-        if let Ok(file) = self.unified_starts.binary_search(&flat) {
-            return self.split_starts.get(file).copied();
+        let flat = self.changes.shown().flat_line(anchor);
+        if let Some(row) = flat.and_then(|flat| self.changes.row_of(flat, split)) {
+            self.changes.show_row(row, split);
         }
-        self.split_rows.iter().position(|row| match row {
-            SplitRow::Header(_) => false,
-            SplitRow::Pair { old, new } => [old, new].into_iter().flatten().any(|c| c.flat == flat),
-        })
     }
 }
 
+/// Puts a text in a field, the caret after it: what is typed next follows it.
+pub(super) fn put_text(
+    input: &mut TextareaState,
+    text: String,
+    window: &mut Window,
+    cx: &mut Context<TextareaState>,
+) {
+    let last = text.rsplit('\n').next().unwrap_or_default();
+    let line = text.matches('\n').count() as u32;
+    let end = Position::new(line, last.encode_utf16().count() as u32);
+    input.set_value(text, window, cx);
+    input.set_cursor_position(end, window, cx);
+}
+
 /// Opens the editor under a place, with the comment it already has.
-fn open(shell: &mut Shell, anchor: Anchor, code: String, window: &mut Window, cx: &mut App) {
+pub(super) fn open(
+    shell: &mut Shell,
+    anchor: Anchor,
+    code: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let state = &mut shell.review;
     let same = |(place, _): &(Anchor, String)| place == &anchor;
     if !state.comments.editing.as_ref().is_some_and(same) {
         state.keep_comment(cx);
         let text = state.comments.list.at(&anchor).map(|c| c.text.clone());
         state.comments.input.update(cx, |input, cx| {
-            input.set_value(text.unwrap_or_default(), window, cx)
+            put_text(input, text.unwrap_or_default(), window, cx)
         });
+        let flat = state.changes.shown().flat_line(&anchor);
         state.comments.editing = Some((anchor, code));
-        state.measure_again();
+        state.place_notes();
+        if let Some(flat) = flat {
+            state.changes.reveal(flat, state.changes.is_split(window));
+        }
     }
     let input = state.comments.input.clone();
     input.update(cx, |input, cx| input.focus(window, cx));
 }
 
-fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    shell.review.keep_comment(cx);
-    shell.review.message_error = None;
-    shell.review.focus.focus(window, cx);
+/// The keyboard goes back to the lines, on the one that was commented.
+fn back_to_lines(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let view = &mut shell.review.changes;
+    if let Some(selection) = view.selection {
+        view.selection = selection.on_columns(view.shown(), selection.has_side());
+    }
+    view.focus.focus(window, cx);
     cx.notify();
 }
 
-/// Closes the editor without keeping its text. `false` when it was not open.
+fn save(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.review.keep_comment(cx);
+    shell.review.message_error = None;
+    back_to_lines(shell, window, cx);
+}
+
+/// Closes the editor without keeping its text, then forgets the lines chosen. `false` when
+/// there was nothing to leave.
 pub(super) fn cancel(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> bool {
-    if shell.review.comments.editing.take().is_none() {
+    if shell.review.comments.editing.take().is_some() {
+        shell.review.place_notes();
+        back_to_lines(shell, window, cx);
+        return true;
+    }
+    if shell.review.changes.selection.take().is_none() {
         return false;
     }
-    shell.review.measure_again();
     shell.review.focus.focus(window, cx);
     cx.notify();
     true
@@ -133,116 +198,23 @@ pub(super) fn cancel(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
 
 fn remove(shell: &mut Shell, anchor: &Anchor, cx: &mut Context<Shell>) {
     shell.review.comments.list.remove(anchor);
-    shell.review.measure_again();
+    shell.review.place_notes();
     cx.notify();
 }
 
-/// One row of the changes, with the comments and the editor of its lines under it.
-pub(super) fn diff_row(view: &Entity<Shell>, ix: usize, split: bool, cx: &App) -> AnyElement {
-    let shell = view.read(cx);
-    let state = &shell.review;
-    let Some(review) = &state.review else {
-        return Empty.into_any_element();
-    };
-    let can_comment = pending_request(shell, &review.task).is_some();
-    let place = |flat: usize, newer: bool, line: Div| match anchor_at(&review.diff, flat)
-        .filter(|_| can_comment)
-    {
-        Some((anchor, code)) => {
-            commentable(flat * 2 + usize::from(newer), anchor, code, line, view)
-        }
-        None => line.into_any_element(),
-    };
-    let mut flats = Vec::new();
-    let line = if split {
-        let Some(row) = state.split_rows.get(ix) else {
-            return Empty.into_any_element();
-        };
-        let line = split_row_element(row, &state.diff_colors, &place);
-        match row {
-            SplitRow::Header(_) => match state.split_starts.binary_search(&ix) {
-                Ok(file) => {
-                    let flat = state.unified_starts[file];
-                    flats.push(flat);
-                    place(flat, false, line)
-                }
-                Err(_) => line.into_any_element(),
-            },
-            SplitRow::Pair { old, new } => {
-                flats.extend([old, new].into_iter().flatten().map(|cell| cell.flat));
-                flats.dedup();
-                line.into_any_element()
-            }
-        }
-    } else {
-        let Some(line) = state.diff_lines.get(ix) else {
-            return Empty.into_any_element();
-        };
-        flats.push(ix);
-        place(ix, false, diff_row_element(ix, line, &state.diff_colors))
-    };
-    let mut row = div().w_full().flex().flex_col().child(line);
-    let comments = &state.comments;
-    if comments.list.is_empty() && comments.editing.is_none() {
-        return row.into_any_element();
-    }
-    for flat in flats {
-        let Some((anchor, code)) = anchor_at(&review.diff, flat) else {
-            continue;
-        };
-        if comments.editing.as_ref().is_some_and(|e| e.0 == anchor) {
-            row = row.child(editor(&anchor, &comments.input, view));
-        } else if let Some(comment) = comments.list.at(&anchor) {
-            row = row.child(comment_card(flat, comment, code, can_comment, view));
-        }
-    }
-    row.into_any_element()
-}
-
-/// A line, or the path of a file, that opens the editor.
-fn commentable(
-    id: usize,
-    anchor: Anchor,
-    code: String,
-    line: Div,
+/// What is written under a line.
+pub(super) fn under_row(
+    shell: &Shell,
+    note: &Under,
+    can_change: bool,
     view: &Entity<Shell>,
-) -> AnyElement {
-    let label = comment_action(&anchor);
-    let group = SharedString::from(format!("review-line-{id}"));
-    let line = line
-        .id(("review-line", id))
-        .group(group.clone())
-        .relative()
-        .cursor_pointer()
-        .role(Role::Button)
-        .aria_label(label.clone());
-    let mark = |size| icon_colored(AppIcon::Chat, size, theme::LINK);
-    let line = if anchor.line.is_none() {
-        // The icon always shows here: it says that the changes can be commented.
-        let line = line.child(div().flex_none().ml_2().child(mark(ICON_SMALL)));
-        focusable(with_tooltip(line, label.into()))
-    } else {
-        line.child(
-            div()
-                .absolute()
-                .left(px(1.))
-                .top_0()
-                .h_full()
-                .flex()
-                .items_center()
-                .invisible()
-                .group_hover(group, |s| s.visible())
-                .child(mark(MARGIN_ICON)),
-        )
-    };
-    let view = view.clone();
-    line.on_click(move |_, window, cx| {
-        view.update(cx, |shell, cx| {
-            open(shell, anchor.clone(), code.clone(), window, cx);
-            cx.notify();
-        })
+) -> Option<Div> {
+    let state = &shell.review;
+    Some(match note {
+        Under::Previous(ix) => band(previous_card(state.previous.get(*ix)?)),
+        Under::Editor(anchor) => editor(anchor, &state.comments.input, view),
+        Under::Comment(anchor) => comment_card(state.comments.list.at(anchor)?, can_change, view),
     })
-    .into_any_element()
 }
 
 /// The band under a line: the interface font, not the one of the code.
@@ -260,20 +232,14 @@ fn band(content: Div) -> Div {
         .child(content.w_full().max_w(px(WIDEST)))
 }
 
-fn place_label(anchor: &Anchor) -> Div {
+pub(super) fn place_label(anchor: &Anchor) -> Div {
     div()
         .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .child(place_text(anchor))
 }
 
-fn comment_card(
-    flat: usize,
-    comment: &ReviewComment,
-    code: String,
-    can_change: bool,
-    view: &Entity<Shell>,
-) -> Div {
+fn comment_card(comment: &ReviewComment, can_change: bool, view: &Entity<Shell>) -> Div {
     let mut content = card().p_3().flex_row().gap_2().child(
         div()
             .flex_1()
@@ -285,18 +251,21 @@ fn comment_card(
             .child(comment.text.clone()),
     );
     if can_change {
+        let place = place_text(&comment.anchor);
         let (edit, anchor) = (view.clone(), comment.anchor.clone());
+        let code = comment.code.clone();
         let (delete, gone) = (view.clone(), comment.anchor.clone());
         content = content
             .child(
                 icon_button(
-                    ("review-comment-edit", flat),
+                    format!("review-comment-edit-{place}"),
                     AppIcon::Edit,
                     tr("ui.review.comments.edit"),
                     IconBtnKind::Ghost,
                 )
                 .on_click(move |_, window, cx| {
                     edit.update(cx, |shell, cx| {
+                        shell.review.changes.selection = None;
                         open(shell, anchor.clone(), code.clone(), window, cx);
                         cx.notify();
                     })
@@ -304,7 +273,7 @@ fn comment_card(
             )
             .child(
                 icon_button(
-                    ("review-comment-remove", flat),
+                    format!("review-comment-remove-{place}"),
                     AppIcon::Trash,
                     tr("ui.review.comments.remove"),
                     IconBtnKind::Danger,
@@ -362,9 +331,8 @@ pub(super) fn comment_list(
     split: bool,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
-    let review = state.review.as_ref()?;
     let list = &state.comments.list;
-    if list.is_empty() && (!can_change || review.diff.files.is_empty()) {
+    if list.is_empty() && (!can_change || state.changes.all().diff().files.is_empty()) {
         return None;
     }
     let mut section = div()
@@ -373,10 +341,15 @@ pub(super) fn comment_list(
         .gap_2()
         .child(section_label(tr("ui.review.comments.title")));
     if list.is_empty() {
-        return Some(section.child(muted(tr("ui.review.comments.hint"))));
+        return Some(
+            section
+                .child(muted(tr("ui.review.comments.hint")))
+                .child(muted(tr("ui.review.comments.keys"))),
+        );
     }
+    let views = [Some(state.changes.all()), state.changes.since()];
     for (ix, comment) in list.iter().enumerate() {
-        let row = flat_line(&review.diff, &comment.anchor).and_then(|f| state.row_of(f, split));
+        let is_there = |changes: &Changes| changes.flat_line(&comment.anchor).is_some();
         let mut text = div()
             .id(("review-comment", ix))
             .flex_1()
@@ -391,13 +364,14 @@ pub(super) fn comment_list(
                     .line_clamp(3)
                     .child(comment.text.clone()),
             );
-        if let Some(row) = row {
+        if views.into_iter().flatten().any(is_there) {
+            let anchor = comment.anchor.clone();
             text = focusable(text)
                 .cursor_pointer()
                 .role(Role::Button)
                 .aria_label(place_text(&comment.anchor))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.review.show_row(row, split);
+                    this.review.go_to(&anchor, split, cx);
                     cx.notify();
                 }));
         }

@@ -9,8 +9,8 @@ use axum::http::StatusCode;
 use honeypot_config::model::RepoConfig;
 use honeypot_core::projection::{Coordination, ExecutionRef, ScheduledLaunch, TaskRecord};
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, GroupId, ItemCounts, KanbanColumn, ProjectId, TaskBoard,
-    TaskEvent, TaskId, WorkMode,
+    ExecutionId, ExecutionStatus, GroupId, ItemCounts, KanbanColumn, PlanStatus, PlanStep,
+    ProjectId, TaskBoard, TaskEvent, TaskId,
 };
 use honeypot_engine::release::{ReleaseRepo, ReleaseTarget, ReleasedResource, release_execution};
 use jiff::Timestamp;
@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::afterword::check_quiet;
 use super::runs::{OriginView, StepsBrief, lone_agent_brief, steps_brief};
+use super::task_activity::{Doing, WorktreeView, activity};
 use super::task_search::{DocumentName, branches, document_names};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
@@ -105,6 +106,8 @@ pub struct TaskView {
     agents: usize,
     /// Worktrees the task still holds; the merged ones are gone.
     worktrees: usize,
+    /// The same, one line for each repository.
+    worktree_list: Vec<WorktreeView>,
     /// What an agent says it does now, the one in charge first; `null` when none says it.
     doing: Option<Doing>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -118,55 +121,19 @@ pub struct DocumentsBrief {
     items: ItemCounts,
 }
 
-#[derive(Serialize)]
-pub struct Doing {
-    execution: ExecutionId,
-    agent: String,
-    text: String,
-}
-
-/// The live part of a task view, read from memory: agents, worktrees, what is being done.
-fn activity(core: &Core, record: &TaskRecord) -> (usize, usize, Option<Doing>) {
-    let (mut agents, mut worktrees, mut doing) = (0, 0, None);
-    for run in &record.executions {
-        if !record.is_closed()
-            && let Some(state) = core.exec_state(&run.execution)
-        {
-            let own = state
-                .workspace
-                .is_some_and(|w| w.mode == WorkMode::Worktree && !w.repos.is_empty());
-            // A run started by an agent works in the worktree of that agent.
-            worktrees += usize::from(own && run.origin.is_none());
-            worktrees += state.worktrees.iter().filter(|w| !w.integrated).count();
-        }
-        let mut live = core.engine.agents(&run.execution);
-        live.retain(|a| a.status.is_live());
-        agents += live.len();
-        live.sort_by_key(|a| a.parent.is_some());
-        if doing.is_none() {
-            doing = live.into_iter().find_map(|a| {
-                Some(Doing {
-                    execution: run.execution.clone(),
-                    text: a.progress?.step?,
-                    agent: a.id.to_string(),
-                })
-            });
-        }
-    }
-    (agents, worktrees, doing)
-}
-
 fn progress(
     core: &Core,
     record: &TaskRecord,
     status: Option<ExecutionStatus>,
-    plans: ItemCounts,
+    items: Vec<PlanStep>,
 ) -> Option<StepsBrief> {
-    if plans.total > 0 {
+    if !items.is_empty() {
+        let is = |status: PlanStatus| move |s: &&PlanStep| s.status == status;
         return Some(StepsBrief {
-            done: plans.handled(),
-            total: plans.total,
-            current: None,
+            done: items.iter().filter(is(PlanStatus::Completed)).count(),
+            total: items.len(),
+            current: (items.iter().find(is(PlanStatus::InProgress))).map(|s| s.title.clone()),
+            steps: items,
         });
     }
     // Only a running recipe is worth reading its state for.
@@ -186,8 +153,8 @@ fn progress(
 /// else those of the agent that works alone.
 pub(crate) fn task_progress(core: &Core, id: &TaskId, record: &TaskRecord) -> Option<StepsBrief> {
     let status = record.current_status(|e| core.exec_status(e));
-    let (_, _, plans) = core.task(id).ok()?.documents_summary();
-    progress(core, record, status, plans)
+    let items = core.task(id).ok()?.plan_steps();
+    progress(core, record, status, items)
 }
 
 pub fn task_view(
@@ -200,11 +167,14 @@ pub fn task_view(
     let project = record.main_project();
     let status_of = |e: &ExecutionId| core.exec_status(e);
     let (leading, status) = record.leading_execution(status_of).unzip();
-    let (count, items, plans) = core
+    let (count, items, plan) = core
         .task(id)
-        .map(|t| t.documents_summary())
+        .map(|t| {
+            let (count, items) = t.documents_summary();
+            (count, items, t.plan_steps())
+        })
         .unwrap_or_default();
-    let (agents, worktrees, doing) = activity(core, record);
+    let now = activity(core, record);
     let tree = core.tree();
     TaskView {
         id: id.clone(),
@@ -226,7 +196,7 @@ pub fn task_view(
         external_content: record.external_content,
         depends_on: record.depends_on.iter().cloned().collect(),
         blocked: board.is_blocked(id, status_of),
-        column: KanbanColumn::of_task(status, agents > 0),
+        column: KanbanColumn::of_task(status, now.agents > 0),
         latest_execution: leading.cloned(),
         status,
         created_at: record.created_at,
@@ -240,10 +210,11 @@ pub fn task_view(
             .map(|t| document_names(&t))
             .unwrap_or_default(),
         branches: branches(core, record),
-        progress: progress(core, record, status, plans),
-        agents,
-        worktrees,
-        doing,
+        progress: progress(core, record, status, plan),
+        agents: now.agents,
+        worktrees: now.worktrees,
+        worktree_list: now.worktree_list,
+        doing: now.doing,
         executions: detail.then(|| {
             record
                 .executions

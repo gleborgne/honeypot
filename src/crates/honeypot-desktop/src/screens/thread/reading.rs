@@ -54,7 +54,8 @@ pub(super) struct Reading {
     pub(super) hold: bool,
     pub(super) search: Option<Search>,
     pub(super) only_pictures: bool,
-    pub(super) map_open: bool,
+    /// The pointer on the map of the conversation.
+    pub(super) peek: super::agent_map::Peek,
     /// The human has the page before their eyes.
     here: bool,
     /// The last place they had seen before this visit.

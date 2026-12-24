@@ -110,7 +110,7 @@ task, agent, run?, step?, role
 | `stop_agent` | Own descendants only. |
 | `ask` | One door for questions; routing is the service's job (section 8). |
 | `publish_document`, `read_document`, `update_item`, `write_note`, `read_notes` | Documents and notes (section 7). |
-| `report_progress` | `current`, `step?`, `total?`: where the caller is in its own work (section 7). |
+| `report_progress` | `current`, `step?`, `total?`, `steps?`, `name?`: where the caller is in its own work, and the name the human sees (section 7). |
 
 `key` makes creation repeatable: a retried call, or an agent resumed after a crash, gets the
 existing child back instead of a duplicate.
@@ -248,15 +248,16 @@ Items say what is handled **in the task**. Progress says where **one agent** is 
 | Source, in this order | Cost |
 |---|---|
 | The harness's own to-do list: ACP `plan` updates (steps with a status), or Claude's to-do tool calls, read by the connector | none |
-| `report_progress(current, step?, total?)`, when the harness gives no list with work left | one short call per stage |
+| `report_progress(current, step?, total?, steps?)`, when the harness gives no list with work left | one short call per stage |
 
-- Nobody asks an agent for its progress. What it does right now (`AgentPulse`,
+- An agent that works without saying where it is gets a short message in its running turn
+  (`honeypot-engine/src/execution/agent/silence.rs`). What it does right now (`AgentPulse`,
   `honeypot-core/src/projection/pulse.rs`) is computed from its events.
 - `total` is optional: an agent that does not know must not invent one. The interface then shows
   the current step without a bar.
 - The latest value replaces the previous one. The number of steps may change on the way.
 - Shown in the agents column and at the top of the agent's chat, with the full list of steps when
-  the harness gives it.
+  the harness or the agent (`steps`) gives it.
 - It wakes nobody. The concierge sees it in the state card.
 - A step that has not moved for a long time is one more sign of a stuck agent, never a proof.
 - The percentage of the task does not use it: ten agents at "3 of 5" do not mean 60 %.
@@ -283,7 +284,7 @@ read (`based_on`).
 
 ### Making sure agents do it
 
-Instructions alone are not reliable, so there are three layers:
+Instructions alone are not reliable, so there are four layers:
 
 1. **Injected rules**, short and identical for every harness, sent in the starting prompt and in the
    MCP server's instructions: publish every audit, plan or report; update your items as you go; use
@@ -291,7 +292,10 @@ Instructions alone are not reliable, so there are three layers:
 2. **Automatic by the service, no LLM**: the last message of an agent is sent to its parent and
    stays in the journal. Markdown artifacts become documents. Statuses, durations and counts are
    recorded without asking anyone.
-3. **A check at the end of the turn, no LLM**: item still `doing`, or expected document missing →
+3. **A reminder during the work, no other LLM**: 15 actions, or 5 minutes, without news → a message in
+   the running turn. Ignored, it comes less and less often. What each agent said is counted
+   (`Tracking`, `honeypot-core/src/projection/tracking.rs`), to see whether the rule is followed.
+4. **A check at the end of the turn, no LLM**: item still `doing`, or expected document missing →
    **one** reminder to that agent, which still has its context. After that, the gap is shown to the
    human. Not done yet: offering to publish the new Markdown files left in the worktree.
 

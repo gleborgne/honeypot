@@ -217,6 +217,7 @@ fn answers_map_to_the_api_bodies() {
         answer_body(&AnswerRequest {
             answer,
             comment: comment.map(str::to_owned),
+            words: ReviewWords::default(),
         })
     };
     assert_eq!(
@@ -672,6 +673,7 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
     let transcript: ApiTranscript = serde_json::from_value(json!({
         "agent": "dev-1",
         "live": null,
+        "next": { "model": "opus", "effort": "high" },
         "entries": [
             { "seq": 1, "ts": "2026-05-01T10:00:00Z", "kind": "session_started", "step": "implementation", "name": "dev", "harness": "claude" },
             { "seq": 2, "ts": "2026-05-01T10:00:01Z", "kind": "a_kind_from_the_future" },
@@ -685,8 +687,12 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
     assert_eq!(transcript.live, None);
     assert_eq!(
         transcript.conversation,
-        ConversationState::default(),
-        "an older service supports nothing"
+        ConversationState {
+            model: Some("opus".into()),
+            effort: Some("high".into()),
+            ..ConversationState::default()
+        },
+        "it does not work: what it goes on with; an older service supports nothing"
     );
     let seqs: Vec<u64> = transcript.entries.iter().map(|e| e.seq).collect();
     assert_eq!(seqs, [1, 3, 4]);

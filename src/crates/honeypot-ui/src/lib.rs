@@ -7,6 +7,7 @@ pub mod fonts;
 pub mod honeycomb;
 pub mod i18n;
 pub mod images;
+pub mod layers;
 pub mod layout;
 pub mod logo;
 pub mod markdown;

@@ -374,8 +374,12 @@ the task.
 - Publish every audit, plan or report with `publish_document`: write it to a file, then give its \
 `path` and a summary of one or two sentences. When it lists points to handle, declare them as \
 `items` (`F1`, `F2`…) and start the heading of each one with its id.
-- Items you are in charge of: `update_item` as soon as one is `done` (with a short proof), or \
-`dropped` (with the reason).
+- Items you handle: `update_item` to `doing` when you start one, then to `done` (with a short \
+proof) or `dropped` (with the reason) before you start the next one. Never all of them at the \
+end: the human follows the work there.
+- The points the human adds to the task are the items of the document `task-points`, also when \
+they ask for them in a message. Read it, then follow each point the same way \
+(`update_item` with `task-points#<number>`): do not copy them in a plan of yours.
 - `write_note` for facts useful to the other agents. For the few things the person would want to \
 know before the end, add the audience `human` with a kind: `milestone`, `warning` or `finding`. \
 It is never required.
@@ -383,16 +387,23 @@ It is never required.
 
 /// For an agent whose harness may not give a to-do list.
 const REPORTED_PROGRESS: &str = "\
-- The human already sees the tools you use and the files you change: do not report them. \
-`report_progress` is for what they do not show. Call it once you know your steps, with a `name` of \
-two to four words that says what you work on, in the language of the task. Call it again only when \
-you start another stage or when the plan changes. A to-do list, if you keep one, is enough.
+- The human follows your steps. For work in several steps, call `report_progress` as soon as you \
+know them, with `current` 1, the titles of all the `steps`, and a `name` of two to four words that \
+says what you work on, in the language of the task. When the human asked for several points, each \
+point is a step.
+- Call it again each time you start another step, with its number, and when the plan changes or \
+the human adds a point, with the new `steps`. If you keep a to-do list, only the first call is \
+needed.
+- The human already sees the tools you use and the files you change: do not report them.
 ";
 
-/// For an agent whose harness gives its to-do list: it is not shown `report_progress`.
+/// For an agent whose harness gives its to-do list: `report_progress` only gives it a name.
 const SHOWN_PROGRESS: &str = "\
 - The human already sees the tools you use, the files you change and your to-do list: do not \
 report them. For work in several steps, keep that list up to date.
+- Say who you are, once, as soon as you know what the work is: call `report_progress` with \
+`current` 1 and a `name` of two to four words that says what you work on, in the language of the \
+task. The human sees this name instead of your id. Do not call it again.
 ";
 
 impl ExecutionCtx {
@@ -482,6 +493,41 @@ impl ExecutionCtx {
             tracing::debug!(artifact = name, error = %e, "the artifact is not published");
         }
         Some(result)
+    }
+
+    /// Asks an agent at work where it is. `None` without a host: the human follows nothing.
+    pub(crate) fn news_prompt(
+        &self,
+        agent: &AgentId,
+        actions: u32,
+        minutes: u64,
+    ) -> Option<String> {
+        let open = self
+            .services
+            .document_host()?
+            .unfinished(&self.document_caller(agent));
+        let shown = if open.is_empty() {
+            "No item is shown as being handled by you. If you work on an item of a document, set \
+             it to `doing` with `update_item`. Otherwise say which step you are at with \
+             `report_progress`."
+                .to_owned()
+        } else {
+            let items: Vec<String> = open
+                .iter()
+                .map(|(key, title)| format!("- `{key}` ({title})"))
+                .collect();
+            format!(
+                "The human sees you on:\n\n{}\n\nSet what is finished to `done` with a short proof \
+                 (`update_item`), and what you work on now to `doing`. If this is still right, \
+                 say which step of it you are at with `report_progress`.",
+                items.join("\n")
+            )
+        };
+        Some(format!(
+            "HoneyPot (automatic message): {actions} actions and {minutes} min without news of \
+             your progress. The human follows it on the screen.\n\n{shown}\n\nDo it now, then go on \
+             with your work. Do not answer this message."
+        ))
     }
 
     /// What an agent whose turn is over seems to have forgotten.

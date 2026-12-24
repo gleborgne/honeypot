@@ -11,6 +11,7 @@ use super::agent_tools::{chevron, fold_line, pictures_of, tools};
 use super::drawers::Drawer;
 use super::open_tab;
 use super::reading::Jump;
+use super::spoken::spoken;
 use super::state::Page;
 use crate::app::Shell;
 use crate::prefs;
@@ -19,7 +20,6 @@ use crate::screens::conversation::{self, DRAWN, SENT};
 use honeypot_client::{AttachmentSource, TaskPlace};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
-use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Fold, Piece, Talk, Turn, Work, WrittenFile};
@@ -266,7 +266,10 @@ fn work_view(reader: &Reader, work: &Work, cx: &mut Context<Shell>) -> AnyElemen
                 .child(meta(format!("{who}, {}", reader.stamp(*at))))
                 .into_any_element()
         }
-        Work::Said { seq, text, .. } => div().min_w_0().child(words(*seq, text)).into_any_element(),
+        Work::Said { seq, text, .. } => div()
+            .min_w_0()
+            .child(spoken(reader.shell, format!("work-{seq}"), text, cx))
+            .into_any_element(),
         Work::Drawn { seq, images, .. } => {
             stored(reader, *seq, images, DRAWN, cx).into_any_element()
         }
@@ -299,19 +302,13 @@ fn work_view(reader: &Reader, work: &Work, cx: &mut Context<Shell>) -> AnyElemen
     }
 }
 
-fn words(seq: u64, text: &str) -> impl IntoElement {
-    markdown(
-        SharedString::from(format!("work-{seq}")),
-        SharedString::from(text.to_owned()),
-    )
-    .selectable(true)
-}
-
 /// A message, cut when it is long.
 fn long_text(reader: &Reader, seq: u64, text: &str, cx: &mut Context<Shell>) -> Div {
     let long = text.chars().count() > LONG_TEXT;
     let open = !long || reader.is_open(Fold::Text(seq));
-    let body = div().min_w_0().child(words(seq, text));
+    let body = div()
+        .min_w_0()
+        .child(spoken(reader.shell, format!("work-{seq}"), text, cx));
     let label = if open {
         "ui.thread.show_less"
     } else {

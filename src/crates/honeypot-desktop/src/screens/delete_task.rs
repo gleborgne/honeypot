@@ -156,7 +156,7 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 
 /// Leaves the page of a deleted task for `next`, else for the first task of the list. Another
 /// screen, or the page of another task, stays as it is.
-fn leave(
+pub(super) fn leave(
     shell: &mut Shell,
     gone: &TaskId,
     next: Option<TaskId>,
@@ -176,7 +176,7 @@ fn leave(
     }
 }
 
-fn risk(work: &WorkAtRisk) -> Div {
+pub(super) fn risk(work: &WorkAtRisk) -> Div {
     let place = [("repo", work.repo.clone()), ("target", work.target.clone())];
     let count = work.count.unwrap_or(0);
     let (what, target) = match work.kind {

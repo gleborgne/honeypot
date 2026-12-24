@@ -244,13 +244,7 @@ fn leave(shell: &mut Shell, tab: &Tab, close: bool, cx: &mut Context<Shell>) {
 }
 
 /// Leaves the editor, or asks first when something is not saved.
-fn ask_leave(
-    shell: &mut Shell,
-    tab: &Tab,
-    close: bool,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) {
+fn ask_leave(shell: &mut Shell, tab: &Tab, close: bool, cx: &mut Context<Shell>) {
     if !is_dirty(shell, tab, cx) {
         leave(shell, tab, close, cx);
         return;
@@ -259,20 +253,13 @@ fn ask_leave(
         tab: tab.clone(),
         close,
     });
-    // The keys go to the question, not to the text under it.
-    window.focus(&shell.thread.focus, cx);
     cx.notify();
 }
 
 /// Closes a tab, whatever it shows.
-pub(super) fn close_tab(
-    shell: &mut Shell,
-    tab: &Tab,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) {
+pub(super) fn close_tab(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) {
     if draft(shell, tab).is_some() {
-        ask_leave(shell, tab, true, window, cx);
+        ask_leave(shell, tab, true, cx);
     } else if matches!(tab, Tab::Terminal { .. }) {
         terminal::close(shell, tab, cx);
     } else {
@@ -388,8 +375,8 @@ pub(super) fn controls(tab: &Tab, draft: &Draft, cx: &mut Context<Shell>) -> Vec
         },
     );
     let stop = button("file-stop", tr("ui.thread.file.stop"), BtnKind::Secondary).on_click(
-        cx.listener(move |this, _, window, cx| {
-            ask_leave(this, &stopped, false, window, cx);
+        cx.listener(move |this, _, _, cx| {
+            ask_leave(this, &stopped, false, cx);
         }),
     );
     let keep = button_with_icon(

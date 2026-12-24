@@ -248,16 +248,17 @@ fn allow_decision(scope: PermissionScope) -> &'static str {
 /// answered, the execution is paused instead (the request waits).
 pub fn answer_body(answer: &AnswerRequest) -> Option<Value> {
     let comment = answer.comment.clone().filter(|c| !c.trim().is_empty());
+    let words = &answer.words;
     Some(match &answer.answer {
         Answer::Allow(scope) => json!({ "decision": allow_decision(*scope) }),
         Answer::AllowFolder(scope, folder) => {
             json!({ "decision": allow_decision(*scope), "folder": folder })
         }
         Answer::Deny => json!({ "decision": "deny" }),
-        Answer::Reply(text) => json!({ "kind": "reply", "text": text }),
-        Answer::Approve => json!({ "kind": "approve", "comment": comment }),
+        Answer::Reply(text) => words.join(json!({ "kind": "reply", "text": text })),
+        Answer::Approve => words.join(json!({ "kind": "approve", "comment": comment })),
         Answer::RequestChanges => {
-            json!({ "kind": "reject", "feedback": comment.unwrap_or_default() })
+            words.join(json!({ "kind": "reject", "feedback": comment.unwrap_or_default() }))
         }
         Answer::Retry => json!({ "kind": "retry" }),
         Answer::Skip => json!({ "kind": "skip" }),

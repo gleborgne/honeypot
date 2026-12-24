@@ -109,6 +109,10 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   on the right, with a fixed destination until the person changes it. Saving starts no work.
 - Preview selected points before sending them. A launch includes them in its own instructions.
   A review includes the general message and comments on the diff. Submitted points stay visible.
+- The request on the first page of a task lists its points, without a click: a sign and a word say
+  where each one is (to do, sent, in progress, done, left out), as the agents go. A handled point is
+  one line, with what the agent said about it; a click shows it whole. A point still to do shows its
+  text and its pictures, and can be changed.
 
 ## Board
 
@@ -164,8 +168,11 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 - A task is one line: status (written once, on the first of its kind), title, sentence, progress,
   since when. A task linked to a group is right under that group. A task linked to several projects
   shows under each of them, with "also in…", and counts once in their common group.
-- **"+" on a project** opens a box under it: Create, or Create and launch. "More options" opens the
-  New task dialog with the same text and links.
+- **Worktrees** are under their task, one line each: a branch icon (blue when an agent is in it),
+  its name, its branch, its repository, who works there, and an icon that opens its folder. The line of
+  the project says how many its tasks hold.
+- **"+" on a project** opens the New task dialog, already linked to it. The project unfolds, so that
+  the new task shows.
 - **"…" menus** hold the rest. Group: new task, its tasks on the Board, new project here, new group
   inside, rename, move, undo. Project: new task, its tasks, move, edit, open the folder, remove from
   HoneyPot.
@@ -196,6 +203,10 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   with why it waits in a few words. Finished and closed: one grey line, under a rule that cuts them
   from what is in progress; the action icons take the place of the time under the pointer or with
   the keyboard focus. An unknown progress shows no bar.
+  The titles of the finished and closed groups, here and on the Board, hold a menu **…**: **Close all**
+  (finished only) and **Delete all**. It acts on the tasks the filter shows. One question lists them, those
+  whose work would be lost first and in `danger`; they go one after the other, and a refusal does not
+  stop the rest. The dialog stays open only to say what was kept or refused.
   A task that waits for you says since when, not its progress. A permission request takes **Allow**
   and **Deny** on the spot; the tooltip of Allow holds the exact command.
   Resting the pointer on any task opens a light card beside it, in the rail too: its projects and
@@ -236,7 +247,8 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   |-------|------------------------|
   | under 1080 | one: "The request" folded to a card, then the conversation |
   | 1080 to 1699 | the conversation, then one column: "Where it stands", then "The request" |
-  | 1700 and more | "The request", the conversation, "Where it stands", each with its own scroll |
+  | 1700 to 1899 | "The request", the conversation, "Where it stands", each with its own scroll |
+  | 1900 and more | the same, then "Technical details" in short: steps, runs, folders, signs of progress per agent, checkpoints |
 
 - **Conversation**: one thread for the whole task (you, the concierge, the agents, documents,
   questions and their answers), as a chat. The concierge and the agents speak in bubbles at left
@@ -248,15 +260,22 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   the top of the column "Where it stands", or above the conversation when there is one column. They
   take 80 % of the height of the column at most (60 % above the conversation), then scroll on
   their own.
-- **Where it stands**: the agents at work, the documents they published, the files changed and not
+- **Where it stands**: the agents at work, the steps of the task by name (the items of its plans, or
+  what its lone agent announced) with a mark for those done and the one at work, the documents they published, the files changed and not
   committed, the notes (folded). A click opens each one in place. In one column, the documents and
   the notes are in the card of the request, and the agents at work are in short under the last
   message.
-- **An agent at work** has two layers. What it announced itself (its step; its age after 10
-  minutes) comes first. Under it, smaller, what its events show: up to 5 running actions with
+- **Once the task is over** (finished, failed, cancelled or closed, nobody at work), "Where it
+  stands" starts with **What was done**: when it ended, how many agents, how many items were handled,
+  then the text of the `summary` document, with an icon that opens it. Without a summary: the last
+  words of an agent. Without them, say so.
+- **An agent at work** has two layers. What it announced itself (its step) comes
+  first. Under it, smaller, what its events show: up to 5 running actions with
   their time, then the number of others; what it waits for; files changed; its last check, red
-  when it failed. When nothing shows, say it ("No visible action. Last sign: 12 min"): never
-  "is thinking", never "almost done".
+  when it failed. When nothing runs, its last action ("Last action: Runs cargo
+  test. Last sign: 12 min"), or "No visible action": never "is thinking", never "almost done".
+  After 5 minutes of work without news from it, say so, in grey: "No news of its progress for 25 min
+  (18 actions)". The point or item it handles shows the same two lines: its action and its silence.
 - **Agent**: its work opens in a tab, next to the conversation or beside another agent.
   - Head: its state, its steps ("Step 3 of 5, …", a click lists them all), the pictures only, the
     search (Ctrl+F; Enter goes to the match before, Shift+Enter to the next one, Escape closes),
@@ -271,14 +290,19 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
     how it ended. The ones that run also stay over the message box. When the agent only waits for
     them, the last line says so, not "thinking".
   - After a turn, one card lists the changed files.
-  - At right, one tick per message: hover shows the map of the conversation, a click goes there.
+  - At right, one tick per message. Resting on a tick shows, beside it, the message of that turn and
+    the start of its answer, between the messages before and after, paler the further they are. The
+    card follows the pointer from tick to tick; a click on a tick or on a message goes there.
     "Go to the end" shows as soon as you scroll up.
   - Foot: your messages the agent has not read yet (send now, edit, remove), the box to write to it
     (Enter sends, Shift+Enter makes a new line), then its project and branch. While it works, the
-    box has its model, its rights and the stop button. Once it has finished, the box stays: a
-    message makes it take its conversation up again. Only closing the task takes the box away.
+    box has its model, its rights and the stop button. Once it has finished, the box stays, with
+    its model, its effort and its rights: a message makes it take its conversation up again. Only
+    closing the task takes the box away.
     In a low window, the empty box folds to one line until it takes the keyboard.
     Those messages also show in the task's thread.
+  - The name of a document of the task, written as code in a message (`plan`, `plan#P2`), is a
+    link: a click opens the document in a tab.
   - Signed out of Claude: a bar on top of the app offers to sign in again. The agents wait and go
     on by themselves afterwards.
 - **Permission card**: one sentence (who wants to do what), why, then the command, one simple
@@ -314,7 +338,9 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 - **Prepare** is the page of a task never launched, shown in place of its thread: name, what to do,
   files, links, then folded options (planned launch, dependencies, success criteria, working
   mode, repos, ticket). It saves on its own shortly after you stop typing. The top bar holds back,
-  delete, who does the work and **Launch**.
+  delete, who does the work and **Launch**. The **points** of the task are listed there and in the
+  Launch dialog, all ticked: an unticked one is not given to the agents and stays for later. A click
+  on its text changes it. A planned launch keeps the choice.
 - **A review** can be answered without opening it, on its card (Board and Thread): **Review** leads,
   then **Approve and close**, which opens the "Close the task" dialog. When steps are left after the
   review, the second button is **Approve** and the task stays open.
@@ -346,18 +372,30 @@ the wheel moves the page.
   when there is none.
 - **Files**: the right edge of the list is dragged like the other columns of the Thread ("Widths"),
   and its width is kept between runs. The changes keep their room in a small window.
-- **Comments**: a click on a line, or on the path of a file, opens an editor under it. Enter keeps
-  the comment, Shift+Enter starts a new line, Escape or Cancel drops what is typed. One comment per
-  place. It shows under its line and in the left column, where a click goes to the line; the file
-  list counts them. "Ask for changes" then leads.
+- **All changes / Since my last review**: a switch above the changes, shown when the task was already
+  reviewed. A repository whose last review is gone says so and shows all its changes.
+- **Comments**: a click on a line, or on the path of a file, opens an editor under it. For several
+  lines: drag over them, or Shift+click the last one. With the keyboard, `C` goes to the changes, the
+  arrows choose a line (left and right a side), Shift+arrows take more lines, Enter opens the editor.
+  In the editor, Enter keeps the comment, Shift+Enter starts a new line, Escape or Cancel drops what
+  is typed. One comment per place. It shows under its line and in the left column, where a click goes
+  to the line; the file list counts them. "Ask for changes" then leads.
 - The comments leave with the answer, after the message, each with its file, its line and its code.
   Until then they and the message stay when the human goes elsewhere, but not when the app closes.
+- **The last review**: its message and its comments are in the left column. Each comment is also under
+  its lines, with a clock icon, and says whether these lines changed since.
+- **Changed by hand**: when the human changed the code while the review waited, a block above the
+  decisions lists the files and the commits, before any answer leaves. It folds in a small window.
+- **A fresh look**: when the code moved after the review was opened, the answer is held and the block
+  says so: "Look again" shows the new changes, "Approve with these edits" sends it as it is. Outside
+  of the review, a dialog asks: see the changes, or send the answer.
 
 ## Task description
 
 - The description is Markdown. It is in **The request** of the Thread, and the first tab of
   the technical details (where **Activity** stays the default). It opens on **Preview**
-  (rendered Markdown, inline images, readable width ~760 px).
+  (rendered Markdown, readable width ~760 px). The images of the text show as small pictures
+  (168 × 105); a click enlarges one.
 - Toolbar: two icon buttons, `pencil` (Write) and `eye` (Preview). In the Thread, the preview
   shows the pencil alone, beside the title "The request". In Write mode they are
   followed by a hint, an unsaved dot with its label, then `undo` (discard the changes) and
@@ -553,6 +591,20 @@ The values of HoneyPot's own themes; an imported one may change them.
   palette (a terminal that has the keyboard keeps it), Alt+N for point
   capture and Ctrl+Enter to save in the point editor. Use Cmd for Ctrl on macOS. Esc closes
   the top dialog. Text editing and screen-specific commands keep their local bindings.
+- **What covers the page** (dialog, confirmation, drawer with a scrim, picture enlarged) is a layer,
+  made with `components::modal` or, for another place or shape, `layers::over`. Never a scrim by
+  hand: a test of `honeypot-ui` refuses it. A layer has all this without a line of its own:
+  - it takes the keyboard when it opens: its first text field, else the dialog itself. Never a button,
+    so that Enter pressed too soon approves, deletes, launches or publishes nothing;
+  - Tab and Shift+Tab go around inside, and the page behind hears no key;
+  - when it closes, the control that opened it has the keyboard again, else the page itself. Over
+    another dialog, it goes back to where it was in that one.
+
+  Three cases need a call: `layers::come_back_to` when the page changed meanwhile and the opener is
+  now about something else, `layers::filled` when the fields come after the opening, `layers::forget`
+  when another screen opens. A new layer also adds its line to `Shell::close_top_dialog`, innermost
+  first, so that Esc closes one layer at a time. What sits beside the page without covering it (side
+  panel, banner, question inside a card) is not a layer: Tab goes through it like the rest.
 - **Screen shortcuts.** A screen that wants its own keys (A/R to approve or reject, J/K to move):
   1. declare `actions!(thread, [NextTask, PreviousTask])` in the screen module and a
      `pub fn key_bindings() -> Vec<KeyBinding>` with a context such as `"TaskList && !Input"`

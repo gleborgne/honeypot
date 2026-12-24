@@ -249,5 +249,24 @@ async fn an_agent_with_full_access_says_so_without_a_choice() {
         let agent = session["agent"].as_str().unwrap();
         let transcript = service.get(&format!("{path}/{agent}/transcript")).await;
         assert_eq!(transcript["full_access"], full);
+
+        // Nobody works any more: its rights, its model and its effort are still there.
+        service.shutdown();
+        let service = env.start();
+        let read = format!("{path}/{agent}/transcript");
+        let rest = service.get(&read).await;
+        assert_eq!(rest["live"], Value::Null);
+        assert_eq!(rest["full_access"], full, "{rest}");
+        assert_eq!(rest["next"], json!({ "model": null, "effort": null }));
+        let change = json!({ "mode": "ask_all", "model": "large", "effort": "high" });
+        let settings = format!("{path}/{agent}/settings");
+        let (status, chosen) = service
+            .call(Method::PATCH, &settings, Some(change.clone()))
+            .await;
+        assert_eq!((status, &chosen), (StatusCode::OK, &change));
+        let rest = service.get(&read).await;
+        assert_eq!(rest["settings"], change);
+        assert_eq!(rest["next"], json!({ "model": "large", "effort": "high" }));
+        service.shutdown();
     }
 }
