@@ -1,5 +1,6 @@
 //! One module per screen. Each owns its state struct (held by the `Shell`) and a `render`.
 
+pub mod accounts;
 pub mod add_folder;
 pub mod agents;
 pub mod appearance;
@@ -19,6 +20,7 @@ pub mod delete_task;
 pub mod description;
 pub mod diff_split;
 pub mod engine_fields;
+pub mod gauge;
 pub mod global_settings;
 pub mod launch;
 pub mod launch_checks;

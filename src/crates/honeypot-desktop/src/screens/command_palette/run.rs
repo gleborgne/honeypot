@@ -232,6 +232,7 @@ fn route(page: Page) -> Route {
         Page::Agents => Route::Agents,
         Page::Orchestrations => Route::Orchestrations,
         Page::Chats => Route::Chats,
+        Page::Accounts => Route::Accounts,
         Page::Machine => Route::GlobalSettings,
         Page::Shortcuts => Route::Shortcuts,
         Page::Appearance => Route::Appearance,

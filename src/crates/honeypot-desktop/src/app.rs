@@ -26,6 +26,7 @@ mod navigation;
 mod projects;
 mod render;
 mod service_events;
+pub mod status_bar;
 
 // App-wide keyboard shortcuts (DESIGN.md "Keyboard"). Bound in `bind_keys`, handled on the
 // shell root, so they work from every screen.
@@ -91,6 +92,7 @@ impl NavTarget {
             Route::Projects => Self::Projects,
             Route::Settings
             | Route::GlobalSettings
+            | Route::Accounts
             | Route::Shortcuts
             | Route::Appearance
             | Route::Agents
@@ -124,6 +126,8 @@ pub enum Route {
     Settings,
     /// Settings of the machine: root folder, language, notifications, harnesses.
     GlobalSettings,
+    /// The accounts of the harnesses, and what is left of them.
+    Accounts,
     Shortcuts,
     /// The look of the app: its theme.
     Appearance,
@@ -156,6 +160,7 @@ impl Route {
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "shortcuts" => Self::Shortcuts,
             "global-settings" => Self::GlobalSettings,
+            "accounts" => Self::Accounts,
             "appearance" | "appearance-themes" => Self::Appearance,
             "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
                 Self::Concierge
@@ -229,6 +234,7 @@ pub struct Shell {
     /// First launch, connection and failed start screens.
     pub startup: onboarding::StartupState,
     pub global: global_settings::GlobalSettingsState,
+    pub status_bar: status_bar::StatusBar,
     pub appearance: appearance::AppearanceState,
     /// An image of a conversation shown large, over the screen.
     pub lightbox: Option<Arc<Image>>,
@@ -297,6 +303,7 @@ impl Shell {
             service,
             startup: onboarding::StartupState::new(window, cx),
             global: global_settings::GlobalSettingsState::default(),
+            status_bar: status_bar::StatusBar::new(cx),
             appearance: appearance::AppearanceState::default(),
             lightbox: None,
             description: crate::screens::description::DescriptionState::new(window, cx),
@@ -373,7 +380,7 @@ impl Shell {
             self.project_menu = false;
             return true;
         }
-        if self.open_menu.take().is_some() {
+        if self.open_menu.take().is_some() || self.status_bar.close() {
             return true;
         }
         if add_folder::close(self) {

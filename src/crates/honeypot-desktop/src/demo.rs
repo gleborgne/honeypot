@@ -99,6 +99,7 @@ fn startup_step(name: &str) -> Option<Step> {
 /// The dialog demos this module opens itself, with the screen they open on.
 const OWN: &[(&str, &str)] = &[
     ("dialog-close-task", "cockpit"),
+    ("gauge", "board"),
     ("dialog-close-task-report", "cockpit"),
     ("dialog-launch", "board"),
     ("dialog-launch-blocked", "board"),
@@ -276,6 +277,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 error: None,
             });
         }
+        "gauge" => crate::app::status_bar::demo(shell),
         "dialog-launch" => {
             shell.launch = Some(LaunchDialog::for_task(&TaskId::from(TO_DO), &shell.store));
         }

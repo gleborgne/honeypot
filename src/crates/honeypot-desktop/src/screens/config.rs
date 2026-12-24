@@ -1,6 +1,6 @@
 //! The Configuration section (DESIGN.md "Navigation"): a sub-navigation on the left, then one of
 //! the pages: projects (`settings.rs`), agents (`agents.rs`), orchestrations
-//! (`orchestrations.rs`), free chats (`chats.rs`), this machine (`global_settings.rs`), the
+//! (`orchestrations.rs`), free chats (`chats.rs`), the accounts (`accounts.rs`), this machine (`global_settings.rs`), the
 //! look of the app (`appearance.rs`) and the concierge (`concierge.rs`). This module only draws the sub-navigation around the page.
 
 use gpui_kit::*;
@@ -14,7 +14,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::chat_layout::config_nav_width;
 
 /// A page of the section: `(element id, label key, icon, route)`.
-const PAGES: [(&str, &str, AppIcon, ConfigPage); 8] = [
+const PAGES: [(&str, &str, AppIcon, ConfigPage); 9] = [
     (
         "config-projects",
         "ui.settings.tab.projects",
@@ -38,6 +38,12 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 8] = [
         "ui.nav.chats",
         AppIcon::Chat,
         ConfigPage::Chats,
+    ),
+    (
+        "config-accounts",
+        "ui.accounts.title",
+        AppIcon::Accounts,
+        ConfigPage::Accounts,
     ),
     (
         "config-machine",
@@ -71,6 +77,7 @@ enum ConfigPage {
     Agents,
     Orchestrations,
     Chats,
+    Accounts,
     Machine,
     Shortcuts,
     Appearance,
@@ -84,6 +91,7 @@ impl ConfigPage {
             Self::Agents => Route::Agents,
             Self::Orchestrations => Route::Orchestrations,
             Self::Chats => Route::Chats,
+            Self::Accounts => Route::Accounts,
             Self::Machine => Route::GlobalSettings,
             Self::Shortcuts => Route::Shortcuts,
             Self::Appearance => Route::Appearance,

@@ -107,6 +107,7 @@ impl State {
                     account("antigravity", antigravity, false),
                 ),
             ],
+            warn_from: crate::settings::mock_settings().settings.limits_warn_from,
             ..AccountsView::default()
         }
     }

@@ -82,7 +82,7 @@ fn the_bar_shows_the_tightest_window_of_the_default_account() {
         ],
     );
     let work = account("claude/work", vec![window(Some(300), None, Some(100))]);
-    let items = bar_items(&view(vec![main, work]), at(1));
+    let items = bar_items(&view(vec![main, work]), at(1), &TimeZone::UTC);
     assert_eq!(items.len(), 1);
     assert_eq!(
         (items[0].share.as_str(), items[0].level),
@@ -96,9 +96,9 @@ fn the_bar_leaves_out_a_harness_that_says_nothing_but_not_an_unknown_level() {
     honeypot_i18n::set_locale("en");
     let mut account = account("claude", vec![]);
     account.gauge = GaugeState::Unsupported;
-    assert!(bar_items(&view(vec![account.clone()]), at(0)).is_empty());
+    assert!(bar_items(&view(vec![account.clone()]), at(0), &TimeZone::UTC).is_empty());
     account.gauge = GaugeState::Unavailable;
-    let items = bar_items(&view(vec![account.clone()]), at(0));
+    let items = bar_items(&view(vec![account.clone()]), at(0), &TimeZone::UTC);
     assert_eq!(
         (items[0].share.as_str(), items[0].level),
         ("unknown", Level::Unknown)
@@ -106,7 +106,10 @@ fn the_bar_leaves_out_a_harness_that_says_nothing_but_not_an_unknown_level() {
     // An agent was refused: nothing is left, whatever the gauge says.
     account.gauge = GaugeState::Unsupported;
     account.paused = true;
-    assert_eq!(bar_items(&view(vec![account]), at(0))[0].level, Level::Full);
+    assert_eq!(
+        bar_items(&view(vec![account]), at(0), &TimeZone::UTC)[0].level,
+        Level::Full
+    );
 }
 
 #[test]
@@ -171,7 +174,10 @@ fn a_warning_names_the_agents_and_the_recipes() {
     demo.retry_quota("claude").unwrap();
     let view = demo.accounts().unwrap();
     assert!(board_warnings(&view, &agents, &recipes, now, &TimeZone::UTC).is_empty());
-    let shares: Vec<String> = bar_items(&view, now).into_iter().map(|i| i.share).collect();
+    let shares: Vec<String> = bar_items(&view, now, &TimeZone::UTC)
+        .into_iter()
+        .map(|i| i.share)
+        .collect();
     assert_eq!(shares, ["73%", "11%", "46%"]);
 }
 

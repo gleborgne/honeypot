@@ -14,7 +14,7 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::task_filter::{self, is_open};
 use crate::screens::task_tip::with_task_tip_under;
-use crate::screens::{concierge, decision_queue, new_task, row_actions};
+use crate::screens::{concierge, decision_queue, gauge, new_task, row_actions};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -100,7 +100,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .flex_col()
         .gap_3()
         .child(head)
-        .children(decision_queue::summary(shell, cx));
+        .children(decision_queue::summary(shell, cx))
+        .children(gauge::board_notice(shell, cx));
 
     let first = if is_open(shell, &board, Group::YourTurn) {
         let cards = board.rows(Group::YourTurn).len();

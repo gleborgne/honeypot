@@ -4,9 +4,9 @@ use gpui_kit::*;
 
 use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
 use crate::screens::{
-    add_folder, agents, board, chats, close_task, cockpit, concierge, config, decision_queue,
-    delete_task, global_settings, launch, lifecycle, new_task, onboarding, orchestrations,
-    projects, remove_project, review, settings, sign_in, thread,
+    accounts, add_folder, agents, board, chats, close_task, cockpit, concierge, config,
+    decision_queue, delete_task, global_settings, launch, lifecycle, new_task, onboarding,
+    orchestrations, projects, remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::ServiceState;
 use honeypot_ui::i18n::tr;
@@ -18,6 +18,7 @@ impl Render for Shell {
         // went away (a closed dialog, a removed row), focus comes back to the shell root.
         crate::screens::points::restore_focus(self, window, cx);
         new_task::restore_focus(self, window, cx);
+        super::status_bar::restore_focus(self, window, cx);
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx);
         }
@@ -75,6 +76,10 @@ impl Render for Shell {
                     let page = global_settings::render(self, window, cx);
                     config::render(self, page, window, cx)
                 }
+                Route::Accounts => {
+                    let page = accounts::render(self, cx);
+                    config::render(self, page, window, cx)
+                }
                 Route::Shortcuts => {
                     let page = crate::screens::shortcuts::render(self, cx);
                     config::render(self, page, window, cx)
@@ -107,6 +112,10 @@ impl Render for Shell {
         );
         if self.points.docked() {
             root = root.child(crate::screens::points::render(self, window, cx));
+        }
+        if !self.startup.ready {
+            root = root.children(super::status_bar::render(self, window, cx));
+            root = root.children(super::status_bar::details(self, window, cx));
         }
         if self.project_menu {
             // The menu itself is drawn by the filter button, above this.

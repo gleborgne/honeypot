@@ -171,11 +171,21 @@ pub(super) fn plan(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    cx.notify();
     let at = shell.prepare.when.read(cx).value().trim().to_owned();
-    if at.is_empty() {
-        return;
+    if !at.is_empty() {
+        plan_at(shell, task, at, window, cx);
     }
+    cx.notify();
+}
+
+pub(super) fn plan_at(
+    shell: &mut Shell,
+    task: &BoardTask,
+    at: String,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    cx.notify();
     let Some(options) = options(shell, task, window, cx) else {
         return;
     };

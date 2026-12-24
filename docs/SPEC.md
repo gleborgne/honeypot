@@ -784,14 +784,16 @@ Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run 
 - **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume, with one exception: when a run the human started in an open task was only waiting for them at a top-level `human_gate`, the service asks again at start (no agent starts). The interrupted step **goes on in place**: its agents come back with the same ids and files, those that worked resume their session, those that slept keep sleeping, finished results are kept. When the session of the step's first agent is unknown, the step restarts from its checkpoint.
 - **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
 
-### Subscription gauge **[Later]**
+### Subscription gauge
 
-Today the human learns that a subscription is empty when the work stops. Show what is left **before** that.
+**Implemented.** The human sees what is left of each subscription **before** the work stops.
 
-- One gauge per harness account and per limit window (for example 5 hours and 1 week): share used, reset time and time of the last reading. Show it in the settings of the machine. From 80 % (adjustable), also show it on the Board and in the launch dialog, with the agents and recipes concerned.
-- Warn once per window. The warning blocks nothing: offer to launch anyway, choose another agent, or launch after the reset (§8, "Scheduled launch").
-- Never guess. Without a reading, write “unknown”, and mark an old reading as such. Keep the exact level separate from the tokens counted by HoneyPot, which miss the work done outside it.
-- **Sources**: Codex already reports the used share of each window (`account/rateLimits/updated`). For Claude, the connector only reads the refusal and its reset time: check whether the level is also available. The same goes for Antigravity.
+- One level per harness account and per limit window (for example 5 hours, 1 week, or 1 week for one model): share used, reset time and time of the last reading. The page "Accounts" of the configuration shows them all.
+- Never guess. Without a reading, the level is "unknown", and it is unknown again once its reset time has passed. A reading older than 30 minutes is marked as old. The level is apart from the tokens counted by HoneyPot, which miss the work done outside it.
+- From 80 % (adjustable, setting of the machine), a notice on the Board names the account, the window, its reset, and the agents and recipes concerned. The human closes it once per window: it comes back only after the reset. The launch dialog and the preparation page show the same line for the accounts the launch would use, even when the notice is closed.
+- The warning blocks nothing: launch anyway, choose another agent, or launch after the reset (§8, "Scheduled launch"), offered when the reset time is known.
+- **Sources**: the official command of each harness, never its login file or its token. Codex reports the windows while it works and when asked (`account/rateLimits`). Claude Code reports them while it works, and answers a usage request on a session that sends no prompt; this request is not documented by Anthropic, so a version that no longer answers gives "unknown". Antigravity answers through `agy usage` (version 1.5.22 or later). The service asks when it starts, from time to time, when a window starts again, and when the human refreshes.
+- **Status bar**: one quiet line at the bottom of the app. For each harness, its icon and the share used of its tightest window. The details (accounts, windows, resets) show on hover, and open on a click. Only a level over the threshold gets a sign. A harness that says nothing about its levels is not in the bar.
 
 ### Statistics **[Later]**
 Computed from the event journal, per orchestration, per agent and per model:
@@ -845,7 +847,6 @@ Nothing left here for now.
 - **Richer diff view**: comments on a range of lines (those on a line or a file are done, §8), and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
   On the next pass, offer the changes since the previous review.
 - **Review by success criterion** (§8). Lead with blockers and missing evidence. Link each criterion to the relevant check, screenshot or change.
-- **Subscription gauge** (§14). Show how much of each subscription is left and when it resets. Warn from 80 %, before a run stops halfway.
 - **Follow pull requests** (§7). Show CI and review status in the Thread before enabling automated fixes.
 - **`wait_ci` action and `watch-ci` orchestration**.
 - **Budget guard / per-step "circuit breaker"**: optional `timeout_minutes`, `max_turns` and/or token cap on `agent` and `supervised` steps that puts the run in `Waiting for an answer` rather than letting an agent go in circles and drain a subscription.

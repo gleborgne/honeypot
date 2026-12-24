@@ -179,21 +179,28 @@ pub struct BarItem {
     pub level: Level,
     /// The reading is old: a mark says it.
     pub old: bool,
-    /// Said by a screen reader and at the top of the details.
+    /// Said by a screen reader.
     pub label: String,
+    /// On hover: every window of the account.
+    pub tip: Vec<String>,
 }
 
 /// The harnesses that say something of their limits.
-pub fn bar_items(view: &AccountsView, now: Timestamp) -> Vec<BarItem> {
+pub fn bar_items(view: &AccountsView, now: Timestamp, tz: &TimeZone) -> Vec<BarItem> {
     let says = view.harnesses.iter().filter(|h| {
         let mut accounts = h.accounts.iter();
         accounts.any(|a| !matches!(a.gauge, GaugeState::Unsupported) || a.paused)
     });
-    says.filter_map(|h| bar_item(h, view.warn_from, now))
+    says.filter_map(|h| bar_item(h, view.warn_from, now, tz))
         .collect()
 }
 
-fn bar_item(harness: &HarnessAccounts, warn_from: u8, now: Timestamp) -> Option<BarItem> {
+fn bar_item(
+    harness: &HarnessAccounts,
+    warn_from: u8,
+    now: Timestamp,
+    tz: &TimeZone,
+) -> Option<BarItem> {
     let account = harness.default_account()?;
     let tightest = account.limits.tightest(now);
     let used = if account.is_empty(now) {
@@ -215,6 +222,16 @@ fn bar_item(harness: &HarnessAccounts, warn_from: u8, now: Timestamp) -> Option<
         ),
         None => format!("{name} : {share}"),
     };
+    let mut tip = vec![name.clone()];
+    tip.extend(rows(account, warn_from, now, tz).into_iter().map(|row| {
+        let mut said = vec![format!("{} : {}", row.name, row.share), row.reset];
+        if row.old {
+            said.push(row.read);
+        }
+        said.retain(|text| !text.is_empty());
+        said.join(" · ")
+    }));
+    tip.extend(note(account, now));
     Some(BarItem {
         harness: harness.harness,
         icon: harness_icon(harness.harness),
@@ -223,6 +240,7 @@ fn bar_item(harness: &HarnessAccounts, warn_from: u8, now: Timestamp) -> Option<
         level: Level::of(used, warn_from),
         old: tightest.is_some_and(|w| w.is_old(now)),
         label,
+        tip,
     })
 }
 
