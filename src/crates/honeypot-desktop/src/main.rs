@@ -86,20 +86,17 @@ mod screens;
 mod service_process;
 mod setup;
 mod store;
+mod tray;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui_kit::*;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
 use app::{Route, Shell};
 use honeypot_client::ServiceClient;
 use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::mock::MockClient;
-use honeypot_ui::i18n::tr;
 use honeypot_view::appearance::Appearance;
 use honeypot_view::theme_library::ThemeLibrary;
 use screens::thread::Leave;
@@ -190,6 +187,8 @@ fn show_window(cx: &mut App) {
             title: Some("HoneyPot".into()),
             ..Default::default()
         }),
+        // Linux: links the window to its icon, through `installer/linux/honeypot.desktop`.
+        app_id: Some("honeypot".to_owned()),
         ..Default::default()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
@@ -256,16 +255,6 @@ fn quit(service: &Supervisor, cx: &mut App) {
     } else {
         show_window(cx);
     }
-}
-
-/// The tray icon: the HoneyPot logo, decoded from the embedded 32 px PNG.
-fn tray_icon_image() -> Icon {
-    let rgba =
-        image::load_from_memory_with_format(honeypot_ui::logo::PNG_32, image::ImageFormat::Png)
-            .expect("the embedded logo is a valid PNG")
-            .into_rgba8();
-    let (w, h) = rgba.dimensions();
-    Icon::from_rgba(rgba.into_raw(), w, h).expect("valid icon buffer")
 }
 
 /// The language: `--lang`, else the machine settings, else `HONEYPOT_LANG` and the system.
@@ -345,11 +334,12 @@ fn main() {
     let window = size(px(width), px(height));
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
-    // Quiet mode has no tray: closing the window ends the app.
-    let quit_mode = if quiet::is_on() {
-        QuitMode::LastWindowClosed
-    } else {
+    // Without a tray (quiet mode, some Linux desktops), closing the window ends the app.
+    let has_tray = !quiet::is_on() && tray::is_shown();
+    let quit_mode = if has_tray {
         QuitMode::Explicit
+    } else {
+        QuitMode::LastWindowClosed
     };
     gpui_kit::application()
         // The default component icons plus the Lucide icons the screens draw.
@@ -380,7 +370,7 @@ fn main() {
                 window,
             });
 
-            if quiet::is_on() {
+            if !has_tray {
                 cx.on_app_quit(move |_| {
                     on_quit.shutdown_managed();
                     async {}
@@ -390,43 +380,7 @@ fn main() {
                 return;
             }
 
-            // The tray icon belongs to this app (not to the service). Created on the main thread.
-            let menu = Menu::new();
-            let show_item = MenuItem::new(tr("ui.tray.show"), true, None);
-            let quit_item = MenuItem::new(tr("ui.tray.quit"), true, None);
-            menu.append_items(&[&show_item, &quit_item])
-                .expect("tray menu");
-            let tray = TrayIconBuilder::new()
-                .with_menu(Box::new(menu))
-                .with_tooltip(tr("ui.tray.tooltip"))
-                .with_icon(tray_icon_image())
-                .build()
-                .expect("tray icon");
-            let (show_id, quit_id) = (show_item.id().clone(), quit_item.id().clone());
-
-            // The tray-icon channels are polled; no event loop of its own on Windows.
-            cx.spawn(async move |cx| {
-                let _tray = tray; // keep the icon alive for the whole process
-                loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(100))
-                        .await;
-                    while let Ok(event) = MenuEvent::receiver().try_recv() {
-                        if event.id == show_id {
-                            cx.update(show_window);
-                        } else if event.id == quit_id {
-                            cx.update(|cx| quit(&on_quit, cx));
-                        }
-                    }
-                    while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-                        if matches!(event, TrayIconEvent::DoubleClick { .. }) {
-                            cx.update(show_window);
-                        }
-                    }
-                }
-            })
-            .detach();
-
+            tray::start(show_window, move |cx| quit(&on_quit, cx), cx);
             show_window(cx);
         });
 }
