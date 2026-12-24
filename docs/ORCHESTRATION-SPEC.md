@@ -64,7 +64,8 @@ Gaps of B:
   never received.
 - An answer is journaled as received when the tool returns it. If the connection of the agent breaks
   at that very moment, HoneyPot does not know that the agent never saw it.
-- A `wait_agent` that starts just after another one brought news is not ended by it.
+- A `wait_agent` that starts just after another one brought news is not ended by it. Two calls made
+  together can meet this when the news was already there: the second one waits for its own agents.
 - No `any` mode for `wait_agent`, and no per-completion wake for pipelines (6.1).
 
 Done in C:
@@ -85,6 +86,9 @@ Gaps of C:
 - An agent in the middle of a turn receives a question when its turn ends, or in `wait_agent`: a long
   turn makes the question run out of time.
 - A question to an agent of another run cannot be waited for.
+- Between two runs, a "lost" notice can arrive twice, when a run ends while the human still talks to one
+  of its agents. It can also be missing after a restart, when the reader's run ends before the author's
+  run is resumed.
 - The global digest does not have the facts of each agent yet.
 - The size of the prompt is neither measured nor limited to the 2,000 tokens of 7.3.
 - Nothing of the optional narrative updates (`write_note` with an audience, 7.4 second layer).
