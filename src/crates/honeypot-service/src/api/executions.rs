@@ -225,6 +225,10 @@ pub struct StartBody {
     /// End at this human review, as confirmed on the preview; absent = the whole recipe.
     #[serde(default)]
     end: Option<LaunchEnd>,
+    /// What the human was shown (`launch-effects`): anything else now is refused
+    /// (`recipe_changed`). Absent = whatever the recipe is now.
+    #[serde(default)]
+    revision: Option<String>,
 }
 
 /// `null` is the default of the harness.
@@ -272,6 +276,7 @@ impl StartBody {
             repos,
             engine: None,
             end,
+            revision: None,
         }
     }
 }
@@ -319,10 +324,20 @@ pub(crate) async fn launch(
 
     let catalog = core.catalog();
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
+    add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
+    // Of the very plan that starts, linked repositories included: the catalog may be read again,
+    // and a project linked, at any time.
+    if let Some(shown) = &body.revision
+        && *shown != resolved.revision()
+    {
+        return Err(ApiError::conflict(
+            "recipe_changed",
+            format!("{} is no longer what was shown", body.orchestration),
+        ));
+    }
     if let Some(engine) = body.engine {
         engine.apply(&mut resolved)?;
     }
-    add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
     let resolved = preflight::confirmed(
         &core,

@@ -65,9 +65,27 @@ impl Lab {
             .await
     }
 
+    /// How many times a gate opened in the run. Read in the journal: a review is worked out with
+    /// Git, too slow to be asked for again and again.
+    async fn openings(&self) -> usize {
+        let events = self
+            .service
+            .get(&format!("/executions/{}/events", self.execution))
+            .await;
+        events.to_string().matches("\"gate_opened\"").count()
+    }
+
+    async fn wait_for_opening(&self, after: usize) {
+        wait_for("the gate to open again", || async {
+            (self.openings().await > after).then_some(())
+        })
+        .await;
+    }
+
     /// Asks for corrections with everything on the disk seen, and waits for the next review.
     async fn send_back(&self) {
         let first = self.review().await;
+        let opened = self.openings().await;
         let (status, error) = self
             .answer(json!({
                 "kind": "reject",
@@ -83,11 +101,7 @@ impl Lab {
             }))
             .await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{error}");
-        wait_for("the next review", || async {
-            let now = self.review().await;
-            (now["request"].is_string() && now["request"] != first["request"]).then_some(())
-        })
-        .await;
+        self.wait_for_opening(opened).await;
     }
 
     fn git(&self, args: &[&str]) {
@@ -194,6 +208,36 @@ async fn a_rebased_branch_or_a_lost_snapshot_shows_all_the_changes() {
 async fn a_gate_that_takes_the_code_back_says_so() {
     let flow = format!("{FLOW}    rollback: true\n");
     let lab = Lab::new(&flow).await;
+    assert_eq!(lab.review().await["leaves_code"], json!([]));
     lab.write("mine.txt", "one\n");
-    assert_eq!(lab.review().await["puts_aside"], true);
+    let review = lab.review().await;
+    assert_eq!(review["puts_aside"], true);
+    assert_eq!(review["leaves_code"], review["hand_edits"]);
+
+    // The human asks the agent something: the gate opens again, on the code of after.
+    let path = format!(
+        "/executions/{}/sessions/fake-analyst-1/messages",
+        lab.execution
+    );
+    let opened = lab.openings().await;
+    let body = json!({ "text": "Why?" });
+    let (status, error) = lab.service.call(Method::POST, &path, Some(body)).await;
+    assert!(status.is_success(), "{error}");
+    lab.wait_for_opening(opened).await;
+    let review = lab.review().await;
+    assert!(review["revision"].is_string(), "{review}");
+    assert_eq!(review["hand_edits"], json!([]), "{review}");
+    // Nothing is new since, and yet the edits would leave the code.
+    let leaves = &review["leaves_code"][0]["files"];
+    assert_eq!(leaves[0]["path"], "mine.txt", "{review}");
+    lab.write("later.txt", "two\n");
+    let review = lab.review().await;
+    let leaves = review["leaves_code"][0]["files"].as_array().unwrap();
+    assert_eq!(leaves.len(), 2, "{review}");
+
+    // They do, all of them, and what is out of the code is not announced again.
+    lab.send_back().await;
+    assert!(!lab.dir().join("mine.txt").exists());
+    assert!(!lab.dir().join("later.txt").exists());
+    assert_eq!(lab.review().await["leaves_code"], json!([]));
 }

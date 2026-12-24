@@ -73,6 +73,7 @@ fn v1_allow_always_is_upgraded_to_the_agent_scope() {
         ExecutionEvent::PermissionAnswered {
             request: RequestId::from("r1"),
             decision: PermissionDecision::AllowAlwaysAgent,
+            device: None,
         }
     );
     // Other decisions and other events pass through unchanged.

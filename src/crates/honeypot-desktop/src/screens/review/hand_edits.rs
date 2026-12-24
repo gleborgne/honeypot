@@ -2,7 +2,7 @@
 //! when it changed under the eyes of the human.
 
 use gpui_kit::*;
-use honeypot_core::FileChange;
+use honeypot_core::{FileChange, RepoEdits};
 
 use super::answers::{asks_for_corrections, decide};
 use crate::app::Shell;
@@ -10,7 +10,9 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::hand_edits::{EditRow, change_name, edit_rows, edits_title, what_happens};
+use honeypot_view::hand_edits::{
+    EditRow, change_name, concerned, edit_rows, edits_title, what_happens,
+};
 use honeypot_view::review_comments::file_name;
 
 /// A long list scrolls, sooner in a low window: the buttons under it stay in sight, and so does
@@ -114,8 +116,8 @@ fn row(ix: usize, row: EditRow) -> AnyElement {
 }
 
 /// The files and the commits, one per line.
-pub(crate) fn list(code: &ReviewCode, window: &Window) -> Stateful<Div> {
-    let rows = edit_rows(&code.hand_edits).into_iter().enumerate();
+pub(crate) fn list(edits: &[RepoEdits], window: &Window) -> Stateful<Div> {
+    let rows = edit_rows(edits).into_iter().enumerate();
     div()
         .id("hand-edits")
         .flex()
@@ -127,7 +129,7 @@ pub(crate) fn list(code: &ReviewCode, window: &Window) -> Stateful<Div> {
 }
 
 /// The number of files and commits, in bold.
-pub(crate) fn title(code: &ReviewCode) -> Div {
+pub(crate) fn title(edits: &[RepoEdits]) -> Div {
     div()
         .flex()
         .flex_1()
@@ -143,7 +145,7 @@ pub(crate) fn title(code: &ReviewCode) -> Div {
                 .flex_1()
                 .min_w_0()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(edits_title(&code.hand_edits)),
+                .child(edits_title(edits)),
         )
 }
 
@@ -173,7 +175,7 @@ pub(crate) fn frame() -> Div {
 /// Going back to a save takes the edits out of the code.
 pub(super) fn set_aside(code: &ReviewCode) -> Option<Div> {
     let sentence = muted(tr("ui.review.edits.rollback"));
-    (!code.hand_edits.is_empty()).then(|| frame().child(title(code)).child(sentence))
+    (!code.hand_edits.is_empty()).then(|| frame().child(title(&code.hand_edits)).child(sentence))
 }
 
 /// Above the answers, as long as something is changed by hand.
@@ -183,7 +185,9 @@ pub(super) fn block(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
-    if code.hand_edits.is_empty() {
+    let corrections = asks_for_corrections(shell);
+    let edits = concerned(code, corrections);
+    if edits.is_empty() {
         return None;
     }
     let open = shell.review.edits_shown;
@@ -205,7 +209,7 @@ pub(super) fn block(
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(title(code))
+                    .child(title(edits))
                     .child(fold),
             )
             .children(
@@ -215,9 +219,14 @@ pub(super) fn block(
                     .is_old(code)
                     .then(|| muted(tr("ui.review.fresh.title"))),
             )
-            .children(open.then(|| list(code, window)))
-            .child(sentences(code, asks_for_corrections(shell))),
+            .children(open.then(|| list(edits, window)))
+            .child(sentences(code, corrections)),
     )
+}
+
+/// Whether there is nothing to show of this answer: what was changed has been undone.
+fn undone(code: &ReviewCode, corrections: bool) -> bool {
+    concerned(code, corrections).is_empty()
 }
 
 /// The code changed since the human opened the review: what changed, before the answer leaves.
@@ -236,10 +245,11 @@ pub(super) fn fresh_look(
                 .child(tr("ui.review.fresh.title")),
         )
         .child(muted(tr("ui.review.fresh.body")));
-    let bar = if code.hand_edits.is_empty() {
+    let bar = if undone(code, corrections) {
         bar.child(muted(tr("ui.review.fresh.undone")))
     } else {
-        let block = frame().child(title(code)).child(list(code, window));
+        let edits = concerned(code, corrections);
+        let block = frame().child(title(edits)).child(list(edits, window));
         bar.child(block.child(sentences(code, corrections)))
     };
     let (mark, label) = if corrections {
@@ -273,4 +283,23 @@ pub(super) fn fresh_look(
                 ),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: `gpui_kit::*` brings a `test` attribute of its own.
+    use super::undone;
+    use honeypot_client::ReviewCode;
+    use honeypot_core::RepoEdits;
+
+    #[test]
+    fn corrections_do_not_call_undone_what_they_put_aside() {
+        // Edited before the review opened again, nothing since.
+        let code = ReviewCode {
+            leaves_code: vec![RepoEdits::default()],
+            ..ReviewCode::default()
+        };
+        assert!(!undone(&code, true));
+        assert!(undone(&code, false));
+    }
 }

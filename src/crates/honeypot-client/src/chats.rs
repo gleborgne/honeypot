@@ -1,7 +1,7 @@
 //! Chats and agent sessions: conversations, live state and messages with images.
 
 use super::*;
-use honeypot_core::{ChatId, ExecutionId, ProjectId, TaskId};
+use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatSummary {
@@ -45,6 +45,9 @@ pub struct ChatDetail {
     pub entries: Vec<TranscriptEntry>,
     /// The running session; `None` when it is stopped (the next message starts it again).
     pub live: Option<LiveSession>,
+    /// The permissions its agent waits for now. A request without a decision that is not here was
+    /// taken back: its turn was stopped, or its session is gone.
+    pub waiting: Vec<RequestId>,
     pub conversation: ConversationState,
     /// File the agent is writing right now.
     pub writing: Option<String>,

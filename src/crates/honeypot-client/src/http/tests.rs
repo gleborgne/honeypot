@@ -52,6 +52,43 @@ fn segments_are_percent_encoded() {
     assert_eq!(segment("a b/c"), "a%20b%2Fc");
 }
 
+/// A service that says one status after the other for the same run.
+fn run_that_is(statuses: &'static [&'static str]) -> HttpClient {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for status in statuses {
+            let (mut stream, _) = listener.accept().unwrap();
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            lines
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .for_each(drop);
+            let body = format!(r#"{{"id":"e1","task":"t1","status":"{status}"}}"#);
+            let head = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-type: application/json";
+            let length = body.len();
+            write!(stream, "{head}\r\ncontent-length: {length}\r\n\r\n{body}").unwrap();
+        }
+    });
+    HttpClient::new(ServiceAddress {
+        base_url: format!("http://127.0.0.1:{port}"),
+        token: Some("t".into()),
+        token_file: None,
+    })
+}
+
+#[test]
+fn an_interrupted_run_is_read_again_and_a_finished_one_is_kept() {
+    let run = ExecutionId::from("e1");
+    let status = |client: &HttpClient| client.api_execution(&run).unwrap().status;
+    let client = run_that_is(&["interrupted", "running", "succeeded", "running"]);
+    assert_eq!(status(&client), ExecutionStatus::Interrupted);
+    assert_eq!(status(&client), ExecutionStatus::Running);
+    assert_eq!(status(&client), ExecutionStatus::Succeeded);
+    assert_eq!(status(&client), ExecutionStatus::Succeeded);
+}
+
 #[test]
 fn unreachable_service_is_unavailable() {
     let port = {

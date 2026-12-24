@@ -52,8 +52,11 @@
 //! locale, then `en`. [`set_locale`] overrides it (e.g. the CLI `--lang` option or a UI setting).
 
 mod catalog;
+mod thread_locale;
 
 use std::sync::RwLock;
+
+pub use thread_locale::{ThreadLocale, use_locale_here};
 
 static LOCALE: RwLock<&'static str> = RwLock::new(DEFAULT_LOCALE);
 
@@ -107,9 +110,19 @@ pub fn set_locale(tag: &str) -> String {
     locale.to_owned()
 }
 
-/// The current locale code.
+/// The current locale code: the one of this thread ([`use_locale_here`]), else the global one.
 pub fn current_locale() -> String {
+    if let Some(locale) = thread_locale::here() {
+        return locale.to_owned();
+    }
     LOCALE.read().unwrap_or_else(|p| p.into_inner()).to_string()
+}
+
+/// The texts whose key starts with `prefix` followed by a dot, without that prefix. A plural key
+/// gives its two forms (`count.one`, `count.other`).
+pub fn texts_under(locale: &str, prefix: &str) -> std::collections::BTreeMap<String, String> {
+    let locale = normalize_locale(locale).unwrap_or_else(|| DEFAULT_LOCALE.to_owned());
+    catalog::under(&locale, prefix)
 }
 
 /// Translates `key` in the current locale, substituting `%{name}` placeholders.

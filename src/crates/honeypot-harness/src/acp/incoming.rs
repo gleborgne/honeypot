@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::commands::read_update;
-use super::{AcpSession, PendingPermission};
+use super::{ALLOW_ONCE, AcpSession, PendingPermission};
 use crate::json_rpc::{Incoming, error_text, exit_code};
 use crate::{
     ContextUse, HarnessEvent, HarnessSession, PermissionDecision, PlanStatus, PlanStep, TokenUsage,
@@ -120,6 +120,14 @@ impl AcpSession {
             .unwrap_or_default();
         self.permissions
             .insert(request_id.clone(), PendingPermission { rpc_id, options });
+        let once = |option: &Value| option["kind"] == ALLOW_ONCE;
+        if !(self.permissions[&request_id].options.iter()).any(once) {
+            let _ = self
+                .answer_permission(&request_id, PermissionDecision::Deny)
+                .await;
+            self.events.push_back(HarnessEvent::OnlyForGood { tool });
+            return;
+        }
         if pre_approved {
             // A write error means the agent is gone: the reader reports it.
             let _ = self

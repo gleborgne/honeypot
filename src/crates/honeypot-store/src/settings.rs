@@ -185,6 +185,17 @@ pub struct HarnessLimits {
     pub per_harness: BTreeMap<String, u32>,
 }
 
+/// The phones (`docs/MOBILE-BUILD.md`): how they may reach the service. Everything is off until
+/// the human turns it on. Written by `PUT /mobile` only.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MobileSettings {
+    /// Over HTTPS, through the Tailscale network of the human.
+    pub tailscale: bool,
+    /// Over plain HTTP, on the local network.
+    pub lan: bool,
+}
+
 /// Everything in `settings.json`. Unknown fields are ignored (a newer app may add some).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -203,6 +214,8 @@ pub struct MachineSettings {
     pub stall_alerts: StallAlertSettings,
     /// The concierge and its daily digest (spec §17).
     pub concierge: ConciergeSettings,
+    /// The phones.
+    pub mobile: MobileSettings,
     /// Share used of a subscription limit from which the app warns, in percent (spec §14).
     pub limits_warn_from: u8,
 }
@@ -218,6 +231,7 @@ impl Default for MachineSettings {
             long_wait_minutes: Some(15),
             stall_alerts: StallAlertSettings::default(),
             concierge: ConciergeSettings::default(),
+            mobile: MobileSettings::default(),
             limits_warn_from: DEFAULT_WARN_FROM,
         }
     }
@@ -456,6 +470,23 @@ mod tests {
         assert!(!settings.concierge.enabled);
         assert_eq!(settings.concierge.max_wakeups_per_day, 20);
         assert_eq!(settings.concierge.max_wake_minutes, 5);
+    }
+
+    #[test]
+    fn phones_are_off_until_the_human_turns_them_on() {
+        let off = MobileSettings {
+            tailscale: false,
+            lan: false,
+        };
+        assert_eq!(MachineSettings::default().mobile, off);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        // A file written before the phones, then a partial block.
+        std::fs::write(&path, r#"{"language":"en"}"#).unwrap();
+        assert_eq!(MachineSettings::load_file(&path).unwrap().mobile, off);
+        std::fs::write(&path, r#"{"mobile":{"lan":true}}"#).unwrap();
+        let mobile = MachineSettings::load_file(&path).unwrap().mobile;
+        assert!(mobile.lan && !mobile.tailscale);
     }
 
     #[test]

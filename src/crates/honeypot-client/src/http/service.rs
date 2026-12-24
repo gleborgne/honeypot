@@ -94,7 +94,7 @@ impl ServiceClient for HttpClient {
     }
 
     fn start_execution(&self, task: &TaskId, options: LaunchOptions) -> ClientResult<ExecutionId> {
-        self.start_in(task, &options)
+        self.start_in(task, &options, None)
     }
 
     fn closed_tasks(&self) -> ClientResult<Vec<ClosedTask>> {

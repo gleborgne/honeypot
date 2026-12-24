@@ -135,6 +135,7 @@ fn kanban_mapping_follows_spec_section_8() {
             ExecutionEvent::PermissionAnswered {
                 request: "p".into(),
                 decision: PermissionDecision::AllowOnce,
+                device: None,
             }
         ]),
         KanbanColumn::InProgress
@@ -149,6 +150,7 @@ fn kanban_mapping_follows_spec_section_8() {
                 answer: HumanAnswer::Approve { comment: None },
                 by: Actor::Human,
                 source: None,
+                device: None,
             },
             ExecutionEvent::StatusChanged {
                 status: ExecutionStatus::Succeeded,

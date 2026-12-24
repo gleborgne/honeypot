@@ -88,6 +88,29 @@ fn is_zero(n: &u32) -> bool {
 }
 
 impl RepoEdits {
+    /// Adds what changed after these edits, in the same repository.
+    pub fn add(&mut self, later: &Self) {
+        for file in &later.files {
+            match self.files.iter_mut().find(|known| known.path == file.path) {
+                Some(known) => {
+                    // A new file that is edited again is still a new one.
+                    if !(known.change == FileChange::Added && file.change == FileChange::Modified) {
+                        known.change = file.change;
+                    }
+                    known.from = known.from.take().or_else(|| file.from.clone());
+                    known.added = known.added.saturating_add(file.added);
+                    known.removed = known.removed.saturating_add(file.removed);
+                }
+                None => self.files.push(file.clone()),
+            }
+        }
+        self.more_files = self.more_files.saturating_add(later.more_files);
+        self.commits.splice(0..0, later.commits.iter().cloned());
+        self.more_commits = self.more_commits.saturating_add(later.more_commits);
+        self.rewritten |= later.rewritten;
+        self.unknown |= later.unknown;
+    }
+
     /// Nothing happened there.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.commits.is_empty() && !self.rewritten && !self.unknown

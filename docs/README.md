@@ -9,6 +9,7 @@ try a small change in one of your repositories.
 | Run a task and review the diff | [Your first task](getting-started.md#your-first-task) |
 | Choose agents, add a review step or run project checks | [Workflows and configuration](workflows.md) |
 | Start a task or answer a request from a terminal | [CLI and desktop options](cli.md) |
+| Follow tasks and answer agents from a phone | [Phones](phones.md) |
 | Build, test or package HoneyPot | [Development](development.md) |
 
 ## Examples

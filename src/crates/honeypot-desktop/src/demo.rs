@@ -369,6 +369,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         name if name.starts_with("tree-") => {
             crate::screens::projects::demo(shell, name, window, cx)
         }
+        name if name.starts_with("phones-") => {
+            crate::screens::global_settings::phones::demo(shell, name, cx)
+        }
         "thread-simple" => shell.open_task(&TaskId::from(RUNNING), window, cx),
         "thread-done" => shell.open_task(&TaskId::from(FINISHED), window, cx),
         "board-closed" | "thread-closed" => {

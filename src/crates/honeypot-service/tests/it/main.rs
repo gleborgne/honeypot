@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod accounts;
+mod answered;
 mod api;
 mod close;
 mod common;
@@ -16,8 +17,10 @@ mod documents;
 mod error_codes;
 mod groups;
 mod launch_preview;
+mod launch_revision;
 mod lifecycle;
 mod messages;
+mod mobile;
 mod places;
 mod proposals;
 mod publish;

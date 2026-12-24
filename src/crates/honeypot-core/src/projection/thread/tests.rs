@@ -187,10 +187,12 @@ fn questions_stay_with_their_answer_and_permissions_leave() {
             answer: HumanAnswer::Reply { text: "B".into() },
             by: Actor::Human,
             source: None,
+            device: None,
         },
         ExecutionEvent::PermissionAnswered {
             request: "p1".into(),
             decision: crate::PermissionDecision::AllowOnce,
+            device: None,
         },
     ]);
     assert_eq!(items.len(), 3, "{items:?}");

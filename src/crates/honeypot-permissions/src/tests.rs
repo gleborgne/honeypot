@@ -421,3 +421,50 @@ fn a_shell_nobody_named_is_split_only_when_all_shells_agree() {
         assert_ne!(run(line), PolicyVerdict::Allow, "{line}");
     }
 }
+
+#[test]
+fn another_way_to_write_a_push_or_a_delete_is_still_one() {
+    let policy = PermissionPolicy {
+        run_commands: Some(PermissionRule::Mode(PermissionMode::Allow)),
+        ..PermissionPolicy::default()
+    };
+    for line in [
+        "git.exe push",
+        r#"& "C:\Program Files\Git\cmd\git.exe" push"#,
+        "sh -c 'rm -rf x'",
+        "cmd /c del a",
+    ] {
+        assert_eq!(bash(&policy, line), PolicyVerdict::Ask, "{line}");
+    }
+    assert_eq!(bash(&policy, "npm run deploy"), PolicyVerdict::Allow);
+}
+
+#[test]
+fn the_delete_tool_deletes_and_no_rule_opens_it_by_surprise() {
+    let input = json!({"file_path": "src/a.rs"});
+    let touches = categorize("Delete", &input);
+    assert_eq!(touches.len(), 1);
+    assert_eq!(touches[0].category, Category::DeleteFiles);
+    let with = |mode| PermissionPolicy {
+        delete_files: Some(PermissionRule::Mode(mode)),
+        ..PermissionPolicy::default()
+    };
+    let verdict = |policy: &PermissionPolicy| evaluate(policy, "Delete", &input, &dirs(&ws()));
+    assert_eq!(verdict(&PermissionPolicy::default()), PolicyVerdict::Ask);
+    // Like before the tool had a category.
+    assert_eq!(verdict(&with(PermissionMode::Allow)), PolicyVerdict::Ask);
+    assert_eq!(
+        verdict(&with(PermissionMode::Workspace)),
+        PolicyVerdict::Ask
+    );
+    assert_eq!(verdict(&with(PermissionMode::Deny)), PolicyVerdict::Deny);
+    // "Always" covers this file, not the next one.
+    let learned = learned_rules("Delete", &input)
+        .into_iter()
+        .fold(PermissionPolicy::default(), |policy, (category, rule)| {
+            policy.with_learned(&category.policy_with(rule))
+        });
+    let allowed = |input| allowed_by(&learned, "Delete", &input, &dirs(&ws()));
+    assert!(allowed(input.clone()));
+    assert!(!allowed(json!({"file_path": "src/b.rs"})));
+}

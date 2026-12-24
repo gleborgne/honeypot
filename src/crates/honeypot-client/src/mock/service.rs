@@ -324,7 +324,10 @@ impl ServiceClient for MockClient {
         Ok(self.lock().log.clone())
     }
 
-    fn diff(&self, _execution: &ExecutionId) -> ClientResult<DiffData> {
+    fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData> {
+        if let Some(review) = self.review_diff(execution) {
+            return review;
+        }
         Ok(DiffData {
             files: vec![
                 sample_diff("src/tickets/azure.rs", 42, 3),
@@ -368,6 +371,7 @@ impl ServiceClient for MockClient {
             .position(|d| &d.id == request)
             .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
         let decision = s.decisions.remove(pos);
+        remote::note(&mut s.answers, request, &answer.answer);
         s.board.answered(&decision, &answer);
         if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
             if let Answer::AcceptProposal(edits) = answer.answer {

@@ -20,6 +20,10 @@ m = json.load(sys.stdin)
 print(next(p["version"] for p in m["packages"] if p["name"] == sys.argv[1]), m["target_directory"] + "/release")' "$2")
 }
 
+# The service embeds the phone page: it is built first.
+echo "Building the phone page..." >&2
+(cd "$repo/src/mobile-web" && npm ci >&2 && npm run build >&2 && test -f dist/index.html)
+
 desktop=$repo/src/crates/honeypot-desktop
 cli=$(build "$repo/src" honeypot-cli)
 app=$(build "$desktop" honeypot-desktop)

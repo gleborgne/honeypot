@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use honeypot_config::model::{PermissionPolicy, PermissionRule};
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::{ExecutionEvent, LearnScope, PermissionDecision, RequestId, StepId};
 use tokio::sync::oneshot;
 
@@ -169,6 +170,7 @@ impl ExecutionCtx {
         request: &RequestId,
         decision: PermissionDecision,
         folder: Option<&str>,
+        device: Option<DeviceRef>,
     ) -> Result<(), EngineError> {
         let mut pending = lock(&self.pending);
         let asked = match pending.get(request) {
@@ -193,6 +195,7 @@ impl ExecutionCtx {
         self.append(ExecutionEvent::PermissionAnswered {
             request: request.clone(),
             decision,
+            device,
         })?;
         let Some(entry) = pending.remove(request) else {
             return Ok(());

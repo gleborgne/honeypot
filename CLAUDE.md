@@ -23,6 +23,7 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 | `honeypot-engine` | Orchestration engine: runs the steps and the agents. |
 | `honeypot-i18n` | FR + EN string catalogs. |
 | `honeypot-service` | Local service: HTTP API on 127.0.0.1 with a Bearer token. |
+| `honeypot-mobile` | The door of the phones: their own listeners, a closed list of routes, pairing. A client of the local API. |
 | `honeypot-cli` | `honeypot` command line (validate, schema, paths…). |
 | `honeypot-client` | What the app knows of the service: DTOs, HTTP client, cache, mock data. |
 | `honeypot-view` | What the screens show, worked out without drawing (no GPUI). |
@@ -34,6 +35,10 @@ The Rust code lives in `src/` (Cargo workspace). Run every Cargo command from `s
 
 `honeypot-ui`, `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal` and `honeypot-desktop` form their **own workspace** (`honeypot-desktop/Cargo.toml`),
 excluded from `src/Cargo.toml`: run Cargo for them from `src/crates/honeypot-desktop`.
+
+The page of the phones is `src/mobile-web/` (TypeScript, React, Vite): `npm ci`, `npm run build`, `npm test`.
+Its types in `src/api/types/` are written by `cargo test -p honeypot-mobile`; its texts are the `mobile.*` keys
+of the catalogs. Routes and rules: [`docs/MOBILE-BUILD.md`](docs/MOBILE-BUILD.md).
 
 Examples of a root folder: `src/examples/root/`. Generated JSON schemas: `src/schemas/`.
 

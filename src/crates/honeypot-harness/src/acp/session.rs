@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
-use super::AcpSession;
+use super::{ALLOW_ONCE, AcpSession};
 use crate::{
     HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, UserMessage, json_rpc,
 };
@@ -78,18 +78,16 @@ impl HarnessSession for AcpSession {
             .permissions
             .remove(request_id)
             .ok_or_else(|| HarnessError::UnknownPermission(request_id.to_owned()))?;
-        let kinds: [&str; 2] = match decision {
-            PermissionDecision::Allow => ["allow_once", "allow_always"],
-            PermissionDecision::Deny => ["reject_once", "reject_always"],
+        let kind = match decision {
+            // Never `allow_always`: the human said yes to this one only.
+            PermissionDecision::Allow => ALLOW_ONCE,
+            // Nor `reject_always`: the agent would remember a "no" nobody said for good.
+            PermissionDecision::Deny => "reject_once",
         };
-        let option_id = kinds.iter().find_map(|kind| {
-            pending
-                .options
-                .iter()
-                .find(|o| o.get("kind").and_then(Value::as_str) == Some(kind))
-                .and_then(|o| o.get("optionId"))
-                .cloned()
-        });
+        let option_id = (pending.options.iter())
+            .find(|o| o.get("kind").and_then(Value::as_str) == Some(kind))
+            .and_then(|o| o.get("optionId"))
+            .cloned();
         let outcome = match option_id {
             Some(id) => json!({"outcome": "selected", "optionId": id}),
             None => json!({"outcome": "cancelled"}),

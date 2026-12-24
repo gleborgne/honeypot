@@ -1,7 +1,7 @@
 //! Agent sessions, transcripts, messages and chats.
 
 use super::*;
-use honeypot_core::ChatId;
+use honeypot_core::{ChatId, RequestId};
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -201,6 +201,9 @@ pub struct ApiChatDetail {
     pub chat: ApiChat,
     #[serde(default)]
     pub home: String,
+    /// An older service does not tell it: nothing can be answered then.
+    #[serde(default)]
+    pub waiting_requests: Vec<RequestId>,
     #[serde(default)]
     pub entries: Vec<Value>,
 }
@@ -258,6 +261,7 @@ pub fn chat_detail(detail: ApiChatDetail, now: Timestamp) -> ChatDetail {
         summary,
         conversation,
         live,
+        waiting: detail.waiting_requests,
         // The engine does not track files: they come from the tool calls of the conversation.
         writing: crate::facts::chat_writing(&entries, live.is_some_and(|l| l.busy)),
         changed: crate::facts::chat_changed(&entries, &detail.home),

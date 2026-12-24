@@ -81,13 +81,23 @@ pub fn change_name(change: FileChange) -> String {
     })
 }
 
-/// What happens to these edits, one sentence each. `corrections`: the answer asks for some.
+/// The edits an answer is about. `corrections`: it asks for some, and may take out of the code
+/// what was changed by hand before the review opened again.
+pub fn concerned(code: &ReviewCode, corrections: bool) -> &[RepoEdits] {
+    if corrections && !code.leaves_code.is_empty() {
+        &code.leaves_code
+    } else {
+        &code.hand_edits
+    }
+}
+
+/// What happens to the edits of [`concerned`], one sentence each.
 pub fn what_happens(code: &ReviewCode, corrections: bool) -> Vec<String> {
     let mut sentences = Vec::new();
-    if code.hand_edits.is_empty() {
+    if concerned(code, corrections).is_empty() {
         return sentences;
     }
-    sentences.push(tr(if corrections && code.puts_aside {
+    sentences.push(tr(if corrections && !code.leaves_code.is_empty() {
         "ui.review.edits.put_aside"
     } else {
         "ui.review.edits.kept"
@@ -235,16 +245,20 @@ mod tests {
     #[test]
     fn corrections_say_when_the_edits_leave_the_code() {
         let mut code = ReviewCode {
-            puts_aside: true,
-            hand_edits: vec![edits("web")],
+            leaves_code: vec![edits("web")],
             ..ReviewCode::default()
         };
+        // Made before the review opened again: only corrections change something for them.
         let aside = tr("ui.review.edits.put_aside");
+        assert_eq!(what_happens(&code, true), std::slice::from_ref(&aside));
+        assert_eq!(concerned(&code, true), [edits("web")]);
+        assert!(what_happens(&code, false).is_empty());
+        code.hand_edits = vec![edits("web")];
         assert_eq!(what_happens(&code, true), [aside]);
         let kept = tr("ui.review.edits.kept");
         assert_eq!(what_happens(&code, false), std::slice::from_ref(&kept));
         code.shared = true;
-        code.puts_aside = false;
+        code.leaves_code.clear();
         assert_eq!(
             what_happens(&code, true),
             [kept, tr("ui.review.edits.shared")]

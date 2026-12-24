@@ -183,6 +183,7 @@ impl MockClient {
                 },
                 entries: Vec::new(),
                 live: None,
+                waiting: Vec::new(),
                 conversation: conversation(harness, model, SessionSettings::default()),
                 writing: None,
                 home: "~/HoneyPot/projects/honeypot".into(),
@@ -237,6 +238,7 @@ impl MockClient {
             .iter_mut()
             .find(|c| &c.summary.id == chat)
             .ok_or_else(|| ClientError::NotFound(chat.to_string()))?;
+        detail.waiting.retain(|waiting| waiting != request);
         for entry in &mut detail.entries {
             if let TranscriptItem::Permission {
                 request: r,
@@ -266,6 +268,7 @@ impl MockClient {
             .find(|c| &c.summary.id == chat)
             .ok_or_else(|| ClientError::NotFound(chat.to_string()))?;
         detail.live = None;
+        detail.waiting.clear();
         detail.writing = None;
         s.changed();
         Ok(())

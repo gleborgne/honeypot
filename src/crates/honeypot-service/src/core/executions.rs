@@ -37,6 +37,14 @@ impl Core {
         lock(&self.execs).get(id).cloned()
     }
 
+    /// The journal of every execution.
+    pub fn run_journals(&self) -> Vec<std::path::PathBuf> {
+        let execs = lock(&self.execs);
+        (execs.iter())
+            .map(|(id, exec)| exec.folder.run_events(id))
+            .collect()
+    }
+
     /// Drops the cached state of a settled execution that runs again (a resumed one).
     pub fn forget_settled(&self, id: &ExecutionId) {
         lock(&self.exec_cache).remove(id);

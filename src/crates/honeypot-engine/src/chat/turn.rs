@@ -10,7 +10,7 @@ use tokio::time::Instant;
 use crate::error::EngineError;
 use crate::execution::agent::{STOP_TURN_LIMIT, until};
 use crate::mailbox::InboxMessage;
-use crate::messages::{journal_result, store_pictures};
+use crate::messages::{self, journal_result, store_pictures};
 use crate::scheduler::QuotaKey;
 use crate::sync::lock;
 use crate::turns::{Asked, Outgoing, difference, wanted};
@@ -353,6 +353,7 @@ impl Player<'_> {
                     },
                 ))?;
             }
+            HarnessEvent::OnlyForGood { tool } => ctx.error(messages::only_for_good(&tool)),
             HarnessEvent::SettingsRefused { message } => {
                 tracing::debug!(chat = %ctx.spec.chat, message, "the settings need a new process");
                 self.reopen = true;

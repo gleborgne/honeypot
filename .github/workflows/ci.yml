@@ -31,3 +31,22 @@ jobs:
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
       - run: cargo run -q -p honeypot-cli -- validate --root examples/root
+      # The tests of honeypot-mobile write the types of the phone page: they must be the committed ones.
+      - name: The types of the phone page are up to date
+        shell: bash
+        run: test -z "$(git status --porcelain -- mobile-web/src/api/types)" || { git status --porcelain -- mobile-web/src/api/types; exit 1; }
+
+  phone-page:
+    name: phone page
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/mobile-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npm test

@@ -2,6 +2,7 @@
 //! others". A raw command line starts with its least useful part (`cd …; echo …`) and does not fit
 //! a card. For display only: the engine judges the request with `honeypot_permissions`.
 
+use honeypot_core::FOLDER_GRANT;
 use honeypot_i18n::{tr, trf, trn};
 
 use crate::viewmodel::{self, PermissionCategory};
@@ -60,6 +61,9 @@ pub fn permission_sentence(
         } else {
             say("ui.board.ask.reason", reason.trim().to_owned())
         };
+    }
+    if tool == FOLDER_GRANT {
+        return say("ui.board.ask.folder", file_name(&target).to_owned());
     }
     if has(PermissionCategory::EditFiles) && !target.is_empty() {
         return say("ui.board.ask.edit", file_name(&target).to_owned());

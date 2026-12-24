@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::{
     Actor, AnswerSource, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind, HumanAnswer,
     PermissionDecision, RequestId, StepId,
@@ -45,6 +46,7 @@ impl Engine {
             Actor::Human,
             None,
             ReviewWords::default(),
+            None,
         )
     }
 
@@ -57,8 +59,20 @@ impl Engine {
         answer: HumanAnswer,
         words: ReviewWords,
     ) -> Result<(), EngineError> {
+        self.answer_gate_from(execution, request, answer, words, None)
+    }
+
+    /// The same, from a paired phone when `device` is set: the journal says which one.
+    pub fn answer_gate_from(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        answer: HumanAnswer,
+        words: ReviewWords,
+        device: Option<DeviceRef>,
+    ) -> Result<(), EngineError> {
         self.live(execution)?
-            .answer_human(request, answer, Actor::Human, None, words)
+            .answer_human(request, answer, Actor::Human, None, words, device)
     }
 
     /// What changed by hand since the gate that waits opened. `None` when no gate waits.
@@ -80,6 +94,7 @@ impl Engine {
             Actor::Concierge,
             Some(source),
             ReviewWords::default(),
+            None,
         )
     }
 
@@ -90,21 +105,22 @@ impl Engine {
         request: &RequestId,
         decision: PermissionDecision,
     ) -> Result<(), EngineError> {
-        self.live(execution)?
-            .answer_permission(request, decision, None)
+        self.answer_permission_from(execution, request, decision, None, None)
     }
 
-    /// The same, where "always" covers `folder` and not only the file asked. Refused when the
-    /// request does not edit a file of this folder, or when the folder is too wide.
-    pub fn answer_permission_in_folder(
+    /// The same. With a `folder`, "always" covers it and not only the file asked: refused when
+    /// the request does not edit a file of this folder, or when the folder is too wide.
+    /// `device`: the paired phone that answers.
+    pub fn answer_permission_from(
         &self,
         execution: &ExecutionId,
         request: &RequestId,
         decision: PermissionDecision,
-        folder: &str,
+        folder: Option<&str>,
+        device: Option<DeviceRef>,
     ) -> Result<(), EngineError> {
         self.live(execution)?
-            .answer_permission(request, decision, Some(folder))
+            .answer_permission(request, decision, folder, device)
     }
 
     /// The human asks a loop to stop after its current step (`until: human`).
