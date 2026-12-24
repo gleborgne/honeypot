@@ -40,7 +40,6 @@ fn hidden(situation: Situation, texts: &[&str]) -> Vec<String> {
     let follows = may_create_agents || supervises || has_agents;
     [
         ("request_permission", !own.permissions),
-        ("report_progress", !own.plan),
         ("run_check", has_checks),
         ("spawn_agent", may_create_agents),
         ("create_worktree", may_create_agents),
@@ -167,11 +166,8 @@ mod tests {
             has_checks: false,
             ..LEAD
         };
-        assert_eq!(
-            hidden(native, &[]),
-            ["request_permission", "report_progress", "run_check"]
-        );
-        let told = ["Do the work.", "Call `report_progress` for each stage."];
-        assert_eq!(hidden(native, &told), ["request_permission", "run_check"]);
+        assert_eq!(hidden(native, &[]), ["request_permission", "run_check"]);
+        let told = ["Do the work.", "Call `run_check` at the end."];
+        assert_eq!(hidden(native, &told), ["request_permission"]);
     }
 }

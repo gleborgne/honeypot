@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use honeypot_core::projection::{AccountsInUse, ThreadEntry};
 use honeypot_core::{
     Actor, AgentRef, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus, GroupId,
-    ItemCounts, ItemStatus, KanbanColumn, Progress, ProjectId, RequestId, TaskId,
+    ItemCounts, ItemStatus, KanbanColumn, PlanStep, Progress, ProjectId, RequestId, TaskId,
 };
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -83,6 +83,9 @@ pub struct BoardTask {
     /// Worktrees the task still holds.
     #[serde(default)]
     pub worktrees: usize,
+    /// The same, one for each repository (older services: nothing).
+    #[serde(default)]
+    pub worktree_list: Vec<TaskWorktree>,
     /// What an agent says it does now.
     #[serde(default)]
     pub doing: Option<Doing>,
@@ -103,6 +106,36 @@ impl BoardTask {
             projects: self.own_projects.clone(),
             groups: self.groups.clone(),
         }
+    }
+}
+
+/// A worktree the task still holds, for one repository.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct TaskWorktree {
+    /// The name an agent gave it; `None` for the one of the run itself.
+    #[serde(default)]
+    pub name: Option<String>,
+    pub repo: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    pub path: String,
+    /// The agents at work in it.
+    #[serde(default)]
+    pub agents: Vec<WorktreeAgent>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct WorktreeAgent {
+    pub id: String,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+impl TaskWorktree {
+    /// What the screens call its agents.
+    pub fn agent_titles(&self) -> Vec<String> {
+        let title = |a: &WorktreeAgent| agent_title(a.label.as_deref(), &a.id);
+        self.agents.iter().map(title).collect()
     }
 }
 
@@ -128,9 +161,12 @@ pub struct DocumentsBrief {
 pub struct TaskProgress {
     pub done: usize,
     pub total: usize,
-    /// The running step of a recipe or of a lone agent; `None` when the numbers count plan items.
+    /// The running step of a recipe or of a lone agent, or the plan item being handled.
     #[serde(default)]
     pub current: Option<String>,
+    /// All of them by name; empty when only their number is known.
+    #[serde(default)]
+    pub steps: Vec<PlanStep>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -273,17 +309,27 @@ pub struct TaskAgent {
 }
 
 impl TaskAgent {
-    /// What the screens call it: its label; else its id, which comes from its definition, with
-    /// the step for an agent the orchestration started.
+    /// What the screens call it: its label, else words made from its id.
     pub fn title(&self) -> String {
-        let filled = |text: &Option<String>| text.clone().filter(|t| !t.trim().is_empty());
-        if let Some(label) = filled(&self.label) {
-            return label;
-        }
-        match filled(&self.step).filter(|_| self.parent.is_none()) {
-            Some(step) => format!("{} · {step}", self.id),
-            None => self.id.clone(),
-        }
+        agent_title(self.label.as_deref(), &self.id)
+    }
+}
+
+fn agent_title(label: Option<&str>, id: &str) -> String {
+    match label.filter(|l| !l.trim().is_empty()) {
+        Some(label) => label.to_owned(),
+        None => spoken(id),
+    }
+}
+
+/// An id as words: `code-review-2` is "Code review 2". The first of its kind has no number:
+/// `dev-1` is "Dev".
+pub fn spoken(id: &str) -> String {
+    let words = id.strip_suffix("-1").unwrap_or(id).replace(['-', '_'], " ");
+    let mut letters = words.trim().chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => id.to_owned(),
     }
 }
 

@@ -51,9 +51,9 @@ pub use documents::{DocumentBrief, DocumentCaller, DocumentHost, ItemKey, NewDoc
 pub use error::EngineError;
 pub use events::EngineEvent;
 pub use execution::{
-    ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP, Engine, EngineConfig,
-    ExecutionHandle, ExecutionOutcome, GateEdits, Left, ReviewWords, StartRequest, StartedRun,
-    TaskSpec,
+    AtRest, ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP, Engine,
+    EngineConfig, ExecutionHandle, ExecutionOutcome, GateEdits, Left, ReviewWords, StartRequest,
+    StartedRun, TaskSpec, at_rest,
 };
 pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;

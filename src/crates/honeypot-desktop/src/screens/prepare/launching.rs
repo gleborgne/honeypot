@@ -8,6 +8,7 @@ use crate::screens::launch;
 use crate::screens::launch_checks::{self, Subject};
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
+use crate::screens::points;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_view::launch_checks::Gate;
@@ -105,7 +106,7 @@ fn options(
     let st = &shell.prepare;
     Some(LaunchOptions {
         orchestration,
-        points: vec![],
+        points: points::included(shell, &task.id),
         mode: st.mode,
         repos: launch::repos_kept(&all, &st.without),
         engine: None,

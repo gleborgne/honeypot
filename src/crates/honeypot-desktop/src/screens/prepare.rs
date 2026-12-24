@@ -14,6 +14,7 @@ use crate::screens::description::{self};
 use crate::screens::launch_checks;
 use crate::screens::link_picker;
 use crate::screens::pickers::Place;
+use crate::screens::points;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -220,6 +221,27 @@ fn text_box(shell: &Shell, task: &BoardTask, window: &mut Window, cx: &mut Conte
         .child(muted(tr("ui.files.hint")))
 }
 
+/// The points noted on the task: the ticked ones go with the launch.
+fn points_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
+    let id = task.id.clone();
+    let add = button_with_icon(
+        "prepare-add-point",
+        AppIcon::Plus,
+        tr("ui.points.add"),
+        BtnKind::Secondary,
+    )
+    .on_click(
+        cx.listener(move |this, _, window, cx| points::open(this, Some(id.clone()), window, cx)),
+    );
+    let content = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .children(points::list(shell, task, cx))
+        .child(div().flex().child(add));
+    block("ui.points.title", content)
+}
+
 /// The files of the task; nothing when it has none.
 fn files_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<Div> {
     let chips = shell
@@ -275,6 +297,7 @@ pub fn render(
         .gap(px(22.))
         .p_6()
         .child(block("ui.prepare.what", text_box(shell, task, window, cx)))
+        .child(points_block(shell, task, cx))
         .children(files_block(shell, task, cx))
         .child(links_block(shell, task, cx));
     let subject = launching::subject(shell, task);

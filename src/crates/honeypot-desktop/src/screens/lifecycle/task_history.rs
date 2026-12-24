@@ -4,7 +4,7 @@ use gpui_kit::*;
 use honeypot_core::ExecutionId;
 
 use super::open_result;
-use crate::app::Shell;
+use crate::app::{Route, Shell};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
@@ -114,7 +114,11 @@ pub fn history_section(shell: &Shell, current: &ExecutionId, cx: &mut Context<Sh
             .rounded(theme::radius_small())
             .cursor_pointer()
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // Read on its own page, which says it is an older one.
+                if this.route != Route::Cockpit {
+                    this.go(Route::Cockpit, window, cx);
+                }
                 this.cockpit.life.viewing = (!latest).then(|| id.clone());
                 this.cockpit.life.confirm = None;
                 this.cockpit.reload(&mut this.store);

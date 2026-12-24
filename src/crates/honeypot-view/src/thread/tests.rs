@@ -179,7 +179,7 @@ fn the_steps_of_an_agent_read_as_segments() {
 }
 
 #[test]
-fn an_agent_without_a_label_says_its_step() {
+fn an_agent_without_a_label_has_a_readable_name() {
     let (client, task) = big();
     let mut agent = client
         .task_agents(&task)
@@ -188,13 +188,13 @@ fn an_agent_without_a_label_says_its_step() {
         .agents
         .remove(0);
     agent.id = "dev-1".into();
-    agent.step = Some("build".into());
-    agent.parent = None;
     agent.label = Some("Azure sync".into());
     assert_eq!(agent.title(), "Azure sync");
     agent.label = Some("  ".into());
-    assert_eq!(agent.title(), "dev-1 · build");
-    // The step of a child is the one of its parent: it tells nothing of the child.
-    agent.parent = Some("lead-1".into());
-    assert_eq!(agent.title(), "dev-1");
+    assert_eq!(agent.title(), "Dev");
+    agent.label = None;
+    agent.id = "code-review-2".into();
+    assert_eq!(agent.title(), "Code review 2");
+    agent.id = "lot-11".into();
+    assert_eq!(agent.title(), "Lot 11");
 }

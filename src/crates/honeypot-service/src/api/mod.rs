@@ -26,6 +26,7 @@ mod runs;
 mod sessions;
 mod settings;
 mod sign_in;
+mod task_activity;
 mod task_attachments;
 mod task_search;
 mod tasks;

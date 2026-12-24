@@ -24,6 +24,7 @@ use crate::execution::ctx::{ExecutionCtx, ParkedRequest};
 
 use super::idle::{Sleep, called, next_turn, sleep_until_news};
 use super::opening::Opening;
+use super::silence::{Due, Silence};
 use super::{AgentRun, Attempt};
 
 /// A harness that does not stop its turn within this time is stopped with it; its session is
@@ -151,6 +152,8 @@ struct Player<'a> {
     stopping: Option<Instant>,
     /// What the agent never read, to say before the next message.
     carry: Option<Outgoing>,
+    /// What it did since it last said where it is.
+    silence: Silence,
 }
 
 pub(super) async fn play_turn(
@@ -178,6 +181,7 @@ pub(super) async fn play_turn(
         reopen: false,
         stopping: None,
         carry: None,
+        silence: Silence::new(Instant::now()),
     };
     let message = opening.outgoing.message();
     if let Err(e) = player.session.send(message).await {
@@ -280,6 +284,33 @@ impl Player<'_> {
         } else {
             self.delivered(id)
         }
+    }
+
+    /// The agent works without a word on its progress: it is asked in the running turn, when
+    /// its harness takes messages there.
+    async fn ask_for_news(&mut self, due: Due) -> Result<(), EngineError> {
+        let (ctx, run) = (self.ctx, self.run);
+        // One that only answers the human has no work to follow, and a new message would
+        // hide that the turn is being stopped.
+        if run.epilogue || self.stopping.is_some() || self.session.mid_turn() != MidTurn::Deliver {
+            return Ok(());
+        }
+        let Some(text) = ctx.news_prompt(&run.id, due.actions, due.minutes) else {
+            return Ok(());
+        };
+        self.silence.asked(Instant::now());
+        let sent = Outgoing::text(text);
+        if let Err(e) = self.session.send(sent.message()).await {
+            // The end of the process comes as an event.
+            tracing::debug!(agent = %run.id, error = %e, "cannot ask for news");
+            return Ok(());
+        }
+        self.asked.push(sent);
+        ctx.append(ExecutionEvent::AgentReminded {
+            step: run.step.clone(),
+            agent: run.id.to_string(),
+            actions: due.actions,
+        })
     }
 
     /// Changes the model and effort of the running session, when it takes them.
@@ -472,6 +503,7 @@ impl Player<'_> {
                 }
             }
             HarnessEvent::Plan { steps } => {
+                self.silence.broken(Instant::now());
                 ctx.set_agent_plan(&run.id, steps)?;
             }
             HarnessEvent::ToolResult {
@@ -479,6 +511,7 @@ impl Player<'_> {
                 output,
                 is_error,
             } => {
+                let due = self.silence.answered(&id, Instant::now());
                 let dir = ctx.folder.run_attachments(&ctx.id);
                 let (output, attachments) = journal_result(&dir, output);
                 ctx.append(ExecutionEvent::ToolResult {
@@ -489,6 +522,9 @@ impl Player<'_> {
                     is_error,
                     attachments,
                 })?;
+                if let Some(due) = due {
+                    self.ask_for_news(due).await?;
+                }
             }
             HarnessEvent::Image { image } => {
                 let attachments = store_pictures(&ctx.folder.run_attachments(&ctx.id), &[image]);
@@ -515,6 +551,7 @@ impl Player<'_> {
                 self.last_message = Some(text);
             }
             HarnessEvent::ToolCall { id, name, input } => {
+                self.silence.called(&name, &id, Instant::now());
                 ctx.append(ExecutionEvent::ToolCall {
                     step: run.step.clone(),
                     agent,

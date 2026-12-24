@@ -122,7 +122,10 @@ fn dirs_of(state: &ExecutionState, saved: &Saved, scratch: PathBuf) -> (PathBuf,
 }
 
 /// The definition `saved` last ran: the one of its step first, then any of that name.
-fn definition_of(resolved: &ResolvedOrchestration, saved: &Saved) -> Option<ResolvedAgent> {
+pub(in crate::execution) fn definition_of(
+    resolved: &ResolvedOrchestration,
+    saved: &Saved,
+) -> Option<ResolvedAgent> {
     let mut found = Vec::new();
     collect(&resolved.root.steps, "", &mut found);
     let own_step = |step: &StepId| *step == saved.step;

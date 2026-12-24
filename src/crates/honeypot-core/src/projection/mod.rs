@@ -20,7 +20,9 @@ mod pulse;
 mod session;
 mod shared_files;
 mod task;
+mod task_point;
 mod thread;
+mod tracking;
 mod transcript;
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -46,12 +48,13 @@ pub use pulse::{
 pub use session::{agent_context, agent_settings, unanswered};
 pub use shared_files::SharedFile;
 pub use task::{
-    ExecutionRef, ProposalRecord, ScheduledLaunch, TaskPoint, TaskRecord, TaskState,
-    UnsortedMessage,
+    ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState, UnsortedMessage,
 };
+pub use task_point::{TASK_POINTS, TaskPoint};
 pub use thread::{
     ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,
 };
+pub use tracking::{Tracking, tells_progress};
 pub use transcript::{SessionSummary, TranscriptEntry, TranscriptItem, sessions, transcript};
 
 /// State computed from a journal of `Self::Event`.

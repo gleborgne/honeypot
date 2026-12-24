@@ -204,6 +204,8 @@ pub struct Shell {
     pub code_changed: Option<code_changed::CodeChanged>,
     /// "Delete the task" dialog: what would be lost, then the deletion.
     pub delete_task: Option<delete_task::DeleteTaskDialog>,
+    /// "Close all" or "Delete all" on a group of tasks: the question, then how it goes.
+    pub group_batch: Option<honeypot_view::group_actions::Batch>,
     /// The menu open in a form (who does the work, projects to add).
     pub open_menu: Option<pickers::Menu>,
     /// The search of the menus that show the tree of the groups.
@@ -287,6 +289,7 @@ impl Shell {
             close_task: None,
             code_changed: None,
             delete_task: None,
+            group_batch: None,
             open_menu: None,
             picker_search: link_picker::search_box(window, cx),
             picker_unfolded: HashSet::new(),
@@ -420,6 +423,9 @@ impl Shell {
             }
             return true;
         }
+        if crate::screens::group_actions::close(self) {
+            return true;
+        }
         if let Some(dialog) = &self.close_task {
             if !dialog.busy {
                 self.close_task = None;
@@ -447,7 +453,7 @@ impl Shell {
         if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
             return true;
         }
-        std::mem::take(&mut self.review.confirm_rollback) || tree::close(self, cx)
+        std::mem::take(&mut self.review.confirm_rollback) || tree::close(self)
     }
 
     /// Puts the keyboard on `to`, or on the shell itself.

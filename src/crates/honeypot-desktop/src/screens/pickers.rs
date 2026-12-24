@@ -12,6 +12,7 @@ use crate::store::Store;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Group;
 use honeypot_view::thread::harness_title;
 
 /// Where a picker stands: two pickers on screen never open together.
@@ -21,8 +22,6 @@ pub enum Place {
     Prepare,
     Launch,
     Description,
-    /// The box under a line of the Projects view.
-    Compose,
 }
 
 /// The menu that is open.
@@ -50,6 +49,8 @@ pub enum Menu {
     Models(ModelPlace),
     /// What can be done on a line of the Projects view.
     Tree,
+    /// What can be done on all the tasks of a group (`group_actions.rs`).
+    Group(Group),
 }
 
 type PickLauncher = fn(&mut Shell, String, &mut Window, &mut Context<Shell>);

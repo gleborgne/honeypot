@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::tracking::{Tracking, tells_progress};
 use super::{ExecutionState, PendingKind};
 use crate::event::{AgentOutOfCredit, BackgroundCommandChanged, ExecutionEvent};
 use crate::{AgentRunStatus, BackgroundCommand, BackgroundKind, BackgroundStatus, ExecutionStatus};
@@ -59,7 +60,7 @@ impl Activity {
 
 /// The name of a tool of HoneyPot without the prefix of its MCP server. The tools of the other
 /// servers keep theirs: `mcp__other__read` is not our `read`.
-fn bare(tool: &str) -> &str {
+pub(super) fn bare(tool: &str) -> &str {
     tool.strip_prefix("mcp__honeypot__")
         .or_else(|| tool.strip_prefix("honeypot__"))
         .unwrap_or(tool)
@@ -142,6 +143,9 @@ pub struct AgentPulse {
     /// Its running actions, oldest first.
     #[serde(default)]
     pub actions: Vec<OpenAction>,
+    /// The last action that ended.
+    #[serde(default)]
+    pub last_action: Option<OpenAction>,
     /// Running actions not in the list.
     #[serde(default)]
     pub more_actions: u32,
@@ -155,6 +159,9 @@ pub struct AgentPulse {
     pub check: Option<CheckResult>,
     #[serde(default)]
     pub plan: Option<PlanTrack>,
+    /// How often it says where it is.
+    #[serde(default)]
+    pub tracking: Tracking,
     /// Its harness does not number its calls: when they end is not known.
     #[serde(default)]
     pub partial: bool,
@@ -173,7 +180,15 @@ impl AgentPulse {
                 input,
                 call_id,
                 ..
-            } => self.called(tool, input, call_id.as_deref(), seq, ts),
+            } => {
+                if !tells_progress(tool) {
+                    self.tracking.acted(ts);
+                } else if call_id.is_none() {
+                    // No result will come to confirm it.
+                    self.tracking.told(ts);
+                }
+                self.called(tool, input, call_id.as_deref(), seq, ts);
+            }
             ExecutionEvent::ToolResult {
                 call_id,
                 output,
@@ -185,6 +200,7 @@ impl AgentPulse {
             }
             ExecutionEvent::AgentProgress { progress, .. } => {
                 self.reported_at = Some(ts);
+                self.tracking.told(ts);
                 self.plan = Some(PlanTrack {
                     source: if progress.steps.is_empty() {
                         PlanSource::Report
@@ -278,6 +294,11 @@ impl AgentPulse {
             return;
         };
         let action = self.actions.remove(at);
+        if !failed && tells_progress(&action.tool) {
+            self.tracking.told(ts);
+        } else {
+            self.last_action = Some(action.clone());
+        }
         match (action.activity, action.target) {
             (Activity::Editing, Some(path)) => {
                 let outcome = if failed {

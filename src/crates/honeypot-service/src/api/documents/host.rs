@@ -3,7 +3,7 @@
 use crate::api::runs::api_to_tool;
 use crate::core::{Core, TaskRuntime, lock};
 use crate::error::{ApiError, ApiResult};
-use honeypot_core::projection::TaskState;
+use honeypot_core::projection::{TASK_POINTS, TaskState};
 use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemStatus, TaskEvent, TaskId};
 use honeypot_engine::documents::excerpt;
 use honeypot_engine::tools::ToolError;
@@ -67,9 +67,8 @@ pub(crate) fn part(
             None => serde_json::to_value(briefs(state)),
             Some(name) => {
                 let name = name_of(name)?;
-                let record = document(state, &name)?;
-                let text = text_of(runtime, &name, record.version)?;
-                let found = excerpt(name, record, &text, section, item)
+                let (record, text) = current(runtime, state, &name)?;
+                let found = excerpt(name, &record, &text, section, item)
                     .map_err(|e| ApiError::invalid("invalid_document", e.message))?;
                 serde_json::to_value(found)
             }
@@ -88,18 +87,37 @@ pub(crate) fn text(core: &Core, task: &TaskId, name: &str) -> ApiResult<(String,
     })
 }
 
+/// A document as it is now, with its text. The points of the human read like one.
+fn current(
+    runtime: &TaskRuntime,
+    state: &TaskState,
+    name: &str,
+) -> ApiResult<(DocumentRecord, String)> {
+    if name == TASK_POINTS
+        && let Some(points) = points(state)
+    {
+        return Ok(points);
+    }
+    let record = document(state, name)?;
+    Ok((record.clone(), text_of(runtime, name, record.version)?))
+}
+
+fn points(state: &TaskState) -> Option<(DocumentRecord, String)> {
+    state.record.as_ref()?.points_document()
+}
+
 fn briefs(state: &TaskState) -> Vec<DocumentBrief> {
-    let documents = state.documents.iter();
-    documents
-        .map(|(name, d)| DocumentBrief {
-            name: name.clone(),
-            kind: d.kind,
-            title: d.title.clone(),
-            summary: d.summary.clone(),
-            version: d.version,
-            items: d.counts(),
-        })
-        .collect()
+    let brief = |name: &str, d: &DocumentRecord| DocumentBrief {
+        name: name.to_owned(),
+        kind: d.kind,
+        title: d.title.clone(),
+        summary: d.summary.clone(),
+        version: d.version,
+        items: d.counts(),
+    };
+    let points = points(state).map(|(d, _)| brief(TASK_POINTS, &d));
+    let documents = state.documents.iter().map(|(name, d)| brief(name, d));
+    points.into_iter().chain(documents).collect()
 }
 
 impl DocumentHost for Host {
@@ -110,9 +128,7 @@ impl DocumentHost for Host {
 
     fn read(&self, task: &TaskId, name: &str) -> Result<(DocumentRecord, String), ToolError> {
         self.with(task, |_, runtime, state| {
-            let name = name_of(name)?;
-            let record = document(state, &name)?;
-            Ok((record.clone(), text_of(runtime, &name, record.version)?))
+            current(runtime, state, &name_of(name)?)
         })
     }
 
@@ -183,12 +199,18 @@ impl DocumentHost for Host {
     fn unfinished(&self, agent: &DocumentCaller) -> Vec<(ItemKey, String)> {
         self.with(&agent.task, |_, _, state| {
             let mut out = Vec::new();
-            for (name, record) in &state.documents {
+            let points = points(state).map(|(record, _)| record);
+            let points = points.iter().map(|record| (TASK_POINTS, record));
+            let documents = state
+                .documents
+                .iter()
+                .map(|(n, record)| (n.as_str(), record));
+            for (name, record) in points.chain(documents) {
                 for item in &record.items {
                     if item.status == ItemStatus::Doing && item.agent.as_ref() == Some(&agent.agent)
                     {
                         let key = ItemKey {
-                            document: name.clone(),
+                            document: name.to_owned(),
                             item: item.id.clone(),
                         };
                         out.push((key, item.title.clone()));
@@ -245,6 +267,12 @@ fn publish_for_agent(
         }
     }
     new.name = name_of(&new.name)?;
+    if new.name == TASK_POINTS {
+        return Err(refused(format!(
+            "`{TASK_POINTS}` holds the points of the human: follow them with `update_item`, and \
+             publish your document under another name"
+        )));
+    }
     new.title = new.title.trim().to_owned();
     new.summary = new.summary.trim().to_owned();
     check_content(&new)?;

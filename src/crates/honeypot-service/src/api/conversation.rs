@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use honeypot_core::{ChatId, ExecutionId, SessionSettings, SettingsChange, SlashCommand};
+use honeypot_engine::EngineError;
 use honeypot_store::TaskLayout;
 use serde::Deserialize;
 
@@ -108,8 +109,37 @@ async fn change_settings(
     Path((execution, agent)): Path<(String, String)>,
     ApiJson(change): ApiJson<SettingsChange>,
 ) -> ApiResult<Json<SessionSettings>> {
-    let id = known_execution(&state.core, execution)?;
-    let settings = state.core.engine.change_settings(&id, &agent, &change)?;
+    let core = &state.core;
+    let id = known_execution(core, execution)?;
+    match core.engine.change_settings(&id, &agent, &change) {
+        Err(
+            EngineError::UnknownExecution(_)
+            | EngineError::UnknownAgent(_)
+            | EngineError::AgentNotRunning(_),
+        ) => {}
+        changed => return Ok(Json(changed?)),
+    }
+    // It does not work: it takes them with its next message.
+    let exec = core
+        .exec_ref(&id)
+        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
+    let runtime = core.task(&exec.task)?;
+    let _gate = runtime.gate.lock().await;
+    let (engine, run) = (core.engine.clone(), id.clone());
+    let settings = tokio::task::spawn_blocking(move || {
+        // It may have started meanwhile.
+        match engine.change_settings(&run, &agent, &change) {
+            Err(
+                EngineError::UnknownExecution(_)
+                | EngineError::UnknownAgent(_)
+                | EngineError::AgentNotRunning(_),
+            ) => engine.change_settings_at_rest(&run, &exec.folder, &agent, &change),
+            changed => changed,
+        }
+    })
+    .await
+    .map_err(ApiError::internal)??;
+    core.forget_settled(&id);
     Ok(Json(settings))
 }
 
@@ -129,10 +159,11 @@ async fn switch_account(
     let id = known_execution(core, execution)?;
     let to = known_account(core, &body.to)?;
     let folder = run_folder(core, &id)?;
-    let engine = core.engine.clone();
-    tokio::task::spawn_blocking(move || engine.switch_account(&id, &folder, &to))
+    let (engine, run) = (core.engine.clone(), id.clone());
+    tokio::task::spawn_blocking(move || engine.switch_account(&run, &folder, &to))
         .await
         .map_err(ApiError::internal)??;
+    core.forget_settled(&id);
     Ok(StatusCode::NO_CONTENT)
 }
 

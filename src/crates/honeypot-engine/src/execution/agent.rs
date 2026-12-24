@@ -3,12 +3,14 @@
 
 mod afterword;
 mod commands;
+pub(super) use commands::definition_of;
 mod idle;
 mod opening;
 mod outputs;
 mod prompt;
 mod session;
 mod setup;
+mod silence;
 mod steps;
 mod toolset;
 mod turn;

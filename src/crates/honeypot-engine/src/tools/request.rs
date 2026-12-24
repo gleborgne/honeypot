@@ -82,6 +82,9 @@ pub enum ToolRequest {
         step: Option<String>,
         #[serde(default)]
         total: Option<u32>,
+        /// The titles of all the steps, in order.
+        #[serde(default)]
+        steps: Vec<String>,
         /// What the agent calls itself.
         #[serde(default)]
         name: Option<String>,

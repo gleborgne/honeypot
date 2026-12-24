@@ -410,3 +410,44 @@ fn the_reason_of_a_wait_is_known_or_absent() {
         None
     );
 }
+
+#[test]
+fn its_signs_are_counted_against_its_actions() {
+    let work = |id: &str| {
+        [
+            call(Some(id), "Bash", json!({"command": "cargo test"})),
+            result(id, json!("ok"), false),
+        ]
+    };
+    let sign = |id: &str| {
+        [
+            call(Some(id), "mcp__honeypot__update_item", json!({})),
+            result(id, json!("ok"), false),
+        ]
+    };
+    let mut events: Vec<_> = work("a").into_iter().chain(work("b")).collect();
+    let silent = pulse(events.clone()).tracking;
+    assert_eq!(
+        (silent.actions, silent.signs, silent.quiet_actions),
+        (2, 0, 2)
+    );
+    assert!(silent.quiet_since.is_some());
+
+    // Items closed in a row are one sign, and never the last action to show.
+    events.extend(sign("c").into_iter().chain(sign("d")));
+    let told = pulse(events.clone());
+    assert_eq!((told.tracking.actions, told.tracking.signs), (2, 1));
+    assert_eq!(told.tracking.quiet_actions, 0);
+    let last = told.last_action.unwrap();
+    assert_eq!(last.target.as_deref(), Some("cargo test"));
+
+    events.extend(work("e").into_iter().chain(sign("f")));
+    events.push(ExecutionEvent::AgentReminded {
+        step: "build".into(),
+        agent: "dev-1".into(),
+        actions: 15,
+    });
+    let tracking = pulse(events).tracking;
+    assert_eq!((tracking.actions, tracking.signs), (3, 2));
+    assert_eq!(tracking.reminders, 1);
+}

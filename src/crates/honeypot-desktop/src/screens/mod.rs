@@ -24,6 +24,7 @@ pub mod diff_split;
 pub mod engine_fields;
 pub mod gauge;
 pub mod global_settings;
+pub mod group_actions;
 pub mod launch;
 pub mod launch_checks;
 pub mod lifecycle;

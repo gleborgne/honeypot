@@ -1,20 +1,22 @@
-//! What an agent does right now, in words, under what it announced itself. Only what its events
+//! What an agent does right now, in words, under what it announced itself, and for how long it
+//! has not said where it is. Only what its events
 //! show: when they show nothing, the screen says that.
 
 use honeypot_client::board::{RunAgents, TaskAgent};
-use honeypot_core::AgentRunStatus;
 use honeypot_core::projection::{Activity, AgentPulse, FileOutcome, OpenAction, WaitReason};
+use honeypot_core::{AgentRef, AgentRunStatus};
 use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::age;
+use super::agents::find_agent;
 use super::tool_line::Verb;
 use crate::viewmodel;
 
 /// Running actions shown for one agent; the others are counted.
 const SHOWN: usize = 5;
-/// An announced step older than this says its age, in seconds.
-const OLD_PLAN: u64 = 10 * 60;
+/// An agent at work without news of its progress for that long: the screen says so, in seconds.
+const QUIET: u64 = 5 * 60;
 
 /// A tool that runs: "Runs cargo test", "3 min".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,8 +33,8 @@ pub struct Facts {
     pub more: usize,
     /// Why nothing runs, or that nothing says why.
     pub still: Option<String>,
-    /// "announced 25 min ago", for an old step.
-    pub announced: Option<String>,
+    /// "No news of its progress for 25 min (18 actions since)".
+    pub quiet: Option<String>,
     /// "3 files changed, 1 failed attempt".
     pub files: Option<String>,
     /// Whether its last check passed, and the sentence that says it.
@@ -72,7 +74,7 @@ pub(super) fn facts(run: &RunAgents, agent: &TaskAgent, now: Timestamp) -> Facts
     Facts {
         more: pulse.actions.len() - doing.len() + pulse.more_actions as usize,
         still: still(run, agent, now),
-        announced: announced(agent, now),
+        quiet: quiet(agent, now),
         files: files(pulse),
         check: pulse.check.as_ref().map(|check| {
             let key = if check.passed {
@@ -182,14 +184,73 @@ fn still(run: &RunAgents, agent: &TaskAgent, now: Timestamp) -> Option<String> {
         return Some(tr("ui.thread.pulse.partial"));
     }
     let seen = age(pulse.seen_at?, now);
-    Some(trf("ui.thread.pulse.nothing", &[("age", seen)]))
+    Some(match &pulse.last_action {
+        Some(last) => {
+            let args = [("what", action_text(last)), ("age", seen)];
+            trf("ui.thread.pulse.last", &args)
+        }
+        None => trf("ui.thread.pulse.nothing", &[("age", seen)]),
+    })
 }
 
-fn announced(agent: &TaskAgent, now: Timestamp) -> Option<String> {
-    agent.progress.as_ref()?;
-    let at = agent.pulse.reported_at?;
-    (viewmodel::seconds_since(at, now) >= OLD_PLAN)
-        .then(|| trf("ui.thread.pulse.announced", &[("age", age(at, now))]))
+/// It works, but says nothing of its progress. One that waits has nothing to say.
+fn quiet(agent: &TaskAgent, now: Timestamp) -> Option<String> {
+    let tracking = &agent.pulse.tracking;
+    let working = agent.status == AgentRunStatus::Running && agent.wait.is_none();
+    if !working || tracking.quiet_actions == 0 {
+        return None;
+    }
+    let seconds = viewmodel::seconds_since(tracking.quiet_since?, now);
+    (seconds >= QUIET).then(|| {
+        let args = [
+            ("span", viewmodel::format_span(seconds)),
+            (
+                "actions",
+                trn("ui.thread.pulse.actions", tracking.quiet_actions),
+            ),
+        ];
+        trf("ui.thread.pulse.quiet", &args)
+    })
+}
+
+/// How often each agent of a run said where it is: its name, then "2 signs for 42 actions,
+/// 1 reminder". Not the ones that did nothing yet.
+pub fn tracking(run: &RunAgents) -> Vec<(String, String)> {
+    let worked = run.agents.iter().filter(|a| a.pulse.tracking.actions > 0);
+    worked
+        .map(|agent| {
+            let tracking = &agent.pulse.tracking;
+            let args = [
+                ("signs", trn("ui.thread.tracking.signs", tracking.signs)),
+                ("actions", trn("ui.thread.pulse.actions", tracking.actions)),
+            ];
+            let mut text = trf("ui.thread.tracking.count", &args);
+            if tracking.reminders > 0 {
+                let reminders = trn("ui.thread.tracking.reminders", tracking.reminders);
+                text = format!("{text}, {reminders}");
+            }
+            (agent.title(), text)
+        })
+        .collect()
+}
+
+/// Under the point or the item an agent handles: what it does or did last, and its silence.
+/// Nothing once it is no longer at work.
+pub fn at_work(runs: &[RunAgents], agent: &AgentRef, now: Timestamp) -> Vec<String> {
+    let Some(run) = runs.iter().find(|run| run.execution == agent.execution) else {
+        return Vec::new();
+    };
+    let Some(agent) = find_agent(runs, agent) else {
+        return Vec::new();
+    };
+    let facts = facts(run, agent, now);
+    let doing = facts.doing.last();
+    doing
+        .map(|doing| format!("{} · {}", doing.text, doing.time))
+        .or(facts.still)
+        .into_iter()
+        .chain(facts.quiet)
+        .collect()
 }
 
 /// Only the changes a result confirmed count as done.
@@ -215,7 +276,7 @@ mod tests {
     use honeypot_client::mock::MockClient;
     use honeypot_client::mock::board::BIG_TASK;
     use honeypot_core::TaskId;
-    use honeypot_core::projection::AgentWait;
+    use honeypot_core::projection::{AgentWait, Tracking};
 
     fn run() -> RunAgents {
         MockClient::new()
@@ -333,12 +394,85 @@ mod tests {
     }
 
     #[test]
-    fn only_an_old_step_says_its_age() {
-        let agent = working(AgentPulse {
-            reported_at: Some(at(0)),
+    fn an_agent_that_works_without_news_says_for_how_long() {
+        let run = run();
+        let mut agent = working(AgentPulse {
+            tracking: Tracking {
+                actions: 18,
+                quiet_actions: 18,
+                quiet_since: Some(at(0)),
+                ..Tracking::default()
+            },
             ..AgentPulse::default()
         });
-        assert_eq!(facts(&run(), &agent, at(5)).announced, None);
-        assert!(facts(&run(), &agent, at(25)).announced.is_some());
+        assert_eq!(facts(&run, &agent, at(4)).quiet, None);
+        let quiet = facts(&run, &agent, at(25)).quiet.unwrap();
+        assert!(
+            quiet.contains(&viewmodel::format_span(25 * 60)) && quiet.contains("18"),
+            "{quiet}"
+        );
+        // It waits for somebody: that is no silence.
+        agent.wait = Some(AgentWait {
+            reason: WaitReason::Human,
+            since: None,
+            agents: Vec::new(),
+        });
+        assert_eq!(facts(&run, &agent, at(25)).quiet, None);
+        agent.wait = None;
+        // It just said where it is.
+        agent.pulse.tracking.quiet_actions = 0;
+        assert_eq!(facts(&run, &agent, at(25)).quiet, None);
+    }
+
+    #[test]
+    fn the_signs_of_each_agent_are_counted() {
+        let mut run = run();
+        let mut agent = working(AgentPulse {
+            tracking: Tracking {
+                actions: 42,
+                signs: 2,
+                ..Tracking::default()
+            },
+            ..AgentPulse::default()
+        });
+        // Over or not: this is to compare them.
+        agent.status = AgentRunStatus::Succeeded;
+        run.agents = vec![agent.clone(), working(AgentPulse::default())];
+        let rows = tracking(&run);
+        assert_eq!(rows.len(), 1, "the other one did nothing: {rows:?}");
+        assert_eq!(rows[0].0, agent.title());
+        assert!(rows[0].1.contains('2') && rows[0].1.contains("42"));
+        run.agents[0].pulse.tracking.reminders = 3;
+        assert!(tracking(&run)[0].1.contains('3'));
+    }
+
+    #[test]
+    fn the_point_an_agent_handles_shows_its_last_action_and_its_silence() {
+        let mut run = run();
+        let mut agent = working(AgentPulse {
+            seen_at: Some(at(20)),
+            last_action: Some(action(19, "Bash", Activity::Unknown, "cargo test")),
+            tracking: Tracking {
+                quiet_actions: 3,
+                quiet_since: Some(at(0)),
+                ..Tracking::default()
+            },
+            ..AgentPulse::default()
+        });
+        let who = AgentRef {
+            execution: run.execution.clone(),
+            agent: agent.id.clone(),
+        };
+        run.agents = vec![agent.clone()];
+        let lines = at_work(std::slice::from_ref(&run), &who, at(22));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("cargo test"), "{lines:?}");
+        assert!(
+            lines[1].contains(&viewmodel::format_span(22 * 60)),
+            "{lines:?}"
+        );
+        agent.status = AgentRunStatus::Succeeded;
+        run.agents = vec![agent];
+        assert!(at_work(&[run], &who, at(22)).is_empty(), "it is over");
     }
 }

@@ -107,7 +107,7 @@ pub struct Progress {
     /// `None`: the agent does not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total: Option<u32>,
-    /// The whole list, when the harness gives it.
+    /// The whole list, when the harness or the agent gives it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<PlanStep>,
 }
@@ -128,6 +128,50 @@ impl Progress {
             total: Some(total as u32),
             steps,
         })
+    }
+
+    /// Progress an agent reports: the step it starts, and the `titles` of all of them. Without
+    /// `titles`, those of its report `before` stay, when they still fit.
+    pub fn reported(
+        current: u32,
+        step: Option<String>,
+        total: Option<u32>,
+        titles: Vec<String>,
+        before: Option<&Self>,
+    ) -> Self {
+        use crate::PlanStatus as S;
+        let titles = if titles.is_empty() {
+            before
+                .filter(|b| {
+                    let known = b.steps.len();
+                    current as usize <= known
+                        && total.is_none_or(|total| total as usize == known)
+                        && b.steps.iter().any(|s| s.status != S::Completed)
+                })
+                .map(|b| b.steps.iter().map(|s| s.title.clone()).collect())
+                .unwrap_or_default()
+        } else {
+            titles
+        };
+        let at = (current as usize).saturating_sub(1);
+        let steps: Vec<PlanStep> = titles
+            .into_iter()
+            .enumerate()
+            .map(|(n, title)| PlanStep {
+                title,
+                status: match n.cmp(&at) {
+                    std::cmp::Ordering::Less => S::Completed,
+                    std::cmp::Ordering::Equal => S::InProgress,
+                    std::cmp::Ordering::Greater => S::Pending,
+                },
+            })
+            .collect();
+        Self {
+            current,
+            step: step.or_else(|| steps.get(at).map(|s| s.title.clone())),
+            total: total.or((!steps.is_empty()).then_some(steps.len() as u32)),
+            steps,
+        }
     }
 }
 
@@ -178,7 +222,7 @@ pub struct ItemEntry {
 }
 
 impl ItemRecord {
-    fn new(spec: &ItemSpec, at: Timestamp) -> Self {
+    pub(crate) fn new(spec: &ItemSpec, at: Timestamp) -> Self {
         Self {
             id: spec.id.clone(),
             title: spec.title.clone(),
@@ -330,6 +374,26 @@ mod tests {
         assert_eq!(at(&[Completed, Completed, Pending]), (3, 3));
         assert_eq!(at(&[Completed, Completed]), (2, 2));
         assert_eq!(Progress::of_steps(Vec::new()), None);
+    }
+
+    #[test]
+    fn a_report_names_its_steps_once() {
+        use PlanStatus::{Completed, InProgress, Pending};
+        let titles = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        let first = Progress::reported(1, None, None, titles(&["Read", "Write", "Test"]), None);
+        assert_eq!(
+            (first.total, first.step.as_deref()),
+            (Some(3), Some("Read"))
+        );
+        let next = Progress::reported(2, None, None, Vec::new(), Some(&first));
+        let statuses: Vec<_> = next.steps.iter().map(|s| s.status).collect();
+        assert_eq!(statuses, [Completed, InProgress, Pending]);
+        assert_eq!((next.total, next.step.as_deref()), (Some(3), Some("Write")));
+        // Another plan, without its titles: the old ones would be wrong.
+        let other = Progress::reported(2, None, Some(5), Vec::new(), Some(&next));
+        assert_eq!((other.steps.len(), other.total), (0, Some(5)));
+        let past = Progress::reported(4, None, None, Vec::new(), Some(&next));
+        assert_eq!((past.steps.len(), past.total), (0, None));
     }
 
     #[test]

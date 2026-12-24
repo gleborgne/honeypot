@@ -110,7 +110,8 @@ impl Engine {
     }
 
     /// Changes the access mode, the model or the effort of a live agent. The model and the
-    /// effort apply at once when the harness can, or from the next turn.
+    /// effort apply at once when the harness can, or from the next turn. For an agent that does
+    /// not work, see [`Engine::change_settings_at_rest`].
     pub fn change_settings(
         &self,
         execution: &ExecutionId,

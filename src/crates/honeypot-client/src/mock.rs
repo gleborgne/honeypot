@@ -242,7 +242,7 @@ impl MockClient {
             details: task_attachments::sample_details(),
             claude_paused: true,
             accounts: accounts::Demo::default(),
-            points: Default::default(),
+            points: board::sample_points(),
             task_files: task_attachments::sample_files(),
             concierge: super::concierge::MockState::new(
                 super::concierge::MockCase::Digest,

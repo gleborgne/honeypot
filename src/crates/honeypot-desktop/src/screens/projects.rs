@@ -1,12 +1,12 @@
 //! The Projects view: the groups, the projects in them, and under each project its tasks by
-//! status. The tree is arranged here (drag and drop, or the menu of a line), and a task is
-//! created right under its project. The lines come from `honeypot_view::project_tree`.
+//! status. The tree is arranged here (drag and drop, or the menu of a line), and "+"
+//! opens the New task dialog for a project. The lines come from `honeypot_view::project_tree`.
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_core::{GroupId, RemovedGroup};
 use jiff::Timestamp;
@@ -26,6 +26,7 @@ mod menu;
 mod moving;
 mod naming;
 mod tasks;
+mod worktrees;
 
 pub use demos::demo;
 pub use moving::{show_added, show_changed};
@@ -48,13 +49,6 @@ pub struct TreeState {
     moving: bool,
     naming: Option<Naming>,
     name: Entity<InputState>,
-    /// The line a task is being written under.
-    compose: Option<Node>,
-    text: Entity<TextareaState>,
-    /// What the new task misses, in its box.
-    missing: Option<&'static str>,
-    /// The creation is on its way.
-    busy: bool,
     notice: Option<Notice>,
     /// Counts the notices, so that an old timer does not close a newer one.
     said: usize,
@@ -105,10 +99,6 @@ impl TreeState {
             moving: false,
             naming: None,
             name,
-            compose: None,
-            text: compose::text_box(window, cx),
-            missing: None,
-            busy: false,
             notice: None,
             said: 0,
             lifted: None,
@@ -117,15 +107,9 @@ impl TreeState {
     }
 }
 
-/// Esc: drops the name being written, else closes the box of a new task when it is empty (the
-/// words written there are only lost with "Cancel").
-pub fn close(shell: &mut Shell, cx: &App) -> bool {
-    let st = &mut shell.tree;
-    if st.naming.take().is_some() {
-        return true;
-    }
-    let empty = st.text.read(cx).value().trim().is_empty();
-    empty && st.compose.take().is_some()
+/// Esc: drops the name being written.
+pub fn close(shell: &mut Shell) -> bool {
+    shell.tree.naming.take().is_some()
 }
 
 /// A row that opens somewhere in the tree: the page scrolls until all of it shows.

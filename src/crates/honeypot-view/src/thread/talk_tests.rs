@@ -107,6 +107,14 @@ fn a_turn_which_is_over_keeps_its_answer_and_folds_the_rest() {
 }
 
 #[test]
+fn a_turn_shows_with_its_neighbours() {
+    assert_eq!(neighbours(20, 9), 8..13);
+    assert_eq!(neighbours(20, 0), 0..5);
+    assert_eq!(neighbours(20, 19), 15..20);
+    assert_eq!(neighbours(3, 2), 0..3);
+}
+
+#[test]
 fn a_stopped_agent_has_no_running_turn() {
     let talk = talk(&two_turns(), &roots(), false);
     assert!(talk.turns[1].over);

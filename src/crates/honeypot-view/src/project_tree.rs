@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use honeypot_client::ProjectSummary;
+use honeypot_client::board::TaskWorktree;
 use honeypot_core::{GroupId, ProjectId, ProjectTree, TaskId};
 use honeypot_i18n::{tr, trf, trn};
 
@@ -72,6 +73,8 @@ pub struct Head {
     /// For a group: how many projects it covers.
     pub projects: usize,
     pub counts: Counts,
+    /// Those its tasks still hold.
+    pub worktrees: usize,
     /// A folded project says what its most pressing task is.
     pub news: Option<String>,
 }
@@ -95,10 +98,21 @@ pub struct TaskLine<'a> {
     pub also: Vec<String>,
 }
 
+/// A worktree of the task just above.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorktreeLine<'a> {
+    pub worktree: &'a TaskWorktree,
+    pub task: &'a TaskId,
+    pub owner: Node,
+    /// Its place among the ones of the task.
+    pub place: usize,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind<'a> {
     Head(Head),
     Task(TaskLine<'a>),
+    Worktree(WorktreeLine<'a>),
     /// "3 finished", which folds.
     Finished {
         owner: Node,
@@ -239,6 +253,11 @@ impl<'a> Branch<'a> {
         counts
     }
 
+    fn worktrees(&self) -> usize {
+        let rows = self.every_row().into_values();
+        rows.map(|row| row.task.worktrees).sum()
+    }
+
     fn projects(&self) -> usize {
         let own = usize::from(matches!(self.node, Node::Project(_)));
         own + self.children.iter().map(Self::projects).sum::<usize>()
@@ -318,6 +337,7 @@ impl<'a> Writer<'a, '_> {
                 open,
                 projects: branch.projects(),
                 counts: branch.counts(),
+                worktrees: branch.worktrees(),
                 news: (is_project && !open).then(|| branch.news()).flatten(),
             }),
         );
@@ -370,6 +390,15 @@ impl<'a> Writer<'a, '_> {
                 also: self.names.also(row, &branch.node),
             };
             self.push(depth, Kind::Task(line));
+            for (place, worktree) in row.task.worktree_list.iter().enumerate() {
+                let line = WorktreeLine {
+                    worktree,
+                    task: &row.task.id,
+                    owner: branch.node.clone(),
+                    place,
+                };
+                self.push(depth, Kind::Worktree(line));
+            }
         }
     }
 }

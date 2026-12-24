@@ -1,7 +1,7 @@
 //! The Description of a task (DESIGN.md "Task description"): Markdown read as a page, or
 //! written in an editor, with screenshots pasted inline (Ctrl+V) and stored next to the task.
 //!
-//! - **Preview** (the default): the rendered Markdown, its images inline.
+//! - **Preview** (the default): the rendered Markdown, its images small, a click shows one large.
 //! - **Write**: a Markdown editor. Ctrl+V of an image (or of copied image files, or a drop)
 //!   inserts `![capture N](attachments/capture-N.png)` on its own line at the cursor, then
 //!   uploads the image off the UI thread; a failed upload removes its line and says why.
@@ -30,6 +30,7 @@ mod editing;
 mod files;
 mod incoming;
 mod panel;
+mod reading;
 mod uploads;
 
 pub use deletion::{close_dialog, delete_dialog};
@@ -37,6 +38,7 @@ pub(crate) use editing::spawn;
 pub use files::{chips, failures_box, file_chip, first_image, pictures};
 pub use incoming::{Incoming, attach_tool, on_paste, take_drop};
 pub use panel::{demo_write, panel, unsaved_dot};
+pub use reading::reading;
 pub use uploads::{LinkIn, attach, fail, upload};
 
 actions!(description, [SaveDescription]);

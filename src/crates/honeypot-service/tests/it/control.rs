@@ -339,12 +339,13 @@ async fn todo_order_and_planned_launches() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    let detail = wait_for("the planned launch", || async {
+    // The run exists a moment before its plan is removed.
+    wait_for("the planned launch, without its plan", || async {
         let detail = service.get(&format!("/projects/{PROJECT}/tasks/{b}")).await;
-        (!detail["latest_execution"].is_null()).then_some(detail)
+        let started = !detail["latest_execution"].is_null();
+        (started && detail["scheduled"].is_null()).then_some(())
     })
     .await;
-    assert!(detail["scheduled"].is_null(), "{detail}");
     assert_eq!(todo_titles(&service.get(&kanban).await), ["C", "A"]);
     service.shutdown();
 }

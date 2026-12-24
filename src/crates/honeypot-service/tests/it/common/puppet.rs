@@ -84,6 +84,24 @@ impl Puppet {
         }
     }
 
+    /// Its harness says that it used `tool` once per number of `calls`, each with its result.
+    #[allow(dead_code)] // not every test binary makes them work
+    pub fn works(&self, tool: &str, calls: std::ops::Range<usize>) {
+        for n in calls {
+            let id = format!("{tool}-done-{n}");
+            let _ = self.events.send(HarnessEvent::ToolCall {
+                id: id.clone(),
+                name: tool.to_owned(),
+                input: json!({}),
+            });
+            let _ = self.events.send(HarnessEvent::ToolResult {
+                id,
+                output: json!("ok"),
+                is_error: false,
+            });
+        }
+    }
+
     /// The to-do list of its harness: `(title, status)`.
     #[allow(dead_code)] // not every test binary keeps one
     pub fn plan(&self, steps: &[(&str, PlanStatus)]) {

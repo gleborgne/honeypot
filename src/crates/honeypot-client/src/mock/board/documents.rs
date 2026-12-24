@@ -176,6 +176,32 @@ const LOTS: &[ItemRow] = &[
     ("L7", "Retirer le vieux code", "todo", "", "", ""),
 ];
 
+/// The summary a finished task leaves.
+pub(super) fn outcome(card: &TaskCard) -> Option<DocumentDetail> {
+    if card.status != Some(ExecutionStatus::Succeeded) {
+        return None;
+    }
+    let by = json!({ "by": "agent", "execution": crate::mock::exec_id(card.id.as_str()),
+                     "agent": "dev-1", "name": "dev" });
+    let when = card
+        .activity
+        .last_event_at
+        .unwrap_or_else(|| mock_ago(3600));
+    Some(read(json!({
+        "name": "summary", "kind": "report", "title": "Résumé", "version": 1,
+        "summary": "Le travail est fini et les tests passent.",
+        "author": by, "updated_by": by, "created_at": when, "updated_at": when,
+        "shown_version": 1,
+        "text": "# Résumé\n\nLe travail est fini et les tests passent.\n\n\
+                 ## Ce qui a changé\n\n\
+                 - **Affichage :** la page suit le thème du système.\n\
+                 - **Réglages :** un choix clair, sombre ou automatique.\n\
+                 - **Tests :** 12 ajoutés, tous verts.\n\n\
+                 ## À savoir\n\n\
+                 Le logo n'a pas de version sombre : il reste sur fond blanc.\n",
+    })))
+}
+
 pub(super) fn sample_documents() -> Vec<DocumentDetail> {
     let document = |name: &str,
                     kind: &str,

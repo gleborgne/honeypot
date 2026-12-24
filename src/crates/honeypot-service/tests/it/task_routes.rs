@@ -89,6 +89,13 @@ async fn a_task_without_project_is_prepared_then_linked_and_started() {
         (&view["agents"], &view["worktrees"], &view["doing"]),
         (&json!(1), &json!(1), &Value::Null)
     );
+    // Its worktree, with who works there.
+    let tree = &view["worktree_list"][0];
+    assert_eq!(view["worktree_list"].as_array().unwrap().len(), 1);
+    assert_eq!(tree["name"], Value::Null);
+    assert_eq!(tree["branch"], json!(env.branch_of(run)));
+    assert!(std::path::Path::new(tree["path"].as_str().unwrap()).is_dir());
+    assert_eq!(tree["agents"].as_array().unwrap().len(), 1, "{tree}");
     agent
         .ok(
             "report_progress",
@@ -105,6 +112,7 @@ async fn a_task_without_project_is_prepared_then_linked_and_started() {
     assert_eq!((&view["agents"], &view["doing"]), (&json!(0), &Value::Null));
     let closed = service.post(&format!("{at}/close"), json!({})).await;
     assert_eq!(closed["task"]["worktrees"], 0);
+    assert_eq!(closed["task"]["worktree_list"], json!([]));
     // Its branch is still known, to find the task by.
     assert_eq!(closed["task"]["branches"], json!([env.branch_of(run)]));
     let opened = service.post(&format!("{at}/reopen"), json!({})).await;

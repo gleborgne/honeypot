@@ -205,6 +205,30 @@ async fn the_human_goes_on_under_another_account() {
     assert!(folder.join(conversation).is_file(), "it followed");
 }
 
+/// The state of a stopped run is kept in memory: the account chosen since is not missing there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stopped_run_takes_the_account_chosen_for_it() {
+    let claude = Claude::with_script(DONE);
+    let service = claude.start();
+    add(&service, "Work").await;
+    sign_in(&service, WORK_SIGN_IN).await;
+    let task = service.new_task("Any").await;
+    let run = format!("/executions/{}", service.run(&task).await);
+    service.post(&format!("{run}/cancel"), json!({})).await;
+    let agents = wait_for("stopped", || async {
+        let view = service.get(&format!("{run}/agents")).await;
+        (view["live"] == false).then_some(view)
+    })
+    .await;
+    assert_ne!(agents["accounts"][0]["account"]["name"], "Work");
+
+    let to = json!({ "to": "claude/work" });
+    let (status, _) = (service.call(Method::POST, &format!("{run}/account"), Some(to))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let agents = service.get(&format!("{run}/agents")).await;
+    assert_eq!(agents["accounts"][0]["account"]["name"], "Work", "{agents}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_automatic_switch_stops_when_every_account_is_empty() {
     let claude = Claude::with_script(EMPTY_THEN_DONE);

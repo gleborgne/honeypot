@@ -152,6 +152,7 @@ impl Render for Shell {
         if self.delete_task.is_some() {
             root = root.child(delete_task::render(self, cx));
         }
+        root = root.children(crate::screens::group_actions::render(self, cx));
         if let Some(dialog) = crate::screens::description::delete_dialog(self, cx) {
             root = root.child(dialog);
         }

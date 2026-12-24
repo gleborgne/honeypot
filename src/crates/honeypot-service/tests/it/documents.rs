@@ -187,6 +187,58 @@ async fn items_go_from_the_audit_to_the_verification() {
     s.service.shutdown();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agents_follow_the_points_of_the_human() {
+    let env = Env::new();
+    let s = start(&env).await;
+    let lead = s.puppets.wait("lead", 0).await;
+    // Added while the agent works: nothing sent it.
+    let points = format!("/tasks/{}/points", s.task);
+    for text in ["The menu is slow", "The logo is blurred"] {
+        let body = json!({ "text": text, "review": false, "replaces": null });
+        s.service.post(&points, body).await;
+    }
+    let path = format!("/tasks/{}", s.task);
+    let task = s.service.get(&path).await;
+    let id = task["points"][0]["id"].as_u64().unwrap();
+    assert_eq!(task["points"][0]["item"]["status"], "todo");
+
+    let listed = lead.ok("read_document", json!({})).await.to_string();
+    assert!(listed.contains("task-points"), "{listed}");
+    let read = lead.ok("read_document", json!({ "name": "task-points" }));
+    let read = read.await.to_string();
+    assert!(read.contains("The menu is slow") && read.contains("The logo is blurred"));
+    let item = json!({ "name": "task-points", "item": id.to_string() });
+    let one = lead.ok("read_document", item).await.to_string();
+    assert!(
+        one.contains("The menu is slow") && !one.contains("The logo is blurred"),
+        "{one}"
+    );
+
+    let key = format!("task-points#{id}");
+    let doing = json!({ "item": key, "status": "doing" });
+    lead.ok("update_item", doing).await;
+    let task = s.service.get(&path).await;
+    assert_eq!(task["points"][0]["item"]["status"], "doing");
+    lead.ok("update_item", update(&key, "done", "Loaded later."))
+        .await;
+    let task = s.service.get(&path).await;
+    assert_eq!(task["points"][0]["item"]["status"], "done");
+    assert_eq!(task["points"][1]["item"]["status"], "todo");
+
+    // The human cannot rewrite what is handled already.
+    let change = json!({ "text": "Another menu", "review": false, "replaces": id });
+    let (status, _) = s.service.call(Method::POST, &points, Some(change)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let unknown = update("task-points#9999", "done", "x");
+    lead.refused("update_item", unknown).await;
+    let mut taken = audit();
+    taken["name"] = json!("task-points");
+    let error = lead.refused("publish_document", taken).await;
+    assert!(error.contains("update_item"), "{error}");
+}
+
 fn audit_v2(what: &str) -> Value {
     let mut new = audit();
     new["content"] = json!(format!("{AUDIT}\nMore: {what}.\n"));
@@ -392,6 +444,51 @@ async fn the_steps_of_a_lone_agent_are_the_progress_of_the_task() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_steps_of_a_task_have_a_name() {
+    let env = Env::new();
+    let s = start_with(&env, "agent:lead").await;
+    let lead = s.puppets.wait("lead", 0).await;
+    let path = format!("/tasks/{}", s.task);
+    let named = |task: &Value| -> Vec<(String, String)> {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        let steps = task["progress"]["steps"].as_array().expect("steps");
+        steps
+            .iter()
+            .map(|s| (text(&s["title"]), text(&s["status"])))
+            .collect()
+    };
+    let pair = |title: &str, status: &str| (title.to_owned(), status.to_owned());
+
+    // What the agent announces.
+    let plan = json!({ "current": 1, "steps": ["Read", "Write"] });
+    lead.ok("report_progress", plan).await;
+    lead.ok("report_progress", json!({ "current": 2 })).await;
+    let task = s.service.get(&path).await;
+    assert_eq!(task["progress"]["current"], "Write", "{task}");
+    assert_eq!(
+        named(&task),
+        [pair("Read", "completed"), pair("Write", "in_progress")]
+    );
+
+    // The items of a plan win.
+    let points = json!({
+        "name": "points", "kind": "plan", "title": "Points", "summary": "Two points.",
+        "content": "# Points\n\n## P1\n\n## P2\n",
+        "items": [{ "id": "P1", "title": "Menu" }, { "id": "P2", "title": "Colours" }],
+    });
+    lead.ok("publish_document", points).await;
+    let doing = json!({ "item": "points#P2", "status": "doing" });
+    lead.ok("update_item", doing).await;
+    let task = s.service.get(&path).await;
+    assert_eq!(task["progress"]["current"], "Colours", "{task}");
+    assert_eq!(
+        named(&task),
+        [pair("Menu", "pending"), pair("Colours", "in_progress")]
+    );
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_finished_agent_leaves_no_step_behind() {
     let env = Env::new();
     let s = start_with(&env, "agent:lead").await;
@@ -465,5 +562,54 @@ async fn a_report_does_not_replace_a_to_do_list_with_work_left() {
     step("Check").await;
     lead.ok("report_progress", report).await;
     step("Guess").await;
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_silent_agent_is_asked_where_it_is_during_its_work() {
+    let env = Env::new();
+    let s = start_with(&env, "agent:lead").await;
+    let lead = s.puppets.wait("lead", 0).await;
+    lead.ok("publish_document", audit()).await;
+    lead.ok("update_item", update("audit#F1", "doing", ""))
+        .await;
+    let path = format!("/executions/{}/agents", s.run);
+    let tracking = |actions: u64| {
+        let (service, path) = (&s.service, &path);
+        wait_for("its actions", move || async move {
+            let agent = service.get(path).await["agents"][0].clone();
+            let tracking = agent["pulse"]["tracking"].clone();
+            (tracking["actions"].as_u64()? >= actions).then_some(tracking)
+        })
+    };
+    let reminded = |count: usize| {
+        let lead = &lead;
+        wait_for("a reminder", move || async move {
+            let prompts = lead.prompts();
+            (prompts.len() > count).then_some(prompts)
+        })
+    };
+
+    lead.works("Read", 0..14);
+    tracking(14).await;
+    assert_eq!(lead.prompts().len(), 1, "too early: {:?}", lead.prompts());
+
+    lead.works("Read", 14..15);
+    let prompts = reminded(1).await;
+    assert!(prompts[1].contains("audit#F1"), "{}", prompts[1]);
+    assert!(prompts[1].contains("15 actions"), "{}", prompts[1]);
+
+    // Without an answer, the next one waits twice as long.
+    lead.works("Read", 15..44);
+    let count = tracking(44).await;
+    assert_eq!(lead.prompts().len(), 2, "{:?}", lead.prompts());
+    assert_eq!(count["reminders"], 1, "{count}");
+
+    // It says where it is: counted, and the next reminder comes after 15 actions again.
+    lead.works("mcp__honeypot__update_item", 0..1);
+    lead.works("Read", 44..59);
+    reminded(2).await;
+    let count = tracking(59).await;
+    assert_eq!(count["signs"], 1, "{count}");
     s.service.shutdown();
 }

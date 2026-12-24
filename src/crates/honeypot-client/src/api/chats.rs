@@ -52,14 +52,26 @@ pub struct ApiConversation {
     pub context: ContextUse,
     #[serde(default)]
     pub quota: Option<String>,
+    /// What an agent that does not work goes on with. An older service does not tell it.
+    #[serde(default)]
+    pub next: Option<ApiNext>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ApiNext {
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 impl ApiConversation {
     /// `model`: the one of the agent, for a session that does not run.
     fn state(self, live: Option<&ApiLive>, model: Option<&str>) -> ConversationState {
-        let (model, effort) = match live {
-            Some(live) => (live.model.clone(), live.effort.clone()),
-            None => (
+        let (model, effort) = match (live, self.next) {
+            (Some(live), _) => (live.model.clone(), live.effort.clone()),
+            (None, Some(next)) => (next.model, next.effort),
+            (None, None) => (
                 self.settings.model.clone().or(model.map(str::to_owned)),
                 self.settings.effort.clone(),
             ),

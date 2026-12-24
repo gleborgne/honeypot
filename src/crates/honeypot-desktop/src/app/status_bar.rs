@@ -121,6 +121,10 @@ fn item(shell: &Shell, item: BarItem, cx: &mut Context<Shell>) -> Stateful<Div> 
                 .child(item.share),
         )
         .children(mark.map(|mark| icon_colored(mark, 12., color)));
+    if shell.status_bar.open {
+        // The details say it all: nothing over them.
+        return focusable(element);
+    }
     let lines = item.tip.into_iter().map(SharedString::from).collect();
     with_tooltip_lines(focusable(element), lines)
 }

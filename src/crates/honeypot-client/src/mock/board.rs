@@ -16,6 +16,7 @@ mod agents;
 mod client;
 mod conversations;
 mod documents;
+mod points;
 mod pulse;
 mod tasks;
 mod thread;
@@ -23,7 +24,8 @@ mod thread;
 pub(super) use agents::{LOT_4, LOT_5, LOT_6, sessions};
 use agents::{big_agents, runs_of};
 pub(super) use conversations::sample_agent_chats;
-use documents::{count, sample_documents, sample_notes};
+use documents::{count, outcome, sample_documents, sample_notes};
+pub(super) use points::sample_points;
 use tasks::{board_task, runs};
 use thread::{asking_agent, sample_thread, thread};
 
