@@ -95,6 +95,7 @@ impl LaunchDialog {
             projects: vec![],
             ask_projects: false,
             options: LaunchOptions {
+                points: vec![],
                 orchestration: recipe.unwrap_or_default(),
                 ..Default::default()
             },
@@ -253,6 +254,12 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                 cx.notify();
             })),
         ))
+        .children((!dialog.options.points.is_empty()).then(|| {
+            muted(honeypot_ui::i18n::trn(
+                "ui.points.included",
+                dialog.options.points.len(),
+            ))
+        }))
         .children(ask_project.then(|| {
             field(
                 tr("ui.launch.project"),

@@ -111,6 +111,8 @@ the project of the path, else of the main project: without any (an empty group t
 | POST | `/tasks` | `{projects?: [id], groups?: [id], title, description?, success_criteria?, ticket_url?}` -> 201 task view |
 | GET / PATCH | `/tasks/{t}` | as `/projects/{p}/tasks/{t}` |
 | PUT | `/tasks/{t}/projects` | `{projects: [id], groups?: [id]}` replaces the linked projects, main one first, and the linked groups -> task view |
+| POST | `/tasks/{t}/points` | `{text, review, replaces?}` saves one human addition on an open task. The optional ID replaces a pending point. Returns 201. |
+| POST | `/tasks/{t}/points/review` | `{request, points: [id], comment}` submits the selected points and the global and line comments as one correction request. Returns 204. |
 | GET | `/tasks/{t}/deletion` | what deleting the task would destroy: `{token, needs_confirmation, running, at_risk: [{execution, repo, kind: uncommitted_files\|unmerged_commits\|unreadable, target, count}], pull_requests, files}` |
 | DELETE | `/tasks/{t}?confirm=<token>` | stops its runs, then removes its worktrees, branches, hidden references and folder -> 200 `{resources, leftover}` (`leftover`: what could not be removed). Without the token of the current preview, when `needs_confirmation`: 409 `deletion_unconfirmed`, with the preview in `error.preview`. A deletion cut by a crash resumes at start-up |
 | GET | `/tasks/{t}/documents` | documents of the task, last changed first: `[{name, kind: audit\|plan\|report\|other, title, summary, version, author, updated_by, created_at, updated_at, counts: {total, todo, doing, done, verified, dropped}}]`. An actor (`author`…) is `{by: human, live: false}` or `{by: agent, execution, agent, name?, label?, live}` |
@@ -171,6 +173,14 @@ is paused or queued, else the latest; the most recent wins between equals. `stat
 the one of a run below it that waits for the human while it works. A finished run keeps its `status`
 while one of its agents answers the human, but `column` is then `in_progress`. In `executions`, a run that an agent
 started carries `origin: {execution, agent, key, title}` (§8 "Runs started by agents").
+
+### Human points
+
+Each task view includes `points` with `id`, `created_at`, Markdown `text`, `review` and `submitted` (execution ID or null). The ID is the sequence of the addition in the task journal. Editing assigns a new ID. Saving points leaves the original request, task status and active runs unchanged.
+
+The optional `points` array on an execution start selects pending IDs for that run only. A review submission targets the named pending request. If rejecting would cancel the run, the service returns `review_stops` and leaves the decision open. Both operations check the selected revisions under the task lock. A stale selection returns `stale_points`. A submitted point remains readable.
+
+Images use task attachments. Names beginning with `hp-point-` are reserved for these captures. Only runs whose instructions or feedback reference a capture receive it.
 
 ### Places of a task
 A place is one directory where the task works: the repository of a linked project, or a repository

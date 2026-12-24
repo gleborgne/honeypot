@@ -41,6 +41,7 @@ pub struct MockClient {
 }
 
 struct State {
+    points: std::collections::HashMap<TaskId, Vec<honeypot_core::projection::TaskPoint>>,
     /// The review screen shows a verdict (false: no reviewer submitted one).
     with_verdict: bool,
     tasks: Vec<TaskCard>,
@@ -229,6 +230,7 @@ impl MockClient {
             closed: Vec::new(),
             details: task_attachments::sample_details(),
             claude_paused: true,
+            points: Default::default(),
             task_files: task_attachments::sample_files(),
             concierge: super::concierge::MockState::new(
                 super::concierge::MockCase::Digest,

@@ -18,6 +18,7 @@ pub mod markdown_file;
 pub mod namesakes;
 pub mod own_commands;
 pub mod palette;
+pub mod points;
 pub mod project_picker;
 pub mod project_tree;
 pub mod request_summary;

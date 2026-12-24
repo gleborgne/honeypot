@@ -62,7 +62,7 @@ a task) but it is never the default path. When in doubt, remove what invites the
 ## Navigation
 
 The header has the logo, a three-way switch (icon + label at every width) and, on the right, the
-service chip (only when the service has a problem), the settings button and "New task".
+service chip (only when the service has a problem), the settings, "Add a point" and "New task" icon buttons.
 
 | Entry | Route | Content |
 |---|---|---|
@@ -71,12 +71,23 @@ service chip (only when the service has a problem), the settings button and "New
 | **Projets / Projects** | `Projects` | The tree of the groups and the projects, with the tasks under each project. |
 | **Configuration** (icon button) | `Settings` and siblings | Projects, agents, orchestrations, chats, this machine, appearance, concierge (sub-navigation on the left). Comes back to the page you left. |
 
-Shortcuts Ctrl+1 … Ctrl+4 follow this order; Ctrl+N is "New task". The review and the technical
+By default Ctrl+1 … Ctrl+4 follow this order and Ctrl+N opens "New task". The review and the technical
 details of a run are reached from a task; they are not header entries.
 
 For the tasks, a project or a group is a label and a filter. The filter shows the tree of the groups,
 with a search. It sits on the Board, on top of the task list of the Thread, and in the Configuration
 (agents, orchestrations, chats), where only a project can be chosen.
+
+## Adding points
+
+- The list-plus icon opens a task search from anywhere. Include drafts and finished tasks across
+  project filters. Exclude closed tasks. Rank the last destination and the pinned task first.
+- The Board, Thread and hover card open the same editor directly. Keep the hover card open while
+  moving onto its action. Selecting a destination preserves the page and the current task.
+- Save Markdown and screenshots as an addition or review feedback. “Keep open” docks the editor
+  on the right, with a fixed destination until the person changes it. Saving starts no work.
+- Preview selected points before sending them. A launch includes them in its own instructions.
+  A review includes the general message and comments on the diff. Submitted points stay visible.
 
 ## Board
 
@@ -456,8 +467,8 @@ The values of HoneyPot's own themes; an imported one may change them.
 - **Log.** Mono 12.5px rows: time (`placeholder`), kind (colored), text.
   Kinds: read `text-subtle`, write `write`, command `text`, mcp `link`, you `success`.
 - **Tabs.** 13px, 2px `text` bottom border on the selected tab, selected text 600.
-- **Header.** Logo, Board/Thread switch, then on the right the service chip, the settings button
-  and the "New task" button (both icon buttons with their shortcut in the tooltip). No counters,
+- **Header.** Logo, Board/Thread switch, then on the right the service chip, the settings,
+  "Add a point" and "New task" icon buttons with their current shortcuts in tooltips. No counters,
   no quotas. The service chip shows only when the service has a problem; its tooltip gives the
   details, the root folder and the app version.
 - **Message bar.** "To <agent>" label + input + primary "Send": talk to an agent without stopping it
@@ -471,9 +482,10 @@ The values of HoneyPot's own themes; an imported one may change them.
   tab stop. A custom clickable div goes through `components::focusable(div().id(..))`. A
   disabled element sets `.tab_stop(false)`. Tab / Shift+Tab move between them (gpui-kit root);
   Enter and Space fire `on_click`.
-- **App shortcuts** (`app::bind_keys`, context `HoneyPot`): Ctrl+N new task, Ctrl+1 … Ctrl+4
-  Board, Thread, Projects, Configuration, Esc closes the open dialog (`Shell::close_top_dialog`). On macOS
-  the `primary!` macro turns Ctrl into Cmd.
+- **App shortcuts** live in Configuration → Keyboard shortcuts. Each can be reassigned or
+  disabled. Defaults are Ctrl+N for a new task, Ctrl+1 … Ctrl+4 for navigation, Alt+N for point
+  capture and Ctrl+Enter to save in the point editor. Use Cmd for Ctrl on macOS. Esc closes
+  the top dialog. Text editing and screen-specific commands keep their local bindings.
 - **Screen shortcuts.** A screen that wants its own keys (A/R to approve or reject, J/K to move):
   1. declare `actions!(thread, [NextTask, PreviousTask])` in the screen module and a
      `pub fn key_bindings() -> Vec<KeyBinding>` with a context such as `"TaskList && !Input"`

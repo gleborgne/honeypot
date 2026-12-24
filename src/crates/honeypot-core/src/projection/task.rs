@@ -67,6 +67,8 @@ pub struct ScheduledLaunch {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskRecord {
+    #[serde(default)]
+    pub points: Vec<TaskPoint>,
     pub title: String,
     /// The projects the task covers, the main one first: the folders and repositories its
     /// agents can use. The linked ones, then on a [`super::TaskBoard`] those of the linked
@@ -102,6 +104,16 @@ pub struct ExecutionRef {
     /// The agent that started it; `None` for a run of the human.
     #[serde(default)]
     pub origin: Option<RunOrigin>,
+}
+
+/// A human addition, independent of the description and of any live run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskPoint {
+    pub id: u64,
+    pub created_at: Timestamp,
+    pub text: String,
+    pub review: bool,
+    pub submitted: Option<ExecutionId>,
 }
 
 impl TaskRecord {
@@ -246,6 +258,7 @@ impl Projection for TaskState {
                     projects: unique(projects),
                     own_projects: unique(projects),
                     groups: unique(groups),
+                    points: Vec::new(),
                     description: description.clone(),
                     success_criteria: success_criteria.clone(),
                     ticket_url: ticket_url.clone(),
@@ -256,6 +269,33 @@ impl Projection for TaskState {
                     updated_at: ts,
                     closed_at: None,
                 });
+            }
+            TaskEvent::PointAdded {
+                text,
+                review,
+                replaces,
+            } => {
+                if let Some(record) = self.record.as_mut() {
+                    if let Some(id) = replaces {
+                        record.points.retain(|p| p.id != *id);
+                    }
+                    record.points.push(TaskPoint {
+                        id: envelope.seq,
+                        created_at: ts,
+                        text: text.clone(),
+                        review: *review,
+                        submitted: None,
+                    });
+                }
+            }
+            TaskEvent::PointsSubmitted { ids, execution } => {
+                if let Some(record) = self.record.as_mut() {
+                    for p in &mut record.points {
+                        if ids.contains(&p.id) {
+                            p.submitted = Some(execution.clone());
+                        }
+                    }
+                }
             }
             TaskEvent::TaskUpdated {
                 title,

@@ -16,6 +16,25 @@ macro_rules! cached {
 }
 
 impl BoardClient for CachedClient {
+    fn add_point(
+        &self,
+        task: &TaskId,
+        text: &str,
+        review: bool,
+        replaces: Option<u64>,
+    ) -> ClientResult<()> {
+        self.wrote(self.inner().add_point(task, text, review, replaces))
+    }
+    fn review_points(
+        &self,
+        task: &TaskId,
+        request: &RequestId,
+        points: &[u64],
+        comment: &str,
+    ) -> ClientResult<()> {
+        self.wrote(self.inner().review_points(task, request, points, comment))
+    }
+
     fn board(&self) -> ClientResult<Vec<BoardTask>> {
         cached!(self, Key::Board, Board)
     }

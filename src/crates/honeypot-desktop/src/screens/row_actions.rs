@@ -15,6 +15,9 @@ use honeypot_view::row_actions::{RowAction, row_actions};
 
 pub fn icons(row: &Row, cx: &mut Context<Shell>) -> Div {
     let mut bar = div().flex().flex_none().items_center();
+    if row.task.closed_at.is_none() {
+        bar = bar.child(point(row, cx));
+    }
     for action in row_actions(&row.task) {
         bar = bar.child(action_icon(row, action, cx));
     }
@@ -25,8 +28,16 @@ pub fn icons(row: &Row, cx: &mut Context<Shell>) -> Div {
 /// line), and how many there are. They stay in the tab order: the one that takes the focus shows.
 pub fn hover_icons(row: &Row, group: &SharedString, cx: &mut Context<Shell>) -> (Div, usize) {
     let actions = row_actions(&row.task);
-    let count = actions.len();
+    let count = actions.len() + usize::from(row.task.closed_at.is_none());
     let mut bar = div().flex().flex_none().items_center();
+    if row.task.closed_at.is_none() {
+        bar = bar.child(
+            point(row, cx)
+                .opacity(0.)
+                .group_hover(group.clone(), |s| s.opacity(1.))
+                .focus_visible(|s| theme::focus_ring(s).opacity(1.)),
+        );
+    }
     for action in actions {
         bar = bar.child(
             action_icon(row, action, cx)
@@ -36,6 +47,16 @@ pub fn hover_icons(row: &Row, group: &SharedString, cx: &mut Context<Shell>) -> 
         );
     }
     (bar, count)
+}
+
+fn point(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let id = row.task.id.clone();
+    small(row, "point", AppIcon::ToTask, "ui.points.add").on_click(cx.listener(
+        move |this, _, w, cx| {
+            cx.stop_propagation();
+            super::points::open(this, Some(id.clone()), w, cx)
+        },
+    ))
 }
 
 fn action_icon(row: &Row, action: RowAction, cx: &mut Context<Shell>) -> Stateful<Div> {

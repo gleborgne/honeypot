@@ -90,10 +90,15 @@ impl ExecutionCtx {
         names: impl IntoIterator<Item = &'a str>,
     ) -> Result<(), EngineError> {
         // Images uploaded to the task since the launch are copied next to `task.md`.
-        crate::artifacts::sync_task_attachments(
+        let feedback = scope
+            .artifacts
+            .read_to_string(crate::artifacts::HUMAN_FEEDBACK_MD)
+            .unwrap_or_default();
+        crate::artifacts::sync_files(
             &self.folder.files(),
             &self.root_scope.artifacts,
             &self.task,
+            &feedback,
         )?;
         for name in names {
             if name == EXECUTION_DIFF {

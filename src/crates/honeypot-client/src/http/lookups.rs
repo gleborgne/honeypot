@@ -173,6 +173,7 @@ impl HttpClient {
                 "mode": mode,
                 "repos": repos,
                 "engine": options.engine,
+                "points": options.points,
             }),
         )?;
         Ok(exec.id)

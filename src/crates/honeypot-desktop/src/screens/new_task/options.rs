@@ -88,6 +88,7 @@ impl Options {
         let model = self.model.read(cx).value();
         let agent = self.agent.as_ref();
         LaunchOptions {
+            points: vec![],
             orchestration,
             mode: self.mode,
             repos: launch::repos_kept(repos, &self.without),

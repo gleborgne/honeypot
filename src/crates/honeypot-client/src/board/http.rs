@@ -45,6 +45,35 @@ fn parse<T: DeserializeOwned>(text: &str) -> ClientResult<T> {
 }
 
 impl BoardClient for HttpClient {
+    fn add_point(
+        &self,
+        task: &TaskId,
+        text: &str,
+        review: bool,
+        replaces: Option<u64>,
+    ) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            &format!("{}/points", task_path(task)),
+            Some(&json!({"text":text,"review":review,"replaces":replaces})),
+        )?;
+        Ok(())
+    }
+    fn review_points(
+        &self,
+        task: &TaskId,
+        request: &RequestId,
+        points: &[u64],
+        comment: &str,
+    ) -> ClientResult<()> {
+        self.send(
+            Method::POST,
+            &format!("{}/points/review", task_path(task)),
+            Some(&json!({"request":request,"points":points,"comment":comment})),
+        )?;
+        Ok(())
+    }
+
     fn board(&self) -> ClientResult<Vec<BoardTask>> {
         self.get("/tasks?include_closed=true")
     }

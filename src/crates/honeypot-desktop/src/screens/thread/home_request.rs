@@ -57,6 +57,7 @@ fn body(
         .max_w(px(TEXT))
         .gap(px(26.))
         .child(text)
+        .children(crate::screens::points::entry(&row.task, cx))
         .children(criteria)
         .child(projects(shell, row, cx))
 }

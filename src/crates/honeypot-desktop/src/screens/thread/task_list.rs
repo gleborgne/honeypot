@@ -70,6 +70,12 @@ pub(super) fn in_rail(shell: &Shell, board: &Board) -> Vec<Row> {
         .into_iter()
         .flat_map(|group| board.rows(group).to_vec())
         .collect();
+    if let Some(pin) = prefs::point_pin().and_then(|id| board.find(&TaskId::from(id)))
+        && pin.task.closed_at.is_none()
+        && !rows.iter().any(|r| r.task.id == pin.task.id)
+    {
+        rows.insert(0, pin.clone());
+    }
     if let Some(open) = shell.cockpit.selected.as_ref().and_then(|t| board.find(t))
         && !rows.iter().any(|row| row.task.id == open.task.id)
     {
@@ -213,6 +219,24 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                         cx.notify();
                     })),
                 ),
+        )
+        .children(
+            prefs::point_pin()
+                .and_then(|id| shell.store.board_task(&TaskId::from(id)))
+                .filter(|t| t.closed_at.is_none())
+                .map(|t| {
+                    let id = t.id.clone();
+                    let n = honeypot_view::points::pending(t);
+                    let name = format!("{} · {}", t.title, crate::screens::points::label(n));
+                    div().px_3().pb_2().child(
+                        button("pinned-point", name, BtnKind::Secondary)
+                            .w_full()
+                            .overflow_hidden()
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                crate::screens::points::open(this, Some(id.clone()), w, cx)
+                            })),
+                    )
+                }),
         )
         .child(list)
         .children(later)

@@ -94,6 +94,16 @@ pub enum TaskEvent {
         #[serde(default)]
         external_content: bool,
     },
+    /// A human note. Its sequence number identifies this revision.
+    PointAdded {
+        text: String,
+        review: bool,
+        replaces: Option<u64>,
+    },
+    PointsSubmitted {
+        ids: Vec<u64>,
+        execution: ExecutionId,
+    },
     TaskUpdated {
         title: Option<String>,
         description: Option<String>,

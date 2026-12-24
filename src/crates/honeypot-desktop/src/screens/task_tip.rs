@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use honeypot_core::TaskId;
 
@@ -137,14 +138,18 @@ fn watched(element: Stateful<Div>, row: &Row, cx: &mut Context<Shell>) -> Statef
 fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let id = row.task.id.clone();
     let preview = task_preview(row, |id| shell.store.project_name(id));
-    let actions = (row.group == Group::YourTurn).then(|| {
+    let point = crate::screens::points::entry(&row.task, cx);
+    let actions = (row.group == Group::YourTurn || point.is_some()).then(|| {
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap_2()
             .pt_1()
-            .children(card_actions(row, cx))
+            .when(row.group == Group::YourTurn, |bar| {
+                bar.children(card_actions(row, cx))
+            })
+            .children(point)
     });
     let card = body(&preview)
         .id(SharedString::from(format!("task-tip-{id}")))

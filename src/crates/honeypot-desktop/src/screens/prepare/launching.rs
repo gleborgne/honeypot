@@ -79,6 +79,7 @@ fn options(
     let st = &shell.prepare;
     Some(LaunchOptions {
         orchestration,
+        points: vec![],
         mode: st.mode,
         repos: launch::repos_kept(&all, &st.without),
         engine: None,
