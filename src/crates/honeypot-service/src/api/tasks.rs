@@ -216,7 +216,7 @@ pub fn task_view(
         external_content: record.external_content,
         depends_on: record.depends_on.iter().cloned().collect(),
         blocked: board.is_blocked(id, status_of),
-        column: KanbanColumn::from_execution(status),
+        column: KanbanColumn::of_task(status, agents > 0),
         latest_execution: record.latest_execution().cloned(),
         status,
         created_at: record.created_at,

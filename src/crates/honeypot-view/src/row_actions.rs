@@ -36,7 +36,8 @@ pub fn row_actions(task: &BoardTask) -> Vec<RowAction> {
         ExecutionStatus::Failed | ExecutionStatus::Cancelled => vec![RowAction::Relaunch],
         ExecutionStatus::Queued | ExecutionStatus::Succeeded => Vec::new(),
     };
-    if api::is_final(status) {
+    // Not while an agent works again: closing would be refused, deleting would stop it.
+    if api::is_final(status) && task.agents == 0 {
         actions.extend([RowAction::Close, RowAction::Delete]);
     }
     actions
@@ -105,6 +106,7 @@ mod tests {
             .find(|t| t.latest_execution.is_some())
             .unwrap();
         task.status = Some(status);
+        task.agents = 0;
         task.closed_at = None;
         task
     }
@@ -121,6 +123,13 @@ mod tests {
         assert_eq!(row_actions(&task), [RowAction::Close, RowAction::Delete]);
         let task = started(ExecutionStatus::Failed);
         assert_eq!(row_actions(&task)[0], RowAction::Relaunch);
+    }
+
+    #[test]
+    fn a_finished_task_whose_agent_works_again_is_neither_closed_nor_deleted() {
+        let mut task = started(ExecutionStatus::Succeeded);
+        task.agents = 1;
+        assert_eq!(row_actions(&task), []);
     }
 
     #[test]

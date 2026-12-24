@@ -274,6 +274,10 @@ async fn a_finished_task_still_answers_until_it_is_closed() {
     assert_eq!(runs[0]["agents"][0]["status"], "running", "{runs}");
     let execution = s.service.get(&format!("/executions/{run}")).await;
     assert_eq!(execution["status"], "succeeded");
+    let task = format!("/tasks/{}", s.task);
+    let view = s.service.get(&task).await;
+    assert_eq!(view["status"], "succeeded");
+    assert_eq!(view["column"], "in_progress", "{view}");
 
     // Its question reaches the inbox like any other.
     let asking = tokio::spawn({
@@ -297,6 +301,7 @@ async fn a_finished_task_still_answers_until_it_is_closed() {
         (runs[0]["live"] == false).then_some(())
     })
     .await;
+    assert_eq!(s.service.get(&task).await["column"], "done");
     assert_eq!(s.close().await.0, StatusCode::OK);
     assert_eq!(s.thread().await["recipient"], Value::Null);
     let late = s.refused(json!({ "text": "Hello?", "to": chief })).await;

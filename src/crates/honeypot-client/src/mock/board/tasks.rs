@@ -106,7 +106,7 @@ pub(super) fn board_task(
             .badges
             .iter()
             .any(|b| matches!(b, Badge::BlockedBy(n) if *n > 0)),
-        column: KanbanColumn::from_execution(card.status),
+        column: KanbanColumn::of_task(card.status, agents > 0),
         latest_execution: card.status.map(|_| exec_id(card.id.as_str())),
         status: card.status,
         created_at: card

@@ -604,6 +604,8 @@ with the same rights, and answers; it may work again if the message asks for it.
   finished, and its next steps are not run again.
 - When its run waits for a review, the review is held while the agent works: the task is in
   progress, then it asks for the review again, with a notification.
+- When its run is finished, the task shows as in progress while the agent works, then as finished
+  again.
 - When nobody works, a message to the task goes to the agent in charge of the latest run.
 - When its harness lost the conversation, a new session starts with what the agent had been asked
   and its last message.

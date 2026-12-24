@@ -106,6 +106,15 @@ impl KanbanColumn {
             Some(ExecutionStatus::Cancelled) => Self::Cancelled,
         }
     }
+
+    /// The same, knowing whether agents work now: the human may write to an agent of a finished
+    /// execution. The execution stays finished, but the task is in progress until the agent ends.
+    pub fn of_task(status: Option<ExecutionStatus>, agents_at_work: bool) -> Self {
+        match Self::from_execution(status) {
+            Self::Done | Self::Failed | Self::Cancelled if agents_at_work => Self::InProgress,
+            column => column,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -117,6 +126,26 @@ mod tests {
         assert_eq!(KanbanColumn::from_execution(None), KanbanColumn::Todo);
         assert_eq!(
             KanbanColumn::from_execution(Some(ExecutionStatus::WaitingReview)),
+            KanbanColumn::ToReview
+        );
+    }
+
+    #[test]
+    fn a_finished_task_is_in_progress_while_an_agent_works() {
+        use ExecutionStatus as S;
+        for status in [S::Succeeded, S::Failed, S::Cancelled].map(Some) {
+            assert_eq!(
+                KanbanColumn::of_task(status, true),
+                KanbanColumn::InProgress
+            );
+            assert_eq!(
+                KanbanColumn::of_task(status, false),
+                KanbanColumn::from_execution(status)
+            );
+        }
+        // A task that waits for the human still does, whoever works beside.
+        assert_eq!(
+            KanbanColumn::of_task(Some(S::WaitingReview), true),
             KanbanColumn::ToReview
         );
     }

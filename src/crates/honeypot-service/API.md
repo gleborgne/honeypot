@@ -166,7 +166,8 @@ execution starts, and before each agent step, the engine copies them to `attachm
 `task.md` as before).
 
 `latest_execution` is the latest run started **by the human**. `status` (and `column`) is its status, or
-the one of a run below it that waits for the human while it works. In `executions`, a run that an agent
+the one of a run below it that waits for the human while it works. A finished run keeps its `status`
+while one of its agents answers the human, but `column` is then `in_progress`. In `executions`, a run that an agent
 started carries `origin: {execution, agent, key, title}` (§8 "Runs started by agents").
 
 ### Places of a task

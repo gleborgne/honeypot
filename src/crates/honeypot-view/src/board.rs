@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use crate::request_summary::{irreversible, permission_sentence};
 use crate::viewmodel::{self, TaskState};
 use honeypot_client::board::{BoardTask, TaskProgress};
-use honeypot_client::{Decision, DecisionBody, Links, TaskCard};
+use honeypot_client::{Decision, DecisionBody, Links, TaskCard, api};
 use honeypot_i18n::{tr, trf, trn};
 
 /// The groups, in display order.
@@ -237,7 +237,13 @@ fn row(
 ) -> Row {
     let card = cards.iter().find(|c| c.id == task.id);
     let waiting_slot = card.and_then(|c| c.activity.waiting_slot.as_deref());
-    let state = TaskState::of_status(task.status, waiting_slot.is_some());
+    // Its run is over, but the human wrote to an agent and it works again.
+    let works_again =
+        task.column == KanbanColumn::InProgress && task.status.is_some_and(api::is_final);
+    let state = match works_again {
+        true => TaskState::Running,
+        false => TaskState::of_status(task.status, waiting_slot.is_some()),
+    };
     let asked: Vec<&Decision> = inbox.iter().filter(|d| d.task == task.id).collect();
     let mut yours: Vec<&Decision> = asked
         .iter()
@@ -660,18 +666,21 @@ mod tests {
     }
 
     #[test]
-    fn a_task_whose_agent_works_again_during_the_review_moves() {
+    fn a_task_whose_agent_works_again_moves_even_when_its_run_is_over() {
         let mut data = data();
         let id = TaskId::from("t-vague");
-        for task in data.tasks.iter_mut().filter(|t| t.id == id) {
-            task.status = Some(ExecutionStatus::Running);
-        }
         for d in data.inbox.iter_mut().filter(|d| d.task == id) {
             d.agent_at_work = true;
         }
-        let b = view(&data, None);
-        let row = b.find(&id).unwrap();
-        assert_eq!((row.group, &row.decision), (Group::Moving, &None));
+        use ExecutionStatus::{Failed, Running, Succeeded};
+        for status in [Running, Succeeded, Failed].map(Some) {
+            for task in data.tasks.iter_mut().filter(|t| t.id == id) {
+                (task.status, task.column) = (status, KanbanColumn::of_task(status, true));
+            }
+            let b = view(&data, None);
+            let row = b.find(&id).unwrap();
+            assert_eq!((row.group, &row.decision), (Group::Moving, &None));
+        }
     }
 
     #[test]
