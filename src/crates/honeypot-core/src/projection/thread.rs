@@ -143,6 +143,13 @@ pub enum ProposalResolution {
 /// What the task journal brings to the thread.
 pub fn task_thread(events: &[EventEnvelope<TaskEvent>]) -> Vec<ThreadEntry> {
     let mut out: Vec<ThreadEntry> = Vec::new();
+    let settled: BTreeSet<&str> = events
+        .iter()
+        .filter_map(|env| match &env.event {
+            TaskEvent::MessageSettled { id } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
     for env in events {
         let item = match &env.event {
             TaskEvent::TaskCreated { .. } => ThreadItem::TaskCreated,
@@ -158,12 +165,17 @@ pub fn task_thread(events: &[EventEnvelope<TaskEvent>]) -> Vec<ThreadEntry> {
                 orchestration: orchestration.clone(),
                 origin: origin.clone(),
             },
-            TaskEvent::MessagePosted { by, text, .. } => ThreadItem::Message {
+            TaskEvent::MessagePosted {
+                id,
+                by,
+                text,
+                to_sort,
+            } => ThreadItem::Message {
                 from: by.clone(),
                 to: None,
                 text: text.clone(),
                 attachments: Vec::new(),
-                delivered: true,
+                delivered: !to_sort || settled.contains(id.as_str()),
                 message: None,
             },
             TaskEvent::DocumentPublished {

@@ -87,14 +87,22 @@ impl Messages {
         names.iter().map(find).collect()
     }
 
-    /// The words of the concierge about these went out.
-    pub fn done(&mut self, which: &[usize], by: By) {
+    /// The words of the concierge about these went out. Returns the ids of those it settles.
+    pub fn done(&mut self, which: &[usize], by: By) -> Vec<String> {
+        let mut settled = Vec::new();
         for n in which {
-            let outcome = &mut self.0[*n].outcome;
-            if by == By::Forward || *outcome == Outcome::Open {
-                *outcome = Outcome::Handled;
+            let message = &mut self.0[*n];
+            let settles = match message.outcome {
+                Outcome::Open => true,
+                Outcome::Refused => by == By::Forward,
+                Outcome::Handled => false,
+            };
+            if settles {
+                message.outcome = Outcome::Handled;
+                settled.push(message.id.clone());
             }
         }
+        settled
     }
 
     /// The agent did not take these.
@@ -136,7 +144,9 @@ mod tests {
         let mut m = messages(3);
         assert_eq!(m.label_of("id-2"), Some("M2"));
         let second = m.named(Some(&["m2".to_owned()]), false).unwrap();
-        m.done(&second, By::Reply);
+        assert_eq!(m.done(&second, By::Reply), ["id-2"]);
+        // Settled once.
+        assert!(m.done(&second, By::Forward).is_empty());
         assert_eq!(left(m), ["id-1", "id-3"]);
     }
 

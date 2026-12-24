@@ -17,6 +17,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::layout::{self, Breakpoint};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::viewmodel;
 
 // ---------------------------------------------------------------- main area
 
@@ -137,7 +138,7 @@ pub(super) fn main_area(
         .into_any_element()
 }
 
-/// The decisions of the run, each as its card, in a band at the top of the page.
+/// The decisions of the run, each as its card (the alerts share one), in a band at the top of the page.
 fn decision_cards(
     shell: &mut Shell,
     waiting: &[Decision],
@@ -170,20 +171,25 @@ fn decision_cards(
                 .children(other_decisions(shell, waiting, cx)),
         );
     // Wide windows: the cards sit side by side instead of a narrow column.
-    let wide = breakpoint == Breakpoint::Wide && waiting.len() > 1;
+    let shared = viewmodel::decisions_by_card(waiting);
+    let wide = breakpoint == Breakpoint::Wide && shared.len() > 1;
     let mut cards = div().flex().gap_3();
     cards = if wide {
         cards.flex_wrap()
     } else {
         cards.flex_col()
     };
-    for decision in waiting {
+    for group in &shared {
         let slot = if wide {
             div().flex_1().min_w(px(560.)).max_w(px(960.))
         } else {
             div().max_w(px(960.))
         };
-        cards = cards.child(slot.child(decisions::decision_card(shell, decision, window, cx)));
+        let card = match group.as_slice() {
+            [decision] => decisions::decision_card(shell, decision, window, cx),
+            alerts => decisions::alerts_card(alerts, cx),
+        };
+        cards = cards.child(slot.child(card));
     }
     Some(band.child(cards))
 }

@@ -101,6 +101,8 @@ async fn task_runs_through_a_human_gate_to_success() {
         .get(&format!("/projects/{PROJECT}/tasks/{task}"))
         .await;
     assert_eq!(detail["executions"].as_array().unwrap().len(), 1);
+    // Its agents had nobody to talk to.
+    assert_eq!(detail["executions"][0]["coordination"]["messages"], 0);
     assert_eq!(detail["status"], "succeeded");
 
     service.shutdown();

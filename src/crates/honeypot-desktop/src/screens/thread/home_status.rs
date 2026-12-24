@@ -204,6 +204,7 @@ fn facts(facts: &Facts) -> Option<Div> {
         .chain(facts.still.clone().map(line))
         .chain(facts.requests.clone().map(line))
         .chain((facts.overdue.clone()).map(|late| line(late).text_color(c(theme::DANGER))))
+        .chain((facts.shared.clone()).map(|same| line(same).text_color(c(theme::DANGER))))
         .chain(facts.files.clone().map(line))
         .chain(check)
         .collect();

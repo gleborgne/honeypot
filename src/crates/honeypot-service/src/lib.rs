@@ -144,6 +144,7 @@ impl Service {
         api::install_document_host(&core);
         core.spawn_engine_listener();
         concierge::install(&core);
+        task_concierge::restore(&core);
         tokio::spawn(api::finish_deletions(Arc::clone(&core)));
         api::apply_machine_settings(&core);
         // Before the API answers: nobody sees these runs as interrupted.

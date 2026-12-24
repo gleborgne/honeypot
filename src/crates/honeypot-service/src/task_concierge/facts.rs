@@ -58,6 +58,11 @@ pub(crate) fn facts(state: &ExecutionState, agent: &str, now: Timestamp) -> Opti
             requests.overdue
         ));
     }
+    if let Some(file) = state.shared_files(agent).first() {
+        let others = file.agents.join(", ");
+        let path = quoted(&file.path);
+        out.push(format!("changes {path} at the same time as {others}"));
+    }
     out.push(match pulse.seen_at {
         Some(at) => format!("last sign {} ago", ago(at)),
         None => "no sign yet".to_owned(),
@@ -209,6 +214,21 @@ mod tests {
             "{lines:?}"
         );
         assert!(!lines.iter().any(|l| l.starts_with("dev-3:")), "{lines:?}");
+    }
+
+    #[test]
+    fn two_agents_on_one_file_are_told_to_the_concierge() {
+        let mut events = started();
+        events.push(json!({ "type": "agent_registered", "step": "work", "agent": "dev-2", "name": "dev", "role": "sub_agent" }));
+        events.push(json!({ "type": "agent_status_changed", "step": "work", "agent": "dev-2", "status": "running" }));
+        for agent in ["dev-1", "dev-2"] {
+            events.push(json!({ "type": "tool_call", "step": "work", "agent": agent, "tool": "Edit", "input": { "file_path": "src/a.rs" }, "call_id": agent }));
+        }
+        let facts = facts(&state(events), "dev-1", at(9)).unwrap();
+        assert!(
+            facts.contains("changes `src/a.rs` at the same time as dev-2"),
+            "{facts}"
+        );
     }
 
     #[test]

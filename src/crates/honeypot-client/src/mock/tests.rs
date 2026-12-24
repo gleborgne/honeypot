@@ -132,6 +132,7 @@ fn the_demo_inbox_has_one_alert_per_rule_and_dismissing_one_removes_it() {
         vec![
             StallRule::NoProgress,
             StallRule::RepeatedError,
+            StallRule::LongAction,
             StallRule::LoopNearMax
         ]
     );
@@ -139,7 +140,7 @@ fn the_demo_inbox_has_one_alert_per_rule_and_dismissing_one_removes_it() {
     client
         .dismiss_alert(&RequestId::from("alert-quota"))
         .unwrap();
-    assert_eq!(alerts(&client).len(), 2);
+    assert_eq!(alerts(&client).len(), 3);
     // Already gone: not an error.
     client
         .dismiss_alert(&RequestId::from("alert-quota"))

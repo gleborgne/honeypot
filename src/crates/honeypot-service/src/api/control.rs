@@ -4,7 +4,9 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use honeypot_core::projection::{AgentPulse, AgentWait, ExecutionState, RequestCount, TaskRecord};
+use honeypot_core::projection::{
+    AgentPulse, AgentWait, ExecutionState, RequestCount, SharedFile, TaskRecord,
+};
 use honeypot_core::{ExecutionId, StepId};
 use honeypot_engine::tools::{AgentInfo, AgentStatus, Role};
 use honeypot_engine::{Engine, EngineError};
@@ -228,6 +230,9 @@ pub struct AgentView {
     pulse: AgentPulse,
     /// What other agents expect from it, or expected when it ended.
     requests: RequestCount,
+    /// The files another agent at work changes too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shared_files: Vec<SharedFile>,
     /// What it is known to wait for.
     #[serde(skip_serializing_if = "Option::is_none")]
     wait: Option<AgentWait>,
@@ -293,6 +298,11 @@ pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView
                     wait: st.agent_wait(info.id.as_str()).filter(|_| live),
                     pulse,
                     requests: st.requests_to(info.id.as_str()),
+                    shared_files: if live {
+                        st.shared_files(info.id.as_str())
+                    } else {
+                        Vec::new()
+                    },
                     info,
                 }
             })

@@ -250,15 +250,23 @@ pub struct TaskAgent {
     /// What other agents expect from it, or expected when it ended.
     #[serde(default)]
     pub requests: honeypot_core::projection::RequestCount,
+    /// The files another agent at work changes too, latest first.
+    #[serde(default)]
+    pub shared_files: Vec<honeypot_core::projection::SharedFile>,
 }
 
 impl TaskAgent {
-    /// What the screens call it.
-    pub fn title(&self) -> &str {
-        self.label
-            .as_deref()
-            .filter(|l| !l.trim().is_empty())
-            .unwrap_or(&self.id)
+    /// What the screens call it: its label; else its id, which comes from its definition, with
+    /// the step for an agent the orchestration started.
+    pub fn title(&self) -> String {
+        let filled = |text: &Option<String>| text.clone().filter(|t| !t.trim().is_empty());
+        if let Some(label) = filled(&self.label) {
+            return label;
+        }
+        match filled(&self.step).filter(|_| self.parent.is_none()) {
+            Some(step) => format!("{} · {step}", self.id),
+            None => self.id.clone(),
+        }
     }
 }
 

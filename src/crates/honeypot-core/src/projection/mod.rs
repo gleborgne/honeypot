@@ -16,6 +16,7 @@ mod mail;
 mod project;
 mod pulse;
 mod session;
+mod shared_files;
 mod task;
 mod thread;
 mod transcript;
@@ -32,14 +33,17 @@ pub use execution::{
 };
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes};
-pub use mail::{MailRecord, RequestCount};
+pub use mail::{Coordination, MailRecord, RequestCount};
 pub use project::{ChatRecord, ProjectState};
 pub use pulse::{
     Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, PlanSource, PlanTrack,
     TouchedFile, WaitReason,
 };
 pub use session::{agent_context, agent_settings, unanswered};
-pub use task::{ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState};
+pub use shared_files::SharedFile;
+pub use task::{
+    ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState, UnsortedMessage,
+};
 pub use thread::{
     ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,
 };

@@ -244,6 +244,21 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
             },
         ),
         stuck(
+            "alert-azure-tests",
+            "t-azure",
+            "Import des tickets Azure DevOps",
+            "honeypot",
+            "implementation",
+            Some("dev-2"),
+            22,
+            StallRule::LongAction,
+            StallDetails {
+                minutes: Some(22),
+                action: Some("cargo test --workspace".into()),
+                ..StallDetails::default()
+            },
+        ),
+        stuck(
             "alert-theme",
             "t-theme",
             "Thème sombre du back-office",

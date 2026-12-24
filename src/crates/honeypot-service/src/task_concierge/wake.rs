@@ -190,6 +190,10 @@ fn finish(core: &Core, task: &TaskId) {
     };
     let left: Vec<RequestId> = wake.labels.into_values().collect();
     release(core, task, &left);
+    // No agent takes anything any more: the messages come back with the next start.
+    if core.is_stopping() {
+        return;
+    }
     // One by one: a message no agent takes does not hold back the others.
     for message in wake.messages.left() {
         let board = core.board();
@@ -202,13 +206,17 @@ fn finish(core: &Core, task: &TaskId) {
             sent.is_ok()
         });
         if sent {
+            settle(core, task, message.id);
             continue;
         }
         let about = [("message", excerpt(&message.text, NOTICE_CHARS))];
         let locale = core.concierge.language();
         let text = honeypot_i18n::translate_in(&locale, "concierge.task.nobody", &about);
-        if let Err(e) = say(core, task, text) {
-            tracing::warn!(%task, message = %message.id, error = %e.message, "cannot write in the thread of a task");
+        match say(core, task, text) {
+            Ok(()) => settle(core, task, message.id),
+            Err(e) => {
+                tracing::warn!(%task, message = %message.id, error = %e.message, "cannot write in the thread of a task");
+            }
         }
     }
 }
@@ -218,6 +226,15 @@ pub(super) fn say(core: &Core, task: &TaskId, text: String) -> Result<(), ApiErr
         id: honeypot_engine::messages::new_message_id(),
         by: Actor::Concierge,
         text,
+        to_sort: false,
     };
     core.append_task(task, event).map(|_| ())
+}
+
+/// Writes down that a message of the human needs nothing more. Without this line it would only
+/// go out once more after a restart.
+pub(super) fn settle(core: &Core, task: &TaskId, id: String) {
+    if let Err(e) = core.append_task(task, TaskEvent::MessageSettled { id }) {
+        tracing::warn!(%task, error = %e.message, "cannot write that a message is settled");
+    }
 }

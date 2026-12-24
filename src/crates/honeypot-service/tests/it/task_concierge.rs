@@ -10,7 +10,7 @@ use honeypot_core::HarnessKind;
 use honeypot_engine::HarnessRegistry;
 use honeypot_harness::TokenUsage;
 use honeypot_service::task_concierge::Timings;
-use honeypot_service::{Clock, HarnessSetup};
+use honeypot_service::{Clock, HarnessSetup, ServiceConfig};
 use jiff::tz::TimeZone;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -39,25 +39,29 @@ struct Setup {
     lead: Puppet,
 }
 
+fn config(env: &Env, puppets: &Puppets, hold: Duration) -> ServiceConfig {
+    let mut config = env.config();
+    let mut registry = HarnessRegistry::new();
+    registry.register(HarnessKind::Fake, Arc::new(puppets.clone()));
+    config.harnesses = HarnessSetup::Custom(registry);
+    config.concierge_timings = Timings {
+        group: Duration::from_millis(50),
+        hold,
+    };
+    // Before the time of the digest: it must not run here.
+    let now = "2026-06-01T05:00:00Z".parse().unwrap();
+    config.clock = Clock::new(move || now);
+    config.time_zone = TimeZone::UTC;
+    config
+}
+
 impl Setup {
     async fn new(env: &Env, hold: Duration) -> Self {
         std::fs::write(env.root.join("agents/lead.yaml"), LEAD).unwrap();
         std::fs::write(env.root.join("agents/concierge.yaml"), CONCIERGE).unwrap();
         std::fs::write(env.root.join("orchestrations/team.yaml"), TEAM).unwrap();
         let puppets = Puppets::default();
-        let mut config = env.config();
-        let mut registry = HarnessRegistry::new();
-        registry.register(HarnessKind::Fake, Arc::new(puppets.clone()));
-        config.harnesses = HarnessSetup::Custom(registry);
-        config.concierge_timings = Timings {
-            group: Duration::from_millis(50),
-            hold,
-        };
-        // Before the time of the digest: it must not run here.
-        let now = "2026-06-01T05:00:00Z".parse().unwrap();
-        config.clock = Clock::new(move || now);
-        config.time_zone = TimeZone::UTC;
-        let service = Running::start(config);
+        let service = Running::start(config(env, &puppets, hold));
 
         let task = service.new_task("Speed up the site").await;
         let text = json!({ "description": "Pages are slow.\nKeep the public URLs unchanged." });
@@ -297,6 +301,66 @@ async fn a_message_it_forgets_goes_to_the_agent_in_charge() {
     assert!(news.contains("fonts") && !news.contains("images"), "{news}");
     concierge.end_turn();
     heard(&s.lead, "And at the fonts.").await;
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_nobody_took_survives_a_restart() {
+    let env = Env::new();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    s.write("Where are we?").await;
+    s.write("Also look at the images.").await;
+    let concierge = s.puppets.wait("concierge", 0).await;
+    let answer = json!({ "text": "Half way.", "messages": ["M1"] });
+    concierge.ok("reply", answer).await;
+    let waiting = |messages: Vec<Value>| -> Vec<String> {
+        let open = messages.iter().filter(|m| m["delivered"] == false);
+        open.map(|m| m["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        waiting(s.entries("message").await),
+        ["Also look at the images."]
+    );
+    let run = s.thread().await["recipient"]["execution"].clone();
+    let run = run.as_str().unwrap().to_owned();
+    let Setup {
+        service,
+        puppets,
+        task,
+        lead,
+    } = s;
+    service.crash();
+
+    let s = Setup {
+        service: Running::start(config(&env, &puppets, HOLD)),
+        puppets,
+        task,
+        lead,
+    };
+    s.service.wait_for_status(&run, "interrupted").await;
+    // It does not start the run on its own: the human does.
+    assert_eq!(s.puppets.count("concierge"), 1);
+    assert_eq!(
+        waiting(s.entries("message").await),
+        ["Also look at the images."]
+    );
+    let path = format!("/executions/{run}/resume");
+    s.service.post(&path, json!({})).await;
+    let concierge = s.puppets.wait("concierge", 1).await;
+    let prompt = concierge.prompts().remove(0);
+    let news = prompt.split("# News").nth(1).unwrap();
+    assert!(
+        news.contains("images") && !news.contains("Where are we?"),
+        "{news}"
+    );
+    concierge.end_turn();
+    let lead = s.puppets.wait("lead", 1).await;
+    heard(&lead, "Also look at the images.").await;
+    wait_for("the message settled", || async {
+        waiting(s.entries("message").await).is_empty().then_some(())
+    })
+    .await;
     s.service.shutdown();
 }
 

@@ -8,6 +8,7 @@ use super::page_parts::{SIDE, column, older, segment_line};
 use super::state::message_box;
 use super::{home_request, home_status, talk};
 use crate::app::{Route, Shell};
+use crate::screens::decisions::alerts_card;
 use crate::screens::{close_task, conversation, delete_task, lifecycle, prepare};
 use honeypot_client::Decision;
 use honeypot_ui::components::*;
@@ -16,6 +17,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Block, HomeLayout, home_layout};
+use honeypot_view::viewmodel;
 
 /// The place of the request in the column at the right, when it is under "where it stands".
 pub(super) const REQUEST_UNDER_STATUS: usize = 1;
@@ -130,6 +132,7 @@ fn talk_column(
         })
         .cloned()
         .collect();
+    let elsewhere = viewmodel::decisions_by_card(&elsewhere);
     let (asks, said): (Vec<Block>, Vec<Block>) = blocks
         .into_iter()
         .partition(|b| matches!(b, Block::Ask { held: None, .. }));
@@ -167,8 +170,11 @@ fn talk_column(
     for ask in asks {
         column = column.child(talk::block_view(shell, row, ask, window, cx));
     }
-    for decision in &elsewhere {
-        column = column.child(talk::decision_view(shell, decision, window, cx));
+    for group in &elsewhere {
+        column = column.child(match group.as_slice() {
+            [decision] => talk::decision_view(shell, decision, window, cx),
+            alerts => alerts_card(alerts, cx).into_any_element(),
+        });
     }
     if alone {
         column = column.child(home_request::folded(shell, row, window, cx));

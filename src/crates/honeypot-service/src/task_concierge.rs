@@ -12,9 +12,9 @@
 //! back on the rules without a model: the message goes to the agent in charge, the question to
 //! the human ([`Timings::hold`] at most after it was asked).
 //!
-//! Everything it says is journaled in the task or in its runs. What is only in memory (the
-//! questions held back, the news not handled yet) concerns live runs, which stop with the
-//! service.
+//! Everything it says is journaled in the task or in its runs. So is what became of each message
+//! of the human: those nobody took come back after a restart ([`restore`]). What is only in
+//! memory (the questions held back, the alerts) concerns live runs, which stop with the service.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -45,7 +45,7 @@ mod wake;
 use messages::Messages;
 use prompt::{agent_named, human_texts, prompt};
 pub use tools::{is_wake, tool};
-use wake::{say, start};
+use wake::{say, settle, start};
 
 /// How long the concierge takes before and after it looks at something.
 #[derive(Debug, Clone, Copy)]
@@ -184,6 +184,12 @@ impl Desks {
         lock(&self.desks).remove(task);
     }
 
+    fn has_messages(&self, task: &TaskId) -> bool {
+        let desks = lock(&self.desks);
+        let news = desks.get(task).into_iter().flat_map(|d| &d.news);
+        news.into_iter().any(|n| matches!(n, News::Message { .. }))
+    }
+
     /// Until when the concierge looks at a question, if it does.
     fn held_until(&self, task: &TaskId, request: &RequestId) -> Option<Option<Timestamp>> {
         let desks = lock(&self.desks);
@@ -235,11 +241,33 @@ pub fn message(core: &Arc<Core>, task: &TaskId, text: String) -> Result<(), ApiE
             id: id.clone(),
             by: Actor::Human,
             text: text.clone(),
+            to_sort: true,
         },
     )?;
     add(core, task, News::Message { id, text, at });
     start(core, task);
     Ok(())
+}
+
+/// The messages the last stop of the service left open. They wait for an agent to work again:
+/// the human decides which runs go on.
+pub fn restore(core: &Core) {
+    let board = core.board();
+    for id in board.tasks.keys() {
+        let Ok(runtime) = core.task(id) else { continue };
+        for m in runtime.state().to_sort {
+            let (id_of_message, text, at) = (m.id, m.text, m.at);
+            add(
+                core,
+                id,
+                News::Message {
+                    id: id_of_message,
+                    text,
+                    at,
+                },
+            );
+        }
+    }
 }
 
 /// An agent looks stuck.
@@ -328,6 +356,14 @@ pub fn on_execution_event(core: &Arc<Core>, execution: &ExecutionId, event: &Exe
         } => {
             if let Some(exec) = core.exec_ref(execution) {
                 consider(core, &exec.task, execution, request);
+            }
+        }
+        // Somebody can take the messages that waited since the last stop.
+        ExecutionEvent::AgentSessionStarted { .. } => {
+            if let Some(exec) = core.exec_ref(execution)
+                && core.desks.has_messages(&exec.task)
+            {
+                start(core, &exec.task);
             }
         }
         ExecutionEvent::HumanAnswered { request, .. } => {

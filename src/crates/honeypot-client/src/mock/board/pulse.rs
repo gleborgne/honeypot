@@ -1,7 +1,8 @@
 //! What the agents of the big demo task do right now.
 
 use honeypot_core::projection::{
-    Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, TouchedFile, WaitReason,
+    Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, SharedFile, TouchedFile,
+    WaitReason,
 };
 
 use crate::mock::mock_ago;
@@ -73,4 +74,17 @@ pub(super) fn requests_to(agent: &str) -> honeypot_core::projection::RequestCoun
         lost: 0,
         overdue: usize::from(agent == "chantier"),
     }
+}
+
+/// The author and the reviewer of a lot, in the same worktree, change the same file.
+pub(super) fn shared_files_of(agent: &str) -> Vec<SharedFile> {
+    let other = match agent {
+        "lot-5" => "lot-5-relecture",
+        "lot-5-relecture" => "lot-5",
+        _ => return Vec::new(),
+    };
+    vec![SharedFile {
+        path: "src/app/main.tsx".into(),
+        agents: vec![other.into()],
+    }]
 }

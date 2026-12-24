@@ -348,3 +348,22 @@ fn a_repeated_update_shows_once_and_no_warning_hides_another() {
         ]
     );
 }
+
+#[test]
+fn a_message_to_the_task_is_delivered_once_it_is_settled() {
+    let written = |to_sort| TaskEvent::MessagePosted {
+        id: "m1".into(),
+        by: Actor::Human,
+        text: "Mobile first.".into(),
+        to_sort,
+    };
+    let delivered = |events: Vec<TaskEvent>| match &task_thread(&envelopes(events))[0].item {
+        ThreadItem::Message { delivered, .. } => *delivered,
+        other => panic!("{other:?}"),
+    };
+    // Written before a message could wait.
+    assert!(delivered(vec![written(false)]));
+    assert!(!delivered(vec![written(true)]));
+    let settled = TaskEvent::MessageSettled { id: "m1".into() };
+    assert!(delivered(vec![written(true), settled]));
+}

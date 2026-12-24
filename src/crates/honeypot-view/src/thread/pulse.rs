@@ -41,6 +41,8 @@ pub struct Facts {
     pub requests: Option<String>,
     /// "1 request without an answer in time": it holds another agent back.
     pub overdue: Option<String>,
+    /// "Same file as dev-2: src/lib.rs": one may undo the work of the other.
+    pub shared: Option<String>,
 }
 
 impl Facts {
@@ -85,8 +87,32 @@ pub(super) fn facts(run: &RunAgents, agent: &TaskAgent, now: Timestamp) -> Facts
             .then(|| trn("ui.thread.pulse.requests", agent.requests.waiting)),
         overdue: (agent.requests.overdue > 0)
             .then(|| trn("ui.thread.pulse.overdue", agent.requests.overdue)),
+        shared: shared(run, agent),
         doing,
     }
+}
+
+/// The latest file another agent changes too, and how many more there are.
+fn shared(run: &RunAgents, agent: &TaskAgent) -> Option<String> {
+    let file = agent.shared_files.first()?;
+    let args = [
+        ("agents", titles(run, &file.agents)),
+        ("file", short_path(&file.path)),
+    ];
+    let mut text = trf("ui.thread.pulse.shared", &args);
+    let more = agent.shared_files.len() - 1;
+    if more > 0 {
+        text = format!("{text} {}", trn("ui.thread.pulse.shared_more", more));
+    }
+    Some(text)
+}
+
+fn titles(run: &RunAgents, ids: &[String]) -> String {
+    let title = |id: &String| {
+        let known = run.agents.iter().find(|a| a.id == *id);
+        known.map_or_else(|| id.clone(), TaskAgent::title)
+    };
+    ids.iter().map(title).collect::<Vec<_>>().join(", ")
 }
 
 fn action_text(action: &OpenAction) -> String {
@@ -97,6 +123,7 @@ fn action_text(action: &OpenAction) -> String {
             let name = target.unwrap_or_default().to_owned();
             return trf("ui.thread.pulse.checking", &[("name", name)]);
         }
+        Activity::Editing if lower == "delete" => Verb::Use,
         Activity::Editing => Verb::Write,
         Activity::Exploring => match lower.as_str() {
             "grep" | "glob" => Verb::Search,
@@ -104,7 +131,10 @@ fn action_text(action: &OpenAction) -> String {
             _ => Verb::Read,
         },
         Activity::Unknown
-            if matches!(lower.as_str(), "bash" | "shell" | "exec" | "run_command") =>
+            if matches!(
+                lower.as_str(),
+                "bash" | "powershell" | "shell" | "exec" | "run_command"
+            ) =>
         {
             Verb::Run
         }
@@ -136,15 +166,8 @@ fn still(run: &RunAgents, agent: &TaskAgent, now: Timestamp) -> Option<String> {
     if let Some(wait) = &agent.wait {
         return match wait.reason {
             WaitReason::Children if !wait.agents.is_empty() => {
-                let title = |id: &String| {
-                    let known = run.agents.iter().find(|a| a.id == *id);
-                    known.map_or_else(|| id.clone(), |a| a.title().to_owned())
-                };
-                let names: Vec<String> = wait.agents.iter().map(title).collect();
-                Some(trf(
-                    "ui.thread.pulse.waits_for",
-                    &[("agents", names.join(", "))],
-                ))
+                let args = [("agents", titles(run, &wait.agents))];
+                Some(trf("ui.thread.pulse.waits_for", &args))
             }
             WaitReason::Quota => Some(tr("ui.thread.pulse.quota")),
             WaitReason::Paused => Some(tr("ui.thread.pulse.paused")),
@@ -253,6 +276,16 @@ mod tests {
     }
 
     #[test]
+    fn a_command_reads_as_a_command_in_every_shell() {
+        for shell in ["Bash", "PowerShell"] {
+            let text = action_text(&action(0, shell, Activity::Unknown, "cargo test"));
+            assert_eq!(text, format!("{} cargo test", Verb::Run.text()));
+        }
+        let gone = action_text(&action(0, "Delete", Activity::Editing, "a.rs"));
+        assert!(gone.ends_with("Delete a.rs"), "nothing was written: {gone}");
+    }
+
+    #[test]
     fn an_agent_that_shows_nothing_is_said_to_show_nothing() {
         let seen = AgentPulse {
             seen_at: Some(at(0)),
@@ -273,10 +306,30 @@ mod tests {
         });
         let waits = facts(&run, &agent, at(30)).still.unwrap();
         let lot_6 = run.agents.iter().find(|a| a.id == "lot-6").unwrap();
-        assert!(waits.contains(lot_6.title()) && waits.contains("gone"));
+        assert!(waits.contains(&lot_6.title()) && waits.contains("gone"));
         // Over: nothing to say.
         agent.status = AgentRunStatus::Succeeded;
         assert_eq!(facts(&run, &agent, at(30)), Facts::default());
+    }
+
+    #[test]
+    fn a_file_two_agents_change_names_the_other_one() {
+        use honeypot_core::projection::SharedFile;
+        let run = run();
+        let lot_6 = run.agents.iter().find(|a| a.id == "lot-6").unwrap();
+        let mut agent = working(AgentPulse::default());
+        let file = |path: &str| SharedFile {
+            path: path.into(),
+            agents: vec!["lot-6".into()],
+        };
+        agent.shared_files = vec![file(r"C:\w\tree\src\lib.rs")];
+        let one = facts(&run, &agent, at(1)).shared.unwrap();
+        assert!(one.contains(&lot_6.title()) && one.contains("…/src/lib.rs"));
+        agent.shared_files.push(file("a.rs"));
+        let two = facts(&run, &agent, at(1)).shared.unwrap();
+        assert!(two.starts_with(&one) && two.len() > one.len());
+        agent.shared_files.clear();
+        assert_eq!(facts(&run, &agent, at(1)).shared, None);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
-use super::{AgentPulse, MailRecord, Projection};
+use super::{AgentPulse, Coordination, MailRecord, Projection};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
@@ -57,6 +57,9 @@ pub struct ExecutionState {
     /// Messages between agents: those that wait, and every request.
     #[serde(default)]
     pub mail: Vec<MailRecord>,
+    /// How much the agents talked to each other.
+    #[serde(default)]
+    pub coordination: Coordination,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -252,6 +255,7 @@ impl Default for ExecutionState {
             step_runs: BTreeMap::new(),
             last_approved_seq: None,
             mail: Vec::new(),
+            coordination: Coordination::default(),
         }
     }
 }
@@ -429,7 +433,7 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
     /// Version 7: the messages between agents.
-    const STATE_VERSION: u32 = 7;
+    const STATE_VERSION: u32 = 8;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -497,6 +501,9 @@ impl Projection for ExecutionState {
             }
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
                 if let Some(track) = self.agents.get_mut(agent) {
+                    let woken = track.status == AgentRunStatus::Asleep
+                        && matches!(status, AgentRunStatus::Queued | AgentRunStatus::Running);
+                    self.coordination.wakes += u32::from(woken);
                     track.status = *status;
                 }
             }

@@ -10,8 +10,6 @@
 //!
 //! Atomicity rule: one event = one line in a single file.
 
-use std::path::PathBuf;
-
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -24,10 +22,12 @@ use crate::{
 
 mod global;
 mod mail;
+mod repos;
 mod update;
 
 pub use global::GlobalEvent;
 pub use mail::{AgentMailSent, MailOutcome};
+pub use repos::{WorkspaceRepo, WorktreeRepo};
 pub use update::{TaskUpdate, TaskUpdateKind};
 
 /// Envelope shared by all journal lines.
@@ -191,6 +191,13 @@ pub enum TaskEvent {
         id: String,
         by: Actor,
         text: String,
+        /// The concierge has to find who it is for: it waits until [`Self::MessageSettled`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        to_sort: bool,
+    },
+    /// A message to sort was answered, handed to an agent, or given back to the human.
+    MessageSettled {
+        id: String,
     },
     /// A new version of a document. Its text was written before this line.
     DocumentPublished {
@@ -620,37 +627,6 @@ pub enum WorkMode {
     Worktree,
     /// Directly on the repository's current branch.
     CurrentBranch,
-}
-
-/// One repository of an execution's workspace.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkspaceRepo {
-    pub name: String,
-    /// Branch the agents work on, when known.
-    #[serde(default)]
-    pub branch: Option<String>,
-    /// Directory the agents work in (the repository, or its worktree).
-    pub workdir: PathBuf,
-}
-
-/// One repository of a named worktree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorktreeRepo {
-    pub name: String,
-    pub branch: String,
-    pub workdir: PathBuf,
-    /// Commit the branch starts from.
-    pub base: String,
-}
-
-impl From<&WorktreeRepo> for WorkspaceRepo {
-    fn from(repo: &WorktreeRepo) -> Self {
-        Self {
-            name: repo.name.clone(),
-            branch: Some(repo.branch.clone()),
-            workdir: repo.workdir.clone(),
-        }
-    }
 }
 
 impl EventPayload for ExecutionEvent {

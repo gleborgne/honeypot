@@ -8,20 +8,20 @@ use std::collections::{HashMap, HashSet};
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::*;
-use honeypot_core::{AgentRef, RequestId};
+use honeypot_core::RequestId;
 
 use crate::app::{Route, Shell};
 use crate::screens::board::proposal_view;
-use crate::screens::cockpit::Tab;
-use crate::screens::thread;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::tabs;
 use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
 
 mod permission;
+mod stuck;
+
+pub use stuck::alerts_card;
 
 #[derive(Default)]
 pub struct DecisionsState {
@@ -225,7 +225,6 @@ pub fn decision_card(
         return card().child(proposal_view(decision, cx));
     }
     let kind = viewmodel::decision_kind(decision);
-    let (bg, fg) = kind_colors(kind);
     // Who, where, when: the agent, the project by name and the step, then the age.
     let mut meta = Vec::new();
     if let Some(agent) = agent_of(decision) {
@@ -238,25 +237,7 @@ pub fn decision_card(
         Some(task) => format!("{} · {}", tr(kind.label_key()), task),
         None => tr(kind.label_key()).to_string(),
     };
-    let head = div()
-        .flex()
-        .items_center()
-        .gap_3()
-        .child(icon_badge(kind_icon(kind), bg, fg))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                .child(
-                    div()
-                        .text_size(theme::text_meta())
-                        .text_color(c(theme::TEXT_SUBTLE))
-                        .child(meta.join(" · ")),
-                ),
-        )
+    let head = head(kind, title, meta.join(" · "))
         .children(decision.overdue.then(|| overdue_marker(decision)))
         .child(div().flex_none().child(muted(trf(
             // A failed step did not ask anything: it failed. An alert is raised, not asked.
@@ -403,10 +384,34 @@ pub fn decision_card(
             rule,
             agent,
             details,
-        } => stuck_body(decision, *rule, agent.as_deref(), details, cx),
+        } => stuck::body(decision, *rule, agent.as_deref(), details, cx),
     };
 
     card().gap_3().p_4().child(head).child(body)
+}
+
+/// The first line of a card: what it is, then where in small.
+fn head(kind: DecisionKind, title: String, meta: String) -> Div {
+    let (bg, fg) = kind_colors(kind);
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(icon_badge(kind_icon(kind), bg, fg))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(
+                    div()
+                        .text_size(theme::text_meta())
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(meta),
+                ),
+        )
 }
 
 /// "overdue": the decision waits longer than the delay of the stall settings.
@@ -417,77 +422,6 @@ fn overdue_marker(decision: &Decision) -> Stateful<Div> {
         tr("ui.inbox.overdue"),
         tr("ui.inbox.overdue_tip"),
     )
-}
-
-/// A stuck task: why in one sentence, then compact actions. Opening the execution and messaging
-/// the agent are the same destinations as elsewhere in the app; nothing here cancels the run.
-fn stuck_body(
-    decision: &Decision,
-    rule: StallRule,
-    agent: Option<&str>,
-    details: &StallDetails,
-    cx: &mut Context<Shell>,
-) -> Div {
-    let key = decision.id.to_string();
-    let mut body = div().flex().flex_col().gap_2().child(
-        div()
-            .font_weight(FontWeight::MEDIUM)
-            .child(viewmodel::stall_sentence(rule, details)),
-    );
-    // The excerpt in the sentence is cut: the whole error is one click away, in full.
-    if let Some(error) = details
-        .error
-        .as_ref()
-        .filter(|e| rule == StallRule::RepeatedError && e.trim().lines().count() > 1)
-    {
-        body = body.child(mono_block(error.clone()));
-    }
-    let task = decision.task.clone();
-    let open = icon_button(
-        format!("stuck-open-{key}"),
-        AppIcon::OpenTask,
-        tr("ui.stall.open"),
-        IconBtnKind::Ghost,
-    )
-    .on_click(cx.listener(move |this, _, window, cx| {
-        this.open_details(&task, Tab::Activity, window, cx);
-    }));
-    let mut actions = div().flex().items_center().gap_0p5().child(open);
-    if let Some(agent) = agent.filter(|a| !a.is_empty()) {
-        let task = decision.task.clone();
-        let name = agent.to_owned();
-        let agent = AgentRef {
-            execution: decision.execution.clone(),
-            agent: agent.to_owned(),
-        };
-        actions = actions.child(
-            icon_button(
-                format!("stuck-chat-{key}"),
-                AppIcon::Chat,
-                trf("ui.stall.message", &[("agent", name)]),
-                IconBtnKind::Ghost,
-            )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_task(&task, window, cx);
-                thread::open_tab(this, tabs::Tab::Agent(agent.clone()), cx);
-            })),
-        );
-    }
-    let mut lines = vec![tr("ui.stall.dismiss")];
-    lines.extend(choice_tips(decision, Choice::DismissAlert, None));
-    let target = decision.clone();
-    actions = actions.child(
-        icon_button_lines(
-            format!("stuck-dismiss-{key}"),
-            AppIcon::DismissAlert,
-            lines,
-            IconBtnKind::Ghost,
-        )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            run_choice(this, &target, Choice::DismissAlert, window, cx)
-        })),
-    );
-    body.child(actions)
 }
 
 /// The folder the agent of a decision works in: the first working folder of its run, when the

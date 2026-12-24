@@ -93,8 +93,27 @@ pub fn render(task: &Value, style: Style) -> Vec<String> {
                 started = text(execution, "created_at")
             )
         ));
+        lines.extend(coordination(&execution["coordination"]).map(|line| style.dim(&line)));
     }
     lines
+}
+
+/// How much the agents of a run talked to each other; nothing when they did not.
+fn coordination(counts: &Value) -> Option<String> {
+    let count = |key: &str| counts[key].as_u64().unwrap_or(0);
+    if count("messages") + count("wakes") == 0 {
+        return None;
+    }
+    let line = t!(
+        "cli.task.coordination",
+        messages = count("messages"),
+        requests = count("requests"),
+        answered = count("answered"),
+        late = count("late"),
+        undelivered = count("undelivered"),
+        wakes = count("wakes")
+    );
+    Some(format!("    {line}"))
 }
 
 /// Lines for the images pasted into the description (`GET .../tasks/{id}/attachments`),
@@ -173,7 +192,11 @@ mod tests {
                     "id": "exec-2",
                     "orchestration": "review",
                     "status": "running",
-                    "created_at": "2026-12-01T09:30:00Z"
+                    "created_at": "2026-12-01T09:30:00Z",
+                    "coordination": {
+                        "messages": 5, "requests": 2, "answered": 1,
+                        "late": 1, "undelivered": 0, "wakes": 3
+                    }
                 }
             ]
         })
@@ -200,6 +223,7 @@ mod tests {
             "runs (2):",
             "exec-1  plan-and-build  failed  2026-12-01T08:00:00Z",
             "exec-2  review  running  2026-12-01T09:30:00Z",
+            "    between agents: 5 messages (2 questions, 1 answered, 1 late), 0 not received, 3 wake-ups",
         ] {
             assert!(out.contains(expected), "missing {expected:?} in:\n{out}");
         }
@@ -218,6 +242,7 @@ mod tests {
             "dépend de :",
             "exécutions (2) :",
             "exec-1  plan-and-build  en échec  2026-12-01T08:00:00Z",
+            "    entre agents : 5 messages (2 questions, 1 avec réponse, 1 en retard), 0 non reçu, 3 réveils",
         ] {
             assert!(out.contains(expected), "missing {expected:?} in:\n{out}");
         }

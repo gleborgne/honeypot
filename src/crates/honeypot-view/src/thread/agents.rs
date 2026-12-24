@@ -156,7 +156,7 @@ fn agent_row(
             _ => None,
         });
     AgentRow {
-        title: agent.title().to_owned(),
+        title: agent.title(),
         state,
         line,
         age: agent
@@ -263,7 +263,7 @@ pub fn find_agent<'a>(runs: &'a [RunAgents], agent: &AgentRef) -> Option<&'a Tas
 
 /// Its short name; its id when the list of agents is not there yet.
 pub fn agent_title(runs: &[RunAgents], agent: &AgentRef) -> String {
-    find_agent(runs, agent).map_or_else(|| agent.agent.clone(), |a| a.title().to_owned())
+    find_agent(runs, agent).map_or_else(|| agent.agent.clone(), TaskAgent::title)
 }
 
 /// "Claude Opus": the harness and the model, as names.

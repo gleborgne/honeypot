@@ -253,6 +253,7 @@ pub(super) fn big_agents() -> Vec<TaskAgent> {
                     pulse: pulse::pulse_of(id, minutes),
                     wait: pulse::wait_of(id),
                     requests: pulse::requests_to(id),
+                    shared_files: pulse::shared_files_of(id),
                 }
             },
         )
@@ -324,6 +325,7 @@ fn lane_agents(status: ExecutionStatus) -> Vec<TaskAgent> {
                 pulse: Default::default(),
                 wait: None,
                 requests: Default::default(),
+                shared_files: Vec::new(),
                 id: lane.name,
             }
         })
@@ -364,6 +366,7 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             pulse: Default::default(),
             wait: None,
             requests: Default::default(),
+            shared_files: Vec::new(),
         }],
     };
     let agents = agents
