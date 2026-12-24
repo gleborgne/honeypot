@@ -16,8 +16,6 @@ const ANTIGRAVITY: &[u8] = include_bytes!("../assets/harness/antigravity.svg");
 const CLAUDE_PATH: &str = "harness/claude.svg";
 const CODEX_PATH: &str = "harness/codex.svg";
 
-const CLAUDE_COLOR: u32 = 0xd97757;
-
 /// The logos in one color, for [`crate::components::AppAssets`].
 pub(crate) fn asset(path: &str) -> Option<&'static [u8]> {
     match path {
@@ -38,7 +36,7 @@ pub fn harness_logo(harness: HarnessKind, size: f32) -> AnyElement {
             .into_any_element()
     };
     match harness {
-        HarnessKind::Claude => one_color(CLAUDE_PATH, rgb(CLAUDE_COLOR).into()),
+        HarnessKind::Claude => one_color(CLAUDE_PATH, theme::claude_logo()),
         HarnessKind::Codex => one_color(CODEX_PATH, c(theme::TEXT)),
         // `svg` draws in one color: this one is a picture.
         HarnessKind::Antigravity => img(antigravity())
