@@ -9,7 +9,7 @@ use super::agent_talk::Reader;
 use super::state;
 use crate::app::Shell;
 use crate::harness_models;
-use crate::screens::conversation::{Extras, value_choices};
+use crate::screens::conversation::{Composer, Extras, value_choices};
 use crate::screens::pickers::{Menu, menu_box, menu_title, toggle};
 use honeypot_client::{ConversationRef, ConversationState};
 use honeypot_ui::components::*;
@@ -21,14 +21,16 @@ use honeypot_view::thread::session;
 /// Height of the buttons of the message box.
 const BUTTON: f32 = 36.;
 
-/// The buttons to put in the message box; `composer` keeps the menus of two panes apart. An
-/// agent which is not `live` has no settings to change.
+/// The buttons to put in the message box, whose field keeps the menus of two panes apart. An
+/// agent which is not `live` has no settings to change. A folded box keeps what must stay in
+/// view: what the agent may do alone, and "stop".
 pub(super) fn extras(
     reader: &Reader,
     live: bool,
-    composer: EntityId,
+    message: &Composer,
     cx: &mut Context<Shell>,
 ) -> Extras {
+    let (composer, folded) = (message.input.entity_id(), message.folded());
     let Some(transcript) = &reader.page().transcript else {
         return Extras::default();
     };
@@ -38,14 +40,16 @@ pub(super) fn extras(
     if live && controls.access_mode {
         extras.left.push(rights(reader, state, composer, cx));
     }
-    if live && (controls.model || controls.effort) {
+    if live && !folded && (controls.model || controls.effort) {
         extras.right.push(model(reader, state, composer, cx));
     }
-    if let Some(gauge) = gauge(state) {
+    if let Some(gauge) = gauge(state).filter(|_| !folded) {
         extras.right.push(gauge);
     }
     if controls.stop_turn && reader.working {
-        extras.right.push(stop(reader.agent.clone(), cx));
+        extras
+            .right
+            .push(stop(reader.agent.clone(), message.button(), cx));
     }
     extras
 }
@@ -69,14 +73,14 @@ fn change(
     cx.notify();
 }
 
-fn stop(agent: AgentRef, cx: &mut Context<Shell>) -> AnyElement {
+fn stop(agent: AgentRef, side: Pixels, cx: &mut Context<Shell>) -> AnyElement {
     square_button(
         "agent-stop",
         AppIcon::StopTurn,
         vec![tr("ui.talk.stop"), tr("ui.talk.stop.hint")],
         SquareKind::Outline,
     )
-    .size(px(BUTTON))
+    .size(side)
     .on_click(cx.listener(move |shell, _, window, cx| {
         let agent = ConversationRef::Agent(agent.clone());
         shell.call(

@@ -16,13 +16,14 @@ doctest = false
 # The terminal of Alacritty without its window: the pipe to the shell (ConPTY on Windows) and the
 # grid of characters.
 alacritty_terminal = { version = "=0.26.0", default-features = false }
-honeypot-process = { path = "../honeypot-process" }
 thiserror = "2"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["termios"] }
 
 [target.'cfg(windows)'.dependencies]
+# Looks for `pwsh`.
+honeypot-process = { path = "../honeypot-process" }
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp"] }
 
 [dev-dependencies]

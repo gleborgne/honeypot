@@ -521,11 +521,13 @@ fn foot(
     let page = match (message, &reader.shell.thread.task) {
         (Some(message), Some(task)) => {
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
-            let extras = agent_controls::extras(reader, live, message.input.entity_id(), cx);
-            let over = agent.filter(|_| !live && !closed);
+            let extras = agent_controls::extras(reader, live, message, cx);
+            // What writing does is said when the human is about to write.
+            let hints = !message.folded();
+            let over = agent.filter(|_| hints && !live && !closed);
             page.children(background(talk))
                 .children(agent_waiting::card(reader, talk, cx))
-                .children(closed.then(super::home::closed_hint))
+                .children((hints && closed).then(super::home::closed_hint))
                 .children(over.map(|_| muted(tr("ui.thread.agent.finished")).px(px(10.)).pb_2()))
                 .child(conversation::write_box(
                     message,

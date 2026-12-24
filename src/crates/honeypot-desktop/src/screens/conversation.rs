@@ -4,16 +4,21 @@
 //!
 //! Limits and wording come from `viewmodel` (unit-tested); this module only wires GPUI.
 
+mod fold;
 mod pictures;
 mod slash_menu;
+mod write_box;
 
+pub use fold::settle;
 pub use pictures::{DRAWN, SENT, stored_image, stored_images};
 pub use slash_menu::value_choices;
+pub use write_box::{Extras, write_box};
 
 use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::Shell;
@@ -90,6 +95,7 @@ pub struct Composer {
     pasted: usize,
     /// The commands of the harness, while the human writes a `/`.
     pub commands: slash_menu::SlashMenu,
+    fold: fold::Fold,
 }
 
 impl Composer {
@@ -122,6 +128,7 @@ impl Composer {
             previews: Vec::new(),
             pasted: 0,
             commands: Default::default(),
+            fold: fold::Fold::new(cx),
         }
     }
 
@@ -246,7 +253,8 @@ fn pick_files(to: WriteTo, window: &mut Window, cx: &mut Context<Shell>) {
 }
 
 /// The message box: picked images, the hint (i18n key), the attach button, the input and the
-/// send button. `id` keeps element ids apart when two composers exist.
+/// send button. `id` keeps element ids apart when two composers exist. Folded, the hint waits.
+/// The caller puts it in [`Composer::boxed`].
 pub fn render(
     composer: &Composer,
     id: &'static str,
@@ -261,13 +269,19 @@ pub fn render(
         .flex_col()
         .gap_2()
         .px_4()
-        .py_3()
+        .map(|line| {
+            if composer.folded() {
+                line.py_1()
+            } else {
+                line.py_3()
+            }
+        })
         .border_t_1()
         .border_color(c(theme::BORDER));
     if let Some(chips) = image_chips(composer, id, to, cx) {
         column = column.child(chips);
     }
-    if let Some(key) = hint {
+    if let Some(key) = hint.filter(|_| !composer.folded()) {
         column = column.child(muted(tr(key)));
     }
     column.child(
@@ -302,92 +316,6 @@ pub fn render(
                 .on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx))),
             ),
     )
-}
-
-/// What a page adds to the buttons of its message box.
-#[derive(Default)]
-pub struct Extras {
-    /// After the paperclip.
-    pub left: Vec<AnyElement>,
-    /// Before "send".
-    pub right: Vec<AnyElement>,
-}
-
-/// The message box of a task: a card with the text on top, the paperclip and "send" under it.
-pub fn write_box(
-    composer: &Composer,
-    id: &'static str,
-    to: &WriteTo,
-    extras: Extras,
-    cx: &mut Context<Shell>,
-) -> Div {
-    let (attach, send) = (to.clone(), to.clone());
-    div()
-        .flex()
-        .flex_none()
-        .flex_col()
-        .rounded(theme::radius_section())
-        .border_1()
-        .border_color(c(theme::BORDER_STRONG))
-        .bg(c(theme::SURFACE))
-        .children(image_chips(composer, id, to, cx).map(|chips| chips.px_3().pt_3()))
-        .child(div().min_w_0().px_1().pt_1p5().child(slash_menu::around(
-            text_input(composer, to, cx).appearance(false),
-            composer,
-            to,
-            cx,
-        )))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .px_2()
-                .pb_2()
-                .child(
-                    div()
-                        .flex()
-                        .min_w_0()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            square_button(
-                                SharedString::from(format!("{id}-attach")),
-                                AppIcon::Attach,
-                                vec![tr("ui.icons.attach_image")],
-                                SquareKind::Ghost,
-                            )
-                            .size(px(36.))
-                            .on_click(cx.listener(
-                                move |_, _, window, cx| pick_files(attach.clone(), window, cx),
-                            )),
-                        )
-                        .children(extras.left),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .min_w_0()
-                        .items_center()
-                        .gap_2()
-                        .children(extras.right)
-                        .child(
-                            square_button(
-                                SharedString::from(format!("{id}-send")),
-                                AppIcon::MoveUp,
-                                vec![tr("ui.chats.send")],
-                                SquareKind::Primary,
-                            )
-                            .size(px(36.))
-                            .on_click(
-                                cx.listener(move |shell, _, window, cx| {
-                                    send.send(shell, window, cx)
-                                }),
-                            ),
-                        ),
-                ),
-        )
 }
 
 /// The images picked for the message, each with "remove".

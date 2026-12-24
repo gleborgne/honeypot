@@ -1,0 +1,130 @@
+//! The message box of a task: a card, or one line of it in a low window.
+
+use gpui_kit::*;
+
+use super::{Composer, WriteTo, image_chips, pick_files, slash_menu, text_input};
+use crate::app::Shell;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use honeypot_ui::theme::{self, c};
+
+/// Side of the buttons, in the card and in the folded line.
+const BUTTON: f32 = 36.;
+const LINE_BUTTON: f32 = 32.;
+/// What the field keeps in a narrow line, so that it still says what it is for.
+const LINE_FIELD: f32 = 160.;
+
+/// What a page adds to the buttons of its message box.
+#[derive(Default)]
+pub struct Extras {
+    /// After the paperclip.
+    pub left: Vec<AnyElement>,
+    /// Before "send".
+    pub right: Vec<AnyElement>,
+}
+
+impl Composer {
+    /// Side of the square buttons of its box.
+    pub fn button(&self) -> Pixels {
+        px(if self.folded() { LINE_BUTTON } else { BUTTON })
+    }
+}
+
+/// The message box of a task: a card with the text on top, the paperclip and "send" under it.
+/// Folded, the same things on one line.
+pub fn write_box(
+    composer: &Composer,
+    id: &'static str,
+    to: &WriteTo,
+    extras: Extras,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let folded = composer.folded();
+    let side = composer.button();
+    let (attach, send) = (to.clone(), to.clone());
+    let attach = square_button(
+        SharedString::from(format!("{id}-attach")),
+        AppIcon::Attach,
+        vec![tr("ui.icons.attach_image")],
+        SquareKind::Ghost,
+    )
+    .size(side)
+    .on_click(cx.listener(move |_, _, window, cx| pick_files(attach.clone(), window, cx)));
+    let send = square_button(
+        SharedString::from(format!("{id}-send")),
+        AppIcon::MoveUp,
+        vec![tr("ui.chats.send")],
+        SquareKind::Primary,
+    )
+    .size(side)
+    .on_click(cx.listener(move |shell, _, window, cx| send.send(shell, window, cx)));
+    let input = slash_menu::around(
+        text_input(composer, to, cx).appearance(false),
+        composer,
+        to,
+        cx,
+    );
+    let card = div()
+        .flex()
+        .flex_none()
+        .rounded(theme::radius_section())
+        .border_1()
+        .border_color(c(theme::BORDER_STRONG))
+        .bg(c(theme::SURFACE));
+    let card = if folded {
+        let left = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap_1p5()
+            .child(attach)
+            .children(extras.left);
+        // The field is drawn first, then set at the right of the buttons: Tab reaches it first,
+        // as in the open card. Otherwise the box would open on a button, with the field behind.
+        let line = div()
+            .flex()
+            .flex_row_reverse()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap_1p5()
+            .child(div().flex_1().min_w(px(LINE_FIELD)).child(input))
+            .child(left);
+        card.items_center()
+            .gap_1p5()
+            .p(px(3.))
+            .child(line)
+            .children(extras.right)
+            .child(send)
+    } else {
+        let left = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap_1()
+            .child(attach)
+            .children(extras.left);
+        let right = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap_2()
+            .children(extras.right)
+            .child(send);
+        card.flex_col()
+            .children(image_chips(composer, id, to, cx).map(|chips| chips.px_3().pt_3()))
+            .child(div().min_w_0().px_1().pt_1p5().child(input))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .pb_2()
+                    .child(left)
+                    .child(right),
+            )
+    };
+    composer.boxed(card, cx)
+}
