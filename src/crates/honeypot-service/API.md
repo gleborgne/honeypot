@@ -142,9 +142,10 @@ the project of the path, else of the main project: without any (an empty group t
 Task view: `id, project` (the main one, `null` without project), `projects` (all those it covers, main one first),
 `own_projects` (linked one by one), `groups` and `group_names` (linked groups), `title, description, success_criteria, ticket_url, external_content,
 depends_on, blocked, column, latest_execution, status, created_at, updated_at, todo_rank,
-scheduled, closed_at, documents, progress, agents, worktrees, doing`. `agents`: how many work now (those
+scheduled, closed_at, documents, document_names, branches, progress, agents, worktrees, doing`. `agents`: how many work now (those
 waiting for an answer count); `worktrees`: how many the task still holds; `doing`: `{execution, agent,
-text}`, the current step told by an agent, the one in charge first, else `null`. In each column, tasks with a `todo_rank` come first (in that order), then the others by
+text}`, the current step told by an agent, the one in charge first, else `null`. `document_names`: `[{name, title}]`; `branches`: every branch its
+runs worked on, also once it is closed (what the app searches a task by). In each column, tasks with a `todo_rank` come first (in that order), then the others by
 creation date. A paused execution (`status: paused`) stays in `in_progress`.
 
 Thread entries: `{id, ts, kind, ...}` with `kind` one of `task_created`, `task_closed`,

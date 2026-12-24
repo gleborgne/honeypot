@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::afterword::check_quiet;
 use super::runs::{OriginView, StepsBrief, lone_agent_brief, steps_brief};
+use super::task_search::{DocumentName, branches, document_names};
 use super::{ApiJson, project_id, task_id};
 use crate::AppState;
 use crate::core::{Core, NewTask};
@@ -93,6 +94,9 @@ pub struct TaskView {
     /// the kanban columns and of the default lists.
     closed_at: Option<Timestamp>,
     documents: DocumentsBrief,
+    document_names: Vec<DocumentName>,
+    /// Every branch its runs worked on.
+    branches: Vec<String>,
     /// How far the work is: the items of the plans, or else the steps of the running recipe,
     /// or else those of an agent that works alone.
     /// `null` when nothing says it.
@@ -231,6 +235,11 @@ pub fn task_view(
         scheduled: board.scheduled.get(id).cloned(),
         closed_at: record.closed_at,
         documents: DocumentsBrief { count, items },
+        document_names: core
+            .task(id)
+            .map(|t| document_names(&t))
+            .unwrap_or_default(),
+        branches: branches(core, record),
         progress: progress(core, record, status, plans),
         agents,
         worktrees,

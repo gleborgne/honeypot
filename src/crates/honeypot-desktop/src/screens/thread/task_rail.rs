@@ -3,14 +3,14 @@
 use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::*;
 
-use super::board;
 use super::task_list::{frame, in_rail};
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::group_color;
+use crate::screens::task_filter;
 use crate::screens::task_tip::with_task_tip;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::tr;
+use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, initials};
 use honeypot_view::task_mark::has_progress;
@@ -18,7 +18,7 @@ use honeypot_view::task_mark::has_progress;
 pub(super) const WIDTH: f32 = 60.;
 
 pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
-    let board = board(shell, true);
+    let board = task_filter::filtered(shell);
     let rows = in_rail(shell, &board);
     let selected = shell.cockpit.selected.clone();
     let mut list = div()
@@ -49,27 +49,37 @@ pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
             cx,
         ));
     }
+    // The field is folded with the list: a sign says that words hide some tasks.
+    let unfold = |id: &'static str, sign: AppIcon, tip: SharedString, cx: &mut Context<Shell>| {
+        square_button(id, sign, vec![tip], SquareKind::Ghost).on_click(cx.listener(
+            |this, _, _, cx| {
+                prefs::set_tasks_folded(false);
+                this.thread.reveal = true;
+                cx.notify();
+            },
+        ))
+    };
+    let sign = shell.filter.is_on().then(|| {
+        let query = shell.filter.query.trim().to_owned();
+        let tip = trf("ui.filter.show", &[("query", query)]);
+        unfold("tasks-filter", AppIcon::Search, tip, cx).text_color(c(theme::LINK))
+    });
     frame(shell, WIDTH, cx)
         .child(
             div()
                 .flex()
+                .flex_col()
                 .flex_none()
-                .justify_center()
+                .items_center()
                 .pt_3()
                 .pb_1()
-                .child(
-                    square_button(
-                        "tasks-show",
-                        AppIcon::PanelShow,
-                        vec![tr("ui.thread.list.show")],
-                        SquareKind::Ghost,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        prefs::set_tasks_folded(false);
-                        this.thread.reveal = true;
-                        cx.notify();
-                    })),
-                ),
+                .child(unfold(
+                    "tasks-show",
+                    AppIcon::PanelShow,
+                    tr("ui.thread.list.show"),
+                    cx,
+                ))
+                .children(sign),
         )
         .child(list)
 }

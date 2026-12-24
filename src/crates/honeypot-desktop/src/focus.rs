@@ -4,7 +4,8 @@ use gpui_kit::*;
 
 /// True while a dialog or a menu of the shell sits over the screen.
 pub fn overlay_open(shell: &crate::app::Shell) -> bool {
-    shell.project_menu
+    shell.palette.open
+        || shell.project_menu
         || shell.launch.is_some()
         || (shell.points.open && !shell.points.docked())
         || shell.new_task.is_open()

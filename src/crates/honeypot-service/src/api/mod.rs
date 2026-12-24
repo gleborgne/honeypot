@@ -25,6 +25,7 @@ mod sessions;
 mod settings;
 mod sign_in;
 mod task_attachments;
+mod task_search;
 mod tasks;
 mod thread;
 mod verdict;

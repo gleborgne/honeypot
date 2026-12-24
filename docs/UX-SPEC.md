@@ -90,6 +90,8 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 
 ### B4 · Compact list, filters and dependencies · P1
 
+**Partly implemented:** the search by title, ticket or branch on the Board and in the task list of the Thread, with its count, its clear action and its empty state. To do: the compact list and the sort by dependents.
+
 - Switching between cards and list preserves scope, order, folds, selection and the top visible task. In a row, keep title, project, wait reason, age and next action visible. Move progress and counts into details first. Keep the card's safety rules in both layouts.
 - Keep the project picker searchable. Separate filter choices from project creation. Constrain the menu to the available height with a scrolling result list, visible search and reachable footer. Distinguish project counts from active task counts. A project with zero active tasks stays selectable.
 - Search within the current scope by title, ticket or branch. Display the filtered count and a clear action. When a multi-project task matches several branches of the tree, open the same task from any match.
@@ -107,7 +109,7 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 
 ### R1 · One verdict across entry points · P0
 
-**Partly implemented:** one rule for the Board, the task list, the Thread and the review, first blocker included. To do: revalidate the revision when submitting.
+**Partly implemented:** one rule for the Board, the task list, the Thread, the review and the command palette, first blocker included. To do: revalidate the revision when submitting.
 
 Match the verdict to the pending review, run and code revision. The Board, compact list, Thread, queue, palette and keyboard all apply the same rules.
 
@@ -168,6 +170,8 @@ Keep the next useful action visible while install instructions scroll. When no s
 On service failure, lead with a remedy supported by the diagnostic. For a known invalid YAML location, show the relative file and line, offer to open the file, then retry. For an unknown failure, keep the exact message accessible. Only offer a log link when the app can open it. Preserve the chosen root on retry.
 
 ### N2 · Projects and search · P1
+
+**Partly implemented:** `Ctrl+K`, its results and the actions after `>`. To do: the counts of the Projects page that open the Board, and the “+” of a project row.
 
 - In Projects, let a count open the corresponding scoped Board group. Returning restores the expanded tree, query and row. Keep the full wait reason available on focus when a row truncates it.
 - Reserve the project row's “+” for creating a task in that project. Keep adding a project and changing its settings separately named. A new task from a group shows which projects it covers before launch.

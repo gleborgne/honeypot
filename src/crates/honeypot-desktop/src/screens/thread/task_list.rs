@@ -6,10 +6,11 @@ use gpui_kit::*;
 use honeypot_core::TaskId;
 
 use super::task_item::task_item;
-use super::{board, tasks_folded};
+use super::tasks_folded;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::list_heading;
+use crate::screens::task_filter::{self, is_open};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -29,13 +30,13 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 
 /// The tasks on screen, from top to bottom.
 fn listed(shell: &Shell, window: &Window) -> Vec<TaskId> {
-    let board = board(shell, true);
+    let board = task_filter::filtered(shell);
     let rows = if tasks_folded(window) {
         in_rail(shell, &board)
     } else {
         GROUPS
             .into_iter()
-            .filter(|group| prefs::group_open(*group))
+            .filter(|group| is_open(shell, &board, *group))
             .flat_map(|group| board.rows(group).to_vec())
             .collect()
     };
@@ -104,7 +105,7 @@ fn reveal(shell: &mut Shell, board: &Board) {
         return;
     };
     shell.thread.reveal = false;
-    if !prefs::group_open(row.group) {
+    if !is_open(shell, board, row.group) {
         return;
     }
     let at = board
@@ -123,14 +124,18 @@ fn reveal(shell: &mut Shell, board: &Board) {
         .filter(|group| !board.rows(*group).is_empty())
         .map(|group| {
             let rows = board.rows(group).len();
-            1 + if prefs::group_open(group) { rows } else { 0 }
+            1 + if is_open(shell, board, group) {
+                rows
+            } else {
+                0
+            }
         })
         .sum();
     shell.thread.list_scroll.scroll_to_item(above + 1 + at);
 }
 
 pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) -> Div {
-    let board = board(shell, true);
+    let board = task_filter::filtered(shell);
     reveal(shell, &board);
     let selected = shell.cockpit.selected.clone();
     let item = |row: &Row, cx: &mut Context<Shell>| {
@@ -158,6 +163,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
         // counts one child per title.
         let over = |group| matches!(group, Group::DoneToday | Group::DoneEarlier | Group::Closed);
         let cut = over(group) && above.is_some_and(|above| !over(above));
+        let open = is_open(shell, &board, group);
         let title = div()
             .flex_none()
             .when(above.is_some(), |title| title.pt_2())
@@ -167,16 +173,20 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                     .border_t_1()
                     .border_color(c(theme::BORDER_STRONG))
             })
-            .child(list_heading(group, rows.len(), cx));
+            .child(list_heading(group, rows.len(), open, cx));
         list = list.child(title);
         above = Some(group);
-        if prefs::group_open(group) {
+        if open {
             for row in rows {
                 list = list.child(item(row, cx));
             }
         }
     }
+    if shell.filter.is_on() && board == Board::default() {
+        list = list.child(task_filter::none(shell, cx).pt_4());
+    }
     let later = (!board.later.is_empty()).then(|| {
+        let open = is_open(shell, &board, Group::Later);
         let mut drafts = div()
             .id("task-list-later")
             .flex()
@@ -199,11 +209,11 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
             .border_t_1()
             .border_color(c(theme::BORDER_STRONG))
             .child(
-                list_heading(Group::Later, board.later.len(), cx)
+                list_heading(Group::Later, board.later.len(), open, cx)
                     .h(px(44.))
                     .px_4(),
             )
-            .children(prefs::group_open(Group::Later).then_some(drafts))
+            .children(open.then_some(drafts))
     });
     frame(shell, width, cx)
         .child(
@@ -230,6 +240,12 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                         cx.notify();
                     })),
                 ),
+        )
+        .child(
+            task_filter::field(shell, &board, cx)
+                .flex_none()
+                .px_3()
+                .pb_2(),
         )
         .children(
             prefs::point_pin()

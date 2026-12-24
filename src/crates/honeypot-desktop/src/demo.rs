@@ -134,6 +134,17 @@ const OWN: &[(&str, &str)] = &[
     // The error banner with its detail, and the tasks put away.
     ("banner", "board"),
     ("board-closed", "board"),
+    // The command palette, and the words that filter the tasks.
+    ("palette", "board"),
+    ("palette-search", "board"),
+    ("palette-long", "board"),
+    ("palette-none", "board"),
+    ("palette-actions", "thread"),
+    ("palette-review", "review"),
+    ("board-filter", "board"),
+    ("board-filter-none", "board"),
+    ("thread-filter", "thread"),
+    ("thread-filter-none", "thread"),
     ("thread-closed", "thread"),
     // Decide fast and safely: the decision card on the task screen, the review asking for
     // changes.
@@ -317,6 +328,18 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             if name == "thread-closed" {
                 shell.open_task(&task, window, cx);
             }
+        }
+        "palette" => crate::screens::command_palette::demo(shell, "", window, cx),
+        "palette-search" => crate::screens::command_palette::demo(shell, "a", window, cx),
+        "palette-long" => crate::screens::command_palette::demo(shell, "4812", window, cx),
+        "palette-none" => crate::screens::command_palette::demo(shell, "zzz", window, cx),
+        "palette-actions" | "palette-review" => {
+            crate::screens::command_palette::demo(shell, ">", window, cx)
+        }
+        "board-filter" | "thread-filter" => shell.filter.write("a", window, cx),
+        "board-filter-none" | "thread-filter-none" => {
+            shell.set_project(Some("honeypot".into()), window, cx);
+            shell.filter.write("zzz", window, cx)
         }
         name if name.starts_with("thread-") => {
             crate::screens::thread::demo(shell, name, window, cx)

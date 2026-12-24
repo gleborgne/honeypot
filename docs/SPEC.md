@@ -541,6 +541,17 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 - **Global** kanban (all projects) or **per project**.
 - Each task keeps the history of its runs.
 
+### Command palette and quick task filter
+
+**Implemented.**
+
+- **`Ctrl+K`** (`Cmd+K` on macOS), or the Search button of the header, opens the palette from every screen. The key can be changed like the others. In a terminal that has the keyboard, `Ctrl+K` stays with the terminal; the button still works.
+- It finds tasks (closed ones included) by title, ticket number or branch, projects and groups, agents, and documents. Each result shows its kind and its scope. With nothing typed, it lists the open tasks, the last changed first. It shows 50 results at most and says how many are left out.
+- Arrows choose, Enter opens, Escape closes and gives the keyboard back to where it was. **Opening a result never approves, publishes or deletes anything.** A project or a group opens the Board filtered on it.
+- **`>`** lists the actions of the open task (launch, resume, pause, open the review, approve, open in the IDE or a terminal, close…), then the ones that need no task: new task, theme, pages. Each action is the one of the usual button, with its confirmation. The first line never approves. An approval follows the rule of the verdict, and is refused when the request on screen is no longer the one that waits. A question or a permission request is answered on its card, where it can be read in full.
+- **Quick filter**: a field on the Board and on the task list of the Thread, the same words for both. It keeps the tasks whose title, ticket or branches hold every word, within the chosen project or group. Groups and counts follow it. It shows the number of tasks kept and a button to clear it; with no match, it names the words and the scope and offers “Clear the filters”.
+- While words filter, the folded groups open, for as long as the words stay. “For later” opens by itself only when nothing else matches.
+
 ### Board and decision queue **[Later]**
 
 - Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible. If a new digest would push the first row's actions below the fold, start it collapsed to a dated line (§17). Respect a manual choice for that digest.
@@ -649,7 +660,7 @@ Both start from a message the human picks in the conversation of an agent, or in
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
 - **"Approve and close"**, next to "Review" on a task whose last review waits: approves without opening the review, waits for the end of the run, then closes, after the same confirmation. When steps are left after the review (push, PR…), the button is **"Approve"**: the run goes on and the task stays open.
   Both stay available when no agent reviewed the work, with the words "No review verdict."; they give way to "See blocker" when the reviewer agent asks for changes.
-  The Board, the task list and the Thread share this one rule. An approval of the reviewer agent no longer counts when the code changed since; a request for changes stays until a new verdict. Any new place that approves, such as the command palette, must use it too.
+  The Board, the task list, the Thread and the command palette share this one rule. An approval of the reviewer agent no longer counts when the code changed since; a request for changes stays until a new verdict. Any new place that approves must use it too.
 - A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
 - Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
 - Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
@@ -822,8 +833,6 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 
 #### P1 — Supervise several tasks and review the result
 
-- **Global command palette (`Ctrl+K`) & quick task filter**: jump from anywhere to a task, project, agent, document, or action (launch, approve, open in IDE, switch theme); fast text filter on the Board and Thread task list.
-  Include ticket numbers, branches and closed tasks in search results. Use `>` to list actions for the selection. Respect terminal shortcuts and the normal confirmation rules.
 - **Decision queue and dependency counts** (§8). Work through pending requests in the current filter and see which tasks depend on the result.
 - **Richer diff view**: comments on a range of lines (those on a line or a file are done, §8), and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
   On the next pass, offer the changes since the previous review.
