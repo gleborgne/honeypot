@@ -63,6 +63,7 @@ impl Shell {
         if self.new_task.is_open() {
             self.new_task.fill(&self.store);
         }
+        crate::screens::command_palette::reload(self, cx);
         match self.route.clone() {
             Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
             Route::Review(task) => self.review.reload(&task, &mut self.store),

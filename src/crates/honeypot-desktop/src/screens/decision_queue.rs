@@ -14,9 +14,8 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId, TaskId};
 use jiff::Timestamp;
 
-use crate::app::{Route, Shell};
-use crate::prefs;
-use crate::screens::board;
+use crate::app::{NavTarget, Route, Shell};
+use crate::screens::{board, task_filter};
 use honeypot_client::{ControlAction, Decision};
 use honeypot_ui::i18n::tr;
 use honeypot_view::board::Group;
@@ -29,10 +28,34 @@ pub use page::{bar, render, summary};
 /// The second half of a double click must not answer the request that just came.
 const SETTLE: Duration = Duration::from_millis(400);
 
+/// What limits the tasks of the Board: a project or a group, and the words typed.
+struct Filter {
+    project: Option<ProjectId>,
+    group: Option<GroupId>,
+    words: String,
+}
+
+impl Filter {
+    fn of(shell: &Shell) -> Self {
+        Self {
+            project: shell.project.clone(),
+            group: shell.group.clone(),
+            words: shell.filter.query.clone(),
+        }
+    }
+
+    /// Changes places with the filter of the app. The field of the words does not follow.
+    fn swap(&mut self, shell: &mut Shell) {
+        std::mem::swap(&mut self.project, &mut shell.project);
+        std::mem::swap(&mut self.group, &mut shell.group);
+        std::mem::swap(&mut self.words, &mut shell.filter.query);
+    }
+}
+
 struct Visit {
     queue: Queue,
     /// The filter and the open task of the start, put back at the end.
-    filter: (Option<ProjectId>, Option<GroupId>),
+    filter: Filter,
     selected: Option<TaskId>,
     /// When the item on screen came.
     shown_at: Instant,
@@ -127,12 +150,21 @@ pub fn start(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     shell.queue.visit = Some(Visit {
         seen: items.first().map(|item| item.task.clone()),
         queue: Queue::new(items),
-        filter: (shell.project.clone(), shell.group.clone()),
+        filter: Filter::of(shell),
         selected: shell.cockpit.selected.clone(),
         shown_at: Instant::now(),
         drawn: None,
     });
     shell.go(Route::Decisions, window, cx);
+}
+
+/// How many tasks a visit started now would go through. None is offered during a visit, nor in the
+/// Configuration, where the project is the one being edited.
+pub fn waiting(shell: &Shell) -> usize {
+    if shell.queue.is_open() || NavTarget::of(&shell.route) == NavTarget::Config {
+        return 0;
+    }
+    task_filter::filtered(shell).your_turn.len()
 }
 
 /// Another item is on screen: at its top, with the keyboard on its title.
@@ -171,7 +203,10 @@ pub fn leaving(shell: &mut Shell, to: &Route, window: &mut Window, cx: &mut Cont
     let Some(visit) = shell.queue.visit.take() else {
         return;
     };
-    (shell.project, shell.group) = visit.filter;
+    if shell.filter.query != visit.filter.words {
+        shell.filter.write(&visit.filter.words, window, cx);
+    }
+    (shell.project, shell.group) = (visit.filter.project, visit.filter.group);
     let counts = visit.queue.counts();
     if counts != Counts::default() {
         shell.queue.last = Some(counts);
@@ -180,10 +215,11 @@ pub fn leaving(shell: &mut Shell, to: &Route, window: &mut Window, cx: &mut Cont
     if let Some(task) = visit.selected.filter(kept) {
         shell.cockpit.select(&task, &mut shell.store, window, cx);
     }
-    if *to != Route::Board || !prefs::group_open(Group::YourTurn) {
+    let board = board::visible(shell);
+    if *to != Route::Board || !task_filter::is_open(shell, &board, Group::YourTurn) {
         return;
     }
-    let listed: Vec<TaskId> = board::visible(shell)
+    let listed: Vec<TaskId> = board
         .rows(Group::YourTurn)
         .iter()
         .map(|row| row.task.id.clone())
@@ -232,20 +268,17 @@ fn take_arrivals(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>
 
 /// Reads again what waits, in the filter of the visit.
 pub fn sync(shell: &mut Shell) {
-    let Some(filter) = shell.queue.visit.as_ref().map(|v| v.filter.clone()) else {
+    let Some(mut visit) = shell.queue.visit.take() else {
         return;
     };
     let now = Timestamp::now();
-    let filter = (
-        std::mem::replace(&mut shell.project, filter.0),
-        std::mem::replace(&mut shell.group, filter.1),
-    );
+    visit.filter.swap(shell);
     let visible = pending(&board::visible(shell), &shell.store.inbox, now);
-    (shell.project, shell.group) = filter;
-    let open = pending(&board::all(shell), &shell.store.inbox, now);
-    if let Some(queue) = shell.queue.queue_mut() {
-        queue.sync(visible, &open);
-    }
+    visit.filter.swap(shell);
+    let all = task_filter::board_of(shell, None);
+    let open = pending(&all, &shell.store.inbox, now);
+    visit.queue.sync(visible, &open);
+    shell.queue.visit = Some(visit);
 }
 
 // ---------------------------------------------------------------- the answers

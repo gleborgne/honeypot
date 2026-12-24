@@ -9,13 +9,12 @@ use std::collections::HashSet;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use honeypot_core::TaskId;
-use jiff::Timestamp;
 
 use crate::app::Shell;
 use crate::prefs;
+use crate::screens::task_filter::{self, is_open};
 use crate::screens::task_tip::with_task_tip_under;
 use crate::screens::{concierge, decision_queue, new_task, row_actions};
-use honeypot_client::Links;
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -59,25 +58,14 @@ impl Default for BoardState {
     }
 }
 
-/// The tasks the Board shows, filtered and in order. Whatever goes through "what is on the Board"
-/// reads it here, so that a new filter counts everywhere.
+/// The tasks the Board shows, in its order: the ones the filters keep, sorted as chosen. The queue
+/// of the decisions follows it.
 pub fn visible(shell: &Shell) -> Board {
-    let mut board = in_groups(shell, shell.only().as_ref());
+    let mut board = task_filter::filtered(shell);
     if prefs::your_turn_sort() == Sort::Unblocks {
         sort_by_held(&mut board.your_turn, &shell.store.board);
     }
     board
-}
-
-/// Every task, whatever the filter.
-pub fn all(shell: &Shell) -> Board {
-    in_groups(shell, None)
-}
-
-fn in_groups(shell: &Shell, only: Option<&Links>) -> Board {
-    let store = &shell.store;
-    let now = Timestamp::now();
-    honeypot_view::board::board(&store.board, &store.tasks, &store.inbox, only, now)
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
@@ -98,7 +86,14 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(board.title()),
         )
-        .child(shell.project_filter(true, cx));
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(task_filter::field(shell, &board, cx).w(px(300.)))
+                .child(shell.project_filter(true, cx)),
+        );
     // Under the title, and in the same child of the page: the ruler counts them.
     let head = div()
         .flex()
@@ -107,7 +102,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(head)
         .children(decision_queue::summary(shell, cx));
 
-    let first = if prefs::group_open(Group::YourTurn) {
+    let first = if is_open(shell, &board, Group::YourTurn) {
         let cards = board.rows(Group::YourTurn).len();
         cards.min(usize::from(cards::columns(content)))
     } else {
@@ -142,7 +137,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             continue;
         }
         let tools = (group == Group::YourTurn).then(|| your_turn_tools(shell, rows, cx));
-        let body = prefs::group_open(group).then(|| match group {
+        let open = is_open(shell, &board, group);
+        let body = open.then(|| match group {
             Group::DoneToday | Group::DoneEarlier | Group::Closed => {
                 table(shell, rows, content, cx)
             }
@@ -162,7 +158,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                         .gap_x_4()
                         .gap_y_2()
                         .child(
-                            group_heading(group, rows.len(), cx).text_size(theme::text_heading()),
+                            group_heading(group, rows.len(), open, cx)
+                                .text_size(theme::text_heading()),
                         )
                         .children(tools),
                 )
@@ -227,7 +224,11 @@ fn your_turn_tools(shell: &Shell, rows: &[Row], cx: &mut Context<Shell>) -> Div 
 }
 
 fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let text = if shell.only().is_some() {
+    if shell.filter.is_on() {
+        return task_filter::none(shell, cx).py(px(80.));
+    }
+    let only = shell.only().is_some();
+    let text = if only {
         tr("ui.board.empty.filtered")
     } else {
         tr("ui.board.empty.title")
@@ -248,6 +249,7 @@ fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             ))
             .on_click(cx.listener(|this, _, window, cx| new_task::open(this, window, cx))),
         )
+        .children(only.then(|| task_filter::clear_button(cx)))
 }
 
 // ---------------------------------------------------------------- shared pieces

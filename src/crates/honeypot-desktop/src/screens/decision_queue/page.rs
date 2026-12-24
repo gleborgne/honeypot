@@ -7,8 +7,8 @@ use honeypot_core::{ExecutionId, TaskId};
 
 use super::{is_elsewhere, pass, revisit, sent_id, take_arrivals};
 use crate::app::{CloseDialog, Route, Shell};
-use crate::screens::board;
 use crate::screens::decisions::{self, sending};
+use crate::screens::{board, task_filter};
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -286,7 +286,7 @@ fn note(mark: AppIcon, text: SharedString) -> Div {
 }
 
 fn row_of(shell: &Shell, task: &TaskId) -> Option<Row> {
-    let board = board::all(shell);
+    let board = task_filter::board_of(shell, None);
     board.your_turn.into_iter().find(|row| &row.task.id == task)
 }
 

@@ -62,7 +62,8 @@ a task) but it is never the default path. When in doubt, remove what invites the
 ## Navigation
 
 The header has the logo, a three-way switch (icon + label at every width) and, on the right, the
-service chip (only when the service has a problem), the settings, "Add a point" and "New task" icon buttons.
+service chip (only when the service has a problem), the "Search everywhere", settings, "Add a point"
+and "New task" icon buttons.
 
 | Entry | Route | Content |
 |---|---|---|
@@ -77,6 +78,21 @@ details of a run are reached from a task; they are not header entries.
 For the tasks, a project or a group is a label and a filter. The filter shows the tree of the groups,
 with a search. It sits on the Board, on top of the task list of the Thread, and in the Configuration
 (agents, orchestrations, chats), where only a project can be chosen.
+
+Beside it, on the Board and in the task list, a **search field** keeps the tasks whose title, ticket or
+branch holds the words typed. Once words are typed, it shows the number of tasks and a clear button. With
+no match, the empty state names the words and the scope, above "Clear the filters". Folded into its rail,
+the list shows a magnifier in `link` colour while words filter. The filter is one state
+(`screens/task_filter.rs`): a screen asks `task_filter::filtered`, it never filters by itself.
+
+## Command palette
+
+- Ctrl+K or the magnifier of the header. A panel 680px wide whose top stays in place while the list grows
+  and shrinks; the page stays visible under the scrim.
+- One line per result: icon of its kind, name, then in `text_meta` what matched (ticket, branch), the
+  scope and "Closed"; the kind in a tag on the right. The letters found are bold on a light `accent`.
+- The keyboard stays in the field. Up and Down move the chosen line (`surface_muted`), Enter opens it.
+- `>` lists actions instead. The first line is never one that approves.
 
 ## Adding points
 
@@ -116,6 +132,21 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   a launch icon), then the tasks the agents propose. The age reads "just now" or "5 min ago", never
   a bare count of seconds: nothing runs, so nothing must look like a stopwatch.
 - Tasks stopped together offer one "resume all" button.
+- The heading of **Your turn** ends with the order of the cards (two choices, only when a task holds
+  others) and the primary button "Work through N tasks".
+- A card that holds other tasks says so in one quiet line above its progress. A click lists them.
+
+## Decision queue
+
+- One request at a time, in a centred column of a readable width (nothing else would fill it), on its usual card. Nothing competes with it: the
+  title is the position ("Task 2 of 8 · request 1 of 3"), "Pass" and "open the task" stay at the top
+  right, away from the answers.
+- Under the card, quieter: the alerts of the task, what an approval starts, the tasks that wait.
+- The keyboard goes to the title with each request, never to an answer. For 400 ms after a request
+  comes, the answers do not take a click: it may be the end of a double click.
+- While an answer is on its way its card says so and its buttons are off. An error is written on the
+  card, above the buttons.
+- On the task, its details or its review, an `accent` bar under the header leads back to the queue.
 
 ## Projects
 
@@ -152,7 +183,7 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 ## Thread
 
 - Left to right: the task list, the agents of the open task, the main area.
-- **Task list**: the project filter, then the groups of the Board, with the same folds, and the
+- **Task list**: the project filter and the search field, then the groups of the Board, with the same folds, and the
   drawer **For later** at the bottom. J / K move to the next or previous task of the open groups.
   Folded into its rail, the list shows the tasks in progress and the open one.
   **The more a task needs the human, the more room it takes.** Your turn: a card with an `accent`
@@ -487,7 +518,8 @@ The values of HoneyPot's own themes; an imported one may change them.
   disabled element sets `.tab_stop(false)`. Tab / Shift+Tab move between them (gpui-kit root);
   Enter and Space fire `on_click`.
 - **App shortcuts** live in Configuration → Keyboard shortcuts. Each can be reassigned or
-  disabled. Defaults are Ctrl+N for a new task, Ctrl+1 … Ctrl+4 for navigation, Alt+N for point
+  disabled. Defaults are Ctrl+N for a new task, Ctrl+1 … Ctrl+4 for navigation, Ctrl+K for the
+  palette (a terminal that has the keyboard keeps it), Alt+N for point
   capture and Ctrl+Enter to save in the point editor. Use Cmd for Ctrl on macOS. Esc closes
   the top dialog. Text editing and screen-specific commands keep their local bindings.
 - **Screen shortcuts.** A screen that wants its own keys (A/R to approve or reject, J/K to move):

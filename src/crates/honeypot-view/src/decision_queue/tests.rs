@@ -274,3 +274,22 @@ fn it_follows_the_board_its_filter_and_its_order() {
     );
     assert!(of(Some("inwink-ui")).len() < all.len());
 }
+
+#[test]
+fn the_words_typed_on_the_board_limit_the_queue() {
+    let client = MockClient::new();
+    let (tasks, inbox) = (client.board().unwrap(), client.inbox().unwrap());
+    let (cards, now) = (client.kanban().unwrap(), Timestamp::now());
+    let all = crate::board::board(&tasks, &cards, &inbox, None, now);
+    let title = all.your_turn[1].task.title.clone();
+    let some = crate::task_filter::narrow(all.clone(), &title);
+    let mut queue = Queue::new(pending(&some, &inbox, now));
+    assert_eq!(place(&queue).1, some.your_turn.len());
+    assert!(some.your_turn.len() < all.your_turn.len());
+    // What the words hide is still open: it is neither settled elsewhere nor new.
+    queue.sync(pending(&some, &inbox, now), &pending(&all, &inbox, now));
+    let counts = queue.counts();
+    assert_eq!((counts.elsewhere, counts.new), (0, 0));
+    let none = crate::task_filter::narrow(all, "no such task");
+    assert!(pending(&none, &inbox, now).is_empty());
+}

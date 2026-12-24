@@ -114,6 +114,11 @@ pub struct ThreadState {
 }
 
 impl ThreadState {
+    /// The folders where the open task works, as last read.
+    pub fn places(&self) -> &[TaskPlace] {
+        &self.places
+    }
+
     pub fn new(cx: &mut Context<Shell>) -> Self {
         Self {
             task: None,

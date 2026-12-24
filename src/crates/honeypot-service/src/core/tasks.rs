@@ -25,6 +25,16 @@ impl TaskRuntime {
         lock(&self.journal).state().clone()
     }
 
+    /// The name and the title of each document.
+    pub fn document_titles(&self) -> Vec<(String, String)> {
+        let journal = lock(&self.journal);
+        let documents = &journal.state().documents;
+        documents
+            .iter()
+            .map(|(name, d)| (name.clone(), d.title.clone()))
+            .collect()
+    }
+
     /// How many documents the task has, their items, and those of its plans only.
     pub fn documents_summary(&self) -> (usize, ItemCounts, ItemCounts) {
         let journal = lock(&self.journal);

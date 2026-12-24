@@ -68,6 +68,11 @@ pub struct BoardTask {
     pub closed_at: Option<Timestamp>,
     #[serde(default)]
     pub documents: DocumentsBrief,
+    #[serde(default)]
+    pub document_names: Vec<DocumentName>,
+    /// Every branch its runs worked on, also once it is closed.
+    #[serde(default)]
+    pub branches: Vec<String>,
     /// Items of the plans, or steps of the running recipe or of the agent that works alone;
     /// `None` when nothing says it.
     #[serde(default)]
@@ -104,6 +109,13 @@ impl BoardTask {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Scheduled {
     pub at: Timestamp,
+}
+
+/// A document of a task, to find it and open it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DocumentName {
+    pub name: String,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]

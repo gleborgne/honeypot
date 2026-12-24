@@ -545,7 +545,7 @@ fn approve_tip(decision: &Decision) -> SharedString {
 }
 
 /// The label of an answer button.
-fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
+pub fn choice_label(decision: &Decision, choice: Choice) -> SharedString {
     let agent = agent_of(decision).unwrap_or_default();
     match choice {
         Choice::AllowOnce => tr("ui.inbox.permission.once"),
