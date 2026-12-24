@@ -6,6 +6,7 @@ use super::controls::{mono, page_card, row, toggle};
 use super::requests::{change_root, save, set_language};
 use crate::app::Shell;
 use crate::screens::onboarding;
+use crate::screens::startup_switch::startup_switch;
 use crate::service_process::ServiceState;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -139,7 +140,7 @@ pub(super) fn service_card(
                 ),
             ),
     );
-    card.child(
+    card.children(startup_switch(cx)).child(
         div().flex().child(
             button_with_icon(
                 "global-guide",

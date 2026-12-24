@@ -64,6 +64,8 @@
 //! The `dialog-*` names that open a settings or catalog screen are aliases of that screen's
 //! demo (`dialog-revoke-permission` is `project-revoke`).
 //!
+//! `--background` opens no window, only the tray icon: how the app starts with the session.
+//!
 //! `--window 1280x760` sets the initial window size in logical pixels (dev aid, to capture the
 //! screens at several sizes). Without it the window opens at 1360x860.
 
@@ -73,6 +75,7 @@
 
 mod app;
 mod appearance;
+mod autostart;
 mod code_colors;
 mod conversation_commands;
 mod demo;
@@ -81,6 +84,7 @@ mod focus;
 mod harness_check;
 mod harness_models;
 mod identity;
+mod instance;
 mod notify;
 mod opener;
 mod prefs;
@@ -142,6 +146,16 @@ struct Args {
     task: Option<String>,
     execution: Option<String>,
     window: Option<(f32, f32)>,
+    /// `--background`: started with the session, without a window.
+    background: bool,
+}
+
+impl Args {
+    /// Whether this run only shows the running app when there is one. Not a demo, nor a run asked
+    /// for another service or a given screen.
+    fn is_plain(&self) -> bool {
+        !self.mock && self.url.is_none() && self.screen.is_none() && self.task.is_none()
+    }
 }
 
 /// Parses `<W>x<H>` (e.g. `1280x760`) into a width and a height.
@@ -158,6 +172,7 @@ fn parse_args() -> Args {
         match arg.as_str() {
             "--mock" => args.mock = true,
             "--quiet" => quiet::turn_on(),
+            autostart::BACKGROUND => args.background = true,
             "--url" => args.url = it.next(),
             "--token" => args.token = it.next(),
             "--lang" => args.lang = it.next(),
@@ -278,6 +293,17 @@ fn init_language(lang: Option<&str>) {
 fn main() {
     identity::declare();
     let mut args = parse_args();
+    let instance = if args.is_plain() {
+        let Some(instance) = instance::claim(!args.background) else {
+            return;
+        };
+        Some(instance)
+    } else {
+        None
+    };
+    if args.mock || quiet::is_on() {
+        autostart::keep_in_memory();
+    }
     init_language(args.lang.as_deref());
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = demo::startup_service(args.screen.as_deref());
@@ -346,7 +372,12 @@ fn main() {
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
     // Without a tray (quiet mode, some Linux desktops), closing the window ends the app.
-    let has_tray = !quiet::is_on() && tray::is_shown();
+    let has_tray = !quiet::is_on() && tray::is_shown(args.background);
+    // Without its folder the app has nothing to do in the background: the guide opens. A check has
+    // no tray icon, and stays without a window all the same.
+    let hidden = args.background
+        && (has_tray || quiet::is_on())
+        && service_process::root_is_known(service_process::data_layout().as_ref());
     let quit_mode = if has_tray {
         QuitMode::Explicit
     } else {
@@ -381,17 +412,21 @@ fn main() {
                 window,
             });
 
+            if let Some(instance) = instance {
+                instance.on_opened_again(show_window, cx);
+            }
+
             if !has_tray {
                 cx.on_app_quit(move |_| {
                     on_quit.shutdown_managed();
                     async {}
                 })
                 .detach();
-                show_window(cx);
-                return;
+            } else {
+                tray::start(show_window, move |cx| quit(&on_quit, cx), cx);
             }
-
-            tray::start(show_window, move |cx| quit(&on_quit, cx), cx);
-            show_window(cx);
+            if !hidden {
+                show_window(cx);
+            }
         });
 }

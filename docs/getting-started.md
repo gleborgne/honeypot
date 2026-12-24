@@ -14,6 +14,12 @@ The installer is unsigned, so Windows may show “Windows protected your PC”.
 Run the new installer to update. Uninstalling keeps your data in `%LOCALAPPDATA%\HoneyPot`
 and leaves your configuration folder in place.
 
+## Start with your session
+
+Turn on "Start HoneyPot when you sign in to your computer" in the first-launch guide, or later in
+Configuration → This machine. HoneyPot then starts without a window: open it from its icon next to
+the clock, or from the Start menu. On a Linux desktop without tray icons, the window opens.
+
 ## Linux
 
 For Ubuntu 22.04 or later and Debian 12 or later on x64, run this from your downloads

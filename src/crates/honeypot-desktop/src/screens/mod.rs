@@ -41,6 +41,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod side_edge;
 pub mod sign_in;
+mod startup_switch;
 pub mod task_filter;
 pub mod task_tip;
 pub mod thread;

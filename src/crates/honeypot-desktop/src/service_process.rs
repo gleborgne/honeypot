@@ -522,7 +522,7 @@ pub fn data_layout() -> Option<DataLayout> {
 }
 
 /// `HONEYPOT_ROOT`, or a root folder saved in the machine settings.
-fn root_is_known(layout: Option<&DataLayout>) -> bool {
+pub fn root_is_known(layout: Option<&DataLayout>) -> bool {
     if std::env::var_os("HONEYPOT_ROOT").is_some_and(|v| !v.is_empty()) {
         return true;
     }

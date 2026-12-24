@@ -1,4 +1,4 @@
-//! Step 4 of the guide: the look of the app, and when it calls the person.
+//! Step 4 of the guide: the look of the app, when it calls the person and when it starts.
 
 use gpui_kit::*;
 
@@ -10,6 +10,7 @@ use crate::notify::{Notifier, OsNotifier, Toast};
 use crate::quiet;
 use crate::screens::appearance::picture;
 use crate::screens::global_settings::{save, toggle};
+use crate::screens::startup_switch::startup_switch;
 use honeypot_client::NotificationSettings;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
@@ -84,7 +85,10 @@ pub(super) fn render(
             tr("ui.guide.tastes.lead"),
         ))
         .child(looks(cx))
-        .child(calls(shell, cx));
+        .child(calls(shell, cx))
+        .children(startup_switch(cx).map(|switch| {
+            part("ui.guide.tastes.startup").child(card().px_4().py_3().child(switch))
+        }));
     let next = onward(tr("ui.guide.next"), BtnKind::Primary)
         .on_click(cx.listener(|shell, _, _, cx| go(shell, Step::Ready, cx)));
     let foot = footer()

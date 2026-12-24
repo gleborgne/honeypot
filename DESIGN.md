@@ -414,6 +414,8 @@ first task.
   before the person says so.
 - **Only what can work is offered.** The lists hold the tools that are installed and signed in;
   the concierge's list leaves out those that cannot run it.
+- **Starting with the session is off until the person asks.** The switch is in the step "tastes"
+  and in the machine settings, with the same words. The app then opens without a window.
 - Demos: `--mock --screen onboarding`, and `onboarding-…` with `tools-found`, `tools-missing`,
   `installing`, `sign-in`, `setup-failed`, `root`, `root-existing`, `projects`, `projects-none`,
   `tastes`, `ready`, `ready-none`, `again`.
