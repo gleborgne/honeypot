@@ -166,6 +166,7 @@ const OWN: &[(&str, &str)] = &[
     // Calm task screen: a task not started, the activity summary, the raw log filtered, and
     // the confirmation of "Stop".
     ("task-not-started", "cockpit"),
+    ("task-not-started-points", "cockpit"),
     ("task-activity", "cockpit"),
     ("task-log-filtered", "cockpit"),
     ("dialog-stop-steer", "cockpit"),
@@ -383,6 +384,17 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             crate::screens::description::demo_write(shell, &task, window, cx);
         }
         // A task never started, with no description: the invitation sits in its sheet.
+        "task-not-started-points" => {
+            let task = TaskId::from(TO_DO);
+            for text in [
+                "Garder le tri choisi quand on revient sur la page.",
+                "Montrer la flèche du tri sur la colonne.",
+            ] {
+                let _ = shell.store.client.add_point(&task, text, false, None);
+            }
+            shell.store.refresh();
+            shell.open_task(&task, window, cx);
+        }
         "task-not-started-options" => {
             let task = TaskId::from(TO_DO);
             shell.open_task(&task, window, cx);

@@ -190,6 +190,8 @@ pub struct Shell {
     pub close_task: Option<close_task::CloseTaskDialog>,
     /// "Delete the task" dialog: what would be lost, then the deletion.
     pub delete_task: Option<delete_task::DeleteTaskDialog>,
+    /// "Close all" or "Delete all" on a group of tasks: the question, then how it goes.
+    pub group_batch: Option<honeypot_view::group_actions::Batch>,
     /// The menu open in a form (who does the work, projects to add).
     pub open_menu: Option<pickers::Menu>,
     /// The search of the menus that show the tree of the groups.
@@ -269,6 +271,7 @@ impl Shell {
             remove_project: None,
             close_task: None,
             delete_task: None,
+            group_batch: None,
             open_menu: None,
             picker_search: link_picker::search_box(window, cx),
             picker_unfolded: HashSet::new(),
@@ -392,6 +395,9 @@ impl Shell {
             self.delete_task = None;
             return true;
         }
+        if crate::screens::group_actions::close(self) {
+            return true;
+        }
         if self.close_task.as_ref().is_some_and(|d| !d.busy) {
             self.close_task = None;
             return true;
@@ -417,7 +423,7 @@ impl Shell {
             || orchestrations::close_dialog(self)
             || settings::close_dialog(self, cx)
             || appearance::close_dialog(self)
-            || tree::close(self, cx)
+            || tree::close(self)
         {
             return true;
         }

@@ -5,10 +5,11 @@ use std::time::Duration;
 use crate::common::*;
 use honeypot_core::projection::{AgentLane, TranscriptItem, lanes, transcript};
 use honeypot_core::{
-    AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionStatus, HumanAnswer, StepState,
+    AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionStatus, HumanAnswer, SettingsChange,
+    StepState,
 };
 use honeypot_engine::messages::SentMessage;
-use honeypot_engine::{EngineError, Left, TaskSpec, WorkspaceMode};
+use honeypot_engine::{EngineError, Left, TaskSpec, WorkspaceMode, at_rest};
 
 const SOLO: &str = "
 name: solo
@@ -48,6 +49,56 @@ turns:
 resumed:
   - events: [{ type: message, text: Again. }]
 ";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_settings_of_a_finished_agent_are_known_and_changed() {
+    let f = Fixture::new(
+        &[("dev", "model: small\neffort: low")],
+        &[("solo", SOLO)],
+        None,
+    );
+    f.router.script("dev", ANSWERS);
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+    let run = Run { f, id };
+    run.quiet().await;
+    let rest = || at_rest(&run.f.journal(&run.id))[AGENT].clone();
+    let before = rest();
+    assert_eq!(before.model.as_deref(), Some("small"));
+    assert_eq!(before.effort.as_deref(), Some("low"));
+
+    let change = |model: &str| {
+        run.f.engine.change_settings_at_rest(
+            &run.id,
+            &run.f.folder_of(&run.id),
+            AGENT,
+            &SettingsChange {
+                model: Some(model.into()),
+                ..SettingsChange::default()
+            },
+        )
+    };
+    assert!(matches!(
+        change("--dangerous"),
+        Err(EngineError::InvalidSetting(_))
+    ));
+    change("large").unwrap();
+    let after = rest();
+    assert_eq!(after.model.as_deref(), Some("large"));
+    assert_eq!(after.effort.as_deref(), Some("low"));
+    assert_eq!(
+        run.f.engine.state(&run.id).map(|s| s.status()),
+        None,
+        "nothing starts"
+    );
+
+    run.write("Go on.").await;
+    run.said(AGENT, "Again.", 1).await;
+    run.quiet().await;
+    let sessions = run.f.router.sessions_of("dev");
+    assert_eq!(sessions[1].spec.model.as_deref(), Some("large"));
+}
 
 /// Resumed, it works until it is stopped.
 const HANGS_AFTER: &str = "

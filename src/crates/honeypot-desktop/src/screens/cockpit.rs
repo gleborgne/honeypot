@@ -29,9 +29,11 @@ mod message_bar;
 mod side_panel;
 mod steps;
 mod tabs;
+mod technical;
 
 pub use diff_tab::diff_row_element;
 use main_area::main_area;
+pub use technical::technical;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -295,7 +297,7 @@ pub fn message_reach(shell: &Shell) -> Reach {
     Reach {
         harness: crate::harness_check::normalize(&session.harness),
         state: session.conversation.clone(),
-        adjustable: session.live.is_some(),
+        adjustable: true,
         free_chat: false,
     }
 }

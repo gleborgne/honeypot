@@ -12,8 +12,8 @@ use axum::http::StatusCode;
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::projection::{ExecutionRef, ExecutionState, TaskRecord};
 use honeypot_core::{
-    AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionStatus, PlanStatus, ProjectId, RunOrigin,
-    StepId, StepState, TaskId,
+    AgentRunStatus, ExecutionEvent, ExecutionId, ExecutionStatus, PlanStatus, PlanStep, ProjectId,
+    RunOrigin, StepId, StepState, TaskId,
 };
 use honeypot_engine::artifacts::SUMMARY_MD;
 use honeypot_engine::runs::{MAX_RUN_DEPTH, MAX_RUNS};
@@ -123,6 +123,9 @@ pub(crate) struct StepsBrief {
     pub done: usize,
     pub total: usize,
     pub current: Option<String>,
+    /// All of them by name, when a plan or the agent gives them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<PlanStep>,
 }
 
 pub(crate) fn steps_brief(state: &ExecutionState) -> StepsBrief {
@@ -171,10 +174,17 @@ pub(crate) fn lone_agent_brief(core: &Core, record: &TaskRecord) -> Option<Steps
     } else {
         steps.current.saturating_sub(1).min(total)
     };
+    let mut named = steps.steps;
+    if over {
+        named
+            .iter_mut()
+            .for_each(|s| s.status = PlanStatus::Completed);
+    }
     Some(StepsBrief {
         done: done as usize,
         total: total as usize,
         current: steps.step.filter(|step| !over && !step.trim().is_empty()),
+        steps: named,
     })
 }
 

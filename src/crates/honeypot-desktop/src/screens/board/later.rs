@@ -76,7 +76,7 @@ pub(super) fn drawer(
                     .px(px(side))
                     .py_1()
                     .child(
-                        group_heading(Group::Later, rows.len(), open, cx)
+                        group_heading(Group::Later, rows.len(), open, None, cx)
                             .text_size(theme::text_heading()),
                     )
                     .children(

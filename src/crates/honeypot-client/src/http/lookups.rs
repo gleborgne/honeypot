@@ -73,6 +73,7 @@ impl HttpClient {
                 "mode": mode_name(options.mode),
                 "repos": repos,
                 "end": options.end,
+                "points": options.points,
             })),
         )?;
         Ok(())

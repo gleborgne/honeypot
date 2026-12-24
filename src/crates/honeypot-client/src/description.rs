@@ -173,6 +173,57 @@ pub fn without_images(text: &str) -> String {
     out.join("\n")
 }
 
+/// A piece of a text, as it is drawn to be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    Text(String),
+    /// Files of the task shown one after the other, with nothing between them.
+    Pictures(Vec<String>),
+}
+
+/// The file of a line that only shows a picture of the task.
+fn picture_line(line: &str) -> Option<&str> {
+    let (_, rest) = line.trim().strip_prefix("![")?.split_once("](")?;
+    let rest = rest.strip_prefix("./").unwrap_or(rest);
+    let file = rest.strip_prefix(ATTACHMENTS_DIR)?.strip_suffix(')')?;
+    (!file.is_empty() && !file.contains([')', ' '])).then_some(file)
+}
+
+/// The text cut where it shows pictures of the task on lines of their own. A picture inside a
+/// sentence or a block of code stays in the text.
+pub fn parts(text: &str) -> Vec<Part> {
+    let mut parts = Vec::new();
+    let mut words = String::new();
+    let mut in_code = false;
+    for line in text.lines() {
+        let fence = line.trim_start();
+        if fence.starts_with("```") || fence.starts_with("~~~") {
+            in_code = !in_code;
+        }
+        let Some(file) = picture_line(line).filter(|_| !in_code) else {
+            words.push_str(line);
+            words.push('\n');
+            continue;
+        };
+        if !words.trim().is_empty() {
+            parts.push(Part::Text(std::mem::take(&mut words)));
+        }
+        words.clear();
+        if let Some(Part::Pictures(files)) = parts.last_mut() {
+            files.push(file.to_owned());
+        } else {
+            parts.push(Part::Pictures(vec![file.to_owned()]));
+        }
+    }
+    if !words.trim().is_empty() {
+        parts.push(Part::Text(words));
+    }
+    parts
+}
+
+/// Start of the name of a picture that belongs to a point of the task (`screens/points`).
+pub const POINT_FILE: &str = "hp-point-";
+
 /// The text with every link to `old` pointing to `new` instead (a name already taken).
 pub fn rename_link(text: &str, old: &str, new: &str) -> String {
     text.replace(&image_link(old), &image_link(new)).replace(
@@ -252,6 +303,25 @@ pub fn prepare_image(media_type: &str, bytes: Vec<u8>) -> Result<ReadyFile, &'st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_on_their_own_lines_are_set_apart() {
+        let text = "Avant\n\n![a](attachments/a.png)\n\n![b](./attachments/b.png)\nAprès \
+                    ![c](attachments/c.png)\n```\n![d](attachments/d.png)\n```";
+        assert_eq!(
+            parts(text),
+            vec![
+                Part::Text("Avant\n\n".into()),
+                Part::Pictures(vec!["a.png".into(), "b.png".into()]),
+                Part::Text(
+                    "Après ![c](attachments/c.png)\n```\n![d](attachments/d.png)\n```\n".into()
+                ),
+            ]
+        );
+        assert!(parts(" \n").is_empty());
+        let web = "![x](https://example.com/x.png)";
+        assert_eq!(parts(web), vec![Part::Text(format!("{web}\n"))]);
+    }
 
     #[test]
     fn a_summary_leaves_the_image_lines_out() {

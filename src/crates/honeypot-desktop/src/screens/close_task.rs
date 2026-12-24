@@ -182,7 +182,7 @@ pub fn reopen(
     );
 }
 
-fn report_line(line: &ReleasedLine) -> Div {
+pub(super) fn report_line(line: &ReleasedLine) -> Div {
     let kind = tr(&format!("ui.close_task.kind.{}", line.kind));
     let (text, color, mark) = match line.outcome {
         ReleaseOutcome::Freed => (

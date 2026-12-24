@@ -1,0 +1,388 @@
+//! The menu "…" of a group of finished or closed tasks: "Close all", "Delete all". One question
+//! for the whole group, which says what would be lost; then the tasks go one after the other, and
+//! the dialog says what was kept or refused.
+
+use gpui_kit::*;
+use honeypot_core::TaskId;
+
+use crate::app::Shell;
+use crate::screens::pickers::{Menu, below, menu_box, toggle};
+use crate::screens::{close_task, delete_task, description, link_picker, task_filter, thread};
+use honeypot_client::board::DeletionPreview;
+use honeypot_client::{ClientError, ClientResult, ReleaseOutcome};
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Group;
+use honeypot_view::group_actions::{Batch, BatchTask, GroupAction, Outcome, group_actions};
+
+/// The button "…" of a group with its menu; `None` when the group offers nothing.
+pub fn more(shell: &Shell, group: Group, cx: &mut Context<Shell>) -> Option<Div> {
+    let actions = group_actions(group);
+    if actions.is_empty() {
+        return None;
+    }
+    let is_open = shell.open_menu == Some(Menu::Group(group));
+    let title = tr(group.title_key()).to_string();
+    let more = icon_button(
+        SharedString::from(format!("group-more-{group:?}")),
+        AppIcon::More,
+        trf("ui.group_actions.more", &[("group", title)]),
+        IconBtnKind::Ghost,
+    )
+    .on_click(cx.listener(move |this, _, _, cx| {
+        // The line under it folds the group.
+        cx.stop_propagation();
+        toggle(this, Menu::Group(group), cx);
+    }));
+    let menu = is_open.then(|| {
+        let items = actions.iter().map(|action| item(group, *action, cx));
+        below(menu_box("group-menu").w(px(220.)).children(items), true)
+    });
+    Some(div().relative().flex_none().child(more).children(menu))
+}
+
+fn item(group: Group, action: GroupAction, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let (id, sign, label) = match action {
+        GroupAction::Close => ("close", AppIcon::Archive, "ui.group_actions.close"),
+        GroupAction::Delete => ("delete", AppIcon::Trash, "ui.group_actions.delete"),
+    };
+    let row = link_picker::tree_row(format!("group-menu-{id}"), 0, sign, tr(label), "", true)
+        .min_h(px(38.))
+        .text_size(theme::text_body())
+        .on_click(cx.listener(move |this, _, window, cx| {
+            cx.stop_propagation();
+            this.open_menu = None;
+            ask(this, group, action, window, cx);
+            cx.notify();
+        }));
+    match action {
+        GroupAction::Close => row,
+        GroupAction::Delete => row.text_color(c(theme::DANGER)),
+    }
+}
+
+/// Asks about the tasks of the group the screen shows now: the filter applies.
+fn ask(
+    shell: &mut Shell,
+    group: Group,
+    action: GroupAction,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let board = task_filter::filtered(shell);
+    shell.group_batch = Batch::new(action, board.rows(group));
+    if action == GroupAction::Delete {
+        look(shell, window, cx);
+    }
+}
+
+/// Asks the service what each deletion would lose.
+fn look(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(batch) = &shell.group_batch else {
+        return;
+    };
+    let ids: Vec<TaskId> = batch.tasks.iter().map(|task| task.id.clone()).collect();
+    description::spawn(
+        shell,
+        window,
+        cx,
+        move |client| {
+            ids.into_iter()
+                .map(|id| {
+                    let preview = client.deletion_preview(&id);
+                    (id, preview)
+                })
+                .collect::<Vec<(TaskId, ClientResult<DeletionPreview>)>>()
+        },
+        |shell, previews, _, cx| {
+            // Closed meanwhile, or another question: its own tasks only.
+            let Some(batch) = shell.group_batch.as_mut().filter(|b| !b.started) else {
+                return;
+            };
+            for (id, preview) in previews {
+                match preview {
+                    Ok(preview) => {
+                        if let Some(task) = batch.tasks.iter_mut().find(|task| task.id == id) {
+                            task.preview = Some(preview);
+                        }
+                    }
+                    Err(error) => batch.set_outcome(&id, Outcome::Failed(error.to_string())),
+                }
+            }
+            cx.notify();
+        },
+    );
+}
+
+fn start(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(batch) = shell.group_batch.as_mut() else {
+        return;
+    };
+    if batch.started || batch.is_looking() {
+        return;
+    }
+    batch.started = true;
+    go_on(shell, window, cx);
+    cx.notify();
+}
+
+/// Closes or deletes the next task, then the one after it.
+fn go_on(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let Some(batch) = &shell.group_batch else {
+        return;
+    };
+    let action = batch.action;
+    let Some(task) = batch.next().cloned() else {
+        return over(shell, window, cx);
+    };
+    // Its folders can go only when no shell stands in them.
+    let stopped = thread::stop_all(shell, &task.id, cx);
+    let id = task.id.clone();
+    description::spawn(
+        shell,
+        window,
+        cx,
+        move |client| {
+            stopped();
+            match action {
+                GroupAction::Close => match client.close_task(&task.project, &task.id) {
+                    Ok(report) => Outcome::Done(report),
+                    Err(error) => Outcome::Failed(error.to_string()),
+                },
+                GroupAction::Delete => {
+                    let token = task.preview.map(|p| p.token).unwrap_or_default();
+                    match client.delete_task(&task.id, &token) {
+                        Ok(report) => match report.leftover {
+                            Some(folder) => Outcome::Leftover(folder),
+                            None => Outcome::Done(Vec::new()),
+                        },
+                        Err(ClientError::Api { code, .. }) if code == "deletion_unconfirmed" => {
+                            Outcome::Changed
+                        }
+                        Err(error) => Outcome::Failed(error.to_string()),
+                    }
+                }
+            }
+        },
+        move |shell, outcome, window, cx| {
+            let gone = matches!(outcome, Outcome::Done(_) | Outcome::Leftover(_));
+            if action == GroupAction::Delete && gone {
+                shell.prepare.forget(&id);
+                shell.store.forget_task(&id);
+            }
+            if let Some(batch) = shell.group_batch.as_mut() {
+                batch.set_outcome(&id, outcome);
+            }
+            go_on(shell, window, cx);
+            cx.notify();
+        },
+    );
+}
+
+/// All are answered: the dialog stays only when it has something to say.
+fn over(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.store.refresh();
+    let Some(batch) = &shell.group_batch else {
+        return;
+    };
+    let deleted = batch.action == GroupAction::Delete;
+    if batch.to_report().next().is_none() {
+        shell.group_batch = None;
+    }
+    let open = shell.cockpit.selected.clone();
+    if let Some(open) = open.filter(|id| deleted && shell.store.board_task(id).is_none()) {
+        delete_task::leave(shell, &open, None, window, cx);
+    }
+}
+
+/// Esc: not while the tasks go.
+pub fn close(shell: &mut Shell) -> bool {
+    let closes = shell.group_batch.as_ref().is_some_and(|b| !b.is_busy());
+    if closes {
+        shell.group_batch = None;
+    }
+    closes
+}
+
+fn small_title(text: String) -> Div {
+    div().font_weight(FontWeight::MEDIUM).child(text)
+}
+
+/// The tasks that go. What each would lose stands under its title.
+fn question(batch: &Batch, shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let mut column = div().flex().flex_col().gap_3();
+    column = column.child(tr(match batch.action {
+        GroupAction::Close => "ui.group_actions.close_explain",
+        GroupAction::Delete => "ui.group_actions.delete_explain",
+    }));
+    if batch.tasks.iter().any(BatchTask::loses_work) {
+        column = column.child(
+            div()
+                .text_color(c(theme::DANGER))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(tr("ui.group_actions.lost")),
+        );
+    }
+    // What loses work comes first: nobody scrolls down to look for it.
+    let (lossy, plain): (Vec<_>, Vec<_>) = batch.tasks.iter().partition(|t| t.loses_work());
+    let lines = lossy.into_iter().chain(plain).map(|task| {
+        let line = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .rounded(theme::radius_small())
+            .child(small_title(task.title.clone()));
+        let line = match &task.outcome {
+            Some(Outcome::Failed(error)) => line.child(
+                div()
+                    .text_color(c(theme::DANGER))
+                    .child(trf("ui.group_actions.skipped", &[("error", error.clone())])),
+            ),
+            _ => line,
+        };
+        match task.preview.as_ref().filter(|_| task.loses_work()) {
+            Some(preview) => line
+                .bg(c(theme::DANGER_BG))
+                .text_color(c(theme::DANGER))
+                .children((!preview.running.is_empty()).then(|| tr("ui.delete_task.running")))
+                .children(preview.at_risk.iter().map(delete_task::risk)),
+            None => line,
+        }
+    });
+    let list = list("group-batch-tasks").children(lines);
+    let terminals = batch
+        .tasks
+        .iter()
+        .any(|task| thread::runs_in(shell, &task.id, cx));
+    let requests = batch
+        .tasks
+        .iter()
+        .filter_map(|task| task.preview.as_ref())
+        .any(|preview| !preview.pull_requests.is_empty());
+    column
+        .child(list)
+        .children(terminals.then(|| tr("ui.group_actions.terminals")))
+        .children(requests.then(|| muted(tr("ui.delete_task.pull_requests"))))
+}
+
+fn list(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .gap_1()
+        .max_h(px(320.))
+        .overflow_y_scroll()
+        .text_size(theme::text_secondary())
+}
+
+/// What was kept, or refused, task by task.
+fn report(batch: &Batch) -> Stateful<Div> {
+    let lines = batch.to_report().map(|(task, outcome)| {
+        let line = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_1()
+            .py_1()
+            .child(small_title(task.title.clone()));
+        let refused = |text: SharedString| div().text_color(c(theme::DANGER)).child(text);
+        match outcome {
+            Outcome::Done(lines) => line.children(
+                lines
+                    .iter()
+                    .filter(|line| line.outcome != ReleaseOutcome::Freed)
+                    .map(close_task::report_line),
+            ),
+            Outcome::Leftover(folder) => line
+                .child(tr("ui.delete_task.leftover"))
+                .child(mono_block(folder.clone())),
+            Outcome::Changed => line.child(refused(tr("ui.group_actions.changed"))),
+            Outcome::Failed(error) => line.child(refused(error.clone().into())),
+        }
+    });
+    list("group-batch-report").children(lines)
+}
+
+fn waiting(text: SharedString) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(spinner("group-batch-wait"))
+        .child(muted(text))
+}
+
+/// The dialog, over the screen.
+pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let batch = shell.group_batch.as_ref()?;
+    let (busy, over) = (batch.is_busy(), batch.started && batch.is_over());
+    let (ask_key, done_key) = match batch.action {
+        GroupAction::Close => ("ui.group_actions.close_title", "ui.group_actions.closed"),
+        GroupAction::Delete => ("ui.group_actions.delete_title", "ui.group_actions.deleted"),
+    };
+    let title = if over {
+        trn(done_key, batch.gone())
+    } else {
+        trn(ask_key, batch.tasks.len())
+    };
+    let hide = |this: &mut Shell, _: &ClickEvent, _: &mut Window, cx: &mut Context<Shell>| {
+        close(this);
+        cx.notify();
+    };
+    let x = dialog_close("group-batch-x", !busy);
+    let x = if busy {
+        x
+    } else {
+        x.on_click(cx.listener(hide))
+    };
+    let mut panel = modal_panel(560.).child(dialog_title(title, x));
+    panel = if over {
+        panel.child(report(batch))
+    } else if batch.is_looking() {
+        panel.child(waiting(tr("ui.group_actions.looking")))
+    } else {
+        panel.child(question(batch, shell, cx))
+    };
+    if busy {
+        panel = panel.child(waiting(trf(
+            "ui.group_actions.progress",
+            &[
+                ("n", (batch.handled() + 1).to_string()),
+                ("total", batch.tasks.len().to_string()),
+            ],
+        )));
+    }
+    let cancel = button(
+        "group-batch-cancel",
+        tr(if over {
+            "ui.common.close"
+        } else {
+            "ui.common.cancel"
+        }),
+        BtnKind::Secondary,
+    );
+    let mut buttons = div().flex().justify_end().gap_2().child(if busy {
+        disabled(cancel)
+    } else {
+        cancel.on_click(cx.listener(hide))
+    });
+    if !over {
+        let (sign, label) = match batch.action {
+            GroupAction::Close => (AppIcon::Archive, "ui.group_actions.close"),
+            GroupAction::Delete => (AppIcon::Trash, "ui.group_actions.delete"),
+        };
+        let go = button_with_icon("group-batch-go", sign, tr(label), BtnKind::Danger);
+        let ready = !busy && !batch.is_looking() && !batch.is_over();
+        buttons = buttons.child(if ready {
+            go.on_click(cx.listener(|this, _, window, cx| start(this, window, cx)))
+        } else {
+            disabled(go)
+        });
+    }
+    Some(modal("group-batch", panel.child(buttons)))
+}

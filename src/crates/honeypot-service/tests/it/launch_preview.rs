@@ -239,6 +239,84 @@ async fn a_planned_launch_keeps_the_end_that_was_chosen() {
 }
 
 #[tokio::test]
+async fn a_planned_launch_takes_the_chosen_points_with_it() {
+    let env = env();
+    let service = Running::start(config(&env));
+    let task = service.new_task("Points tonight").await;
+    let points = format!("/tasks/{task}/points");
+    for text in ["Blue button", "Left out", "Bigger title"] {
+        let (status, body) = service
+            .call(
+                Method::POST,
+                &points,
+                Some(json!({ "text": text, "review": false })),
+            )
+            .await;
+        assert!(status.is_success(), "{body}");
+    }
+    let detail = format!("/projects/{PROJECT}/tasks/{task}");
+    let ids: Vec<u64> = service.get(&detail).await["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_u64().unwrap())
+        .collect();
+    let path = format!("{detail}/schedule");
+    let plan = |at: &str, points: Vec<u64>| json!({ "at": at, "orchestration": "fake-flow", "points": points });
+
+    // A point that does not exist is refused.
+    let (status, body) = service
+        .call(
+            Method::PUT,
+            &path,
+            Some(plan("2099-01-01T08:00:00Z", vec![999])),
+        )
+        .await;
+    assert!(status.is_client_error(), "{body}");
+
+    // One changed after the plan is still part of it.
+    let (status, view) = service
+        .call(
+            Method::PUT,
+            &path,
+            Some(plan("2099-01-01T08:00:00Z", vec![ids[0], ids[2]])),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    let edit = json!({ "text": "Green button", "review": false, "replaces": ids[0] });
+    let (status, body) = service.call(Method::POST, &points, Some(edit)).await;
+    assert!(status.is_success(), "{body}");
+    let view = service.get(&detail).await;
+    let planned = view["scheduled"]["points"].as_array().unwrap().clone();
+    assert_eq!(planned.len(), 2, "{view}");
+    assert!(!planned.contains(&json!(ids[0])), "{view}");
+
+    let planned = planned.iter().map(|p| p.as_u64().unwrap()).collect();
+    let (status, _) = service
+        .call(
+            Method::PUT,
+            &path,
+            Some(plan("2020-01-01T00:00:00Z", planned)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let sent = wait_for("the points to be sent", || async {
+        let view = service.get(&detail).await;
+        let points = view["points"].as_array().unwrap().clone();
+        let mut sent: Vec<String> = points
+            .iter()
+            .filter(|p| !p["submitted"].is_null())
+            .map(|p| p["text"].as_str().unwrap().to_owned())
+            .collect();
+        sent.sort();
+        (!sent.is_empty()).then_some(sent)
+    })
+    .await;
+    assert_eq!(sent, ["Bigger title", "Green button"]);
+    service.shutdown();
+}
+
+#[tokio::test]
 async fn a_paused_quota_is_told_and_refuses_nothing() {
     let env = env();
     let service = Running::start(env.config_with_script(crate::lifecycle::QUOTA_SCRIPT));

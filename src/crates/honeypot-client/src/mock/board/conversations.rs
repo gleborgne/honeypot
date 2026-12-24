@@ -292,7 +292,8 @@ fn lot_6() -> Vec<TranscriptEntry> {
         "C'est fait : la liste est demandée une fois, puis lue en mémoire. La page est la même \
          que sur ton image.\n\n\
          - La page programme passe de 1,8 s à 0,4 s.\n\
-         - Les 12 tests des sessions passent.",
+         - Les 12 tests des sessions passent.\n\n\
+         Les mesures sont dans `audit-performance`.",
     );
     talk.over();
 

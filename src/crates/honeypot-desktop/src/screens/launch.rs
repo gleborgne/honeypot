@@ -10,7 +10,7 @@ use honeypot_core::{LaunchEnd, ProjectId, TaskId};
 use crate::app::Shell;
 use crate::screens::launch_checks::{self, Subject};
 use crate::screens::pickers::{self, Place};
-use crate::screens::{catalog_kit::field_error, description, link_picker, repo_choice};
+use crate::screens::{catalog_kit::field_error, description, link_picker, points, repo_choice};
 use crate::store::Store;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
@@ -176,7 +176,8 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     };
     shell.store.error = None;
-    let options = dialog.final_options(end);
+    let mut options = dialog.final_options(end);
+    options.points = points::included(shell, &dialog.task);
     crate::prefs::set_last_recipe(&options.orchestration);
     let link = dialog.ask_projects.then(|| dialog.links.clone());
     let task = dialog.task.clone();
@@ -284,12 +285,11 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .min_h_0()
         .gap_4()
         .overflow_y_scroll()
-        .children((!dialog.options.points.is_empty()).then(|| {
-            muted(honeypot_ui::i18n::trn(
-                "ui.points.included",
-                dialog.options.points.len(),
-            ))
-        }))
+        .children(
+            known
+                .and_then(|task| points::list(shell, task, cx))
+                .map(|list| field(tr("ui.points.title"), list)),
+        )
         .children(ask_project.then(|| {
             field(
                 tr("ui.launch.project"),

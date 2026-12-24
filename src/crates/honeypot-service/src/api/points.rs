@@ -55,7 +55,7 @@ fn pending(record: &TaskRecord, id: u64) -> ApiResult<&str> {
     record
         .points
         .iter()
-        .find(|p| p.id == id && p.submitted.is_none())
+        .find(|p| p.id == id && p.is_waiting())
         .map(|p| p.text.as_str())
         .ok_or_else(|| ApiError::conflict("stale_points", "the selected points have changed"))
 }

@@ -10,6 +10,7 @@ use super::tasks_folded;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::list_heading;
+use crate::screens::group_actions;
 use crate::screens::task_filter::{self, is_open};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -164,6 +165,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
         let over = |group| matches!(group, Group::DoneToday | Group::DoneEarlier | Group::Closed);
         let cut = over(group) && above.is_some_and(|above| !over(above));
         let open = is_open(shell, &board, group);
+        let more = group_actions::more(shell, group, cx);
         let title = div()
             .flex_none()
             .when(above.is_some(), |title| title.pt_2())
@@ -173,7 +175,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
                     .border_t_1()
                     .border_color(c(theme::BORDER_STRONG))
             })
-            .child(list_heading(group, rows.len(), open, cx));
+            .child(list_heading(group, rows.len(), open, more, cx));
         list = list.child(title);
         above = Some(group);
         if open {
@@ -209,7 +211,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
             .border_t_1()
             .border_color(c(theme::BORDER_STRONG))
             .child(
-                list_heading(Group::Later, board.later.len(), open, cx)
+                list_heading(Group::Later, board.later.len(), open, None, cx)
                     .h(px(44.))
                     .px_4(),
             )

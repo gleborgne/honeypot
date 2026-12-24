@@ -14,7 +14,7 @@ use crate::app::Shell;
 use crate::prefs;
 use crate::screens::task_filter::{self, is_open};
 use crate::screens::task_tip::with_task_tip_under;
-use crate::screens::{concierge, decision_queue, new_task, row_actions};
+use crate::screens::{concierge, decision_queue, group_actions, new_task, row_actions};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -138,6 +138,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         }
         let tools = (group == Group::YourTurn).then(|| your_turn_tools(shell, rows, cx));
         let open = is_open(shell, &board, group);
+        let more = group_actions::more(shell, group, cx);
         let body = open.then(|| match group {
             Group::DoneToday | Group::DoneEarlier | Group::Closed => {
                 table(shell, rows, content, cx)
@@ -158,7 +159,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                         .gap_x_4()
                         .gap_y_2()
                         .child(
-                            group_heading(group, rows.len(), open, cx)
+                            group_heading(group, rows.len(), open, more, cx)
                                 .text_size(theme::text_heading()),
                         )
                         .children(tools),

@@ -165,19 +165,10 @@ impl NewTaskState {
         self.text.set_value(text, window, cx);
     }
 
-    /// Goes on with a task begun in the Projects view.
-    pub fn go_on(
-        &mut self,
-        links: Links,
-        text: String,
-        window: &mut Window,
-        cx: &mut Context<Shell>,
-    ) {
+    /// The human asked for a task there: the filter no longer says where.
+    pub fn link_to(&mut self, links: Links) {
         self.links = links;
         self.links_chosen = true;
-        if !text.trim().is_empty() {
-            self.text.set_value(text, window, cx);
-        }
     }
 }
 
@@ -226,7 +217,7 @@ pub fn restore_focus(shell: &mut Shell, window: &mut Window, cx: &mut Context<Sh
 
 /// The name of a task from what the human wrote: its first line with words, without its
 /// Markdown marks, cut at a word.
-pub(super) fn title_of(text: &str) -> String {
+fn title_of(text: &str) -> String {
     let text = model::without_images(text).replace("**", "");
     let line = text
         .lines()
@@ -307,16 +298,16 @@ fn pick(shell: &mut Shell, id: String, _: &mut Window, _: &mut Context<Shell>) {
 }
 
 /// What the creation did. The task exists whatever happens next.
-pub(super) struct Outcome {
-    pub(super) task: TaskId,
+struct Outcome {
+    task: TaskId,
     /// `(file, reason key)` of those that did not go through.
     failed: Vec<(String, &'static str)>,
     /// `None`: no launch asked.
-    pub(super) launched: Option<ClientResult<()>>,
+    launched: Option<ClientResult<()>>,
 }
 
 /// `project`: the main one, whose folder keeps the files.
-pub(super) fn create(
+fn create(
     client: &dyn ServiceClient,
     new: NewTask,
     project: Option<ProjectId>,
@@ -506,7 +497,8 @@ pub fn demo_blocked(shell: &mut Shell, window: &mut Window, cx: &mut Context<She
     let links = vec![ProjectId::from("api-events")].into();
     // Demo data, like the mock's tasks (not UI text).
     let text = "Ajouter l’export CSV des inscriptions".to_owned();
-    shell.new_task.go_on(links, text, window, cx);
+    shell.new_task.link_to(links);
+    shell.new_task.text.set_value(text, window, cx);
     shell.new_task.launcher = Some("feature-standard".into());
 }
 

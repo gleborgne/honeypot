@@ -29,6 +29,8 @@ type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Sen
 
 /// Longest name an agent takes.
 const MAX_NAME_CHARS: usize = 40;
+/// More steps than this are no longer steps.
+const MAX_STEPS: usize = 50;
 const ONE_SOURCE: &str = "give exactly one of `content` and `path`";
 
 /// What the engine knows about the caller.
@@ -187,19 +189,35 @@ async fn run(
             current,
             step,
             total,
+            steps,
             name,
         } => {
-            if current == 0 || total.is_some_and(|t| t < current) {
+            // One line each: they are the rows of a list.
+            let titles: Vec<String> = steps
+                .iter()
+                .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+                .collect();
+            if titles.iter().any(String::is_empty) || titles.len() > MAX_STEPS {
+                return Err(ToolError::invalid(format!(
+                    "`steps` are the titles of all your steps: none empty, {MAX_STEPS} at most"
+                )));
+            }
+            if !titles.is_empty() && total.is_some_and(|t| t as usize != titles.len()) {
+                return Err(ToolError::invalid(
+                    "`total` is the number of `steps`: leave it out when you give them",
+                ));
+            }
+            let last = total.or((!titles.is_empty()).then_some(titles.len() as u32));
+            if current == 0 || last.is_some_and(|t| t < current) {
                 return Err(ToolError::invalid(
                     "`current` is the number of the step you are doing: from 1 to `total`",
                 ));
             }
-            let progress = Progress {
-                current,
-                step: step.filter(|s| !s.trim().is_empty()),
-                total,
-                steps: Vec::new(),
-            };
+            let before = ctx
+                .with_agent(&me.id, |e| e.info.progress.clone())
+                .flatten();
+            let step = step.filter(|s| !s.trim().is_empty());
+            let progress = Progress::reported(current, step, total, titles, before.as_ref());
             // One short line: it is the title of a tab.
             let name = name
                 .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))

@@ -150,6 +150,9 @@ pub enum TaskEvent {
         /// The review the human chose to end with.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end: Option<LaunchEnd>,
+        /// The points to add to the request.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        points: Vec<u64>,
     },
     /// The scheduled launch is withdrawn (started, or cancelled by the human).
     LaunchUnscheduled {
@@ -543,6 +546,13 @@ pub enum ExecutionEvent {
         tokens_after: Option<u64>,
     },
     BackgroundCommandChanged(BackgroundCommandChanged),
+    /// The agent worked for long without saying where it is: HoneyPot asked it.
+    AgentReminded {
+        step: StepId,
+        agent: String,
+        /// Its actions since its last news.
+        actions: u32,
+    },
     /// The harness is not signed in to its account. What it was asked is kept here, to ask it
     /// again after the sign-in.
     AgentSignedOut {

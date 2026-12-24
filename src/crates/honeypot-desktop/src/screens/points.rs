@@ -12,13 +12,16 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_client::board::BoardTask;
 use honeypot_core::TaskId;
+use honeypot_ui::checkbox::checkbox;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::markdown_box::{BoxView, MarkdownBox};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::{points as model, viewmodel::status_label_key};
 use std::collections::{HashMap, HashSet};
+mod included;
 mod writing;
+pub use included::{edit, included, list};
 use writing::receive;
 pub(super) use writing::store;
 
@@ -415,8 +418,8 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             },
         );
     } else {
-        let mut launch = LaunchDialog::for_task(&task, &shell.store);
-        launch.options.points = ids;
+        // The dialog takes the ticked points: those of this batch.
+        let launch = LaunchDialog::for_task(&task, &shell.store);
         st.batch = None;
         st.close();
         shell.launch = Some(launch);
@@ -602,9 +605,9 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
         if st.batch.as_ref().is_some_and(|b| !b.ids.contains(&key)) {
             continue;
         }
-        let sent = p.submitted.is_some();
+        let taken = !p.is_waiting();
         let checked = !excluded.is_some_and(|s| s.contains(&key));
-        if !sent && checked {
+        if !taken && checked {
             n += 1;
         }
         let mut line = div().flex().items_center().gap_2();
@@ -613,20 +616,17 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
         } else {
             "ui.points.extra"
         });
-        if !sent && st.batch.is_none() {
+        if !taken && st.batch.is_none() {
             let task = id.clone();
             line = line
                 .child(
-                    choice(
-                        format!("point-tick-{key}"),
-                        format!("{}  {kind}", if checked { "✓" } else { "○" }),
+                    checkbox(
+                        SharedString::from(format!("point-tick-{key}")),
+                        kind,
                         checked,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let set = this.points.excluded.entry(task.clone()).or_default();
-                        if !set.remove(&key) {
-                            set.insert(key);
-                        }
+                        included::toggle(this, &task, key);
                         cx.notify()
                     })),
                 )
@@ -655,9 +655,10 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
         } else {
             line = line
                 .child(muted(kind))
-                .children(sent.then(|| muted(tr("ui.points.sent"))));
+                .children(taken.then(|| muted(tr(model::state_key(p)))));
         }
-        let pictures = description::pictures(shell, &project_of(t), &id, &p.text);
+        let name = format!("point-text-{key}");
+        let text = description::reading(shell, &name, &project_of(t), &id, &p.text, cx);
         body = body.child(
             div()
                 .id(format!("point-{key}"))
@@ -669,9 +670,7 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
                 .pt_2()
                 .gap_2()
                 .child(line)
-                .child(honeypot_ui::markdown_box::page(
-                    "point", &p.text, pictures, None,
-                )),
+                .child(text),
         );
     }
     if st.batch.is_none()

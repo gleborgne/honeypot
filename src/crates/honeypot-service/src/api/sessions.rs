@@ -3,6 +3,8 @@
 //! Shared by the agents of an execution and the free chats (`chats.rs`): the message body,
 //! the attachment download, and the transcript answer.
 
+use std::cell::LazyCell;
+use std::collections::BTreeMap;
 use std::path::Path as FsPath;
 
 use axum::Json;
@@ -17,6 +19,7 @@ use honeypot_core::{
     SessionSettings,
 };
 use honeypot_engine::messages::{self, SentMessage, SessionInfo};
+use honeypot_engine::{AtRest, at_rest};
 use honeypot_harness::{ImageInput, UserMessage};
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +49,46 @@ impl From<MessageBody> for UserMessage {
         UserMessage {
             text: body.text,
             images: body.images,
+        }
+    }
+}
+
+/// The model and the effort an agent that does not work goes on with.
+#[derive(Serialize)]
+struct NextSession {
+    model: Option<String>,
+    effort: Option<String>,
+}
+
+/// What an agent runs with: from its session, or from its profile when it does not work.
+#[derive(Serialize)]
+struct RunsWith {
+    /// The rules of the agent already let it do everything without asking.
+    full_access: bool,
+    /// The running session, `null` when the agent is not running now.
+    live: Option<SessionInfo>,
+    /// `null` when `live` tells it.
+    next: Option<NextSession>,
+}
+
+impl RunsWith {
+    /// `rest`: read once for all the agents of the run, and only when one does not work.
+    fn of(
+        core: &Core,
+        id: &ExecutionId,
+        agent: &str,
+        rest: &LazyCell<BTreeMap<String, AtRest>, impl FnOnce() -> BTreeMap<String, AtRest>>,
+    ) -> Self {
+        let live = core.engine.agent_session(id, agent);
+        let rest = live.is_none().then(|| rest.get(agent).cloned()).flatten();
+        Self {
+            full_access: core.engine.has_full_access(id, agent)
+                || rest.as_ref().is_some_and(|rest| rest.full_access),
+            live,
+            next: rest.map(|rest| NextSession {
+                model: rest.model,
+                effort: rest.effort,
+            }),
         }
     }
 }
@@ -82,10 +125,8 @@ pub struct SessionView {
     summary: SessionSummary,
     #[serde(flatten)]
     conversation: Conversation,
-    /// The rules of the agent already let it do everything without asking.
-    full_access: bool,
-    /// The running session, `null` when the agent is not running now.
-    live: Option<SessionInfo>,
+    #[serde(flatten)]
+    runs_with: RunsWith,
 }
 
 #[derive(Serialize)]
@@ -93,9 +134,8 @@ pub struct TranscriptView {
     agent: String,
     #[serde(flatten)]
     conversation: Conversation,
-    /// The rules of the agent already let it do everything without asking.
-    full_access: bool,
-    live: Option<SessionInfo>,
+    #[serde(flatten)]
+    runs_with: RunsWith,
     entries: Vec<TranscriptEntry>,
 }
 
@@ -118,13 +158,13 @@ pub async fn list(
     let core = &state.core;
     let id = execution_id(execution);
     let events = journal(core, &id)?;
+    let rest = LazyCell::new(|| at_rest(&events));
     Ok(Json(
         sessions(&events)
             .into_iter()
             .map(|summary| SessionView {
                 conversation: Conversation::of(core, summary.harness, &events, &summary.agent),
-                full_access: core.engine.has_full_access(&id, &summary.agent),
-                live: core.engine.agent_session(&id, &summary.agent),
+                runs_with: RunsWith::of(core, &id, &summary.agent, &rest),
                 summary,
             })
             .collect(),
@@ -145,10 +185,10 @@ pub async fn get_transcript(
             format!("no session of agent {agent} in execution {id}"),
         ));
     };
+    let rest = LazyCell::new(|| at_rest(&events));
     Ok(Json(TranscriptView {
         conversation: Conversation::of(core, summary.harness, &events, &agent),
-        full_access: core.engine.has_full_access(&id, &agent),
-        live: core.engine.agent_session(&id, &agent),
+        runs_with: RunsWith::of(core, &id, &agent, &rest),
         entries: transcript(&events, &agent),
         agent,
     }))

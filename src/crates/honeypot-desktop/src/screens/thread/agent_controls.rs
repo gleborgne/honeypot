@@ -22,23 +22,18 @@ use honeypot_view::thread::session;
 const BUTTON: f32 = 36.;
 
 /// The buttons to put in the message box; `composer` keeps the menus of two panes apart. An
-/// agent which is not `live` has no settings to change.
-pub(super) fn extras(
-    reader: &Reader,
-    live: bool,
-    composer: EntityId,
-    cx: &mut Context<Shell>,
-) -> Extras {
+/// agent which has finished has them too: a message takes its conversation up again.
+pub(super) fn extras(reader: &Reader, composer: EntityId, cx: &mut Context<Shell>) -> Extras {
     let Some(transcript) = &reader.page().transcript else {
         return Extras::default();
     };
     let state = &transcript.conversation;
     let controls = state.controls;
     let mut extras = Extras::default();
-    if live && controls.access_mode {
+    if controls.access_mode {
         extras.left.push(rights(reader, state, composer, cx));
     }
-    if live && (controls.model || controls.effort) {
+    if controls.model || controls.effort {
         extras.right.push(model(reader, state, composer, cx));
     }
     if let Some(gauge) = gauge(state) {

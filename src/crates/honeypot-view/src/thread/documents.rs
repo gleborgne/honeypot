@@ -67,9 +67,8 @@ pub fn author_name(author: &Author) -> String {
         Actor::Agent(agent) => author
             .label
             .clone()
-            .or_else(|| author.name.clone())
             .filter(|n| !n.trim().is_empty())
-            .unwrap_or_else(|| agent.agent.clone()),
+            .unwrap_or_else(|| honeypot_client::board::spoken(&agent.agent)),
     }
 }
 

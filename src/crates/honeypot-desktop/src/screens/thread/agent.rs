@@ -4,11 +4,11 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use honeypot_core::{AgentRef, AgentRunStatus, PlanStatus, Progress};
+use honeypot_core::{AgentRef, AgentRunStatus, Progress};
 use jiff::Timestamp;
 
 use super::agent_talk::{self, Reader};
-use super::page_parts::{PAGE_SIDE, agent_state, column, follow, older, segment_line};
+use super::page_parts::{PAGE_SIDE, agent_state, column, follow, older, segment_line, step_rows};
 use super::reading::{self, Jump};
 use super::state::message_box;
 use super::{agent_controls, agent_map, agent_search, agent_waiting, agent_width, talk};
@@ -459,26 +459,10 @@ fn steps(
 fn step_list(progress: &Progress) -> Stateful<Div> {
     div()
         .id("agent-step-list")
-        .flex()
-        .flex_col()
-        .gap_2()
         .pb_4()
         .max_h(px(260.))
         .overflow_y_scroll()
-        .children(progress.steps.iter().map(|step| {
-            let (name, color) = match step.status {
-                PlanStatus::Completed => (AppIcon::CircleCheck, theme::SUCCESS),
-                PlanStatus::InProgress => (AppIcon::Doing, theme::RUNNING),
-                PlanStatus::Pending => (AppIcon::CircleTodo, theme::TEXT_SUBTLE),
-            };
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_2()
-                .child(icon_colored(name, ICON, color))
-                .child(div().min_w_0().child(step.title.clone()))
-        }))
+        .child(step_rows(&progress.steps))
 }
 
 /// The background commands which run: they stay in view when the conversation is scrolled.
@@ -521,7 +505,7 @@ fn foot(
     let page = match (message, &reader.shell.thread.task) {
         (Some(message), Some(task)) => {
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
-            let extras = agent_controls::extras(reader, live, message.input.entity_id(), cx);
+            let extras = agent_controls::extras(reader, message.input.entity_id(), cx);
             let over = agent.filter(|_| !live && !closed);
             page.children(background(talk))
                 .children(agent_waiting::card(reader, talk, cx))
@@ -566,7 +550,7 @@ fn place_line(reader: &Reader, agent: &TaskAgent) -> Div {
         .page()
         .transcript
         .as_ref()
-        .is_some_and(|t| t.conversation.controls.model && agent.status.is_live());
+        .is_some_and(|t| t.conversation.controls.model);
     let harness = agent
         .harness
         .as_deref()

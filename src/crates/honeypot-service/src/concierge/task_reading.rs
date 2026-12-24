@@ -147,7 +147,7 @@ fn task_card(core: &Core, task: &TaskId, now: Timestamp, detail: Detail) -> Valu
         "step": state.as_ref().map(crate::api::steps_brief),
         "progress": crate::api::task_progress(core, task, record),
         "documents": core.task(task).ok().map(|t| {
-            let (count, items, _) = t.documents_summary();
+            let (count, items) = t.documents_summary();
             json!({ "count": count, "items": items })
         }),
         "minutes_since_activity": last_activity.map(|t| minutes_between(t, now)),

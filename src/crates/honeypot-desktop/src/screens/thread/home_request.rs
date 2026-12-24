@@ -8,10 +8,10 @@ use super::documents::{notes, projects, published};
 use super::home_status::column_title;
 use super::open_tab;
 use crate::app::Shell;
-use crate::screens::{delete_task, description, prepare};
+use crate::screens::close_task::project_of;
+use crate::screens::{description, prepare};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
-use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
@@ -28,7 +28,7 @@ pub(super) fn request(
     cx: &mut Context<Shell>,
 ) -> Div {
     let title = column_title(tr("ui.thread.request")).into_any_element();
-    body(shell, row, title, window, cx).child(delete(row, cx))
+    body(shell, row, title, window, cx)
 }
 
 fn body(
@@ -46,9 +46,17 @@ fn body(
             .flex_col()
             .gap_3()
             .child(title)
-            .child(markdown("closed-description", row.task.description.clone()).selectable(true))
+            .child(description::reading(
+                shell,
+                "closed-description",
+                &project_of(&row.task),
+                &row.task.id,
+                &row.task.description,
+                cx,
+            ))
             .into_any_element(),
     };
+    let points = super::home_points::section(shell, &row.task, cx);
     let criteria = prepare::criteria_section(shell, &row.task, window, cx);
     div()
         .flex()
@@ -57,36 +65,9 @@ fn body(
         .max_w(px(TEXT))
         .gap(px(26.))
         .child(text)
-        .children(crate::screens::points::entry(&row.task, cx))
+        .children(points)
         .children(criteria)
         .child(projects(shell, row, cx))
-}
-
-/// Quiet: nobody comes here to delete.
-fn delete(row: &Row, cx: &mut Context<Shell>) -> Div {
-    let (id, title) = (row.task.id.clone(), row.task.title.clone());
-    let label = tr("ui.delete_task.button");
-    div().flex().child(
-        focusable(
-            div()
-                .id("request-delete")
-                .flex()
-                .items_center()
-                .gap_2()
-                .min_h(px(32.))
-                .rounded(theme::radius_small())
-                .text_color(c(theme::DANGER))
-                .cursor_pointer()
-                .role(Role::Button)
-                .aria_label(label.clone())
-                .hover(|s| s.underline())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    delete_task::ask(this, &id, &title, window, cx);
-                })),
-        )
-        .child(icon(AppIcon::Trash, ICON_SMALL))
-        .child(label),
-    )
 }
 
 /// The request in one column: two lines, its first image and the documents; unfolded, all of it.
@@ -131,9 +112,8 @@ pub(super) fn folded(
             .pt(px(6.))
             .pb_4()
             .child(body(shell, row, head, window, cx))
-            .children(published(shell, cx))
-            .children(notes(shell, cx))
-            .child(delete(row, cx));
+            .children(published(shell, None, cx))
+            .children(notes(shell, cx));
     }
     let text = excerpt(&row.task.description);
     let image = shell

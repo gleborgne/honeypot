@@ -13,6 +13,7 @@ pub fn overlay_open(shell: &crate::app::Shell) -> bool {
         || shell.close_task.is_some()
         || shell.lightbox.is_some()
         || shell.delete_task.is_some()
+        || shell.group_batch.is_some()
         || shell.open_menu.is_some()
         || shell.thread.leaving.is_some()
         || shell.thread.quitting.is_some()

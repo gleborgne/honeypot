@@ -332,9 +332,10 @@ impl Harness for ClaudeHarness {
         HarnessKind::Claude
     }
 
-    fn own_means(&self, tools: &ToolSelection) -> OwnMeans {
+    fn own_means(&self, _tools: &ToolSelection) -> OwnMeans {
         OwnMeans {
-            plan: todo::is_available(tools),
+            // Recent versions often have no to-do tool. When there is one, its list is read.
+            plan: false,
             // `--permission-prompt-tool` is a tool of HoneyPot: Claude must see it.
             permissions: false,
         }
