@@ -269,6 +269,8 @@ impl Notifier for OsNotifier {
         if let Some(id) = crate::identity::toast_id() {
             notification.app_id(id);
         }
+        #[cfg(target_os = "linux")]
+        notification.appname("HoneyPot").icon("honeypot");
         notification
             .show()
             .map(|_| ())
