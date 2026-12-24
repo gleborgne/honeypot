@@ -79,7 +79,7 @@ HoneyPot makes tasks the main unit of work and tracking, not agents or git repos
     - keep the UI layer thin on top of a UI-independent core;
     - **throwaway prototype first** (2–3 days, on Windows): **live scrolling agent log** (thousands of lines arriving continuously: this is the most-watched screen) + read-only diff view + simple kanban. Measured **Go / No-Go** criteria: text selection and copy-paste, smooth scrolling/resizing, tray (systray) icon independent of the window, incremental build time and the ability of an LLM agent to write GPUI code without looping on errors, RAM use with 50 cards + a 1,000-line diff. If the trial fails, the framework is discussed again (still no webview).
   - To build ourselves on GPUI: kanban drag-and-drop, read-only diff view (V1) then inline comments on lines, and later the graphical orchestration editor.
-- **Mobile webapp**: separate, simple web interface, served by the service. Local network access only.
+- **Mobile webapp**: separate, simple web interface, served by the service. Reached through the local network or Tailscale (see [`MOBILE-WEB.md`](MOBILE-WEB.md)).
 - **Platforms**: Windows first (most of the audience), but cross-platform (macOS, Linux).
 - **Storage**:
   - **Configuration** (agents, orchestrations, skills, memory) → text files in the **root folder**, versionable with git.
@@ -1065,7 +1065,7 @@ Rules of the `act` mode:
 - **"Ask the concierge" panel**: a question field and the answers, modeled on the free chat (§9).
 - **Task activity**: the concierge's actions, with their icon and reason.
 - **Settings**: a Concierge page: enable / turn off, **harness and model** (lists, as when creating a chat, §9), effort (the levels of that model), replacement, level, actions, digest time, budget, thresholds, today's consumption. An "Open in my editor" link opens `agents/concierge.yaml` for the instructions.
-- **Mobile [V1.2]**: the daily digest becomes the first view.
+- **Mobile [V1.2]**: the Board is the first view, with the daily digest as a card above it.
 
 ### Breakdown (each step is usable on its own)
 **First version of the concierge = steps 1 to 3**: tracking (daily digest, stuck tasks) and preparation of decisions, delivered together.
