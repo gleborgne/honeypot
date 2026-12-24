@@ -20,6 +20,8 @@
 //! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings/demos.rs`):
 //!
 //! - Dialogs: `dialog-close-task`, `dialog-close-task-report`, `dialog-launch`,
+//!   `dialog-launch-blocked` (steps that cannot work), `dialog-launch-refused` (waits for
+//!   another task, planned, refused once),
 //!   `dialog-cancel-step`, `dialog-cancel-execution`, `dialog-rewind`, `dialog-force-rewind`,
 //!   `dialog-review-rollback`, `dialog-remove-project`, `dialog-remove-project-busy`,
 //!   `dialog-revoke-permission`, `dialog-unsaved-guard`, `dialog-unsaved-guard-agent`,
@@ -32,7 +34,7 @@
 //!   (nothing shown), `concierge-settings`, `concierge-settings-new` (no agent file yet),
 //!   `concierge-settings-error` (an agent file that does not read).
 //! - `new-task`: the dialog of a new task, over the Board; `dialog-new-task-paste` with a text
-//!   and a screenshot in it.
+//!   and a screenshot in it; `new-task-blocked` with a recipe that cannot run to its end.
 //! - Menus: `menu-project` (the filter by group or project, open), `menu-links` (what a new
 //!   task is linked to, open).
 //! - Projects view: `tree`, `tree-open` (a project unfolded), `tree-menu`, `tree-menu-group`,

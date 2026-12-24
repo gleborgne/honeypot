@@ -177,6 +177,7 @@ fn fake_flow() -> LaunchOptions {
         mode: WorkMode::Worktree,
         repos: Vec::new(),
         engine: None,
+        end: None,
     }
 }
 

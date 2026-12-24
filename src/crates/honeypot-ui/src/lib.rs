@@ -1,6 +1,7 @@
 //! The look of HoneyPot: theme, icons, buttons, fonts, layout helpers. GPUI, but no screen and no
 //! application state: a component takes values and gives an element back.
 
+pub mod checkbox;
 pub mod components;
 pub mod fonts;
 pub mod i18n;

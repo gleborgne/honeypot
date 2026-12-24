@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use crate::session::{ContextUse, SessionSettings};
 use crate::{
     Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
-    GroupId, HarnessKind, ItemSpec, ItemStatus, Progress, ProjectId, RequestId, StepId, StepState,
-    TaskId,
+    GroupId, HarnessKind, ItemSpec, ItemStatus, LaunchEnd, Progress, ProjectId, RequestId, StepId,
+    StepState, TaskId,
 };
 
 mod background;
@@ -147,6 +147,9 @@ pub enum TaskEvent {
         /// Selected repositories; `None` = every repository of the project.
         #[serde(default)]
         repos: Option<Vec<String>>,
+        /// The review the human chose to end with.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<LaunchEnd>,
     },
     /// The scheduled launch is withdrawn (started, or cancelled by the human).
     LaunchUnscheduled {

@@ -72,6 +72,7 @@ impl HttpClient {
                 "orchestration": options.orchestration,
                 "mode": mode_name(options.mode),
                 "repos": repos,
+                "end": options.end,
             })),
         )?;
         Ok(())
@@ -174,6 +175,7 @@ impl HttpClient {
                 "repos": repos,
                 "engine": options.engine,
                 "points": options.points,
+                "end": options.end,
             }),
         )?;
         Ok(exec.id)

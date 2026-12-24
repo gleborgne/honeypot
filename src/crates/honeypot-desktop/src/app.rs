@@ -12,8 +12,9 @@ use honeypot_core::{GroupId, ProjectId, TaskId};
 
 use crate::screens::{
     add_folder, agents, appearance, board, chats, close_task, cockpit, concierge, decisions,
-    delete_task, global_settings, launch, link_picker, new_task, onboarding, orchestrations,
-    pickers, prepare, projects as tree, remove_project, review, settings, sign_in, thread,
+    delete_task, global_settings, launch, launch_checks, link_picker, new_task, onboarding,
+    orchestrations, pickers, prepare, projects as tree, remove_project, review, settings, sign_in,
+    thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -177,6 +178,8 @@ pub struct Shell {
     /// Projects of the root folder that can be added (read when the project menu opens).
     pub addable_projects: Vec<ProjectId>,
     pub launch: Option<launch::LaunchDialog>,
+    /// What the launches being prepared will do.
+    pub checks: launch_checks::ChecksState,
     /// A folder dropped on the window, to add as a project.
     pub add_folder: add_folder::AddFolderState,
     /// Confirmation of "remove the project" (project settings).
@@ -257,6 +260,7 @@ impl Shell {
             project_menu: false,
             addable_projects: Vec::new(),
             launch: None,
+            checks: launch_checks::ChecksState::default(),
             add_folder: add_folder::AddFolderState::default(),
             remove_project: None,
             close_task: None,

@@ -6,12 +6,15 @@ use std::collections::HashSet;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_config::single_agent;
-use honeypot_core::ProjectId;
+use honeypot_core::{LaunchEnd, ProjectId};
 
 use crate::app::Shell;
 use crate::screens::engine_fields::{ModelPlace, effort_field, model_field, offers};
 use crate::screens::launch;
+use crate::screens::launch_checks::Subject;
+use crate::screens::pickers::Place;
 use crate::screens::project_form::text_input;
+use crate::screens::repo_choice;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -83,6 +86,7 @@ impl Options {
         &self,
         orchestration: String,
         repos: &[String],
+        end: Option<LaunchEnd>,
         cx: &App,
     ) -> LaunchOptions {
         let model = self.model.read(cx).value();
@@ -93,8 +97,20 @@ impl Options {
             mode: self.mode,
             repos: launch::repos_kept(repos, &self.without),
             engine: agent.and_then(|a| engine_of_launch(&a.engine, &model, self.effort.as_deref())),
+            end,
         }
     }
+}
+
+/// What "Create and launch" would start.
+pub(super) fn subject(
+    shell: &Shell,
+    scope: &[ProjectId],
+    launcher: Option<&str>,
+) -> Option<Subject> {
+    let st = &shell.new_task.options;
+    let repos = launch::repos_kept(&launch::repos_of(&shell.store, scope), &st.without);
+    Subject::new(Place::NewTask, None, scope, launcher, st.mode, repos)
 }
 
 /// Another agent, or its file changed: the fields show what it says.
@@ -202,27 +218,6 @@ fn modes(st: &Options, cx: &mut Context<Shell>) -> Div {
     row
 }
 
-fn repo_choices(st: &Options, repos: &[String], cx: &mut Context<Shell>) -> Div {
-    let mut row = div().flex().flex_wrap().gap_2();
-    let kept = repos.len() - st.without.len();
-    for repo in repos {
-        let on = !st.without.contains(repo);
-        let id = SharedString::from(format!("new-repo-{repo}"));
-        let repo = repo.clone();
-        row = row.child(choice(id, repo.clone(), on).on_click(cx.listener(
-            move |this, _, _, cx| {
-                let without = &mut this.new_task.options.without;
-                // The last one stays: a run works somewhere.
-                if !without.remove(&repo) && kept > 1 {
-                    without.insert(repo.clone());
-                }
-                cx.notify();
-            },
-        )));
-    }
-    row
-}
-
 fn engine(shell: &Shell, agent: &Agent, cx: &mut Context<Shell>) -> Div {
     let st = &shell.new_task.options;
     let place = ModelPlace::NewTask;
@@ -305,14 +300,17 @@ pub(super) fn section(shell: &Shell, scope: &[ProjectId], cx: &mut Context<Shell
         Some(agent) => engine(shell, agent, cx),
         None => muted(tr("ui.new.options.recipe")),
     };
+    fn without(shell: &mut Shell) -> Option<&mut HashSet<String>> {
+        Some(&mut shell.new_task.options.without)
+    }
+    let ticks = (repos.len() > 1)
+        .then(|| repo_choice::choices("new-repo", &repos, &st.without, without, cx));
     let place = div()
         .flex()
         .flex_wrap()
         .gap_4()
         .child(field("ui.launch.mode", modes(st, cx)))
-        .children(
-            (repos.len() > 1).then(|| field("ui.launch.repos", repo_choices(st, &repos, cx))),
-        );
+        .children(ticks.map(|ticks| field("ui.launch.repos", ticks)));
     view.child(engine).child(place)
 }
 

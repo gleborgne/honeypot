@@ -46,6 +46,7 @@ pub(super) enum Key {
     TaskInfo(TaskId),
     ExecutionById(TaskId, ExecutionId),
     Quotas,
+    LaunchPreview(LaunchQuestion),
     TaskAttachments(ProjectId, TaskId),
     Board,
     BoardTask(TaskId),
@@ -84,6 +85,7 @@ pub(super) enum Value {
     Transcript(Box<AgentTranscript>),
     TaskInfo(Box<TaskInfo>),
     Quotas(Vec<QuotaState>),
+    LaunchPreview(Box<LaunchPreview>),
     TaskAttachments(Vec<TaskAttachment>),
     Board(Vec<board::BoardTask>),
     BoardTask(Box<board::BoardTask>),
@@ -129,6 +131,9 @@ fn fetch(client: &dyn ServiceClient, key: &Key) -> ClientResult<Value> {
             Value::Execution(Some(Box::new(client.execution_by_id(task, execution)?)))
         }
         Key::Quotas => Value::Quotas(client.quotas()?),
+        Key::LaunchPreview(question) => {
+            Value::LaunchPreview(Box::new(client.launch_preview(question)?))
+        }
         Key::TaskAttachments(project, task) => {
             Value::TaskAttachments(client.task_attachments(project, task)?)
         }

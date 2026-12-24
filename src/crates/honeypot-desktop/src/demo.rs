@@ -15,7 +15,7 @@ use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
 use crate::screens::onboarding::Step;
 use crate::service_process::{Failure, ServiceState};
-use honeypot_client::{HarnessHealth, ReleaseOutcome, ReleasedLine};
+use honeypot_client::{HarnessHealth, LaunchOptions, ReleaseOutcome, ReleasedLine};
 use honeypot_ui::components::tooltip_body;
 use honeypot_ui::i18n::{tr, trf};
 
@@ -101,6 +101,8 @@ const OWN: &[(&str, &str)] = &[
     ("dialog-close-task", "cockpit"),
     ("dialog-close-task-report", "cockpit"),
     ("dialog-launch", "board"),
+    ("dialog-launch-blocked", "board"),
+    ("dialog-launch-refused", "board"),
     ("dialog-cancel-step", "cockpit"),
     ("dialog-cancel-execution", "cockpit"),
     ("dialog-rewind", "cockpit"),
@@ -161,6 +163,7 @@ const OWN: &[(&str, &str)] = &[
     ("task-description-edit", "cockpit"),
     ("task-description-empty", "cockpit"),
     ("dialog-new-task-paste", "board"),
+    ("new-task-blocked", "board"),
     // The thread of a large task: the last words, one agent, the description, a document.
     ("thread-agent", "thread"),
     ("thread-agents-inbox", "thread"),
@@ -236,6 +239,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         "menu-links",
         "drop-task",
         "dialog-new-task-paste",
+        "new-task-blocked",
     ]
     .contains(&name)
     {
@@ -262,6 +266,30 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         "dialog-launch" => {
             shell.launch = Some(LaunchDialog::for_task(&TaskId::from(TO_DO), &shell.store));
+        }
+        // Several steps cannot work in its two repositories.
+        "dialog-launch-blocked" => {
+            let task = TaskId::from(honeypot_client::mock::board::GROUP_TASK);
+            shell.launch = Some(LaunchDialog::for_task(&task, &shell.store));
+        }
+        // Waits for another task, already planned, and refused by the service at the first try.
+        "dialog-launch-refused" => {
+            let task = TaskId::from(TO_DO);
+            let client = shell.store.client.clone();
+            let _ = client.add_dependency(&task, &TaskId::from(RUNNING));
+            let options = LaunchDialog::for_task(&task, &shell.store).options;
+            let _ = client.schedule_task(&task, "18:00", options);
+            shell.store.refresh();
+            let error = honeypot_client::ClientError::Api {
+                code: "plan_changed".into(),
+                message: String::new(),
+            };
+            let dialog = LaunchDialog::for_task(&task, &shell.store);
+            let options = LaunchOptions {
+                mode: honeypot_client::WorkMode::CurrentBranch,
+                ..dialog.options.clone()
+            };
+            shell.launch = Some(dialog.refused(options, &error));
         }
         "dialog-cancel-step"
         | "dialog-cancel-execution"
@@ -358,6 +386,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
             ));
         }
         "task-description-empty" => shell.open_task(&TaskId::from("t-trans"), window, cx),
+        "new-task-blocked" => crate::screens::new_task::demo_blocked(shell, window, cx),
         "dialog-new-task-paste" => {
             let shot = honeypot_client::mock::task_attachments::screenshot([217, 119, 6], 2);
             crate::screens::new_task::demo_paste(shell, shot, window, cx);

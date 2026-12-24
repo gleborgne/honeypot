@@ -5,10 +5,12 @@ use gpui_kit::*;
 use crate::app::Shell;
 use crate::screens::description::{self, Incoming, LinkIn};
 use crate::screens::launch;
+use crate::screens::launch_checks::{self, Subject};
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
+use honeypot_view::launch_checks::Gate;
 
 pub(super) fn receive(
     shell: &mut Shell,
@@ -59,6 +61,25 @@ pub(super) fn repos(shell: &Shell, task: &BoardTask) -> Vec<String> {
     launch::repos_of(&shell.store, &task.projects)
 }
 
+/// What the launch button would start.
+pub(super) fn subject(shell: &Shell, task: &BoardTask) -> Option<Subject> {
+    let st = &shell.prepare;
+    Subject::new(
+        Place::Prepare,
+        Some(&task.id),
+        &task.projects,
+        launcher(shell, task).as_deref(),
+        st.mode,
+        launch::repos_kept(&repos(shell, task), &st.without),
+    )
+}
+
+/// The checks of the launch let it through.
+pub(super) fn may_launch(shell: &Shell, task: &BoardTask) -> bool {
+    let subject = subject(shell, task);
+    matches!(launch_checks::gate(shell, subject.as_ref()), Gate::Open(_))
+}
+
 /// What a launch needs, or `None` with the reason on the page.
 fn options(
     shell: &mut Shell,
@@ -75,6 +96,11 @@ fn options(
         shell.prepare.notice = Some("ui.new.need_agent");
         return None;
     };
+    let subject = subject(shell, task);
+    let Gate::Open(end) = launch_checks::gate(shell, subject.as_ref()) else {
+        shell.prepare.notice = Some("ui.launch_checks.blocked");
+        return None;
+    };
     let all = repos(shell, task);
     let st = &shell.prepare;
     Some(LaunchOptions {
@@ -83,6 +109,7 @@ fn options(
         mode: st.mode,
         repos: launch::repos_kept(&all, &st.without),
         engine: None,
+        end,
     })
 }
 
@@ -125,6 +152,7 @@ pub(super) fn launch(
                     if shell.prepare.task.as_ref() == Some(&id) {
                         shell.prepare.saved = typed;
                     }
+                    shell.checks.done();
                     shell.store.refresh();
                     if shell.cockpit.selected.as_ref() == Some(&id) {
                         shell.open_task(&id, window, cx);
@@ -157,6 +185,7 @@ pub(super) fn plan(
         cx,
         move |client| client.schedule_task(&id, &at, options),
         |shell, (), window, cx| {
+            shell.checks.done();
             let when = shell.prepare.when.clone();
             when.update(cx, |i, cx| i.set_value("", window, cx));
         },
