@@ -1,0 +1,132 @@
+// Which screen to draw, and the life of the connection to the PC.
+
+import { useEffect } from 'react';
+import { api } from './api/client';
+import { ApiError, Unreachable } from './api/http';
+import { useWords } from './i18n/strings';
+import { Live, type SocketLike } from './live/socket';
+import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
+import { forgetDrafts } from './state/draft';
+import { forgetData, refresh } from './state/resource';
+import { useRoute, type Route } from './state/router';
+import { useStore } from './state/store';
+import { Board } from './screens/board';
+import { Chat, Chats, NewChat } from './screens/chats';
+import { NewTask } from './screens/new-task';
+import { Pairing, Revoked } from './screens/pairing';
+import { Diff, Document } from './screens/reading';
+import { Request } from './screens/request';
+import { Settings } from './screens/settings';
+import { Task } from './screens/task';
+import { Button, Empty } from './ui/controls';
+import { Icon } from './ui/icons';
+import { useOnline } from './ui/layout';
+
+function eventsSocket(): SocketLike {
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  return new WebSocket(`${scheme}://${location.host}/api/events`) as unknown as SocketLike;
+}
+
+/** While paired: listens to the PC, and reads again when the page comes back to the front. */
+function useLive(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    // Several changes in a row are read once.
+    const soon = (wait: number) => {
+      clearTimeout(pending);
+      pending = setTimeout(refresh, wait);
+    };
+    const live = new Live(eventsSocket, {
+      changed: () => soon(250),
+      revoked: markUnpaired,
+      down: () => soon(500),
+    });
+    live.start();
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      refresh();
+      live.wake();
+    };
+    document.addEventListener('visibilitychange', back);
+    addEventListener('online', back);
+    return () => {
+      clearTimeout(pending);
+      live.stop();
+      document.removeEventListener('visibilitychange', back);
+      removeEventListener('online', back);
+    };
+  }, [active]);
+}
+
+export function screenFor(route: Route) {
+  switch (route.name) {
+    case 'board':
+      return <Board />;
+    case 'request':
+      return <Request key={route.id} id={route.id} />;
+    case 'task':
+      return <Task key={route.id} id={route.id} tab={route.tab} />;
+    case 'document':
+      return <Document id={route.id} name={route.document} />;
+    case 'diff':
+      return <Diff id={route.id} />;
+    case 'chats':
+      return <Chats />;
+    case 'chat':
+      return <Chat key={route.id} id={route.id} />;
+    case 'new-chat':
+      return <NewChat />;
+    case 'new-task':
+      return <NewTask />;
+    case 'settings':
+      return <Settings />;
+  }
+}
+
+function checkSession(): void {
+  api.session().then(markPaired, (error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) markUnpaired();
+    // The PC is away: an already paired phone opens on its screens, which say so.
+    else if (error instanceof Unreachable && wasPaired()) pairing.set('paired');
+  });
+}
+
+function Starting() {
+  const { t } = useWords();
+  const online = useOnline();
+  useEffect(() => {
+    const timer = setInterval(checkSession, 5000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div className="screen center">
+      <Empty title={t(online ? 'common.loading' : 'offline.title')}>
+        <Icon name={online ? 'loader-circle' : 'wifi-off'} size={24} />
+        <Button onClick={checkSession}>{t('common.retry')}</Button>
+      </Empty>
+    </div>
+  );
+}
+
+export function App() {
+  const route = useRoute();
+  const state = useStore(pairing);
+  const { lang } = useWords();
+
+  useEffect(checkSession, []);
+  // What was read in the other language is read again.
+  useEffect(() => refresh(), [lang]);
+  useEffect(() => {
+    if (state === 'revoked' || state === 'unpaired') {
+      forgetData();
+      forgetDrafts();
+    }
+  }, [state]);
+  useLive(state === 'paired');
+
+  if (state === 'unknown') return <Starting />;
+  if (state === 'revoked') return <Revoked />;
+  if (state === 'unpaired') return <Pairing />;
+  return screenFor(route);
+}

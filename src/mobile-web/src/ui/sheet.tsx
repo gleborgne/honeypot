@@ -1,0 +1,100 @@
+// Bottom sheets, on the native modal dialog (focus kept inside, Escape and back close it).
+
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Disc } from './controls';
+
+/** The dangerous button ignores taps for this long, so that a double tap cannot go through. */
+export const ARM_MS = 600;
+
+export function Sheet({ labelledBy, onClose, children }: { labelledBy: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || dialog.open) return;
+    const before = document.activeElement as HTMLElement | null;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>('[data-first]')?.focus();
+    // With large text the sheet scrolls: the warning is read from its start.
+    dialog.scrollTop = 0;
+    return () => {
+      dialog.close();
+      before?.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="sheet"
+      aria-labelledby={labelledBy}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}
+
+export interface ConfirmSpec {
+  title: string;
+  text: string;
+  /** The exact command, or what is acted on. */
+  command?: string | null;
+  safe: string;
+  button: string;
+}
+
+function ConfirmSheet({ spec, done }: { spec: ConfirmSpec; done: (yes: boolean) => void }) {
+  const id = useId();
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setArmed(true), ARM_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <Sheet labelledBy={id} onClose={() => done(false)}>
+      <Disc icon="triangle-alert" tone="danger" />
+      <h2 id={id} className="sheet-title">
+        {spec.title}
+      </h2>
+      <p className="strong">{spec.text}</p>
+      {spec.command ? <code className="command">{spec.command}</code> : null}
+      <div className="sheet-buttons">
+        <button type="button" className="btn btn-secondary" data-first onClick={() => done(false)}>
+          {spec.safe}
+        </button>
+        <button type="button" className="btn btn-danger" aria-disabled={!armed} onClick={() => armed && done(true)}>
+          {spec.button}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+/** `ask` opens the sheet and resolves with what the human chose; leaving the screen says no. */
+export function useConfirm(): { sheet: ReactNode; ask: (spec: ConfirmSpec) => Promise<boolean> } {
+  const [open, setOpen] = useState<{ spec: ConfirmSpec; resolve: (yes: boolean) => void } | null>(null);
+  const pending = useRef<((yes: boolean) => void) | null>(null);
+  useEffect(() => () => pending.current?.(false), []);
+  const ask = useCallback(
+    (spec: ConfirmSpec) =>
+      new Promise<boolean>((resolve) => {
+        pending.current?.(false);
+        pending.current = resolve;
+        setOpen({ spec, resolve });
+      }),
+    [],
+  );
+  const sheet = open ? (
+    <ConfirmSheet
+      spec={open.spec}
+      done={(yes) => {
+        pending.current = null;
+        setOpen(null);
+        open.resolve(yes);
+      }}
+    />
+  ) : null;
+  return { sheet, ask };
+}

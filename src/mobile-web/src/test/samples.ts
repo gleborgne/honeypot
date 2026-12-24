@@ -1,0 +1,209 @@
+// What the PC would send, typed with the generated contract.
+
+import type { BoardView } from '../api/types/BoardView';
+import type { ChatRow } from '../api/types/ChatRow';
+import type { ChatView } from '../api/types/ChatView';
+import type { Choice } from '../api/types/Choice';
+import type { DiffView } from '../api/types/DiffView';
+import type { NewTaskChoices } from '../api/types/NewTaskChoices';
+import type { RequestCard } from '../api/types/RequestCard';
+import type { RequestView } from '../api/types/RequestView';
+import type { TaskView } from '../api/types/TaskView';
+import type { ThreadView } from '../api/types/ThreadView';
+
+export function choice(kind: Choice['kind'], label: string, over: Partial<Choice> = {}): Choice {
+  return { kind, label, primary: false, needs_text: false, confirm: null, ...over };
+}
+
+export const permissionCard: RequestCard = {
+  id: 'r1',
+  kind: 'permission',
+  task: 't1',
+  task_title: 'Ship the new pricing page',
+  project: 'website',
+  sentence: 'The agent wants to delete a folder.',
+  command: 'rm -rf dist',
+  since: 'since 10:30',
+  overdue: false,
+  quick: false,
+};
+
+export const questionCard: RequestCard = {
+  ...permissionCard,
+  id: 'r2',
+  kind: 'question',
+  sentence: 'Which price comes first?',
+  command: null,
+};
+
+export const board: BoardView = {
+  title: '2 tasks in progress, 2 wait for you',
+  digest: { title: 'Since this morning', text: 'One task is [done](#/tasks/t2).' },
+  requests: [permissionCard, questionCard],
+  groups: [
+    {
+      kind: 'moving',
+      title: 'Moving without you',
+      rows: [
+        {
+          id: 't2',
+          title: 'Translate the docs',
+          project: 'docs',
+          sentence: 'Writing the French pages.',
+          alert: false,
+          done: 0.64,
+          progress: '≈ 64 %',
+          agents: '2 agents',
+          when: '10:02',
+          request: null,
+        },
+      ],
+    },
+  ],
+  chats_waiting: 0,
+};
+
+export const permission: RequestView = {
+  card: permissionCard,
+  text: 'I need to **clean** before building.',
+  permission: { risk: 'Deletes files', command: 'rm -rf dist', facts: [{ label: 'Folder', value: 'website' }] },
+  question: null,
+  review: null,
+  plan: null,
+  choices: [
+    choice('deny', 'Deny'),
+    choice('allow', 'Allow', {
+      primary: true,
+      confirm: { title: 'You cannot undo this', text: 'The folder is deleted.', button: 'Yes, allow once' },
+    }),
+  ],
+};
+
+export const question: RequestView = {
+  card: questionCard,
+  text: '',
+  permission: null,
+  question: { options: ['Monthly', 'Yearly'] },
+  review: null,
+  plan: null,
+  choices: [choice('reply', 'Send the answer', { primary: true, needs_text: true })],
+};
+
+export const review: RequestView = {
+  card: { ...permissionCard, id: 'r3', kind: 'review', sentence: 'The work is ready.', command: null },
+  text: '',
+  permission: null,
+  question: null,
+  review: {
+    verdict: 'The reviewer approves',
+    approved: true,
+    summary: 'Two pages added.',
+    criteria: [{ text: 'Tests pass', met: true, proof: '12 passed' }],
+    files: 4,
+    added: 86,
+    removed: 12,
+    seen: 'abc123',
+    next: 'Then the branch is merged.',
+  },
+  plan: null,
+  choices: [choice('request_changes', 'Ask for changes', { needs_text: true }), choice('approve', 'Approve', { primary: true })],
+};
+
+export const plan: RequestView = {
+  card: { ...permissionCard, id: 'r4', kind: 'plan_review', sentence: 'Read the plan.', command: null },
+  text: '',
+  permission: null,
+  question: null,
+  review: null,
+  plan: { title: 'Plan', steps: ['Write the page'], criteria: ['It loads fast'] },
+  choices: [choice('approve', 'Approve', { primary: true })],
+};
+
+export const task: TaskView = {
+  id: 't1',
+  title: 'Ship the new pricing page',
+  project: 'website',
+  state: '1 agent at work',
+  done: 0.5,
+  progress: '7 points of 14',
+  steps: [
+    { title: 'Plan', detail: '', state: 'done' },
+    { title: 'Build', detail: 'images', state: 'running' },
+    { title: 'Review', detail: '', state: 'todo' },
+  ],
+  agents: [{ name: 'builder', doing: 'Writing CSS', since: '10:12' }],
+  documents: [{ name: 'plan.md', title: 'The plan' }],
+  branches: '1 branch',
+  description: 'A clearer pricing page.',
+  request: null,
+  can_write: true,
+  can_start: true,
+  can_pause: true,
+  can_resume: false,
+  can_cancel: true,
+};
+
+export const thread: ThreadView = {
+  blocks: [
+    { type: 'event', id: '1', text: 'Task started', alert: false },
+    { type: 'theirs', id: '2', author: 'builder', stamp: '10:05', text: 'I am on it.', images: [] },
+    { type: 'mine', id: '3', stamp: '10:06', text: 'Keep it short', images: [], waiting: true },
+    { type: 'document', id: '4', name: 'plan.md', title: 'The plan' },
+    { type: 'answered', id: '5', question: 'Run tests?', answer: 'Allowed', by: 'You', stamp: '10:07' },
+    { type: 'ask', id: '6', request: 'r1', text: 'Delete dist?', command: 'rm -rf dist', choices: [] },
+  ],
+  cut: false,
+  can_write: true,
+  accepts_images: true,
+  busy: false,
+};
+
+export const chatRow: ChatRow = {
+  id: 'c1',
+  title: 'About the build',
+  project: 'website',
+  agent: 'Claude',
+  when: '09:40',
+  busy: false,
+  waiting: true,
+};
+
+export const chat: ChatView = {
+  row: chatRow,
+  thread: {
+    ...thread,
+    blocks: [
+      {
+        type: 'ask',
+        id: '1',
+        request: 'p1',
+        text: 'Run the build?',
+        command: 'npm run build',
+        choices: [choice('deny', 'Deny'), choice('allow', 'Allow', { primary: true })],
+      },
+    ],
+  },
+};
+
+export const newTaskChoices: NewTaskChoices = {
+  projects: [
+    { id: 'p1', name: 'website', runners: [{ id: 'flow', name: 'Build and review', description: 'Two agents.' }] },
+    { id: 'p2', name: 'empty', runners: [] },
+  ],
+};
+
+export const diff: DiffView = {
+  files: [
+    {
+      path: 'src/price.ts',
+      added: 1,
+      removed: 1,
+      lines: [
+        { kind: 'hunk', text: '@@ -1 +1 @@' },
+        { kind: 'removed', text: 'const price = 1;' },
+        { kind: 'added', text: 'const price = 2;' },
+      ],
+    },
+  ],
+  cut: true,
+};
