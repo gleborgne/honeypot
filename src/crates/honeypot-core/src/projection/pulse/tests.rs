@@ -18,6 +18,8 @@ fn registered(agent: &str, parent: Option<&str>) -> ExecutionEvent {
         worktree: None,
         key: None,
         prompt: None,
+        optional: false,
+        early_result: false,
     }
 }
 

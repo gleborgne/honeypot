@@ -132,6 +132,7 @@ fn message(to: &str, text: &str, needs_reply: bool, reply_to: Option<&str>) -> T
         needs_reply,
         reply_to: reply_to.map(str::to_owned),
         wait_seconds: None,
+        reply_within: None,
     }
 }
 
@@ -142,12 +143,14 @@ fn question(to: &str) -> ToolRequest {
         needs_reply: false,
         reply_to: None,
         wait_seconds: Some(60),
+        reply_within: None,
     }
 }
 
 fn wait(agent: &str) -> ToolRequest {
     ToolRequest::WaitAgent {
         agents: vec![AgentId::from(agent)],
+        any: false,
     }
 }
 
@@ -181,6 +184,7 @@ async fn no_place_left(f: &Fixture, h: &ExecutionHandle) {
         worktree: Default::default(),
         items: Vec::new(),
         optional: false,
+        early_result: false,
     };
     call(&f.engine, h.id(), "dev-1", hog).await.unwrap();
     soon("hog", || is(h, "hog-3", AgentRunStatus::Running)).await;

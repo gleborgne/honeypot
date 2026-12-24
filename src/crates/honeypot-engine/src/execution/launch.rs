@@ -278,6 +278,7 @@ impl Engine {
         folder: &TaskLayout,
         task: TaskSpec,
     ) -> Result<ExecutionHandle, EngineError> {
+        let _guard = lock(&self.services.reopening);
         if let Some(ctx) = self.services.execution(execution) {
             return Err(if ctx.is_driven() {
                 EngineError::NotInterrupted(execution.clone())
@@ -341,6 +342,7 @@ impl Engine {
             lock(&self.services.executions).remove(execution);
             return Err(e);
         }
+        ctx.watch_deadlines();
         let driver = Arc::clone(&ctx);
         let join = tokio::spawn(async move { super::flow::drive_from(driver, start).await });
         *lock(&ctx.abort) = Some(join.abort_handle());

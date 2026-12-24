@@ -657,6 +657,7 @@ impl Projection for ExecutionState {
             ExecutionEvent::AgentMailSettled { message, outcome } => {
                 self.mail_settled(message, *outcome);
             }
+            ExecutionEvent::AgentMailOverdue { message } => self.mail_overdue(message),
             ExecutionEvent::RequestsWithdrawn { requests, .. } => {
                 for request in requests {
                     self.pending.remove(request);

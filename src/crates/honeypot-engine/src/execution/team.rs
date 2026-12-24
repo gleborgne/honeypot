@@ -14,28 +14,36 @@ mod wake;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use honeypot_core::ExecutionId;
 use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
+use tokio::time::Instant;
 
 use crate::sync::lock;
 use crate::tools::{AgentId, SubAgentResult};
 
 pub(crate) use rights::{Crew, Grant};
 pub(crate) use spawn::{SpawnSpec, spawn};
+pub(crate) use waiting::Until;
+pub(crate) use wake::mail_text;
 
 /// Levels of agents below the first agent of a step.
 pub(crate) const MAX_DEPTH: u32 = 3;
 /// Agents created by agents in one run.
 pub(crate) const MAX_SUB_AGENTS: usize = 40;
+/// From the end of a child wanted early to the wake-up of its parent.
+pub(crate) const EARLY_NEWS_DELAY: Duration = Duration::from_secs(5);
 
 /// The end of a sub-agent, reached once: it finished or it was stopped, whichever is first.
 #[derive(Debug)]
 pub(crate) struct Ending {
     claimed: AtomicBool,
     result: watch::Sender<Option<SubAgentResult>>,
+    /// When the result came, seen from here.
+    at: OnceLock<Instant>,
 }
 
 impl Ending {
@@ -43,6 +51,7 @@ impl Ending {
         Self {
             claimed: AtomicBool::new(false),
             result: watch::Sender::new(None),
+            at: OnceLock::new(),
         }
     }
 
@@ -52,8 +61,22 @@ impl Ending {
     }
 
     pub fn publish(&self, result: SubAgentResult) {
+        let _ = self.at.set(Instant::now());
         self.result.send_replace(Some(result));
     }
+
+    fn at(&self) -> Option<Instant> {
+        self.at.get().copied()
+    }
+}
+
+/// What the agent that creates another one expects of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Needs {
+    /// It can do without it: its failure waits for the end of the others.
+    pub optional: bool,
+    /// It uses its result before the others end.
+    pub early: bool,
 }
 
 #[derive(Debug)]
@@ -65,8 +88,7 @@ struct Child {
     told: bool,
     /// A whole run (`runs`): its id stands for the agent id.
     run: bool,
-    /// The parent can do without it: its failure waits for the end of the others.
-    optional: bool,
+    needs: Needs,
     /// Calls of `wait_agent` waiting for it: they get its result.
     waits: usize,
 }
@@ -75,9 +97,18 @@ impl Child {
     /// It failed, the parent needs it and does not know yet.
     fn is_bad_news(&self) -> bool {
         !self.told
-            && !self.optional
+            && !self.needs.optional
             && self.waits == 0
             && (self.ending.result.borrow().as_ref()).is_some_and(|r| !r.succeeded)
+    }
+
+    fn has_ended(&self) -> bool {
+        self.ending.at().is_some()
+    }
+
+    /// Its result is there, and the parent wants it before the others end.
+    fn is_early_news(&self) -> bool {
+        !self.told && self.needs.early && self.waits == 0 && self.has_ended()
     }
 }
 
@@ -91,6 +122,7 @@ pub(crate) struct Team {
     changes: watch::Sender<u64>,
     /// How many times one call of `wait_agent` brought news that ends the others.
     cuts: AtomicU64,
+    last_cut: Mutex<Option<Instant>>,
     /// The agent is over: it creates nothing any more.
     closed: AtomicBool,
     /// Supervisors: `complete_step` was accepted.
@@ -156,6 +188,17 @@ impl Team {
         lock(&self.children).values().any(Child::is_bad_news)
     }
 
+    /// When the results wanted early are told: a moment after the first one, for those that end
+    /// together to come together.
+    pub fn early_news_at(&self) -> Option<Instant> {
+        lock(&self.children)
+            .values()
+            .filter(|c| c.is_early_news())
+            .filter_map(|c| c.ending.at())
+            .min()
+            .map(|first| first + EARLY_NEWS_DELAY)
+    }
+
     fn take(&self, which: impl Fn(&Child) -> bool) -> Vec<SubAgentResult> {
         lock(&self.children)
             .values_mut()
@@ -188,7 +231,7 @@ impl Team {
         ending: Arc<Ending>,
         task: AbortHandle,
         told: bool,
-        optional: bool,
+        needs: Needs,
     ) {
         let child = Child {
             key,
@@ -196,7 +239,7 @@ impl Team {
             task,
             told,
             run: false,
-            optional,
+            needs,
             waits: 0,
         };
         lock(&self.children).insert(id, child);
@@ -215,7 +258,7 @@ impl Team {
             task: follow(ending),
             told: false,
             run: true,
-            optional: false,
+            needs: Needs::default(),
             waits: 0,
         };
         lock(&self.children).insert(AgentId::from(run.as_str()), child);

@@ -66,6 +66,12 @@ impl Ack {
 /// cancellation-safe (use drop guards for any state they register).
 #[async_trait]
 pub trait ToolBackend: Send + Sync + 'static {
+    /// What other agents wrote to the caller and it has not received yet, as a text for it.
+    /// The server joins it to the answer of a tool; it counts as received.
+    fn mail_for(&self, _caller: &CallerIdentity) -> Option<String> {
+        None
+    }
+
     async fn ask_human(
         &self,
         caller: &CallerIdentity,

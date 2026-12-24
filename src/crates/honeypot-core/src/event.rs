@@ -410,6 +410,12 @@ pub enum ExecutionEvent {
         /// What its parent asked for.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt: Option<String>,
+        /// Its parent can finish without it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        optional: bool,
+        /// Its parent wants its result before its other agents end.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        early_result: bool,
     },
     /// An agent went queued, running, asleep, succeeded or failed.
     AgentStatusChanged {
@@ -560,6 +566,10 @@ pub enum ExecutionEvent {
     AgentMailSettled {
         message: String,
         outcome: MailOutcome,
+    },
+    /// No answer came in time to the request `message`. It may still come.
+    AgentMailOverdue {
+        message: String,
     },
     /// An agent left a short update for the human.
     TaskUpdate(TaskUpdate),

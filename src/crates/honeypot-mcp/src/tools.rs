@@ -147,9 +147,9 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<SendMessageRequest>(
             "send_message",
             "Send a message to another agent of this execution. Use list_agents to find ids. By \
-             default it is news, read when the agent next stops. Set `needs_reply` for a \
-             question or a request; its answer reaches you as a message between two turns, as long \
-             as you still work. Set `wait_seconds` when you need the answer now. For a decision \
+             default it is news, read when the agent next calls a HoneyPot tool or stops. Set \
+             `needs_reply` for a question or a request; its answer reaches you with the result of \
+             a HoneyPot tool or between two turns, as long as you still work. Set `wait_seconds` when you need the answer now. For a decision \
              of the human, use ask_human.",
         ),
         spec::<ReadMessagesRequest>(
@@ -177,7 +177,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Create an agent that works for you, with a given profile and a self-contained task. \
              Returns immediately with the agent id. Give a `key` so that calling again never \
              creates a duplicate. Then either go on, or simply end your turn: you are woken up \
-             with the results once your agents have finished, or at once when one of them fails. \
+             with the results once your agents have finished, or at once when one of them fails \
+             (sooner for one with `early_result`). \
              It works in the same files as you \
              unless you give it a `worktree`: do so when several agents write at the same \
              time, then merge each one with `integrate_worktree`. It never has more permissions than you. Use it \
@@ -199,7 +200,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<WaitAgentRequest>(
             "wait_agent",
-            "Wait until an agent you created finishes and return its final status and report. \
+            "Wait until an agent you created finishes, or the first of several with `any`, and \
+             return its final status and report. \
              Blocks, possibly for a long time: when you have nothing else to do, end your turn \
              instead, you are woken up with the results. Returns early, with status `running`, \
              when another of your agents fails or when an agent asks you something.",

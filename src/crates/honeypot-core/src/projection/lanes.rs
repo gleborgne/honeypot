@@ -108,6 +108,8 @@ mod tests {
             worktree: None,
             key: None,
             prompt: None,
+            optional: false,
+            early_result: false,
         }
     }
 

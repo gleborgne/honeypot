@@ -27,7 +27,7 @@ use crate::turns::Outgoing;
 use crate::execution::ctx::{ExecutionCtx, NewAgent, Scope, Talk};
 use crate::execution::launch::journal_events;
 use crate::execution::restart::{self, Saved};
-use crate::execution::team::{Crew, Grant};
+use crate::execution::team::{Crew, Grant, Needs};
 use crate::execution::{Engine, TaskSpec};
 
 use super::opening::{Next, Opening};
@@ -392,6 +392,7 @@ fn bring_back(
         bounded_by: None,
         key: None,
         prompt: None,
+        needs: Needs::default(),
         saved: Some(&root),
     })?;
     restart::restore_team(

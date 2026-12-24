@@ -71,5 +71,6 @@ pub(super) fn requests_to(agent: &str) -> honeypot_core::projection::RequestCoun
     honeypot_core::projection::RequestCount {
         waiting: usize::from(agent == "chantier"),
         lost: 0,
+        overdue: usize::from(agent == "chantier"),
     }
 }

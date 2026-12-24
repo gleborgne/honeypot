@@ -52,6 +52,12 @@ pub(crate) fn facts(state: &ExecutionState, agent: &str, now: Timestamp) -> Opti
             requests.waiting
         ));
     }
+    if requests.overdue > 0 {
+        out.push(format!(
+            "{} request(s) of other agents without an answer in time",
+            requests.overdue
+        ));
+    }
     out.push(match pulse.seen_at {
         Some(at) => format!("last sign {} ago", ago(at)),
         None => "no sign yet".to_owned(),
@@ -165,6 +171,7 @@ mod tests {
             text: "Which port?".into(),
             needs_reply: true,
             reply_to: None,
+            deadline: None,
         }))
     }
 

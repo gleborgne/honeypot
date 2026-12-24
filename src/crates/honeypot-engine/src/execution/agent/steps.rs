@@ -13,7 +13,7 @@ use crate::tools::{AgentStatus, Role, SubAgentResult};
 use crate::execution::ctx::{ExecutionCtx, NewAgent, Registered, Scope, min_limit};
 use crate::execution::flow::{StepFail, StepOutcome, StepResult};
 use crate::execution::restart::{self, Restart};
-use crate::execution::team::{Crew, Ending, Team};
+use crate::execution::team::{Crew, Ending, Needs, Team};
 
 use super::outputs::{adopt_bare_outputs, missing_outputs};
 use super::prompt::build_prompt;
@@ -72,6 +72,7 @@ pub(crate) async fn agent_step(
         bounded_by: None,
         key: None,
         prompt: None,
+        needs: Needs::default(),
         saved: interrupted.as_ref().map(|i| &i.root),
     })?;
     let mut run = AgentRun {
@@ -189,6 +190,7 @@ pub(crate) async fn supervised_step(
         bounded_by: None,
         key: None,
         prompt: None,
+        needs: Needs::default(),
         saved: interrupted.as_ref().map(|i| &i.root),
     })?;
     let mut run = AgentRun {

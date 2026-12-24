@@ -22,6 +22,10 @@ pub struct SendMessageRequest {
     /// would finish, without the answer.
     #[serde(default)]
     pub wait_seconds: Option<u32>,
+    /// Go on working, and be told if no answer came after this many seconds. The answer may
+    /// still come later.
+    #[serde(default)]
+    pub reply_within: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

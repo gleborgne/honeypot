@@ -59,6 +59,8 @@ pub(crate) struct Services {
     /// The agents whose harness is signed out.
     pub sign_in: crate::sign_in::SignInBoard,
     pub executions: Mutex<HashMap<ExecutionId, Arc<ExecutionCtx>>>,
+    /// Held while the journal of a run that is not in `executions` is opened to write in it.
+    pub reopening: Mutex<()>,
     /// The internal MCP server, when the engine runs one.
     pub mcp: Option<McpLink>,
     /// The live free chats (§9).

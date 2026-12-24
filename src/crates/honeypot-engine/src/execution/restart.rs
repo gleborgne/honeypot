@@ -22,7 +22,7 @@ use crate::unread::Sent;
 use super::StartedRun;
 use super::agent::{AgentRun, run_sub_agent};
 use super::ctx::{ExecutionCtx, NewAgent, Scope};
-use super::team::{Crew, Ending, Grant, Team};
+use super::team::{Crew, Ending, Grant, Needs, Team};
 
 /// How an agent takes its work up again.
 #[derive(Debug, Clone)]
@@ -56,6 +56,7 @@ pub(crate) struct Saved {
     pub worktree: Option<String>,
     key: Option<String>,
     pub prompt: Option<String>,
+    needs: Needs,
     pub status: AgentStatus,
     /// Sequence number of the last change of `status`.
     status_seq: u64,
@@ -128,6 +129,8 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                 worktree,
                 key,
                 prompt,
+                optional,
+                early_result,
             } => {
                 out.retain(|s| s.id.as_str() != agent);
                 out.push(Saved {
@@ -141,6 +144,10 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     worktree: worktree.clone(),
                     key: key.clone(),
                     prompt: prompt.clone(),
+                    needs: Needs {
+                        optional: *optional,
+                        early: *early_result,
+                    },
                     status: AgentStatus::Queued,
                     status_seq: env.seq,
                     progress: None,
@@ -447,6 +454,7 @@ fn restore_child(
         bounded_by: (!free).then(|| parent.saved.id.clone()),
         key: saved.key.clone(),
         prompt: None,
+        needs: saved.needs,
         saved: Some(saved),
     })?;
 
@@ -537,17 +545,14 @@ fn restore_child(
             (task, false, "goes on with its work")
         }
     };
-    parent
-        .team
-        // Whether its parent could do without it is not in the journal: a failure is told.
-        .add(
-            saved.id.clone(),
-            saved.key.clone(),
-            ending,
-            task,
-            told,
-            false,
-        );
+    parent.team.add(
+        saved.id.clone(),
+        saved.key.clone(),
+        ending,
+        task,
+        told,
+        saved.needs,
+    );
     Ok(state)
 }
 
@@ -571,6 +576,8 @@ mod tests {
             worktree: None,
             key: None,
             prompt: None,
+            optional: false,
+            early_result: false,
         };
         let status = |agent: &str, status| ExecutionEvent::AgentStatusChanged {
             step: "work".into(),

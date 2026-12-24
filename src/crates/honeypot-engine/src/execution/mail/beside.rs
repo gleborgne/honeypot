@@ -3,10 +3,14 @@
 
 use std::sync::Arc;
 
-use honeypot_core::ExecutionId;
+use honeypot_core::{AgentMailSent, ExecutionEvent, ExecutionId, ExecutionStatus};
 
+use crate::error::EngineError;
 use crate::execution::ctx::ExecutionCtx;
-use crate::tools::{AgentId, AgentInfo, ToolError};
+use crate::journal::Journal;
+use crate::messages::new_message_id;
+use crate::sync::lock;
+use crate::tools::{AgentId, AgentInfo, ToolError, ToolErrorCode};
 
 use super::{Delivered, NewMail};
 
@@ -71,8 +75,60 @@ impl ExecutionCtx {
         Ok(sent)
     }
 
+    /// Tells `notice` to an agent of another run. A run the service left in the middle of its
+    /// work finds it in its journal once it goes on; for one that is over, nobody is left.
+    pub(super) fn tell_beside(
+        &self,
+        from: &str,
+        address: &str,
+        notice: &NewMail,
+    ) -> Result<(), ToolError> {
+        // Nobody takes that run up again at the same moment.
+        let _guard = lock(&self.services.reopening);
+        if let Some((run, author)) = self.agent_beside(address) {
+            return run.post(from, "HoneyPot", &author, notice).map(|_| ());
+        }
+        let Some((agent, run)) = address.rsplit_once(OF) else {
+            return Ok(());
+        };
+        if self.services.execution(&ExecutionId::from(run)).is_some() {
+            return Ok(());
+        }
+        self.leave_for(from, agent, &ExecutionId::from(run), notice)
+            .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))
+    }
+
+    fn leave_for(
+        &self,
+        from: &str,
+        agent: &str,
+        run: &ExecutionId,
+        notice: &NewMail,
+    ) -> Result<(), EngineError> {
+        // The runs of a task share its folder.
+        let events = self.folder.run_events(run);
+        if !events.exists() {
+            return Ok(());
+        }
+        let journal = Journal::open(&events, run.clone(), self.services.events.clone())?;
+        let waits = journal.with_state(|state| state.lifecycle == ExecutionStatus::Interrupted);
+        if waits {
+            journal.append(ExecutionEvent::AgentMailSent(AgentMailSent {
+                id: new_message_id(),
+                to: agent.to_owned(),
+                from: from.to_owned(),
+                from_name: "HoneyPot".to_owned(),
+                text: notice.text.clone(),
+                needs_reply: false,
+                reply_to: notice.reply_to.clone(),
+                deadline: None,
+            }))?;
+        }
+        Ok(())
+    }
+
     /// This run is over: the agents of the other runs hear of the requests it leaves unread.
-    /// Its own agents are over too.
+    /// An agent the human still talks to may read its own: its end says what became of them.
     pub fn tell_the_other_runs(&self) {
         let unread: Vec<_> = self.journal.with_state(|state| {
             state
@@ -82,8 +138,13 @@ impl ExecutionCtx {
                 .map(|m| m.mail.clone())
                 .collect()
         });
+        // Not the status: an agent that was starting when the run stopped still looks at work.
+        let talking = self.talking();
         for request in &unread {
-            self.tell_lost(&AgentId::from(request.to.as_str()), request);
+            let reader = AgentId::from(request.to.as_str());
+            if !talking.contains(&reader) {
+                self.tell_lost(&reader, request);
+            }
         }
     }
 }

@@ -20,7 +20,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 use crate::backend::{ToolBackend, ToolError};
-use crate::identity::{CallerIdentity, SessionRegistry};
+use crate::identity::{CallerIdentity, Role, SessionRegistry};
 use crate::tools::{self, DispatchError, ToolSpec};
 
 /// Path of the MCP endpoint.
@@ -276,11 +276,15 @@ async fn call_tool(state: &AppState, caller: &CallerIdentity, id: Value, params:
             // Code maps a result that carries `structuredContent` to a non-text block, which
             // makes the `--permission-prompt-tool` answer invalid ("Expected a single text
             // block param with type=\"text\"").
-            let text = value.to_string();
-            ok(
-                id,
-                json!({"content": [{"type": "text", "text": text}], "isError": false}),
-            )
+            let mut content = vec![json!({"type": "text", "text": value.to_string()})];
+            // Never next to a permission: see above.
+            if name != "request_permission"
+                && matches!(caller.role, Role::Agent | Role::Supervisor)
+                && let Some(mail) = state.backend.mail_for(caller)
+            {
+                content.push(json!({"type": "text", "text": mail}));
+            }
+            ok(id, json!({"content": content, "isError": false}))
         }
         Err(DispatchError::UnknownTool) => rpc_error(id, -32602, format!("unknown tool: {name}")),
         Err(DispatchError::InvalidArguments(e)) => {

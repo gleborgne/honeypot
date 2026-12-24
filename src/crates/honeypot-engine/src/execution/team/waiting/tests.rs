@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::execution::team::Ending;
+use crate::execution::team::{EARLY_NEWS_DELAY, Ending, Needs};
 
 impl Team {
     async fn wait_for(&self, ids: Vec<AgentId>) -> Result<Waited, ToolError> {
-        let watch = self.watch(ids)?;
+        let watch = self.watch(ids, Until::All)?;
         watch.ready().await;
         Ok(watch.take())
     }
@@ -17,18 +17,22 @@ fn id(name: &str) -> AgentId {
     AgentId::from(name)
 }
 
-/// A team whose agents work; `?` at the end of a name: the parent can do without it.
+/// A team whose agents work; `?` at the end of a name: the parent can do without it; `!`: it wants
+/// its result early.
 fn team(names: &[&str]) -> Arc<Team> {
     let team = Team::default();
     for name in names {
         let task = tokio::spawn(async {}).abort_handle();
         team.add(
-            id(name.trim_end_matches('?')),
+            id(name.trim_end_matches(['?', '!'])),
             None,
             Arc::new(Ending::new()),
             task,
             false,
-            name.ends_with('?'),
+            Needs {
+                optional: name.ends_with('?'),
+                early: name.ends_with('!'),
+            },
         );
     }
     Arc::new(team)
@@ -117,7 +121,7 @@ async fn a_failure_nobody_read_comes_back() {
 #[tokio::test]
 async fn a_wait_cut_after_it_saw_a_failure_takes_nothing() {
     let team = team(&["a", "b"]);
-    let watch = team.watch(vec![id("a")]).unwrap();
+    let watch = team.watch(vec![id("a")], Until::All).unwrap();
     fails(&team, "b");
     watch.ready().await;
     drop(watch);
@@ -127,13 +131,70 @@ async fn a_wait_cut_after_it_saw_a_failure_takes_nothing() {
 #[tokio::test]
 async fn the_news_of_one_wait_ends_the_others() {
     let team = team(&["a", "b"]);
-    let watch = team.watch(vec![id("a")]).unwrap();
+    let watch = team.watch(vec![id("a")], Until::All).unwrap();
     team.cut_waits();
     watch.ready().await;
     let waited = watch.take();
     assert!(waited.results.is_empty() && waited.failed.is_empty());
-    // A later one is not concerned.
-    let later = team.watch(vec![id("a")]).unwrap();
-    let limit = std::time::Duration::from_millis(50);
+    // Neither does one that was on its way with them. A later one is not concerned.
+    let limit = Duration::from_millis(50);
+    let together = team.watch(vec![id("a")], Until::All).unwrap();
+    assert!(tokio::time::timeout(limit, together.ready()).await.is_ok());
+    tokio::time::sleep(TOGETHER).await;
+    let later = team.watch(vec![id("a")], Until::All).unwrap();
     assert!(tokio::time::timeout(limit, later.ready()).await.is_err());
+}
+
+#[tokio::test]
+async fn waiting_for_any_gives_each_result_once_in_the_order_of_the_ends() {
+    let team = team(&["a", "b", "c"]);
+    let any = || team.watch(vec![id("a"), id("b"), id("c")], Until::Any);
+    let first = any().unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), first.ready())
+            .await
+            .is_err()
+    );
+    succeeds(&team, "c");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    fails(&team, "a");
+    first.ready().await;
+    let waited = first.take();
+    assert_eq!(names(&waited.results), ["c"]);
+    assert_eq!(waited.remaining, [id("a"), id("b")]);
+    drop(first);
+
+    // The failure of an agent waited for is its result, not the bad news of another one.
+    let (second, third) = (any().unwrap(), any().unwrap());
+    second.ready().await;
+    let waited = second.take();
+    assert_eq!(names(&waited.results), ["a"]);
+    assert!(waited.failed.is_empty());
+    succeeds(&team, "b");
+    assert_eq!(names(&second.take().results), ["b"]);
+    // Everything went to other waits: this one ends too.
+    third.ready().await;
+    let waited = third.take();
+    assert!(waited.results.is_empty() && waited.remaining.is_empty());
+    assert!(any().is_err());
+}
+
+#[tokio::test]
+async fn a_result_wanted_early_is_told_a_moment_after_the_first_end() {
+    let team = team(&["a!", "b!", "c"]);
+    succeeds(&team, "c");
+    assert_eq!(team.early_news_at(), None);
+    let before = Instant::now();
+    succeeds(&team, "a");
+    let after = Instant::now();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    succeeds(&team, "b");
+    let told = team.early_news_at().unwrap() - EARLY_NEWS_DELAY;
+    assert!(before <= told && told <= after);
+    // A call of `wait_agent` takes it.
+    let watch = team.watch(vec![id("a"), id("b")], Until::All).unwrap();
+    assert_eq!(team.early_news_at(), None);
+    watch.take();
+    drop(watch);
+    assert_eq!(team.early_news_at(), None);
 }

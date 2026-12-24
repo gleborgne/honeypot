@@ -62,6 +62,7 @@ fn spawn(profile: &str, key: Option<&str>) -> ToolRequest {
         worktree: None,
         items: Vec::new(),
         optional: false,
+        early_result: false,
     }
 }
 
@@ -268,6 +269,7 @@ turns:
                 needs_reply: true,
                 reply_to: None,
                 wait_seconds: None,
+                reply_within: None,
             },
         )
         .await

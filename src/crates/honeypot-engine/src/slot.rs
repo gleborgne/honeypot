@@ -97,6 +97,11 @@ impl AgentSlot {
         output
     }
 
+    /// A call of the agent waits: for the human, or for other agents.
+    pub fn is_waiting(&self) -> bool {
+        lock(&self.state).waits > 0
+    }
+
     /// Scheduler id of the run while its slot is given back (waiting), if it is.
     pub fn yielded_id(&self) -> Option<AgentRunId> {
         lock(&self.state).yielded.as_ref().map(YieldedAgent::id)

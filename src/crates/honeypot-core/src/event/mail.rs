@@ -1,5 +1,6 @@
 //! Messages between agents: what is sent, and what becomes of it.
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A message for an agent of the run, written by another agent of this run or of another run
@@ -22,6 +23,9 @@ pub struct AgentMailSent {
     /// The message it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,
+    /// When the author stops counting on an answer. The message stays valid after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<Timestamp>,
 }
 
 impl AgentMailSent {

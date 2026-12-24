@@ -39,6 +39,8 @@ pub struct Facts {
     pub check: Option<(bool, String)>,
     /// "1 request of another agent waits for it".
     pub requests: Option<String>,
+    /// "1 request without an answer in time": it holds another agent back.
+    pub overdue: Option<String>,
 }
 
 impl Facts {
@@ -81,6 +83,8 @@ pub(super) fn facts(run: &RunAgents, agent: &TaskAgent, now: Timestamp) -> Facts
         }),
         requests: (agent.requests.waiting > 0)
             .then(|| trn("ui.thread.pulse.requests", agent.requests.waiting)),
+        overdue: (agent.requests.overdue > 0)
+            .then(|| trn("ui.thread.pulse.overdue", agent.requests.overdue)),
         doing,
     }
 }

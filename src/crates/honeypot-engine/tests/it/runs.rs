@@ -217,6 +217,7 @@ turns:
                 needs_reply: false,
                 reply_to: None,
                 wait_seconds: None,
+                reply_within: None,
             },
         )
         .await
@@ -356,6 +357,7 @@ fn message(to: &str, text: &str, needs_reply: bool, reply_to: Option<&str>) -> T
         needs_reply,
         reply_to: reply_to.map(str::to_owned),
         wait_seconds: None,
+        reply_within: None,
     }
 }
 
@@ -422,4 +424,54 @@ async fn a_request_between_two_runs_is_answered_or_told_as_lost() {
     assert_eq!(f.replay(&child).requests_to("dev-1").lost, 1);
     f.engine.cancel(&id).await.unwrap();
     finish(handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_that_was_interrupted_finds_what_became_of_its_request() {
+    let (f, _) = fixture();
+    f.router.script("dev", ASKS);
+    let mut rx = f.engine.subscribe();
+    let task = TaskSpec::new("Whole task");
+    let folder = f.task_folder(&task);
+    let mut handles = Vec::new();
+    for _ in 0..2 {
+        let request = StartRequest {
+            folder: folder.clone(),
+            task: task.clone(),
+            resolved: f.resolve("part"),
+            mode: WorkspaceMode::Worktree,
+            repos: None,
+            start_from: Vec::new(),
+        };
+        let handle = f.engine.start(request).unwrap();
+        permission(&mut rx, handle.id()).await;
+        handles.push(handle);
+    }
+    let (id, other) = (handles[0].id().clone(), handles[1].id().clone());
+    let ask = message(other.as_str(), "Which port?", true, None);
+    let dev = caller(&id, "dev-1");
+    f.engine.tools().call(&dev, ask).await.unwrap();
+    let asked = f.replay(&other).mail[0].mail.id.clone();
+
+    // The service stops; then only the other run goes on, and is cancelled.
+    f.engine.shut_down().await;
+    drop(handles);
+    let mut harnesses = honeypot_engine::HarnessRegistry::new();
+    harnesses.register_bridged(honeypot_core::HarnessKind::Fake, Arc::new(f.router.clone()));
+    let config = honeypot_engine::EngineConfig::new(f.layout.clone(), harnesses);
+    let engine = Engine::new(config);
+    engine.recover_interrupted(&folder).unwrap();
+    let part = engine
+        .resume_interrupted(&f.project(), &other, &folder, task)
+        .unwrap();
+    engine.cancel(&other).await.unwrap();
+    assert_finished(&finish(part).await, ExecutionStatus::Cancelled);
+
+    let state = f.replay(&id);
+    assert_eq!(state.lifecycle, ExecutionStatus::Interrupted);
+    let left = state.mail.last().unwrap();
+    assert_eq!((left.mail.to.as_str(), left.outcome), ("dev-1", None));
+    assert_eq!(left.mail.reply_to.as_ref(), Some(&asked));
+    assert!(left.mail.text.contains("without having received"));
+    engine.shut_down().await;
 }

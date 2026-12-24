@@ -97,6 +97,8 @@ fn register(step: &str, agent: &str, name: &str) -> ExecutionEvent {
         worktree: None,
         key: None,
         prompt: None,
+        optional: false,
+        early_result: false,
     }
 }
 
