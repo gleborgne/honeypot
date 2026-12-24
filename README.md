@@ -9,7 +9,19 @@ YAML **orchestrations** (spec → validation → dev → review → PR) drive th
 > Status: V1 under active development. The service, the CLI and the desktop app work end to end
 > on real projects, but several screens are still incomplete.
 
-## Quick start
+## Install (Windows)
+
+Download `HoneyPot-<version>-windows-x64-setup.exe` from the
+[releases](https://github.com/gleborgne/honeypot/releases) and run it. It needs no administrator
+rights. You also need Git and at least one agent CLI, installed and logged in (for example `claude`).
+
+The installer is not signed yet, so Windows may show "Windows protected your PC": choose **More info**,
+then **Run anyway**. To update, run the installer of the new version. Uninstalling keeps your data
+(`%LOCALAPPDATA%\HoneyPot`) and your root folder.
+
+On another system, build from the sources.
+
+## Build from the sources
 
 Prerequisites: stable Rust ([rustup](https://rustup.rs)), Git, and at least one agent CLI
 installed and logged in (for example `claude`).
@@ -132,6 +144,21 @@ cd crates/honeypot-desktop
 cargo clippy --all-targets
 cargo test
 ```
+
+### Publish a version
+
+From an up-to-date `main` branch, with nothing left to commit:
+
+```powershell
+scripts\release.ps1 0.2.0          # a version such as 0.2.0-beta.1 becomes a pre-release
+```
+
+The script writes the version, commits, tags `v0.2.0` and pushes. GitHub then builds the installer and
+publishes the release ([`release.yml`](.github/workflows/release.yml)). To try the build without
+publishing, start the **Release** workflow by hand from the Actions tab.
+
+`scripts\build-installer.ps1` builds the same installer on your machine, in `dist/`. It needs
+[Inno Setup 6](https://jrsoftware.org/isinfo.php): `winget install JRSoftware.InnoSetup`.
 
 Agent guide: [`CLAUDE.md`](CLAUDE.md). Design system: [`DESIGN.md`](DESIGN.md).
 
