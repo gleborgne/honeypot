@@ -1,14 +1,16 @@
-//! Before a run starts (spec §7): is one of its steps certain to fail? Better to refuse than to
-//! let the agents work for hours and fail at the end.
+//! Before a run starts (spec §7): which of its steps are certain to fail? Better to refuse than to
+//! let the agents work for hours and fail at the end. The preview (`launch_preview.rs`) and every
+//! launch ask here, so that they never disagree.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
-use honeypot_config::model::{ActionKind, ActionStep};
-use honeypot_config::resolve::ResolvedStep;
+use honeypot_config::launch_plan::{LaunchStep, LaunchStepKind};
+use honeypot_core::LaunchEnd;
 use honeypot_engine::WorkspaceMode;
 use honeypot_workspace::actions::{GitHost, Lack, RemoteAction};
+use serde::Serialize;
 
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -52,16 +54,51 @@ impl Obstacle {
     }
 }
 
-/// Refuses a run with a step certain to fail. `repos`: the names the run is limited to.
-pub(super) async fn check(
+/// A step that cannot succeed in a repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(super) struct Problem {
+    /// Full id of the step.
+    pub step: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repo: Option<String>,
+    missing: &'static str,
+    /// What is missing or not supported: a host, a program.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip)]
+    message: String,
+}
+
+impl Problem {
+    fn new(step: &str, repo: Option<String>, obstacle: &Obstacle) -> Self {
+        let (missing, name) = obstacle.parts();
+        Self {
+            step: step.to_owned(),
+            repo,
+            missing,
+            name: name.map(str::to_owned),
+            message: obstacle.message(),
+        }
+    }
+}
+
+/// Every step certain to fail, in the order of the recipe, once per repository where it fails.
+/// `repos`: the names the run is limited to. Only reads the repositories.
+pub(super) async fn problems(
     core: &Core,
     resolved: &ResolvedOrchestration,
     mode: WorkspaceMode,
     repos: Option<&[String]>,
-) -> ApiResult<()> {
-    let steps = remote_steps(&resolved.root.steps);
+) -> ApiResult<Vec<Problem>> {
+    let mut steps = resolved.launch_steps();
+    steps.retain(|s| {
+        matches!(
+            s.kind,
+            LaunchStepKind::GitPush | LaunchStepKind::CreatePr | LaunchStepKind::WaitCi
+        )
+    });
     if steps.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let targets: Vec<Target> = resolved
         .project
@@ -76,91 +113,125 @@ pub(super) async fn check(
     let git_host = Arc::clone(&core.git_host);
     let own_branch = mode == WorkspaceMode::Worktree;
     // Reading the remotes runs git: off the async threads.
-    let found = tokio::task::spawn_blocking(move || {
-        steps.iter().find_map(|(id, step)| {
-            let (repo, obstacle) = obstacle(&*git_host, step, &targets, own_branch)?;
-            Some((id.clone(), repo, obstacle))
-        })
+    tokio::task::spawn_blocking(move || {
+        steps
+            .iter()
+            .flat_map(|step| obstacles(&*git_host, step, &targets, own_branch))
+            .collect()
     })
     .await
-    .map_err(ApiError::internal)?;
-    match found {
-        Some((step, repo, obstacle)) => Err(refusal(&step, repo, &obstacle)),
-        None => Ok(()),
+    .map_err(ApiError::internal)
+}
+
+/// Refuses a run with a step certain to fail.
+pub(super) async fn check(
+    core: &Core,
+    resolved: &ResolvedOrchestration,
+    mode: WorkspaceMode,
+    repos: Option<&[String]>,
+) -> ApiResult<()> {
+    let found = problems(core, resolved, mode, repos).await?;
+    if found.is_empty() {
+        Ok(())
+    } else {
+        Err(refusal(&found))
     }
 }
 
-fn refusal(step: &str, repo: Option<String>, obstacle: &Obstacle) -> ApiError {
-    let place = repo
-        .as_ref()
-        .map(|repo| format!(" in the repository {repo:?}"))
-        .unwrap_or_default();
-    let message = format!(
-        "the step {step:?} is certain to fail{place}: {}",
-        obstacle.message()
-    );
-    let (missing, name) = obstacle.parts();
-    let mut error = ApiError::invalid("cannot_finish", message)
-        .with("step", step)
-        .with("missing", missing);
-    if let Some(repo) = repo {
-        error = error.with("repo", repo);
+/// The plan a run is frozen with: the whole recipe, or the one the human accepted to end at a
+/// review. That choice is compared with the recipe as it is now: what is left out must be exactly
+/// what they saw, and the review must be the last one before the first step that cannot work.
+pub(super) async fn confirmed(
+    core: &Core,
+    resolved: ResolvedOrchestration,
+    mode: WorkspaceMode,
+    repos: Option<&[String]>,
+    end: Option<&LaunchEnd>,
+) -> ApiResult<ResolvedOrchestration> {
+    let Some(end) = end else {
+        check(core, &resolved, mode, repos).await?;
+        return Ok(resolved);
+    };
+    let changed = || {
+        ApiError::conflict(
+            "plan_changed",
+            "the steps left out are not those that were confirmed: look at the plan again",
+        )
+    };
+    let (short, now) = resolved.ending_at(&end.at).ok_or_else(changed)?;
+    if now != *end {
+        return Err(changed());
     }
-    if let Some(name) = name {
-        error = error.with("name", name);
+    check(core, &short, mode, repos).await?;
+    // No problem any more (a program installed since then): the human still chose to end there.
+    let found = problems(core, &resolved, mode, repos).await?;
+    if let Some(first) = found.first()
+        && resolved.last_review_before(&first.step).as_ref() != Some(end)
+    {
+        return Err(changed());
     }
-    error
+    Ok(short)
 }
 
-/// The steps that need the remote, nested recipes included, in order, with their full id.
-fn remote_steps(steps: &[ResolvedStep]) -> Vec<(String, ActionStep)> {
-    fn walk(prefix: &str, steps: &[ResolvedStep], out: &mut Vec<(String, ActionStep)>) {
-        for step in steps {
-            match step {
-                ResolvedStep::Action(s) => match s.action {
-                    ActionKind::GitPush | ActionKind::CreatePr | ActionKind::WaitCi => {
-                        out.push((format!("{prefix}{}", s.id), s.clone()));
-                    }
-                    ActionKind::RunCommand | ActionKind::RunChecks | ActionKind::Notify => {}
-                },
-                ResolvedStep::Loop(s) => walk(prefix, &s.steps, out),
-                ResolvedStep::Orchestration(s) => {
-                    walk(&format!("{prefix}{}.", s.id), &s.scope.steps, out);
-                }
-                ResolvedStep::Agent(_)
-                | ResolvedStep::HumanGate(_)
-                | ResolvedStep::Supervised(_) => {}
-            }
+/// The fields of the first problem, then all of them under `problems`.
+fn refusal(found: &[Problem]) -> ApiError {
+    let lines: Vec<String> = found
+        .iter()
+        .map(|p| {
+            let place = p
+                .repo
+                .as_ref()
+                .map(|repo| format!(" in the repository {repo:?}"))
+                .unwrap_or_default();
+            format!(
+                "the step {:?} is certain to fail{place}: {}",
+                p.step, p.message
+            )
+        })
+        .collect();
+    let mut error = ApiError::invalid("cannot_finish", lines.join("; "));
+    if let Some(first) = found.first() {
+        error = error
+            .with("step", first.step.as_str())
+            .with("missing", first.missing);
+        if let Some(repo) = &first.repo {
+            error = error.with("repo", repo.as_str());
+        }
+        if let Some(name) = &first.name {
+            error = error.with("name", name.as_str());
         }
     }
-    let mut out = Vec::new();
-    walk("", steps, &mut out);
-    out
+    error.with("problems", serde_json::json!(found))
 }
 
-/// The first repository where the step cannot work, and why.
-fn obstacle(
+/// The repositories where the step cannot work, and why.
+fn obstacles(
     git_host: &dyn GitHost,
-    step: &ActionStep,
+    step: &LaunchStep,
     targets: &[Target],
     own_branch: bool,
-) -> Option<(Option<String>, Obstacle)> {
-    let action = match step.action {
-        ActionKind::GitPush => RemoteAction::Push,
-        ActionKind::CreatePr => RemoteAction::PullRequest,
-        ActionKind::WaitCi => return Some((step.repo.clone(), Obstacle::WaitCi)),
-        ActionKind::RunCommand | ActionKind::RunChecks | ActionKind::Notify => return None,
+) -> Vec<Problem> {
+    let action = match step.kind {
+        LaunchStepKind::GitPush => RemoteAction::Push,
+        LaunchStepKind::CreatePr => RemoteAction::PullRequest,
+        LaunchStepKind::WaitCi => {
+            return vec![Problem::new(&step.id, step.repo.clone(), &Obstacle::WaitCi)];
+        }
+        _ => return Vec::new(),
     };
     if let Some(name) = &step.repo
         && !targets.iter().any(|t| t.name == *name)
     {
-        return Some((Some(name.clone()), Obstacle::RepoLeftOut));
+        let repo = Some(name.clone());
+        return vec![Problem::new(&step.id, repo, &Obstacle::RepoLeftOut)];
     }
     targets
         .iter()
         .filter(|t| step.repo.as_ref().is_none_or(|name| t.name == *name))
-        .find_map(|t| {
+        .filter_map(|t| {
             let lack = git_host.lacks(action, &t.path, own_branch)?;
-            Some((Some(t.name.clone()), Obstacle::Remote(lack)))
+            let repo = Some(t.name.clone());
+            Some(Problem::new(&step.id, repo, &Obstacle::Remote(lack)))
         })
+        .collect()
 }

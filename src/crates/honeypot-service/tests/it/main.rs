@@ -14,6 +14,7 @@ mod deletion;
 mod documents;
 mod error_codes;
 mod groups;
+mod launch_preview;
 mod lifecycle;
 mod messages;
 mod places;

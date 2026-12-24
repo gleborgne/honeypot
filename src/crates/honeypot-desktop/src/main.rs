@@ -20,6 +20,8 @@
 //! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings/demos.rs`):
 //!
 //! - Dialogs: `dialog-close-task`, `dialog-close-task-report`, `dialog-launch`,
+//!   `dialog-launch-blocked` (steps that cannot work), `dialog-launch-refused` (waits for
+//!   another task, planned, refused once),
 //!   `dialog-cancel-step`, `dialog-cancel-execution`, `dialog-rewind`, `dialog-force-rewind`,
 //!   `dialog-review-rollback`, `dialog-remove-project`, `dialog-remove-project-busy`,
 //!   `dialog-revoke-permission`, `dialog-unsaved-guard`, `dialog-unsaved-guard-agent`,

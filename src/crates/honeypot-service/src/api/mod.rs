@@ -13,6 +13,7 @@ mod documents;
 mod executions;
 mod groups;
 mod inbox;
+mod launch_preview;
 mod place_files;
 mod places;
 mod planning;
@@ -129,6 +130,7 @@ pub fn routes() -> Router<AppState> {
         .route("/projects/{project}/kanban", get(tasks::project_kanban))
         .route("/kanban", get(tasks::global_kanban))
         // Executions
+        .route("/launch-preview", post(launch_preview::preview))
         .route("/executions/{execution}", get(executions::get))
         .route("/executions/{execution}/cancel", post(executions::cancel))
         .route("/executions/{execution}/events", get(executions::events))

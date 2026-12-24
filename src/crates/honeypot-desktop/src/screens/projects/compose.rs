@@ -7,13 +7,17 @@ use gpui_kit::*;
 use super::lines::indented;
 use super::{fold, say, shown};
 use crate::app::Shell;
+use crate::screens::launch::LaunchDialog;
+use crate::screens::launch_checks::{self, Subject};
 use crate::screens::new_task::{self, Outcome};
+use crate::screens::pickers::Place;
 use crate::screens::{description, pickers};
 use honeypot_client::board::NewTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::launch_checks::Gate;
 use honeypot_view::project_picker;
 use honeypot_view::project_tree::Node;
 
@@ -56,6 +60,21 @@ fn links(shell: &Shell, node: &Node) -> Links {
     project_picker::toggle(&shell.store.tree, &Links::default(), node)
 }
 
+/// What "Create and launch" would start: the default recipe, in a worktree, on every repository.
+fn subject(shell: &Shell, node: &Node) -> Option<Subject> {
+    let scope = links(shell, node).scope(&shell.store.tree);
+    let recipe = pickers::chosen(&shell.store, &scope, None);
+    let mode = WorkMode::default();
+    Subject::new(
+        Place::Compose,
+        None,
+        &scope,
+        recipe.as_deref(),
+        mode,
+        vec![],
+    )
+}
+
 fn clear(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let st = &mut shell.tree;
     st.compose = None;
@@ -96,12 +115,21 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         shell.tree.missing = Some("ui.new.need_project");
         return;
     }
+    let subject = subject(shell, &node);
+    let gate = launch_checks::gate(shell, subject.as_ref());
     let launch = match (launch, pickers::chosen(&shell.store, &scope, None)) {
         (false, _) => None,
-        (true, Some(orchestration)) => Some(LaunchOptions {
-            orchestration,
-            ..Default::default()
-        }),
+        (true, Some(orchestration)) => {
+            // The line above the buttons says why.
+            let Gate::Open(end) = gate else {
+                return;
+            };
+            Some(LaunchOptions {
+                orchestration,
+                end,
+                ..Default::default()
+            })
+        }
         (true, None) => {
             shell.tree.missing = Some("ui.new.need_agent");
             return;
@@ -109,24 +137,30 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
     };
     shell.tree.busy = true;
     shell.store.error = None;
+    let links_kept = links.clone();
     let new = NewTask {
         title: title.clone(),
         description: text,
         links,
     };
     let project = scope.first().cloned();
+    let asked = launch.clone();
     description::spawn(
         shell,
         window,
         cx,
         move |client| new_task::create(client, new, project, Vec::new(), launch),
-        move |shell, result, window, cx| finish(shell, title, result, window, cx),
+        move |shell, result, window, cx| {
+            finish(shell, title, links_kept, asked, result, window, cx)
+        },
     );
 }
 
 fn finish(
     shell: &mut Shell,
     title: String,
+    links: Links,
+    asked: Option<LaunchOptions>,
     result: ClientResult<Outcome>,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -138,8 +172,13 @@ fn finish(
         Err(error) => shell.store.error = Some(error.into()),
         Ok(outcome) => {
             clear(shell, window, cx);
-            if let Some(Err(error)) = outcome.launched {
-                shell.store.error = Some(error.into());
+            shell.checks.done();
+            // The task exists: the next try starts that one.
+            if let (Some(options), Some(Err(error))) = (asked, &outcome.launched) {
+                let recipe = Some(options.orchestration.clone());
+                let task = outcome.task.clone();
+                let dialog = LaunchDialog::new(task, title.clone(), links, recipe, &shell.store);
+                shell.launch = Some(dialog.refused(options, error));
             }
             let text = trf("ui.tree.said.task", &[("name", title)]);
             say(shell, text, None, window, cx);
@@ -195,12 +234,19 @@ pub(super) fn form(shell: &Shell, depth: usize, node: &Node, cx: &mut Context<Sh
         tr("ui.new.create_launch"),
         BtnKind::Primary,
     ));
+    let subject = subject(shell, node);
+    let checks = launch_checks::view(shell, subject.as_ref(), cx);
+    let open = matches!(launch_checks::gate(shell, subject.as_ref()), Gate::Open(_));
     let (create, run) = if st.busy {
         (disabled(create), disabled(run))
     } else {
         (
             create.on_click(cx.listener(|this, _, window, cx| submit(this, false, window, cx))),
-            run.on_click(cx.listener(|this, _, window, cx| submit(this, true, window, cx))),
+            if open {
+                run.on_click(cx.listener(|this, _, window, cx| submit(this, true, window, cx)))
+            } else {
+                disabled(run)
+            },
         )
     };
     let bar = div()
@@ -240,6 +286,7 @@ pub(super) fn form(shell: &Shell, depth: usize, node: &Node, cx: &mut Context<Sh
         .border_color(c(theme::TEXT))
         .rounded(theme::radius_menu())
         .child(Textarea::new(&st.text).appearance(false).aria_label(what))
+        .children(checks)
         .child(bar);
     shown(shell, indented(depth).child(form))
 }

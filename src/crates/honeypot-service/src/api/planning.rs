@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use honeypot_core::{GlobalEvent, ProjectId, TaskBoard, TaskEvent, TaskId, WorkMode};
+use honeypot_core::{GlobalEvent, LaunchEnd, ProjectId, TaskBoard, TaskEvent, TaskId, WorkMode};
 use honeypot_engine::WorkspaceMode;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -116,6 +116,9 @@ pub struct ScheduleBody {
     /// Repositories (names from `project.yaml`); absent = all of them.
     #[serde(default)]
     repos: Option<Vec<String>>,
+    /// End at this human review, as confirmed on the preview; absent = the whole recipe.
+    #[serde(default)]
+    end: Option<LaunchEnd>,
 }
 
 /// Plans the launch of a task (replaces a previous plan).
@@ -140,7 +143,14 @@ pub async fn schedule(
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
     add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
-    preflight::check(core, &resolved, mode, body.repos.as_deref()).await?;
+    preflight::confirmed(
+        core,
+        resolved,
+        mode,
+        body.repos.as_deref(),
+        body.end.as_ref(),
+    )
+    .await?;
     let mode = match mode {
         WorkspaceMode::Worktree => WorkMode::Worktree,
         WorkspaceMode::CurrentBranch => WorkMode::CurrentBranch,
@@ -152,6 +162,7 @@ pub async fn schedule(
             orchestration: body.orchestration,
             mode,
             repos: body.repos,
+            end: body.end,
         },
     )?;
     Ok(Json(view_of(core, &task)?))
@@ -208,7 +219,12 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 WorkMode::Worktree => WorkspaceMode::Worktree,
                 WorkMode::CurrentBranch => WorkspaceMode::CurrentBranch,
             };
-            let body = StartBody::new(plan.orchestration.clone(), Some(mode), plan.repos.clone());
+            let body = StartBody::new(
+                plan.orchestration.clone(),
+                Some(mode),
+                plan.repos.clone(),
+                plan.end.clone(),
+            );
             match launch(Arc::clone(core), project.clone(), task.clone(), body).await {
                 Ok((id, _, _)) => {
                     tracing::info!(project = %project, task = %task, execution = %id, "planned launch started");

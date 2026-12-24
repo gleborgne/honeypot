@@ -13,7 +13,8 @@ use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
 use crate::screens::description::{self, Incoming};
-use crate::screens::launch;
+use crate::screens::launch::{self, LaunchDialog};
+use crate::screens::launch_checks;
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use crate::service_process::ServiceState;
@@ -25,6 +26,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::markdown_box::{BoxView, MarkdownBox, Pictures};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::launch_checks::Gate;
 use honeypot_view::viewmodel;
 
 mod created;
@@ -33,7 +35,7 @@ mod options;
 pub use created::render as said;
 
 /// Most of the window's height the launch options may take.
-const OPTIONS_SHARE: f32 = 0.4;
+const OPTIONS_SHARE: f32 = 0.5;
 
 /// Widest the dialog gets: a line of text must stay easy to read.
 const WIDTH: f32 = 860.;
@@ -376,11 +378,18 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         return;
     }
     let launcher = pickers::chosen(&shell.store, &scope, st.launcher.as_deref());
+    let subject = options::subject(shell, &scope, launcher.as_deref());
+    let gate = launch_checks::gate(shell, subject.as_ref());
+    let st = &mut shell.new_task;
     let launch = match (launch, launcher) {
         (false, _) => None,
         (true, Some(orchestration)) => {
+            // The line above the buttons says why.
+            let Gate::Open(end) = gate else {
+                return;
+            };
             let repos = launch::repos_of(&shell.store, &scope);
-            Some(st.options.of_launch(orchestration, &repos, cx))
+            Some(st.options.of_launch(orchestration, &repos, end, cx))
         }
         (true, None) => {
             st.notice = Some(tr("ui.new.need_agent"));
@@ -403,7 +412,7 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
         description: text,
         links: st.links.clone(),
     };
-    let wanted = launch.is_some();
+    let wanted = launch.clone();
     description::spawn(
         shell,
         window,
@@ -414,11 +423,11 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
     cx.notify();
 }
 
-/// `wanted`: the human asked for the launch.
+/// `wanted`: the launch the human asked for.
 fn finish(
     shell: &mut Shell,
     title: String,
-    wanted: bool,
+    wanted: Option<LaunchOptions>,
     result: ClientResult<Outcome>,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -438,7 +447,7 @@ fn finish(
     };
     let st = &mut shell.new_task;
     st.links_chosen = false;
-    st.links = Links::default();
+    let links = std::mem::take(&mut st.links);
     st.options.reset();
     st.text.set_value("", window, cx);
     for pending in std::mem::take(&mut st.pending) {
@@ -449,15 +458,21 @@ fn finish(
     for (file, reason) in &outcome.failed {
         description::fail(shell, &outcome.task, file, reason);
     }
-    if let Some(Err(error)) = &outcome.launched {
-        shell.store.error = Some(error.clone().into());
-    }
+    shell.checks.done();
     shell.store.refresh();
     // The human stays where they were, and is told what was done.
     close(shell);
+    let asked = wanted.is_some();
+    // The task exists: the next try starts that one, with the same choices.
+    if let (Some(options), Some(Err(error))) = (wanted, &outcome.launched) {
+        let recipe = Some(options.orchestration.clone());
+        let task = outcome.task.clone();
+        let dialog = LaunchDialog::new(task, title.clone(), links, recipe, &shell.store);
+        shell.launch = Some(dialog.refused(options, error));
+    }
     let done = created::Done {
         files_missing: !outcome.failed.is_empty(),
-        wanted,
+        wanted: asked,
         launched: matches!(outcome.launched, Some(Ok(()))),
     };
     created::say(shell, outcome.task, title, done, window, cx);
@@ -484,6 +499,15 @@ pub fn demo_paste(shell: &mut Shell, png: Vec<u8>, window: &mut Window, cx: &mut
         window,
         cx,
     );
+}
+
+/// Demo: a recipe that cannot run to its end in the repositories of the project.
+pub fn demo_blocked(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let links = vec![ProjectId::from("api-events")].into();
+    // Demo data, like the mock's tasks (not UI text).
+    let text = "Ajouter l’export CSV des inscriptions".to_owned();
+    shell.new_task.go_on(links, text, window, cx);
+    shell.new_task.launcher = Some("feature-standard".into());
 }
 
 fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
@@ -530,6 +554,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     options::sync(shell, &scope, launcher.as_deref(), window, cx);
     let shell: &Shell = shell;
     let st = &shell.new_task;
+    let subject = options::subject(shell, &scope, launcher.as_deref());
+    let checks = launch_checks::view(shell, subject.as_ref(), cx);
+    let open = matches!(launch_checks::gate(shell, subject.as_ref()), Gate::Open(_));
     let how = options::section(shell, &scope, cx);
     let links = link_picker::chips(shell, Place::NewTask, &st.links, set_links, cx).flex_1();
     let picker =
@@ -550,7 +577,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     } else {
         (
             later.on_click(cx.listener(|this, _, window, cx| submit(this, false, window, cx))),
-            now.on_click(cx.listener(|this, _, window, cx| submit(this, true, window, cx))),
+            if open {
+                now.on_click(cx.listener(|this, _, window, cx| submit(this, true, window, cx)))
+            } else {
+                disabled(now)
+            },
         )
     };
     let pictures: Pictures = st
@@ -597,10 +628,14 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     // In a low window the options scroll on their own, so that the text keeps some room.
     let how = div()
         .id("new-options-box")
+        .flex()
+        .flex_col()
         .flex_none()
+        .gap_2()
         .max_h(window.viewport_size().height * OPTIONS_SHARE)
         .overflow_y_scroll()
-        .child(how);
+        .children(checks.map(Div::flex_none))
+        .child(how.flex_none());
     let foot = div()
         .flex()
         .flex_none()

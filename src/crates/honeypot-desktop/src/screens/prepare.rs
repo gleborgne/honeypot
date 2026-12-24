@@ -11,6 +11,7 @@ use honeypot_core::TaskId;
 
 use crate::app::Shell;
 use crate::screens::description::{self};
+use crate::screens::launch_checks;
 use crate::screens::link_picker;
 use crate::screens::pickers::Place;
 use honeypot_client::board::BoardTask;
@@ -267,6 +268,8 @@ pub fn render(
         .child(block("ui.prepare.what", text_box(shell, task, window, cx)))
         .children(files_block(shell, task, cx))
         .child(links_block(shell, task, cx));
+    let subject = launching::subject(shell, task);
+    let checks = launch_checks::view(shell, subject.as_ref(), cx);
     let notice = st.notice.map(|key| note(AppIcon::CircleAlert, tr(key)));
     div()
         .id("prepare")
@@ -290,6 +293,7 @@ pub fn render(
                 .child(top_bar(shell, task, cx))
                 .children(notice)
                 .children(blocked(shell, task))
+                .children(checks)
                 .child(
                     Input::new(&st.title)
                         .appearance(false)

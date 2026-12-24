@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use super::Projection;
 use crate::event::{EventEnvelope, RunOrigin, TaskEvent, WorkMode};
 use crate::{
-    DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, ProjectId, StepId, TaskId,
+    DocumentRecord, ExecutionId, ExecutionStatus, GroupId, ItemRecord, LaunchEnd, ProjectId,
+    StepId, TaskId,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -62,6 +63,8 @@ pub struct ScheduledLaunch {
     pub orchestration: String,
     pub mode: WorkMode,
     pub repos: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<LaunchEnd>,
     pub scheduled_at: Timestamp,
 }
 
@@ -360,12 +363,14 @@ impl Projection for TaskState {
                 orchestration,
                 mode,
                 repos,
+                end,
             } => {
                 self.scheduled = Some(ScheduledLaunch {
                     at: *at,
                     orchestration: orchestration.clone(),
                     mode: *mode,
                     repos: repos.clone(),
+                    end: end.clone(),
                     scheduled_at: ts,
                 });
             }
@@ -769,6 +774,7 @@ mod tests {
                 orchestration: "default".into(),
                 mode: WorkMode::Worktree,
                 repos: None,
+                end: None,
             },
         ];
         assert_eq!(replay(events.clone()).scheduled.unwrap().at, at);

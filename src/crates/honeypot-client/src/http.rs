@@ -305,13 +305,13 @@ impl HttpClient {
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
 
-    fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> ClientResult<T> {
+    pub(super) fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> ClientResult<T> {
         let text = self.send(Method::POST, path, Some(body))?;
         serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
 }
 
-fn mode_name(mode: WorkMode) -> &'static str {
+pub(super) fn mode_name(mode: WorkMode) -> &'static str {
     match mode {
         WorkMode::Worktree => "worktree",
         WorkMode::CurrentBranch => "current_branch",

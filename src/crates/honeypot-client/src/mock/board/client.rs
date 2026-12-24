@@ -175,6 +175,7 @@ impl BoardClient for MockClient {
 
     fn schedule_task(&self, task: &TaskId, at: &str, options: LaunchOptions) -> ClientResult<()> {
         let at = api::parse_local_time(at, Timestamp::now())?;
+        self.check_launch(task, &options)?;
         let mut s = self.lock();
         let card = s.task_mut(task)?;
         card.badges.retain(|b| !matches!(b, Badge::Scheduled(_)));

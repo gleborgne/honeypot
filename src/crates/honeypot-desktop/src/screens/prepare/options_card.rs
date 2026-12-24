@@ -1,12 +1,15 @@
 //! The options of a task: schedule, dependencies, work mode, repositories.
 
+use std::collections::HashSet;
+
 use gpui_kit::component::input::Input;
 use gpui_kit::*;
 use honeypot_core::ExecutionStatus;
 
-use super::launching::{plan, repos};
+use super::launching::{may_launch, plan, repos};
 use super::{block, criteria};
 use crate::app::Shell;
+use crate::screens::repo_choice;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -28,6 +31,12 @@ pub(super) fn label(text: SharedString) -> Div {
 
 fn planning(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
     let form_task = task.clone();
+    let go = button("prepare-plan", tr("ui.prepare.plan_go"), BtnKind::Secondary);
+    let go = if may_launch(shell, task) {
+        go.on_click(cx.listener(move |this, _, window, cx| plan(this, &form_task, window, cx)))
+    } else {
+        disabled(go)
+    };
     let mut column = div().flex().flex_col().gap_2();
     if let Some(planned) = &task.scheduled {
         let id = task.id.clone();
@@ -67,11 +76,7 @@ fn planning(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
                     .w(px(240.))
                     .child(Input::new(&shell.prepare.when).aria_label(tr("ui.prepare.plan"))),
             )
-            .child(
-                button("prepare-plan", tr("ui.prepare.plan_go"), BtnKind::Secondary).on_click(
-                    cx.listener(move |this, _, window, cx| plan(this, &form_task, window, cx)),
-                ),
-            ),
+            .child(go),
     )
 }
 
@@ -199,30 +204,11 @@ fn work_mode(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     row
 }
 
-fn repo_choice(shell: &Shell, all: &[String], cx: &mut Context<Shell>) -> Div {
-    let mut row = div().flex().flex_wrap().gap_2();
-    let kept = all.len()
-        - all
-            .iter()
-            .filter(|r| shell.prepare.without.contains(*r))
-            .count();
-    for repo in all {
-        let on = !shell.prepare.without.contains(repo);
-        let repo = repo.clone();
-        row = row.child(
-            choice(SharedString::from(format!("repo-{repo}")), repo.clone(), on).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    let without = &mut this.prepare.without;
-                    // The last one stays: a run works somewhere.
-                    if !without.remove(&repo) && kept > 1 {
-                        without.insert(repo.clone());
-                    }
-                    cx.notify();
-                }),
-            ),
-        );
+fn repo_ticks(shell: &Shell, all: &[String], cx: &mut Context<Shell>) -> Div {
+    fn without(shell: &mut Shell) -> Option<&mut HashSet<String>> {
+        Some(&mut shell.prepare.without)
     }
-    row
+    repo_choice::choices("repo", all, &shell.prepare.without, without, cx)
 }
 
 pub(super) fn options_card(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
@@ -274,7 +260,7 @@ pub(super) fn options_card(shell: &Shell, task: &BoardTask, cx: &mut Context<She
         .child(block("ui.prepare.criteria", criteria(shell)))
         .child(block("ui.prepare.mode", work_mode(shell, cx)));
     if all.len() > 1 {
-        body = body.child(block("ui.prepare.repos", repo_choice(shell, &all, cx)));
+        body = body.child(block("ui.prepare.repos", repo_ticks(shell, &all, cx)));
     }
     if let Some(ticket) = task.ticket_url.clone() {
         let url = ticket.clone();

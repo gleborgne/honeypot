@@ -16,7 +16,8 @@ use honeypot_core::projection::{
     WorktreeRecord,
 };
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, ProjectId, RunOrigin, StepId, TaskEvent, TaskId,
+    ExecutionEvent, ExecutionId, ExecutionStatus, LaunchEnd, ProjectId, RunOrigin, StepId,
+    TaskEvent, TaskId,
 };
 use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use honeypot_engine::runs::StartPoint;
@@ -222,6 +223,9 @@ pub struct StartBody {
     /// agent.
     #[serde(default)]
     engine: Option<EngineBody>,
+    /// End at this human review, as confirmed on the preview; absent = the whole recipe.
+    #[serde(default)]
+    end: Option<LaunchEnd>,
 }
 
 /// `null` is the default of the harness.
@@ -259,6 +263,7 @@ impl StartBody {
         orchestration: String,
         mode: Option<WorkspaceMode>,
         repos: Option<Vec<String>>,
+        end: Option<LaunchEnd>,
     ) -> Self {
         Self {
             points: Vec::new(),
@@ -266,6 +271,7 @@ impl StartBody {
             mode,
             repos,
             engine: None,
+            end,
         }
     }
 }
@@ -318,7 +324,14 @@ pub(crate) async fn launch(
     }
     add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
-    preflight::check(&core, &resolved, mode, body.repos.as_deref()).await?;
+    let resolved = preflight::confirmed(
+        &core,
+        resolved,
+        mode,
+        body.repos.as_deref(),
+        body.end.as_ref(),
+    )
+    .await?;
     let mut spec = task_spec(&task, record, None);
     if !body.points.is_empty() {
         super::points::append(record, &body.points, &mut spec.description)?;

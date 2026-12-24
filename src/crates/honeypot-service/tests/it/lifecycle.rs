@@ -6,7 +6,7 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 /// Every agent turn exhausts the quota of the fake harness.
-const QUOTA_SCRIPT: &str = r#"
+pub const QUOTA_SCRIPT: &str = r#"
 turns:
   - events:
       - { type: message, text: "Starting." }

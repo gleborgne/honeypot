@@ -5,16 +5,18 @@ use std::collections::HashSet;
 
 use gpui_kit::*;
 use honeypot_config::single_agent;
-use honeypot_core::{ProjectId, TaskId};
+use honeypot_core::{LaunchEnd, ProjectId, TaskId};
 
 use crate::app::Shell;
+use crate::screens::launch_checks::{self, Subject};
 use crate::screens::pickers::{self, Place};
-use crate::screens::{catalog_kit::field_error, description, link_picker};
+use crate::screens::{catalog_kit::field_error, description, link_picker, repo_choice};
 use crate::store::Store;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_view::launch_checks::Gate;
 
 /// The repos a run on `projects` can work in.
 pub fn repos_of(store: &Store, projects: &[ProjectId]) -> Vec<String> {
@@ -46,8 +48,10 @@ pub struct LaunchDialog {
     /// The task had no project when the dialog opened: they are chosen here.
     pub ask_projects: bool,
     pub options: LaunchOptions,
-    /// Repos of the projects with their checkbox.
-    pub repos: Vec<(String, bool)>,
+    /// Repos of the projects.
+    repos: Vec<String>,
+    /// Those left out of the run.
+    without: HashSet<String>,
     /// Why the service refused the last try: the choices stay, to change one of them.
     refusal: Option<String>,
 }
@@ -100,6 +104,7 @@ impl LaunchDialog {
                 ..Default::default()
             },
             repos: vec![],
+            without: HashSet::new(),
             refusal: None,
         };
         dialog.set_links(links, store);
@@ -109,8 +114,8 @@ impl LaunchDialog {
 
     fn set_links(&mut self, links: Links, store: &Store) {
         let projects = links.scope(&store.tree);
-        let repos = repos_of(store, &projects);
-        self.repos = repos.into_iter().map(|repo| (repo, true)).collect();
+        self.repos = repos_of(store, &projects);
+        self.without.clear();
         // What a project offers is its own: the choice stays when it exists there too.
         self.options.orchestration =
             pickers::chosen(store, &projects, Some(&self.options.orchestration))
@@ -124,15 +129,34 @@ impl LaunchDialog {
         !self.projects.is_empty() && !self.options.orchestration.is_empty()
     }
 
-    /// Options as the service wants them: only the checked repos.
-    pub fn final_options(&self) -> LaunchOptions {
+    /// A launch the service refused: the dialog opens with the same choices and the reason.
+    pub fn refused(mut self, options: LaunchOptions, error: &ClientError) -> Self {
+        let left_out = |repo: &&String| !options.repos.is_empty() && !options.repos.contains(repo);
+        self.without = self.repos.iter().filter(left_out).cloned().collect();
+        self.options = LaunchOptions {
+            end: None,
+            ..options
+        };
+        self.refusal = Some(error.to_string());
+        self
+    }
+
+    fn subject(&self) -> Option<Subject> {
+        Subject::new(
+            Place::Launch,
+            Some(&self.task),
+            &self.projects,
+            Some(&self.options.orchestration),
+            self.options.mode,
+            repos_kept(&self.repos, &self.without),
+        )
+    }
+
+    /// Options as the service wants them: only the ticked repos, and the end the human accepted.
+    fn final_options(&self, end: Option<LaunchEnd>) -> LaunchOptions {
         LaunchOptions {
-            repos: self
-                .repos
-                .iter()
-                .filter(|(_, on)| *on)
-                .map(|(name, _)| name.clone())
-                .collect(),
+            repos: repos_kept(&self.repos, &self.without),
+            end,
             ..self.options.clone()
         }
     }
@@ -144,11 +168,15 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     if !shell.launch.as_ref().is_some_and(LaunchDialog::ready) {
         return;
     }
+    let subject = shell.launch.as_ref().and_then(LaunchDialog::subject);
+    let Gate::Open(end) = launch_checks::gate(shell, subject.as_ref()) else {
+        return;
+    };
     let Some(mut dialog) = shell.launch.take() else {
         return;
     };
     shell.store.error = None;
-    let options = dialog.final_options();
+    let options = dialog.final_options(end);
     crate::prefs::set_last_recipe(&options.orchestration);
     let link = dialog.ask_projects.then(|| dialog.links.clone());
     let task = dialog.task.clone();
@@ -164,7 +192,10 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         },
         move |this, result, window, cx| {
             match result {
-                Ok(_) => this.open_task(&dialog.task, window, cx),
+                Ok(_) => {
+                    this.checks.done();
+                    this.open_task(&dialog.task, window, cx);
+                }
                 // Another launch was opened meanwhile: it stays, the banner says the reason.
                 Err(error) if this.launch.is_some() => this.store.error = Some(error.into()),
                 Err(error) => {
@@ -196,8 +227,14 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     };
     let projects = link_picker::chips(shell, Place::Launch, &dialog.links, set_links, cx);
     let ask_project = dialog.ask_projects;
-    let has_repos = !dialog.repos.is_empty();
-    let ready = dialog.ready();
+    let has_repos = dialog.repos.len() > 1;
+    let known = shell.store.board_task(&dialog.task);
+    let notes = known.map_or_else(Vec::new, |task| launch_checks::start_notes(shell, task));
+    let subject = dialog.subject();
+    let checks = launch_checks::view(shell, subject.as_ref(), cx);
+    let ready = dialog.ready()
+        && !known.is_some_and(|task| task.blocked)
+        && matches!(launch_checks::gate(shell, subject.as_ref()), Gate::Open(_));
     let chosen = Some(dialog.options.orchestration.as_str()).filter(|id| !id.is_empty());
     let picker = div().flex().child(pickers::launcher_picker(
         shell,
@@ -232,28 +269,20 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
             WorkMode::CurrentBranch,
             cx,
         ));
-    let mut repos = div().flex().flex_wrap().gap_2();
-    for (ix, (name, on)) in dialog.repos.iter().enumerate() {
-        repos = repos.child(
-            choice(("launch-repo", ix), name.clone(), *on).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    if let Some(d) = this.launch.as_mut() {
-                        d.repos[ix].1 = !d.repos[ix].1;
-                    }
-                    cx.notify();
-                },
-            )),
-        );
+    fn without(shell: &mut Shell) -> Option<&mut HashSet<String>> {
+        Some(&mut shell.launch.as_mut()?.without)
     }
+    let repos = repo_choice::choices("launch-repo", &dialog.repos, &dialog.without, without, cx);
     let title = trf("ui.launch.title", &[("title", dialog.title.clone())]);
-    let panel = modal_panel(520.)
-        .child(dialog_title(
-            title,
-            dialog_close("launch-x", true).on_click(cx.listener(|this, _, _, cx| {
-                this.launch = None;
-                cx.notify();
-            })),
-        ))
+    // In a low window the choices scroll: the buttons always show.
+    let choices = div()
+        .id("launch-choices")
+        .flex()
+        .flex_col()
+        .flex_shrink_1()
+        .min_h_0()
+        .gap_4()
+        .overflow_y_scroll()
         .children((!dialog.options.points.is_empty()).then(|| {
             muted(honeypot_ui::i18n::trn(
                 "ui.points.included",
@@ -274,33 +303,42 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .child(field(tr("ui.launch.orchestration"), picker))
         .child(field(tr("ui.launch.mode"), modes))
         .children(has_repos.then(|| field(tr("ui.launch.repos"), repos)))
-        .children(dialog.refusal.clone().map(field_error))
+        .children(checks)
+        .children(notes)
+        .children(dialog.refusal.clone().map(field_error));
+    let cancel = button("launch-cancel", tr("ui.common.cancel"), BtnKind::Secondary).on_click(
+        cx.listener(|this, _, _, cx| {
+            this.launch = None;
+            cx.notify();
+        }),
+    );
+    let confirm = button_with_icon(
+        "launch-go",
+        AppIcon::Play,
+        tr("ui.launch.confirm"),
+        BtnKind::Primary,
+    );
+    let confirm = if ready {
+        confirm.on_click(cx.listener(|this, _, window, cx| go(this, window, cx)))
+    } else {
+        disabled(confirm)
+    };
+    let close = dialog_close("launch-x", true).on_click(cx.listener(|this, _, _, cx| {
+        this.launch = None;
+        cx.notify();
+    }));
+    let panel = modal_panel(560.)
+        .max_h(relative(0.94))
+        .child(dialog_title(title, close).flex_none())
+        .child(choices)
         .child(
             div()
                 .flex()
+                .flex_none()
                 .justify_end()
                 .gap_2()
-                .child(
-                    button("launch-cancel", tr("ui.common.cancel"), BtnKind::Secondary).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.launch = None;
-                            cx.notify();
-                        }),
-                    ),
-                )
-                .child({
-                    let go_button = button_with_icon(
-                        "launch-go",
-                        AppIcon::Play,
-                        tr("ui.launch.confirm"),
-                        BtnKind::Primary,
-                    );
-                    if ready {
-                        go_button.on_click(cx.listener(|this, _, window, cx| go(this, window, cx)))
-                    } else {
-                        disabled(go_button)
-                    }
-                }),
+                .child(cancel)
+                .child(confirm),
         );
     modal("launch-scrim", panel)
 }

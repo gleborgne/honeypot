@@ -21,6 +21,8 @@ pub enum Place {
     Prepare,
     Launch,
     Description,
+    /// The box under a line of the Projects view.
+    Compose,
 }
 
 /// The menu that is open.
