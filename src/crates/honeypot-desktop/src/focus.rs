@@ -11,6 +11,7 @@ pub fn overlay_open(shell: &crate::app::Shell) -> bool {
         || shell.new_task.is_open()
         || shell.remove_project.is_some()
         || shell.close_task.is_some()
+        || shell.code_changed.is_some()
         || shell.lightbox.is_some()
         || shell.delete_task.is_some()
         || shell.open_menu.is_some()
@@ -35,11 +36,13 @@ pub fn claim_focus(
         &shell.cockpit.focus,
         &shell.thread.focus,
         &shell.review.focus,
+        shell.review.changes_focus(),
         &shell.queue.heading,
     ];
-    let stale = window
-        .focused(cx)
-        .is_some_and(|focused| &focused != handle && screens.iter().any(|s| **s == focused));
+    // A part of this screen (the changes of the review) keeps the focus it has.
+    let stale = window.focused(cx).is_some_and(|focused| {
+        !handle.contains(&focused, window) && screens.iter().any(|s| **s == focused)
+    });
     if stale {
         window.focus(handle, cx);
     } else {

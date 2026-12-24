@@ -31,8 +31,10 @@ impl BoardClient for CachedClient {
         request: &RequestId,
         points: &[u64],
         comment: &str,
+        words: ReviewWords,
     ) -> ClientResult<()> {
-        self.wrote(self.inner().review_points(task, request, points, comment))
+        let inner = self.inner();
+        self.wrote(inner.review_points(task, request, points, comment, words))
     }
 
     fn board(&self) -> ClientResult<Vec<BoardTask>> {

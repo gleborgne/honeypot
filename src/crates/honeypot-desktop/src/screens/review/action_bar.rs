@@ -4,6 +4,7 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::*;
 
 use super::answers::{ask_changes, decide, roll_back, verdict_rule};
+use super::hand_edits;
 use crate::app::Shell;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -25,6 +26,7 @@ pub(super) fn action_bar(
     shell: &Shell,
     review: &ReviewView,
     can_answer: bool,
+    window: &Window,
     cx: &mut Context<Shell>,
 ) -> Div {
     let mut bar = div()
@@ -63,6 +65,7 @@ pub(super) fn action_bar(
                     ("age", viewmodel::format_age(save.minutes_ago)),
                 ],
             )))
+            .children(hand_edits::set_aside(&review.code))
             .child(
                 div()
                     .flex()
@@ -89,6 +92,10 @@ pub(super) fn action_bar(
                     ),
             );
     }
+    if let Some(answer) = &shell.review.fresh {
+        return hand_edits::fresh_look(&review.code, answer, bar, window, cx);
+    }
+    bar = bar.children(hand_edits::block(shell, &review.code, window, cx));
     let comments = shell.review.comments.list.len();
     if comments > 0 {
         bar = bar.child(muted(sent_with_text(comments)));

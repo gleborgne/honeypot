@@ -161,6 +161,7 @@ impl Render for Shell {
         if self.points.open && !self.points.docked() {
             root = root.child(crate::screens::points::render(self, window, cx));
         }
+        root = root.children(crate::screens::code_changed::render(self, window, cx));
         if self.palette.open {
             root = root.child(crate::screens::command_palette::render(self, cx));
         }

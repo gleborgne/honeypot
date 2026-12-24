@@ -2,9 +2,10 @@
 //! service refuses it. Every place that answers a request goes through [`start`] and [`finish`].
 
 use gpui_kit::*;
-use honeypot_core::RequestId;
+use honeypot_core::{RequestId, TaskId};
 
 use crate::app::Shell;
+use crate::screens::code_changed::{self, Resend};
 use crate::screens::decision_queue;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -113,27 +114,49 @@ pub(super) fn send(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    if !start(shell, id.as_str(), words) {
-        return;
+    send_request(shell, id, answer.into(), None, words, window, cx);
+}
+
+/// The same, with a comment, and with what was seen and written in a review: `draft` is its task,
+/// whose words are forgotten once the answer is taken. `false`: nothing left.
+pub fn send_request(
+    shell: &mut Shell,
+    id: &RequestId,
+    request: AnswerRequest,
+    draft: Option<TaskId>,
+    words: SharedString,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> bool {
+    if !start(shell, id.as_str(), words.clone()) {
+        return false;
     }
     let (id, key) = (id.clone(), id.to_string());
+    let sent = request.clone();
     shell.call(
         window,
         cx,
-        move |client| {
-            let comment = None;
-            Ok(client.answer(&id, AnswerRequest { answer, comment }))
-        },
+        move |client| Ok(client.answer(&id, sent)),
         move |shell, result, window, cx| {
             let error = result.err();
             finish(shell, &key, error.as_ref(), window, cx);
+            let Some(error) = error else {
+                if let Some(task) = &draft {
+                    shell.review.forget(task, window, cx);
+                }
+                return;
+            };
+            let resend = Resend::Answer { request, draft };
             // The queue says it on the spot.
-            if let Some(error) = error.filter(|_| !decision_queue::shows(shell, &key)) {
+            if !code_changed::ask(shell, &key, &error, resend, words, window, cx)
+                && !decision_queue::shows(shell, &key)
+            {
                 shell.store.acted::<()>(Err(error));
             }
         },
     );
     cx.notify();
+    true
 }
 
 /// Forgets what was sent about requests that are gone, except what the queue still says.

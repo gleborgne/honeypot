@@ -15,7 +15,7 @@ use honeypot_core::{
 use jiff::Timestamp;
 use serde::Deserialize;
 
-use super::{ClientError, ClientResult, Links, MessageDelivery, OutgoingMessage};
+use super::{ClientError, ClientResult, Links, MessageDelivery, OutgoingMessage, ReviewWords};
 
 mod cached;
 mod http;
@@ -439,6 +439,7 @@ pub trait BoardClient {
         _request: &RequestId,
         _points: &[u64],
         _comment: &str,
+        _words: ReviewWords,
     ) -> ClientResult<()> {
         Err(ClientError::NotFound("points".into()))
     }

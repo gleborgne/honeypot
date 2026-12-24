@@ -296,13 +296,7 @@ fn lists_projects_and_follows_events_of_the_real_service() {
 
     // "Pause the task" from the inbox, then resume from the cockpit.
     client
-        .answer(
-            &decision.id,
-            AnswerRequest {
-                answer: Answer::PauseTask,
-                comment: None,
-            },
-        )
+        .answer(&decision.id, Answer::PauseTask.into())
         .unwrap();
     let status = |client: &HttpClient| client.execution(&task).unwrap().unwrap().status;
     assert_eq!(status(&client), ExecutionStatus::Paused);

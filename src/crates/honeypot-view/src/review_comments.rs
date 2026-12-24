@@ -1,34 +1,23 @@
-//! The comments the human puts on the changes of a review, on a line or on a whole file, and the
-//! message they become for the agents.
+//! The comments the human puts on the changes of a review, on some lines or on a whole file, and
+//! the message they become for the agents.
 
-use honeypot_client::{DiffData, DiffFile, DiffKind, DiffLine};
+use honeypot_core::{NoteLines, NoteSide, ReviewNote};
 use honeypot_i18n::{tr, trf, trn};
 
-/// The version of the file a line number counts in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Version {
-    /// Before the changes: the line was removed.
-    Old,
-    New,
-}
+use crate::review_places::{Anchor, Changes};
 
-/// What a comment is about.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Anchor {
-    pub path: String,
-    /// `None`: the whole file.
-    pub line: Option<(Version, u32)>,
-}
+/// How much code of several lines is quoted in the message.
+const EXCERPT_LINES: usize = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewComment {
     pub anchor: Anchor,
-    /// The text of the line, quoted for the agents: line numbers move while they work.
+    /// The text of the lines, quoted for the agents: line numbers move while they work.
     pub code: String,
     pub text: String,
 }
 
-/// The comments not sent yet, one per line or file at most.
+/// The comments not sent yet, one per place at most.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReviewComments(Vec<ReviewComment>);
 
@@ -77,9 +66,20 @@ impl ReviewComments {
     }
 
     /// Puts them in the order of the changes; those whose line is gone come last.
-    pub fn sort(&mut self, diff: &DiffData) {
+    pub fn sort(&mut self, changes: &Changes) {
         self.0
-            .sort_by_key(|c| flat_line(diff, &c.anchor).unwrap_or(usize::MAX));
+            .sort_by_key(|c| changes.flat_line(&c.anchor).unwrap_or(usize::MAX));
+    }
+
+    /// What the service keeps, to show them again at the next review.
+    pub fn notes(&self) -> Vec<ReviewNote> {
+        let note = |comment: &ReviewComment| ReviewNote {
+            path: comment.anchor.path.clone(),
+            lines: comment.anchor.lines,
+            code: comment.code.clone(),
+            text: comment.text.clone(),
+        };
+        self.0.iter().map(note).collect()
     }
 
     /// The message for the agents: what the human wrote, then the comments.
@@ -94,28 +94,61 @@ impl ReviewComments {
         }
         parts.push(tr("ui.review.comments.in_message"));
         parts.extend(self.0.iter().map(|comment| {
-            let mut place = format!("`{}`", comment.anchor.path);
-            if let Some(line) = line_text(&comment.anchor) {
-                place = format!("{place}, {line}");
-            }
-            let code = comment.code.trim();
-            if !code.is_empty() {
-                place = format!("{place} ({})", quoted(code));
-            }
             let text = comment.text.replace('\n', "\n  ");
-            format!("- {place}\n  {text}")
+            format!("- {}\n  {text}", place_in_message(comment))
         }));
         parts.join("\n\n")
     }
 }
 
-/// Inline Markdown code, also for a text with backticks.
-fn quoted(code: &str) -> String {
-    let longest = code
-        .split(|ch| ch != '`')
+/// `` `a.rs`, line 12 (`code`) ``, or `` `a.rs:12-18` `` with the code under it.
+fn place_in_message(comment: &ReviewComment) -> String {
+    let path = &comment.anchor.path;
+    let Some(lines) = comment.anchor.lines else {
+        return format!("`{path}`");
+    };
+    if lines.start == lines.end {
+        let place = format!("`{path}`, {}", line_text(lines));
+        let code = comment.code.trim();
+        return if code.is_empty() {
+            place
+        } else {
+            format!("{place} ({})", quoted(code))
+        };
+    }
+    let mut place = format!("`{path}:{}-{}`", lines.start, lines.end);
+    let version = match lines.side {
+        NoteSide::New => None,
+        NoteSide::Old => Some("ui.review.comments.of_old"),
+        NoteSide::Reviewed => Some("ui.review.comments.of_reviewed"),
+    };
+    if let Some(version) = version {
+        place = format!("{place} ({})", tr(version));
+    }
+    if comment.code.trim().is_empty() {
+        return place;
+    }
+    let fence = "`".repeat(longest_backticks(&comment.code).max(2) + 1);
+    let mut excerpt = format!("{place}\n  {fence}");
+    for line in comment.code.lines().take(EXCERPT_LINES) {
+        excerpt.push_str(&format!("\n  {line}"));
+    }
+    if (lines.end - lines.start) as usize >= EXCERPT_LINES {
+        excerpt.push_str("\n  …");
+    }
+    format!("{excerpt}\n  {fence}")
+}
+
+fn longest_backticks(code: &str) -> usize {
+    code.split(|ch| ch != '`')
         .map(str::len)
         .max()
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// Inline Markdown code, also for a text with backticks.
+fn quoted(code: &str) -> String {
+    let longest = longest_backticks(code);
     if longest == 0 {
         return format!("`{code}`");
     }
@@ -123,29 +156,43 @@ fn quoted(code: &str) -> String {
     format!("{fence} {code} {fence}")
 }
 
-/// "line 12", "removed line 12"; `None` for a whole file.
-fn line_text(anchor: &Anchor) -> Option<String> {
-    let (version, number) = anchor.line?;
-    let key = match version {
-        Version::Old => "ui.review.comments.old_line",
-        Version::New => "ui.review.comments.line",
+/// "line 12", "removed line 12", "lines 12 to 18"…
+fn line_text(lines: NoteLines) -> String {
+    if lines.start == lines.end {
+        let key = match lines.side {
+            NoteSide::New => "ui.review.comments.line",
+            NoteSide::Old => "ui.review.comments.old_line",
+            NoteSide::Reviewed => "ui.review.comments.reviewed_line",
+        };
+        return trf(key, &[("n", lines.start.to_string())]);
+    }
+    let key = match lines.side {
+        NoteSide::New => "ui.review.comments.lines",
+        NoteSide::Old => "ui.review.comments.old_lines",
+        NoteSide::Reviewed => "ui.review.comments.reviewed_lines",
     };
-    Some(trf(key, &[("n", number.to_string())]))
+    trf(
+        key,
+        &[
+            ("start", lines.start.to_string()),
+            ("end", lines.end.to_string()),
+        ],
+    )
 }
 
 /// The place in a few words: "tokens.css, line 12".
 pub fn place_text(anchor: &Anchor) -> String {
     let name = file_name(&anchor.path);
-    match line_text(anchor) {
-        Some(line) => format!("{name}, {line}"),
+    match anchor.lines {
+        Some(lines) => format!("{name}, {}", line_text(lines)),
         None => name.to_owned(),
     }
 }
 
 /// What a click on this place does: "Comment: line 12", "Comment the file tokens.css".
 pub fn comment_action(anchor: &Anchor) -> String {
-    match line_text(anchor) {
-        Some(line) => trf("ui.review.comments.add_line", &[("line", line)]),
+    match anchor.lines {
+        Some(lines) => trf("ui.review.comments.add_line", &[("line", line_text(lines))]),
         None => trf(
             "ui.review.comments.add_file",
             &[("file", file_name(&anchor.path).to_owned())],
@@ -162,122 +209,18 @@ pub fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-fn line_place(line: &DiffLine) -> Option<(Version, u32)> {
-    match line.kind {
-        DiffKind::Hunk => None,
-        DiffKind::Removed => line.old_no.map(|n| (Version::Old, n)),
-        DiffKind::Added | DiffKind::Context => line.new_no.map(|n| (Version::New, n)),
-    }
-}
-
-/// Each file with the index of its path line in `viewmodel::flatten_diff`.
-fn files(diff: &DiffData) -> impl Iterator<Item = (usize, &DiffFile)> {
-    diff.files.iter().scan(0, |next, file| {
-        let start = *next;
-        *next += 1 + file.lines.len();
-        Some((start, file))
-    })
-}
-
-/// What the line `flat` of `viewmodel::flatten_diff` is about, with its code. `None` for a `@@`
-/// line.
-pub fn anchor_at(diff: &DiffData, flat: usize) -> Option<(Anchor, String)> {
-    let (start, file) = files(diff)
-        .take_while(|(start, _)| *start <= flat)
-        .last()
-        .filter(|(start, file)| flat <= start + file.lines.len())?;
-    let anchor = |line| Anchor {
-        path: file.path.clone(),
-        line,
-    };
-    if flat == start {
-        return Some((anchor(None), String::new()));
-    }
-    let line = &file.lines[flat - start - 1];
-    Some((anchor(Some(line_place(line)?)), line.text.clone()))
-}
-
-/// The line of `viewmodel::flatten_diff` this place is on, when the changes still have it.
-pub fn flat_line(diff: &DiffData, anchor: &Anchor) -> Option<usize> {
-    let (start, file) = files(diff).find(|(_, file)| file.path == anchor.path)?;
-    if anchor.line.is_none() {
-        return Some(start);
-    }
-    let at = file
-        .lines
-        .iter()
-        .position(|line| line_place(line) == anchor.line)?;
-    Some(start + 1 + at)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::viewmodel::flatten_diff;
-
-    fn line(kind: DiffKind, old_no: Option<u32>, new_no: Option<u32>, text: &str) -> DiffLine {
-        DiffLine {
-            kind,
-            old_no,
-            new_no,
-            text: text.into(),
-        }
-    }
-
-    fn diff() -> DiffData {
-        let file = |path: &str| DiffFile {
-            path: path.into(),
-            added: 1,
-            removed: 1,
-            lines: vec![
-                line(DiffKind::Hunk, None, None, "@@ -4,2 +4,2 @@"),
-                line(DiffKind::Context, Some(4), Some(4), "keep"),
-                line(DiffKind::Removed, Some(5), None, "  old"),
-                line(DiffKind::Added, None, Some(5), "  new"),
-            ],
-        };
-        DiffData {
-            files: vec![file("src/a.rs"), file("src/b.rs")],
-        }
-    }
-
-    fn on(path: &str, line: Option<(Version, u32)>) -> Anchor {
-        Anchor {
-            path: path.into(),
-            line,
-        }
-    }
-
-    #[test]
-    fn every_line_but_the_hunks_can_be_commented_and_found_again() {
-        let diff = diff();
-        let flat = flatten_diff(&diff);
-        for (ix, line) in flat.iter().enumerate() {
-            match anchor_at(&diff, ix) {
-                Some((anchor, code)) => {
-                    assert_eq!(flat_line(&diff, &anchor), Some(ix));
-                    if anchor.line.is_some() {
-                        assert_eq!(code, line.text);
-                    }
-                }
-                None => assert!(line.text.starts_with("@@")),
-            }
-        }
-        assert_eq!(anchor_at(&diff, flat.len()), None);
-        // The removed line and the one in its place have the same number.
-        let place = |ix| anchor_at(&diff, ix).unwrap().0;
-        assert_eq!(place(8), on("src/b.rs", Some((Version::Old, 5))));
-        assert_eq!(place(9), on("src/b.rs", Some((Version::New, 5))));
-        assert_eq!(flat_line(&diff, &on("src/gone.rs", None)), None);
-    }
+    use crate::review_places::tests::{on, on_file, two_files};
 
     #[test]
     fn a_place_has_one_comment_and_an_empty_one_goes_away() {
         let mut comments = ReviewComments::default();
-        let place = on("src/a.rs", Some((Version::New, 5)));
+        let place = on("src/a.rs", NoteSide::New, 5, 5);
         comments.set(place.clone(), "new".into(), " first ");
         comments.set(place.clone(), "new".into(), "second");
-        comments.set(on("src/a.rs", None), String::new(), "   ");
+        comments.set(on_file("src/a.rs"), String::new(), "   ");
         assert_eq!((comments.len(), comments.in_file("src/a.rs")), (1, 1));
         assert_eq!(comments.at(&place).unwrap().text, "second");
         comments.set(place, "new".into(), "");
@@ -288,14 +231,14 @@ mod tests {
     fn the_message_quotes_the_code_in_the_order_of_the_changes() {
         let mut comments = ReviewComments::default();
         assert_eq!(comments.message(" only this "), "only this");
-        comments.set(on("src/gone.rs", None), String::new(), "gone");
-        let old = on("src/b.rs", Some((Version::Old, 5)));
+        comments.set(on_file("src/gone.rs"), String::new(), "gone");
+        let old = on("src/b.rs", NoteSide::Old, 5, 5);
         comments.set(old.clone(), "  a `b`".into(), "Keep it\nplease");
-        comments.set(on("src/a.rs", None), String::new(), "Split it");
-        comments.sort(&diff());
+        comments.set(on_file("src/a.rs"), String::new(), "Split it");
+        comments.sort(&Changes::all(two_files()));
         let message = comments.message("Hello");
         let title = tr("ui.review.comments.in_message");
-        let line = line_text(&old).unwrap();
+        let line = line_text(old.lines.unwrap());
         assert_eq!(
             message,
             format!(
@@ -305,5 +248,26 @@ mod tests {
             )
         );
         assert!(comments.message("").starts_with(&title));
+    }
+
+    #[test]
+    fn several_lines_are_written_as_a_range_with_their_code() {
+        let mut comments = ReviewComments::default();
+        let new = on("src/a.rs", NoteSide::New, 5, 6);
+        comments.set(new.clone(), "  let x = 1;\n  ```".into(), "Name it");
+        let message = comments.message("");
+        let place = "- `src/a.rs:5-6`\n  ````\n    let x = 1;\n    ```\n  ````\n  Name it";
+        assert!(message.ends_with(place), "{message}");
+        assert_eq!(comments.notes()[0].lines, new.lines);
+
+        // The rest of a long range is left out; the old version is named.
+        let mut long = ReviewComments::default();
+        let code = vec!["x"; 30].join("\n");
+        long.set(on("src/a.rs", NoteSide::Old, 1, 30), code, "Why?");
+        let message = long.message("");
+        let of_old = tr("ui.review.comments.of_old");
+        assert!(message.contains(&format!("`src/a.rs:1-30` ({of_old})")));
+        assert_eq!(message.matches("\n  x").count(), EXCERPT_LINES);
+        assert!(message.contains("\n  …\n  ```\n  Why?"));
     }
 }

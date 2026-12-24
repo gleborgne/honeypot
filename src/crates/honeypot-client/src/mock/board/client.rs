@@ -54,12 +54,14 @@ impl BoardClient for MockClient {
         request: &RequestId,
         points: &[u64],
         comment: &str,
+        words: ReviewWords,
     ) -> ClientResult<()> {
         self.answer(
             request,
             AnswerRequest {
                 answer: Answer::RequestChanges,
                 comment: Some(comment.into()),
+                words,
             },
         )?;
         let mut s = self.lock();
@@ -113,13 +115,7 @@ impl BoardClient for MockClient {
                 _ => None,
             })
             .ok_or_else(|| ClientError::NotFound(proposal.to_string()))?;
-        self.answer(
-            proposal,
-            AnswerRequest {
-                answer: Answer::AcceptProposal(edits),
-                comment: None,
-            },
-        )?;
+        self.answer(proposal, Answer::AcceptProposal(edits).into())?;
         let s = self.lock();
         Ok(s.tasks.last().expect("the new task").id.clone())
     }

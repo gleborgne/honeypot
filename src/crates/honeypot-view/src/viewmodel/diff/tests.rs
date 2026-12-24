@@ -11,6 +11,7 @@ fn diff_flattening_and_totals() {
     let diff = DiffData {
         files: vec![
             DiffFile {
+                repo: String::new(),
                 path: "a.rs".into(),
                 added: 2,
                 removed: 1,
@@ -21,6 +22,7 @@ fn diff_flattening_and_totals() {
                 ],
             },
             DiffFile {
+                repo: String::new(),
                 path: "b.rs".into(),
                 added: 1,
                 removed: 0,

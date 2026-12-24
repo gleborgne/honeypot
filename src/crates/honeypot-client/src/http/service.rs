@@ -114,10 +114,11 @@ impl ServiceClient for HttpClient {
         &self,
         task: &TaskId,
         review: &RequestId,
+        seen: Option<String>,
     ) -> ClientResult<Vec<ReleasedLine>> {
         let report: api::ApiCloseReport = self.post(
             &format!("/tasks/{}/approve-and-close", segment(task.as_str())),
-            &json!({ "request": review }),
+            &ReviewWords::seen(seen).join(json!({ "request": review })),
         )?;
         Ok(report.resources)
     }
@@ -319,7 +320,10 @@ impl ServiceClient for HttpClient {
                 path: r.workdir.clone(),
             })
             .collect();
+        // Without it the service refuses the answer when somebody changed the code.
+        let code = self.review_code(&id).unwrap_or_default();
         Ok(ReviewView {
+            code,
             task: task.clone(),
             execution: id.clone(),
             project: detail.project.clone(),

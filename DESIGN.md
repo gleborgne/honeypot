@@ -340,12 +340,24 @@ the wheel moves the page.
   when there is none.
 - **Files**: the right edge of the list is dragged like the other columns of the Thread ("Widths"),
   and its width is kept between runs. The changes keep their room in a small window.
-- **Comments**: a click on a line, or on the path of a file, opens an editor under it. Enter keeps
+- **All changes / Since my last review**: a switch above the changes, shown when the task was already
+  reviewed. A repository whose last review is gone says so and shows all its changes.
+- **Comments**: a click on a line, or on the path of a file, opens an editor under it. For several
+  lines: drag over them, or Shift+click the last one. With the keyboard, `C` goes to the changes, the
+  arrows choose a line (left and right a side), Shift+arrows take more lines, Enter opens the editor.
+  In the editor, Enter keeps
   the comment, Shift+Enter starts a new line, Escape or Cancel drops what is typed. One comment per
   place. It shows under its line and in the left column, where a click goes to the line; the file
   list counts them. "Ask for changes" then leads.
 - The comments leave with the answer, after the message, each with its file, its line and its code.
   Until then they and the message stay when the human goes elsewhere, but not when the app closes.
+- **The last review**: its message and its comments are in the left column. Each comment is also under
+  its lines, with a clock icon, and says whether these lines changed since.
+- **Changed by hand**: when the human changed the code while the review waited, a block above the
+  decisions lists the files and the commits, before any answer leaves. It folds in a small window.
+- **A fresh look**: when the code moved after the review was opened, the answer is held and the block
+  says so: "Look again" shows the new changes, "Approve with these edits" sends it as it is. Outside
+  of the review, a dialog asks: see the changes, or send the answer.
 
 ## Task description
 
