@@ -74,6 +74,9 @@ pub enum Frame {
     /// The sign-in of a harness, or the agents that wait for it, changed: read
     /// `GET /harnesses/claude/sign-in` again.
     SignInChanged,
+    /// The accounts of the harnesses, or what is left of them, changed: read `GET /accounts`
+    /// again.
+    AccountsChanged,
     /// The subscriber was too slow: deltas were dropped, catch up from the journals.
     Lagged {
         skipped: u64,

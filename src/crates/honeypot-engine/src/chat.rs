@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use honeypot_config::model::PermissionPolicy;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::answered::DeviceRef;
+use honeypot_core::projection::AccountInUse;
 use honeypot_core::{
     Actor, ChatId, ContextUse, EventEnvelope, ExecutionEvent, HarnessKind, MessageDelivery,
     PermissionDecision, ProjectId, RequestId, SessionControls, SessionSettings, StepId,
@@ -30,6 +31,7 @@ use honeypot_store::EventLog;
 use serde::Serialize;
 use tokio::sync::{Notify, broadcast, oneshot, watch};
 
+use crate::accounts::AccountHost;
 use crate::error::EngineError;
 use crate::execution::Engine;
 use crate::execution::ctx::Services;
@@ -39,6 +41,7 @@ use crate::permissions::{self, PolicyVerdict};
 use crate::sync::lock;
 use crate::turns::{ContextMeter, wanted};
 
+mod accounts;
 mod control;
 mod session;
 mod turn;
@@ -131,6 +134,10 @@ struct State {
     live: LiveSession,
     /// It waits for the human to sign in to its harness.
     signed_out: bool,
+    /// The account chosen for it. `None`: it never started.
+    pinned: Option<AccountInUse>,
+    /// Nothing is left of that account: it waits for credit, or for another one.
+    out_of_credit: bool,
 }
 
 /// One live chat.
@@ -148,6 +155,8 @@ pub(crate) struct ChatCtx {
     state: Mutex<State>,
     pending: Mutex<HashMap<RequestId, oneshot::Sender<PermissionDecision>>>,
     stop: Notify,
+    /// What keeps the accounts of the harnesses.
+    accounts: Option<Arc<dyn AccountHost>>,
     /// Its process is gone and its journal closed: it can start again.
     ended: watch::Sender<bool>,
 }
@@ -223,6 +232,8 @@ impl ChatCtx {
             effort: runs.effort,
             context: state.context.now(),
             signed_out: state.signed_out,
+            account: state.pinned.as_ref().and_then(|p| p.account.clone()),
+            out_of_credit: state.out_of_credit,
         }
     }
 

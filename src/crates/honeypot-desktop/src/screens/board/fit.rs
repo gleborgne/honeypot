@@ -9,10 +9,8 @@ use gpui_kit::*;
 
 use crate::prefs;
 use honeypot_client::concierge::ConciergeView;
+use honeypot_view::board_layout::MOST_CARDS;
 use honeypot_view::board_top::{FirstRow, digest_folded};
-
-/// The most cards a row holds.
-const MOST: usize = 3;
 
 /// What the last drawing measured, in logical pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -20,7 +18,7 @@ struct Measure {
     /// The height the page shows.
     room: f32,
     /// Where the buttons of each card of the first row end, from the start of the page.
-    actions: [f32; MOST],
+    actions: [f32; MOST_CARDS],
     /// The text of the digest, and whether it was in the page or only measured.
     digest: f32,
     open: bool,
@@ -162,7 +160,7 @@ impl Fit {
         let in_page = if measure.open { measure.digest } else { 0. };
         let row = known.then(|| FirstRow {
             room: measure.room,
-            actions_end: measure.actions[..first.min(MOST)]
+            actions_end: measure.actions[..first.min(MOST_CARDS)]
                 .iter()
                 .copied()
                 .reduce(f32::max)

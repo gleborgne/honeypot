@@ -1,0 +1,111 @@
+[Documentation](README.md) / Development
+
+# Development
+
+## Build from source
+
+Install Git, then install stable Rust with [rustup](https://rustup.rs). For Linux, see the
+[build dependencies](../scripts/linux-build-deps.txt).
+
+The **desktop app** connects to a local **service** that runs agents in the background.
+
+On Windows, double-click `start.cmd` at the top of the repository, or run it from a terminal. It
+builds both and opens the app, which starts the service itself. Run `.\start.cmd --mock` for the demo.
+
+For the demo alone, run `cargo run -- --mock` from
+[`src/crates/honeypot-desktop`](../src/crates/honeypot-desktop).
+
+## Run the service separately
+
+Open two terminals at the repository root.
+
+```sh
+# 1. Build the CLI (from src/)
+cd src
+cargo build -p honeypot-cli
+
+# 2. Create a starter configuration once, then start the service
+./target/debug/honeypot init "$HOME/HoneyPot"
+./target/debug/honeypot serve --root "$HOME/HoneyPot"     # Ctrl+C stops it
+```
+
+In the second terminal, start the app from its own Cargo workspace.
+
+```sh
+cd src/crates/honeypot-desktop
+cargo run
+```
+
+The app finds the service on its own (port and token from the data folder). The service listens
+on `http://127.0.0.1:7420`. Its API token is created on first launch in the data folder
+(`%LOCALAPPDATA%\HoneyPot\api-token` on Windows).
+
+## Code layout
+
+All Rust code lives in [`src/`](../src), split across two Cargo workspaces.
+
+| Crate | Role |
+|---|---|
+| `honeypot-core` | Domain types: identifiers, statuses, events. UI-independent. |
+| `honeypot-i18n` | Shared translation catalogue (English + French) and locale handling. |
+| `honeypot-store` | Append-only JSONL journals (`fsync`), data folder layout. |
+| `honeypot-config` | YAML of agents / orchestrations / projects, `validate`, JSON schemas. |
+| `honeypot-git` | Git plumbing: checkpoints, worktrees, branches (through the git CLI). |
+| `honeypot-process` | Supervised child processes: no orphan process. |
+| `honeypot-harness` | Harness contract (ACP-inspired), connectors (Claude Code, Codex, Antigravity, OpenCode, Pi, any ACP agent), fake harness. |
+| `honeypot-mcp` | Internal MCP server given to every agent HoneyPot launches. |
+| `honeypot-engine` | Runs workflows and agents. |
+| `honeypot-scheduler`, `honeypot-permissions` | Agent slots, quotas and permission rules. |
+| `honeypot-workspace` | Worktrees, checkpoints and Git hosting. |
+| `honeypot-service` | Local service: HTTP and WebSocket API on 127.0.0.1, Bearer token. |
+| `honeypot-mobile` | The door of the phones: their own listeners, pairing, and the page of `src/mobile-web/`. |
+| `honeypot-cli` | The `honeypot` command. |
+| `honeypot-client`, `honeypot-view` | Service client, demo data and screen logic. |
+| `honeypot-desktop`, `honeypot-ui` | GPUI desktop app and components in the desktop workspace. |
+| `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal` | Diagrams, syntax highlighting and terminal support. |
+
+The page of the phones is in [`src/mobile-web/`](../src/mobile-web/) (TypeScript, React). See
+[how it is built](MOBILE-BUILD.md).
+
+See also the [generated schemas](../src/schemas/) and [example configuration](../src/examples/root/).
+
+## Run the checks
+
+```sh
+cd src
+cargo fmt --all
+cargo clippy --workspace --all-targets   # zero warnings
+cargo test --workspace
+
+# the desktop app is checked from its own folder
+cd crates/honeypot-desktop
+cargo fmt --all
+cargo clippy --workspace --all-targets
+cargo test --workspace
+
+# the page of the phones (Node 24); without it, a phone sees "page not built"
+cd ../../mobile-web
+npm ci
+npm run build
+npm test
+```
+
+See the [agent guide](../CLAUDE.md) for workspace conventions and the
+[design system](../DESIGN.md) for UI changes.
+
+## Publish a version
+
+Run the release script from a clean, up-to-date `main` branch.
+
+```powershell
+scripts\release.ps1 0.2.0          # a version such as 0.2.0-beta.1 becomes a pre-release
+```
+
+The script writes the version, commits, tags `v0.2.0` and pushes. GitHub then builds the packages and
+publishes the release ([`release.yml`](../.github/workflows/release.yml)). To try the build without
+publishing, start the **Release** workflow by hand from the Actions tab.
+
+`scripts\build-installer.ps1` builds the same installer on your machine, in `dist/`. Install Node 24 and
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) with `winget install JRSoftware.InnoSetup`.
+On Linux, use `scripts/build-linux-package.sh` with the dependencies in
+`scripts/linux-build-deps.txt`.

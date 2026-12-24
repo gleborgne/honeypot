@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::common::*;
 use honeypot_core::HarnessKind;
 use honeypot_engine::HarnessRegistry;
-use honeypot_harness::claude::ClaudeAccount;
+use honeypot_harness::account::HarnessAccount;
 use honeypot_harness::fake::{FakeHarness, FakeScript};
 use honeypot_service::{HarnessSetup, ServiceConfig, SignInSetup};
 use reqwest::{Method, StatusCode};
@@ -24,21 +24,26 @@ resumed:
   - events: [{ type: message, text: Done. }]
 ";
 
-/// `auth status` prints `status.json`; `auth login` prints an address and wants the code `good`.
+/// `auth status` prints `status.json` of the folder of the account; `auth login` prints an
+/// address and wants the code `good`; `auth logout` deletes that file.
 fn fake_claude(dir: &Path) -> PathBuf {
     if cfg!(windows) {
         let path = dir.join("claude.cmd");
         let script = format!(
             "@echo off\r\n\
              if \"%2\"==\"status\" goto status\r\n\
+             if \"%2\"==\"logout\" goto logout\r\n\
              echo Open this address: {URL}\r\n\
              <nul set /p \"=Paste code here if prompted: \"\r\n\
              set /p CODE=\r\n\
              if not \"%CODE%\"==\"good\" exit 1\r\n\
-             copy /y \"%~dp0in.json\" \"%~dp0status.json\" >nul\r\n\
+             copy /y \"%~dp0in.json\" \"%CLAUDE_CONFIG_DIR%\\status.json\" >nul\r\n\
+             exit 0\r\n\
+             :logout\r\n\
+             del \"%CLAUDE_CONFIG_DIR%\\status.json\"\r\n\
              exit 0\r\n\
              :status\r\n\
-             type \"%~dp0status.json\"\r\n"
+             type \"%CLAUDE_CONFIG_DIR%\\status.json\"\r\n"
         );
         std::fs::write(&path, script).unwrap();
         path
@@ -47,12 +52,14 @@ fn fake_claude(dir: &Path) -> PathBuf {
         let script = format!(
             "#!/bin/sh\n\
              d=$(dirname \"$0\")\n\
-             if [ \"$2\" = status ]; then cat \"$d/status.json\"; exit 0; fi\n\
+             s=\"$CLAUDE_CONFIG_DIR/status.json\"\n\
+             if [ \"$2\" = status ]; then cat \"$s\"; exit 0; fi\n\
+             if [ \"$2\" = logout ]; then rm \"$s\"; exit 0; fi\n\
              echo 'Open this address: {URL}'\n\
              printf 'Paste code here if prompted: '\n\
              read -r CODE\n\
              [ \"$CODE\" = good ] || exit 1\n\
-             cp \"$d/in.json\" \"$d/status.json\"\n"
+             cp \"$d/in.json\" \"$s\"\n"
         );
         std::fs::write(&path, script).unwrap();
         #[cfg(unix)]
@@ -64,9 +71,11 @@ fn fake_claude(dir: &Path) -> PathBuf {
     }
 }
 
-struct Claude {
-    env: Env,
-    dir: PathBuf,
+pub struct Claude {
+    pub env: Env,
+    /// The folder of the account of the machine.
+    pub dir: PathBuf,
+    script: &'static str,
     limit: Duration,
     poll: Duration,
     /// Environment of the program.
@@ -75,6 +84,11 @@ struct Claude {
 
 impl Claude {
     fn new() -> Self {
+        Self::with_script(SCRIPT)
+    }
+
+    /// The agents play `script`.
+    pub fn with_script(script: &'static str) -> Self {
         let env = Env::new();
         let agent = "name: fake-analyst\nharness: claude\n";
         std::fs::write(env.root.join("agents/fake-analyst.yaml"), agent).unwrap();
@@ -96,6 +110,7 @@ impl Claude {
         let claude = Self {
             env,
             dir,
+            script,
             limit: Duration::from_secs(60),
             poll: Duration::from_millis(50),
             vars,
@@ -104,27 +119,29 @@ impl Claude {
         claude
     }
 
-    fn says(&self, signed_in: bool) {
+    pub fn says(&self, signed_in: bool) {
         let status = json!({ "loggedIn": signed_in }).to_string();
         std::fs::write(self.dir.join("status.json"), status).unwrap();
     }
 
     fn config(&self) -> ServiceConfig {
         let mut registry = HarnessRegistry::new();
-        let script = FakeScript::from_yaml(SCRIPT).unwrap();
+        let script = FakeScript::from_yaml(self.script).unwrap();
         registry.register_bridged(HarnessKind::Claude, Arc::new(FakeHarness::new(script)));
         let mut config = self.env.config();
         config.harnesses = HarnessSetup::Custom(registry);
-        let account = ClaudeAccount::with_binary(fake_claude(&self.dir), self.vars.clone());
+        let account = HarnessAccount::of_machine(HarnessKind::Claude)
+            .unwrap()
+            .with_binary(fake_claude(&self.dir), self.vars.clone());
         config.sign_in = SignInSetup {
-            account: Arc::new(account),
+            logins: vec![Arc::new(account)],
             limit: self.limit,
             poll: self.poll,
         };
         config
     }
 
-    fn start(&self) -> Running {
+    pub fn start(&self) -> Running {
         Running::start(self.config())
     }
 }
@@ -161,7 +178,7 @@ async fn answered(service: &Running, chat: &str) {
     .await;
 }
 
-async fn refused(service: &Running, path: &str, body: Value, code: (StatusCode, &str)) {
+pub async fn refused(service: &Running, path: &str, body: Value, code: (StatusCode, &str)) {
     let (status, answer) = service.call(Method::POST, path, Some(body)).await;
     assert_eq!((status, answer["error"]["code"].as_str().unwrap()), code);
 }

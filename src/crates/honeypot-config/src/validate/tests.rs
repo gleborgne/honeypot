@@ -322,6 +322,17 @@ fn only_acp_agents_take_a_command_and_they_need_one() {
 }
 
 #[test]
+fn the_concierge_needs_a_harness_that_runs_without_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let template = crate::templates::concierge_agent(HarnessKind::Antigravity, None, None);
+    write(dir.path(), "agents/concierge.yaml", &template);
+    let mut catalog = load_root(dir.path());
+    validate(&mut catalog);
+    let keys: Vec<&str> = catalog.diagnostics.iter().map(|d| d.key).collect();
+    assert_eq!(keys, ["config.diag.concierge_harness"]);
+}
+
+#[test]
 fn project_redefinition_replaces_root_agent() {
     let dir = tempfile::tempdir().unwrap();
     write(

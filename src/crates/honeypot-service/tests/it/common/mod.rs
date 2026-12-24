@@ -141,6 +141,8 @@ impl Env {
         config.harnesses = HarnessSetup::Custom(registry);
         config.watch_root = false;
         config.mobile = phones::Outside::default().setup();
+        // Never the sign-ins of the machine that runs the tests.
+        config.sign_in.logins.clear();
         config.snapshots = SnapshotPolicy {
             every: 200,
             keep: 3,

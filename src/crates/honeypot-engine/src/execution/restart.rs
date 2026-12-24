@@ -8,13 +8,15 @@ use std::sync::Arc;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_core::{
-    Attachment, ContextUse, EventEnvelope, ExecutionEvent, Progress, SessionSettings, StepId,
-    projection,
+    Attachment, ContextUse, EventEnvelope, ExecutionEvent, Progress, RunsOn, SessionSettings,
+    StepId, projection,
 };
 use honeypot_harness::UserMessage;
 
+use crate::accounts::key_of;
 use crate::mailbox::InboxMessage;
 use crate::messages::load_images;
+use crate::scheduler::QuotaKey;
 use crate::tools::{AgentId, AgentStatus, Role, SubAgentResult};
 use crate::turns::Outgoing;
 use crate::unread::Sent;
@@ -22,7 +24,7 @@ use crate::unread::Sent;
 use super::StartedRun;
 use super::agent::{AgentRun, run_sub_agent};
 use super::ctx::{ExecutionCtx, NewAgent, Scope};
-use super::team::{Crew, Ending, Grant, Needs, Team};
+use super::team::{Crew, Ending, Grant, Needs, Team, runs_on};
 
 /// How an agent takes its work up again.
 #[derive(Debug, Clone)]
@@ -31,13 +33,15 @@ pub(crate) struct Restart {
     pub session: Option<String>,
     /// Where its agents and its runs stand.
     pub facts: String,
+    /// The account that session is kept under.
+    pub account: Option<QuotaKey>,
     /// It was waiting for its agents: nothing to tell it before they finish.
     pub asleep: bool,
     /// The human had stopped its turn: it waits for their next message.
     pub waiting: bool,
     /// It had said or done something: it knows its instructions.
     pub heard: bool,
-    /// What its signed-out harness left without an answer.
+    /// What its harness, signed out or without credit, left without an answer.
     pub unanswered: Option<Outgoing>,
     /// Human messages it never read.
     pub messages: Vec<InboxMessage>,
@@ -57,6 +61,7 @@ pub(crate) struct Saved {
     key: Option<String>,
     pub prompt: Option<String>,
     needs: Needs,
+    runs_on: RunsOn,
     pub status: AgentStatus,
     /// Sequence number of the last change of `status`.
     status_seq: u64,
@@ -64,6 +69,8 @@ pub(crate) struct Saved {
     /// Definition its last session ran: its own, or a quota fallback.
     pub running_as: Option<String>,
     pub session: Option<String>,
+    /// The account of its last session.
+    pub account: Option<QuotaKey>,
     pub last_message: Option<String>,
     last_error: Option<String>,
     heard: bool,
@@ -131,6 +138,7 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                 prompt,
                 optional,
                 early_result,
+                runs_on,
             } => {
                 out.retain(|s| s.id.as_str() != agent);
                 out.push(Saved {
@@ -148,11 +156,13 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                         optional: *optional,
                         early: *early_result,
                     },
+                    runs_on: runs_on.clone(),
                     status: AgentStatus::Queued,
                     status_seq: env.seq,
                     progress: None,
                     running_as: None,
                     session: None,
+                    account: None,
                     last_message: None,
                     last_error: None,
                     heard: false,
@@ -182,13 +192,22 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     s.label.clone_from(label);
                 }
             }),
-            ExecutionEvent::AgentSessionStarted { agent, name, .. } => {
+            ExecutionEvent::AgentSessionStarted {
+                agent,
+                name,
+                harness,
+                account,
+                handover,
+                ..
+            } => {
                 find(&mut out, agent, &mut |s| {
-                    if s.running_as.as_ref() != Some(name) {
-                        // The session of another harness means nothing to this one.
+                    // The session of another harness means nothing to this one, and one that
+                    // did not follow to this account is lost.
+                    if s.running_as.as_ref() != Some(name) || *handover {
                         s.session = None;
                         s.running_as = Some(name.clone());
                     }
+                    s.account = Some(key_of(*harness, account.as_ref()));
                 });
             }
             ExecutionEvent::HarnessSessionId {
@@ -277,8 +296,10 @@ pub(crate) fn child_definition(
         .find(|a| a.name == saved.name)
         .cloned()
         .ok_or_else(|| no_profile(&saved.name))?;
+    let grant = Grant::of(parent);
+    runs_on::apply(&saved.runs_on, &mut agent, crew, Some(&grant))?;
     if !keeps_rights(crew, parent_role) {
-        Grant::of(parent).restrict(&mut agent);
+        grant.restrict(&mut agent);
     }
     match &saved.running_as {
         Some(name) => running_as(&agent, name).ok_or_else(|| no_profile(name)),
@@ -363,6 +384,7 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
     let dir = ctx.folder.run_attachments(&ctx.id);
     Restart {
         session: saved.session.clone(),
+        account: saved.account.clone(),
         facts,
         // The runs it waited for stopped: it has to start them again.
         asleep: saved.status == AgentStatus::Asleep && saved.session.is_some() && runs.is_none(),
@@ -455,6 +477,7 @@ fn restore_child(
         key: saved.key.clone(),
         prompt: None,
         needs: saved.needs,
+        runs_on: saved.runs_on.clone(),
         saved: Some(saved),
     })?;
 
@@ -561,6 +584,39 @@ mod tests {
     use super::*;
     use honeypot_core::EventPayload;
 
+    /// What its parent chose is in the journal: the agent comes back on the same harness.
+    #[test]
+    fn an_agent_on_another_harness_stays_there_after_a_restart() {
+        let profile: ResolvedAgent = serde_json::from_value(serde_json::json!({
+            "name": "dev", "harness": "claude", "model": "opus", "effort": null,
+            "instructions": null, "skills": [], "permissions": {}, "mcp_servers": [],
+            "fallback": null,
+        }))
+        .unwrap();
+        let events: Vec<EventEnvelope<ExecutionEvent>> = [serde_json::json!({
+            "type": "agent_registered", "step": "work", "agent": "dev-2", "name": "dev",
+            "role": "sub_agent", "parent": "dev-1",
+            "runs_on": { "harness": "codex", "model": "gpt-6" },
+        })]
+        .into_iter()
+        .zip(1..)
+        .map(|(event, seq)| EventEnvelope {
+            v: ExecutionEvent::SCHEMA_VERSION,
+            seq,
+            ts: jiff::Timestamp::UNIX_EPOCH,
+            event: serde_json::from_value(event).unwrap(),
+        })
+        .collect();
+        let crew = Crew {
+            allowed: vec![profile.clone()],
+            ..Crew::default()
+        };
+        let saved = fold(&events).remove(0);
+        let agent = child_definition(&crew, Role::StepAgent, &profile, &saved).unwrap();
+        assert_eq!(agent.harness, honeypot_core::HarnessKind::Codex);
+        assert_eq!(agent.model.as_deref(), Some("gpt-6"));
+    }
+
     /// A parent that sleeps, and what ends meanwhile: its status is journaled again at each
     /// restart, and what it has not read stays unread.
     #[test]
@@ -578,6 +634,7 @@ mod tests {
             prompt: None,
             optional: false,
             early_result: false,
+            runs_on: Default::default(),
         };
         let status = |agent: &str, status| ExecutionEvent::AgentStatusChanged {
             step: "work".into(),

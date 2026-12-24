@@ -272,6 +272,15 @@ fn links_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div 
     block("ui.prepare.projects", projects)
 }
 
+/// Plans the launch prepared on the page for `at`.
+pub fn later(shell: &mut Shell, at: &str, window: &mut Window, cx: &mut Context<Shell>) {
+    let task = shell.prepare.task.clone();
+    let task = task.and_then(|id| shell.store.board_task(&id).cloned());
+    if let Some(task) = task {
+        launching::plan_at(shell, &task, at.to_owned(), window, cx);
+    }
+}
+
 /// The page of a task never started.
 pub fn render(
     shell: &mut Shell,

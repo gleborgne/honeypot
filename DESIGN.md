@@ -61,9 +61,14 @@ a task) but it is never the default path. When in doubt, remove what invites the
 
 ## Navigation
 
-The header has the logo, a three-way switch (icon + label at every width) and, on the right, the
-service chip (only when the service has a problem), the "Search everywhere", settings, "Add a point"
-and "New task" icon buttons.
+The header has the logo, a three-way switch and, on the right, the service chip (only when the
+service has a problem), the "Search everywhere", settings, "Add a point" and "New task" icon buttons.
+Under 820px the logo loses its name; under 740px the switch keeps only its icons.
+
+It is also the bar of the window (`window_bar.rs`): the system draws none. It is 56px high (44px while
+the app starts and in the first-run guide). What is not a button in it moves the window. Minimise,
+maximise and close are at its right end, 46px wide each, drawn over every dialog: a window can always
+be put aside. They turn `placeholder` when another window has the focus; close turns `danger` on hover.
 
 | Entry | Route | Content |
 |---|---|---|
@@ -116,15 +121,27 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 - The groups fold: a click on their title. The folds are remembered, and shared with the task list of
   the Thread. **For later**, **Finished earlier** and **Closed** start folded. Folded, **Your turn** shows its
   count on amber, so that it is not forgotten.
-- **Your turn** comes first, as cards in a grid (one to three columns) that take the answer on the
-  spot: title, the request (two lines), at most two answers (and an "open" icon), project,
+- Every group takes the whole width, one under the other. The wider the window, the more columns: one
+  to five for the cards, one to four for the small ones. A row that is not full gives its room to its
+  cards. The widths where it changes are in `honeypot_view::board_layout`.
+- The search field and the project filter are right beside the title, not at the other end of the
+  window. When work goes on and nothing waits for the human, a green check says so after them, unless
+  a filter hides tasks.
+- **Your turn** comes first, as cards that take the answer on the spot: title (two lines at most), the request (two lines), at most two answers (and an "open" icon), project,
   progress, agent and worktree counts. Cards have an `accent` border. Failed, interrupted and
   to-review tasks are here too.
-- Then **Moving without you** and **Waiting**, as quieter cards: title, since when, one sentence on
-  where it stands (red when something is wrong), project, progress, agent and worktree counts. Then
-  **Finished today**, **Finished earlier** and **Closed** (the last closed first), as rows. A row
-  ends with its action icons (see below). Empty groups are hidden. A click opens the task.
-- **Actions on a task**, in the task list of the Thread and on the rows of the Board: small grey icons
+- Then **Moving without you**, as quieter cards: title, since when, one sentence on where it stands
+  (red when something is wrong), project, progress, agent and worktree counts. When only a few tasks
+  move (two on a laptop, three on a very wide screen), their cards are large and tell more: the steps
+  as one bar in pieces, what happens now and who says it, the step before and the one after, what the
+  human asked, the documents.
+- **Waiting**, **Finished today** and **Finished earlier** are small cards: the icon of the state, title,
+  since when, project, documents, worktrees kept. Only a task that waits or was cancelled has a
+  sentence: "finished" is already the name of the group. **Closed** (the last closed first) has the
+  same columns, as grey lines without a card. The action icons (see below) take the place of the
+  time under the pointer, or when the keyboard reaches them. Empty groups are hidden. A click opens
+  the task.
+- **Actions on a task**, in the task list of the Thread and on the small cards of the Board: small grey icons
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the human on the
   same screen: when the open task goes, its neighbour in the list opens in its place.
@@ -415,6 +432,7 @@ the wheel moves the page.
 
 | Screen | Purpose | Mockup |
 |---|---|---|
+| First-launch guide | Welcome, agents, folder, projects, tastes, first task | none |
 | Board | Every task, decisions first | none (`Kanban.dc.html` is superseded) |
 | Projects | Tree of the groups, projects and tasks | none |
 | Thread | Conversation, agents, description and documents of one task | none |
@@ -430,6 +448,27 @@ the wheel moves the page.
 
 The mockups predate the Identity, Navigation, Board and Thread sections above. Where they
 disagree, this file wins.
+
+## First-launch guide
+
+It opens when the machine has no root folder. "See the first-launch guide again", in the configuration,
+opens it later. Five numbered steps follow the welcome page: agents, folder, projects, tastes,
+first task.
+
+- **Honey is allowed here, and only here.** The welcome page and the column of the steps wear the
+  colors of the logo (`honey-*`): nothing waits for the person yet, so honey cannot be mistaken
+  for "your turn". The buttons stay `text`, never honey.
+- **The comb fills up.** Each finished step gets a honey cell with a check, and what was chosen
+  is written under its name.
+- **Every step after the folder can be skipped**, and nothing found on the computer is added
+  before the person says so.
+- **Only what can work is offered.** The lists hold the tools that are installed and signed in;
+  the concierge's list leaves out those that cannot run it.
+- **Starting with the session is off until the person asks.** The switch is in the step "tastes"
+  and in the machine settings, with the same words. The app then opens without a window.
+- Demos: `--mock --screen onboarding`, and `onboarding-…` with `tools-found`, `tools-missing`,
+  `installing`, `sign-in`, `setup-failed`, `root`, `root-existing`, `projects`, `projects-none`,
+  `tastes`, `ready`, `ready-none`, `again`.
 
 ## Themes
 
@@ -489,6 +528,9 @@ The values are those of the light theme; `palette.rs` has the dark ones beside t
 | `accent` | `#E9A422` | Human gates, "your turn" items (user can pick `#3E7BFA` or `#2F7D4F`) |
 | `accent-soft` | accent + `33` alpha | "Next decision" callout |
 | `link` / `link-hover` | `#7A4B00` / `#4F3000` | Links, HoneyPot MCP tool lines |
+| `honey`, `honey-deep`, `honey-end` | `#F8B806`, `#F59709`, `#F58207` | Gradient of the logo: welcome page and finished steps of the guide |
+| `honey-page`, `honey-cell`, `honey-line`, `honey-edge`, `honey-drop` | `#FEF7E4`, `#FBEBC2`, `#E6D6A8`, `#D9C48F`, `#FFFBF0` | Column of the steps, empty cells, their lines, the drop zone |
+| `honey-logo`, `honey-full`, `honey-ready` | `#FFFDF6`, `#FFE9B0`, `#2F7D4F` | Cells of the welcome page; the same in both themes |
 | `running` | `#3E7BFA` | Running step border/icon; bg `#EEF4FF` |
 | `write` | `#2F5FC4` | "Writes" log lines and agent status |
 | `success` | `#2F7D4F` | Done steps, "running fine" dot; chip bg `#E3F1E8`, chip text `#1F5A37` |
@@ -545,6 +587,12 @@ The values of HoneyPot's own themes; an imported one may change them.
   "Add a point" and "New task" icon buttons with their current shortcuts in tooltips. No counters,
   no quotas. The service chip shows only when the service has a problem; its tooltip gives the
   details, the root folder and the app version.
+- **Status bar.** 28px line at the bottom, `surface-soft`, `text-subtle`: per harness its logo
+  (16px, `harness_logo`) and the share used (mono 12px) of its tightest limit, no word and no name
+  at any width. Gray while all is well;
+  a circle-alert from the threshold, `danger` only when nothing is left, a clock for an old
+  reading. Hover gives the name and the windows; a click opens the
+  details above the bar, Escape closes them and gives the keyboard back.
 - **Message bar.** "To <agent>" label + input + primary "Send": talk to an agent without stopping it
   (technical details; the Thread has its own write box).
 

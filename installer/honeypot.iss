@@ -62,6 +62,12 @@ Source: "..\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{userprograms}\HoneyPot"; Filename: "{app}\honeypot-desktop.exe"; WorkingDir: "{app}"; AppUserModelID: "HoneyPot.Desktop"
 Name: "{userdesktop}\HoneyPot"; Filename: "{app}\honeypot-desktop.exe"; WorkingDir: "{app}"; AppUserModelID: "HoneyPot.Desktop"; Tasks: desktopicon
 
+[Registry]
+; "Start with my session" is a choice made in the app (src\crates\honeypot-desktop\src\autostart.rs):
+; the installer writes nothing, the uninstaller removes it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "HoneyPot"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "HoneyPot"; Flags: dontcreatekey uninsdeletevalue
+
 [Run]
 Filename: "{app}\honeypot-desktop.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,HoneyPot}"; Flags: nowait postinstall skipifsilent
 

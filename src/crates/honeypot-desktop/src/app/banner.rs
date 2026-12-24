@@ -9,7 +9,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 
-pub(super) fn render(store: &Store, cx: &mut Context<Shell>) -> Option<Div> {
+pub(crate) fn render(store: &Store, cx: &mut Context<Shell>) -> Option<Div> {
     // A lost connection explains the other errors: it is shown alone, until it comes back.
     let lost = store.connection.is_some();
     let problem = match (&store.connection, &store.error, &store.read_error) {
@@ -86,7 +86,7 @@ pub(super) fn render(store: &Store, cx: &mut Context<Shell>) -> Option<Div> {
 }
 
 /// The reasons are written to follow a colon: alone, one starts with a capital.
-fn sentence(text: &str) -> String {
+pub(crate) fn sentence(text: &str) -> String {
     let mut letters = text.chars();
     let first = letters.next().map(char::to_uppercase);
     first.into_iter().flatten().chain(letters).collect()

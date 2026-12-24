@@ -37,4 +37,4 @@ pub use resolve::{
     ResolveError, ResolveOptions, ResolvedOrchestration, SINGLE_AGENT_PREFIX, resolve,
     resolve_agent, resolve_with, single_agent,
 };
-pub use scaffold::{ScaffoldError, scaffold_root};
+pub use scaffold::{Engine, ScaffoldError, Team, scaffold_root, scaffold_root_for};

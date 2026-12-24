@@ -64,6 +64,26 @@ impl HarnessRegistry {
         self.entries.get(&kind).map(|e| Arc::clone(&e.harness))
     }
 
+    /// The registered harnesses, always in the same order.
+    pub fn kinds(&self) -> Vec<HarnessKind> {
+        let mut kinds: Vec<_> = self.entries.keys().copied().collect();
+        kinds.sort_by_key(|kind| *kind as u8);
+        kinds
+    }
+
+    /// The harnesses an agent may choose for the agents it creates: those of this machine. One
+    /// of kind `acp` needs a command, which only a profile gives.
+    pub fn choices(&self) -> Vec<HarnessKind> {
+        let mut kinds: Vec<HarnessKind> = self
+            .entries
+            .iter()
+            .filter(|(kind, e)| **kind != HarnessKind::Acp && e.harness.is_installed())
+            .map(|(kind, _)| *kind)
+            .collect();
+        kinds.sort_by_key(ToString::to_string);
+        kinds
+    }
+
     /// What the harness of `agent` does by itself. Nothing when it is not registered.
     pub fn own_means(&self, agent: &ResolvedAgent) -> OwnMeans {
         self.entries

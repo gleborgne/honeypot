@@ -1,5 +1,6 @@
 //! Progress, and the agents and runs that agents start, follow and stop.
 
+use honeypot_core::HarnessKind;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +31,18 @@ pub struct SpawnAgentRequest {
     pub profile: String,
     /// Complete instructions for the new agent. It has no other context.
     pub task: String,
+    /// Program that runs it, when it must not be that of the profile (`codex` for a GPT model,
+    /// `antigravity` for Gemini, `claude` for Claude): one of the `available_harnesses` of
+    /// `list_agents`. The model of the profile is then forgotten: give `model` too.
+    #[serde(default)]
+    pub harness: Option<HarnessKind>,
+    /// Model, by the name its harness gives it (`models_of` in `list_agents`), when it must not
+    /// be that of the profile.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Effort level, by the name its harness gives it (e.g. `high`).
+    #[serde(default)]
+    pub effort: Option<String>,
     /// Short name shown to the human (e.g. `query audit`).
     #[serde(default)]
     pub name: Option<String>,

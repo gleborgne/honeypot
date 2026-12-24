@@ -10,6 +10,7 @@ use super::page_parts::{SIDE, column, older, segment_line};
 use super::state::message_box;
 use super::{home_request, home_status, talk};
 use crate::app::{Route, Shell};
+use crate::screens::account_choice;
 use crate::screens::decisions::alerts_card;
 use crate::screens::{close_task, cockpit, conversation, delete_task, lifecycle, prepare};
 use honeypot_ui::components::*;
@@ -158,6 +159,9 @@ fn waiting_cards(
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
     let mut cards = Vec::new();
+    if let Some(out) = account_choice::of_task(shell, cx) {
+        cards.push(out.into_any_element());
+    }
     for ask in &talk.asks {
         cards.push(talk::block_view(shell, row, ask.clone(), window, cx));
     }
@@ -248,6 +252,8 @@ fn talk_column(
                 .clone()
                 // Closed, the task cannot be resumed: nothing to explain.
                 .filter(|_| row.task.closed_at.is_none())
+                // Said above, with what can be done.
+                .filter(|_| account_choice::of_task(shell, cx).is_none())
                 .and_then(|exec| lifecycle::reason_panel(shell, &exec, cx)),
         );
     if alone {

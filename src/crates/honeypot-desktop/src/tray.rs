@@ -9,8 +9,22 @@ use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 /// Whether this desktop shows tray icons. Always true on Windows and macOS; on Linux it depends on
 /// the desktop (GNOME has none without an extension). Without a tray, closing the window must end
 /// the app: it would otherwise keep running with no way to reach it.
+///
+/// `at_sign_in`: the app starts with the session, maybe before the desktop is complete. Gives the
+/// tray some seconds to come.
 #[cfg(target_os = "linux")]
-pub fn is_shown() -> bool {
+pub fn is_shown(at_sign_in: bool) -> bool {
+    let tries = if at_sign_in { 20 } else { 1 };
+    (0..tries).any(|n| {
+        if n > 0 {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        has_watcher()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn has_watcher() -> bool {
     let asked = zbus::blocking::Connection::session().and_then(|bus| {
         bus.call_method(
             Some("org.freedesktop.DBus"),
@@ -26,7 +40,7 @@ pub fn is_shown() -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn is_shown() -> bool {
+pub fn is_shown(_at_sign_in: bool) -> bool {
     true
 }
 

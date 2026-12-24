@@ -47,16 +47,26 @@ pub enum ListError {
     Answer(String),
 }
 
+/// The command of `kind`. `None`: HoneyPot does not know it (`acp`, `fake`).
+fn program(kind: HarnessKind) -> Option<&'static str> {
+    match kind {
+        HarnessKind::Claude => Some("claude"),
+        HarnessKind::Codex => Some("codex"),
+        HarnessKind::Antigravity => Some("agy"),
+        HarnessKind::Opencode => Some("opencode"),
+        HarnessKind::Pi => Some("pi"),
+        HarnessKind::Acp | HarnessKind::Fake => None,
+    }
+}
+
+/// Is the command of `kind` on this machine? `true` when HoneyPot does not know the command.
+pub fn is_installed(kind: HarnessKind) -> bool {
+    program(kind).is_none_or(|program| find_program(program).is_some())
+}
+
 /// Asks the CLI of `kind` for its models.
 pub async fn list(kind: HarnessKind) -> Result<HarnessModels, ListError> {
-    let program = match kind {
-        HarnessKind::Claude => "claude",
-        HarnessKind::Codex => "codex",
-        HarnessKind::Antigravity => "agy",
-        HarnessKind::Opencode => "opencode",
-        HarnessKind::Pi => "pi",
-        HarnessKind::Acp | HarnessKind::Fake => return Err(ListError::Unsupported),
-    };
+    let program = program(kind).ok_or(ListError::Unsupported)?;
     let path = find_program(program).ok_or(ListError::NotInstalled(program))?;
     list_with(kind, &path).await
 }

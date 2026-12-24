@@ -4,25 +4,27 @@ use gpui_kit::*;
 
 use crate::app::Shell;
 use crate::service_process::ServiceState;
+use crate::window_bar::{SLIM, bar};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 
 /// The header while the service is not running: the name and the service state only.
 pub fn minimal_header(shell: &Shell) -> Div {
-    div()
+    let content = div()
         .flex()
-        .flex_none()
         .items_center()
         .gap_3()
-        .h(px(52.))
         .px_4()
+        .child(logo())
+        .child(div().flex_1())
+        .child(service_chip_content(shell));
+    div()
+        .flex_none()
         .bg(c(theme::SURFACE))
         .border_b_1()
         .border_color(c(theme::BORDER))
-        .child(logo())
-        .child(div().flex_1())
-        .child(service_chip_content(shell))
+        .child(bar(SLIM, content))
 }
 
 /// The app's mark and wordmark, as in the full header.

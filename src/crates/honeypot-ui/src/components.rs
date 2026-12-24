@@ -429,8 +429,17 @@ pub fn modal_panel(width: f32) -> Div {
 /// panel centred on it. Build the panel with [`modal_panel`], its title with [`dialog_title`].
 /// It takes the keyboard, keeps it and gives it back: see [`crate::layers`].
 pub fn modal(id: impl Into<ElementId>, panel: Div) -> AnyElement {
+    // The scrim covers the bar of the window: its top still moves the window.
+    let bar = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w_full()
+        .h(px(40.))
+        .window_control_area(WindowControlArea::Drag);
     layers::over(id, layers::Shade::Dialog, |layer| {
-        layer.flex().items_center().justify_center().child(panel)
+        let layer = layer.flex().items_center().justify_center();
+        layer.child(bar).child(panel)
     })
 }
 

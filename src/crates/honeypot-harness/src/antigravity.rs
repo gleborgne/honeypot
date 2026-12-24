@@ -53,13 +53,15 @@
 //! `thought_level`): `agy acp` has no flag for them. The change is limited to the session.
 //! A model is named by its id (`gemini-4-neon`); an unknown one fails the start.
 
+mod limits;
+
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::{ANTIGRAVITY_TOOLS, antigravity_tool, hides_honeypot_tools};
-use honeypot_core::{HONEYPOT_MCP_SERVER, HarnessKind, SessionControls, SlashCommand};
+use honeypot_core::{HONEYPOT_MCP_SERVER, HarnessKind, LimitReport, SessionControls, SlashCommand};
 use serde_json::{Value, json};
 
 use crate::acp::{self, AcpOptions, ResumeMethod, ToolTranslator};
@@ -414,6 +416,10 @@ impl Harness for AntigravityHarness {
         let question = Question::new(spec);
         let spec = prepare(&question.spec)?;
         acp::commands::list(&self.program, &self.args(), &spec, options(&spec)).await
+    }
+
+    async fn limits(&self, spec: SessionSpec) -> Result<LimitReport, HarnessError> {
+        limits::read(&self.program, &self.base_args, &spec).await
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

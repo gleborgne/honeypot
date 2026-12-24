@@ -167,6 +167,11 @@ fn blocks(id: &ChatId, chat: &ChatDetail, now: Timestamp) -> Vec<ThreadBlock> {
                 text: without_folders(&line.title()),
                 alert: false,
             }),
+            ChatMessage::Note(text) => out.push(ThreadBlock::Event {
+                id: block(""),
+                text: without_folders(&text),
+                alert: false,
+            }),
             ChatMessage::Error(text) => out.push(ThreadBlock::Event {
                 id: block(""),
                 text: without_folders(&text),

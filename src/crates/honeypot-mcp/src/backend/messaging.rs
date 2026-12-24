@@ -1,5 +1,7 @@
 //! Messages between agents, and the list of agents.
 
+use honeypot_core::HarnessKind;
+use honeypot_core::models::HarnessModels;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -76,7 +78,12 @@ pub struct ReadMessagesResponse {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-pub struct ListAgentsRequest {}
+pub struct ListAgentsRequest {
+    /// One of the `available_harnesses`: also give the models it offers here, with their effort
+    /// levels. It takes a few seconds: ask once, before you choose a model.
+    #[serde(default)]
+    pub models_of: Option<HarnessKind>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AgentInfo {
@@ -100,10 +107,27 @@ pub struct AgentInfo {
     pub progress: Option<String>,
 }
 
+/// A profile, and what it runs on.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AgentProfile {
+    pub name: String,
+    pub harness: HarnessKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ListAgentsResponse {
     pub agents: Vec<AgentInfo>,
     /// Profiles you can give to `spawn_agent`.
     #[serde(default)]
-    pub available_profiles: Vec<String>,
+    pub available_profiles: Vec<AgentProfile>,
+    /// Harnesses you can give to `spawn_agent` instead of that of the profile. Empty: you
+    /// cannot choose.
+    #[serde(default)]
+    pub available_harnesses: Vec<HarnessKind>,
+    /// What the harness of `models_of` offers: the `id` of a model is the `model` of
+    /// `spawn_agent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<HarnessModels>,
 }

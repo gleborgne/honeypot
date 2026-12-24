@@ -3,16 +3,17 @@
 use std::sync::Arc;
 
 use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::{PermissionDecision, RunsOn};
 
 use crate::documents::{ItemKey, assignment_prompt};
 use crate::sync::lock;
-use crate::tools::{AgentId, AgentInfo, AgentStatus, Role, ToolError};
+use crate::tools::{AgentId, AgentInfo, AgentStatus, Role, ToolError, ToolErrorCode};
 
 use crate::execution::agent::run_sub_agent;
 use crate::execution::ctx::{ExecutionCtx, NewAgent, Scope};
 use crate::execution::worktrees::{self, Naming, NewWorktree, Place};
 
-use super::{Crew, Ending, MAX_DEPTH, MAX_SUB_AGENTS, Needs, Team};
+use super::{Crew, Ending, MAX_DEPTH, MAX_SUB_AGENTS, Needs, Team, runs_on};
 
 /// What `spawn_agent` asks for.
 #[derive(Debug, Clone, Default)]
@@ -28,6 +29,8 @@ pub(crate) struct SpawnSpec {
     /// Items of the documents it is put in charge of.
     pub items: Vec<ItemKey>,
     pub needs: Needs,
+    /// What it runs on, instead of what its profile says.
+    pub runs_on: RunsOn,
 }
 
 /// What `spawn` did.
@@ -54,6 +57,9 @@ pub(crate) async fn spawn(
     parent: &AgentId,
     spec: SpawnSpec,
 ) -> Result<Spawned, ToolError> {
+    if let Some(spawned) = ask_for_harness(ctx, parent, &spec).await? {
+        return Ok(spawned);
+    }
     let place = match spec.worktree.as_deref().map(str::trim) {
         None | Some("" | "same") => return start(ctx, parent, spec, None),
         Some("new") => {
@@ -89,6 +95,56 @@ pub(crate) async fn spawn(
     result
 }
 
+/// Each harness asks for permission in its own way, and follows settings of its own: the human
+/// agrees to another one than the profile's, unless the caller has full access. Returns the
+/// agent when it exists already.
+async fn ask_for_harness(
+    ctx: &ExecutionCtx,
+    parent: &AgentId,
+    spec: &SpawnSpec,
+) -> Result<Option<Spawned>, ToolError> {
+    if spec.runs_on.harness.is_none() {
+        return Ok(None);
+    }
+    let admission = {
+        let _guard = lock(&ctx.spawn_lock);
+        admit(ctx, parent, spec)?
+    };
+    let admitted = match admission {
+        Admission::Existing(spawned) => return Ok(Some(spawned)),
+        Admission::New(admitted) => admitted,
+    };
+    if !admitted.other_harness {
+        return Ok(None);
+    }
+    let Some(slot) = ctx.with_agent(parent, |e| Arc::clone(&e.slot)) else {
+        return Err(ToolError::not_found(format!("agent {parent}")));
+    };
+    let input = serde_json::json!({
+        "profile": spec.profile,
+        "harness": spec.runs_on.harness,
+        "model": spec.runs_on.model,
+        "task": spec.prompt,
+    });
+    let decision = ctx
+        .ask_permission(
+            &admitted.info.step,
+            parent.as_str(),
+            "spawn_agent",
+            input,
+            Some(&slot),
+        )
+        .await
+        .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))?;
+    if decision == PermissionDecision::Deny {
+        return Err(ToolError::refused(format!(
+            "an agent on `{}` was not allowed: use a profile as it is, or do this work yourself",
+            admitted.agent.harness
+        )));
+    }
+    Ok(None)
+}
+
 /// What the parent hands to an agent it may create.
 struct Admitted {
     info: AgentInfo,
@@ -100,6 +156,8 @@ struct Admitted {
     agent: ResolvedAgent,
     /// The parent's rights do not cap those of the agent.
     free: bool,
+    /// It does not run on the harness of its profile.
+    other_harness: bool,
 }
 
 enum Admission {
@@ -185,6 +243,21 @@ fn admit(ctx: &ExecutionCtx, parent: &AgentId, spec: &SpawnSpec) -> Result<Admis
         }
     }
     let free = crew.recipe && info.role == Role::Supervisor;
+    let own_harness = agent.harness;
+    runs_on::apply(&spec.runs_on, &mut agent, &crew, grant.as_ref()).map_err(ToolError::invalid)?;
+    let other_harness = agent.harness != own_harness;
+    let choices = other_harness.then(|| ctx.services.harnesses.choices());
+    if let Some(choices) = choices.filter(|c| !c.contains(&agent.harness)) {
+        return Err(ToolError::invalid(format!(
+            "no `{}` here; available harnesses: {}",
+            agent.harness,
+            choices
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
     if !free && let Some(grant) = &grant {
         grant.restrict(&mut agent);
     }
@@ -197,6 +270,7 @@ fn admit(ctx: &ExecutionCtx, parent: &AgentId, spec: &SpawnSpec) -> Result<Admis
         depth,
         agent,
         free,
+        other_harness,
     })))
 }
 
@@ -218,6 +292,7 @@ fn start(
         depth,
         agent,
         free,
+        other_harness: _,
     } = match admit(ctx, parent, &spec)? {
         Admission::Existing(spawned) => return Ok(spawned),
         Admission::New(admitted) => *admitted,
@@ -270,6 +345,7 @@ fn start(
         key: key.clone(),
         prompt: Some(prompt.clone()),
         needs: spec.needs,
+        runs_on: spec.runs_on,
         saved: None,
     })?;
     let id = registered.id.clone();

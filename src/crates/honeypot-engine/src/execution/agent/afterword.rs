@@ -338,20 +338,33 @@ fn revive(
         return Err(EngineError::WorkspaceGone);
     }
     let _guard = lock(&ctx.spawn_lock);
-    let (slot, team) = ctx
+    let (slot, team, crew, depth) = ctx
         .with_agent(&saved.id, |e| {
             e.place = place;
             e.workdir = workdir.clone();
             e.inbox = Arc::new(Mailbox::new(saved.id.to_string()));
             e.team.reopen();
-            (Arc::clone(&e.slot), Arc::clone(&e.team))
+            (
+                Arc::clone(&e.slot),
+                Arc::clone(&e.team),
+                Arc::clone(&e.crew),
+                e.depth,
+            )
         })
         .ok_or_else(|| EngineError::UnknownAgent(saved.id.to_string()))?;
     let run = AgentRun {
         id: saved.id.clone(),
         slot,
         team,
-        prompt: build_prompt(ctx, &scope, &agent, &inputs, &[], saved.prompt.as_deref()),
+        prompt: build_prompt(
+            ctx,
+            &scope,
+            &agent,
+            &inputs,
+            &[],
+            crew.open_at(depth),
+            saved.prompt.as_deref(),
+        ),
         agent,
         step: saved.step.clone(),
         role: saved.role,
@@ -364,6 +377,7 @@ fn revive(
         trace: Trace::default(),
     };
     let session = saved.session.clone().filter(|_| same_place);
+    lock(&run.trace.account).clone_from(&saved.account);
     *lock(&run.trace.report) = saved.last_message.clone();
     Ok((run, session))
 }
@@ -396,6 +410,7 @@ fn bring_back(
         key: None,
         prompt: None,
         needs: Needs::default(),
+        runs_on: Default::default(),
         saved: Some(&root),
     })?;
     restart::restore_team(
@@ -444,8 +459,9 @@ async fn answer(ctx: &Arc<ExecutionCtx>, run: AgentRun, mut session: Option<Stri
                 tracing::warn!(agent = %run.id, reason, "cannot resume the session");
             }
             Ok(Attempt::Failed(reason)) => break Some(reason),
-            Ok(Attempt::Quota) => {
-                break Some(format!("quota exhausted on {}", run.agent.harness));
+            Ok(Attempt::Quota(exhausted)) => {
+                inbox.put_back(exhausted.humans);
+                break Some(format!("quota exhausted on {}", exhausted.account.label()));
             }
             Err(e) => break Some(e.to_string()),
         }

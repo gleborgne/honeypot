@@ -9,12 +9,14 @@ use super::agent_talk::Reader;
 use super::state;
 use crate::app::Shell;
 use crate::harness_models;
+use crate::screens::account_choice::{self, Work};
 use crate::screens::conversation::{Composer, Extras, value_choices};
 use crate::screens::pickers::{Menu, menu_box, menu_title, toggle};
 use honeypot_client::{ConversationRef, ConversationState};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::accounts;
 use honeypot_view::own_commands::OwnCommand;
 use honeypot_view::thread::session;
 
@@ -34,6 +36,9 @@ pub(super) fn extras(reader: &Reader, message: &Composer, cx: &mut Context<Shell
     let mut extras = Extras::default();
     if controls.access_mode {
         extras.left.push(rights(reader, state, composer, cx));
+    }
+    if !folded {
+        extras.left.extend(account(reader, composer, cx));
     }
     if !folded && (controls.model || controls.effort) {
         extras.right.push(model(reader, state, composer, cx));
@@ -89,7 +94,7 @@ fn stop(agent: AgentRef, side: Pixels, cx: &mut Context<Shell>) -> AnyElement {
 }
 
 /// The button of a menu, flat in the message box. `asks`: reads what the menu needs.
-fn menu_button(
+pub(in crate::screens) fn menu_button(
     id: &'static str,
     menu: Menu,
     tip: SharedString,
@@ -121,7 +126,7 @@ fn menu_button(
 }
 
 /// A menu over its button: the message box is at the bottom of the window.
-fn above(menu: Stateful<Div>, right: bool) -> Div {
+pub(in crate::screens) fn above(menu: Stateful<Div>, right: bool) -> Div {
     let (place, anchor) = if right {
         (div().right_0(), Anchor::BottomRight)
     } else {
@@ -136,7 +141,7 @@ fn above(menu: Stateful<Div>, right: bool) -> Div {
 }
 
 /// One choice of a menu, with what it means under it.
-pub(super) fn choice(
+pub(in crate::screens) fn choice(
     id: String,
     name: String,
     hint: Option<String>,
@@ -315,6 +320,17 @@ fn model(
         .child(button)
         .children(list)
         .into_any_element()
+}
+
+/// Nothing with a single account.
+fn account(reader: &Reader, composer: EntityId, cx: &mut Context<Shell>) -> Option<AnyElement> {
+    let shell = reader.shell;
+    let run = (shell.thread.runs.iter()).find(|run| run.execution == reader.agent.execution)?;
+    let agent = run.agents.iter().find(|a| a.id == reader.agent.agent)?;
+    let quota = accounts::agent_quota(&shell.store.accounts, run, agent)?;
+    let work = Work::Run(run.execution.clone());
+    let button = account_choice::picker(shell, Menu::Account(composer), &quota, work, cx)?;
+    Some(button.into_any_element())
 }
 
 fn setting(

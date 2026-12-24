@@ -378,10 +378,11 @@ pub(super) fn runs_of(state: &State, card: &TaskCard) -> Vec<RunAgents> {
             }
             agent
         })
-        .collect();
+        .collect::<Vec<_>>();
     vec![RunAgents {
         execution: exec_id(card.id.as_str()),
         live,
+        accounts: state.accounts_in_use(card.id.as_str(), &agents),
         agents,
     }]
 }

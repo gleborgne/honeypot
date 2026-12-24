@@ -11,6 +11,7 @@ use crate::execution::restart::Restart;
 use super::AgentRun;
 
 /// The first message of a session.
+#[derive(Clone)]
 pub(super) struct Opening {
     /// Session to go on with. `None`: a new one.
     pub(super) resume: Option<String>,

@@ -6,12 +6,13 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
-use super::{AgentPulse, Coordination, Gates, MailRecord, Projection};
+use super::{AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, Projection};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 use crate::{
-    AgentRole, AgentRunStatus, ExecutionStatus, Progress, RequestId, StepId, StepState, TaskId,
+    AgentRole, AgentRunStatus, ExecutionStatus, HarnessKind, Progress, RequestId, StepId,
+    StepState, TaskId,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,6 +61,9 @@ pub struct ExecutionState {
     /// How much the agents talked to each other.
     #[serde(default)]
     pub coordination: Coordination,
+    /// The accounts its agents work under.
+    #[serde(default)]
+    pub accounts: AccountsInUse,
     /// The code around the `human_gate` steps.
     #[serde(default)]
     pub gates: Gates,
@@ -83,6 +87,9 @@ pub struct AgentTrack {
     /// Named worktree it works in (`None`: the workspace of the run).
     #[serde(default)]
     pub worktree: Option<String>,
+    /// What runs it, once known: a session started, or its parent chose it.
+    #[serde(default)]
+    pub harness: Option<HarnessKind>,
     pub status: AgentRunStatus,
     /// Its last report.
     #[serde(default)]
@@ -259,6 +266,7 @@ impl Default for ExecutionState {
             last_approved_seq: None,
             mail: Vec::new(),
             coordination: Coordination::default(),
+            accounts: AccountsInUse::default(),
             gates: Gates::default(),
         }
     }
@@ -505,6 +513,7 @@ impl Projection for ExecutionState {
                 repo,
                 parent,
                 worktree,
+                runs_on,
                 ..
             } => {
                 self.agents.insert(
@@ -517,6 +526,7 @@ impl Projection for ExecutionState {
                         repo: repo.clone(),
                         parent: parent.clone(),
                         worktree: worktree.clone(),
+                        harness: runs_on.harness,
                         status: AgentRunStatus::Queued,
                         progress: None,
                         pulse: AgentPulse {
@@ -525,6 +535,12 @@ impl Projection for ExecutionState {
                         },
                     },
                 );
+            }
+            ExecutionEvent::AgentSessionStarted { agent, harness, .. } => {
+                if let Some(track) = self.agents.get_mut(agent) {
+                    track.harness = Some(*harness);
+                }
+                self.accounts.apply(&envelope.event);
             }
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
                 if let Some(track) = self.agents.get_mut(agent) {
@@ -555,7 +571,6 @@ impl Projection for ExecutionState {
             ExecutionEvent::AgentMessage { .. }
             | ExecutionEvent::AgentImages { .. }
             | ExecutionEvent::TaskUpdate(_)
-            | ExecutionEvent::AgentSessionStarted { .. }
             | ExecutionEvent::HarnessSessionId { .. }
             | ExecutionEvent::HumanMessage { .. }
             | ExecutionEvent::HumanMessageDelivered { .. }
@@ -567,9 +582,13 @@ impl Projection for ExecutionState {
             | ExecutionEvent::ConversationCompacted { .. }
             | ExecutionEvent::BackgroundCommandChanged(_)
             | ExecutionEvent::AgentSignedOut { .. }
+            | ExecutionEvent::AgentOutOfCredit(_)
             | ExecutionEvent::AgentTurnCompleted { .. }
             | ExecutionEvent::AgentError { .. } => {
                 // Timeline only: read from the journal, not kept in the state.
+            }
+            ExecutionEvent::AccountSwitched(_) => {
+                self.accounts.apply(&envelope.event);
             }
             ExecutionEvent::ArtifactWritten { step, name } => {
                 // Writing the same artifact again replaces it.

@@ -522,7 +522,7 @@ pub fn data_layout() -> Option<DataLayout> {
 }
 
 /// `HONEYPOT_ROOT`, or a root folder saved in the machine settings.
-fn root_is_known(layout: Option<&DataLayout>) -> bool {
+pub fn root_is_known(layout: Option<&DataLayout>) -> bool {
     if std::env::var_os("HONEYPOT_ROOT").is_some_and(|v| !v.is_empty()) {
         return true;
     }
@@ -618,7 +618,7 @@ mod tests {
         let layout = DataLayout::new(dir.path().join("data"));
         let root = dir.path().join("root");
         honeypot_config::scaffold_root(&root).unwrap();
-        crate::setup::save_root(&layout, &root).unwrap();
+        crate::setup::save_root(&layout, &root, None).unwrap();
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()

@@ -138,8 +138,9 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<ListAgentsRequest>(
             "list_agents",
-            "List the agents of this execution (role, status, who created whom) and the profiles \
-             you can create agents from.",
+            "List the agents of this execution (role, status, who created whom), the profiles you \
+             can create agents from, with their harness and model, and the harnesses you can \
+             choose instead. `models_of` adds the models of one harness.",
         ),
         spec::<ClaimFileRequest>(
             "claim_file",
@@ -154,6 +155,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<SpawnAgentRequest>(
             "spawn_agent",
             "Create an agent that works for you, with a given profile and a self-contained task. \
+             The only way to have another agent work, of any brand: `harness` and `model` replace \
+             those of the profile (e.g. `codex` and a GPT model). Never start one with a command, \
+             a skill or another application, even if a skill or a note says so: the human would \
+             not see it and you would not get its result. \
              Returns immediately with the agent id. Give a `key` so that calling again never \
              creates a duplicate. Then either go on, or simply end your turn: you are woken up \
              with the results once your agents have finished, or at once when one of them fails \

@@ -23,7 +23,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::concierge::CONCIERGE_AGENT;
-use honeypot_core::{HarnessKind, ToolSelection};
+use honeypot_core::{HarnessKind, LimitReport, ToolSelection};
 use honeypot_harness::{
     HarnessEvent, HarnessSession, PermissionDecision, SessionSpec, TokenUsage, UserMessage,
 };
@@ -35,7 +35,7 @@ use serde_json::Value;
 
 use crate::execution::Engine;
 use crate::execution::agent::{TokenGuard, effort_name};
-use crate::scheduler::{AgentRequest, QuotaKey};
+use crate::scheduler::AgentRequest;
 use crate::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP};
 
 /// Pseudo project of the concierge's scheduler requests: not a valid project name, so it
@@ -144,11 +144,10 @@ impl Engine {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host);
     }
 
-    /// Whether the scheduler holds the quota of `harness` as exhausted.
+    /// Whether nothing is left of the account new work of `harness` would start under.
     pub fn quota_paused(&self, harness: HarnessKind) -> bool {
-        self.services
-            .scheduler
-            .inspect(|s| s.is_paused(&QuotaKey::harness(harness)))
+        let account = self.services.account_now(harness).key;
+        self.services.scheduler.inspect(|s| s.is_paused(&account))
     }
 
     /// Runs one concierge wake-up to its end (see the module documentation).
@@ -160,7 +159,8 @@ impl Engine {
                 "no harness registered for {kind}"
             )));
         };
-        let mut request = AgentRequest::new(CONCIERGE_PROJECT, QuotaKey::harness(kind));
+        let account = services.account_now(kind);
+        let mut request = AgentRequest::new(CONCIERGE_PROJECT, account.key.clone());
         if run.task.is_none() {
             request = request.with_background();
         }
@@ -187,6 +187,7 @@ impl Engine {
             (ENV_STEP.to_owned(), CONCIERGE_AGENT.to_owned()),
             (ENV_ROLE.to_owned(), CONCIERGE_AGENT.to_owned()),
         ]);
+        env.extend(account.env.clone());
         let mut mcp_config = None;
         let mut _token = None;
         if let Some(link) = services
@@ -232,6 +233,7 @@ impl Engine {
             system_prompt: run.agent.instructions.clone(),
             mcp_config,
             resume: None,
+            other_account: false,
             env,
             user_settings: false,
             session_dir: Some(dir.join("session")),
@@ -259,7 +261,15 @@ impl Engine {
                 let mut tokens = None;
                 let outcome = match tokio::time::timeout_at(
                     deadline,
-                    drive(session.as_mut(), &run, host.as_deref(), &mut tokens),
+                    drive(
+                        session.as_mut(),
+                        &run,
+                        host.as_deref(),
+                        &mut tokens,
+                        &|report| {
+                            services.limits_read(&account.key, report);
+                        },
+                    ),
                 )
                 .await
                 {
@@ -277,8 +287,8 @@ impl Engine {
         };
         drop(permit);
         if end.outcome == ConciergeOutcome::Quota {
-            services.quota.pause(kind);
-            services.scheduler.pause_quota(QuotaKey::harness(kind));
+            services.quota.pause(account.key.clone());
+            services.scheduler.pause_quota(account.key);
         }
         if let Err(e) = std::fs::remove_dir_all(&dir) {
             tracing::debug!(path = %dir.display(), error = %e, "removing the concierge session folder");
@@ -293,6 +303,7 @@ async fn drive(
     run: &ConciergeRun,
     host: Option<&dyn ConciergeHost>,
     tokens: &mut Option<TokenUsage>,
+    limits: &(dyn Fn(LimitReport) + Sync),
 ) -> ConciergeOutcome {
     if let Err(e) = session.send(UserMessage::text(&run.prompt)).await {
         return ConciergeOutcome::HarnessError(format!("cannot send the wake-up message: {e}"));
@@ -328,6 +339,7 @@ async fn drive(
                 *tokens = usage;
                 return ConciergeOutcome::Finished;
             }
+            HarnessEvent::Limits { report } => limits(report),
             HarnessEvent::QuotaExhausted { .. } => return ConciergeOutcome::Quota,
             HarnessEvent::Error { message } | HarnessEvent::SignedOut { message } => {
                 return ConciergeOutcome::HarnessError(message);

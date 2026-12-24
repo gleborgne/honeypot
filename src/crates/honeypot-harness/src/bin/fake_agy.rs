@@ -68,6 +68,17 @@ fn main() {
         record.as_deref(),
         &json!({"args": args, "cwd": cwd.unwrap_or_default()}).to_string(),
     );
+    match args.first().map(String::as_str) {
+        Some("--version") => return println!("1.6.4"),
+        Some("usage") => {
+            return send(
+                &json!({"status": "SUCCESS", "command": {"name": "usage", "data":
+                {"groups": [{"name": "Gemini", "buckets": [{"id": "gemini-5h", "window": "5h",
+                    "remaining_fraction": 0.54, "reset_time": "2060-01-01T00:00:00Z"}]}]}}}),
+            );
+        }
+        _ => {}
+    }
     if heartbeat.is_some()
         && let Ok(exe) = std::env::current_exe()
     {

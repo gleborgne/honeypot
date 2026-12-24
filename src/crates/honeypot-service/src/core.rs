@@ -12,6 +12,7 @@ use honeypot_engine::{Engine, GitHost};
 use honeypot_store::{DataLayout, StallAlertSettings};
 use tokio::sync::{broadcast, watch};
 
+use crate::accounts::Accounts;
 use crate::config::{Clock, SnapshotPolicy};
 use crate::task_concierge::Desks;
 
@@ -73,6 +74,7 @@ pub struct Core {
     stall_settings: RwLock<StallAlertSettings>,
     /// The concierge (spec §17): its journal, its wake-up, its settings.
     pub(crate) concierge: crate::concierge::ConciergeRuntime,
+    pub(crate) accounts: Accounts,
     /// What the concierge of each task looks at.
     pub(crate) desks: Desks,
 }

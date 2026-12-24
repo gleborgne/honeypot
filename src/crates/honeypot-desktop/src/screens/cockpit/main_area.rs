@@ -9,6 +9,7 @@ use super::message_bar::message_bar;
 use super::side_panel::side_panel;
 use super::tabs::tabs_panel;
 use crate::app::{Route, Shell};
+use crate::screens::account_choice;
 use crate::screens::decisions;
 use crate::screens::lifecycle::{self};
 use crate::screens::prepare;
@@ -133,7 +134,10 @@ pub(super) fn main_area(
         .child(header(shell, &card, &exec, compact, cx))
         .children(older.then(|| lifecycle::older_banner(cx)))
         .children(lifecycle::error_line(shell, cx))
-        .children(lifecycle::reason_panel(shell, &exec, cx))
+        .children(match account_choice::of_run(shell, &exec.id, cx) {
+            Some(out) => Some(div().mx_5().mt_3().child(out)),
+            None => lifecycle::reason_panel(shell, &exec, cx),
+        })
         .child(work)
         .into_any_element()
 }

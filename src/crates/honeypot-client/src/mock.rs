@@ -25,6 +25,7 @@ pub mod task_attachments;
 pub use phones::{LAN_URL, MockPhones, TAILSCALE_URL};
 pub use review::MockReview;
 
+mod accounts;
 mod concierge_calls;
 mod conversation_calls;
 mod conversations;
@@ -33,6 +34,7 @@ mod launch_preview;
 mod lifecycle_calls;
 mod sample;
 mod service;
+mod sign_in;
 
 use executions::{demo_reason, execution_view};
 use sample::{
@@ -62,7 +64,7 @@ struct State {
     chats: Vec<ChatDetail>,
     /// Conversations with the agents of the live execution, by agent id.
     agent_chats: Vec<(String, Vec<TranscriptEntry>)>,
-    /// Stopped turns, session settings and the sign-in.
+    /// Stopped turns and session settings.
     conversations: conversation_calls::Demo,
     subscribers: Vec<Sender<ServiceEvent>>,
     next_id: u32,
@@ -76,6 +78,7 @@ struct State {
     details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
     /// The Claude quota is exhausted (the "paused quota" demo task waits on it).
     claude_paused: bool,
+    accounts: accounts::Demo,
     /// The images of the task descriptions, by task.
     task_files: Vec<(TaskId, task_attachments::MockFile)>,
     /// The concierge: its digest, its agent file and its settings.
@@ -182,6 +185,7 @@ impl MockClient {
                     )
                 )
             });
+            s.claude_paused = false;
             for card in &mut s.tasks {
                 if matches!(
                     card.status,
@@ -245,6 +249,7 @@ impl MockClient {
             closed: Vec::new(),
             details: task_attachments::sample_details(),
             claude_paused: true,
+            accounts: accounts::Demo::default(),
             points: board::sample_points(),
             task_files: task_attachments::sample_files(),
             concierge: super::concierge::MockState::new(

@@ -10,8 +10,8 @@
 use std::path::Path;
 
 use honeypot_core::{
-    Actor, AnswerSource, Attachment, ContextUse, HumanAnswer, MessageDelivery, SessionControls,
-    SessionSettings, SourceKind,
+    AccountRef, Actor, AnswerSource, Attachment, ContextUse, HumanAnswer, MessageDelivery,
+    SessionControls, SessionSettings, SourceKind,
 };
 use honeypot_harness::{IMAGE_MEDIA_TYPES, ImageInput, MidTurn, UserMessage, pictures};
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,10 @@ pub struct SessionInfo {
     pub context: ContextUse,
     /// It waits for the human to sign in to its harness again.
     pub signed_out: bool,
+    /// The account of the harness it works under. `None`: the sign-in of the machine.
+    pub account: Option<AccountRef>,
+    /// Nothing is left of that account: it waits for credit, or for another account.
+    pub out_of_credit: bool,
 }
 
 /// The text of a message as its agent reads it: a message of the concierge says so.

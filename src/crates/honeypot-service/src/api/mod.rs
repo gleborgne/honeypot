@@ -1,5 +1,6 @@
 //! REST API v1 (JSON) and the WebSocket. Documented in `API.md`.
 
+mod accounts;
 mod afterword;
 mod answered;
 mod approve_close;
@@ -204,6 +205,7 @@ pub fn routes() -> Router<AppState> {
         .merge(conversation::routes())
         .merge(sign_in::routes())
         .merge(mobile::routes())
+        .merge(accounts::routes())
         .merge(settings_routes())
 }
 

@@ -245,7 +245,8 @@ fn initialize_result(params: &Value) -> Value {
         "serverInfo": {"name": "honeypot", "version": env!("CARGO_PKG_VERSION")},
         "instructions": "HoneyPot orchestration tools. Use them to coordinate with the human, \
                          other agents and the engine. Nobody reads your messages: publish what \
-                         matters in the documents of the task."
+                         matters in the documents of the task. When you have `spawn_agent`, it \
+                         is the only way to start another agent."
     })
 }
 

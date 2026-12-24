@@ -153,6 +153,7 @@ impl EngineTools {
                     items: Vec::new(),
                     optional: false,
                     early_result: false,
+                    runs_on: Default::default(),
                 },
             )
             .await?
@@ -182,7 +183,8 @@ impl EngineTools {
     }
 
     pub async fn list_agents(&self, caller: &Caller) -> Result<Vec<AgentInfo>, ToolError> {
-        match self.call(caller, ToolRequest::ListAgents).await? {
+        let request = ToolRequest::ListAgents { models_of: None };
+        match self.call(caller, request).await? {
             ToolResponse::Agents { agents, .. } => Ok(agents),
             other => Err(unexpected(other)),
         }

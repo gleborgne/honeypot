@@ -47,8 +47,9 @@ pub fn toast_id() -> Option<&'static str> {
     shortcut.is_file().then_some(APP_ID)
 }
 
+/// A text as the Windows functions take it.
 #[cfg(windows)]
-fn wide(text: &str) -> Vec<u16> {
+pub fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 

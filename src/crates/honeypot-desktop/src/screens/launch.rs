@@ -165,6 +165,15 @@ impl LaunchDialog {
 /// Links the chosen project when the task had none, then starts the run and shows the task.
 /// Refused by the service: the dialog comes back as it was, with the reason.
 fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    start(shell, None, window, cx);
+}
+
+/// The same launch, planned for `at`.
+pub fn later(shell: &mut Shell, at: &str, window: &mut Window, cx: &mut Context<Shell>) {
+    start(shell, Some(at.to_owned()), window, cx);
+}
+
+fn start(shell: &mut Shell, at: Option<String>, window: &mut Window, cx: &mut Context<Shell>) {
     if !shell.launch.as_ref().is_some_and(LaunchDialog::ready) {
         return;
     }
@@ -189,7 +198,10 @@ fn go(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             if let Some(links) = link {
                 client.link_task(&task, links)?;
             }
-            client.start_execution(&task, options)
+            match at {
+                Some(at) => client.schedule_task(&task, &at, options),
+                None => client.start_execution(&task, options).map(|_| ()),
+            }
         },
         move |this, result, window, cx| {
             match result {

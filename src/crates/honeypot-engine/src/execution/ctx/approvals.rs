@@ -33,7 +33,8 @@ impl ExecutionCtx {
     /// Judges a permission request against the policy of the agent run `agent`
     /// and what it learned during this execution. Deny wins. An agent created by another
     /// one never gets more than its parent: the strictest policy of the chain counts. The
-    /// access mode the human chose for this agent then moves what asks, not what is denied.
+    /// access mode the human chose for this agent then moves what asks, not what is denied. A
+    /// command that starts an agent out of HoneyPot's sight is denied, unless a rule names it.
     pub fn policy_verdict(
         &self,
         agent: &AgentId,
@@ -52,7 +53,12 @@ impl ExecutionCtx {
         };
         let verdicts: Vec<PolicyVerdict> = std::iter::once(policy)
             .chain(self.bounding_policies(agent))
-            .map(|policy| permissions::evaluate(&policy, tool, input, &dirs))
+            .map(|policy| {
+                if permissions::launches::starts_unnamed_agent(&policy, tool, input) {
+                    return PolicyVerdict::Deny;
+                }
+                permissions::evaluate(&policy, tool, input, &dirs)
+            })
             .collect();
         let rules = if verdicts.contains(&PolicyVerdict::Deny) {
             PolicyVerdict::Deny

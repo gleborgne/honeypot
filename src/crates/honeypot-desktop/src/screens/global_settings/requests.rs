@@ -76,7 +76,7 @@ pub(super) fn check_harnesses(shell: &mut Shell, window: &mut Window, cx: &mut C
 }
 
 /// Saves the settings changed by `change`.
-pub(super) fn save(
+pub(crate) fn save(
     shell: &mut Shell,
     window: &mut Window,
     cx: &mut Context<Shell>,

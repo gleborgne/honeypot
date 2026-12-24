@@ -4,7 +4,6 @@
 use gpui_kit::*;
 use honeypot_core::ProjectId;
 
-use super::cards::columns;
 use super::{divided, group_heading, mono_label};
 use crate::app::Shell;
 use crate::screens::decisions;
@@ -16,6 +15,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row};
+use honeypot_view::board_layout::small_columns;
 use honeypot_view::viewmodel::Choice;
 
 pub(super) fn drawer(
@@ -31,7 +31,7 @@ pub(super) fn drawer(
     }
     let open = is_open(shell, board, Group::Later);
     let body = open.then(|| {
-        let mut grid = div().grid().grid_cols(columns(content)).gap_2();
+        let mut grid = div().grid().grid_cols(small_columns(content)).gap_2();
         for row in rows {
             let view = draft(row, cx);
             grid = grid.child(with_task_tip_under(view, row, shell, cx));

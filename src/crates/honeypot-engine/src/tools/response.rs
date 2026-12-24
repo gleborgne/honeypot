@@ -3,12 +3,13 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use honeypot_core::{HumanAnswer, PermissionDecision};
+use honeypot_core::models::HarnessModels;
+use honeypot_core::{HarnessKind, HumanAnswer, PermissionDecision};
 use serde::{Deserialize, Serialize};
 
 use crate::documents::{DocumentBrief, DocumentExcerpt, Published};
 
-use super::{AgentId, AgentInfo, AgentMail, AgentStatus, CheckResult, SubAgentResult};
+use super::{AgentId, AgentInfo, AgentMail, AgentStatus, CheckResult, ProfileInfo, SubAgentResult};
 
 /// What `integrate_worktree` did in one repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +68,13 @@ pub enum ToolResponse {
         agents: Vec<AgentInfo>,
         /// Profiles the caller can create agents from.
         #[serde(default)]
-        available: Vec<String>,
+        available: Vec<ProfileInfo>,
+        /// Harnesses it can choose instead of that of the profile. Empty: it cannot choose.
+        #[serde(default)]
+        harnesses: Vec<HarnessKind>,
+        /// What the harness it asked about offers.
+        #[serde(default)]
+        models: Option<HarnessModels>,
     },
     Claimed {
         /// Other agents that announced the same file (indicative, not a lock).

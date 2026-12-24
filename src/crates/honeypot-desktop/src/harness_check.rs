@@ -76,6 +76,16 @@ pub fn recheck() {
     }
 }
 
+/// Checks again and waits for the answer: an install or a sign-in just ended. Not for the UI
+/// thread.
+pub fn check_now() {
+    if state().fixed {
+        return;
+    }
+    let health = detect();
+    state().health = Some(health);
+}
+
 /// Runs the doctor of `honeypot-harness` on a small runtime of its own. Blocks a few seconds at
 /// most (`--version` has a timeout).
 pub fn detect() -> Vec<HarnessHealth> {
@@ -183,19 +193,8 @@ pub fn label(harness: &str) -> &str {
 
 /// The command that installs a harness, shown under a missing one. `None` when unknown.
 pub fn install_command(harness: &str) -> Option<&'static str> {
-    match harness {
-        "claude" => Some("npm install -g @anthropic-ai/claude-code"),
-        "codex" => Some("npm install -g @openai/codex"),
-        // No npm package: Google's own installer.
-        "antigravity" if cfg!(windows) => {
-            Some("irm https://antigravity.google/cli/install.ps1 | iex")
-        }
-        "antigravity" => Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
-        "opencode" => Some("npm install -g opencode-ai"),
-        "pi" if cfg!(windows) => Some("irm https://pi.dev/install.ps1 | iex"),
-        "pi" => Some("curl -fsSL https://pi.dev/install.sh | sh"),
-        _ => None,
-    }
+    let kind = crate::harness_models::kind(harness)?;
+    honeypot_harness::installer::command_line(kind)
 }
 
 #[cfg(test)]

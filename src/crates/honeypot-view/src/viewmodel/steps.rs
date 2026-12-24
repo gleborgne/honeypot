@@ -2,9 +2,11 @@
 
 use honeypot_client::*;
 use honeypot_core::StepState;
+use honeypot_core::accounts::AccountsView;
 use honeypot_i18n::{tr, trf};
 
 use super::{format_age_seconds, format_span, seconds_since};
+use crate::accounts::quota_name;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepVisual {
@@ -86,8 +88,8 @@ pub fn step_duration(step: &StepView) -> Option<String> {
 }
 
 /// Why an agent of a step waits for a slot.
-pub fn queue_text(queued: &QueuedStep) -> String {
-    let quota = || ("quota", queued.quota.clone());
+pub fn queue_text(queued: &QueuedStep, accounts: &AccountsView) -> String {
+    let quota = || ("quota", quota_name(accounts, &queued.quota));
     match queued.reason {
         QueueReason::QuotaPaused => trf("ui.lifecycle.queue.quota_paused", &[quota()]),
         QueueReason::HarnessLimit(limit) => trf(

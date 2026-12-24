@@ -11,9 +11,12 @@
 //! Without `--mock`, the app connects to the local service, or starts it (`service_process.rs`).
 //! With `--mock`, `--screen` also takes the start-up screens (`demo::STARTUP`):
 //!
-//! - First run: `onboarding` (step 1, Claude Code found, Codex missing),
-//!   `onboarding-tools-found`, `onboarding-tools-missing`, `onboarding-tools-checking`,
-//!   `onboarding-root` (step 2), `onboarding-project` (step 3), `onboarding-done`.
+//! - First-launch guide: `onboarding` (the welcome page), `onboarding-tools-found`,
+//!   `onboarding-tools-missing`, `onboarding-tools-checking`, `onboarding-tools-off` (no
+//!   concierge), `onboarding-installing`, `onboarding-sign-in`, `onboarding-setup-failed`,
+//!   `onboarding-root`, `onboarding-root-existing`, `onboarding-projects`,
+//!   `onboarding-projects-none`, `onboarding-tastes`, `onboarding-ready`,
+//!   `onboarding-ready-none` (no project), `onboarding-again` (opened from the settings).
 //! - Connection failed: `connection-failed` (= `connection-failed-port`),
 //!   `connection-failed-no-service`, `connection-failed-token`, `connection-failed-other`.
 //!
@@ -68,6 +71,8 @@
 //! The `dialog-*` names that open a settings or catalog screen are aliases of that screen's
 //! demo (`dialog-revoke-permission` is `project-revoke`).
 //!
+//! `--background` opens no window, only the tray icon: how the app starts with the session.
+//!
 //! `--window 1280x760` sets the initial window size in logical pixels (dev aid, to capture the
 //! screens at several sizes). Without it the window opens at 1360x860.
 
@@ -77,6 +82,7 @@
 
 mod app;
 mod appearance;
+mod autostart;
 mod code_colors;
 mod conversation_commands;
 mod demo;
@@ -85,6 +91,7 @@ mod focus;
 mod harness_check;
 mod harness_models;
 mod identity;
+mod instance;
 mod notify;
 mod opener;
 mod prefs;
@@ -93,7 +100,9 @@ mod screens;
 mod service_process;
 mod setup;
 mod store;
+mod tool_setup;
 mod tray;
+mod window_bar;
 
 use std::sync::Arc;
 
@@ -117,7 +126,7 @@ struct Config {
     /// The task opened at start (`--task`), and one of its older executions (`--execution`).
     task: Option<(honeypot_core::TaskId, Option<honeypot_core::ExecutionId>)>,
     service: Supervisor,
-    /// Show the "ready" panel of the end of the onboarding (`--screen onboarding-done`).
+    /// The first-launch guide goes on although the service runs (`--screen onboarding-ready`…).
     ready: bool,
     /// `--screen`, for the demos that put a screen in a given state.
     screen: Option<String>,
@@ -144,6 +153,16 @@ struct Args {
     task: Option<String>,
     execution: Option<String>,
     window: Option<(f32, f32)>,
+    /// `--background`: started with the session, without a window.
+    background: bool,
+}
+
+impl Args {
+    /// Whether this run only shows the running app when there is one. Not a demo, nor a run asked
+    /// for another service or a given screen.
+    fn is_plain(&self) -> bool {
+        !self.mock && self.url.is_none() && self.screen.is_none() && self.task.is_none()
+    }
 }
 
 /// Parses `<W>x<H>` (e.g. `1280x760`) into a width and a height.
@@ -160,6 +179,7 @@ fn parse_args() -> Args {
         match arg.as_str() {
             "--mock" => args.mock = true,
             "--quiet" => quiet::turn_on(),
+            autostart::BACKGROUND => args.background = true,
             "--url" => args.url = it.next(),
             "--token" => args.token = it.next(),
             "--lang" => args.lang = it.next(),
@@ -190,13 +210,9 @@ fn show_window(cx: &mut App) {
     let bounds = Bounds::centered(None, config.window, cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("HoneyPot".into()),
-            ..Default::default()
-        }),
         // Linux: links the window to its icon, through `installer/linux/honeypot.desktop`.
         app_id: Some("honeypot".to_owned()),
-        ..Default::default()
+        ..window_bar::window_options()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
@@ -231,20 +247,24 @@ fn show_window(cx: &mut App) {
     match opened {
         Ok((handle, shell)) => {
             cx.set_global(MainShell(shell.downgrade()));
-            let asked = shell.downgrade();
             let _ = handle.update(cx, |_, window, cx| {
                 appearance::follow(window, cx);
-                window.on_window_should_close(cx, move |_, cx| {
-                    let may = asked.update(cx, |shell, cx| {
-                        screens::thread::may_leave(shell, Leave::Window, cx)
-                    });
-                    may.unwrap_or(true)
-                });
+                window.on_window_should_close(cx, |_, cx| may_close_window(cx));
             });
         }
         Err(error) => eprintln!("honeypot-desktop: cannot open the window: {error}"),
     }
     cx.activate(true);
+}
+
+/// Whether the window can close now. When a command runs in a terminal, the app asks first.
+fn may_close_window(cx: &mut App) -> bool {
+    let shell = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
+    shell.is_none_or(|shell| {
+        shell.update(cx, |shell, cx| {
+            screens::thread::may_leave(shell, Leave::Window, cx)
+        })
+    })
 }
 
 /// "Quit" of the tray: at once, unless a command runs in a terminal.
@@ -280,10 +300,22 @@ fn init_language(lang: Option<&str>) {
 fn main() {
     identity::declare();
     let mut args = parse_args();
+    let instance = if args.is_plain() {
+        let Some(instance) = instance::claim(!args.background) else {
+            return;
+        };
+        Some(instance)
+    } else {
+        None
+    };
+    if args.mock || quiet::is_on() {
+        autostart::keep_in_memory();
+    }
     init_language(args.lang.as_deref());
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = demo::startup_service(args.screen.as_deref());
         harness_check::set_fixed(demo::mock_harnesses(args.screen.as_deref()));
+        tool_setup::set_fixed(demo::mock_setups(args.screen.as_deref()));
         harness_models::set_mock();
         screens::thread::set_demo_terminals();
         // Some screens need a demo in a given state (nothing waits, a review without verdict).
@@ -297,7 +329,12 @@ fn main() {
                 mock.with_phones(MockPhones::of_screen(name).expect("just read"))
             }
             Some("review-bare") => mock.without_verdict(),
-            Some("project-empty" | "onboarding-project") => mock.without_projects(),
+            Some(
+                "project-empty"
+                | "onboarding-projects"
+                | "onboarding-projects-none"
+                | "onboarding-ready-none",
+            ) => mock.without_projects(),
             Some(name) => match (
                 honeypot_client::concierge::MockCase::of_screen(name),
                 honeypot_client::mock::MockReview::of_screen(name),
@@ -349,7 +386,12 @@ fn main() {
 
     // Explicit quit: closing the last window must NOT end the process, the tray keeps it alive.
     // Without a tray (quiet mode, some Linux desktops), closing the window ends the app.
-    let has_tray = !quiet::is_on() && tray::is_shown();
+    let has_tray = !quiet::is_on() && tray::is_shown(args.background);
+    // Without its folder the app has nothing to do in the background: the guide opens. A check has
+    // no tray icon, and stays without a window all the same.
+    let hidden = args.background
+        && (has_tray || quiet::is_on())
+        && service_process::root_is_known(service_process::data_layout().as_ref());
     let quit_mode = if has_tray {
         QuitMode::Explicit
     } else {
@@ -384,17 +426,21 @@ fn main() {
                 window,
             });
 
+            if let Some(instance) = instance {
+                instance.on_opened_again(show_window, cx);
+            }
+
             if !has_tray {
                 cx.on_app_quit(move |_| {
                     on_quit.shutdown_managed();
                     async {}
                 })
                 .detach();
-                show_window(cx);
-                return;
+            } else {
+                tray::start(show_window, move |cx| quit(&on_quit, cx), cx);
             }
-
-            tray::start(show_window, move |cx| quit(&on_quit, cx), cx);
-            show_window(cx);
+            if !hidden {
+                show_window(cx);
+            }
         });
 }

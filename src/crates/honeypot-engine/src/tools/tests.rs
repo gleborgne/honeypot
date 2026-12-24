@@ -29,7 +29,7 @@ fn requests_parse_from_name_and_arguments() {
     );
     assert_eq!(
         ToolRequest::from_call("list_agents", serde_json::Value::Null).unwrap(),
-        ToolRequest::ListAgents
+        ToolRequest::ListAgents { models_of: None }
     );
     let err = ToolRequest::from_call("spawn_agent", serde_json::json!({})).unwrap_err();
     assert_eq!(err.code, ToolErrorCode::InvalidInput);

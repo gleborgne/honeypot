@@ -421,6 +421,11 @@ fn check_concierge(path: &Path, def: &AgentDef, out: &mut Vec<Diagnostic>) {
     if def.harness == HarnessKind::Acp {
         // HoneyPot cannot take its tools away from such an agent.
         out.push(Diagnostic::error(path, "config.diag.concierge_acp"));
+    } else if !def.harness.runs_concierge() {
+        out.push(
+            Diagnostic::error(path, "config.diag.concierge_harness")
+                .arg("harness", def.harness.to_string()),
+        );
     }
     if tools || !def.mcp_servers.is_empty() {
         out.push(Diagnostic::error(

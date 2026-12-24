@@ -36,6 +36,17 @@ pub struct LaunchPreview {
     /// The harness quotas used up now: agents wait for them, the launch is not refused.
     #[serde(default)]
     pub paused: Vec<String>,
+    /// The accounts its agents work under: what is left of them is worth a word.
+    #[serde(default)]
+    pub quotas: Vec<LaunchQuota>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+pub struct LaunchQuota {
+    /// `claude`, `claude/work`.
+    pub quota: String,
+    #[serde(default)]
+    pub agents: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

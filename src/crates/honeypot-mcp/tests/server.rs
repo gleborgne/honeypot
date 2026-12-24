@@ -129,6 +129,8 @@ impl ToolBackend for Fake {
         Ok(ListAgentsResponse {
             agents: vec![],
             available_profiles: vec![],
+            available_harnesses: vec![],
+            models: None,
         })
     }
     async fn claim_file(

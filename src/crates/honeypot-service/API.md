@@ -263,10 +263,33 @@ or waits), both from the journal timestamps.
 | POST | `/executions/{e}/rewind` | `{step, force?}`: go back before `step` (an agent step of a running step list): its git checkpoint is restored (safety ref kept) and it runs again from there; journaled as `rewound`, earlier events stay; 409 `no_checkpoint`, `rewind_unreachable`, `rollback_blocked` (other executions share the current branch: send `force: true`). |
 | GET | `/executions/{e}/agents` | `{execution, live, agents: [{id, name, step, role, status, repo, parent, label?, worktree?, progress?: {current, step?, total?, steps?}, harness, last_activity_at}]}` (the cockpit lanes; `last_activity_at` is the time of the agent's latest journal event: message, tool call or result, turn end, error, status change; from memory while live, else rebuilt from the journal: `agent_registered` + `agent_status_changed` events; agents left queued/running there are reported `failed`) |
 | GET | `/harnesses` | `{total_limit, running, harnesses: [{quota, harness, account, running, waiting, queued, limit, paused}]}`: use of each harness by the global scheduler. `?check=true` adds `health: [{harness, program, installed, path, version, logged_in}]` (PATH lookup, `--version`; no LLM call; cached 30 s; `logged_in: null` = cannot tell). For Claude, `logged_in` comes from `claude auth status`, asked every 5 minutes at most, else from its credentials file |
-| GET | `/harnesses/claude/sign-in` | the sign-in (below); 422 `sign_in_unsupported` for the other harnesses |
-| POST | `/harnesses/claude/sign-in` | starts `claude auth login`, which opens the browser itself -> 202, the sign-in; one at a time, given up after 10 minutes |
-| POST | `/harnesses/claude/sign-in/code` | `{code}`: the code the site showed -> 204 |
-| DELETE | `/harnesses/claude/sign-in` | gives up the running sign-in -> 204, also when none runs |
+| GET | `/harnesses/{quota}/sign-in` | the sign-in of an account (below); 422 `sign_in_unsupported` for Antigravity |
+| POST | `/harnesses/{quota}/sign-in` | starts the sign-in command of the harness (`claude auth login`, `codex login`), which opens the browser itself -> 202, the sign-in; one at a time per harness, given up after 10 minutes |
+| POST | `/harnesses/{quota}/sign-in/code` | `{code}`: the code the site showed -> 204 |
+| DELETE | `/harnesses/{quota}/sign-in` | gives up the running sign-in -> 204, also when none runs |
+
+`{quota}` names an account: `claude` for the sign-in of the machine, `claude%2F<id>` for an added one.
+
+### Accounts and subscription levels (§14)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/accounts` | `{warn_from, refreshing, harnesses: [{harness, several, auto_switch, external, accounts: [{quota, name, is_default, signed_in, gauge, windows, seen, paused}]}]}`. Harnesses this machine does not have are left out. `several`: it can hold more than one account. `external`: as in the sign-in. `name: null`: the account of the machine. `signed_in: null`: cannot tell. The order is the one of the automatic switch |
+| POST | `/accounts/refresh` | asks every harness for its limits (no LLM call) -> 202, the same view; the answers come with `accounts_changed` frames. One refresh at a time |
+| POST | `/accounts/warnings/close` | `{quota, periods}`: these windows do not warn again before their reset; the same view |
+| POST | `/harnesses/{harness}/accounts` | `{name}` (1 to 32 characters) -> 201 `{quota}`; nobody is signed in to it yet. 422 `accounts_unsupported`, `invalid_account_name`; 409 `account_name_taken` |
+| PATCH | `/accounts/{quota}` | `{name}`; the same view |
+| DELETE | `/accounts/{quota}` | signs out, then deletes the folder of the account; the same view. 409 `account_in_use`, with `error.used_by: [{kind: task\|chat\|concierge, id?, title?}]` |
+| POST | `/accounts/{quota}/default` | the account of new work; the same view |
+| POST | `/accounts/{quota}/move` | `{up}`: one place up or down; the same view |
+| POST | `/accounts/{quota}/sign-out` | runs the sign-out command of the harness; the same view. 409 `account_in_use`; 500 `sign_out_failed` |
+| PUT | `/harnesses/{harness}/auto-switch` | `{on}`: agents take the next account by themselves; the same view |
+| POST | `/executions/{e}/account` | `{to: quota}`: the agents of that harness go on under this account, each at the end of its turn -> 204 |
+| POST | `/chats/{c}/account` | `{to: quota}`: the same for a chat -> 204 |
+
+`gauge`: `read`, `unsupported` (this harness or this kind of sign-in does not say), `unavailable` (no
+answer; the last known levels stay). `windows`: `[{id, minutes, scope, used, resets_at, read_at}]`,
+`used` in percent (`null` = unknown; also unknown once `resets_at` is past). The levels come from
+the harness itself: asked at start, every 10 minutes, after a reset, and read along the turns.
 
 Control actions on an execution that ended answer 409 `not_running`. Cancel and rewind are applied
 by the execution's own task: the answer can come before their events.
@@ -274,14 +297,14 @@ by the execution's own task: the answer can come before their events.
 ### Machine settings and service control
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, mobile: {tailscale, lan}}`. `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
+| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, limits_warn_from, mobile: {tailscale, lan}}` (`limits_warn_from`: percent, 1 to 100). `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
 | PUT | `/settings` | the whole `settings` object, except `mobile`, which is ignored (only `PUT /mobile` changes it); limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
 
 Sign-in: `{harness, signed_in, external, can_sign_in, waiting_agents, flow: {state, url,
 needs_code}}`. `signed_in: null` = cannot tell. `external` (`api_key`, `gateway`, `oauth_token`,
-`bedrock`, `vertex`, or `null`): Claude does not use the claude.ai sign-in, `can_sign_in` is false
-and `POST` answers 409. `waiting_agents`: the agents and chats that found Claude signed out; they
+`bedrock`, `vertex`, or `null`): the harness does not use the sign-in of an account, `can_sign_in` is false
+and `POST` answers 409. `waiting_agents`: the agents and chats that found the account signed out; they
 go on by themselves after the sign-in, whether it was done here or elsewhere, each with the
 message that had no answer. `flow.state`: `idle`, `running`, `succeeded`, `failed`, `timed_out` or
 `cancelled`; `url`: the address to open when the browser did not. A `sign_in_changed` frame says
@@ -362,7 +385,7 @@ Chat view: `id, project, harness, model, agent, title, created_at, last_activity
 controls, settings, context, live, pending_permissions` (how many permissions its agent waits for); an untitled chat takes the first line of its first message as `title`. The session runs in the project's home folder with the repositories as additional
 directories, on their current branch, under the permission policy of the `chat` agent (project
 rules applied). Its journal is `chats/<id>/events.jsonl` (same events as an execution agent,
-step and agent `chat`).
+step and agent `chat`). `live.out_of_credit`: nothing was left of its account at the last message, which is kept.
 
 ### Inbox (decisions waiting for a human)
 | Method | Path | Notes |
@@ -416,7 +439,7 @@ Text frames, tagged by `type`:
   `concierge_changed` (`GET /concierge` changed), `questions_released` (`task`: its concierge leaves
   its questions to the human, read `/inbox` again), `places_changed` (`task`: the human committed,
   pushed or merged in one of its places, read `/tasks/{t}/places` again), `sign_in_changed`
-  (`GET /harnesses/claude/sign-in` changed).
+  (`GET /harnesses/claude/sign-in` changed), `accounts_changed` (`GET /accounts` changed).
 
 ## Journals
 

@@ -25,8 +25,8 @@ pub(crate) use ops::dispatch;
 pub use api::EngineTools;
 pub use error::{ToolError, ToolErrorCode};
 pub use records::{
-    AgentId, AgentInfo, AgentMail, Caller, CheckResult, CriterionVerdict, SubAgentResult,
-    TaskProposal, Verdict, VerdictRecord,
+    AgentId, AgentInfo, AgentMail, Caller, CheckResult, CriterionVerdict, ProfileInfo,
+    SubAgentResult, TaskProposal, Verdict, VerdictRecord,
 };
 pub use request::{TOOL_NAMES, ToolRequest, engine_tool_name};
 pub use response::{RepoMerge, ToolResponse};

@@ -15,8 +15,10 @@
 
 use std::path::{Path, PathBuf};
 
+use honeypot_core::HarnessKind;
+
 use crate::loader::PROJECTS_DIR;
-use crate::schema;
+use crate::{schema, templates};
 
 /// Why a root folder could not be created.
 #[derive(Debug, thiserror::Error)]
@@ -35,13 +37,51 @@ pub enum ScaffoldError {
     },
 }
 
+/// The coding tool an agent runs on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Engine {
+    pub harness: HarnessKind,
+    /// `None`: the one the tool chooses.
+    pub model: Option<String>,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self {
+            harness: HarnessKind::Claude,
+            model: Some("sonnet".into()),
+        }
+    }
+}
+
+impl Engine {
+    /// The lines of an agent file. `effort`: only for the tool it was written for.
+    fn yaml(&self, effort: Option<&str>) -> String {
+        let mut text = format!("harness: {}\n", self.harness);
+        if let Some(model) = &self.model {
+            text.push_str(&format!("model: {}\n", templates::scalar(model)));
+        }
+        if let Some(effort) = effort.filter(|_| self.harness == HarnessKind::Claude) {
+            text.push_str(&format!("effort: {effort}\n"));
+        }
+        text
+    }
+}
+
+/// Who works in a new root folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Team {
+    /// What `chat` and `dev` run on.
+    pub main: Engine,
+    /// `None`: no concierge file.
+    pub concierge: Option<Engine>,
+}
+
 const CHAT_AGENT: &str = "\
 # yaml-language-server: $schema=../schemas/agent.schema.json
 # Agent of the free chats (§9). It starts in the project's home folder.
 name: chat
-harness: claude
-model: sonnet
-instructions: |
+{engine}instructions: |
   You help the user think about their project: answer questions, read the code,
   draft plans and tasks. Ask before changing files outside the home folder.
 permissions:
@@ -56,10 +96,7 @@ const DEV_AGENT: &str = "\
 # yaml-language-server: $schema=../schemas/agent.schema.json
 # A developer agent. Orchestrations call it by its name.
 name: dev
-harness: claude
-model: sonnet
-effort: medium
-instructions: |
+{engine}instructions: |
   You are a developer. Read task.md, implement it in the repositories of the project,
   run the tests, then write a short summary of what you changed in summary.md.
 permissions:
@@ -88,15 +125,22 @@ steps:
 ";
 
 /// The files of a new root folder, as `(relative path, content)`.
-fn files() -> Vec<(PathBuf, String)> {
+fn files(team: &Team) -> Vec<(PathBuf, String)> {
+    let agent = |text: &str, effort| text.replace("{engine}", &team.main.yaml(effort));
+    let agents = Path::new("agents");
     let mut files = vec![
-        (Path::new("agents").join("chat.yaml"), CHAT_AGENT.to_owned()),
-        (Path::new("agents").join("dev.yaml"), DEV_AGENT.to_owned()),
+        (agents.join("chat.yaml"), agent(CHAT_AGENT, None)),
+        (agents.join("dev.yaml"), agent(DEV_AGENT, Some("medium"))),
         (
             Path::new("orchestrations").join("dev-review.yaml"),
             DEV_REVIEW_ORCHESTRATION.to_owned(),
         ),
     ];
+    if let Some(engine) = &team.concierge {
+        let file = format!("{}.yaml", honeypot_core::concierge::CONCIERGE_AGENT);
+        let text = templates::concierge_agent(engine.harness, engine.model.as_deref(), None);
+        files.push((agents.join(file), text));
+    }
     for (name, value) in schema::all() {
         files.push((Path::new("schemas").join(name), schema::render(&value)));
     }
@@ -106,10 +150,15 @@ fn files() -> Vec<(PathBuf, String)> {
 /// Creates a root folder at `root` (the folder itself is created when missing; it may already
 /// hold other files). Returns the files written. Writes nothing when one of them exists.
 pub fn scaffold_root(root: &Path) -> Result<Vec<PathBuf>, ScaffoldError> {
+    scaffold_root_for(root, &Team::default())
+}
+
+/// [`scaffold_root`] with the agents the person chose.
+pub fn scaffold_root_for(root: &Path, team: &Team) -> Result<Vec<PathBuf>, ScaffoldError> {
     if root.exists() && !root.is_dir() {
         return Err(ScaffoldError::NotADirectory(root.to_path_buf()));
     }
-    let files = files();
+    let files = files(team);
     if let Some((existing, _)) = files.iter().find(|(path, _)| root.join(path).exists()) {
         return Err(ScaffoldError::Exists(root.join(existing)));
     }
@@ -156,6 +205,38 @@ mod tests {
         assert!(catalog.agents.contains_key("chat"));
         assert!(catalog.agents.contains_key("dev"));
         assert!(catalog.orchestrations.contains_key("dev-review"));
+    }
+
+    #[test]
+    fn the_chosen_team_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let team = Team {
+            main: Engine {
+                harness: HarnessKind::Codex,
+                model: None,
+            },
+            concierge: Some(Engine {
+                harness: HarnessKind::Claude,
+                model: Some("haiku".into()),
+            }),
+        };
+        scaffold_root_for(dir.path(), &team).unwrap();
+        let mut catalog = load_root(dir.path());
+        validate(&mut catalog);
+        assert!(
+            !catalog
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error)
+        );
+        let engine = |name: &str| {
+            let agent = &catalog.agents[name].value;
+            (agent.harness, agent.model.clone(), agent.effort.is_some())
+        };
+        assert_eq!(engine("chat"), (HarnessKind::Codex, None, false));
+        assert_eq!(engine("dev"), (HarnessKind::Codex, None, false));
+        let concierge = (HarnessKind::Claude, Some("haiku".into()), false);
+        assert_eq!(engine("concierge"), concierge);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
+use honeypot_core::accounts::AccountsView;
 use honeypot_core::{ProjectId, ProjectTree, TaskId};
 
 use honeypot_client::board::BoardTask;
@@ -61,6 +62,8 @@ pub struct Store {
     pub thumbs: Thumbs,
     /// The concierge (spec §17); `None` when this service has none.
     pub concierge: Option<honeypot_client::concierge::ConciergeView>,
+    /// The accounts of the harnesses and what is left of them (spec §14).
+    pub accounts: AccountsView,
 }
 
 impl Store {
@@ -81,6 +84,7 @@ impl Store {
             detail_open: None,
             connection: None,
             concierge: None,
+            accounts: AccountsView::default(),
         };
         store.refresh();
         store
@@ -109,6 +113,9 @@ impl Store {
         }
         if let Some(v) = self.keep(self.client.concierge()) {
             self.concierge = v;
+        }
+        if let Some(v) = self.keep(self.client.accounts()) {
+            self.accounts = v;
         }
         self.hide_deleted();
         self.tell_namesakes_apart();

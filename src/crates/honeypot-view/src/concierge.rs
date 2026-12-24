@@ -169,7 +169,18 @@ pub fn none_text(view: &ConciergeView, now: Timestamp, tz: &jiff::tz::TimeZone) 
 /// The line of a failed wake-up: with its reason when the service gave one.
 pub fn failure_text(failure: Failure<'_>) -> String {
     match failure.reason {
-        Some(reason) => trf("ui.concierge.failed", &[("reason", reason.to_owned())]).to_string(),
+        Some(reason) => {
+            // The service gives a code; a text we do not know is shown as it is.
+            let reason = match reason {
+                "timeout" => tr("ui.concierge.failure.timeout"),
+                "harness_error" => tr("ui.concierge.failure.harness_error"),
+                "quota" => tr("ui.concierge.failure.quota"),
+                "no_digest" => tr("ui.concierge.failure.no_digest"),
+                "interrupted" => tr("ui.concierge.failure.interrupted"),
+                other => other.to_owned(),
+            };
+            trf("ui.concierge.failed", &[("reason", reason)]).to_string()
+        }
         None => tr("ui.concierge.failed_plain"),
     }
 }
@@ -246,6 +257,10 @@ mod tests {
         assert_eq!(failure.reason, Some("délai de 5 min dépassé"));
         assert!(failure_text(failure).contains("délai de 5 min"));
         assert!(!failure_text(Failure { reason: None }).is_empty());
+        let code = failure_text(Failure {
+            reason: Some("harness_error"),
+        });
+        assert!(!code.contains("harness_error"), "{code}");
     }
 
     #[test]

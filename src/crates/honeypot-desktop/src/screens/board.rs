@@ -1,7 +1,7 @@
 //! The Board ("Tableau"): every task at a glance, in groups that fold. What waits for the human
-//! comes first, as cards that take the answer on the spot; then the work in progress, as cards
-//! too, and the finished tasks as rows. The tasks kept for later stay out of the way, in a drawer
-//! at the bottom.
+//! comes first, as cards that take the answer on the spot; then the work in progress, in large cards
+//! when only a few tasks move, and the finished tasks in small ones. Every group takes the whole
+//! width. The tasks kept for later stay out of the way, in a drawer at the bottom.
 //! The groups, sentences and numbers come from `honeypot_view::board`.
 
 use std::collections::HashSet;
@@ -13,23 +13,24 @@ use honeypot_core::TaskId;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::task_filter::{self, is_open};
-use crate::screens::task_tip::with_task_tip_under;
-use crate::screens::{concierge, decision_queue, group_actions, new_task, row_actions};
+use crate::screens::{concierge, decision_queue, gauge, group_actions, new_task};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::layout::{viewport_height, viewport_width};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Board, Group, Row, Tone, linked_text};
+use honeypot_view::board::{Board, Group, Row};
+use honeypot_view::board_layout::{filled_columns, large_columns, page_side};
 use honeypot_view::board_top::page_gap;
 use honeypot_view::dependents::{Sort, sort_by_held};
-use honeypot_view::task_mark::has_progress;
 
 mod cards;
 mod fit;
 mod groups;
 mod held;
+mod large;
 mod later;
+mod small;
 
 pub use cards::card_actions;
 pub use fit::Ruler;
@@ -71,14 +72,15 @@ pub fn visible(shell: &Shell) -> Board {
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let board = visible(shell);
     let width = viewport_width(window);
-    let side = if width < 1100. { 24. } else { 64. };
+    let side = page_side(width);
     let content = width - 2. * side;
 
     let head = div()
         .flex()
+        .flex_wrap()
         .items_center()
-        .justify_between()
-        .gap_4()
+        .gap_x(px(24.))
+        .gap_y_2()
         .child(
             div()
                 .min_w_0()
@@ -91,20 +93,22 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(task_filter::field(shell, &board, cx).w(px(300.)))
-                .child(shell.project_filter(true, cx)),
-        );
+                .child(task_filter::field(shell, &board, cx).w(px(280.)))
+                .child(shell.project_filter(false, cx)),
+        )
+        .children(nothing_waits(shell, &board).then(calm));
     // Under the title, and in the same child of the page: the ruler counts them.
     let head = div()
         .flex()
         .flex_col()
         .gap_3()
         .child(head)
-        .children(decision_queue::summary(shell, cx));
+        .children(decision_queue::summary(shell, cx))
+        .children(gauge::board_notice(shell, cx));
 
     let first = if is_open(shell, &board, Group::YourTurn) {
         let cards = board.rows(Group::YourTurn).len();
-        cards.min(usize::from(cards::columns(content)))
+        cards.min(usize::from(filled_columns(content, cards)))
     } else {
         0
     };
@@ -140,10 +144,12 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         let open = is_open(shell, &board, group);
         let more = group_actions::more(shell, group, cx);
         let body = open.then(|| match group {
-            Group::DoneToday | Group::DoneEarlier | Group::Closed => {
-                table(shell, rows, content, cx)
-            }
-            _ => cards::grid(shell, rows, content, &ruler, cx),
+            Group::YourTurn => cards::grid(shell, rows, content, &ruler, cx),
+            Group::Moving => match large_columns(content, rows.len()) {
+                Some(columns) => large::grid(shell, rows, columns, cx),
+                None => cards::grid(shell, rows, content, &ruler, cx),
+            },
+            _ => small::grid(shell, rows, content, cx),
         });
         page = page.child(
             div()
@@ -198,6 +204,22 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         )
         .children(later::drawer(shell, &board, side, content, cx))
         .into_any_element()
+}
+
+/// Work goes on and none of it needs the human. Never said while a filter hides tasks.
+fn nothing_waits(shell: &Shell, board: &Board) -> bool {
+    let all = !shell.filter.is_on() && shell.only().is_none();
+    all && board.open() > 0 && board.your_turn.is_empty()
+}
+
+fn calm() -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_color(c(theme::TEXT_STRONG_MUTED))
+        .child(icon_colored(AppIcon::Check, ICON, theme::SUCCESS))
+        .child(tr("ui.board.calm"))
 }
 
 /// The order of the cards, then the two ways to handle them together: none answers for the human.
@@ -265,6 +287,19 @@ pub fn mono_label(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// A quiet word after its icon: a document, an agent.
+fn noted(name: AppIcon, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .min_w_0()
+        .items_center()
+        .gap_1p5()
+        .text_size(theme::text_secondary())
+        .text_color(c(theme::TEXT_SUBTLE))
+        .child(icon(name, ICON_SMALL))
+        .child(div().min_w_0().truncate().child(text.into()))
+}
+
 /// The agents at work and the worktrees of a task, each with its icon.
 pub fn counts(task: &BoardTask) -> Div {
     let part = |what: &str, name: AppIcon, n: usize, tip: SharedString| {
@@ -300,113 +335,10 @@ pub fn counts(task: &BoardTask) -> Div {
         ))
 }
 
-// ---------------------------------------------------------------- finished tasks
-
-fn table(shell: &Shell, rows: &[Row], content: f32, cx: &mut Context<Shell>) -> Div {
-    let mut list = div()
-        .flex()
-        .flex_col()
-        .overflow_hidden()
-        .bg(c(theme::SURFACE))
-        .border_1()
-        .border_color(c(theme::BORDER))
-        .rounded(theme::radius_section());
-    for (ix, row) in rows.iter().enumerate() {
-        let view = with_task_tip_under(row_view(row, content, cx), row, shell, cx);
-        list = list.child(divided(view, ix > 0));
-    }
-    list
-}
-
 pub(super) fn divided<E: Styled>(row: E, line: bool) -> E {
     if line {
         row.border_t_1().border_color(c(theme::BORDER))
     } else {
         row
     }
-}
-
-fn row_view(row: &Row, content: f32, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let task = &row.task;
-    let id = task.id.clone();
-    let sentence = div()
-        .flex()
-        .flex_1()
-        .min_w_0()
-        .items_center()
-        .gap_1p5()
-        .children(
-            (row.tone == Tone::Alert)
-                .then(|| icon_colored(AppIcon::Stuck, ICON_SMALL, theme::DANGER)),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(c(match row.tone {
-                    Tone::Plain => theme::TEXT_STRONG_MUTED,
-                    Tone::Alert => theme::DANGER,
-                }))
-                .child(row.sentence.clone()),
-        );
-    focusable(
-        div()
-            .id(format!("row-{}", task.id))
-            .flex()
-            .items_center()
-            .gap_4()
-            .min_h(px(48.))
-            .px(px(18.))
-            .cursor_pointer()
-            .role(Role::Button)
-            .aria_label(task.title.clone())
-            .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_task(&id, window, cx))),
-    )
-    .child(
-        div()
-            .flex()
-            .flex_none()
-            .items_baseline()
-            .gap(px(10.))
-            .w(px((content * 0.29).max(220.)))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(task.title.clone()),
-            )
-            .child(mono_label(linked_text(task)).flex_shrink_0()),
-    )
-    .child(sentence)
-    .child(
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(10.))
-            .w(px(200.))
-            .child(
-                progress_bar(row.done, theme::SUCCESS)
-                    .w(px(84.))
-                    .flex_none()
-                    // Unknown: the room stays, the empty bar does not.
-                    .when(!has_progress(row) && row.done == 0., |bar| bar.invisible()),
-            )
-            .child(muted(row.progress.clone()).whitespace_nowrap()),
-    )
-    .child(
-        muted(row.when.clone())
-            .flex()
-            .flex_none()
-            .justify_end()
-            .w(px(72.))
-            .whitespace_nowrap(),
-    )
-    .child(
-        row_actions::icons(row, cx)
-            .justify_end()
-            .w(px(3. * ICON_BUTTON)),
-    )
 }

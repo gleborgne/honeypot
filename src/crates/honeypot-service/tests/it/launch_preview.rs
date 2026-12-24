@@ -119,6 +119,13 @@ async fn the_preview_names_every_problem_and_starts_nothing() {
         seen["end"],
         json!({ "at": "deliver.look", "omitted": ["deliver.push", "pr"] })
     );
+    let quotas = seen["quotas"].as_array().unwrap();
+    assert_eq!(
+        quotas.len(),
+        1,
+        "one account for the only agent: {quotas:?}"
+    );
+    assert_eq!(quotas[0]["agents"].as_array().unwrap().len(), 1);
     assert_eq!(
         seen["repos"],
         json!([

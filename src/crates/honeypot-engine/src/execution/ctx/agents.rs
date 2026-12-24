@@ -6,7 +6,8 @@ use std::sync::atomic::Ordering;
 
 use honeypot_config::model::PermissionPolicy;
 use honeypot_core::{
-    ContextUse, ExecutionEvent, PlanStatus, PlanStep, SessionControls, SessionSettings, StepId,
+    ContextUse, ExecutionEvent, HarnessKind, PlanStatus, PlanStep, RunsOn, SessionControls,
+    SessionSettings, StepId,
 };
 use honeypot_harness::LiveSettings;
 
@@ -44,6 +45,8 @@ pub(crate) struct NewAgent<'a> {
     /// What its parent asked for.
     pub prompt: Option<String>,
     pub needs: Needs,
+    /// What its parent chose instead of what the profile says.
+    pub runs_on: RunsOn,
     /// The agent it was before the service restarted: it keeps its id, and is already in
     /// the journal.
     pub saved: Option<&'a Saved>,
@@ -94,6 +97,10 @@ pub(crate) struct AgentEntry {
     pub context: ContextMeter,
     /// Its harness keeps a to-do list that is not over: what it reports does not replace it.
     pub follows_plan: bool,
+    /// The harness of its last session.
+    pub harness: Option<HarnessKind>,
+    /// Nothing is left of its account: it waits for credit, or for another account.
+    pub out_of_credit: bool,
 }
 
 /// Whether a to-do list has work left.
@@ -122,6 +129,7 @@ impl ExecutionCtx {
             key,
             prompt,
             needs,
+            runs_on,
             saved,
         } = new;
         let workdir = place.workspace.dir_for(repo.as_deref())?;
@@ -149,6 +157,7 @@ impl ExecutionCtx {
                 prompt,
                 optional: needs.optional,
                 early_result: needs.early,
+                runs_on,
             })?;
         }
         // The end of the service ended its process, for the journal as well: it lives again.
@@ -201,6 +210,8 @@ impl ExecutionCtx {
                 follows_plan: saved
                     .and_then(|s| s.progress.as_ref())
                     .is_some_and(|p| is_open(&p.steps)),
+                harness: None,
+                out_of_credit: false,
             },
         );
         Ok(Registered {

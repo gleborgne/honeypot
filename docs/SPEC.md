@@ -249,6 +249,7 @@ user_settings: true      # load the user's personal settings for the harness (de
   | Full access | `allow` | `allow` | `allow` | `allow` | `allow` |
 
   `run_commands: allow` also lets the read-only tools read outside the workspace. Full access never asks, not even for a tool the policy does not know (extra MCP servers). The message box of a running agent then shows "Full access" from the start, without a choice of the human.
+- **No agent started by a command**: in a run, a command that starts another agent (`codex exec`, `claude -p`, an Orca worker…) is **denied**, in every mode, full access included. Nobody would see that agent, and its result would reach nobody; the refusal tells the agent to use `spawn_agent` (§10). Only a pattern of `run_commands` that names the command (`codex exec *`, or `*`) allows it. This holds for the harnesses that ask HoneyPot before they run a command: it is a guard rail, not a sandbox.
 - Permission requests not covered by the policy go up to the **inbox**.
 
 ### Permissions that learn **[MVP, simple version]**
@@ -270,7 +271,7 @@ The inbox empties over time. Learned rules are written into the YAML files of th
 
 ## 6. Harness connectors
 
-Principle: **no risk with the providers' terms of use**. HoneyPot drives the official CLIs, on which the user has logged in themselves with their subscription. HoneyPot never stores or handles credentials.
+Principle: **no risk with the providers' terms of use**. HoneyPot drives the official CLIs, on which the user has logged in themselves with their subscription. HoneyPot never stores or handles credentials. For several accounts of one harness, it keeps a name and a folder; the sign-in in that folder belongs to the harness (§14, "Several accounts").
 
 Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Client Protocol: new session, send message, permission request, resume, MCP server injection). Each harness has a connector that translates.
 
@@ -330,7 +331,8 @@ YAML files.
 - **[MVP]** **"Open in my editor"** button, automatic reload on save, clear validation errors in the app.
 - **JSON schema** published with HoneyPot for the YAML files (agents, orchestrations, `project.yaml`): VS Code and other editors give autocompletion and flag errors, without coding anything in HoneyPot.
 - **`honeypot validate`** command: checks the schema, the absence of recursion, valid `goto`s, and that each expected artifact is produced by an earlier step.
-- **[Later]** Built-in YAML editing window, then a **graphical editor** (boxes and arrows) producing the same YAML.
+- **Implemented**: built-in YAML editing of agents, orchestrations and `project.yaml`, with the errors shown in the text (§4, "Editing from the interface").
+- **[Later]** A **graphical editor** (boxes and arrows) producing the same YAML.
 
 "Mixed" model: the YAML fixes the big phases and the guardrails (which cannot be skipped); inside a supervised phase, a supervisor agent freely decides how to split the work.
 
@@ -565,7 +567,8 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 
 ### Compact list on the Board **[Later]**
 
-- Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible. If a new digest would push the first row's actions below the fold, start it collapsed to a dated line (§17). Respect a manual choice for that digest.
+- **Implemented**: if a new digest would push the first row's actions below the fold, it starts collapsed to a dated line (§17). A manual choice for that digest is respected.
+- Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible.
 - **Check** with the French demo at 1440 × 920. With eight tasks waiting and a newly displayed digest, the actions on the first two cards should be visible without scrolling. A returning user should be able to identify the current count and the first action within ten seconds.
 
 ### Overlapping worktrees **[Later]**
@@ -759,9 +762,9 @@ Always plugged into every agent launched by HoneyPot. **Per-session authenticati
 | `write_note` / `read_notes` | Notes by topic, of the **task** or of the **project** (durable). A note for the human (`audience`), with its kind (`milestone`, `warning`, `finding`), also shows in the thread of the task: 600 characters at most, optional, and it wakes nobody up. Notes that come in a burst from one agent take one place in the thread, with their count. |
 | `report_progress` | A new stage or a new plan of the agent: `current`, `step`, `total`, `steps` (all the titles), `name`. Not needed for each action. An agent whose harness gives its to-do list calls it once, for its `name`. |
 | `send_message` / `read_messages` | Messages between agents of the same run, or to a run of the same task. By default it is news: the reader gets it with the result of its next HoneyPot tool call (5 whole messages or 2,000 characters at most) or when it next stops, and it holds nobody back. With `needs_reply` it is a request: it wakes its reader up, which does not finish before it has received it. The answer names the request in `reply_to` and arrives by itself while the author still works; no need to poll. `reply_within` gives it a deadline: past it, its author is told once and the thread counts it as late. With `wait_seconds` (120 at most) the call waits for the answer, its slot free meanwhile; it is refused when the two agents would wait for each other. `wait_agent` ends early when an agent asks something of the caller. A request that never reached its reader is told to its author, even in another run. An answer goes to the author of the request and to nobody else. Address an agent by its id; a name works when only one live agent has it. An agent of another run has the address `dev-1 of <run>`, given as the author of its messages. |
-| `list_agents` | See the other agents of the run and what they are doing. |
+| `list_agents` | See the other agents of the run and what they are doing, the profiles the caller can create agents from (with their harness and model), and the harnesses installed here that it can choose instead. `models_of` adds the models of one of them, with their effort levels, asked to its CLI (never an LLM call). |
 | `claim_file` / `release_file` | "I'm working on this file" announcements (indicative, not a lock). |
-| `spawn_agent` / `wait_agent` | For **every agent**. The new agent is a child of the caller. A supervisor picks from the agents allowed by its step; any other agent picks from the project's agents, and its child never has more rights than itself. `items` puts the new agent in charge of items of a document. Limits: 3 levels below the step's agent, 40 agents created per run, `max_agents` at once. Optional `key` (a second call with the same key returns the existing agent) `repo` (default: the caller's) and `worktree`: `same` (default, the caller's), `new` (its own copy and branch, from the caller's last commit) or the name of an existing one. `new` is refused while the caller has uncommitted changes. The caller may end its turn instead of calling `wait_agent`: it sleeps without a slot and is woken up with the results. During `wait_agent` it also gives up its slot. **A failure does not wait**: when an agent it created fails, a sleeping caller is woken up at once and a `wait_agent` on another agent returns early (`running`, with `failed_meanwhile`). The other agents go on; the caller decides. `optional: true` says that the caller can finish without the new agent: its failure is then told with the other results. **Work in a chain**: `any` in `wait_agent` ends with the first agent that ends and says how many still work; `early_result: true` in `spawn_agent` wakes a sleeping caller up for that agent without waiting for the others. |
+| `spawn_agent` / `wait_agent` | For **every agent**. The new agent is a child of the caller. A supervisor picks from the agents allowed by its step; any other agent picks from the project's agents, and its child never has more rights than itself. `items` puts the new agent in charge of items of a document. Limits: 3 levels below the step's agent, 40 agents created per run, `max_agents` at once. Optional `key` (a second call with the same key returns the existing agent) `repo` (default: the caller's) and `worktree`: `same` (default, the caller's), `new` (its own copy and branch, from the caller's last commit) or the name of an existing one. `new` is refused while the caller has uncommitted changes. The caller may end its turn instead of calling `wait_agent`: it sleeps without a slot and is woken up with the results. During `wait_agent` it also gives up its slot. **A failure does not wait**: when an agent it created fails, a sleeping caller is woken up at once and a `wait_agent` on another agent returns early (`running`, with `failed_meanwhile`). The other agents go on; the caller decides. `optional: true` says that the caller can finish without the new agent: its failure is then told with the other results. **Work in a chain**: `any` in `wait_agent` ends with the first agent that ends and says how many still work; `early_result: true` in `spawn_agent` wakes a sleeping caller up for that agent without waiting for the others. **Another brand**: `harness`, `model` and `effort` replace those of the profile (a GPT model on `codex`, a Gemini model on `antigravity`… any harness installed on the machine); the instructions, skills and permissions stay those of the profile. Another harness forgets the profile's model, effort and fallback. The human agrees to it first, unless the caller has full access. Refused: in a supervised step (its recipe chooses), for `acp` (it needs a command), and when the tools of the profile or of the caller are limited for another harness. Every agent that may create others is told, in its prompt, to use this tool and never a command, a skill or another application. |
 | `read_result` / `stop_agent` | On the caller's own descendants only: status and full report of an agent; stop an agent and everything below it. |
 | `complete_step` | Reserved for supervisors: declares the `supervised` step finished (refused while a sub-agent is running, or while a request or an answer of another agent waits to be read). |
 | `write_artifact` | Writes an artifact of the step (name + content or path), checked against its schema. |
@@ -802,18 +805,40 @@ Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run 
 ## 14. Quotas, consumption and robustness
 
 - Display of consumption (tokens) per run and per agent.
-- **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` and resumes automatically when the quota comes back. Detection strategy for the return: read the reset time if the harness gives it in the error, otherwise periodic polling with exponential backoff + manual **"Retry now"** button.
+- **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` until the human presses **"Try again"** or chooses another account of the harness ("Several accounts" below). When the automatic switch is on, the next account comes before the `fallback`. **To do**: resume by itself at the reset (§15).
 - **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume, with one exception: when a run the human started in an open task was only waiting for them at a top-level `human_gate`, the service asks again at start (no agent starts). The interrupted step **goes on in place**: its agents come back with the same ids and files, those that worked resume their session, those that slept keep sleeping, finished results are kept. When the session of the step's first agent is unknown, the step restarts from its checkpoint.
 - **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
 
-### Subscription gauge **[Later]**
+### Subscription gauge
 
-Today the human learns that a subscription is empty when the work stops. Show what is left **before** that.
+**Implemented.** The human sees what is left of each subscription **before** the work stops.
 
-- One gauge per harness account and per limit window (for example 5 hours and 1 week): share used, reset time and time of the last reading. Show it in the settings of the machine. From 80 % (adjustable), also show it on the Board and in the launch dialog, with the agents and recipes concerned.
-- Warn once per window. The warning blocks nothing: offer to launch anyway, choose another agent, or launch after the reset (§8, "Scheduled launch").
-- Never guess. Without a reading, write “unknown”, and mark an old reading as such. Keep the exact level separate from the tokens counted by HoneyPot, which miss the work done outside it.
-- **Sources**: Codex already reports the used share of each window (`account/rateLimits/updated`). For Claude, the connector only reads the refusal and its reset time: check whether the level is also available. The same goes for Antigravity.
+- One level per harness account and per limit window (for example 5 hours, 1 week, or 1 week for one model): share used, reset time and time of the last reading. The page "Accounts" of the configuration shows them all.
+- Never guess. Without a reading, the level is "unknown", and it is unknown again once its reset time has passed. A reading older than 30 minutes is marked as old. The level is apart from the tokens counted by HoneyPot, which miss the work done outside it.
+- From 80 % (adjustable, setting of the machine), a notice on the Board names the account, the window, its reset, and the agents and recipes concerned. The human closes it once per window: it comes back only after the reset. The launch dialog and the preparation page show the same line for the accounts the launch would use, even when the notice is closed.
+- The warning blocks nothing: launch anyway, choose another agent, or launch after the reset (§8, "Scheduled launch"), offered when the reset time is known.
+- **Sources**: the official command of each harness, never its login file or its token. Codex reports the windows while it works and when asked (`account/rateLimits`). Claude Code reports them while it works, and answers a usage request on a session that sends no prompt; this request is not documented by Anthropic, so a version that no longer answers gives "unknown". Antigravity answers through `agy usage` (version 1.5.22 or later). The service asks when it starts, from time to time, when a window starts again, and when the human refreshes.
+- **Status bar**: one quiet line at the bottom of the app. For each harness, its logo and the share used of its tightest window, without a word. The details (name, accounts, windows, resets) show on hover, and open on a click. Only a level over the threshold gets a sign. A harness that says nothing about its levels is not in the bar.
+
+### Several accounts
+
+**Implemented** for Claude Code and Codex. One harness can hold several accounts (for example "Work" and "Personal"), and work goes on under another one when an account has no credit left.
+
+- **The account of the machine** is the sign-in the harness already has on the computer. It is there from the start, it is the default one, and it can be neither renamed nor removed.
+- **An added account** is a name and a folder of the data folder (`CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for Codex: the way each harness documents). The list is `accounts.json` in the data folder. The harness writes its sign-in in that folder. HoneyPot never reads it, and shows, logs or journals nothing of it. The folder also has its own settings of the harness: the personal instructions, extensions and memory of the machine account do not follow, and the app says so.
+- **The page "Accounts"** adds, names, orders, signs in, signs out and removes, and chooses the account of new work. Signing in and out runs the official command of the harness, never a form of HoneyPot. One sign-in at a time per harness.
+- An account in use can be neither signed out nor removed: the answer names the tasks and chats that use it. Removing signs out, then deletes the folder of the account with the conversations it holds. The journals stay.
+- When the harness works with an API key or another service set on the computer, it counts for all the accounts: the page says so and offers no sign-in.
+- **Antigravity** keeps one sign-in for the whole computer: the page says that it cannot have a second account.
+
+**Going on under another account**
+
+- A run has one account per harness, and a chat has one. It starts under the default account and keeps it: a new default account changes only new work.
+- No credit left: the Thread, the page of the agent, the technical details and the chat show the same card. It names the account and its reset, and offers the other accounts with their level, "Try again" and the settings. Nothing is lost: the message without an answer is kept in the journal, and the step, the files and the checkpoints do not change.
+- By hand, at any time: the message box of an agent and the title of a chat have a menu of the accounts. Agents at work change at the end of their turn.
+- **The conversation follows** when it can: HoneyPot copies the files of that conversation alone to the folder of the other account, and resumes it there with the official command. When it cannot, the agent starts a new conversation and reads what it was asked, the end of the former one, and that it must look at what is done first. The Thread says which of the two happened.
+- **Automatic switch**, off by default, one setting per harness: the agents take the next account of the list, in its order, then start again from the top. It skips an account that is signed out, whose limit is reached, or that an agent found empty and that was not reset since. When no account is left, the run waits: it never goes round in circles. The app asks to check the terms of the subscriptions before turning it on.
+- The journal says each time which account worked, which one replaced it, and why (`account_switched`, `agent_out_of_credit`, and the account of each session). The Thread and the transcript show it.
 
 ### Statistics **[Later]**
 Computed from the event journal, per orchestration, per agent and per model:
@@ -845,7 +870,7 @@ See [Usability improvements](UX-SPEC.md) for the Board layout, decision flow and
 - Worktree or current branch at launch; choice of repositories.
 
 ### V1.1
-- **Antigravity** through `agy acp`.
+- **Implemented**: **Antigravity** through `agy acp`.
 
 ### V1.2
 - **Mobile webapp**: see tasks and their `summary.md`, answer questions and approvals, chats. QR code pairing + local API authentication + HTTP-on-LAN warning.
@@ -864,8 +889,9 @@ Nothing left here for now.
 #### P1 — Supervise several tasks and review the result
 
 - **Compact list on the Board** (§8): switch between the cards and a dense list.
+- **After the reset of an account** (§14): a run paused for lack of credit resumes by itself, when the human allows it. Today it waits for "Try again".
+- **Account at launch** (§14): choose the account in the launch dialog, or fix one for an agent or a project. Today new work takes the default account, and the menu changes it afterwards.
 - **Review by success criterion** (§8). Lead with blockers and missing evidence. Link each criterion to the relevant check, screenshot or change.
-- **Subscription gauge** (§14). Show how much of each subscription is left and when it resets. Warn from 80 %, before a run stops halfway.
 - **Follow pull requests** (§7). Show CI and review status in the Thread before enabling automated fixes.
 - **`wait_ci` action and `watch-ci` orchestration**.
 - **Budget guard / per-step "circuit breaker"**: optional `timeout_minutes`, `max_turns` and/or token cap on `agent` and `supervised` steps that puts the run in `Waiting for an answer` rather than letting an agent go in circles and drain a subscription.
@@ -908,7 +934,6 @@ Nothing left here for now.
 - **Shared orchestration gallery & config pack import**: a public GitHub repository of ready-to-use agents and orchestrations ("standard feature", "bugfix with reproduction first", "adversarial review", "watch-ci"…), plus importing team/community packs (agents, skills, orchestrations) from a Git URL or shared folder.
 - **Custom CLI harness**: a YAML-configurable harness for tools that do not speak ACP (OpenCode, Pi and any ACP agent are done, see §6).
 - **Automatic triggering from tickets**.
-- **Built-in YAML editing window**.
 - **Graphical orchestration editor**.
 
 ### Milestones (each milestone is usable on its own)
@@ -967,7 +992,7 @@ The rest of this section describes the concierge of the whole installation: dail
 
 ### Definition
 - The concierge is a YAML agent like the others: `agents/concierge.yaml` in the root folder (harness + light model + instructions). It therefore stays neutral regarding the provider (Haiku, a small GPT model…).
-- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses driven by HoneyPot are allowed. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
+- **Configurable harness and model**: `harness`, `model` and `effort` are chosen by hand in the YAML **or** from the Settings › Concierge page, which writes to this same file (§4, "Editing from the interface": validation before writing, no silent overwrite). All harnesses that can work without built-in tools are allowed: not Antigravity, which does not start without one, nor `acp`, whose tools HoneyPot cannot take away. The change applies at the **next wake-up**: a wake-up in progress keeps its harness and model.
 - **Replacement**: the `fallback` field (§5) also works for the concierge. If its harness's quota is exhausted and it has no replacement, the concierge goes to `inform` mode without LLM until the quota returns (as for the daily budget).
 - **Absent = disabled.** Without an `agents/concierge.yaml` file, no concierge function calls an LLM. The detection rules (below) still work. On the Settings page, "Enable the concierge" creates the file with the chosen harness and model, and default instructions supplied by HoneyPot.
 - **No built-in tool**: it does not read repositories, does not run commands, does not write files. It only has the MCP tools of its role (`concierge`, dedicated session token, §10). `honeypot validate` refuses a `concierge` agent whose `tools.allow` is not empty.

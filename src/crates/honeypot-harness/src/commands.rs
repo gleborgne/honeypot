@@ -60,9 +60,9 @@ impl Drop for Question {
 }
 
 /// `answer`, unless the harness takes too long. Dropping the question stops its process.
-pub(crate) async fn within_time(
-    answer: impl Future<Output = Result<Vec<SlashCommand>, HarnessError>>,
-) -> Result<Vec<SlashCommand>, HarnessError> {
+pub(crate) async fn within_time<T>(
+    answer: impl Future<Output = Result<T, HarnessError>>,
+) -> Result<T, HarnessError> {
     tokio::time::timeout(TIMEOUT, answer)
         .await
         .map_err(|_| HarnessError::Spawn(format!("no answer after {} s", TIMEOUT.as_secs())))?
