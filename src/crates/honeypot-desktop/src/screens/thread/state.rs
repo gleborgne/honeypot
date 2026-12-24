@@ -18,6 +18,7 @@ use super::terminal_screen::TerminalScreen;
 use crate::app::Shell;
 use crate::harness_check;
 use crate::screens::conversation::{Composer, WriteTo};
+use crate::screens::task_tip::TaskTip;
 use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
 use honeypot_client::{AgentTranscript, TaskPlace};
 use honeypot_ui::i18n::tr;
@@ -99,6 +100,8 @@ pub struct ThreadState {
     pub(super) later_scroll: ScrollHandle,
     /// The list has yet to show the open task (once: the human may then fold or scroll).
     pub(super) reveal: bool,
+    /// The card of the task under the pointer, here and on the Board.
+    pub tip: TaskTip,
     /// The row of tabs of each pane.
     pub(super) bars: [ScrollHandle; MAX_PANES],
     /// Asked before losing what is written in a file.
@@ -128,6 +131,7 @@ impl ThreadState {
             list_scroll: ScrollHandle::new(),
             later_scroll: ScrollHandle::new(),
             reveal: false,
+            tip: TaskTip::default(),
             bars: std::array::from_fn(|_| ScrollHandle::new()),
             leaving: None,
             quitting: None,
@@ -153,6 +157,7 @@ impl ThreadState {
         }
         self.ready = false;
         self.reveal = true;
+        self.tip.hide();
         self.thread = TaskThread::default();
         self.runs.clear();
         self.documents.clear();

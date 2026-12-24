@@ -40,6 +40,7 @@ impl Shell {
         if is_review(&route) && !is_review(&self.route) {
             self.review.from = Some(self.route.clone());
         }
+        self.thread.tip.hide();
         self.route = route;
         self.project_menu = false;
         self.open_menu = None;

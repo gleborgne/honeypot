@@ -1,6 +1,6 @@
 //! New task: a dialog over any screen, to write a task down without leaving what one was doing.
-//! One box to say what to do, the files that go with it, the projects, who does it. "Create"
-//! keeps it for later, "Create and launch" starts it at once; both close the dialog and stay on
+//! One box to say what to do, the files that go with it, the projects, who does it and how
+//! ([`options`]). "Create" keeps it for later, "Create and launch" starts it at once; both close the dialog and stay on
 //! the screen, where a card says what was done ([`created`]). Closed before that, the dialog keeps
 //! what was written. Everything else (name, criteria, planning) is on the page of the task
 //! ([`super::prepare`]).
@@ -13,6 +13,7 @@ use honeypot_core::{ProjectId, TaskId};
 
 use crate::app::Shell;
 use crate::screens::description::{self, Incoming};
+use crate::screens::launch;
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use crate::service_process::ServiceState;
@@ -27,8 +28,12 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel;
 
 mod created;
+mod options;
 
 pub use created::render as said;
+
+/// Most of the window's height the launch options may take.
+const OPTIONS_SHARE: f32 = 0.4;
 
 /// Widest the dialog gets: a line of text must stay easy to read.
 const WIDTH: f32 = 860.;
@@ -50,6 +55,7 @@ pub struct NewTaskState {
     links_chosen: bool,
     /// What the human picked in the "who does it" menu.
     launcher: Option<String>,
+    options: options::Options,
     /// Files given before the task exists, uploaded right after its creation.
     pending: Vec<Pending>,
     /// What is missing or went wrong, under the box.
@@ -96,6 +102,7 @@ impl NewTaskState {
             links: Links::default(),
             links_chosen: false,
             launcher: None,
+            options: options::Options::new(window, cx),
             pending: Vec::new(),
             notice: None,
             busy: false,
@@ -371,10 +378,10 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
     let launcher = pickers::chosen(&shell.store, &scope, st.launcher.as_deref());
     let launch = match (launch, launcher) {
         (false, _) => None,
-        (true, Some(orchestration)) => Some(LaunchOptions {
-            orchestration,
-            ..Default::default()
-        }),
+        (true, Some(orchestration)) => {
+            let repos = launch::repos_of(&shell.store, &scope);
+            Some(st.options.of_launch(orchestration, &repos, cx))
+        }
         (true, None) => {
             st.notice = Some(tr("ui.new.need_agent"));
             cx.notify();
@@ -432,6 +439,7 @@ fn finish(
     let st = &mut shell.new_task;
     st.links_chosen = false;
     st.links = Links::default();
+    st.options.reset();
     st.text.set_value("", window, cx);
     for pending in std::mem::take(&mut st.pending) {
         if let Some(image) = pending.preview {
@@ -515,10 +523,14 @@ fn files(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     row.child(muted(tr("ui.files.hint")))
 }
 
-pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
+    let scope = shell.new_task.links.scope(&shell.store.tree);
+    let picked = shell.new_task.launcher.as_deref();
+    let launcher = pickers::chosen(&shell.store, &scope, picked);
+    options::sync(shell, &scope, launcher.as_deref(), window, cx);
+    let shell: &Shell = shell;
     let st = &shell.new_task;
-    let scope = st.links.scope(&shell.store.tree);
-    let launcher = pickers::chosen(&shell.store, &scope, st.launcher.as_deref());
+    let how = options::section(shell, &scope, cx);
     let links = link_picker::chips(shell, Place::NewTask, &st.links, set_links, cx).flex_1();
     let picker =
         pickers::launcher_picker(shell, Place::NewTask, &scope, launcher.as_deref(), pick, cx);
@@ -582,6 +594,13 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
         .overflow_y_scroll()
         .child(text)
         .child(files(shell, cx));
+    // In a low window the options scroll on their own, so that the text keeps some room.
+    let how = div()
+        .id("new-options-box")
+        .flex_none()
+        .max_h(window.viewport_size().height * OPTIONS_SHARE)
+        .overflow_y_scroll()
+        .child(how);
     let foot = div()
         .flex()
         .flex_none()
@@ -608,6 +627,7 @@ pub fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> An
         .child(dialog_title(tr("ui.new.title"), close).flex_none())
         .child(writing)
         .child(div().h(px(1.)).flex_none().bg(c(theme::BORDER)))
+        .child(how)
         .child(foot)
         .children(notice.map(|notice| notice.flex_none()));
     modal("new-task-scrim", panel)

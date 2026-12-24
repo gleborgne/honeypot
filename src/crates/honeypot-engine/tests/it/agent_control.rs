@@ -395,6 +395,37 @@ async fn full_access_asks_nothing_but_keeps_the_denials() {
     run.succeeds().await;
 }
 
+const ALLOWS_ALL: &str = "permissions: { edit_files: allow, run_commands: allow, \
+                          network: allow, delete_files: allow, git_push: allow }";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_defined_with_full_access_has_it_from_the_start() {
+    let mut run = Run::of(ALLOWS_ALL, EDIT_THEN_PUSH);
+    run.said("Working.").await;
+    assert!(run.f.engine.has_full_access(&run.id, AGENT));
+    run.send("Test and push.", false);
+    // Nobody answers, and nobody chose a mode: nothing was asked.
+    run.said("Done.").await;
+    assert!(
+        !run.items()
+            .iter()
+            .any(|i| matches!(i, TranscriptItem::Permission { .. }))
+    );
+    run.succeeds().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mode_does_not_change_what_the_rules_give() {
+    let mut run = Run::of("permissions:\n  run_commands: allow", HANGS);
+    run.said("Working.").await;
+    run.change(mode(AccessMode::Full));
+    assert!(!run.f.engine.has_full_access(&run.id, AGENT));
+    run.f.engine.stop_turn(&run.id, AGENT).unwrap();
+    run.stopped().await;
+    run.send("Go on.", false);
+    run.succeeds().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ask_every_time_asks_for_what_the_rules_allow() {
     let mut run = Run::of("permissions:\n  run_commands: allow", EDIT_THEN_PUSH);

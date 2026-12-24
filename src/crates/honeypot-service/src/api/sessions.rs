@@ -82,6 +82,8 @@ pub struct SessionView {
     summary: SessionSummary,
     #[serde(flatten)]
     conversation: Conversation,
+    /// The rules of the agent already let it do everything without asking.
+    full_access: bool,
     /// The running session, `null` when the agent is not running now.
     live: Option<SessionInfo>,
 }
@@ -91,6 +93,8 @@ pub struct TranscriptView {
     agent: String,
     #[serde(flatten)]
     conversation: Conversation,
+    /// The rules of the agent already let it do everything without asking.
+    full_access: bool,
     live: Option<SessionInfo>,
     entries: Vec<TranscriptEntry>,
 }
@@ -119,6 +123,7 @@ pub async fn list(
             .into_iter()
             .map(|summary| SessionView {
                 conversation: Conversation::of(core, summary.harness, &events, &summary.agent),
+                full_access: core.engine.has_full_access(&id, &summary.agent),
                 live: core.engine.agent_session(&id, &summary.agent),
                 summary,
             })
@@ -142,6 +147,7 @@ pub async fn get_transcript(
     };
     Ok(Json(TranscriptView {
         conversation: Conversation::of(core, summary.harness, &events, &agent),
+        full_access: core.engine.has_full_access(&id, &agent),
         live: core.engine.agent_session(&id, &agent),
         entries: transcript(&events, &agent),
         agent,

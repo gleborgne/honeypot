@@ -31,6 +31,8 @@ pub struct ConversationState {
     pub controls: SessionControls,
     /// What the human chose for it, over the agent definition.
     pub settings: SessionSettings,
+    /// The rules of the agent already let it do everything without asking.
+    pub full_access: bool,
     /// The model of the next turn; `None`: the default of the harness, or not known.
     pub model: Option<String>,
     /// The effort of the next turn; `None`: the default of the harness, or not known.

@@ -200,7 +200,7 @@ fn rights(
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let menu = Menu::Rights(composer);
-    let mode = state.settings.mode;
+    let mode = session::mode_of(state);
     let color = mode_color(mode);
     let label = div()
         .flex()
@@ -216,12 +216,7 @@ fn rights(
         let mut view = menu_box("rights-menu")
             .w(px(360.))
             .child(menu_title(tr("ui.talk.mode")));
-        for choose in [
-            AccessMode::AskAll,
-            AccessMode::EditFreely,
-            AccessMode::FollowRules,
-            AccessMode::Full,
-        ] {
+        for choose in session::modes(state) {
             let agent = reader.agent.clone();
             view = view.child(
                 choice(

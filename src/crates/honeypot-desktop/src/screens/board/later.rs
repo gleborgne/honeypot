@@ -32,7 +32,8 @@ pub(super) fn drawer(
     let body = prefs::group_open(Group::Later).then(|| {
         let mut grid = div().grid().grid_cols(columns(content)).gap_2();
         for row in rows {
-            grid = grid.child(with_task_tip_under(draft(row, cx), row, shell));
+            let view = draft(row, cx);
+            grid = grid.child(with_task_tip_under(view, row, shell, cx));
         }
         let mut proposed = div()
             .flex()

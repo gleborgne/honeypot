@@ -248,7 +248,7 @@ user_settings: true      # load the user's personal settings for the harness (de
   | Work alone | `workspace` | `allow` | `allow` | `ask` | `deny` |
   | Full access | `allow` | `allow` | `allow` | `allow` | `allow` |
 
-  `run_commands: allow` also lets the read-only tools read outside the workspace. Full access never asks, not even for a tool the policy does not know (extra MCP servers).
+  `run_commands: allow` also lets the read-only tools read outside the workspace. Full access never asks, not even for a tool the policy does not know (extra MCP servers). The message box of a running agent then shows "Full access" from the start, without a choice of the human.
 - Permission requests not covered by the policy go up to the **inbox**.
 
 ### Permissions that learn **[MVP, simple version]**

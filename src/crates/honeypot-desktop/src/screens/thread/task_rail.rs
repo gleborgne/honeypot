@@ -46,6 +46,7 @@ pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
             ring(row, selected.as_ref() == Some(&row.task.id), cx),
             row,
             shell,
+            cx,
         ));
     }
     frame(shell, WIDTH, cx)

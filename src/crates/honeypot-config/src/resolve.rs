@@ -83,6 +83,26 @@ impl ResolvedOrchestration {
         hex
     }
 
+    /// Another model and effort for the agent of an `agent:<name>` launch, chosen for this run
+    /// only; `None` is the default of the harness. `false`: a recipe, nothing changes.
+    pub fn set_single_agent_engine(
+        &mut self,
+        model: Option<String>,
+        effort: Option<Effort>,
+    ) -> bool {
+        if single_agent(&self.root.name).is_none() {
+            return false;
+        }
+        for step in &mut self.root.steps {
+            if let ResolvedStep::Agent(step) = step {
+                step.agent.model.clone_from(&model);
+                step.agent.effort.clone_from(&effort);
+            }
+        }
+        self.hash = self.compute_hash();
+        true
+    }
+
     /// True when `hash` matches the content (detects a tampered or corrupted journal).
     pub fn verify_hash(&self) -> bool {
         self.hash == self.compute_hash()

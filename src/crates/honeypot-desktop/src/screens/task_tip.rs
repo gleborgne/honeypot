@@ -1,94 +1,198 @@
-//! The card shown when the pointer rests on a task: in the list and the rail of the Thread, and on
-//! the Board. It opens beside a narrow task and under a wide one, so that it does not cover the
-//! buttons of the task.
+//! The card shown when the pointer rests on a task.
+//! In the list and the rail of the Thread it opens beside the task, so that it never covers the
+//! buttons of the list. The pointer can go to it: when the task waits for the human, it takes the
+//! answer.
+//! On the Board a task leaves no room beside it: the card opens under it. It only shows, and the
+//! pointer goes through it to the next task; the answers are on the Board already.
 
-use std::cell::Cell;
-use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::*;
+use honeypot_core::TaskId;
 
 use crate::app::Shell;
+use crate::screens::board::card_actions;
 use crate::screens::decisions::{kind_colors, kind_icon};
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::Row;
+use honeypot_view::board::{Group, Row};
+use honeypot_view::hover_card::{HoverCard, Spot, Timer};
 use honeypot_view::task_preview::{Part, TaskPreview, task_preview};
 
-/// GPUI lays a tooltip out at its min-content size: text that wraps needs a fixed width.
 const WIDTH: f32 = 400.;
 /// Between the task and the card.
 const GAP: f32 = 8.;
+/// How long the pointer rests on a task before its card opens.
+const OPEN_AFTER: Duration = Duration::from_millis(500);
+/// How long the card waits for the pointer that left: time to cross the gap.
+const CLOSE_AFTER: Duration = Duration::from_millis(300);
 
-enum Place {
-    /// On the right of the task, this far from the pointer.
-    Beside(Pixels),
-    /// Under this part of the window, or above it when there is more room there.
-    Under(Bounds<Pixels>),
+/// Which task shows its card.
+#[derive(Default)]
+pub struct TaskTip {
+    card: HoverCard<TaskId>,
+    /// Where the pointer was when the card opened.
+    pointer: Point<Pixels>,
+    /// Dropped, it no longer opens nor closes anything.
+    timer: Option<Task<()>>,
 }
 
-struct TaskTip {
-    preview: TaskPreview,
-    place: Place,
-}
-
-impl Render for TaskTip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let card = body(&self.preview);
-        let tip = div().font_family(theme::sans());
-        match self.place {
-            Place::Beside(offset) => tip.pl(offset).child(card),
-            Place::Under(target) => tip.child(
-                anchored()
-                    .attach(target, Anchor::BottomLeft)
-                    .anchor(Anchor::TopLeft)
-                    .offset(point(Pixels::ZERO, px(GAP)))
-                    .child(card),
-            ),
-        }
+impl TaskTip {
+    /// Returns whether a card was shown.
+    pub fn hide(&mut self) -> bool {
+        self.timer = None;
+        self.card.hide()
     }
 }
 
-/// Shows the preview of `row` beside `element` when the pointer rests on it. A button inside keeps
-/// its own tooltip: GPUI shows the innermost one.
-pub fn with_task_tip(element: Stateful<Div>, row: &Row, shell: &Shell) -> Stateful<Div> {
-    // GPUI places a tooltip from the pointer: the right edge of the element says how far to push.
-    with_tip(element, row, shell, |bounds, pointer| {
-        Place::Beside((bounds.right() - pointer.x).max(Pixels::ZERO) + px(GAP))
-    })
+fn hide(shell: &mut Shell, cx: &mut Context<Shell>) {
+    if shell.thread.tip.hide() {
+        cx.notify();
+    }
+}
+
+/// The pointer comes on a task or on its card, or leaves it.
+fn moved(
+    shell: &mut Shell,
+    task: &TaskId,
+    spot: Spot,
+    on: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let tip = &mut shell.thread.tip;
+    let timer = if on {
+        tip.card.enter(task.clone(), spot)
+    } else {
+        tip.card.leave(task, spot)
+    };
+    let (after, open) = match timer {
+        Timer::Keep => return,
+        Timer::Stop => {
+            tip.timer = None;
+            return;
+        }
+        Timer::Open => (OPEN_AFTER, Some(task.clone())),
+        Timer::Close => (CLOSE_AFTER, None),
+    };
+    tip.timer = Some(cx.spawn_in(window, async move |this, cx| {
+        cx.background_executor().timer(after).await;
+        let _ = this.update_in(cx, |shell, window, cx| {
+            let tip = &mut shell.thread.tip;
+            match open {
+                Some(task) => {
+                    tip.pointer = window.mouse_position();
+                    tip.card.open(task);
+                }
+                None => {
+                    tip.card.hide();
+                }
+            }
+            cx.notify();
+        });
+    }));
+}
+
+/// Shows the card of `row` beside `element` when the pointer rests on it.
+pub fn with_task_tip(
+    element: Stateful<Div>,
+    row: &Row,
+    shell: &Shell,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let card = shows(row, shell).then(|| beside(row, shell, cx));
+    watched(element, row, cx).children(card)
 }
 
 /// The same for an element that leaves no room beside it, as on the Board: the card opens under
 /// it, at the pointer, or above it at the bottom of the window.
-pub fn with_task_tip_under(element: Stateful<Div>, row: &Row, shell: &Shell) -> Stateful<Div> {
-    with_tip(element, row, shell, |bounds, pointer| {
-        Place::Under(Bounds::new(
-            point(pointer.x, bounds.top()),
-            size(Pixels::ZERO, bounds.size.height),
-        ))
-    })
-}
-
-fn with_tip(
+pub fn with_task_tip_under(
     element: Stateful<Div>,
     row: &Row,
     shell: &Shell,
-    place: fn(Bounds<Pixels>, Point<Pixels>) -> Place,
+    cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    let preview = task_preview(row, |id| shell.store.project_name(id));
-    let bounds = Rc::new(Cell::new(Bounds::default()));
-    let measured = bounds.clone();
+    let card = shows(row, shell).then(|| under(row, shell));
+    watched(element, row, cx).children(card)
+}
+
+fn shows(row: &Row, shell: &Shell) -> bool {
+    shell.thread.tip.card.shows(&row.task.id)
+}
+
+/// Follows the pointer over a task.
+fn watched(element: Stateful<Div>, row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let id = row.task.id.clone();
     element
         .relative()
-        .child(
-            canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
-                .absolute()
-                .inset_0(),
-        )
-        .tooltip(move |window, cx| {
-            let place = place(bounds.get(), window.mouse_position());
-            let preview = preview.clone();
-            cx.new(|_| TaskTip { preview, place }).into()
-        })
+        .on_hover(cx.listener(move |this, on: &bool, window, cx| {
+            moved(this, &id, Spot::Item, *on, window, cx);
+        }))
+        // A click or the wheel: the human does something else than reading the card.
+        .on_any_mouse_down(cx.listener(|this, _, _, cx| hide(this, cx)))
+        .on_scroll(cx.listener(|this, _, _, cx| hide(this, cx)))
+}
+
+/// The card at the right of its task, kept inside the window.
+fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let id = row.task.id.clone();
+    let preview = task_preview(row, |id| shell.store.project_name(id));
+    let actions = (row.group == Group::YourTurn).then(|| {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .pt_1()
+            .children(card_actions(row, cx))
+    });
+    let card = body(&preview)
+        .id(SharedString::from(format!("task-tip-{id}")))
+        .occlude()
+        .font_family(theme::sans())
+        .on_hover(cx.listener(move |this, on: &bool, window, cx| {
+            moved(this, &id, Spot::Card, *on, window, cx);
+        }))
+        .children(actions.map(|actions| {
+            // Before the button gets its click, which goes no further.
+            actions.capture_any_mouse_up(cx.listener(|this, _, _, cx| hide(this, cx)))
+        }));
+    div()
+        .absolute()
+        .top_0()
+        .left(relative(1.))
+        .ml(px(GAP))
+        .child(deferred(
+            anchored().snap_to_window_with_margin(px(GAP)).child(card),
+        ))
+}
+
+/// The card under its task, or above it when there is more room there. It has no listener and does
+/// not hide what is behind it from the pointer.
+fn under(row: &Row, shell: &Shell) -> impl IntoElement {
+    let preview = task_preview(row, |id| shell.store.project_name(id));
+    let pointer = shell.thread.tip.pointer;
+    // Where the task is in the window is known only once the page is laid out.
+    canvas(
+        move |task, window, cx| {
+            let target = Bounds::new(
+                point(pointer.x, task.top()),
+                size(Pixels::ZERO, task.size.height),
+            );
+            let mut card = anchored()
+                .attach(target, Anchor::BottomLeft)
+                .anchor(Anchor::TopLeft)
+                .offset(point(Pixels::ZERO, px(GAP)))
+                .snap_to_window_with_margin(px(GAP))
+                .child(body(&preview).font_family(theme::sans()))
+                .into_any_element();
+            card.layout_as_root(AvailableSpace::min_size(), window, cx);
+            window.defer_draw(card, Point::default(), 0, None);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
 }
 
 fn body(preview: &TaskPreview) -> Div {

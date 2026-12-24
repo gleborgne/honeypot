@@ -615,6 +615,7 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
         "model": "sonnet", "started_at": "2026-05-01T10:00:00Z", "messages": 3,
         "controls": { "stop_turn": true, "access_mode": true, "model": true, "effort": false },
         "settings": { "mode": "edit_freely", "model": "opus" },
+        "full_access": true,
         "context": { "tokens": 1200 },
         "live": { "busy": true, "accepts_images": true, "queues_mid_turn": false,
                   "model": "opus", "effort": null, "signed_out": true }
@@ -635,6 +636,7 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
                 model: Some("opus".into()),
                 effort: None,
             },
+            full_access: true,
             model: Some("opus".into()),
             effort: None,
             context: ContextUse {

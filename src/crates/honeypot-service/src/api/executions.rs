@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use honeypot_config::model::RepoConfig;
+use honeypot_config::model::{Effort, RepoConfig};
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_config::{Catalog, ResolveError, ResolvedOrchestration};
 use honeypot_core::projection::{
@@ -216,6 +216,40 @@ pub struct StartBody {
     /// Repositories (names from `project.yaml`); absent = all of them.
     #[serde(default)]
     repos: Option<Vec<String>>,
+    /// Another model and effort for this run, with `agent:<name>` only; absent = those of the
+    /// agent.
+    #[serde(default)]
+    engine: Option<EngineBody>,
+}
+
+/// `null` is the default of the harness.
+#[derive(Deserialize)]
+struct EngineBody {
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<Effort>,
+}
+
+impl EngineBody {
+    fn apply(self, resolved: &mut ResolvedOrchestration) -> ApiResult<()> {
+        if let Some(model) = &self.model
+            && !honeypot_engine::is_model_name(model)
+        {
+            return Err(ApiError::invalid(
+                "invalid_model",
+                format!("{model:?} is not the name of a model"),
+            ));
+        }
+        if resolved.set_single_agent_engine(self.model, self.effort) {
+            Ok(())
+        } else {
+            Err(ApiError::invalid(
+                "engine_of_recipe",
+                "the agents of an orchestration keep their own model and effort",
+            ))
+        }
+    }
 }
 
 impl StartBody {
@@ -228,6 +262,7 @@ impl StartBody {
             orchestration,
             mode,
             repos,
+            engine: None,
         }
     }
 }
@@ -275,6 +310,9 @@ pub(crate) async fn launch(
 
     let catalog = core.catalog();
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
+    if let Some(engine) = body.engine {
+        engine.apply(&mut resolved)?;
+    }
     add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
     preflight::check(&core, &resolved, mode, body.repos.as_deref()).await?;

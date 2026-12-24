@@ -230,6 +230,26 @@ fn skills_and_mcp_servers_are_resolved() {
 }
 
 #[test]
+fn a_launch_can_choose_the_engine_of_a_single_agent() {
+    let c = layered("", "", "");
+    let high = || Some(Effort::new("high").unwrap());
+    let mut alone = resolve(&c, "p", "agent:a").unwrap();
+    let before = alone.hash.clone();
+    assert!(alone.set_single_agent_engine(Some("opus".into()), high()));
+    let agent = &agent_step(&alone.root.steps, "work").agent;
+    assert_eq!(agent.model.as_deref(), Some("opus"));
+    assert_eq!(agent.effort, high());
+    assert_ne!(alone.hash, before);
+    assert!(alone.verify_hash());
+
+    // The agents of a recipe keep their own.
+    let mut recipe = resolve(&c, "p", "parent").unwrap();
+    let before = recipe.clone();
+    assert!(!recipe.set_single_agent_engine(Some("opus".into()), high()));
+    assert_eq!(recipe, before);
+}
+
+#[test]
 fn override_priority_agent_is_lowest() {
     let c = layered("", "", "");
     let r = resolve(&c, "p", "parent").unwrap();

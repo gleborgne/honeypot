@@ -35,7 +35,7 @@ pub(super) fn task_item(
             line(row, selected, cx)
         }
     };
-    with_task_tip(item, row, shell)
+    with_task_tip(item, row, shell, cx)
 }
 
 /// What a card and a line share: a click opens the task.

@@ -26,6 +26,7 @@ mod fit;
 mod groups;
 mod later;
 
+pub use cards::card_actions;
 pub use fit::Ruler;
 pub use groups::{group_color, group_heading, list_heading};
 pub use later::proposal_view;
@@ -251,7 +252,7 @@ fn table(shell: &Shell, rows: &[Row], content: f32, cx: &mut Context<Shell>) -> 
         .border_color(c(theme::BORDER))
         .rounded(theme::radius_section());
     for (ix, row) in rows.iter().enumerate() {
-        let view = with_task_tip_under(row_view(row, content, cx), row, shell);
+        let view = with_task_tip_under(row_view(row, content, cx), row, shell, cx);
         list = list.child(divided(view, ix > 0));
     }
     list

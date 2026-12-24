@@ -225,3 +225,29 @@ async fn an_agent_is_controlled() {
     )
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_with_full_access_says_so_without_a_choice() {
+    for (delete, full) in [("allow", true), ("ask", false)] {
+        let env = Env::new();
+        let agent = format!(
+            "name: fake-analyst\nharness: fake\npermissions:\n  edit_files: allow\n  \
+             run_commands: allow\n  network: allow\n  delete_files: {delete}\n  \
+             git_push: allow\n"
+        );
+        std::fs::write(env.root.join("agents/fake-analyst.yaml"), agent).unwrap();
+        let service = Running::start(env.config_with_script(SCRIPT));
+        let task = service.new_task("Full access").await;
+        let execution = service.run(&task).await;
+        let path = format!("/executions/{execution}/sessions");
+        let session = wait_for("the session", || async {
+            service.get(&path).await.get(0).cloned()
+        })
+        .await;
+        assert_eq!(session["full_access"], full);
+        assert_eq!(session["settings"], json!({}));
+        let agent = session["agent"].as_str().unwrap();
+        let transcript = service.get(&format!("{path}/{agent}/transcript")).await;
+        assert_eq!(transcript["full_access"], full);
+    }
+}

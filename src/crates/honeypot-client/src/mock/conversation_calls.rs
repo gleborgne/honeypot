@@ -60,6 +60,7 @@ pub(super) fn conversation(
         model: settings.model.clone().or_else(|| model.map(str::to_owned)),
         effort: settings.effort.clone(),
         settings,
+        full_access: false,
         context: if claude {
             ContextUse {
                 tokens: Some(84_000),

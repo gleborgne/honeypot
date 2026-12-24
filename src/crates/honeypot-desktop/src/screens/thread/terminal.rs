@@ -442,6 +442,7 @@ pub(super) fn hold_keyboard(shell: &mut Shell, window: &mut Window, cx: &mut Con
 /// The task page goes away: the keys of the app work again.
 pub fn let_go(shell: &mut Shell, window: &mut Window, cx: &mut App) {
     shell.thread.shown = None;
+    shell.thread.tip.hide();
     let held = shell
         .thread
         .terminals()

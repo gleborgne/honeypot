@@ -63,8 +63,8 @@ pub use projects::{Counters, HarnessUsage, ProjectSummary, project_label};
 pub use review::{CriterionView, Proof, ReviewView, VerdictKind, VerdictView, Worktree};
 pub use service::{ServiceClient, ServiceEvent};
 pub use tasks::{
-    Badge, ClosedTask, LaunchOptions, ReleaseOutcome, ReleasedLine, TaskActivity, TaskCard,
-    TaskFields, WorkMode,
+    Badge, ClosedTask, EngineChoice, LaunchOptions, ReleaseOutcome, ReleasedLine, TaskActivity,
+    TaskCard, TaskFields, WorkMode,
 };
 
 pub use settings::{

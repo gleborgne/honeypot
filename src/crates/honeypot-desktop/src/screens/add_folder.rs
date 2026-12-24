@@ -19,7 +19,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::dropped_folder::{folders, in_git, name_of, same_folder};
-use honeypot_view::project_picker;
+use honeypot_view::project_picker::{self, Unfolded};
 use honeypot_view::project_tree::Node;
 
 #[derive(Default)]
@@ -378,7 +378,13 @@ fn group_menu(shell: &Shell, dialog: &Dialog, cx: &mut Context<Shell>) -> Div {
         let outside = tr("ui.tree.move.outside").to_string();
         places.push((0, None, outside, AppIcon::NavProjects));
     }
-    let groups = project_picker::lines(&shell.store.tree, &[], &Links::default(), &query);
+    let groups = project_picker::lines(
+        &shell.store.tree,
+        &[],
+        &Links::default(),
+        &query,
+        Unfolded::All,
+    );
     for line in groups {
         if let Node::Group(id) = line.node {
             places.push((line.depth, Some(id), line.name, AppIcon::Folder));

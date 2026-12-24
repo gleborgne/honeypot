@@ -54,7 +54,7 @@ pub(super) fn grid(
     for (ix, row) in rows.iter().enumerate() {
         let first = ix < usize::from(columns(content));
         let view = card(row, first.then_some((ruler, ix)), cx);
-        cards = cards.child(with_task_tip_under(view, row, shell));
+        cards = cards.child(with_task_tip_under(view, row, shell, cx));
     }
     cards
 }
@@ -172,8 +172,9 @@ fn card(row: &Row, first: Option<(&Ruler, usize)>, cx: &mut Context<Shell>) -> S
         )
 }
 
-/// The two buttons of a card: the answer that moves the work on, then the other one.
-fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+/// The two buttons of a card: the answer that moves the work on, then the other one. The card of
+/// the task list shows them too.
+pub fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let id = &row.task.id;
     let answer = |decision: &Decision,
                   slot: usize,
