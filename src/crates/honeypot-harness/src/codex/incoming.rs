@@ -53,7 +53,11 @@ impl CodexSession {
             }
         }
         if method == "account/rateLimits/updated" {
-            return self.limits.update(&params["rateLimits"]);
+            let snapshot = &params["rateLimits"];
+            if let Some(report) = super::limits::update(snapshot) {
+                self.events.push_back(HarnessEvent::Limits { report });
+            }
+            return self.limits.update(snapshot);
         }
         // A sub-agent has a conversation of its own.
         if self.thread_id.is_empty() || params["threadId"] != self.thread_id.as_str() {

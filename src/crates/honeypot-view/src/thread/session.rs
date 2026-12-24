@@ -19,6 +19,10 @@ pub enum Note {
     /// The harness summed the conversation up: tokens before and after.
     Compacted(Option<(u64, u64)>),
     SignedOut,
+    /// The account, by name, had nothing left.
+    OutOfCredit(String),
+    /// The session goes on under another account, in words.
+    Account(String),
     /// What the human changed.
     Settings(SettingsChange),
 }
@@ -33,6 +37,8 @@ impl Note {
                 &[("before", thousands(*before)), ("after", thousands(*after))],
             ),
             Self::SignedOut => tr("ui.talk.note.signed_out"),
+            Self::OutOfCredit(name) => trf("ui.talk.note.out_of_credit", &[("name", name.clone())]),
+            Self::Account(text) => text.clone(),
             Self::Settings(change) => {
                 let mode = change
                     .mode

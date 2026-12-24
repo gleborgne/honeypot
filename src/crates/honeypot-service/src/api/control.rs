@@ -5,7 +5,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use honeypot_core::projection::{
-    AgentPulse, AgentWait, ExecutionState, RequestCount, SharedFile, TaskRecord,
+    AccountsInUse, AgentPulse, AgentWait, ExecutionState, RequestCount, SharedFile, TaskRecord,
 };
 use honeypot_core::{ExecutionId, StepId};
 use honeypot_engine::tools::{AgentInfo, AgentStatus, Role};
@@ -243,6 +243,8 @@ pub struct AgentsView {
     /// The execution runs in this service process (the lanes then come from memory).
     live: bool,
     agents: Vec<AgentView>,
+    /// The account of each harness its agents worked with.
+    accounts: AccountsInUse,
 }
 
 /// Agents of an execution (the cockpit lanes): step agents, supervisors and their
@@ -283,6 +285,7 @@ pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView
     Ok(AgentsView {
         execution: id.clone(),
         live,
+        accounts: st.accounts.clone(),
         agents: agents
             .into_iter()
             .map(|info| {
@@ -400,8 +403,7 @@ pub async fn retry_quota(
         Some(account) => state
             .core
             .engine
-            .scheduler()
-            .restore_quota(&QuotaKey::account(kind, account)),
+            .restore_account(&QuotaKey::account(kind, account)),
     }
     Ok(harnesses(State(state), ApiQuery(HarnessesQuery::default())).await)
 }

@@ -176,14 +176,21 @@ app_icons! {
     StopTurn => Square,
     Erase => Eraser,
     SignIn => LogIn,
+    SignOut => LogOut,
     Spinner => LoaderCircle,
+    // Accounts of the harnesses.
+    Accounts => CircleUserRound,
+    Gauge => Gauge,
 }
 
-/// The app's asset source: the selected Lucide icons, then the default component icons.
+/// The app's asset source: the logos of the harnesses, the selected Lucide icons, then the default component icons.
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if let Some(bytes) = crate::harness_logo::asset(path) {
+            return Ok(Some(bytes.into()));
+        }
         // `Assets` answers an error for a path it does not hold: ask the selection first.
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));

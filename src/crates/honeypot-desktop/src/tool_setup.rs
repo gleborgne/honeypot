@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use honeypot_harness::claude::ClaudeAccount;
+use honeypot_harness::account::HarnessAccount;
 use honeypot_harness::installer;
-use honeypot_harness::sign_in::{self, SignIn};
+use honeypot_harness::sign_in::SignIn;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::harness_models::kind;
@@ -110,13 +110,10 @@ pub fn sign_in(harness: &str) {
         needs_code: false,
     };
     run(harness, first, |harness, orders| async move {
-        let started = match harness.as_str() {
-            "claude" => ClaudeAccount::shared().start_sign_in(),
-            _ => sign_in::start_codex(),
-        };
-        match started {
-            Ok(command) => follow(&harness, command, orders).await,
-            Err(_) => Some(Stage::SignInFailed),
+        let account = kind(&harness).and_then(HarnessAccount::of_machine);
+        match account.map(|account| account.start_sign_in()) {
+            Some(Ok(command)) => follow(&harness, command, orders).await,
+            _ => Some(Stage::SignInFailed),
         }
     });
 }
@@ -210,7 +207,7 @@ fn run<F>(
         let last = match runtime {
             Ok(runtime) => runtime.block_on(async {
                 let last = job(name.clone(), orders).await;
-                ClaudeAccount::shared().forget().await;
+                HarnessAccount::claude().forget().await;
                 last
             }),
             Err(error) => Some(Stage::InstallFailed(error.to_string())),

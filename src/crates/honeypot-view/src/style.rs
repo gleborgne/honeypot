@@ -170,5 +170,9 @@ app_icons! {
     // Empties the screen of a terminal.
     Erase,
     SignIn,
+    SignOut,
     Spinner,
+    // The accounts and what is left of them.
+    Accounts,
+    Gauge,
 }

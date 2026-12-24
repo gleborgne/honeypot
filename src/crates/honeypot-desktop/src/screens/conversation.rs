@@ -657,6 +657,13 @@ pub fn bubbles_with_status(
                 row
             }
             ChatMessage::Background(line) => background_row(id, line, status.is_some()),
+            ChatMessage::Note(text) => div()
+                .flex()
+                .gap_2()
+                .text_size(theme::text_secondary())
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(icon(AppIcon::Accounts, ICON))
+                .child(div().min_w_0().child(text.clone())),
             ChatMessage::Error(text) => div()
                 .px_3()
                 .py_2()

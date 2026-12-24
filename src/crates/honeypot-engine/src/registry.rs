@@ -64,6 +64,13 @@ impl HarnessRegistry {
         self.entries.get(&kind).map(|e| Arc::clone(&e.harness))
     }
 
+    /// The registered harnesses, always in the same order.
+    pub fn kinds(&self) -> Vec<HarnessKind> {
+        let mut kinds: Vec<_> = self.entries.keys().copied().collect();
+        kinds.sort_by_key(|kind| *kind as u8);
+        kinds
+    }
+
     /// The harnesses an agent may choose for the agents it creates. One of kind `acp` needs a
     /// command, which only a profile gives.
     pub fn choices(&self) -> Vec<HarnessKind> {

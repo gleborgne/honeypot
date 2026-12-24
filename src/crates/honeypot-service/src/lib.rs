@@ -6,6 +6,7 @@
 //! Security (§12): authentication is mandatory, even on `localhost`.
 //! The token lives in the app's data folder (`api-token`).
 
+pub mod accounts;
 pub mod api;
 pub mod auth;
 pub mod concierge;
@@ -85,7 +86,7 @@ impl RunningService {
     pub async fn shutdown(self) -> anyhow::Result<()> {
         self.core.signal_shutdown();
         self.server.await.context("server task")??;
-        tokio::join!(self.sign_in.cancel(), self.core.engine.shut_down());
+        tokio::join!(self.sign_in.cancel_all(), self.core.engine.shut_down());
         let core = Arc::clone(&self.core);
         tokio::task::spawn_blocking(move || core.snapshot_all())
             .await
@@ -112,10 +113,12 @@ impl Service {
             time_zone,
             concierge_timings,
             sign_in,
+            limits_every,
         } = config;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
         let outside = core::Outside {
+            logins: sign_in.logins.clone(),
             harnesses: harnesses.build()?,
             git_host,
         };
@@ -140,6 +143,7 @@ impl Service {
             .await
             .context("startup task")??
         };
+        accounts::install(&core);
         api::install_run_host(&core);
         api::install_document_host(&core);
         core.spawn_engine_listener();
@@ -152,6 +156,7 @@ impl Service {
         tokio::spawn(api::run_due_launches(Arc::clone(&core)));
         tokio::spawn(api::watch_stall_alerts(Arc::clone(&core)));
         tokio::spawn(concierge::run_schedule(Arc::clone(&core)));
+        tokio::spawn(accounts::keep_fresh(Arc::clone(&core), limits_every));
         let sign_in = SignInDesk::new(Arc::clone(&core), sign_in);
         tokio::spawn(Arc::clone(&sign_in).watch());
         tokio::spawn(api::resume_signed_out_chats(Arc::clone(&core)));

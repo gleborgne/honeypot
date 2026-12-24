@@ -37,6 +37,30 @@ fn a_task_keeps_its_own_limit() {
 }
 
 #[test]
+fn an_agent_in_the_middle_of_its_turn_follows_its_run_to_another_account() {
+    let t = Instant::now();
+    let mut s = Scheduler::new(SchedulerLimits::default());
+    let work = QuotaKey::account(HarnessKind::Claude, "work");
+    let (one, two) = (ExecutionId::new(), ExecutionId::new());
+    let moved = s.submit(req("a", claude()).with_execution(one.clone()), t);
+    let other = s.submit(req("a", claude()).with_execution(two), t);
+    s.submit(req("a", claude()).with_execution(one.clone()), t);
+    s.schedule(t);
+    s.yield_slot(moved, WaitReason::SubAgents, t).unwrap();
+    s.yield_slot(other, WaitReason::SubAgents, t).unwrap();
+    s.pause_quota(claude());
+    s.move_quota(&one, &claude(), &work);
+    s.resume(moved, t).unwrap();
+    s.resume(other, t).unwrap();
+    assert_eq!(s.schedule(t), vec![moved]);
+    let running = |quota: &QuotaKey| {
+        let usage = s.quota_usage();
+        usage.iter().find(|u| u.quota == *quota).unwrap().running
+    };
+    assert_eq!((running(&work), running(&claude())), (1, 1));
+}
+
+#[test]
 fn quota_usage_counts_each_harness() {
     let t = Instant::now();
     let mut s = Scheduler::new(SchedulerLimits::default().with_quota(claude(), 1));

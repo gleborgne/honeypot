@@ -10,6 +10,7 @@
 //!
 //! The DTOs below are what the screens need; `api.rs` maps the service's JSON onto them.
 
+pub mod accounts;
 pub mod api;
 pub mod board;
 pub mod cache;
@@ -74,6 +75,7 @@ pub use settings::{
     GlobalSettings, HarnessHealth, MachineSettings, NotificationSettings, RootSource,
 };
 
+pub use accounts::{AccountRemoval, AccountUse, AccountUseKind, AccountsClient};
 pub use board::BoardClient;
 pub use conversation::{ConversationClient, ConversationRef, ConversationState};
 pub use groups::{GroupsClient, Links};
@@ -84,7 +86,7 @@ pub use honeypot_core::{
     AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange, SlashCommand,
 };
 pub use launch_preview::{
-    LaunchPreview, LaunchPreviewClient, LaunchProblem, LaunchQuestion, LaunchRepo,
+    LaunchPreview, LaunchPreviewClient, LaunchProblem, LaunchQuestion, LaunchQuota, LaunchRepo,
 };
 pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,

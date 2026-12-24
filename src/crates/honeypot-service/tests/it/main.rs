@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod accounts;
 mod api;
 mod close;
 mod common;
@@ -23,6 +24,7 @@ mod publish;
 mod review;
 mod runs;
 mod settings;
+mod several_accounts;
 mod sign_in;
 mod stall_alerts;
 mod task_attachments;

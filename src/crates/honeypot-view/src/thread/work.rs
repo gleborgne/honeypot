@@ -9,7 +9,7 @@ use super::background::BackgroundLine;
 use super::session::Note;
 use super::talk::Hit;
 use super::tool_line::{ToolLine, tool_line};
-use crate::viewmodel;
+use crate::{accounts, viewmodel};
 
 /// One block of the work of an agent, oldest first. `seq` is its place in the journal.
 #[derive(Debug, Clone, PartialEq)]
@@ -201,11 +201,14 @@ pub(super) fn block(entry: &TranscriptEntry, roots: &[String]) -> Option<Work> {
         },
         TranscriptItem::TurnStopped => note(Note::Stopped),
         TranscriptItem::SignedOut => note(Note::SignedOut),
+        TranscriptItem::OutOfCredit { harness, account } => note(Note::OutOfCredit(
+            accounts::worked_under(*harness, account.as_ref()),
+        )),
         TranscriptItem::Compacted {
             tokens_before,
             tokens_after,
         } => note(Note::Compacted(tokens_before.zip(*tokens_after))),
-        // Said by what it changes: `talk` knows the settings before.
+        // Said by what they change: `talk` knows the settings and the account before.
         TranscriptItem::SettingsChanged { .. }
         | TranscriptItem::TurnCompleted
         | TranscriptItem::SessionStarted { .. } => return None,

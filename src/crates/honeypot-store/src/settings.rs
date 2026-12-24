@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use honeypot_core::limits::DEFAULT_WARN_FROM;
 use honeypot_core::{DigestTime, HarnessKind, StallThresholds};
 use serde::{Deserialize, Serialize};
 
@@ -202,6 +203,8 @@ pub struct MachineSettings {
     pub stall_alerts: StallAlertSettings,
     /// The concierge and its daily digest (spec §17).
     pub concierge: ConciergeSettings,
+    /// Share used of a subscription limit from which the app warns, in percent (spec §14).
+    pub limits_warn_from: u8,
 }
 
 impl Default for MachineSettings {
@@ -215,6 +218,7 @@ impl Default for MachineSettings {
             long_wait_minutes: Some(15),
             stall_alerts: StallAlertSettings::default(),
             concierge: ConciergeSettings::default(),
+            limits_warn_from: DEFAULT_WARN_FROM,
         }
     }
 }
@@ -254,6 +258,8 @@ pub enum SettingsError {
     StallAlerts(String),
     #[error("invalid concierge setting `{0}`")]
     Concierge(String),
+    #[error("the subscription warning must start between 1 and 100 percent")]
+    LimitsWarnFrom,
 }
 
 impl SettingsError {
@@ -268,6 +274,7 @@ impl SettingsError {
             Self::RootNotAbsolute => "invalid_root",
             Self::StallAlerts(_) => "invalid_stall_alerts",
             Self::Concierge(_) => "invalid_concierge_settings",
+            Self::LimitsWarnFrom => "invalid_limits_warn_from",
         }
     }
 }
@@ -320,12 +327,7 @@ impl MachineSettings {
             path: path.clone(),
             source,
         };
-        std::fs::create_dir_all(layout.root()).map_err(write)?;
-        let mut text = serde_json::to_string_pretty(self).unwrap_or_default();
-        text.push('\n');
-        let temp = path.with_extension("json.tmp");
-        std::fs::write(&temp, text).map_err(write)?;
-        std::fs::rename(&temp, &path).map_err(write)
+        crate::write_json(&path, self).map_err(write)
     }
 
     /// Rejects values the apps cannot use.
@@ -353,6 +355,9 @@ impl MachineSettings {
             && !(1..=MAX_LONG_WAIT_MINUTES).contains(&minutes)
         {
             return Err(SettingsError::LongWait);
+        }
+        if !(1..=100).contains(&self.limits_warn_from) {
+            return Err(SettingsError::LimitsWarnFrom);
         }
         self.stall_alerts.validate()?;
         self.concierge.validate()

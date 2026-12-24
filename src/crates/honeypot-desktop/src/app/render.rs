@@ -4,9 +4,9 @@ use gpui_kit::*;
 
 use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
 use crate::screens::{
-    add_folder, agents, board, chats, close_task, cockpit, concierge, config, decision_queue,
-    delete_task, global_settings, launch, lifecycle, new_task, onboarding, orchestrations,
-    projects, remove_project, review, settings, sign_in, thread,
+    accounts, add_folder, agents, board, chats, close_task, cockpit, concierge, config,
+    decision_queue, delete_task, global_settings, launch, lifecycle, new_task, onboarding,
+    orchestrations, projects, remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::ServiceState;
 use crate::window_bar;
@@ -83,6 +83,10 @@ impl Render for Shell {
                 let page = global_settings::render(self, window, cx);
                 config::render(self, page, window, cx)
             }
+            Route::Accounts => {
+                let page = accounts::render(self, cx);
+                config::render(self, page, window, cx)
+            }
             Route::Shortcuts => {
                 let page = crate::screens::shortcuts::render(self, cx);
                 config::render(self, page, window, cx)
@@ -115,6 +119,10 @@ impl Render for Shell {
         if self.points.docked() {
             root = root.child(crate::screens::points::render(self, window, cx));
         }
+        if !self.startup.ready {
+            root = root.children(super::status_bar::render(self, cx));
+            root = root.children(super::status_bar::details(self, window, cx));
+        }
         if self.project_menu {
             // The menu itself is drawn by the filter button, above this.
             root = root.child(
@@ -138,6 +146,7 @@ impl Render for Shell {
         });
         root = root.children(settings::render_dialog(self, cx));
         root = root.children(crate::screens::prepare::dialog::render(self, window, cx));
+        root = root.children(crate::screens::accounts::render_dialog(self, cx));
         if self.remove_project.is_some() {
             root = root.child(remove_project::render(self, cx));
         }

@@ -5,6 +5,8 @@ use gpui_kit::*;
 
 use super::{ChatsState, Drawer, stop_chat, task_from_chat, title};
 use crate::app::Shell;
+use crate::screens::account_choice::{self, Work};
+use crate::screens::pickers::Menu;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -18,12 +20,13 @@ const ONE_LINE: f32 = 800.;
 
 /// `width`: the room of the conversation.
 pub(super) fn heading(
-    st: &ChatsState,
+    shell: &Shell,
     detail: &ChatDetail,
     layout: ChatLayout,
     width: f32,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
+    let st = &shell.chats;
     let started = !detail.entries.is_empty() || detail.live.is_some();
     let (state_key, state_kind) = viewmodel::chat_state(detail.live.as_ref(), started);
     let engine = match &detail.conversation.effort {
@@ -101,6 +104,7 @@ pub(super) fn heading(
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(engine),
         )
+        .children(account(shell, detail, cx))
         .child(tag(tr(state_key), state_kind));
     let row = div().w_full().flex().items_center().gap_3();
     let mut header = div()
@@ -125,6 +129,13 @@ pub(super) fn heading(
         header = header.child(muted(tr("ui.chats.stopped")));
     }
     header.into_any_element()
+}
+
+/// Which account works, where the harness has several.
+fn account(shell: &Shell, detail: &ChatDetail, cx: &mut Context<Shell>) -> Option<Div> {
+    let quota = detail.conversation.quota.as_deref()?;
+    let work = Work::Chat(detail.summary.id.clone());
+    account_choice::picker(shell, Menu::ChatAccount, quota, work, cx)
 }
 
 /// The button that takes the place of the list of the chats: the project and how many it has.

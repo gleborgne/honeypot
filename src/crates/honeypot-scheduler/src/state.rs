@@ -35,6 +35,13 @@ impl QuotaKey {
     }
 }
 
+/// The default account of a harness.
+impl From<HarnessKind> for QuotaKey {
+    fn from(harness: HarnessKind) -> Self {
+        Self::harness(harness)
+    }
+}
+
 impl fmt::Display for QuotaKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.account {
@@ -395,6 +402,24 @@ impl Scheduler {
 
     pub fn is_paused(&self, quota: &QuotaKey) -> bool {
         self.paused.contains(quota)
+    }
+
+    /// The agents of `execution` that wait in the middle of their turn no longer count on
+    /// `from`: they would not come back while it is paused. Those that work leave it with their
+    /// session.
+    pub fn move_quota(&mut self, execution: &ExecutionId, from: &QuotaKey, to: &QuotaKey) {
+        for run in self.runs.values_mut() {
+            let waits = matches!(
+                run.state,
+                RunState::Yielded { .. } | RunState::Queued { resumed: true, .. }
+            );
+            if waits
+                && run.request.quota == *from
+                && run.request.execution.as_ref() == Some(execution)
+            {
+                run.request.quota = to.clone();
+            }
+        }
     }
 
     /// Queues a new request.

@@ -191,12 +191,13 @@ impl Engine {
         ctx.control.rewind(to, blocked)
     }
 
-    /// The quota of `harness` is back: paused executions resume.
+    /// The accounts of `harness` are worth another try: paused executions resume.
     pub fn restore_quota(&self, harness: HarnessKind) {
-        self.services
-            .scheduler
-            .restore_quota(&QuotaKey::harness(harness));
-        self.services.quota.restore(harness);
+        let scheduler = &self.services.scheduler;
+        scheduler.restore_quota(&QuotaKey::harness(harness));
+        for account in self.services.quota.restore_all(harness) {
+            scheduler.restore_quota(&account);
+        }
     }
 
     /// State of a live execution.

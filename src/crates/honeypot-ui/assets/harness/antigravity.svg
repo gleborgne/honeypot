@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="legs" gradientUnits="userSpaceOnUse" x1="12" y1="2" x2="12" y2="22">
+      <stop offset="0" stop-color="#f7a01e"/>
+      <stop offset="0.28" stop-color="#ee5a3c"/>
+      <stop offset="0.5" stop-color="#8a6fd0"/>
+      <stop offset="0.68" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <linearGradient id="left" gradientUnits="userSpaceOnUse" x1="4.5" y1="11" x2="12.5" y2="9">
+      <stop offset="0" stop-color="#22b573"/>
+      <stop offset="0.45" stop-color="#7cbf3f" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#f7c51e" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="foot" gradientUnits="userSpaceOnUse" x1="12" y1="11" x2="12" y2="16.5">
+      <stop offset="0" stop-color="#3b82f6" stop-opacity="0"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <path id="arch" d="M12 1.6 C16.2 1.6 17.4 6 18.4 10.6 C19.3 14.7 20.4 18.4 22.7 20.7 C24 22.1 22.6 23.4 21 22.3 C16.4 19.2 16.4 13.4 12 13.4 C7.6 13.4 7.6 19.2 3 22.3 C1.4 23.4 0 22.1 1.3 20.7 C3.6 18.4 4.7 14.7 5.6 10.6 C6.6 6 7.8 1.6 12 1.6 Z"/>
+  </defs>
+  <use xlink:href="#arch" fill="url(#legs)"/>
+  <use xlink:href="#arch" fill="url(#left)"/>
+  <use xlink:href="#arch" fill="url(#foot)"/>
+</svg>

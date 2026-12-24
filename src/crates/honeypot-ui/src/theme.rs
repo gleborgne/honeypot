@@ -120,3 +120,8 @@ pub fn text_welcome() -> Pixels {
 
 /// Fixed row height of virtualized lists (log, diff).
 pub const ROW_HEIGHT: f32 = 20.0;
+
+/// The orange of the Claude logo: the same in every theme.
+pub fn claude_logo() -> Hsla {
+    rgb(0xd97757).into()
+}

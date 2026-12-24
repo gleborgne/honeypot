@@ -21,7 +21,7 @@ pub fn technical(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
             .flex_col()
             .gap(px(2.))
             .child(div().pb_1().child(section_label(tr("ui.cockpit.steps"))))
-            .children(rows.map(|(ix, step)| step_row(exec, ix, step, now)))
+            .children(rows.map(|(ix, step)| step_row(exec, ix, step, &shell.store.accounts, now)))
     });
     Some(
         div()

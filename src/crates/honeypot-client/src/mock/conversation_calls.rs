@@ -1,4 +1,4 @@
-//! The commands on the demo's conversations, and its sign-in.
+//! The commands on the demo's conversations.
 
 use std::collections::HashMap;
 
@@ -16,7 +16,6 @@ pub(super) struct Demo {
     settings: HashMap<String, SessionSettings>,
     /// Agents whose turn the human stopped.
     stopped: Vec<String>,
-    sign_in: SignInFlow,
 }
 
 impl Demo {
@@ -69,6 +68,8 @@ pub(super) fn conversation(
         } else {
             ContextUse::default()
         },
+        // Told when it is read: the accounts of the demo change.
+        quota: None,
     }
 }
 
@@ -322,69 +323,6 @@ impl ConversationClient for MockClient {
     }
 }
 
-/// The demo never opens a browser: its sign-in asks for a code, and any code will do.
-impl SignInClient for MockClient {
-    fn sign_in(&self, harness: &str) -> ClientResult<SignInStatus> {
-        if harness != "claude" {
-            return Err(refused("sign_in_unsupported"));
-        }
-        let flow = self.lock().conversations.sign_in.clone();
-        // Signed in until a sign-in is asked, and again once it is done.
-        let signed_in = matches!(flow.state, SignInState::Idle | SignInState::Succeeded);
-        Ok(SignInStatus {
-            signed_in: Some(signed_in),
-            can_sign_in: true,
-            waiting_agents: if signed_in { 0 } else { 2 },
-            flow,
-            ..SignInStatus::default()
-        })
-    }
-
-    fn start_sign_in(&self, harness: &str) -> ClientResult<SignInStatus> {
-        if self.sign_in(harness)?.flow.state == SignInState::Running {
-            return Err(refused("sign_in_running"));
-        }
-        self.end_sign_in(SignInFlow {
-            state: SignInState::Running,
-            url: Some("https://example.com/sign-in".into()),
-            needs_code: true,
-        });
-        self.sign_in(harness)
-    }
-
-    fn submit_sign_in_code(&self, harness: &str, code: &str) -> ClientResult<()> {
-        if self.sign_in(harness)?.flow.state != SignInState::Running {
-            return Err(refused("no_sign_in"));
-        }
-        if code.trim().is_empty() {
-            return Err(refused("invalid_code"));
-        }
-        self.end_sign_in(SignInFlow {
-            state: SignInState::Succeeded,
-            ..SignInFlow::default()
-        });
-        Ok(())
-    }
-
-    fn cancel_sign_in(&self, harness: &str) -> ClientResult<()> {
-        if self.sign_in(harness)?.flow.state == SignInState::Running {
-            self.end_sign_in(SignInFlow {
-                state: SignInState::Cancelled,
-                ..SignInFlow::default()
-            });
-        }
-        Ok(())
-    }
-}
-
-impl MockClient {
-    fn end_sign_in(&self, flow: SignInFlow) {
-        let mut s = self.lock();
-        s.conversations.sign_in = flow;
-        s.changed();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::{LIVE_TASK, exec_id};
@@ -483,18 +421,5 @@ mod tests {
         let after = client.transcript(&execution, &busy.agent).unwrap();
         assert_eq!(after.conversation.settings, settings);
         assert_eq!(after.conversation.model.as_deref(), Some("opus"));
-    }
-
-    #[test]
-    fn the_demo_signs_in_with_any_code() {
-        let client = MockClient::new();
-        client.start_sign_in("claude").unwrap();
-        assert_eq!(code(client.start_sign_in("claude")), "sign_in_running");
-        client.submit_sign_in_code("claude", "abc").unwrap();
-        assert_eq!(
-            client.sign_in("claude").unwrap().flow.state,
-            SignInState::Succeeded
-        );
-        assert_eq!(code(client.sign_in("codex")), "sign_in_unsupported");
     }
 }

@@ -130,6 +130,9 @@ pub fn mock_setups(screen: Option<&str>) -> BTreeMap<String, Stage> {
 /// The dialog demos this module opens itself, with the screen they open on.
 const OWN: &[(&str, &str)] = &[
     ("dialog-close-task", "cockpit"),
+    ("gauge", "board"),
+    // A task whose account has nothing left, and the accounts that can take over.
+    ("task-out-of-credit", "cockpit"),
     ("dialog-close-task-report", "cockpit"),
     ("dialog-launch", "board"),
     ("dialog-launch-blocked", "board"),
@@ -309,6 +312,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 error: None,
             });
         }
+        "gauge" => crate::app::status_bar::demo(shell),
         "dialog-launch" => {
             shell.launch = Some(LaunchDialog::for_task(&TaskId::from(TO_DO), &shell.store));
         }
@@ -397,6 +401,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         // A task waiting for a permission, and a failed step: their card on the task screen.
         "task-waiting" => shell.open_task(&TaskId::from("t-dates"), window, cx),
         "task-failed-fix" => shell.open_task(&TaskId::from("t-cache"), window, cx),
+        "task-out-of-credit" => shell.open_task(&TaskId::from("t-docs"), window, cx),
         "task-not-started" => shell.open_task(&TaskId::from(TO_DO), window, cx),
         "task-activity" => {
             shell.open_details(&TaskId::from(RUNNING), Tab::Activity, window, cx);

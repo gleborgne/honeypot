@@ -62,6 +62,8 @@ pub struct LiveSession {
     pub queues_mid_turn: bool,
     /// Waits for the human to sign in to its harness; it goes on by itself then.
     pub signed_out: bool,
+    /// Its account has nothing left: it waits for the reset, or for another account.
+    pub out_of_credit: bool,
 }
 
 /// An agent of an execution that had a session (§6 "Mode chat").

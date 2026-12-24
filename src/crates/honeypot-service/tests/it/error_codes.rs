@@ -43,13 +43,11 @@ fn codes_in(text: &str) -> Vec<String> {
     out
 }
 
-/// The codes of `SettingsError::code` (sent as is by the settings route).
-fn settings_codes() -> Vec<String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../honeypot-store/src/settings.rs");
-    let text = std::fs::read_to_string(path).expect("read the store settings");
-    let start = text
-        .find("pub fn code(&self)")
-        .expect("SettingsError::code");
+/// The codes an error of the store gives itself (`fn code`), sent as they are.
+fn store_codes(file: &str) -> Vec<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../honeypot-store/src");
+    let text = std::fs::read_to_string(path.join(file)).expect("read the store");
+    let start = text.find("pub fn code(&self)").expect("the codes");
     let body = &text[start..];
     let body = &body[..body.find("\n    }\n").unwrap_or(body.len())];
     body.split("=> \"")
@@ -69,7 +67,8 @@ fn every_error_code_is_translated() {
     let mut codes: Vec<String> = files
         .iter()
         .flat_map(|f| codes_in(&std::fs::read_to_string(f).expect("read a source")))
-        .chain(settings_codes())
+        .chain(store_codes("settings.rs"))
+        .chain(store_codes("accounts.rs"))
         .collect();
     codes.sort();
     codes.dedup();

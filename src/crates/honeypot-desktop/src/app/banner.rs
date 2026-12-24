@@ -86,7 +86,7 @@ pub(crate) fn render(store: &Store, cx: &mut Context<Shell>) -> Option<Div> {
 }
 
 /// The reasons are written to follow a colon: alone, one starts with a capital.
-fn sentence(text: &str) -> String {
+pub(crate) fn sentence(text: &str) -> String {
     let mut letters = text.chars();
     let first = letters.next().map(char::to_uppercase);
     first.into_iter().flatten().chain(letters).collect()

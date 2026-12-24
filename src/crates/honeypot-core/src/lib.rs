@@ -3,6 +3,7 @@
 //! This crate depends on neither the UI, nor storage, nor any specific harness.
 //! All other crates build on it (spec §3: "UI-independent core").
 
+pub mod accounts;
 pub mod capabilities;
 pub mod command_line;
 pub mod commands;
@@ -14,6 +15,7 @@ pub mod groups;
 pub mod harness;
 pub mod ids;
 pub mod launch;
+pub mod limits;
 pub mod models;
 pub mod plan;
 pub mod projection;
@@ -22,6 +24,7 @@ pub mod session;
 pub mod stall;
 pub mod status;
 
+pub use accounts::AccountRef;
 pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
 pub use commands::SlashCommand;
 pub use concierge::{
@@ -32,18 +35,20 @@ pub use document::{
     ItemStatus, Progress,
 };
 pub use event::{
-    AgentMailSent, AnswerSource, Attachment, BackgroundCommand, BackgroundCommandChanged,
-    BackgroundKind, BackgroundStatus, EditedFile, EventEnvelope, EventPayload, ExecutionEvent,
-    FileChange, GateAnswered, GateOpened, GlobalEvent, HandCommit, HandEdits, HumanAnswer,
-    HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, NoteLines, NoteSide,
-    PermissionDecision, ProjectEvent, RepoEdits, RepoMark, ReviewNote, RunOrigin, SourceKind,
-    TaskEvent, TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
+    AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerSource, Attachment, BackgroundCommand,
+    BackgroundCommandChanged, BackgroundKind, BackgroundStatus, EditedFile, EventEnvelope,
+    EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent, HandCommit,
+    HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, NoteLines,
+    NoteSide, PermissionDecision, ProjectEvent, RepoEdits, RepoMark, ReviewNote, RunOrigin,
+    SourceKind, SwitchCause, TaskEvent, TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo,
+    WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, GroupId, ProjectId, RequestId, StepId, TaskId};
 pub use launch::LaunchEnd;
+pub use limits::{AccountLimits, LimitReading, LimitReport, LimitWindow};
 pub use plan::{PlanStatus, PlanStep};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use runs_on::RunsOn;

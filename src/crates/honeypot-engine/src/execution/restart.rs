@@ -13,8 +13,10 @@ use honeypot_core::{
 };
 use honeypot_harness::UserMessage;
 
+use crate::accounts::key_of;
 use crate::mailbox::InboxMessage;
 use crate::messages::load_images;
+use crate::scheduler::QuotaKey;
 use crate::tools::{AgentId, AgentStatus, Role, SubAgentResult};
 use crate::turns::Outgoing;
 use crate::unread::Sent;
@@ -31,13 +33,15 @@ pub(crate) struct Restart {
     pub session: Option<String>,
     /// Where its agents and its runs stand.
     pub facts: String,
+    /// The account that session is kept under.
+    pub account: Option<QuotaKey>,
     /// It was waiting for its agents: nothing to tell it before they finish.
     pub asleep: bool,
     /// The human had stopped its turn: it waits for their next message.
     pub waiting: bool,
     /// It had said or done something: it knows its instructions.
     pub heard: bool,
-    /// What its signed-out harness left without an answer.
+    /// What its harness, signed out or without credit, left without an answer.
     pub unanswered: Option<Outgoing>,
     /// Human messages it never read.
     pub messages: Vec<InboxMessage>,
@@ -65,6 +69,8 @@ pub(crate) struct Saved {
     /// Definition its last session ran: its own, or a quota fallback.
     pub running_as: Option<String>,
     pub session: Option<String>,
+    /// The account of its last session.
+    pub account: Option<QuotaKey>,
     pub last_message: Option<String>,
     last_error: Option<String>,
     heard: bool,
@@ -156,6 +162,7 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     progress: None,
                     running_as: None,
                     session: None,
+                    account: None,
                     last_message: None,
                     last_error: None,
                     heard: false,
@@ -185,13 +192,22 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                     s.label.clone_from(label);
                 }
             }),
-            ExecutionEvent::AgentSessionStarted { agent, name, .. } => {
+            ExecutionEvent::AgentSessionStarted {
+                agent,
+                name,
+                harness,
+                account,
+                handover,
+                ..
+            } => {
                 find(&mut out, agent, &mut |s| {
-                    if s.running_as.as_ref() != Some(name) {
-                        // The session of another harness means nothing to this one.
+                    // The session of another harness means nothing to this one, and one that
+                    // did not follow to this account is lost.
+                    if s.running_as.as_ref() != Some(name) || *handover {
                         s.session = None;
                         s.running_as = Some(name.clone());
                     }
+                    s.account = Some(key_of(*harness, account.as_ref()));
                 });
             }
             ExecutionEvent::HarnessSessionId {
@@ -368,6 +384,7 @@ fn restart_of(ctx: &ExecutionCtx, saved: &Saved, agents: &str) -> Restart {
     let dir = ctx.folder.run_attachments(&ctx.id);
     Restart {
         session: saved.session.clone(),
+        account: saved.account.clone(),
         facts,
         // The runs it waited for stopped: it has to start them again.
         asleep: saved.status == AgentStatus::Asleep && saved.session.is_some() && runs.is_none(),

@@ -50,38 +50,40 @@ pub struct GlobalSettingsState {
     root_error: Option<String>,
 }
 
+impl GlobalSettingsState {
+    pub fn saving(&self) -> bool {
+        self.saving
+    }
+}
+
+/// What the last save came to, beside the title of the page.
+pub(crate) fn save_status(shell: &Shell) -> Option<Div> {
+    let st = &shell.global;
+    if st.saving {
+        return Some(muted(tr("ui.global.saving")));
+    }
+    let (color, text) = match st.status.as_ref()? {
+        Ok(()) => (theme::SUCCESS_TEXT, tr("ui.global.saved")),
+        Err(e) => (theme::DANGER, e.clone().into()),
+    };
+    Some(
+        div()
+            .text_size(theme::text_secondary())
+            .text_color(c(color))
+            .child(text),
+    )
+}
+
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     if shell.global.health.is_none() && !shell.global.checking {
         check_harnesses(shell, window, cx);
     }
-    let st = &shell.global;
-    let status: Option<Div> = if st.saving {
-        Some(muted(tr("ui.global.saving")))
-    } else {
-        match &st.status {
-            Some(Ok(())) => Some(
-                div()
-                    .text_size(theme::text_secondary())
-                    .text_color(c(theme::SUCCESS_TEXT))
-                    .child(tr("ui.global.saved")),
-            ),
-            Some(Err(e)) => Some(
-                div()
-                    .text_size(theme::text_secondary())
-                    .text_color(c(theme::DANGER))
-                    .child(e.clone()),
-            ),
-            None => None,
-        }
-    };
-    let mut title = div()
+    let title = div()
         .flex()
         .items_baseline()
         .gap_3()
-        .child(page_title(tr("ui.global.title")));
-    if let Some(status) = status {
-        title = title.child(status);
-    }
+        .child(page_title(tr("ui.global.title")))
+        .children(save_status(shell));
     let mut page = div()
         .flex()
         .flex_col()

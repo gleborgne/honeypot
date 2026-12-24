@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use honeypot_process::{SpawnSpec, SupervisedChild, find_program};
+use honeypot_process::{SpawnSpec, SupervisedChild};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::ChildStdin;
 use tokio::sync::watch;
@@ -13,16 +13,6 @@ use crate::HarnessError;
 
 /// What a command gets to exit by itself, as it may be writing the sign-in.
 pub(crate) const GRACE: Duration = Duration::from_secs(5);
-
-/// The site a Codex sign-in address may lead to.
-const CODEX_SITES: &[&str] = &["https://auth.openai.com/"];
-
-/// Starts `codex login`: the browser comes back to it by itself, without any code to paste.
-pub fn start_codex() -> Result<SignIn, HarnessError> {
-    let program =
-        find_program("codex").ok_or_else(|| HarnessError::Spawn("codex: not found".into()))?;
-    SignIn::start(&SpawnSpec::new(program).arg("login"), CODEX_SITES)
-}
 
 /// Where a sign-in is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -147,6 +137,13 @@ mod tests {
         assert_eq!(
             sign_in_url("https://claude.ai.evil.com/oauth/authorize \n", SITES),
             None
+        );
+        let openai = "https://auth.openai.com/oauth/authorize?x=1";
+        let text = format!("navigate to:\n\n{openai}\n");
+        assert_eq!(sign_in_url(&text, SITES), None);
+        assert_eq!(
+            sign_in_url(&text, &["https://auth.openai.com/"]).as_deref(),
+            Some(openai)
         );
     }
 }

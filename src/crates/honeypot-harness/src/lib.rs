@@ -31,6 +31,7 @@
 //! ([`SessionSpec::session_dir`], in the data folder): never into the repository, the
 //! worktree or the home folder, and never as symlinks.
 
+pub mod account;
 pub mod acp;
 pub mod acp_agent;
 pub mod antigravity;
@@ -56,8 +57,8 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
 pub use honeypot_core::{
-    BackgroundCommand, BackgroundKind, BackgroundStatus, ContextUse, McpServer, McpTransport,
-    PlanStatus, PlanStep, SessionControls, SlashCommand, ToolSelection,
+    BackgroundCommand, BackgroundKind, BackgroundStatus, ContextUse, LimitReport, McpServer,
+    McpTransport, PlanStatus, PlanStep, SessionControls, SlashCommand, ToolSelection,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -86,6 +87,9 @@ pub struct SessionSpec {
     /// Harness session identifier to resume.
     #[serde(default)]
     pub resume: Option<String>,
+    /// The session to resume began under another account ([`account::carry`] brought it).
+    #[serde(default)]
+    pub other_account: bool,
     /// Extra environment variables (e.g. MCP session token).
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -166,6 +170,7 @@ impl Default for SessionSpec {
             system_prompt: None,
             mcp_config: None,
             resume: None,
+            other_account: false,
             env: BTreeMap::new(),
             user_settings: true,
             session_dir: None,
@@ -228,6 +233,10 @@ pub enum HarnessEvent {
     QuotaExhausted {
         #[serde(default)]
         resets_at: Option<Timestamp>,
+    },
+    /// What is left of the subscription, read along the way. Never written to a journal.
+    Limits {
+        report: LimitReport,
     },
     /// The turn ended because of [`HarnessSession::interrupt`]. The `unread` last messages
     /// sent never reached the agent.
@@ -337,6 +346,13 @@ pub trait Harness: Send + Sync {
     async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
         let _ = spec;
         Err(HarnessError::Unsupported("list its commands".into()))
+    }
+
+    /// What is left of the subscription of the account `spec` starts (its `env`), as the
+    /// harness itself says it. Never an LLM call, and never read from the sign-in files.
+    async fn limits(&self, spec: SessionSpec) -> Result<LimitReport, HarnessError> {
+        let _ = spec;
+        Err(HarnessError::Unsupported("give its limits".into()))
     }
 }
 

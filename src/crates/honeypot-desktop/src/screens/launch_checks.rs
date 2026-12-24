@@ -7,6 +7,7 @@ use honeypot_core::{ExecutionStatus, LaunchEnd, ProjectId, TaskId};
 
 use crate::app::Shell;
 use crate::screens::pickers::Place;
+use crate::screens::{gauge, launch, prepare};
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -125,12 +126,20 @@ pub fn view(shell: &Shell, subject: Option<&Subject>, cx: &mut Context<Shell>) -
             cx,
         ))
         .children(open.then(|| steps(subject, checks::step_rows(&preview, end))));
-    let paused = checks::paused(&preview);
+    let paused = checks::paused(&preview, &shell.store.accounts);
+    // These two know the task to plan, and what is chosen for it.
+    let later: Option<gauge::Later> = match (subject.place, &gate) {
+        (Place::Launch, Gate::Open(_)) => Some(launch::later),
+        (Place::Prepare, Gate::Open(_)) => Some(prepare::later),
+        _ => None,
+    };
+    let levels = gauge::launch_lines(shell, &preview, later, cx);
     Some(
         view.children(in_place(&preview, subject.question.mode))
             .children(
                 paused.map(|text| line(AppIcon::StateWaitingSlot, theme::TEXT_SUBTLE, text.into())),
-            ),
+            )
+            .children(levels),
     )
 }
 

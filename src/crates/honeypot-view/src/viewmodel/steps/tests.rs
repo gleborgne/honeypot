@@ -68,11 +68,14 @@ fn steps_say_who_works_on_them_and_why_they_wait() {
     assert_eq!(main.as_deref(), Some("sup · claude · opus"));
     assert!(calls.unwrap().contains("dev"));
     assert_eq!(step_agents_text(&[]), (None, None));
-    let text = queue_text(&QueuedStep {
-        step: None,
-        quota: "codex".into(),
-        reason: QueueReason::HarnessLimit(3),
-    });
-    assert!(text.contains("codex") && text.contains('3'), "{text}");
+    let text = queue_text(
+        &QueuedStep {
+            step: None,
+            quota: "codex".into(),
+            reason: QueueReason::HarnessLimit(3),
+        },
+        &honeypot_core::accounts::AccountsView::default(),
+    );
+    assert!(text.contains("Codex") && text.contains('3'), "{text}");
     assert!(format_duration(130).contains('2'));
 }

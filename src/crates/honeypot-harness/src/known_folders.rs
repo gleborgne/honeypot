@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use honeypot_core::HarnessKind;
 
-use crate::claude::home_dir;
+use crate::account::home_dir;
 
 /// Newest conversations of Codex looked at: older ones only repeat the same folders.
 const CODEX_SESSIONS: usize = 300;

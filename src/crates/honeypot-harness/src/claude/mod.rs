@@ -135,11 +135,11 @@
 //! - On Windows the binary must be resolvable as an `.exe` (the native installer's
 //!   `claude.exe`); a `.cmd` shim needs an explicit full path to a real executable.
 
-mod account;
 mod background;
 mod capabilities;
 mod commands;
 mod control;
+mod limits;
 mod parse;
 mod session;
 mod signed_out;
@@ -151,16 +151,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::hides_honeypot_tools;
-use honeypot_core::{HarnessKind, SessionControls, SlashCommand, ToolSelection};
+use honeypot_core::{HarnessKind, LimitReport, SessionControls, SlashCommand, ToolSelection};
 use serde_json::{Value, json};
 
 use crate::{Harness, HarnessError, HarnessSession, OwnMeans, SessionSpec, UserMessage};
 use capabilities::skills_root;
 use session::ClaudeSession;
 
-pub use crate::sign_in::{SignIn, SignInProgress};
-pub use account::ClaudeAccount;
-pub(crate) use account::home_dir;
 pub use capabilities::{claude_mcp_entry, install_session_skills, merged_mcp_config, skills_dir};
 pub use parse::{Parser as StreamParser, is_replayed_user_message};
 pub use signed_out::{env_is_set, external_auth, is_yes};
@@ -320,6 +317,9 @@ impl ClaudeHarness {
         if let Some(id) = &spec.resume {
             flag("--resume", id);
         }
+        if spec.resume.is_some() && spec.other_account {
+            args.push("--allow-account-switch".into());
+        }
         if config.include_partial_messages {
             args.push("--include-partial-messages".into());
         }
@@ -348,6 +348,10 @@ impl Harness for ClaudeHarness {
 
     async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
         commands::list(&self.config, spec).await
+    }
+
+    async fn limits(&self, spec: SessionSpec) -> Result<LimitReport, HarnessError> {
+        limits::read(&self.config, spec).await
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

@@ -11,6 +11,7 @@ use crate::error::EngineError;
 use crate::execution::agent::{STOP_TURN_LIMIT, until};
 use crate::mailbox::InboxMessage;
 use crate::messages::{journal_result, store_pictures};
+use crate::scheduler::QuotaKey;
 use crate::sync::lock;
 use crate::turns::{Asked, Outgoing, difference, wanted};
 
@@ -24,13 +25,34 @@ pub(super) enum End {
     Reopen(Outgoing),
     /// The harness is signed out; what had no answer.
     SignedOut(Outgoing),
+    /// Nothing is left of the account; what to go on with.
+    Exhausted(Outgoing),
+    /// The conversation did not follow to the account; what a new session has to answer.
+    Lost(Outgoing),
+}
+
+/// What a session of a chat starts with.
+pub(super) struct SessionStart<'a> {
+    pub applied: LiveSettings,
+    pub account: &'a QuotaKey,
+    /// Its conversation comes from another account.
+    pub carried: bool,
+    /// To tell it before anything else.
+    pub note: Option<Outgoing>,
+    pub opening: Option<Outgoing>,
 }
 
 struct Player<'a> {
     ctx: &'a ChatCtx,
     session: &'a mut dyn HarnessSession,
     session_id: &'a mut Option<String>,
+    /// The account it works under.
+    account: &'a QuotaKey,
+    /// Its conversation comes from another account, and it said nothing yet.
+    carried: bool,
     asked: Asked,
+    /// It said or did something in the running turn.
+    turn_heard: bool,
     /// Model and effort the session runs with.
     applied: LiveSettings,
     /// The settings only apply to a new process.
@@ -45,20 +67,22 @@ pub(super) async fn play(
     ctx: &ChatCtx,
     session: &mut dyn HarnessSession,
     session_id: &mut Option<String>,
-    applied: LiveSettings,
-    opening: Option<Outgoing>,
+    start: SessionStart<'_>,
 ) -> Result<End, EngineError> {
     let mut player = Player {
         ctx,
         session,
         session_id,
+        account: start.account,
+        carried: start.carried,
         asked: Asked::default(),
-        applied,
+        turn_heard: false,
+        applied: start.applied,
         reopen: false,
         stopping: None,
-        carry: None,
+        carry: start.note,
     };
-    let mut end = match opening {
+    let mut end = match start.opening {
         Some(opening) => player.next(opening).await?,
         None => None,
     };
@@ -169,6 +193,13 @@ impl Player<'_> {
     /// Starts a turn, in this process when it can.
     async fn next(&mut self, next: Outgoing) -> Result<Option<End>, EngineError> {
         self.apply_settings().await?;
+        if self
+            .ctx
+            .chosen()
+            .is_some_and(|chosen| chosen != *self.account)
+        {
+            self.reopen = true;
+        }
         let next = next.after(self.carry.take());
         if !self.reopen {
             match self.session.send(next.message()).await {
@@ -177,11 +208,13 @@ impl Player<'_> {
                         self.ctx.delivered(message.id.clone())?;
                     }
                     self.asked.push(next);
+                    self.turn_heard = false;
                     self.ctx.inbox.begin_turn();
                     // What came while nothing ran may go to this turn.
                     self.ctx.inbox.nudge();
                     return Ok(None);
                 }
+                Err(_) if self.carried => return Ok(Some(End::Lost(next))),
                 Err(e) => {
                     for message in &next.humans {
                         self.ctx
@@ -214,6 +247,9 @@ impl Player<'_> {
     fn gone(&mut self, reason: String) -> Result<Option<End>, EngineError> {
         if self.stopping.is_some() {
             self.stopped(self.unread())?;
+        } else if self.carried {
+            tracing::warn!(chat = %self.ctx.spec.chat, reason, "the conversation did not follow");
+            return Ok(Some(End::Lost(self.asked.take_all().unwrap_or_default())));
         } else {
             self.ctx.error(reason);
         }
@@ -228,6 +264,16 @@ impl Player<'_> {
     async fn on_event(&mut self, event: HarnessEvent) -> Result<Option<End>, EngineError> {
         let ctx = self.ctx;
         let agent = CHAT_AGENT.to_owned();
+        if matches!(
+            event,
+            HarnessEvent::Message { .. }
+                | HarnessEvent::Image { .. }
+                | HarnessEvent::ToolCall { .. }
+                | HarnessEvent::TurnCompleted { .. }
+        ) {
+            self.turn_heard = true;
+            self.carried = false;
+        }
         match event {
             HarnessEvent::SessionStarted { session_id: id } => {
                 if self.session_id.as_ref() != Some(&id) {
@@ -338,8 +384,20 @@ impl Player<'_> {
                 let unanswered = self.asked.take_all().unwrap_or_default();
                 return Ok(Some(End::SignedOut(unanswered)));
             }
+            HarnessEvent::Limits { report } => {
+                if let Some(host) = &ctx.accounts {
+                    host.limits_read(self.account, report);
+                }
+            }
             HarnessEvent::QuotaExhausted { .. } => {
-                return self.gone("the quota of the chat harness is exhausted".to_owned());
+                if ctx.inbox.is_stop_asked() {
+                    self.stopped(0)?;
+                    return Ok(None);
+                }
+                ctx.withdraw_requests();
+                let unread = self.unread();
+                let unanswered = self.asked.take_cut(self.turn_heard, unread);
+                return Ok(Some(End::Exhausted(unanswered)));
             }
             HarnessEvent::Error { message } => return self.gone(message),
             HarnessEvent::Exited { code } => {

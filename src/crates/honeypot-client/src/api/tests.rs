@@ -630,8 +630,9 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
         "settings": { "mode": "edit_freely", "model": "opus" },
         "full_access": true,
         "context": { "tokens": 1200 },
+        "quota": "claude/work",
         "live": { "busy": true, "accepts_images": true, "queues_mid_turn": false,
-                  "model": "opus", "effort": null, "signed_out": true }
+                  "model": "opus", "effort": null, "signed_out": true, "out_of_credit": true }
     }))
     .unwrap();
     let session = agent_session(session);
@@ -656,6 +657,7 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
                 tokens: Some(1200),
                 window: None,
             },
+            quota: Some("claude/work".into()),
         }
     );
     assert_eq!(session.agent, "dev-1");
@@ -667,6 +669,7 @@ fn sessions_and_transcripts_are_read_and_unknown_entries_skipped() {
             accepts_images: true,
             queues_mid_turn: false,
             signed_out: true,
+            out_of_credit: true,
         })
     );
 

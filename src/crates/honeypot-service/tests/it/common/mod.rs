@@ -139,6 +139,8 @@ impl Env {
         config.addr = SocketAddr::from(([127, 0, 0, 1], 0));
         config.harnesses = HarnessSetup::Custom(registry);
         config.watch_root = false;
+        // Never the sign-ins of the machine that runs the tests.
+        config.sign_in.logins.clear();
         config.snapshots = SnapshotPolicy {
             every: 200,
             keep: 3,

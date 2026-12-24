@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use honeypot_core::projection::AccountsInUse;
 use honeypot_core::{
     ChatId, ExecutionEvent, HarnessKind, ProjectId, SessionControls, SessionSettings,
     SettingsChange, projection,
@@ -20,17 +21,18 @@ use crate::unread::Sent;
 use super::{CHAT_AGENT, ChatCtx, ChatEvent, ChatSpec, step};
 
 /// The journal of a chat that does not run.
-struct Closed<'a> {
+pub(super) struct Closed<'a> {
     engine: &'a Engine,
     project: &'a ProjectId,
     chat: &'a ChatId,
     log: EventLog<ExecutionEvent>,
     sent: Sent,
     settings: SessionSettings,
+    pub(super) accounts: AccountsInUse,
 }
 
 impl Closed<'_> {
-    fn append(&mut self, event: ExecutionEvent) -> Result<(), EngineError> {
+    pub(super) fn append(&mut self, event: ExecutionEvent) -> Result<(), EngineError> {
         let envelope = self.log.append(event)?;
         let _ = self.engine.services.chats.events.send(ChatEvent {
             project: self.project.clone(),
@@ -63,7 +65,7 @@ impl Engine {
     }
 
     /// The same, creating the journal of a chat nobody wrote to yet.
-    fn open_closed_chat<'a>(
+    pub(super) fn open_closed_chat<'a>(
         &'a self,
         project: &'a ProjectId,
         chat: &'a ChatId,
@@ -76,6 +78,7 @@ impl Engine {
             log,
             sent: Sent::of(&events, CHAT_AGENT),
             settings: projection::agent_settings(&events, CHAT_AGENT),
+            accounts: AccountsInUse::of(&events),
         })
     }
 

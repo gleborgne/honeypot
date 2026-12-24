@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use honeypot_core::ProjectId;
+use honeypot_core::{ExecutionId, ProjectId};
 use tokio::sync::oneshot;
 
 use super::check_lock::{CheckLockTable, CheckTicket};
@@ -119,6 +119,11 @@ impl SchedulerHandle {
         self.update(|core| {
             core.restore_quota(quota);
         });
+    }
+
+    /// See [`Scheduler::move_quota`].
+    pub fn move_quota(&self, execution: &ExecutionId, from: &QuotaKey, to: &QuotaKey) {
+        self.update(|core| core.move_quota(execution, from, to));
     }
 
     pub fn queued(&self) -> Vec<QueuedAgent> {

@@ -143,6 +143,7 @@ pub(crate) fn switch_row(label: &'static str, help: &'static str, switch: Statef
                 .flex()
                 .flex_col()
                 .flex_1()
+                .min_w_0()
                 .child(div().font_weight(FontWeight::MEDIUM).child(tr(label)))
                 .child(muted(tr(help))),
         )

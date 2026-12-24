@@ -118,6 +118,8 @@ impl Running {
         config.addr = SocketAddr::from(([127, 0, 0, 1], 0));
         config.harnesses = HarnessSetup::Custom(registry);
         config.watch_root = false;
+        // Never the sign-ins of the machine that runs the tests.
+        config.sign_in.logins.clear();
 
         let (ready_tx, ready_rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
@@ -517,9 +519,9 @@ fn commands_a_conversation(client: &HttpClient, chat: &honeypot_core::ChatId) {
         "message_delivered"
     );
 
-    // Never `claude` here: this service would ask the CLI of this machine.
-    assert_eq!(code(client.sign_in("codex")), "sign_in_unsupported");
-    assert_eq!(code(client.start_sign_in("codex")), "sign_in_unsupported");
+    // The service of these tests knows no sign-in: it never asks a CLI of this machine.
+    assert_eq!(code(client.sign_in("claude")), "sign_in_unsupported");
+    assert_eq!(code(client.start_sign_in("claude")), "sign_in_unsupported");
 }
 
 #[test]

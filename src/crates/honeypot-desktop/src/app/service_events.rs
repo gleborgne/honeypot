@@ -81,6 +81,7 @@ impl Shell {
             | Route::Decisions
             | Route::Projects
             | Route::GlobalSettings
+            | Route::Accounts
             | Route::Shortcuts
             | Route::Appearance => {}
         }

@@ -33,7 +33,8 @@ use crate::scheduler::{CheckLocks, SchedulerHandle, SchedulerLimits};
 use crate::sync::lock;
 use crate::tools::EngineTools;
 
-use ctx::{QuotaBoard, Services};
+use crate::quota::QuotaBoard;
+use ctx::Services;
 
 pub use agent::Left;
 pub use at_rest::{AtRest, at_rest};
@@ -179,6 +180,7 @@ impl Engine {
             chats: Default::default(),
             runs: std::sync::RwLock::new(None),
             documents: std::sync::RwLock::new(None),
+            accounts: std::sync::RwLock::new(None),
             concierge: std::sync::RwLock::new(None),
         });
         if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {

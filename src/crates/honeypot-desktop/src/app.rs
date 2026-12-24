@@ -27,6 +27,7 @@ mod navigation;
 mod projects;
 mod render;
 mod service_events;
+pub mod status_bar;
 
 // App-wide keyboard shortcuts (DESIGN.md "Keyboard"). Bound in `bind_keys`, handled on the
 // shell root, so they work from every screen.
@@ -92,6 +93,7 @@ impl NavTarget {
             Route::Projects => Self::Projects,
             Route::Settings
             | Route::GlobalSettings
+            | Route::Accounts
             | Route::Shortcuts
             | Route::Appearance
             | Route::Agents
@@ -125,6 +127,8 @@ pub enum Route {
     Settings,
     /// Settings of the machine: root folder, language, notifications, harnesses.
     GlobalSettings,
+    /// The accounts of the harnesses, and what is left of them.
+    Accounts,
     Shortcuts,
     /// The look of the app: its theme.
     Appearance,
@@ -163,6 +167,7 @@ impl Route {
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "shortcuts" => Self::Shortcuts,
             "global-settings" => Self::GlobalSettings,
+            "accounts" => Self::Accounts,
             "appearance" | "appearance-themes" => Self::Appearance,
             "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
                 Self::Concierge
@@ -208,6 +213,8 @@ pub struct Shell {
     /// The groups unfolded in the menu that shows the tree: none when it opens.
     pub picker_unfolded: HashSet<GroupId>,
     pub sign_in: sign_in::SignInBar,
+    /// The dialog of the Accounts page.
+    pub accounts: Option<crate::screens::accounts::Dialog>,
     pub cockpit: cockpit::CockpitState,
     pub thread: thread::ThreadState,
     pub board: board::BoardState,
@@ -240,6 +247,7 @@ pub struct Shell {
     /// First launch, connection and failed start screens.
     pub startup: onboarding::StartupState,
     pub global: global_settings::GlobalSettingsState,
+    pub status_bar: status_bar::StatusBar,
     pub appearance: appearance::AppearanceState,
     /// An image of a conversation shown large, over the screen.
     pub lightbox: Option<Arc<Image>>,
@@ -286,6 +294,7 @@ impl Shell {
             picker_search: link_picker::search_box(window, cx),
             picker_unfolded: HashSet::new(),
             sign_in: sign_in::SignInBar::default(),
+            accounts: None,
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),
             board: board::BoardState::default(),
@@ -310,6 +319,7 @@ impl Shell {
             service,
             startup: onboarding::StartupState::new(window, cx),
             global: global_settings::GlobalSettingsState::default(),
+            status_bar: status_bar::StatusBar::new(),
             appearance: appearance::AppearanceState::default(),
             lightbox: None,
             description: crate::screens::description::DescriptionState::new(window, cx),
@@ -368,7 +378,10 @@ impl Shell {
     ///
     /// A new dialog adds one line here, so Esc closes it too.
     pub fn close_top_dialog(&mut self, cx: &App) -> bool {
-        if self.open_menu.take().is_some() || std::mem::take(&mut self.project_menu) {
+        if self.open_menu.take().is_some()
+            || std::mem::take(&mut self.project_menu)
+            || self.status_bar.close()
+        {
             return true;
         }
         if self.thread.quitting.take().is_some()
@@ -429,6 +442,7 @@ impl Shell {
         if matches!(self.route, Route::Agents) && agents::close_dialog(self)
             || matches!(self.route, Route::Orchestrations) && orchestrations::close_dialog(self)
             || settings::close_dialog(self, cx)
+            || crate::screens::accounts::close_dialog(self)
             || self.launch.take().is_some()
         {
             return true;

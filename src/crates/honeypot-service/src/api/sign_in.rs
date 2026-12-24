@@ -1,15 +1,16 @@
-//! `/harnesses/{harness}/sign-in`: only Claude Code signs in through HoneyPot.
+//! `/harnesses/{quota}/sign-in`: the harnesses that sign in through HoneyPot, for each account
+//! (`claude`, `claude%2Fwork`).
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use honeypot_core::HarnessKind;
 use serde::Deserialize;
 
 use super::ApiJson;
+use super::accounts::quota_key;
 use crate::AppState;
-use crate::error::{ApiError, ApiResult};
+use crate::error::ApiResult;
 use crate::sign_in::SignInStatus;
 
 pub fn routes() -> Router<AppState> {
@@ -21,35 +22,21 @@ pub fn routes() -> Router<AppState> {
         .route("/harnesses/{quota}/sign-in/code", post(submit_code))
 }
 
-fn check(harness: String) -> ApiResult<()> {
-    match serde_json::from_value(serde_json::Value::String(harness.clone())) {
-        Ok(HarnessKind::Claude) => Ok(()),
-        Ok(_) => Err(ApiError::invalid(
-            "sign_in_unsupported",
-            format!("{harness} has its own sign-in"),
-        )),
-        Err(_) => Err(ApiError::not_found(
-            "unknown_harness",
-            format!("no harness {harness:?}"),
-        )),
-    }
-}
-
 async fn status(
     State(state): State<AppState>,
-    Path(harness): Path<String>,
+    Path(quota): Path<String>,
 ) -> ApiResult<Json<SignInStatus>> {
-    check(harness)?;
-    Ok(Json(state.sign_in.status().await))
+    Ok(Json(state.sign_in.status(&quota_key(&quota)?).await?))
 }
 
 async fn start(
     State(state): State<AppState>,
-    Path(harness): Path<String>,
+    Path(quota): Path<String>,
 ) -> ApiResult<(StatusCode, Json<SignInStatus>)> {
-    check(harness)?;
-    state.sign_in.start()?;
-    Ok((StatusCode::ACCEPTED, Json(state.sign_in.status().await)))
+    let account = quota_key(&quota)?;
+    state.sign_in.start(&account)?;
+    let status = state.sign_in.status(&account).await?;
+    Ok((StatusCode::ACCEPTED, Json(status)))
 }
 
 #[derive(Deserialize)]
@@ -59,19 +46,17 @@ struct CodeBody {
 
 async fn submit_code(
     State(state): State<AppState>,
-    Path(harness): Path<String>,
+    Path(quota): Path<String>,
     ApiJson(body): ApiJson<CodeBody>,
 ) -> ApiResult<StatusCode> {
-    check(harness)?;
-    state.sign_in.submit_code(&body.code).await?;
+    let account = quota_key(&quota)?;
+    state.sign_in.submit_code(&account, &body.code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn cancel(
-    State(state): State<AppState>,
-    Path(harness): Path<String>,
-) -> ApiResult<StatusCode> {
-    check(harness)?;
-    state.sign_in.cancel().await;
+async fn cancel(State(state): State<AppState>, Path(quota): Path<String>) -> ApiResult<StatusCode> {
+    let account = quota_key(&quota)?;
+    state.core.login_of(&account)?;
+    state.sign_in.cancel(&account).await;
     Ok(StatusCode::NO_CONTENT)
 }

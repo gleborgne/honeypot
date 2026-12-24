@@ -377,6 +377,7 @@ fn revive(
         trace: Trace::default(),
     };
     let session = saved.session.clone().filter(|_| same_place);
+    lock(&run.trace.account).clone_from(&saved.account);
     *lock(&run.trace.report) = saved.last_message.clone();
     Ok((run, session))
 }
@@ -458,8 +459,9 @@ async fn answer(ctx: &Arc<ExecutionCtx>, run: AgentRun, mut session: Option<Stri
                 tracing::warn!(agent = %run.id, reason, "cannot resume the session");
             }
             Ok(Attempt::Failed(reason)) => break Some(reason),
-            Ok(Attempt::Quota) => {
-                break Some(format!("quota exhausted on {}", run.agent.harness));
+            Ok(Attempt::Quota(exhausted)) => {
+                inbox.put_back(exhausted.humans);
+                break Some(format!("quota exhausted on {}", exhausted.account.label()));
             }
             Err(e) => break Some(e.to_string()),
         }
