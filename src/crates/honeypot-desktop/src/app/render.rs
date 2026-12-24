@@ -132,6 +132,8 @@ impl Render for Shell {
         if self.launch.is_some() {
             root = root.child(launch::render(self, cx));
         }
+        root = root.children(settings::render_dialog(self, cx));
+        root = root.children(crate::screens::prepare::dialog::render(self, window, cx));
         if self.remove_project.is_some() {
             root = root.child(remove_project::render(self, cx));
         }

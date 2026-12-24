@@ -168,6 +168,22 @@ fn create_project_writes_config_prompt_and_schemas() {
 }
 
 #[test]
+fn a_project_with_a_known_name_gets_a_free_key() {
+    let tmp = root_with_agent();
+    let c = catalog(tmp.path());
+    let writer = RootWriter::new(tmp.path(), &c);
+    let take = |key: &str| fs::create_dir_all(tmp.path().join("projects").join(key)).unwrap();
+    assert_eq!(writer.free_project_key("My apis"), "my-apis");
+    take("my-apis");
+    assert_eq!(writer.free_project_key("My apis"), "my-apis-2");
+    take("my-apis-2");
+    assert_eq!(writer.free_project_key("My apis"), "my-apis-3");
+    let long = "a".repeat(80);
+    take(&writer.free_project_key(&long));
+    assert!(is_valid_name(&writer.free_project_key(&long)));
+}
+
+#[test]
 fn project_text_is_written_as_typed_and_validated() {
     let tmp = root_with_agent();
     let c = catalog(tmp.path());

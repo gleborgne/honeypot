@@ -40,6 +40,7 @@ pub(super) fn save(
         ViewMode::Yaml => Body::Text(d.yaml.read(cx).value().to_string()),
     };
     d.saving = true;
+    d.saved_at = None;
     d.error = None;
     cx.notify();
     shell.call(
@@ -58,6 +59,13 @@ pub(super) fn save(
             };
             d.saving = false;
             on_saved(d, outcome, file, window, cx);
+            // The window has done its work, unless something is left to say or to save.
+            let done = d.saved_at.is_some() && d.warnings.is_empty() && !d.config_dirty(cx);
+            if done && shell.settings.dialog {
+                let project = d.id.clone();
+                super::dialog::drop_dialog(shell);
+                crate::screens::projects::show_changed(shell, &project, window, cx);
+            }
             cx.notify();
         },
     );

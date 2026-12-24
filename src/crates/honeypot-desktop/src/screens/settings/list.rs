@@ -96,7 +96,7 @@ pub(super) fn render_list(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         let mut list = card().p_1();
         for (ix, project) in shell.store.projects.clone().into_iter().enumerate() {
             let id = project.id.clone();
-            let name = project.label();
+            let name = shell.store.project_name(&id);
             let running = shell
                 .store
                 .tasks

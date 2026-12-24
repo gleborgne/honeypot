@@ -39,6 +39,14 @@ impl ServiceClient for MockClient {
         ];
         projects.retain(|p| !s.removed.contains(&p.id));
         projects.extend(s.added.iter().map(|p| mk(p.as_str(), &["main"])));
+        drop(s);
+        // The name written in the file wins: it may have been changed.
+        let config = self.config_state();
+        for project in &mut projects {
+            if let Some((file, _)) = config.projects.get(&project.id) {
+                project.name.clone_from(&file.name);
+            }
+        }
         Ok(projects)
     }
 

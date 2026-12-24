@@ -21,6 +21,7 @@ use honeypot_ui::markdown_box::{BoxView, MarkdownBox};
 use honeypot_ui::theme::{self, c};
 
 mod autosave;
+pub mod dialog;
 mod fields;
 mod launching;
 mod options_card;
@@ -39,6 +40,8 @@ const SAVE_AFTER: Duration = Duration::from_millis(700);
 
 pub struct PrepareState {
     task: Option<TaskId>,
+    /// The task shown in the window over the Projects view (`dialog.rs`).
+    dialog: Option<TaskId>,
     title: Entity<InputState>,
     text: MarkdownBox,
     /// The page shows `text`: on a started task the description has its own editor.
@@ -105,6 +108,7 @@ impl PrepareState {
         .detach();
         Self {
             task: None,
+            dialog: None,
             title,
             text,
             writing: false,
@@ -189,20 +193,13 @@ fn criteria(shell: &Shell) -> Div {
         .child(muted(tr("ui.prepare.criteria_hint")))
 }
 
-/// The page of a task never started.
-pub fn render(
-    shell: &mut Shell,
-    task: &BoardTask,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> AnyElement {
-    sync(shell, task, window, cx);
-    shell.prepare.writing = true;
-    let shell: &Shell = shell;
-    let st = &shell.prepare;
-    let card_of = shell.store.task(&task.id);
-    let pictures = card_of
-        .map(|card| description::pictures(shell, &card.project, &card.id, &st.text.value(cx)))
+/// What to do; a pasted picture or file joins the files of the task.
+fn text_box(shell: &Shell, task: &BoardTask, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+    let text = &shell.prepare.text;
+    let pictures = shell
+        .store
+        .task(&task.id)
+        .map(|card| description::pictures(shell, &card.project, &card.id, &text.value(cx)))
         .unwrap_or_default();
     let view = BoxView {
         id: "prepare-text",
@@ -214,20 +211,29 @@ pub fn render(
         framed: true,
         rows: 10,
     };
-    let text = div()
+    div()
         .flex()
         .flex_col()
         .gap_1p5()
-        .child(st.text.view(view, window, cx))
-        .child(muted(tr("ui.files.hint")));
-    let chips = card_of
+        .child(text.view(view, window, cx))
+        .child(muted(tr("ui.files.hint")))
+}
+
+/// The files of the task; nothing when it has none.
+fn files_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Option<Div> {
+    let chips = shell
+        .store
+        .task(&task.id)
         .map(|card| description::chips(shell, card, cx))
         .unwrap_or_default();
     let failures = description::failures_box(shell, &task.id, cx);
-    let files = (!chips.is_empty() || failures.is_some()).then(|| {
+    (!chips.is_empty() || failures.is_some()).then(|| {
         let row = div().flex().flex_wrap().items_center().gap_2();
         block("ui.prepare.files", row.children(chips)).children(failures)
-    });
+    })
+}
+
+fn links_block(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) -> Div {
     let projects = div()
         .flex()
         .flex_col()
@@ -240,13 +246,27 @@ pub fn render(
             cx,
         ))
         .child(muted(tr("ui.thread.projects.hint")));
+    block("ui.prepare.projects", projects)
+}
+
+/// The page of a task never started.
+pub fn render(
+    shell: &mut Shell,
+    task: &BoardTask,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    sync(shell, task, window, cx);
+    shell.prepare.writing = true;
+    let shell: &Shell = shell;
+    let st = &shell.prepare;
     let what = card()
         .rounded(theme::radius_section())
         .gap(px(22.))
         .p_6()
-        .child(block("ui.prepare.what", text))
-        .children(files)
-        .child(block("ui.prepare.projects", projects));
+        .child(block("ui.prepare.what", text_box(shell, task, window, cx)))
+        .children(files_block(shell, task, cx))
+        .child(links_block(shell, task, cx));
     let notice = st.notice.map(|key| note(AppIcon::CircleAlert, tr(key)));
     div()
         .id("prepare")

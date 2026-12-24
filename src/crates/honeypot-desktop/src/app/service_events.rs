@@ -70,6 +70,7 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
+            Route::Projects if self.settings.dialog => settings::refresh(self, window, cx),
             Route::Board | Route::Projects | Route::GlobalSettings | Route::Appearance => {}
         }
         cx.notify();

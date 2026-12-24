@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use honeypot_config::model::ProjectConfig;
-use honeypot_config::writer::{self, RootWriter, WriteError, read_text};
+use honeypot_config::writer::{RootWriter, WriteError, read_text};
 use honeypot_core::ProjectId;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,12 +28,13 @@ pub(crate) async fn create_project(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let locale = locale(lang.as_deref());
     blocking(state, move |core| {
-        let id = id.unwrap_or_else(|| writer::slugify(&config.name));
-        let saved = core
+        let (id, saved) = core
             .write_root(|w| {
+                // Under the lock of the writes: a free id stays free.
+                let id = id.unwrap_or_else(|| w.free_project_key(&config.name));
                 let saved = w.create_project(&id, &config)?;
                 let t = touched("project", &id, Some(&id), &saved.path);
-                Ok((saved, t))
+                Ok(((id, saved), t))
             })
             .map_err(|e| write_error(e, &locale))?;
         core.add_project(&ProjectId::from(id.as_str()))?;

@@ -76,7 +76,7 @@ impl Default for MockConfig {
                 (
                     ProjectId::from("inwink-front"),
                     project(
-                        "inwink front",
+                        "Inwink Front",
                         vec![repo("front", "npm ci"), repo("design-system", "npm ci")],
                         "",
                     ),
@@ -84,7 +84,7 @@ impl Default for MockConfig {
                 (
                     ProjectId::from("api-events"),
                     project(
-                        "API events",
+                        "API Événements",
                         vec![repo("api", "dotnet restore"), repo("workers", "dotnet restore")],
                         "",
                     ),

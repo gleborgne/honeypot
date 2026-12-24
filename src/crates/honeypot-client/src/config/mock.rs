@@ -15,7 +15,7 @@ mod demo_root;
 /// Root folder of the demo (`--mock`): the projects, agents and orchestrations of the mockups.
 #[derive(Debug, Clone)]
 pub struct MockConfig {
-    projects: BTreeMap<ProjectId, (ProjectConfigDraft, String)>,
+    pub(crate) projects: BTreeMap<ProjectId, (ProjectConfigDraft, String)>,
     /// (location, definition): `None` = root level.
     agents: Vec<(Option<ProjectId>, AgentDraft)>,
     /// (location, name, text).

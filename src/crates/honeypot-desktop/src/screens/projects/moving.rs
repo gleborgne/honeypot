@@ -2,7 +2,7 @@
 //! back.
 
 use gpui_kit::*;
-use honeypot_core::GroupId;
+use honeypot_core::{GroupId, ProjectId};
 
 use super::{Undo, fold, say};
 use crate::app::{Route, Shell};
@@ -225,4 +225,17 @@ pub(super) fn undo(shell: &mut Shell, undo: Undo, window: &mut Window, cx: &mut 
         |_, (), _, _| {},
     );
     cx.notify();
+}
+
+/// A project was changed in its window: says so, under its name of now.
+pub fn show_changed(
+    shell: &mut Shell,
+    project: &ProjectId,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.store.refresh();
+    let name = shell.store.project_name(project);
+    let text = trf("ui.edit_project.changed", &[("name", name)]);
+    say(shell, text, None, window, cx);
 }

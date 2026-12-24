@@ -51,7 +51,16 @@ async fn project_create_read_update_and_delete() {
         .unwrap();
     assert_eq!(shop["added"], true);
 
-    // Creating it again is a conflict.
+    // The same name again gets an id of its own; the same id is a conflict.
+    let (status, twin) = call(
+        &service,
+        Method::POST,
+        "/projects",
+        Some(json!({ "config": config })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{twin}");
+    assert_eq!(twin["id"], "shop-front-2");
     let (status, error) = call(
         &service,
         Method::POST,

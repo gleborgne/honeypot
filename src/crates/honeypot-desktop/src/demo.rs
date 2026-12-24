@@ -119,6 +119,7 @@ const OWN: &[(&str, &str)] = &[
     ("tree-naming", "tree"),
     ("tree-search", "tree"),
     ("tree-first", "tree"),
+    ("tree-edit", "tree"),
     // A folder of the computer over the window, then dropped.
     ("drop-over", "board"),
     ("drop-one", "board"),
