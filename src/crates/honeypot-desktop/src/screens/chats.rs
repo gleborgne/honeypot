@@ -11,6 +11,7 @@ use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::chat_layout::ChatLayout;
@@ -322,12 +323,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 
 /// The panel opened over the conversation. The conversation stays as it was underneath: its
 /// place, and the words being written.
-fn drawer(
-    shell: &Shell,
-    detail: &ChatDetail,
-    open: Drawer,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
+fn drawer(shell: &Shell, detail: &ChatDetail, open: Drawer, cx: &mut Context<Shell>) -> AnyElement {
     let close = |this: &mut Shell, cx: &mut Context<Shell>| {
         this.chats.drawer = None;
         cx.notify();
@@ -373,22 +369,17 @@ fn drawer(
         .aria_label(name)
         .child(head)
         .child(div().flex().flex_1().min_h_0().child(panel));
-    div()
+    let beside = div()
+        .id("chat-drawer-beside")
         .absolute()
         .size_full()
-        .child(
-            div()
-                .id("chat-drawer-scrim")
-                .occlude()
-                .absolute()
-                .size_full()
-                .bg(theme::scrim())
-                .on_click(cx.listener(move |this, _, _, cx| close(this, cx))),
-        )
-        .child(match open {
+        .on_click(cx.listener(move |this, _, _, cx| close(this, cx)));
+    layers::over("chat-drawer-scrim", Shade::Dialog, |layer| {
+        layer.child(beside).child(match open {
             Drawer::List => shape.left_0(),
             Drawer::Details => shape.right_0(),
         })
+    })
 }
 
 /// What a chat that never ran shows: what the agent can do, and that images can be pasted.

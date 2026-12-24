@@ -522,6 +522,20 @@ The values of HoneyPot's own themes; an imported one may change them.
   palette (a terminal that has the keyboard keeps it), Alt+N for point
   capture and Ctrl+Enter to save in the point editor. Use Cmd for Ctrl on macOS. Esc closes
   the top dialog. Text editing and screen-specific commands keep their local bindings.
+- **What covers the page** (dialog, confirmation, drawer with a scrim, picture enlarged) is a layer,
+  made with `components::modal` or, for another place or shape, `layers::over`. Never a scrim by
+  hand: a test of `honeypot-ui` refuses it. A layer has all this without a line of its own:
+  - it takes the keyboard when it opens: its first text field, else the dialog itself. Never a button,
+    so that Enter pressed too soon approves, deletes, launches or publishes nothing;
+  - Tab and Shift+Tab go around inside, and the page behind hears no key;
+  - when it closes, the control that opened it has the keyboard again, else the page itself. Over
+    another dialog, it goes back to where it was in that one.
+
+  Three cases need a call: `layers::come_back_to` when the page changed meanwhile and the opener is
+  now about something else, `layers::filled` when the fields come after the opening, `layers::forget`
+  when another screen opens. A new layer also adds its line to `Shell::close_top_dialog`, innermost
+  first, so that Esc closes one layer at a time. What sits beside the page without covering it (side
+  panel, banner, question inside a card) is not a layer: Tab goes through it like the rest.
 - **Screen shortcuts.** A screen that wants its own keys (A/R to approve or reject, J/K to move):
   1. declare `actions!(thread, [NextTask, PreviousTask])` in the screen module and a
      `pub fn key_bindings() -> Vec<KeyBinding>` with a context such as `"TaskList && !Input"`

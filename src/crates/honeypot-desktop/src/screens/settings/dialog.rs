@@ -13,6 +13,9 @@ use crate::screens::project_form::field_error;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 
+/// What covers the page while the window is open.
+pub(super) const LAYER: &str = "edit-project-scrim";
+
 /// Opens the window on `project`.
 pub fn open_dialog(
     shell: &mut Shell,
@@ -141,5 +144,5 @@ pub fn render_dialog(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElemen
                 .child(cancel)
                 .child(go),
         );
-    Some(modal("edit-project-scrim", panel))
+    Some(modal(LAYER, panel))
 }

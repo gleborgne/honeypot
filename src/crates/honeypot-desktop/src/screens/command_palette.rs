@@ -12,6 +12,7 @@ use crate::service_process::ServiceState;
 use honeypot_client::{AgentDetail, Scope};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::layers;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::palette_commands::{self as commands, Line};
 use honeypot_view::quick_open::{self, Results, Target};
@@ -45,8 +46,6 @@ enum Chosen {
 
 pub struct Palette {
     pub open: bool,
-    /// What had the keyboard before.
-    back: Option<WeakFocusHandle>,
     input: Entity<InputState>,
     cursor: usize,
     scroll: ScrollHandle,
@@ -79,7 +78,6 @@ impl Palette {
         .detach();
         Self {
             open: false,
-            back: None,
             input,
             cursor: 0,
             scroll: ScrollHandle::new(),
@@ -108,12 +106,16 @@ pub fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     // A menu that only filters gives way.
     let menu = std::mem::take(&mut shell.project_menu);
     let up = matches!(shell.service.state(), ServiceState::Running { .. });
-    if shell.palette.open || !up || shell.startup.ready || crate::focus::overlay_open(shell) {
+    if shell.palette.open
+        || !up
+        || shell.startup.ready
+        || crate::focus::overlay_open(shell, window, cx)
+    {
         shell.project_menu = menu;
         return;
     }
     shell.shortcuts.cancel();
-    shell.palette.back = window.focused(cx).map(|handle| handle.downgrade());
+    layers::remember(window, cx);
     shell.palette.open = true;
     shell.palette.input.update(cx, |field, cx| {
         field.set_value("", window, cx);
@@ -123,11 +125,8 @@ pub fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
-/// Closes it and gives the keyboard back to what had it.
-pub fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+pub fn close(shell: &mut Shell, cx: &mut Context<Shell>) {
     shell.palette.open = false;
-    let back = shell.palette.back.take().and_then(|h| h.upgrade());
-    shell.take_focus(back, window, cx);
     cx.notify();
 }
 
@@ -291,14 +290,14 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         .child(div().flex_1().min_w_0().child(field))
         .child(
             dialog_close("palette-close", true)
-                .on_click(cx.listener(|this, _, window, cx| close(this, window, cx))),
+                .on_click(cx.listener(|this, _, _, cx| close(this, cx))),
         );
     let title = (!actions && bare && st.listed.len() != 0)
         .then(|| muted(tr("ui.palette.recent")).px_2().flex_none());
     let panel = modal_panel(680.)
         .gap_2()
         .max_h_full()
-        .on_mouse_down_out(cx.listener(|this, _, window, cx| close(this, window, cx)))
+        .on_mouse_down_out(cx.listener(|this, _, _, cx| close(this, cx)))
         .child(head)
         .children(title)
         .child(list)
