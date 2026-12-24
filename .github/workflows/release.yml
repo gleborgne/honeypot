@@ -1,0 +1,42 @@
+name: Release
+
+# A tag `v1.2.3` (pushed by scripts/release.ps1) builds the installer and publishes the release.
+# Started by hand, it only builds: the installer is then a file attached to the run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      # Inno Setup is part of the runner image.
+      - name: Build the installer
+        shell: pwsh
+        run: scripts/build-installer.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: dist/*
+          if-no-files-found: error
+      - name: Publish the release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $setup = "dist/HoneyPot-$($tag.Substring(1))-windows-x64-setup.exe"
+          if (-not (Test-Path $setup)) { throw "The tag $tag is not the version of the sources: use scripts/release.ps1." }
+          $options = @('--verify-tag', '--generate-notes', '--title', "HoneyPot $($tag.Substring(1))")
+          if ($tag.Contains('-')) { $options += '--prerelease' }
+          gh release create $tag $setup "$setup.sha256" @options
+          if ($LASTEXITCODE) { exit 1 }
