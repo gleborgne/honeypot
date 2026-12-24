@@ -1,5 +1,5 @@
 //! Configurable shell and quick capture commands. Local editor bindings stay with their views.
-use super::points;
+use super::{command_palette, points};
 use crate::{
     app::{NavTarget, Shell},
     prefs,
@@ -14,8 +14,9 @@ const PRIMARY: &str = "Cmd";
 #[cfg(not(target_os = "macos"))]
 const PRIMARY: &str = "Ctrl";
 
-fn commands() -> [(&'static str, &'static str, String); 7] {
+fn commands() -> [(&'static str, &'static str, String); 8] {
     [
+        ("palette", "ui.palette.open", format!("{PRIMARY}+K")),
         ("point", "ui.points.add", "Alt+N".into()),
         ("save_point", "ui.keys.save", format!("{PRIMARY}+Enter")),
         ("new", "ui.header.new_task", format!("{PRIMARY}+N")),
@@ -143,6 +144,26 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
         } else {
             this.shortcuts.record(id, key)
         }
+    } else if this.palette.open && this.lightbox.is_none() {
+        match key.key.as_str() {
+            "escape" => command_palette::close(this, window, cx),
+            // Tab stays in the list: the screen under the palette must not take the keyboard.
+            "up" | "down" | "tab" => {
+                let up = key.key == "up" || key.key == "tab" && key.modifiers.shift;
+                command_palette::step(this, up, cx)
+            }
+            _ if chord(key) == this.shortcuts.binding("palette") => {
+                command_palette::close(this, window, cx)
+            }
+            // Letters go to the field; the other shortcuts wait for the palette to close.
+            _ => return,
+        }
+    } else if key.key == "escape"
+        && this.filter.is_on()
+        && this.filter.has_keyboard(window, cx)
+        && !crate::focus::overlay_open(this)
+    {
+        this.filter.write("", window, cx);
     } else if this.points.open
         && key.key == "escape"
         && this.lightbox.is_none()
@@ -173,6 +194,13 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
             return;
         } else {
             match id {
+                // A terminal keeps its own keys: Ctrl+K erases to the end of the line there.
+                "palette"
+                    if !m.platform && super::thread::terminal_has_keyboard(this, window, cx) =>
+                {
+                    return;
+                }
+                "palette" => command_palette::open(this, window, cx),
                 "point"
                     if !crate::focus::overlay_open(this)
                         && matches!(
@@ -269,6 +297,17 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
 mod tests {
     use super::{PRIMARY, Shortcuts, chord};
     use gpui_kit::Keystroke;
+    #[test]
+    fn the_palette_has_a_key_of_its_own_that_can_change() {
+        let mut keys = Shortcuts::default();
+        let shortcut = format!("{PRIMARY}+K");
+        assert_eq!(keys.binding("palette"), shortcut);
+        assert!(keys.in_use("new", &shortcut));
+        assert!(!keys.in_use("palette", &shortcut));
+        keys.bindings.insert("palette".into(), "Alt+K".into());
+        assert_eq!(keys.binding("palette"), "Alt+K");
+        assert!(!keys.in_use("new", &shortcut));
+    }
     #[test]
     fn conflicts_include_defaults_but_disabled_actions_release_the_key() {
         let mut keys = Shortcuts::default();

@@ -1,0 +1,178 @@
+//! The words that filter the tasks, the same on the Board and in the list of the Thread: what was
+//! typed, the field, and the board they leave. Every screen asks [`filtered`], so that the groups,
+//! the counts and the list always agree. What the words keep is `honeypot_view::task_filter`.
+
+use std::collections::HashMap;
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::*;
+use jiff::Timestamp;
+
+use crate::app::Shell;
+use crate::prefs;
+use honeypot_client::Links;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::{tr, trf, trn};
+use honeypot_ui::theme;
+use honeypot_view::board::{Board, Group};
+use honeypot_view::task_filter::{count, narrow, only_later, words};
+
+pub struct TaskFilter {
+    /// What is typed, as it is. Read it through [`filtered`].
+    pub query: String,
+    input: Entity<InputState>,
+    /// The groups folded (`false`) or opened since the words were typed.
+    folds: HashMap<Group, bool>,
+}
+
+impl TaskFilter {
+    pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("ui.filter.placeholder")));
+        cx.subscribe_in(
+            &input,
+            window,
+            |shell: &mut Shell, input, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    shell.filter.query = input.read(cx).value().to_string();
+                    shell.filter.folds.clear();
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+        Self {
+            query: String::new(),
+            input,
+            folds: HashMap::new(),
+        }
+    }
+
+    /// The same words behind a field in the language just chosen.
+    pub fn rebuilt(&self, window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        let mut new = Self::new(window, cx);
+        new.write(&self.query, window, cx);
+        new
+    }
+
+    /// At least one word is typed.
+    pub fn is_on(&self) -> bool {
+        words(&self.query).next().is_some()
+    }
+
+    pub fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.input.read(cx).focus_handle(cx).is_focused(window)
+    }
+
+    pub fn write(&mut self, query: &str, window: &mut Window, cx: &mut Context<Shell>) {
+        self.query = query.to_owned();
+        self.folds.clear();
+        self.input
+            .update(cx, |input, cx| input.set_value(query, window, cx));
+    }
+}
+
+/// The tasks linked to `only`, in their groups; `None`: every task.
+pub fn board_of(shell: &Shell, only: Option<&Links>) -> Board {
+    honeypot_view::board::board(
+        &shell.store.board,
+        &shell.store.tasks,
+        &shell.store.inbox,
+        only,
+        Timestamp::now(),
+    )
+}
+
+/// The tasks on screen: the ones of the chosen project or group, that match the words typed.
+pub fn filtered(shell: &Shell) -> Board {
+    let board = board_of(shell, shell.only().as_ref());
+    narrow(board, &shell.filter.query)
+}
+
+/// Does this group of `board`, the filtered one, show its tasks? While words filter, a group folded
+/// before opens, or a task that matches would stay hidden. "For later" covers the others when it
+/// opens: it does so by itself only when nothing else matches.
+pub fn is_open(shell: &Shell, board: &Board, group: Group) -> bool {
+    if !shell.filter.is_on() {
+        return prefs::group_open(group);
+    }
+    let chosen = shell.filter.folds.get(&group).copied();
+    chosen.unwrap_or_else(|| {
+        let alone = || only_later(board);
+        group != Group::Later || prefs::group_open(group) || alone()
+    })
+}
+
+/// Opens a group or folds it. While words filter, that lasts as long as they do.
+pub fn set_open(shell: &mut Shell, group: Group, open: bool) {
+    if shell.filter.is_on() {
+        shell.filter.folds.insert(group, open);
+    } else {
+        prefs::set_group_open(group, open);
+    }
+}
+
+/// Takes the words, the project and the group off.
+pub fn clear_all(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    shell.filter.write("", window, cx);
+    shell.set_project(None, window, cx);
+}
+
+/// The field, with how many tasks match and the button that empties it once words are typed.
+pub fn field(shell: &Shell, board: &Board, cx: &mut Context<Shell>) -> Div {
+    let mut input = Input::new(&shell.filter.input)
+        .prefix(icon_colored(
+            AppIcon::Search,
+            ICON_SMALL,
+            theme::TEXT_SUBTLE,
+        ))
+        .aria_label(tr("ui.filter.label"))
+        .min_h(px(TALL));
+    if shell.filter.is_on() {
+        let clear = icon_button(
+            "filter-clear",
+            AppIcon::Close,
+            tr("ui.filter.clear"),
+            IconBtnKind::Ghost,
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.filter.write("", window, cx);
+            cx.notify();
+        }));
+        input = input.suffix(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .child(muted(trn("ui.filter.count", count(board))).whitespace_nowrap())
+                .child(clear),
+        );
+    }
+    div().min_w_0().child(input)
+}
+
+/// In place of the tasks when none matches the words: which filters, and how to take them off.
+pub fn none(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let query = shell.filter.query.trim().to_owned();
+    let text = match shell.filter_name() {
+        None => trf("ui.filter.none", &[("query", query)]),
+        Some(scope) => trf("ui.filter.none_in", &[("query", query), ("scope", scope)]),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_3()
+        .child(empty_state_icon(AppIcon::Search, text).flex_none())
+        .child(clear_button(cx))
+}
+
+pub fn clear_button(cx: &mut Context<Shell>) -> Stateful<Div> {
+    button(
+        "filters-clear",
+        tr("ui.filter.clear_all"),
+        BtnKind::Secondary,
+    )
+    .on_click(cx.listener(|this, _, window, cx| clear_all(this, window, cx)))
+}

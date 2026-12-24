@@ -159,6 +159,9 @@ impl Render for Shell {
         if self.points.open && !self.points.docked() {
             root = root.child(crate::screens::points::render(self, window, cx));
         }
+        if self.palette.open {
+            root = root.child(crate::screens::command_palette::render(self, cx));
+        }
         // A folder can be dropped beside the new task, and a picture enlarged from it.
         root = root.children(add_folder::hint(self, cx));
         root = root.children(add_folder::render(self, cx));

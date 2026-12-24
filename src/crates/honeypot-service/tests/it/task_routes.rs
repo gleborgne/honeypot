@@ -105,6 +105,8 @@ async fn a_task_without_project_is_prepared_then_linked_and_started() {
     assert_eq!((&view["agents"], &view["doing"]), (&json!(0), &Value::Null));
     let closed = service.post(&format!("{at}/close"), json!({})).await;
     assert_eq!(closed["task"]["worktrees"], 0);
+    // Its branch is still known, to find the task by.
+    assert_eq!(closed["task"]["branches"], json!([env.branch_of(run)]));
     let opened = service.post(&format!("{at}/reopen"), json!({})).await;
     assert_eq!(opened["closed_at"], Value::Null);
 }

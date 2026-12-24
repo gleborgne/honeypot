@@ -439,15 +439,17 @@ pub(super) fn hold_keyboard(shell: &mut Shell, window: &mut Window, cx: &mut Con
     shell.thread.shown = Some(tab);
 }
 
+/// The keys go to a terminal.
+pub fn terminal_has_keyboard(shell: &Shell, window: &Window, cx: &App) -> bool {
+    let mut screens = shell.thread.terminals();
+    screens.any(|screen| screen.read(cx).focus.is_focused(window))
+}
+
 /// The task page goes away: the keys of the app work again.
 pub fn let_go(shell: &mut Shell, window: &mut Window, cx: &mut App) {
     shell.thread.shown = None;
     shell.thread.tip.hide();
-    let held = shell
-        .thread
-        .terminals()
-        .any(|screen| screen.read(cx).focus.is_focused(window));
-    if held {
+    if terminal_has_keyboard(shell, window, cx) {
         shell.take_focus(None, window, cx);
     }
 }

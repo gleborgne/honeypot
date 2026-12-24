@@ -30,8 +30,8 @@ use detail::detail;
 use form::AgentForm;
 pub(in crate::screens) use new_delete::source_choice;
 use new_delete::{delete_dialog, new_dialog, open_new};
-pub use opening::load;
 use opening::request;
+pub use opening::{load, open_named};
 pub(in crate::screens) use views::name_problem;
 
 #[derive(Default)]

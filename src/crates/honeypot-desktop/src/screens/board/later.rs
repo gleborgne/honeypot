@@ -7,9 +7,9 @@ use honeypot_core::ProjectId;
 use super::cards::columns;
 use super::{divided, group_heading, mono_label};
 use crate::app::Shell;
-use crate::prefs;
 use crate::screens::decisions;
 use crate::screens::launch::LaunchDialog;
+use crate::screens::task_filter::is_open;
 use crate::screens::task_tip::with_task_tip_under;
 use honeypot_client::{Decision, DecisionBody};
 use honeypot_ui::components::*;
@@ -29,7 +29,8 @@ pub(super) fn drawer(
     if rows.is_empty() && proposals.is_empty() {
         return None;
     }
-    let body = prefs::group_open(Group::Later).then(|| {
+    let open = is_open(shell, board, Group::Later);
+    let body = open.then(|| {
         let mut grid = div().grid().grid_cols(columns(content)).gap_2();
         for row in rows {
             let view = draft(row, cx);
@@ -75,7 +76,7 @@ pub(super) fn drawer(
                     .px(px(side))
                     .py_1()
                     .child(
-                        group_heading(Group::Later, rows.len(), cx)
+                        group_heading(Group::Later, rows.len(), open, cx)
                             .text_size(theme::text_heading()),
                     )
                     .children(

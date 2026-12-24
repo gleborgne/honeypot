@@ -8,18 +8,18 @@
 
 use gpui_kit::*;
 use honeypot_core::{AgentRef, TaskId};
-use jiff::Timestamp;
 
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::pickers::Menu;
 use crate::screens::side_edge;
+use crate::screens::task_filter::board_of;
 use honeypot_client::OutgoingMessage;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::board::{Board, Group, Row};
+use honeypot_view::board::{Group, Row};
 use honeypot_view::branches::Step;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{Fold, Side, fit};
@@ -65,6 +65,7 @@ pub use state::{ThreadState, reach, send};
 pub use task_list::next_to;
 pub use terminal::{
     Leave, let_go, may_leave, quit_dialog, runs_in, set_demo as set_demo_terminals, stop_all,
+    terminal_has_keyboard,
 };
 
 /// The keys of the task page.
@@ -418,20 +419,9 @@ fn demo_drawer(shell: &mut Shell, drawer: Drawer) {
     reload(shell);
 }
 
-/// Everything, filtered by project for the list or not.
-fn board(shell: &Shell, filtered: bool) -> Board {
-    honeypot_view::board::board(
-        &shell.store.board,
-        &shell.store.tasks,
-        &shell.store.inbox,
-        shell.only().filter(|_| filtered).as_ref(),
-        Timestamp::now(),
-    )
-}
-
-/// The task to open when none is: the first of the list.
+/// The task to open when none is: the first of the list, whatever words filter it.
 pub fn default_task(shell: &Shell) -> Option<TaskId> {
-    let board = board(shell, true);
+    let board = board_of(shell, shell.only().as_ref());
     [
         Group::YourTurn,
         Group::Moving,
@@ -468,7 +458,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .cockpit
         .selected
         .as_ref()
-        .and_then(|task| board(shell, false).find(task).cloned());
+        .and_then(|task| board_of(shell, None).find(task).cloned());
     let side = |side, folded, narrow| {
         if folded {
             (narrow, false)
