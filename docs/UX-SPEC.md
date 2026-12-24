@@ -2,6 +2,8 @@
 
 Proposed product behavior · 23 December 2026 · Desktop (GPUI)
 
+**Implemented** under a title below: the behavior is in the app. No mark: to do, or not checked in full.
+
 [Product scope and priorities](SPEC.md#later-next-steps) · [Design system](../DESIGN.md) · [Acceptance scenarios](#acceptance-scenarios)
 
 A person returning to HoneyPot should know within ten seconds how many tasks need them, why the first one is waiting and what they can do next. After answering, they can continue through the remaining decisions or return to their previous work.
@@ -17,6 +19,8 @@ This document specifies the target interactions. [SPEC.md](SPEC.md) defines task
 ## 1. Board
 
 ### B1 · First screen · P0
+
+**Partly implemented:** the digest starts folded when it would hide the actions of the first row, and a manual choice wins for that digest.
 
 Keep the Board as the default destination. The initial reading order is the same at every width.
 
@@ -103,6 +107,8 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 
 ### R1 · One verdict across entry points · P0
 
+**Partly implemented:** one rule for the Board, the task list, the Thread and the review, first blocker included. To do: revalidate the revision when submitting.
+
 Match the verdict to the pending review, run and code revision. The Board, compact list, Thread, queue, palette and keyboard all apply the same rules.
 
 | State | Card and Thread | Full review |
@@ -166,6 +172,8 @@ On service failure, lead with a remedy supported by the diagnostic. For a known 
 - `Ctrl+K` searches tasks, closed history, tickets, branches, projects, agents and documents. Show scope on each result. A leading `>` offers actions on the selection. Opening a result never approves, publishes or deletes anything. Preserve terminal bindings when it owns focus.
 
 ### N3 · Discussion · P0
+
+**Implemented:** the two drawers, the picker of the chats, the title on two lines, and the draft kept through a resize.
 
 The conversation keeps priority over both side panels. Size it from the space **after** Configuration navigation. When space runs out, adapt the layout in this order.
 
