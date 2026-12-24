@@ -4,8 +4,8 @@ use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::*;
 
 use super::board;
-use super::request_tip::with_request_tip;
 use super::task_list::{frame, in_rail};
+use super::task_tip::with_task_tip;
 use crate::app::Shell;
 use crate::prefs;
 use crate::screens::board::group_color;
@@ -13,7 +13,6 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, initials};
-use honeypot_view::request_preview::request_preview;
 use honeypot_view::task_mark::has_progress;
 
 pub(super) const WIDTH: f32 = 60.;
@@ -43,7 +42,11 @@ pub(super) fn task_rail(shell: &mut Shell, cx: &mut Context<Shell>) -> Div {
         shell.thread.reveal = false;
     }
     for row in &rows {
-        list = list.child(ring(row, selected.as_ref() == Some(&row.task.id), cx));
+        list = list.child(with_task_tip(
+            ring(row, selected.as_ref() == Some(&row.task.id), cx),
+            row,
+            shell,
+        ));
     }
     frame(shell, WIDTH, cx)
         .child(
@@ -126,21 +129,11 @@ fn ring(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     )
     .child(circle)
     .children(waits);
-    let place = if selected {
+    if selected {
         place.border_color(c(theme::TEXT))
     } else {
         place
             .border_color(gpui_kit::transparent_black())
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-    };
-    if let Some(preview) = request_preview(row) {
-        return with_request_tip(place, preview);
     }
-    let mut lines: Vec<SharedString> = vec![task.title.clone().into()];
-    for line in [&row.progress, &row.sentence] {
-        if !line.is_empty() {
-            lines.push(line.clone().into());
-        }
-    }
-    with_tooltip_lines(place, lines)
 }

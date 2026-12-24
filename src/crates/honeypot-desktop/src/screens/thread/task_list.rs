@@ -117,7 +117,7 @@ pub(super) fn task_list(shell: &mut Shell, width: f32, cx: &mut Context<Shell>) 
     reveal(shell, &board);
     let selected = shell.cockpit.selected.clone();
     let item = |row: &Row, cx: &mut Context<Shell>| {
-        task_item(row, selected.as_ref() == Some(&row.task.id), cx)
+        task_item(shell, row, selected.as_ref() == Some(&row.task.id), cx)
     };
     let mut list = div()
         .id("task-list")

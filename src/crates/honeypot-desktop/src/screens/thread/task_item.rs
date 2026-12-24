@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui_kit::*;
 
-use super::request_tip::with_request_tip;
+use super::task_tip::with_task_tip;
 use crate::app::Shell;
 use crate::screens::board::{counts, group_color, mono_label};
 use crate::screens::{decisions, row_actions};
@@ -14,7 +14,6 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, Tone, linked_text};
-use honeypot_view::request_preview::request_preview;
 use honeypot_view::request_summary::tooltip_lines;
 use honeypot_view::task_mark::{Mark, MarkLook, has_progress, mark, waiting_hint};
 use honeypot_view::viewmodel::Choice;
@@ -24,13 +23,19 @@ const MARK: f32 = 20.;
 /// Height of a task shown on one line.
 const LINE: f32 = 32.;
 
-pub(super) fn task_item(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
-    match row.group {
+pub(super) fn task_item(
+    shell: &Shell,
+    row: &Row,
+    selected: bool,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let item = match row.group {
         Group::YourTurn | Group::Moving | Group::Later => card(row, selected, cx),
         Group::Waiting | Group::DoneToday | Group::DoneEarlier | Group::Closed => {
             line(row, selected, cx)
         }
-    }
+    };
+    with_task_tip(item, row, shell)
 }
 
 /// What a card and a line share: a click opens the task.
@@ -150,11 +155,6 @@ fn card(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
         .py(px(10.))
         .child(mark_view(row))
         .child(body);
-    // The buttons keep their own tooltip: GPUI shows the innermost one.
-    let item = match request_preview(row) {
-        Some(preview) => with_request_tip(item, preview),
-        None => item,
-    };
     match (selected, row.group) {
         (true, _) => item.bg(c(theme::SURFACE)).border_color(c(theme::TEXT)),
         (false, Group::YourTurn) => item.bg(c(theme::SURFACE)).border_color(c(theme::ACCENT)),
@@ -168,8 +168,8 @@ fn card(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     }
 }
 
-/// One line: the action icons take the place of the time while the pointer is on it. The tooltip
-/// says what the line leaves out.
+/// One line: the action icons take the place of the time while the pointer is on it. The card
+/// beside it says what the line leaves out.
 fn line(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let waiting = row.group == Group::Waiting;
     let group = SharedString::from(format!("task-line-{}", row.task.id));
@@ -210,14 +210,6 @@ fn line(row: &Row, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
                 .child(meta_text(end).group_hover(group, |s| s.opacity(0.)))
                 .child(icons.absolute().top_0().bottom_0().right(px(-6.))),
         );
-    let item = with_tooltip_lines(
-        item,
-        vec![
-            row.task.title.clone().into(),
-            row.sentence.clone().into(),
-            linked_text(&row.task).into(),
-        ],
-    );
     if selected {
         item.bg(c(theme::SURFACE)).border_color(c(theme::TEXT))
     } else {

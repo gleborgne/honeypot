@@ -136,11 +136,12 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   border. Moving: a white card with a thin border, its title on two lines at most. Waiting: one line,
   with why it waits in a few words. Finished and closed: one grey line, under a rule that cuts them
   from what is in progress; the action icons take the place of the time under the pointer or with
-  the keyboard focus, and the tooltip holds the project. An unknown progress shows no bar.
+  the keyboard focus. An unknown progress shows no bar.
   A task that waits for you says since when, not its progress. A permission request takes **Allow**
   and **Deny** on the spot; the tooltip of Allow holds the exact command.
-  Resting the pointer on a task that waits for you opens a light card beside it, in the rail too:
-  the whole title, then the request (commands, question and answers, steps of the plan, error).
+  Resting the pointer on any task opens a light card beside it, in the rail too: its projects and
+  groups, the whole title, the start of the description, then where it stands. When it waits for
+  you, the request comes last instead (commands, question and answers, steps of the plan, error).
 - **Titles of the groups, in the task list**: 12px and grey, quieter than the tasks. Only "Your turn"
   is written at the size of the body, with its count on amber.
 - **Marks of the task list**: an icon replaces the dot. Hand on an `accent` disc (your turn), alert

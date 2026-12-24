@@ -1,9 +1,14 @@
-//! What the pointer shows over a task that waits for the human: the request itself, short enough
-//! to read at a glance. The whole of it, and most answers, are in the task.
+//! What the pointer shows over a task of the list: its projects, its whole title, its description,
+//! then the request that waits for the human or where the task stands. Short enough to read at a
+//! glance: the whole of it, and most answers, are in the task.
 
-use crate::board::{Group, Row};
+use crate::board::{Group, Row, Tone};
+use crate::task_mark::has_progress;
 use crate::viewmodel::{self, DecisionKind};
 use honeypot_client::DecisionBody;
+use honeypot_client::board::BoardTask;
+use honeypot_client::description::without_images;
+use honeypot_core::ProjectId;
 use honeypot_i18n::{tr, trf, trn};
 
 /// Most commands, steps or answers listed.
@@ -14,6 +19,9 @@ const TEXT_CHARS: usize = 420;
 /// The same for one item of a list.
 const ITEM_LINES: usize = 3;
 const ITEM_CHARS: usize = 160;
+/// The same for a description above a request: the request is what the human comes to read.
+const BRIEF_LINES: usize = 3;
+const BRIEF_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
@@ -31,40 +39,87 @@ pub enum Part {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RequestPreview {
-    /// `None`: the run stopped and asks for nothing precise.
+pub struct TaskPreview {
+    /// `None`: the task asks for nothing precise.
     pub kind: Option<DecisionKind>,
     pub heading: String,
-    /// Since when it waits.
+    /// The time of the row: since when it waits or runs, or when it finished.
     pub when: String,
+    /// The projects and groups linked to the task; never empty, it may say "no project".
+    pub links: Vec<String>,
     /// The whole title: the list cuts it.
     pub title: String,
+    /// `None` when it says nothing more than the title.
+    pub description: Option<String>,
     pub parts: Vec<Part>,
 }
 
-/// The preview of a row; `None` when the task does not wait for the human.
-pub fn request_preview(row: &Row) -> Option<RequestPreview> {
-    if row.group != Group::YourTurn {
-        return None;
-    }
+/// The preview of a row. `project_name`: how the screens call a project.
+pub fn task_preview(row: &Row, project_name: impl Fn(&ProjectId) -> String) -> TaskPreview {
     let kind = row.decision.as_ref().map(viewmodel::decision_kind);
     let mut parts = match &row.decision {
         Some(decision) => body_parts(&decision.body),
         None => Vec::new(),
     };
     if parts.is_empty() {
-        parts.push(Part::Text(row.sentence.clone()));
+        parts = standing(row);
     }
     if row.more > 0 {
         parts.push(Part::Note(trn("ui.board.more", row.more)));
     }
-    Some(RequestPreview {
+    TaskPreview {
         kind,
-        heading: tr(kind.map_or(Group::YourTurn.title_key(), DecisionKind::label_key)),
+        heading: tr(kind.map_or(row.group.title_key(), DecisionKind::label_key)),
         when: row.when.clone(),
+        links: links(&row.task, project_name),
         title: row.task.title.clone(),
+        description: description(row),
         parts,
+    }
+}
+
+/// What the human linked, by name: the projects, then the groups.
+fn links(task: &BoardTask, project_name: impl Fn(&ProjectId) -> String) -> Vec<String> {
+    let names: Vec<String> = task
+        .own_projects
+        .iter()
+        .map(project_name)
+        .chain(task.group_names.iter().cloned())
+        .collect();
+    if names.is_empty() {
+        return vec![tr("ui.board.no_project")];
+    }
+    items(names.iter().map(String::as_str))
+}
+
+fn description(row: &Row) -> Option<String> {
+    let whole = without_images(&row.task.description);
+    let whole = whole.trim();
+    if whole.is_empty() || whole == row.task.title.trim() {
+        return None;
+    }
+    Some(if row.group == Group::YourTurn {
+        cut(whole, BRIEF_LINES, BRIEF_CHARS)
+    } else {
+        text(whole)
     })
+}
+
+/// Where a task without a request stands.
+fn standing(row: &Row) -> Vec<Part> {
+    let mut parts = Vec::new();
+    // The sentence of a draft is the last line of its description, already shown.
+    let said = row.group == Group::Later && row.task.description.contains(&row.sentence);
+    if !said && !row.sentence.trim().is_empty() {
+        parts.push(match row.tone {
+            Tone::Alert => Part::Warning(text(&row.sentence)),
+            Tone::Plain => Part::Text(text(&row.sentence)),
+        });
+    }
+    if row.group == Group::Moving && has_progress(row) {
+        parts.push(Part::Note(row.progress.clone()));
+    }
+    parts
 }
 
 fn body_parts(body: &DecisionBody) -> Vec<Part> {
@@ -197,9 +252,13 @@ mod tests {
         board.find(&task.into()).unwrap().clone()
     }
 
+    fn preview(row: &Row) -> TaskPreview {
+        task_preview(row, |id| format!("<{id}>"))
+    }
+
     #[test]
     fn a_question_shows_its_answers() {
-        let preview = request_preview(&row("t-csv")).unwrap();
+        let preview = preview(&row("t-csv"));
         assert_eq!(preview.kind, Some(DecisionKind::Question));
         assert!(matches!(&preview.parts[0], Part::Text(t) if t.contains("UTC")));
         assert!(matches!(&preview.parts[1], Part::Choices(c) if c.len() == 2));
@@ -216,7 +275,7 @@ mod tests {
             tool: "Bash".into(),
             input: serde_json::json!({ "command": "rm -rf target" }),
         };
-        let parts = request_preview(&row).unwrap().parts;
+        let parts = preview(&row).parts;
         assert!(parts.contains(&Part::Code(vec!["rm -rf target".into()])));
         assert!(parts.contains(&Part::Warning(tr("ui.permission.irreversible"))));
         assert!(matches!(&parts[2], Part::Note(n) if n.contains("Cleans up")));
@@ -230,11 +289,57 @@ mod tests {
     fn without_a_request_the_sentence_is_said() {
         let mut row = row("t-csv");
         row.decision = None;
-        let preview = request_preview(&row).unwrap();
-        assert_eq!(preview.kind, None);
-        assert_eq!(preview.parts[0], Part::Text(row.sentence.clone()));
+        row.tone = Tone::Plain;
+        let shown = preview(&row);
+        assert_eq!(shown.kind, None);
+        assert_eq!(shown.parts[0], Part::Text(row.sentence.clone()));
+        row.tone = Tone::Alert;
+        assert_eq!(preview(&row).parts[0], Part::Warning(row.sentence.clone()));
+    }
+
+    #[test]
+    fn every_group_shows_the_links_the_title_and_the_description() {
+        let mut row = row("t-csv");
+        row.decision = None;
+        row.task.own_projects = vec!["api".into(), "front".into()];
+        row.task.group_names = vec!["Sites".into()];
+        row.task.description = "Why\n\n![capture 1](attachments/capture-1.png)".into();
+        for group in Group::ALL {
+            row.group = group;
+            let shown = preview(&row);
+            assert_eq!(shown.heading, tr(group.title_key()));
+            assert_eq!(shown.links, ["<api>", "<front>", "Sites"]);
+            assert_eq!(shown.title, row.task.title);
+            assert_eq!(shown.description.as_deref(), Some("Why"));
+        }
+        row.task.own_projects.clear();
+        row.task.group_names.clear();
+        row.task.description = row.task.title.clone();
+        let shown = preview(&row);
+        assert_eq!(shown.links, [tr("ui.board.no_project")]);
+        assert_eq!(shown.description, None);
+    }
+
+    #[test]
+    fn a_description_leaves_room_for_the_request() {
+        let mut row = row("t-csv");
+        row.task.description = "a\nb\nc\nd".into();
+        assert_eq!(preview(&row).description.unwrap(), "a\nb\nc…");
         row.group = Group::Moving;
-        assert_eq!(request_preview(&row), None);
+        assert_eq!(preview(&row).description.unwrap(), "a\nb\nc\nd");
+    }
+
+    #[test]
+    fn a_draft_does_not_say_its_last_line_twice() {
+        let mut row = row("t-csv");
+        row.decision = None;
+        row.more = 0;
+        row.group = Group::Later;
+        row.task.description = "First\n- Last".into();
+        row.sentence = "Last".into();
+        assert_eq!(preview(&row).parts, []);
+        row.sentence = "After the export".into();
+        assert_eq!(preview(&row).parts.len(), 1);
     }
 
     #[test]

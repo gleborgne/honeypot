@@ -1,4 +1,4 @@
-//! The card shown when the pointer rests on a task that waits for the human. It opens beside the
+//! The card shown when the pointer rests on a task of the list or of the rail. It opens beside the
 //! task, so that it never covers the buttons of the list.
 
 use std::cell::Cell;
@@ -6,23 +6,25 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
+use crate::app::Shell;
 use crate::screens::decisions::{kind_colors, kind_icon};
 use honeypot_ui::components::*;
 use honeypot_ui::theme::{self, c};
-use honeypot_view::request_preview::{Part, RequestPreview};
+use honeypot_view::board::Row;
+use honeypot_view::task_preview::{Part, TaskPreview, task_preview};
 
 /// GPUI lays a tooltip out at its min-content size: text that wraps needs a fixed width.
 const WIDTH: f32 = 400.;
 /// Between the task and the card.
 const GAP: f32 = 8.;
 
-struct RequestTip {
-    preview: RequestPreview,
+struct TaskTip {
+    preview: TaskPreview,
     /// From the pointer to the place of the card.
     offset: Pixels,
 }
 
-impl Render for RequestTip {
+impl Render for TaskTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .pl(self.offset)
@@ -31,8 +33,10 @@ impl Render for RequestTip {
     }
 }
 
-/// Shows `preview` beside `element` when the pointer rests on it.
-pub(super) fn with_request_tip(element: Stateful<Div>, preview: RequestPreview) -> Stateful<Div> {
+/// Shows the preview of `row` beside `element` when the pointer rests on it. A button inside keeps
+/// its own tooltip: GPUI shows the innermost one.
+pub(super) fn with_task_tip(element: Stateful<Div>, row: &Row, shell: &Shell) -> Stateful<Div> {
+    let preview = task_preview(row, |id| shell.store.project_name(id));
     // GPUI places a tooltip from the pointer: the right edge of the element says how far to push.
     let right = Rc::new(Cell::new(Pixels::ZERO));
     let measured = right.clone();
@@ -49,11 +53,11 @@ pub(super) fn with_request_tip(element: Stateful<Div>, preview: RequestPreview) 
         .tooltip(move |window, cx| {
             let offset = (right.get() - window.mouse_position().x).max(Pixels::ZERO) + px(GAP);
             let preview = preview.clone();
-            cx.new(|_| RequestTip { preview, offset }).into()
+            cx.new(|_| TaskTip { preview, offset }).into()
         })
 }
 
-fn body(preview: &RequestPreview) -> Div {
+fn body(preview: &TaskPreview) -> Div {
     let badge = preview.kind.map(|kind| {
         let (bg, fg) = kind_colors(kind);
         div()
@@ -101,13 +105,35 @@ fn body(preview: &RequestPreview) -> Div {
         .child(head)
         .child(
             div()
+                .font_family(theme::mono())
+                .text_size(theme::text_meta())
+                .text_color(c(theme::TEXT_SUBTLE))
+                .child(preview.links.join(" · ")),
+        )
+        .child(
+            div()
                 .text_size(theme::text_body())
                 .font_weight(FontWeight::SEMIBOLD)
                 .line_clamp(3)
                 .text_ellipsis()
                 .child(preview.title.clone()),
         )
-        .children(preview.parts.iter().map(part))
+        .children(
+            preview
+                .description
+                .clone()
+                .map(|text| div().text_color(c(theme::TEXT_STRONG_MUTED)).child(text)),
+        )
+        .children((!preview.parts.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .pt_2()
+                .border_t_1()
+                .border_color(c(theme::BORDER))
+                .children(preview.parts.iter().map(part))
+        }))
 }
 
 fn part(part: &Part) -> Div {
