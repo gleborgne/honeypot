@@ -331,7 +331,8 @@ YAML files.
 - **[MVP]** **"Open in my editor"** button, automatic reload on save, clear validation errors in the app.
 - **JSON schema** published with HoneyPot for the YAML files (agents, orchestrations, `project.yaml`): VS Code and other editors give autocompletion and flag errors, without coding anything in HoneyPot.
 - **`honeypot validate`** command: checks the schema, the absence of recursion, valid `goto`s, and that each expected artifact is produced by an earlier step.
-- **[Later]** Built-in YAML editing window, then a **graphical editor** (boxes and arrows) producing the same YAML.
+- **Implemented**: built-in YAML editing of agents, orchestrations and `project.yaml`, with the errors shown in the text (§4, "Editing from the interface").
+- **[Later]** A **graphical editor** (boxes and arrows) producing the same YAML.
 
 "Mixed" model: the YAML fixes the big phases and the guardrails (which cannot be skipped); inside a supervised phase, a supervisor agent freely decides how to split the work.
 
@@ -566,7 +567,8 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 
 ### Compact list on the Board **[Later]**
 
-- Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible. If a new digest would push the first row's actions below the fold, start it collapsed to a dated line (§17). Respect a manual choice for that digest.
+- **Implemented**: if a new digest would push the first row's actions below the fold, it starts collapsed to a dated line (§17). A manual choice for that digest is respected.
+- Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible.
 - **Check** with the French demo at 1440 × 920. With eight tasks waiting and a newly displayed digest, the actions on the first two cards should be visible without scrolling. A returning user should be able to identify the current count and the first action within ten seconds.
 
 ### Overlapping worktrees **[Later]**
@@ -868,7 +870,7 @@ See [Usability improvements](UX-SPEC.md) for the Board layout, decision flow and
 - Worktree or current branch at launch; choice of repositories.
 
 ### V1.1
-- **Antigravity** through `agy acp`.
+- **Implemented**: **Antigravity** through `agy acp`.
 
 ### V1.2
 - **Mobile webapp**: see tasks and their `summary.md`, answer questions and approvals, chats. QR code pairing + local API authentication + HTTP-on-LAN warning.
@@ -932,7 +934,6 @@ Nothing left here for now.
 - **Shared orchestration gallery & config pack import**: a public GitHub repository of ready-to-use agents and orchestrations ("standard feature", "bugfix with reproduction first", "adversarial review", "watch-ci"…), plus importing team/community packs (agents, skills, orchestrations) from a Git URL or shared folder.
 - **Custom CLI harness**: a YAML-configurable harness for tools that do not speak ACP (OpenCode, Pi and any ACP agent are done, see §6).
 - **Automatic triggering from tickets**.
-- **Built-in YAML editing window**.
 - **Graphical orchestration editor**.
 
 ### Milestones (each milestone is usable on its own)
