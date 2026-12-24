@@ -1,104 +1,120 @@
 # Internal orchestration, progress and concierges
 
-Status: phase A is implemented, the core of phase B and two parts of phase C (see "State of the
-implementation" just below). The rest of C and phase D are still proposals: nothing of them runs.
+Status: phases A, B and C are implemented. Phase D is implemented except its experiments, which need
+real models. The gaps and the differences are listed in "State of the implementation" just below. The
+rest of this document is the design that was followed; `SPEC.md` describes the behavior.
 
 ### State of the implementation
 
 | Phase | State |
 |---|---|
-| A: trust and visibility | Done, with the gaps below. |
-| B: dependable coordination | Early failures and tracked agent mail done. The rest is listed below. |
-| C: useful assistance | Two parts done: questions that wait for their answer, facts in the prompt of the task concierge. |
-| D: measured refinement | Not started. |
+| A: trust and visibility | Done. |
+| B: dependable coordination | Done, with the differences below. |
+| C: useful assistance | Done. |
+| D: measured refinement | Toolsets and measures done. Experiments not started. |
 
-Done in A: outcomes per concierge request (5.3), `AgentPulse` (4.1, 4.2), native plan before
-reports and no recurring nudge (4.3), inactivity per agent with known waits and the long-action
-advisory (4.4), the live state card (7.4, first layer). Acceptance scenarios covered by tests:
-1, 3, 4 and 5; 2 for the plan part.
+Everything was tested with fake harnesses. **Nothing was tried with a real agent yet**: how well real
+models use the new tools and messages is not known.
 
-Gaps of A:
+**A.** Outcomes per concierge request (5.3), `AgentPulse` (4.1, 4.2), native plan before reports and no
+recurring nudge (4.3), label from the parent, else from the first report, else the step (4.3),
+inactivity per agent with known waits and the long-action advisory (4.4), the alerts of a task in one
+card (4.4), the live state card (7.4, first layer). A message written to the task that nobody took
+before the service stopped is handled again at the next start.
 
-- Messages of the human that the task concierge has not handled yet are kept in memory. When the
-  service stops during a wake-up, they stay visible in the thread but nobody routes them again.
-- Alerts of one task are separate cards, not grouped into one (4.4).
-- A harness that gives no id to its calls has reduced coverage: the screen says so. Only its last
-  call is known, when it is a wait, until the agent does anything else.
-- Only `run_check` is recognized as a check. Harness adapters do not normalize tool names; the
-  core recognizes a short list of them.
-- The label of an agent still comes from its parent or its first report (4.3): there is no
-  fallback from the step.
-
-Done in B:
+**B.**
 
 - Early failures (6.1): an agent whose child fails is woken up at once, once, and is told which
   children still work; nobody else is stopped. `wait_agent` is released the same way
-  (`failed_meanwhile`). **Difference with 6.1**: every child is needed by default, whether or not it
-  has a declared deliverable. `optional: true` in `spawn_agent` makes its failure wait for the
-  others. After a restart of the service, an optional child counts as needed.
-- Tracked mail (5.1, 5.2): each message between agents has an id and is journaled with its outcome
-  (`submitted`, `answered`, `undelivered`). A request (`needs_reply`) and the answer to one
-  (`reply_to`) wake their reader up, and it does not finish before it has received them. News does
-  neither. The author of a request that never reached its reader is told, even in another run of the
-  task (`dev-1 of <run>` is its address). An answer is accepted for the author of the request only. A
-  name held by several live agents is refused with their ids. The Thread shows the requests that wait for an agent, and those
-  an ended agent never received.
+  (`failed_meanwhile`).
+- Pipelines (6.1): `any` in `wait_agent` ends with the first child that ends. `early_result` in
+  `spawn_agent` wakes the parent up for that child, 5 seconds after its end, so that ends close to
+  each other are told together.
+- Tracked mail (5.1, 5.2): each message has an id and is journaled with its outcome. A request
+  (`needs_reply`) and the answer to one (`reply_to`) wake their reader up, and it does not finish
+  before it has received them; `complete_step` is refused meanwhile. News does neither. The author
+  of a request that never reached its reader is told, even in another run of the task.
+- Waiting mail comes with the result of the next HoneyPot tool call: 5 whole messages or 2,000
+  characters at most, the rest later. Never with a permission request nor with an error.
+- `reply_within` gives a request a deadline. Past it, its author is told once and the Thread shows it.
+- After a restart, unread mail reaches its reader, and `optional` and `early_result` still hold.
 
-- A tool call that waits only looks at what arrives. It takes it, and journals it as received, once
-  the slot of the agent is back: a call cut before that loses nothing. News that ends one
-  `wait_agent` ends the others the same agent made at the same time.
-- After a restart of the service, the journal says again how each agent that goes on stands (asleep,
-  queued, waiting for the human), and unread mail reaches its reader.
+**C.**
 
-Acceptance scenarios covered by tests for B: the request received before the end, the news that holds
-nobody back, the lost request told to its author, the early failure, calls cut on the way, calls made
-together, requests between two runs, and two restarts in a row.
+- Questions between agents (6.2): `wait_seconds` in `send_message`, 120 seconds at most, slot free
+  meanwhile, one at a time, refused when it would close a circle of waits. A question without an
+  answer in time shows in the Thread as late.
+- The same facts per agent for the Thread, the task concierge and the global digest (7.1).
+- The message that wakes the task concierge up has a size limit of 8,000 characters, about 2,000
+  tokens (7.3). What is cut says so. A question of an agent keeps the whole description.
+- `write_note` with an audience and a kind (7.4, second layer).
+- Two agents at work that change the same file of the same worktree are told to the human and to the
+  concierge (6.3).
 
-Gaps of B:
+**D.**
 
-- Mail is handed over between two turns, or with `read_messages`. It is not joined to tool results
-  (5.1), and there are no batch limits, no deadlines and no expiry (5.2).
-- Human messages, results of children and agent mail still have their own queues: the outcomes are
-  shared ideas, not one module.
-- A step whose `complete_step` was accepted ends even with unread requests. They are reported as
-  never received.
-- An answer is journaled as received when the tool returns it. If the connection of the agent breaks
-  at that very moment, HoneyPot does not know that the agent never saw it.
-- A `wait_agent` that starts just after another one brought news is not ended by it. Two calls made
-  together can meet this when the news was already there: the second one waits for its own agents.
-- No `any` mode for `wait_agent`, and no per-completion wake for pipelines (6.1).
+- Tools filtered per session (8.1). The list goes from 18,795 bytes for a first agent to 11,957 for the
+  deepest agent of a harness with its own to-do list and permissions. A tool named in the prompt or
+  the instructions of the agent stays, and every call is still checked.
+- Wake-ups of the concierge journaled with their reasons, size and token use (8.2). A wake-up nobody
+  measured is counted as unknown, not as zero.
+- Messages between agents, requests, answers, late and lost ones and wake-ups counted per run:
+  `honeypot task show`.
 
-Done in C:
+### Differences with the design
 
-- Questions between agents (6.2): `wait_seconds` in `send_message` waits for the answer, 120 seconds
-  at most, and gives the slot back meanwhile. One question at a time. Refused when the other agent
-  already waits for the caller, directly or through others. No answer in time: the caller is told so
-  (`unanswered`). `wait_agent` ends early when another agent asks something, so a parent can answer
-  the child it waits for. Acceptance scenario 10 is covered by tests.
-- The prompt of the task concierge gives, for each agent, what its events show (7.1, 7.3): running
-  actions, known wait, last file, last check, requests, last sign. It is told not to write to an
-  agent only to learn where it is.
+- Every child is needed by default (6.1), whether or not it has a declared deliverable.
+  `optional: true` makes its failure wait for the other results.
+- Human messages, results of children and agent mail keep their own queues (5.1). They share the idea
+  of an outcome, not one module.
+- The daily limit of the concierge counts wake-ups, not tokens (8.2). The use of tokens is shown only.
+- Overlapping edits are not told to the agents themselves while they work. An agent is warned when it
+  is created in a worktree where others write.
 
-Gaps of C:
+### Known limits
 
-- An unanswered question is not shown to the human as a blocker of its own: the Thread only counts it
-  among the requests that wait. The caller decides to use `ask_human`.
-- An agent in the middle of a turn receives a question when its turn ends, or in `wait_agent`: a long
-  turn makes the question run out of time.
-- A question to an agent of another run cannot be waited for.
-- Between two runs, a "lost" notice can arrive twice, when a run ends while the human still talks to one
-  of its agents. It can also be missing after a restart, when the reader's run ends before the author's
-  run is resumed.
-- The global digest does not have the facts of each agent yet.
-- The size of the prompt is neither measured nor limited to the 2,000 tokens of 7.3.
-- Nothing of the optional narrative updates (`write_note` with an audience, 7.4 second layer).
+- A harness that gives no id to its calls has reduced coverage: the screen says so.
+- Only `run_check` is recognized as a check. What a shell command writes is not seen, so neither is a
+  file two agents change that way.
+- The adapters of the known harnesses give their tools the same names. The generic ACP adapter does not:
+  its unknown tools show as unclassified actions.
+- An agent in the middle of a turn receives mail when it calls a HoneyPot tool or when its turn ends. An
+  agent that only uses the tools of its harness gets it late.
+- An answer is journaled as received when the tool returns it. If the connection of the agent breaks at
+  that very moment, HoneyPot does not know that the agent never saw it. In the same way, a message
+  written to the task can reach an agent twice after a crash of the service.
+- A `wait_agent` that starts just after another one brought news is not ended by it.
+- A question to an agent of another run cannot be waited for (`wait_seconds`).
 
-Next, in this order:
+### Not done
 
-1. C, optional narrative updates (7.4, second layer): `write_note` with an audience and a kind.
-2. C, the same facts for the global digest (7.1).
-3. B leftovers: `any` in `wait_agent`, mail joined to tool results where the harness allows it.
-4. D: a baseline of usage first (8.2), then toolsets filtered by capability (8.1).
+- A compact system prompt of the concierge per harness, and session reuse (8.2): both need real models to
+  tell whether they help.
+- Tuned batching and cross-task explanations (phase D): they need measures of real use first.
+- The measures of user effort of 8.2 (time to understand a task, number of interventions).
+- A general dependency graph (6.3): left out on purpose.
+
+### Acceptance scenarios and their tests
+
+Paths are under `src/crates/`.
+
+| Scenario | Main tests |
+|---|---|
+| 1 | honeypot-core `projection/pulse/tests.rs`: `an_edit_is_an_attempt_until_its_result`, `a_harness_without_call_ids_is_partly_seen` |
+| 2 | honeypot-engine: `an_agent_sees_only_the_tools_it_can_use`; honeypot-view `an_agent_without_a_label_says_its_step` |
+| 3 | honeypot-core `stall/tests.rs`: `a_busy_agent_does_not_hide_a_silent_one`, `no_progress_skips_waits_queues_pauses_and_actions` |
+| 4 | honeypot-core `projection/pulse/tests.rs`: `calls_that_overlap_end_one_by_one`, `only_a_check_of_the_project_is_a_check` |
+| 5 | honeypot-service `task_concierge.rs`: `an_answer_to_one_message_does_not_settle_the_other`, `a_message_an_agent_refuses_goes_to_the_agent_in_charge` |
+| 6 | honeypot-engine: `mail_comes_with_the_answer_of_a_tool_whole_and_in_order`, `nothing_comes_along_while_the_agent_waits_in_another_call` |
+| 7 | honeypot-engine: `a_request_is_received_before_the_end_and_its_answer_comes_back`, `news_holds_nobody_back`, `the_author_of_a_lost_request_hears_of_it` |
+| 8 | honeypot-engine: `a_failed_agent_wakes_its_parent_while_the_others_work`, `the_failure_of_an_optional_agent_waits_for_the_others` |
+| 9 | honeypot-engine: `waiting_for_any_gives_each_result_once_in_the_order_of_the_ends`, `a_result_wanted_early_is_told_a_moment_after_the_first_end` |
+| 10 | honeypot-engine: `an_agent_waits_for_the_answer_of_the_one_that_waits_for_it`, `a_circle_of_three_questions_is_refused`, `a_wait_without_an_answer_leaves_a_late_request_and_no_message` |
+| 11 | honeypot-service `task_concierge.rs`: `the_answer_of_the_human_wins_while_the_concierge_reads`, `it_answers_a_question_only_with_a_real_quote` |
+| 12 | honeypot-service: `a_task_works_without_it`, `what_its_wake_ups_use_is_counted_and_the_rest_is_unknown`. Two wake-ups at once on the last one of the day: no test |
+| 13 | honeypot-engine: `after_a_restart_the_journal_tells_who_lives_and_unread_mail_is_still_there`; honeypot-service: `a_message_nobody_took_survives_a_restart` |
+| 14 | honeypot-engine: `an_agent_too_deep_keeps_what_follows_its_own_agents`, `a_tool_named_in_what_it_is_told_stays`; honeypot-mcp: `a_tool_left_out_of_the_list_still_answers` |
+| 15 | honeypot-core `projection/thread/tests.rs`: `updates_that_come_in_a_burst_take_one_place`, `a_repeated_update_shows_once_and_no_warning_hides_another` |
 
 Section 2 describes the code as it was before phase A.
 
@@ -579,7 +595,5 @@ Use fake harnesses and deterministic clocks; no real LLM in engine/service tests
 15. Task updates preserve attribution and chronology, live activity does not flood the Thread,
     and the same factual state feeds the UI, task concierge and global digest.
 
-Before merging this proposal into `SPEC.md`, reconcile its progress/nudge paragraph, Thread
-rules, MCP tool contracts and section 17 with the decisions above. Update the UX specification
-for the live card, freshness and delivery outcomes. Keep this proposal marked as proposed until
-that integration is explicitly reviewed; the main specification is not silently overridden.
+`SPEC.md` (progress, Thread, MCP tools, section 17) and the UX specification describe what is implemented.
+Where they differ from this document, they win.

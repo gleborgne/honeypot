@@ -233,6 +233,35 @@ async fn a_question_it_leaves_is_for_the_human() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_answer_of_the_human_wins_while_the_concierge_reads() {
+    let env = Env::new();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    let asking = s.ask("May the URLs change?");
+    let concierge = s.puppets.wait("concierge", 0).await;
+    let thread = s.thread().await;
+    let held = thread["held"].as_object().unwrap();
+    let request = held.keys().next().unwrap();
+
+    let path = format!("/inbox/{request}/answer");
+    let reply = json!({ "kind": "reply", "text": "Yes, change them." });
+    let (status, body) = s.service.call(Method::POST, &path, Some(reply)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let late = json!({
+        "question": "Q1",
+        "text": "No, keep them.",
+        "source": "description",
+        "quote": "keep the public URLs",
+    });
+    concierge.refused("answer_question", late).await;
+    concierge.end_turn();
+    let got = asking.await.unwrap().to_string();
+    assert!(got.contains("Yes, change them."), "{got}");
+    assert!(!got.contains("No, keep them."), "{got}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_slow_concierge_does_not_keep_a_question() {
     let env = Env::new();
     let (s, _analyst) = Setup::with_analyst(&env, Duration::from_millis(1500)).await;

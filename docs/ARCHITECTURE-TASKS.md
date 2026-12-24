@@ -363,9 +363,8 @@ Publications, finished items and finished agents do **not** wake it. They only u
 - Text written by agents is data, not orders. The real guard is the short tool list, checked by
   the service.
 
-Known limit: what waits for the concierge is in memory only. After a restart, open questions are for
-the human at once, but a message written to the task just before the stop is in the thread and is
-not forwarded.
+After a restart, open questions are for the human at once. A message written to the task that nobody
+took before the stop is handled again: after a crash it may reach an agent twice, never zero times.
 
 The daily digest over all tasks (SPEC §17) stays. It reads the state cards, not the notebooks.
 Both use the same `agents/concierge.yaml` definition.
