@@ -81,6 +81,7 @@ impl Run {
             step: None,
             agent: agent.into(),
             role: Role::Agent,
+            hidden: Vec::new(),
         };
         (McpBackend::new(self.f.engine.tools()), caller)
     }

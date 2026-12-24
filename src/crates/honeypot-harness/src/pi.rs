@@ -39,11 +39,11 @@ mod tools;
 mod turns;
 
 use async_trait::async_trait;
-use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
+use honeypot_core::{HarnessKind, SessionControls, SlashCommand, ToolSelection};
 
 use self::session::PiSession;
 use crate::commands::{Question, within_time};
-use crate::{Harness, HarnessError, HarnessSession, SessionSpec};
+use crate::{Harness, HarnessError, HarnessSession, OwnMeans, SessionSpec};
 
 /// Harness that launches `pi --mode rpc`.
 #[derive(Debug, Clone)]
@@ -77,6 +77,14 @@ impl PiHarness {
 impl Harness for PiHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Pi
+    }
+
+    fn own_means(&self, _tools: &ToolSelection) -> OwnMeans {
+        // Pi has no to-do list.
+        OwnMeans {
+            plan: false,
+            permissions: true,
+        }
     }
 
     fn controls(&self) -> SessionControls {

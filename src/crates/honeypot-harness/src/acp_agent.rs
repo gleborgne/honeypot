@@ -36,13 +36,13 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use honeypot_core::command_line::split_command;
-use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
+use honeypot_core::{HarnessKind, SessionControls, SlashCommand, ToolSelection};
 use serde_json::{Value, json};
 
 use crate::acp::tool_names::{is_honeypot_tool, is_plain, mcp_tool, server_names};
 use crate::acp::{self, AcpOptions, ResumeMethod, ToolTranslator};
 use crate::commands::Question;
-use crate::{Harness, HarnessError, HarnessSession, SessionSpec};
+use crate::{Harness, HarnessError, HarnessSession, OwnMeans, SessionSpec};
 
 /// Starts the agent named by [`SessionSpec::command`].
 #[derive(Debug, Clone, Default)]
@@ -80,6 +80,14 @@ fn options(spec: &SessionSpec) -> AcpOptions {
 impl Harness for AcpAgentHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Acp
+    }
+
+    fn own_means(&self, _tools: &ToolSelection) -> OwnMeans {
+        // A plan is optional in ACP.
+        OwnMeans {
+            plan: false,
+            permissions: true,
+        }
     }
 
     fn controls(&self) -> SessionControls {

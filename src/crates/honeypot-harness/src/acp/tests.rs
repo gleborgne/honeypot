@@ -286,7 +286,8 @@ async fn full_turn_with_tool_and_permission() {
             HarnessEvent::TurnCompleted {
                 usage: Some(TokenUsage {
                     input_tokens: 10,
-                    output_tokens: 3
+                    output_tokens: 3,
+                    cached_input_tokens: None,
                 })
             },
         ]

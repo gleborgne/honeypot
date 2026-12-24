@@ -27,26 +27,6 @@ impl ToolSpec {
 /// Tools of the supervisor of a supervised step.
 const SUPERVISOR_TOOLS: &[&str] = &["complete_step", "start_run"];
 
-/// Tools that create and follow agents: every agent of a run has them, chats do not.
-const TEAM_TOOLS: &[&str] = &[
-    "spawn_agent",
-    "create_worktree",
-    "integrate_worktree",
-    "wait_agent",
-    "read_result",
-    "stop_agent",
-];
-
-/// Tools that share the work in the task: chats have none.
-const SHARING_TOOLS: &[&str] = &[
-    "publish_document",
-    "read_document",
-    "update_item",
-    "write_note",
-    "read_notes",
-    "report_progress",
-];
-
 /// Role gating: the concierge sees only its own tools (plus the permission prompt, which
 /// the engine always denies for it); no other role sees them.
 fn visible(name: &str, role: Role) -> bool {
@@ -58,12 +38,10 @@ fn visible(name: &str, role: Role) -> bool {
     }
     match role {
         _ if TASK_CONCIERGE_ONLY.contains(&name) => false,
-        Role::Concierge | Role::TaskConcierge => name == "request_permission",
+        // A chat has no run: the other tools have nothing to work on.
+        Role::Concierge | Role::TaskConcierge | Role::Chat => name == "request_permission",
         Role::Supervisor => true,
         Role::Agent => !SUPERVISOR_TOOLS.contains(&name),
-        Role::Chat => ![SUPERVISOR_TOOLS, TEAM_TOOLS, SHARING_TOOLS]
-            .concat()
-            .contains(&name),
     }
 }
 

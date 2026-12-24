@@ -93,6 +93,7 @@ fn completed(tokens: Option<(u64, u64)>) -> HarnessEvent {
         usage: tokens.map(|(input_tokens, output_tokens)| TokenUsage {
             input_tokens,
             output_tokens,
+            cached_input_tokens: None,
         }),
     }
 }

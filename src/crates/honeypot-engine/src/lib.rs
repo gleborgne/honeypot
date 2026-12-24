@@ -40,7 +40,9 @@ pub use honeypot_scheduler as scheduler;
 pub use honeypot_workspace::{actions, git_env, release, workspace};
 
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
-pub use concierge::{ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError};
+pub use concierge::{
+    ConciergeEnd, ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError, SessionUse,
+};
 pub use documents::{DocumentBrief, DocumentCaller, DocumentHost, ItemKey, NewDocument, Published};
 pub use error::EngineError;
 pub use events::EngineEvent;

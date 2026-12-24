@@ -11,6 +11,7 @@ use jiff::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::journal::WakeSession;
 use super::{CHECK_EVERY, LiveWake, agent_file, changed, enabled, published, resolved, usable};
 
 /// Why a wake-up did not start.
@@ -132,6 +133,7 @@ async fn run_wake(
             live.harness = agent.harness;
             live.model = agent.model.clone();
         }
+        let (harness, model) = (agent.harness, agent.model.clone());
         let run = ConciergeRun {
             wake: wake.clone(),
             agent,
@@ -140,9 +142,17 @@ async fn run_wake(
             max_wait: None,
             task: None,
         };
-        let outcome = core.engine.run_concierge(run).await;
+        let end = core.engine.run_concierge(run).await;
+        let session = WakeSession {
+            wake: &wake,
+            task: None,
+            harness,
+            model,
+        };
+        core.concierge
+            .session_ended(&session, end.session, core.now());
         let done = published(&core.concierge.events(), &wake);
-        match (outcome, fallback) {
+        match (end.outcome, fallback) {
             // Quota exhausted mid-way: the fallback takes over, if its quota is there.
             (ConciergeOutcome::Quota, Some(fb))
                 if !done && !core.engine.quota_paused(fb.harness) =>

@@ -10,6 +10,7 @@ mod prompt;
 mod session;
 mod setup;
 mod steps;
+mod toolset;
 mod turn;
 
 use std::path::PathBuf;

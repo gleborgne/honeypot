@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 
+use honeypot_core::concierge::WakeSpending;
 use jiff::Timestamp;
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,14 @@ pub struct Digest {
     pub model: Option<String>,
 }
 
+/// What the wake-ups of the day used.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SpentToday {
+    pub digest: WakeSpending,
+    pub tasks: WakeSpending,
+}
+
 /// `GET /concierge`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConciergeView {
@@ -104,6 +113,7 @@ pub struct ConciergeView {
     /// The same two numbers for the concierges of the tasks.
     pub task_wakeups_today: u32,
     pub max_task_wakeups_per_day: u32,
+    pub spent_today: SpentToday,
     pub next_digest_at: Option<Timestamp>,
     pub last_digest: Option<Digest>,
 }
@@ -145,6 +155,8 @@ struct RawView {
     #[serde(default)]
     max_task_wakeups_per_day: u32,
     #[serde(default)]
+    spent_today: SpentToday,
+    #[serde(default)]
     next_digest_at: Option<String>,
     #[serde(default)]
     last_digest: Option<RawDigest>,
@@ -181,6 +193,7 @@ pub fn parse_view(text: &str) -> ClientResult<ConciergeView> {
         max_wakeups_per_day: raw.max_wakeups_per_day,
         task_wakeups_today: raw.task_wakeups_today,
         max_task_wakeups_per_day: raw.max_task_wakeups_per_day,
+        spent_today: raw.spent_today,
         next_digest_at: time(&raw.next_digest_at),
         last_digest,
     })
@@ -480,6 +493,22 @@ impl MockState {
             max_wakeups_per_day: 20,
             task_wakeups_today: 12,
             max_task_wakeups_per_day: 200,
+            spent_today: SpentToday {
+                digest: WakeSpending {
+                    sessions: 1,
+                    input: 48_200,
+                    output: 1_900,
+                    cached: 31_000,
+                    unknown: 0,
+                },
+                tasks: WakeSpending {
+                    sessions: 12,
+                    input: 96_400,
+                    output: 5_300,
+                    cached: 61_000,
+                    unknown: 2,
+                },
+            },
             next_digest_at: Some(now(-(21 * 3600 + 35 * 60))),
             last_digest: Some(digest),
         };
@@ -528,6 +557,7 @@ mod tests {
         "agent_error": null, "status": "idle", "status_reason": null,
         "wakeups_today": 3, "max_wakeups_per_day": 20,
         "task_wakeups_today": 7, "max_task_wakeups_per_day": 200,
+        "spent_today": {"tasks": {"sessions": 7, "input": 900, "output": 40, "cached": 0, "unknown": 1}},
         "next_digest_at": "2026-12-04T08:00:00Z",
         "last_digest": {"text": "Bonjour **toi**", "published_at": "2026-12-03T08:00:00Z",
             "covers_since": "2026-12-02T08:00:00Z", "harness": "claude", "model": "haiku"}
@@ -542,6 +572,8 @@ mod tests {
         assert_eq!(view.wakeups_today, 3);
         assert_eq!(view.task_wakeups_today, 7);
         assert_eq!(view.max_task_wakeups_per_day, 200);
+        assert_eq!(view.spent_today.tasks.input, 900);
+        assert_eq!(view.spent_today.digest, WakeSpending::default());
         let digest = view.last_digest.unwrap();
         assert_eq!(digest.text, "Bonjour **toi**");
         assert!(digest.covers_since.is_some());

@@ -87,7 +87,7 @@ use wake::wake_prompt;
 pub(crate) use agent_file::agent_now;
 pub use agent_file::{AgentFile, agent_file};
 use agent_file::{enabled, resolved, usable};
-pub use journal::ConciergeRuntime;
+pub use journal::{ConciergeRuntime, WakeSession};
 use journal::{Fingerprint, LiveWake, published};
 pub(crate) use task_reading::read_log_excerpt;
 use task_reading::{overview, read_artifact, task_digest};

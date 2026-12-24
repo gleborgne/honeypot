@@ -31,6 +31,7 @@ fn identity_and_roles() {
         step: Some("s".into()),
         agent: "dev-1".into(),
         role: McpRole::Agent,
+        hidden: Vec::new(),
     };
     let caller = caller_of(&identity);
     assert_eq!(caller.execution.as_str(), "e1");

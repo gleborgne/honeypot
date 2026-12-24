@@ -1,6 +1,8 @@
 //! What became of each message of the human during a wake-up. Handling one says nothing of the
 //! others: those left go to the agent in charge.
 
+use jiff::Timestamp;
+
 /// A message of the human the concierge has to sort.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct HumanMessage {
@@ -9,6 +11,8 @@ pub(super) struct HumanMessage {
     /// Its id in the journal of the task.
     pub id: String,
     pub text: String,
+    /// When the human wrote it.
+    pub at: Timestamp,
     outcome: Outcome,
 }
 
@@ -32,15 +36,16 @@ pub(super) enum By {
 pub(super) struct Messages(Vec<HumanMessage>);
 
 impl Messages {
-    /// `messages`: their ids and texts, oldest first.
-    pub fn new(messages: impl IntoIterator<Item = (String, String)>) -> Self {
+    /// `messages`: their ids, texts and times, oldest first.
+    pub fn new(messages: impl IntoIterator<Item = (String, String, Timestamp)>) -> Self {
         let named = messages.into_iter().enumerate();
         Self(
             named
-                .map(|(n, (id, text))| HumanMessage {
+                .map(|(n, (id, text, at))| HumanMessage {
                     label: format!("M{}", n + 1),
                     id,
                     text,
+                    at,
                     outcome: Outcome::Open,
                 })
                 .collect(),
@@ -113,7 +118,13 @@ mod tests {
     use super::*;
 
     fn messages(count: usize) -> Messages {
-        Messages::new((1..=count).map(|n| (format!("id-{n}"), format!("text {n}"))))
+        Messages::new((1..=count).map(|n| {
+            (
+                format!("id-{n}"),
+                format!("text {n}"),
+                Timestamp::UNIX_EPOCH,
+            )
+        }))
     }
 
     fn left(messages: Messages) -> Vec<String> {

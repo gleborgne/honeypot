@@ -17,6 +17,7 @@ use crate::execution::ENV_MCP_URL;
 use crate::execution::ctx::ExecutionCtx;
 
 use super::AgentRun;
+use super::toolset::hidden_tools;
 
 /// Revokes the MCP token of a session when the session ends (or is dropped).
 pub(crate) struct TokenGuard {
@@ -49,6 +50,7 @@ pub(super) fn mcp_session(
         step: Some(run.step.to_string()),
         agent: run.id.to_string(),
         role: mcp_role(run.role),
+        hidden: hidden_tools(ctx, run),
     });
     env.insert(TOKEN_ENV_VAR.to_owned(), token.expose().to_owned());
     env.insert(ENV_MCP_URL.to_owned(), link.url.clone());

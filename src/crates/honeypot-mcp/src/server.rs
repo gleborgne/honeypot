@@ -253,7 +253,7 @@ fn list_result(state: &AppState, caller: &CallerIdentity) -> Value {
     let tools: Vec<Value> = state
         .tools
         .iter()
-        .filter(|t| t.visible_to(caller.role))
+        .filter(|t| t.visible_to(caller.role) && !caller.hidden.iter().any(|h| h == t.name))
         .map(|t| {
             json!({
                 "name": t.name,

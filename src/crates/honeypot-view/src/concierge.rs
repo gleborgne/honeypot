@@ -4,9 +4,11 @@
 
 use jiff::Timestamp;
 
+use crate::thread::session::thousands;
 use crate::viewmodel;
 use honeypot_client::concierge::{ConciergeStatus, ConciergeView, Digest};
-use honeypot_i18n::{tr, trf};
+use honeypot_core::concierge::WakeSpending;
+use honeypot_i18n::{tr, trf, trn};
 
 /// What the "Faire le point" button can do now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,30 @@ pub struct Panel<'a> {
     pub refresh: Refresh,
     /// The previous digest stays in `digest`: a failure is one more line, never a replacement.
     pub failure: Option<Failure<'a>>,
+}
+
+/// What the wake-ups of the day used, in one line. What nobody measured is said, never shown as
+/// zero.
+pub fn spending(spent: &WakeSpending) -> String {
+    if spent.sessions == 0 {
+        return tr("ui.concierge.settings.spent_nothing").to_string();
+    }
+    if spent.unknown == spent.sessions {
+        return tr("ui.concierge.settings.spent_unknown").to_string();
+    }
+    let used = trf(
+        "ui.concierge.settings.spent_value",
+        &[
+            ("input", thousands(spent.input)),
+            ("output", thousands(spent.output)),
+        ],
+    );
+    match spent.unknown {
+        0 => used,
+        n => {
+            format!("{used} · {}", trn("ui.concierge.settings.spent_partly", n))
+        }
+    }
 }
 
 /// The panel to draw, or `None` when the Board keeps only its calculated summary line: no
@@ -265,5 +291,27 @@ mod tests {
         let lines = published_tooltip(&digest, now, &jiff::tz::TimeZone::UTC);
         assert_eq!(lines.len(), 2, "exact time, then what it covers");
         assert_eq!(author_text(&digest).as_deref(), Some("claude · haiku"));
+    }
+
+    #[test]
+    fn what_nobody_measured_is_not_shown_as_zero() {
+        let spent = |sessions, unknown| WakeSpending {
+            sessions,
+            input: 96_400,
+            output: 5_300,
+            cached: 0,
+            unknown,
+        };
+        let nothing = spending(&WakeSpending::default());
+        let unknown = spending(&spent(2, 2));
+        assert_ne!(nothing, unknown);
+        assert!(!unknown.contains('0'), "{unknown}");
+        let all = spending(&spent(3, 0));
+        assert!(all.contains("96") && all.contains("400"), "{all}");
+        let partly = spending(&spent(3, 1));
+        assert!(
+            partly.starts_with(&all) && partly.len() > all.len(),
+            "{partly}"
+        );
     }
 }

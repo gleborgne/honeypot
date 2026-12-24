@@ -38,6 +38,7 @@ use tools::check_quote;
 pub(crate) mod facts;
 mod messages;
 mod prompt;
+mod size;
 mod tools;
 mod wake;
 
@@ -153,6 +154,7 @@ enum News {
     Message {
         id: String,
         text: String,
+        at: Timestamp,
     },
     Question(RequestId),
     Stuck {
@@ -225,6 +227,8 @@ pub fn attends(core: &Core, record: &TaskRecord) -> bool {
 /// The human wrote to the task.
 pub fn message(core: &Arc<Core>, task: &TaskId, text: String) -> Result<(), ApiError> {
     let id = honeypot_engine::messages::new_message_id();
+    // The clock of the journals: it is compared with the time of the questions.
+    let at = Timestamp::now();
     core.append_task(
         task,
         TaskEvent::MessagePosted {
@@ -233,7 +237,7 @@ pub fn message(core: &Arc<Core>, task: &TaskId, text: String) -> Result<(), ApiE
             text: text.clone(),
         },
     )?;
-    add(core, task, News::Message { id, text });
+    add(core, task, News::Message { id, text, at });
     start(core, task);
     Ok(())
 }

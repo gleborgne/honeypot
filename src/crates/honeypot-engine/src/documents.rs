@@ -379,10 +379,20 @@ the task.
 - `write_note` for facts useful to the other agents. For the few things the person would want to \
 know before the end, add the audience `human` with a kind: `milestone`, `warning` or `finding`. \
 It is never required.
+";
+
+/// For an agent whose harness may not give a to-do list.
+const REPORTED_PROGRESS: &str = "\
 - The human already sees the tools you use and the files you change: do not report them. \
 `report_progress` is for what they do not show. Call it once you know your steps, with a `name` of \
 two to four words that says what you work on, in the language of the task. Call it again only when \
 you start another stage or when the plan changes. A to-do list, if you keep one, is enough.
+";
+
+/// For an agent whose harness gives its to-do list: it is not shown `report_progress`.
+const SHOWN_PROGRESS: &str = "\
+- The human already sees the tools you use, the files you change and your to-do list: do not \
+report them. For work in several steps, keep that list up to date.
 ";
 
 impl ExecutionCtx {
@@ -398,7 +408,7 @@ impl ExecutionCtx {
 
     /// The rules and the index of what is already there. Empty without a host: the tools do
     /// not work either.
-    pub(crate) fn documents_prompt(&self) -> String {
+    pub(crate) fn documents_prompt(&self, shows_its_plan: bool) -> String {
         let Some(host) = self.services.document_host() else {
             return String::new();
         };
@@ -434,6 +444,11 @@ impl ExecutionCtx {
             ));
         }
         out.push_str(RULES);
+        out.push_str(if shows_its_plan {
+            SHOWN_PROGRESS
+        } else {
+            REPORTED_PROGRESS
+        });
         out.push('\n');
         out
     }

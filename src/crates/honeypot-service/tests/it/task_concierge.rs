@@ -8,6 +8,7 @@ use crate::common::puppet::{Puppet, Puppets};
 use crate::common::*;
 use honeypot_core::HarnessKind;
 use honeypot_engine::HarnessRegistry;
+use honeypot_harness::TokenUsage;
 use honeypot_service::task_concierge::Timings;
 use honeypot_service::{Clock, HarnessSetup};
 use jiff::tz::TimeZone;
@@ -378,5 +379,87 @@ async fn a_task_works_without_it() {
     let item = s.service.wait_for_inbox().await;
     assert_eq!(item.get("concierge_until"), None, "{item}");
     assert_eq!(s.puppets.count("concierge"), 0);
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_its_wake_ups_use_is_counted_and_the_rest_is_unknown() {
+    let env = Env::new();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    s.write("Where are we?").await;
+    let first = s.puppets.wait("concierge", 0).await;
+    first.end_turn_with(Some(TokenUsage {
+        input_tokens: 900,
+        output_tokens: 40,
+        cached_input_tokens: Some(600),
+    }));
+    let spent = |sessions: u64| {
+        let s = &s;
+        async move {
+            wait_for("the use of a wake-up", || async {
+                let spent = s.service.get("/concierge").await["spent_today"].clone();
+                (spent["tasks"]["sessions"] == sessions).then_some(spent)
+            })
+            .await
+        }
+    };
+    let used = json!({ "sessions": 1, "input": 900, "output": 40, "cached": 600, "unknown": 0 });
+    let today = spent(1).await;
+    assert_eq!(today["tasks"], used);
+    assert_eq!(today["digest"]["sessions"], 0);
+
+    // Its harness says nothing: unknown, not zero.
+    s.write("And the images?").await;
+    s.puppets.wait("concierge", 1).await.end_turn();
+    let today = spent(2).await;
+    assert_eq!(today["tasks"]["unknown"], 1);
+    assert_eq!(today["tasks"]["input"], 900);
+
+    // The journal says why it woke up, and how long its message was.
+    let journal =
+        std::fs::read_to_string(env.layout.root().join("concierge/events.jsonl")).unwrap();
+    let wake: Value = journal
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|e| e["event"]["type"] == "task_wake" || e["type"] == "task_wake")
+        .unwrap();
+    let wake = if wake["event"].is_object() {
+        wake["event"].clone()
+    } else {
+        wake
+    };
+    assert_eq!(wake["reasons"], json!(["message"]));
+    let sent = first.prompts()[0].chars().count();
+    assert_eq!(wake["prompt_chars"], json!(sent));
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_long_task_wakes_it_up_with_a_short_message() {
+    let env = Env::new();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    let long = format!("Pages are slow. {}", "Many details. ".repeat(400));
+    let path = format!("/tasks/{}", s.task);
+    let text = json!({ "description": long });
+    let (status, body) = s.service.call(Method::PATCH, &path, Some(text)).await;
+    assert!(status.is_success(), "{body}");
+
+    let message = format!("Where are we? {}", "Tell me all. ".repeat(100));
+    s.write(&message).await;
+    let concierge = s.puppets.wait("concierge", 0).await;
+    let prompt = concierge.prompts()[0].clone();
+    // What the human wrote is whole; the description says that it is cut.
+    assert!(prompt.contains(message.trim()), "{prompt}");
+    assert!(prompt.contains("more characters left out"), "{prompt}");
+    assert!(prompt.chars().count() < 8_000, "{}", prompt.chars().count());
+    concierge.end_turn();
+
+    // The answer to a question may be anywhere in it: the description comes whole.
+    // The first message, not handled, goes to the agent that asks: it was written before the
+    // question, so it does not answer it.
+    let asking = s.ask("Redis or memory?");
+    let prompt = s.puppets.wait("concierge", 1).await.prompts()[0].clone();
+    assert!(prompt.contains(long.trim()), "{prompt}");
+    assert!(!asking.is_finished(), "an older message answered it");
     s.service.shutdown();
 }

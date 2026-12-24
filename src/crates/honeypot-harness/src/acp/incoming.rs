@@ -152,6 +152,7 @@ impl AcpSession {
                     Some(TokenUsage {
                         input_tokens: get("inputTokens")?,
                         output_tokens: get("outputTokens")?,
+                        cached_input_tokens: get("cachedReadTokens"),
                     })
                 });
                 let end_turn = value.get("stopReason").and_then(Value::as_str) == Some("end_turn");

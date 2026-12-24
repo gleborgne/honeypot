@@ -107,6 +107,7 @@ pub fn view(core: &Core, locale: &str) -> Value {
         let messages: Vec<String> = file.errors.iter().map(|d| d.message_in(locale)).collect();
         messages.join("\n")
     });
+    let (digest, tasks) = core.concierge.spent_today(core.now());
     json!({
         "enabled": enabled(core, &file),
         "agent_exists": file.exists,
@@ -119,6 +120,7 @@ pub fn view(core: &Core, locale: &str) -> Value {
         "max_wakeups_per_day": core.concierge.settings().max_wakeups_per_day,
         "task_wakeups_today": core.concierge.task_wakeups_today(core.now()),
         "max_task_wakeups_per_day": core.concierge.settings().max_task_wakeups_per_day,
+        "spent_today": { "digest": digest, "tasks": tasks },
         "next_digest_at": st.next_digest_at,
         "last_digest": st.last_digest.map(|(_, d)| d),
     })

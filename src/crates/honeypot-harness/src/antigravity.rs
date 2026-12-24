@@ -64,7 +64,7 @@ use serde_json::{Value, json};
 
 use crate::acp::{self, AcpOptions, ResumeMethod, ToolTranslator};
 use crate::commands::Question;
-use crate::{Harness, HarnessError, HarnessSession, SessionSpec, ToolSelection};
+use crate::{Harness, HarnessError, HarnessSession, OwnMeans, SessionSpec, ToolSelection};
 
 /// Name of the agent definition HoneyPot writes and selects.
 pub const AGENT_NAME: &str = "honeypot-agent";
@@ -396,6 +396,14 @@ fn options(spec: &SessionSpec) -> AcpOptions {
 impl Harness for AntigravityHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Antigravity
+    }
+
+    fn own_means(&self, _tools: &ToolSelection) -> OwnMeans {
+        // Nothing says that it gives a plan.
+        OwnMeans {
+            plan: false,
+            permissions: true,
+        }
     }
 
     fn controls(&self) -> SessionControls {

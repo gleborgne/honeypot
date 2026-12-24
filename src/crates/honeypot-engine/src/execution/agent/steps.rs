@@ -50,7 +50,7 @@ pub(crate) async fn agent_step(
     }
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
     ctx.materialize(scope, inputs.iter().map(String::as_str))?;
-    let prompt = build_prompt(ctx, scope, &inputs, &outputs, None);
+    let prompt = build_prompt(ctx, scope, &step.agent, &inputs, &outputs, None);
     let crew = Arc::new(step_crew(ctx, scope));
     let interrupted = ctx.take_restart(id);
     let Registered {
@@ -169,7 +169,14 @@ pub(crate) async fn supervised_step(
         instructions.push_str(notice.trim_end());
         instructions.push('\n');
     }
-    let prompt = build_prompt(ctx, scope, &inputs, &outputs, Some(&instructions));
+    let prompt = build_prompt(
+        ctx,
+        scope,
+        &step.supervisor,
+        &inputs,
+        &outputs,
+        Some(&instructions),
+    );
     let crew = Arc::new(supervised_crew(step, scope));
     let Registered {
         id: agent_id,
@@ -261,10 +268,10 @@ pub(crate) fn run_sub_agent(
         id: registered.id,
         slot: registered.slot,
         team: registered.team,
+        prompt: build_prompt(&ctx, scope, &agent, &[], &[], Some(prompt)),
         agent,
         step,
         role: Role::SubAgent,
-        prompt: build_prompt(&ctx, scope, &[], &[], Some(prompt)),
         outputs: Vec::new(),
         reminder: Reminder::default(),
         restart,

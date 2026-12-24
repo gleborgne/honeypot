@@ -18,8 +18,8 @@ use honeypot_engine::{
     ENV_AGENT, ENV_MCP_URL, Engine, EngineConfig, EngineEvent, HarnessRegistry, WorkspaceMode,
 };
 use honeypot_harness::{
-    Harness, HarnessError, HarnessEvent, HarnessSession, PermissionDecision as HarnessDecision,
-    SessionSpec, UserMessage,
+    Harness, HarnessError, HarnessEvent, HarnessSession, OwnMeans,
+    PermissionDecision as HarnessDecision, SessionSpec, UserMessage,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -108,6 +108,7 @@ struct HttpHarness {
     scripts: Arc<Mutex<HashMap<String, Script>>>,
     sessions: Arc<Mutex<Vec<Arc<Mutex<SessionLog>>>>>,
     results: Arc<Mutex<BTreeMap<String, Value>>>,
+    own: OwnMeans,
 }
 
 impl HttpHarness {
@@ -146,6 +147,10 @@ impl HttpHarness {
 impl Harness for HttpHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Fake
+    }
+
+    fn own_means(&self, _tools: &honeypot_core::ToolSelection) -> OwnMeans {
+        self.own
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {
@@ -486,6 +491,104 @@ async fn agents_use_the_tools_over_http_with_their_token() {
     )
     .await;
     assert_eq!(status, 401, "revoked token is refused");
+}
+
+/// The tools a session is shown, and its prompt.
+type Seen = (Vec<Value>, String);
+
+/// What a chain of agents sees, from the first to the deepest.
+async fn tools_of_a_chain(own: OwnMeans) -> Vec<Seen> {
+    let http = HttpHarness {
+        own,
+        ..HttpHarness::default()
+    };
+    let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
+    let log = Arc::clone(&seen);
+    http.script("dev", move |a: Agent| {
+        let log = Arc::clone(&log);
+        async move {
+            let tools = a.rpc("tools/list", json!({})).await.1;
+            let tools = tools["result"]["tools"].as_array().unwrap().clone();
+            log.lock().unwrap().push((tools, a.prompt.clone()));
+            let child = json!({"profile": "dev", "task": "go deeper"});
+            let r = a.tool("spawn_agent", child).await;
+            if r["result"]["isError"] == json!(false) {
+                let text = r["result"]["content"][0]["text"].as_str().unwrap();
+                let child: Value = serde_json::from_str(text).unwrap();
+                a.ok("wait_agent", json!({"agent_id": child["agent_id"]}))
+                    .await;
+            }
+            "done".to_owned()
+        }
+    });
+    let f = fixture(
+        &http,
+        &[("dev", "")],
+        &[("chain", CHAIN)],
+        SchedulerLimits::default(),
+    );
+    let state = finish(f.start("chain", WorkspaceMode::CurrentBranch)).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 4, "the first agent and three levels under it");
+    seen
+}
+
+const CHAIN: &str = r#"
+name: chain
+steps:
+  - id: work
+    type: agent
+    agent: dev
+"#;
+
+fn named(tools: &[Value]) -> Vec<&str> {
+    tools.iter().map(|t| t["name"].as_str().unwrap()).collect()
+}
+
+/// What a session reads at each start: the size of the list as it is sent.
+fn size(tools: &[Value]) -> usize {
+    json!(tools).to_string().len()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_sees_only_the_tools_it_can_use() {
+    let own = OwnMeans {
+        plan: true,
+        permissions: true,
+    };
+    let (plain, native) =
+        tokio::join!(tools_of_a_chain(OwnMeans::default()), tools_of_a_chain(own));
+    let every: Vec<&str> = named(&plain[0].0);
+    for tool in ["request_permission", "report_progress", "spawn_agent"] {
+        assert!(every.contains(&tool), "{tool}");
+        assert_eq!(
+            named(&native[0].0).contains(&tool),
+            tool == "spawn_agent",
+            "{tool}"
+        );
+    }
+    for chain in [&plain, &native] {
+        let deepest = named(&chain[3].0);
+        for tool in ["spawn_agent", "create_worktree", "wait_agent", "stop_agent"] {
+            assert!(named(&chain[2].0).contains(&tool), "{tool}");
+            assert!(!deepest.contains(&tool), "{tool}");
+        }
+        // Nobody is told to use a tool it does not see.
+        for (tools, prompt) in chain {
+            let shown = named(tools);
+            for tool in &every {
+                assert!(
+                    shown.contains(tool) || !prompt.contains(tool),
+                    "{tool} is named but not shown: {prompt}"
+                );
+            }
+        }
+    }
+    let sizes = [&plain[0], &native[0], &plain[3], &native[3]].map(|(tools, _)| size(tools));
+    println!("size of the tools, bytes: {sizes:?}");
+    // The deepest agent of a harness that does things by itself reads a third less.
+    assert!(sizes[3] * 3 < sizes[0] * 2, "{sizes:?}");
 }
 
 const ASK: &str = r#"

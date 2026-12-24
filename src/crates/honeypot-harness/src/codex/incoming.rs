@@ -215,6 +215,7 @@ impl Usage {
         let read = |part: &Value| TokenUsage {
             input_tokens: part["inputTokens"].as_u64().unwrap_or(0),
             output_tokens: part["outputTokens"].as_u64().unwrap_or(0),
+            cached_input_tokens: part["cachedInputTokens"].as_u64(),
         };
         self.total = read(&report["total"]);
         let new = if running {
@@ -243,6 +244,9 @@ fn difference(now: TokenUsage, before: TokenUsage) -> TokenUsage {
     TokenUsage {
         input_tokens: now.input_tokens.saturating_sub(before.input_tokens),
         output_tokens: now.output_tokens.saturating_sub(before.output_tokens),
+        cached_input_tokens: now
+            .cached_input_tokens
+            .map(|n| n.saturating_sub(before.cached_input_tokens.unwrap_or(0))),
     }
 }
 
@@ -315,6 +319,7 @@ mod tests {
             Some(TokenUsage {
                 input_tokens,
                 output_tokens,
+                cached_input_tokens: None,
             })
         };
         // A resumed conversation: what came before is not counted.

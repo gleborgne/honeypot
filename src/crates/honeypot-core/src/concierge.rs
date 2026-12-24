@@ -67,6 +67,55 @@ impl WakeFailure {
     }
 }
 
+/// What the concierge of a task was woken up for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WakeReason {
+    /// The human wrote to the task.
+    Message,
+    /// An agent asked something.
+    Question,
+    /// An agent looked stuck.
+    Stuck,
+}
+
+/// The tokens of one session, as its harness counts them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WakeTokens {
+    /// Everything it read, what came from a cache included.
+    pub input: u64,
+    pub output: u64,
+    /// The part of `input` read from a cache. `None`: the harness does not say.
+    #[serde(default)]
+    pub cached: Option<u64>,
+}
+
+/// What several sessions used.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WakeSpending {
+    pub sessions: u32,
+    pub input: u64,
+    pub output: u64,
+    /// A part of `input`, for the sessions that say it.
+    pub cached: u64,
+    /// Sessions whose tokens nobody reported: the sums leave them out.
+    pub unknown: u32,
+}
+
+impl WakeSpending {
+    pub fn add(&mut self, tokens: Option<WakeTokens>) {
+        self.sessions += 1;
+        let Some(tokens) = tokens else {
+            self.unknown += 1;
+            return;
+        };
+        self.input += tokens.input;
+        self.output += tokens.output;
+        self.cached += tokens.cached.unwrap_or(0);
+    }
+}
+
 /// Concierge journal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -105,6 +154,26 @@ pub enum ConciergeEvent {
         harness: HarnessKind,
         #[serde(default)]
         model: Option<String>,
+        /// Empty: written before they were kept.
+        #[serde(default)]
+        reasons: Vec<WakeReason>,
+        /// Size of the message HoneyPot woke it up with, in characters.
+        #[serde(default)]
+        prompt_chars: Option<u64>,
+    },
+    /// A session of a wake-up ended, whatever its outcome. A wake-up that went on with the
+    /// fallback has two.
+    WakeUsage {
+        wake: String,
+        /// `None`: the daily digest.
+        #[serde(default)]
+        task: Option<TaskId>,
+        harness: HarnessKind,
+        #[serde(default)]
+        model: Option<String>,
+        /// `None`: unknown, which is not zero.
+        #[serde(default)]
+        tokens: Option<WakeTokens>,
     },
 }
 
