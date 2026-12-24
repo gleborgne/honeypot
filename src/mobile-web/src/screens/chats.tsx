@@ -7,7 +7,7 @@ import { ApiError } from '../api/http';
 import type { ChatRow } from '../api/types/ChatRow';
 import type { Choice } from '../api/types/Choice';
 import { useWords } from '../i18n/strings';
-import { draft, edit, keep, submit } from '../state/draft';
+import { aim, draft, edit, keep, submit } from '../state/draft';
 import { refresh, useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
@@ -190,14 +190,15 @@ export function NewChat() {
   const choices = useResource('new-task', api.newTaskChoices);
   const store = draft('new-chat');
   const current = useStore(store);
-  const [project, setProject] = useState<string | null>(null);
   const projects = choices.data?.projects ?? [];
   // A chat whose answer never came is asked again for the same project.
-  const chosen = current.uncertain || (project ?? projects[0]?.id ?? '');
-  const ready = online && !current.sending && current.pending === 0 && chosen !== '' && current.text.trim() !== '';
+  const chosen = current.uncertain || (current.target.project ?? projects[0]?.id ?? '');
+  const offered = projects.some((other) => other.id === chosen);
+  const ready = online && !current.sending && current.pending === 0 && offered && current.text.trim() !== '';
 
   const create = async () => {
     const { text, images } = store.get();
+    aim(store, { project: chosen, runner: null });
     const created = await submit(
       store,
       (key, message, pictures) => api.createChat({ project: chosen, message: { key, text: message, images: pictures } }),
@@ -254,13 +255,11 @@ export function NewChat() {
             <label className="select-row card">
               <span>{t('new.project')}</span>
               <select
-                value={chosen}
+                value={offered ? chosen : ''}
                 disabled={current.sending || current.uncertain !== null}
-                onChange={(event) => {
-                  setProject(event.target.value);
-                  edit(store, {});
-                }}
+                onChange={(event) => edit(store, { target: { project: event.target.value, runner: null } })}
               >
+                {offered ? null : <option value="">—</option>}
                 {projects.map((other) => (
                   <option key={other.id} value={other.id}>
                     {other.name}

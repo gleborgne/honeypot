@@ -5,7 +5,7 @@ import { confirmedStart } from '../api/answer';
 import { api } from '../api/client';
 import type { NewTaskBody } from '../api/types/NewTaskBody';
 import { useWords } from '../i18n/strings';
-import { draft, edit, submit } from '../state/draft';
+import { aim, draft, edit, submit } from '../state/draft';
 import { refresh, useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
@@ -27,21 +27,23 @@ export function NewTask() {
   const choices = useResource('new-task', api.newTaskChoices);
   const store = draft('new-task');
   const current = useStore(store);
-  const [project, setProject] = useState<string | null>(null);
-  const [runner, setRunner] = useState<string | null>(null);
   const [started, setStarted] = useState<{ id: string; warning: string } | null>(null);
   const { sheet, ask } = useConfirm(!online);
 
   const projects = choices.data?.projects ?? [];
-  const chosen = projects.find((other) => other.id === project) ?? projects[0];
+  // A choice that is no longer offered is made again by the person, never replaced for them.
+  const { project, runner } = current.target;
+  const chosen = project === null ? projects[0] : projects.find((other) => other.id === project);
   const runners = chosen?.runners ?? [];
-  const who = runners.find((other) => other.id === runner) ?? runners[0];
-  const ready = online && !current.sending && current.pending === 0 && current.text.trim() !== '';
+  const who = runner === null ? runners[0] : runners.find((other) => other.id === runner);
+  const placed = project === null || chosen !== undefined;
+  const ready = online && !current.sending && current.pending === 0 && placed && current.text.trim() !== '';
   // A creation whose answer never came: it is asked again as it was, not as something else.
   const lost = current.uncertain === null ? null : (JSON.parse(current.uncertain) as Asked);
 
   const create = async (wanted: Asked) => {
     let asked = wanted;
+    aim(store, { project: asked.project, runner: asked.start ?? who?.id ?? null });
     const created = await submit(
       store,
       (key, text, images) => {
@@ -154,12 +156,9 @@ export function NewTask() {
                 <select
                   value={lost ? (lost.project ?? '') : (chosen?.id ?? '')}
                   disabled={current.sending || lost !== null}
-                  onChange={(event) => {
-                    setProject(event.target.value);
-                    setRunner(null);
-                    edit(store, {});
-                  }}
+                  onChange={(event) => edit(store, { target: { project: event.target.value, runner: null } })}
                 >
+                  {placed ? null : <option value="">—</option>}
                   {projects.map((other) => (
                     <option key={other.id} value={other.id}>
                       {other.name}
@@ -174,11 +173,9 @@ export function NewTask() {
                   <select
                     value={lost?.start ?? who?.id ?? ''}
                     disabled={current.sending || lost !== null}
-                    onChange={(event) => {
-                      setRunner(event.target.value);
-                      edit(store, {});
-                    }}
+                    onChange={(event) => edit(store, { target: { project: chosen?.id ?? null, runner: event.target.value } })}
                   >
+                    {who ? null : <option value="">—</option>}
                     {runners.map((other) => (
                       <option key={other.id} value={other.id}>
                         {other.name}

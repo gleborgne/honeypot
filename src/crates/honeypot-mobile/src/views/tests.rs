@@ -168,11 +168,23 @@ async fn a_task_of_several_projects_is_started_with_the_runners_of_the_main_one(
         });
         agent.expect("an agent").clone()
     };
-    let start = |key: &str, shown: Value| json!({ "key": key, "runner": shown["id"], "revision": shown["revision"] });
+    let start = |key: &str, shown: Value| {
+        json!({
+            "key": key, "runner": shown["id"], "revision": shown["revision"], "project": *main,
+        })
+    };
     let old = start("k1", of(&form["runners"]));
     let refused = phone.refused(&format!("{path}/start"), old).await;
     assert_eq!(refused, conflict("recipe_changed"));
     let shown = of(&phone.read(&format!("{path}/runners")).await);
+    // The right runner, on a screen that still named another project, or none.
+    for (key, project) in [("k3", json!("another")), ("k4", Value::Null)] {
+        let mut moved = start(key, shown.clone());
+        moved["project"] = project;
+        let refused = phone.refused(&format!("{path}/start"), moved).await;
+        assert_eq!(refused, conflict("recipe_changed"));
+    }
+    assert_eq!(phone.status(task.as_str()), None);
     phone
         .write(&format!("{path}/start"), start("k2", shown))
         .await;
@@ -344,6 +356,7 @@ async fn a_recipe_that_pushes_at_once_is_confirmed_before_anything_is_created() 
 
     let start = json!({
         "key": "k3", "runner": PUSHING, "revision": runner(PUSHING)["revision"],
+        "project": "honeypot",
     });
     let refused = phone.refused("/api/tasks/t-trans/start", start).await;
     assert_eq!(refused, asked);
@@ -382,7 +395,8 @@ async fn a_yes_is_worth_nothing_for_a_recipe_edited_since() {
             });
             assert_eq!(phone.refused("/api/tasks", create).await, changed);
             let start = json!({
-                "key": format!("s{n}{m}"), "runner": id, "revision": revision, "confirmed": true,
+                "key": format!("s{n}{m}"), "runner": id, "revision": revision,
+                "project": "honeypot", "confirmed": true,
             });
             let refused = phone.refused("/api/tasks/t-trans/start", start).await;
             assert_eq!(refused, changed);

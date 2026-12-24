@@ -196,7 +196,9 @@ async fn a_phone_does_the_whole_journey() {
     let started = phone
         .post(
             &start,
-            json!({ "key": "k4", "runner": ORCHESTRATION, "revision": revision }),
+            json!({
+                "key": "k4", "runner": ORCHESTRATION, "revision": revision, "project": PROJECT,
+            }),
         )
         .await;
     assert_eq!(started.0, StatusCode::NO_CONTENT, "{}", started.1);

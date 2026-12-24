@@ -133,7 +133,7 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   the agents, and the repositories of the projects linked to the task (with their `setup`). So a task that exists is
   started with its own runners (`GET /api/tasks/{id}/runners`), not those of the new-task form. The words of a runner
   come from the same reading of the configuration as its revision. Another one now, or none sent: 409 `recipe_changed`, and nothing is created. The service compares it
-  again with the very plan it starts.
+  again with the very plan it starts. `StartBody.project` is the project on screen: a task moved since is refused the same way.
 - `control` names the run (`TaskView.execution`). Another run is there now: 409 `state_changed`.
 - A recipe that goes on with `run_checks` asks for no confirmation, on purpose. It runs the project's own checks, which
   its agents run all the time without asking; the phone can neither choose nor change them. A question there would

@@ -56,15 +56,16 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
     if (fresh && ((about === 'cancel' && !task.can_cancel) || (about === 'start' && !task.can_start))) dismiss();
   }, [fresh, task.can_cancel, task.can_start, dismiss]);
 
-  // What was asked about a run does not hold for another one.
+  // What was asked about a run, or in a project, does not hold for another one.
   // Not on the first draw: that would close a menu opened right then.
-  const shownRun = useRef(task.execution);
+  const about = `${task.execution}:${task.project_id}`;
+  const shown = useRef(about);
   useEffect(() => {
-    if (shownRun.current === task.execution) return;
-    shownRun.current = task.execution;
+    if (shown.current === about) return;
+    shown.current = about;
     dismiss();
     setMenu(null);
-  }, [task.execution, dismiss]);
+  }, [about, dismiss]);
 
   const run = async (act: () => Promise<void>) => {
     setMenu(null);
@@ -107,11 +108,13 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
       return;
     }
     const send = async (confirmed: boolean) => {
-      const name = `${task.execution}:${runner.id}:${runner.revision}:${confirmed}`;
+      const name = `${about}:${runner.id}:${runner.revision}:${confirmed}`;
       const kept = keys.current.get(name) ?? { key: newKey(), by: pairingId() };
       keys.current.set(name, kept);
       try {
-        await api.startTask(task.id, { key: kept.key, runner: runner.id, revision: runner.revision, confirmed });
+        // The project on screen: the runners may already be those of another one.
+        const { id, revision } = runner;
+        await api.startTask(task.id, { key: kept.key, runner: id, revision, project: task.project_id, confirmed });
       } catch (error) {
         if (error instanceof ApiError) keys.current.delete(name);
         throw error;

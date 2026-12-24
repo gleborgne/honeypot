@@ -185,6 +185,11 @@ pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, body: &StartBody) -> Answer<()> {
         return Err(Refusal::conflict("state_changed"));
     }
     let project = task.project().ok_or_else(Refusal::bad_request)?;
+    // The task and its runners are read apart: the runners of another project may have been on
+    // screen under the name of the old one.
+    if body.project.as_deref() != Some(project.as_str()) {
+        return Err(Refusal::conflict("recipe_changed"));
+    }
     let offered = runners(pc.task_launch_effects(id)?);
     let runner = allowed_runner(offered, runner, body.revision.as_deref(), body.confirmed)?;
     launch(pc, id, project, &runner)

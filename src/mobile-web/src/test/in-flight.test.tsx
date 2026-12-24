@@ -270,6 +270,72 @@ describe('an outcome the PC could not confirm', () => {
   });
 });
 
+describe('where a creation goes', () => {
+  const flow = sample.newTaskChoices.projects[0]!.runners[0]!;
+  const two = { id: 'p3', name: 'shop', runners: [flow, { ...flow, id: 'other', name: 'Other' }] };
+  const all = { projects: [sample.newTaskChoices.projects[0]!, two] };
+  const notConfirmed = refusal(409, 'not_confirmed', 'Not confirmed.');
+
+  it('is still what was chosen after the person went to check', async () => {
+    const extra = { 'GET /api/new-task': all, 'POST /api/tasks': notConfirmed, 'POST /api/chats': notConfirmed };
+    const task = open('#/new', extra);
+    await screen.findByRole('combobox', { name: 'Project' });
+    fireEvent.change(select('Project'), { target: { value: 'p3' } });
+    fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'other' } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Add a footer' } });
+    fireEvent.click(button('Create and start'));
+    await screen.findByText(strings.en['write.check_board']!);
+    task.view.unmount();
+    const again = draw(screenFor(parseRoute('#/new')));
+    await screen.findByRole('combobox', { name: 'Project' });
+    expect(screen.getAllByRole<HTMLSelectElement>('combobox').map((box) => box.value)).toEqual(['p3', 'other']);
+    again.unmount();
+
+    const chat = draw(screenFor(parseRoute('#/chats/new')));
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'p3' } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Why?' } });
+    fireEvent.click(button('Start the chat'));
+    await screen.findByText(strings.en['write.check_board']!);
+    chat.unmount();
+    draw(screenFor(parseRoute('#/chats/new')));
+    expect((await screen.findByRole<HTMLSelectElement>('combobox')).value).toBe('p3');
+  });
+
+  it('is asked again when the project is no longer there', async () => {
+    let offered = all;
+    open('#/new', { 'GET /api/new-task': () => offered });
+    await screen.findByRole('combobox', { name: 'Project' });
+    fireEvent.change(select('Project'), { target: { value: 'p3' } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Add a footer' } });
+    expect(button('Create and start').disabled).toBe(false);
+    offered = { projects: [all.projects[0]!] };
+    await read();
+    await waitFor(() => expect(button('Create and start').disabled).toBe(true));
+    expect(select('Project').value).toBe('');
+    fireEvent.change(select('Project'), { target: { value: 'p1' } });
+    expect(button('Create and start').disabled).toBe(false);
+  });
+});
+
+describe('a task moved to another project', () => {
+  it('closes the list of who does it, and a start names the project on screen', async () => {
+    let task = sample.task;
+    const { sent } = open('#/tasks/t1', { 'GET /api/tasks/t1': () => task });
+    await screen.findByText('I am on it.');
+    const list = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
+      fireEvent.click(button('Start the task'));
+      return screen.findByRole('button', { name: /Build and review/ });
+    };
+    await list();
+    task = { ...sample.task, project_id: 'p2' };
+    await read();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(await list());
+    await waitFor(() => expect(writes(sent)[0]?.body).toMatchObject({ project: 'p2', runner: 'flow' }));
+  });
+});
+
 describe('a confirmation the PC asks for after the screen was left', () => {
   it('is a no, and the draft is free again', async () => {
     const slow = later();

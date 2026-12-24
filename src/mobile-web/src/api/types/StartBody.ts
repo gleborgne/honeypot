@@ -10,6 +10,11 @@ export type StartBody = { key: string, runner: string,
  */
 revision: string | null, 
 /**
+ * `TaskView::project_id` as it was shown with the runner. The task moved since, or none sent:
+ * 409 `recipe_changed`, and nothing starts.
+ */
+project: string | null, 
+/**
  * The human said yes to `RunnerChoice::confirm`.
  */
 confirmed: boolean, };

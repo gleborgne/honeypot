@@ -649,6 +649,10 @@ pub struct StartBody {
     /// `recipe_changed`, and nothing starts.
     #[serde(default)]
     pub revision: Option<String>,
+    /// `TaskView::project_id` as it was shown with the runner. The task moved since, or none sent:
+    /// 409 `recipe_changed`, and nothing starts.
+    #[serde(default)]
+    pub project: Option<String>,
     /// The human said yes to `RunnerChoice::confirm`.
     #[serde(default)]
     pub confirmed: bool,

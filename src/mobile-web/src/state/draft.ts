@@ -33,9 +33,16 @@ export interface Draft {
   uncertain: string | null;
   /** The pairing that sent `key`. */
   by: string | null;
+  /** Where it goes and who does it, as chosen or as last sent. `null`: the first one offered. */
+  target: Target;
 }
 
-const EMPTY: Draft = { text: '', images: [], key: null, sending: false, error: null, pending: 0, pictureError: null, uncertain: null, by: null };
+export interface Target {
+  project: string | null;
+  runner: string | null;
+}
+
+const EMPTY: Draft = { text: '', images: [], key: null, sending: false, error: null, pending: 0, pictureError: null, uncertain: null, by: null, target: { project: null, runner: null } };
 
 const drafts = new Map<string, Store<Draft>>();
 
@@ -52,8 +59,13 @@ export function forgetDrafts(): void {
   drafts.clear();
 }
 
-export function edit(store: Store<Draft>, change: Partial<Pick<Draft, 'text' | 'images'>>): void {
+export function edit(store: Store<Draft>, change: Partial<Pick<Draft, 'text' | 'images' | 'target'>>): void {
   store.set({ ...store.get(), ...change, key: null, error: null, pictureError: null, uncertain: null });
+}
+
+/** What was on screen when it was sent stays the choice, whatever comes first in the list later. */
+export function aim(store: Store<Draft>, target: Target): void {
+  if (!store.get().sending) store.set({ ...store.get(), target });
 }
 
 /** A draft that could not be sent where it was written, kept where it can be sent again. */
