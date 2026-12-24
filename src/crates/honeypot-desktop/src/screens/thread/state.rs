@@ -80,7 +80,7 @@ pub struct ThreadState {
     /// The thread arrived at least once.
     pub(super) ready: bool,
     pub(super) thread: TaskThread,
-    pub(super) runs: Vec<RunAgents>,
+    pub(in crate::screens) runs: Vec<RunAgents>,
     pub(super) documents: Vec<DocumentSummary>,
     pub(super) notes: Vec<TaskNote>,
     /// The folders where the task works, with the state of their branch.

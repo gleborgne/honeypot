@@ -10,7 +10,9 @@ use super::{Route, Shell};
 use crate::screens::gauge as drawn;
 use honeypot_core::accounts::HarnessAccounts;
 use honeypot_ui::components::*;
+use honeypot_ui::harness_logo::harness_logo;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::layout::{viewport_height, viewport_width};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::gauge::{self, BarItem, Level};
@@ -21,46 +23,20 @@ const DETAILS_WIDTH: f32 = 440.;
 pub struct StatusBar {
     /// The details are open.
     open: bool,
-    focus: FocusHandle,
     scroll: ScrollHandle,
-    /// What had the keyboard before the details.
-    back: Option<WeakFocusHandle>,
-    restore: bool,
 }
 
 impl StatusBar {
-    pub fn new(cx: &mut App) -> Self {
+    pub fn new() -> Self {
         Self {
             open: false,
-            focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
-            back: None,
-            restore: false,
         }
     }
 
     pub fn close(&mut self) -> bool {
-        let was = std::mem::take(&mut self.open);
-        self.restore |= was;
-        was
+        std::mem::take(&mut self.open)
     }
-}
-
-/// The keyboard goes back where it was once the details are closed.
-pub(super) fn restore_focus(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    if std::mem::take(&mut shell.status_bar.restore) {
-        let back = shell.status_bar.back.take().and_then(|h| h.upgrade());
-        shell.take_focus(back, window, cx);
-    }
-}
-
-pub fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let st = &mut shell.status_bar;
-    st.back = window.focused(cx).map(|h| h.downgrade());
-    st.restore = false;
-    st.open = true;
-    st.focus.focus(window, cx);
-    cx.notify();
 }
 
 fn refresh(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
@@ -87,17 +63,13 @@ pub fn refresh_button(shell: &Shell, id: &'static str, cx: &mut Context<Shell>) 
 }
 
 /// Nothing while no harness says anything: an empty bar would only take room.
-pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option<Div> {
+pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     let view = &shell.store.accounts;
     let items = gauge::bar_items(view, Timestamp::now(), &TimeZone::system());
     if items.is_empty() {
         return None;
     }
-    let names = gauge::bar_shows_names(viewport_width(window));
-    let items: Vec<_> = items
-        .into_iter()
-        .map(|it| item(shell, it, names, cx))
-        .collect();
+    let items: Vec<_> = items.into_iter().map(|it| item(shell, it, cx)).collect();
     Some(
         div()
             .flex()
@@ -111,13 +83,12 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
             .border_color(c(theme::BORDER))
             .text_size(theme::text_meta())
             .text_color(c(theme::TEXT_SUBTLE))
-            .children(names.then(|| div().flex_none().pr_1().child(tr("ui.gauge.bar.used"))))
             .children(items)
             .child(refresh_button(shell, "gauge-refresh", cx).size(px(24.))),
     )
 }
 
-fn item(shell: &Shell, item: BarItem, names: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
+fn item(shell: &Shell, item: BarItem, cx: &mut Context<Shell>) -> Stateful<Div> {
     let mark = match item.level {
         Level::High | Level::Full => Some(AppIcon::CircleAlert),
         _ if item.old => Some(AppIcon::Schedule),
@@ -138,9 +109,11 @@ fn item(shell: &Shell, item: BarItem, names: bool, cx: &mut Context<Shell>) -> S
         .role(Role::Button)
         .aria_label(SharedString::from(item.label))
         .aria_expanded(shell.status_bar.open)
-        .on_click(cx.listener(|this, _, window, cx| open(this, window, cx)))
-        .child(icon(item.icon, ICON_SMALL))
-        .children(names.then(|| div().max_w(px(180.)).truncate().child(item.name)))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.status_bar.open = true;
+            cx.notify();
+        }))
+        .child(harness_logo(item.harness, ICON))
         .child(
             div()
                 .font_family(theme::mono())
@@ -157,7 +130,7 @@ pub(super) fn details(
     shell: &Shell,
     window: &Window,
     cx: &mut Context<Shell>,
-) -> Option<Stateful<Div>> {
+) -> Option<AnyElement> {
     if !shell.status_bar.open {
         return None;
     }
@@ -195,9 +168,6 @@ pub(super) fn details(
         );
     let panel = card()
         .id("gauge-details")
-        .track_focus(&shell.status_bar.focus)
-        .role(Role::Dialog)
-        .aria_label(tr("ui.gauge.title"))
         .occlude()
         .absolute()
         .left_2()
@@ -221,20 +191,22 @@ pub(super) fn details(
                 .gap_4()
                 .children(accounts),
         );
-    Some(
-        div()
-            .id("gauge-details-scrim")
-            .occlude()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.status_bar.close();
-                cx.notify();
-            }))
-            .child(panel.on_click(|_, _, cx| cx.stop_propagation())),
-    )
+    // A click beside the panel closes it.
+    let beside = div()
+        .id("gauge-details-beside")
+        .absolute()
+        .size_full()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.status_bar.close();
+            cx.notify();
+        }));
+    let layer = layers::over("gauge-details-layer", Shade::None, |layer| {
+        layer
+            .aria_label(tr("ui.gauge.title"))
+            .child(beside)
+            .child(panel)
+    });
+    Some(layer)
 }
 
 fn harness(harness: &HarnessAccounts, warn_from: u8) -> Div {
@@ -250,7 +222,7 @@ fn harness(harness: &HarnessAccounts, warn_from: u8) -> Div {
                     .gap_2()
                     .text_size(theme::text_secondary())
                     .font_weight(FontWeight::MEDIUM)
-                    .child(icon(gauge::harness_icon(harness.harness), ICON_SMALL))
+                    .child(harness_logo(harness.harness, ICON))
                     .child(
                         div()
                             .min_w_0()

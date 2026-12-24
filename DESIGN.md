@@ -518,10 +518,11 @@ The values of HoneyPot's own themes; an imported one may change them.
   "Add a point" and "New task" icon buttons with their current shortcuts in tooltips. No counters,
   no quotas. The service chip shows only when the service has a problem; its tooltip gives the
   details, the root folder and the app version.
-- **Status bar.** 28px line at the bottom, `surface-soft`, `text-subtle`: "Used", then per harness
-  its icon, its name and the share used (mono 12px) of its tightest limit. Gray while all is well;
+- **Status bar.** 28px line at the bottom, `surface-soft`, `text-subtle`: per harness its logo
+  (16px, `harness_logo`) and the share used (mono 12px) of its tightest limit, no word and no name
+  at any width. Gray while all is well;
   a circle-alert from the threshold, `danger` only when nothing is left, a clock for an old
-  reading. Under 900px the names go and the icons stay. Hover gives the windows; a click opens the
+  reading. Hover gives the name and the windows; a click opens the
   details above the bar, Escape closes them and gives the keyboard back.
 - **Message bar.** "To <agent>" label + input + primary "Send": talk to an agent without stopping it
   (technical details; the Thread has its own write box).

@@ -38,6 +38,10 @@ pub enum Menu {
     Rights(EntityId),
     /// The model and the effort of an agent.
     Model(EntityId),
+    /// The account an agent works under.
+    Account(EntityId),
+    /// The account the open chat works under.
+    ChatAccount,
     /// How wide the conversations are, from the page of this agent.
     Width(u64),
     /// Where to open a terminal, from the tabs of this pane.

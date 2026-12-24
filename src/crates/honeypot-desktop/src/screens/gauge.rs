@@ -60,7 +60,7 @@ fn window_row(row: WindowRow) -> Div {
         .text_size(theme::text_meta())
         .text_color(c(theme::TEXT_SUBTLE))
         .children((row.old).then(|| icon(AppIcon::Schedule, 12.)))
-        .child(when.join(" · "));
+        .child(div().min_w_0().child(when.join(" · ")));
     div()
         .flex()
         .flex_col()
@@ -70,7 +70,8 @@ fn window_row(row: WindowRow) -> Div {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(div().flex_none().w(px(150.)).truncate().child(row.name))
+                // Gives up its room first when the window is narrow.
+                .child(div().w(px(150.)).min_w(px(48.)).child(row.name))
                 .child(div().flex_1().min_w(px(40.)).child(bar))
                 .child(share),
         )

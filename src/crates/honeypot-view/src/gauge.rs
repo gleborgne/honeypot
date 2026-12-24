@@ -13,11 +13,7 @@ use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::style::AppIcon;
 use crate::viewmodel::{format_age_seconds, relative_when, seconds_since};
-
-/// Under this width of the window, the status bar leaves the names out.
-const NAMES_FROM: f32 = 900.;
 
 /// The names a warning gives before "+3".
 const NAMES_SHOWN: usize = 3;
@@ -54,15 +50,6 @@ pub fn harness_name(harness: HarnessKind) -> String {
         HarnessKind::Pi => "Pi".into(),
         HarnessKind::Acp => "ACP".into(),
         HarnessKind::Fake => harness.to_string(),
-    }
-}
-
-pub fn harness_icon(harness: HarnessKind) -> AppIcon {
-    match harness {
-        HarnessKind::Claude => AppIcon::HarnessClaude,
-        HarnessKind::Codex => AppIcon::HarnessCodex,
-        HarnessKind::Antigravity => AppIcon::HarnessAntigravity,
-        _ => AppIcon::Agent,
     }
 }
 
@@ -173,8 +160,6 @@ pub fn note(account: &AccountView, now: Timestamp) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarItem {
     pub harness: HarnessKind,
-    pub icon: AppIcon,
-    pub name: String,
     pub share: String,
     pub level: Level,
     /// The reading is old: a mark says it.
@@ -222,7 +207,7 @@ fn bar_item(
         ),
         None => format!("{name} : {share}"),
     };
-    let mut tip = vec![name.clone()];
+    let mut tip = vec![name];
     tip.extend(rows(account, warn_from, now, tz).into_iter().map(|row| {
         let mut said = vec![format!("{} : {}", row.name, row.share), row.reset];
         if row.old {
@@ -234,8 +219,6 @@ fn bar_item(
     tip.extend(note(account, now));
     Some(BarItem {
         harness: harness.harness,
-        icon: harness_icon(harness.harness),
-        name,
         share,
         level: Level::of(used, warn_from),
         old: tightest.is_some_and(|w| w.is_old(now)),
@@ -244,18 +227,12 @@ fn bar_item(
     })
 }
 
-/// Whether the status bar has room for the names beside the icons.
-pub fn bar_shows_names(width: f32) -> bool {
-    width >= NAMES_FROM
-}
-
 // ---------------------------------------------------------------- warnings
 
 /// An account close to a limit, or at it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
     pub quota: String,
-    pub icon: AppIcon,
     pub level: Level,
     pub text: String,
     /// The agents that work under this account, and the recipes that use them; may be empty.
@@ -349,7 +326,6 @@ fn warning(
     }
     Some(Warning {
         quota: account.quota.clone(),
-        icon: harness_icon(harness),
         level,
         text,
         concerns: String::new(),

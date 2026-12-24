@@ -157,7 +157,7 @@ pub(super) fn lanes_and_steps(
             div()
                 .text_size(theme::text_meta())
                 .text_color(c(theme::LINK))
-                .child(viewmodel::queue_text(queued)),
+                .child(viewmodel::queue_text(queued, &shell.store.accounts)),
         );
     }
     for (ix, row) in rows.iter().enumerate() {
@@ -195,7 +195,7 @@ pub(super) fn lanes_and_steps(
         .flex_none();
     steps = steps.child(div().pb_1().child(section_label(tr("ui.cockpit.steps"))));
     for (ix, step) in exec.steps.iter().enumerate() {
-        steps = steps.child(step_row(exec, ix, step, now));
+        steps = steps.child(step_row(exec, ix, step, &shell.store.accounts, now));
     }
     div()
         .flex()

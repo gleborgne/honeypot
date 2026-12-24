@@ -1,6 +1,6 @@
 use honeypot_client::board::BoardClient;
 use honeypot_client::mock::MockClient;
-use honeypot_client::{AccountsClient, ServiceClient};
+use honeypot_client::{AccountsClient, ServiceClient, SignInFlow};
 use honeypot_core::{ChatId, StepId, TaskId};
 
 use super::*;
@@ -80,7 +80,7 @@ fn a_run_without_credit_offers_the_other_accounts() {
     assert!(
         out[0]
             .title
-            .starts_with("Claude · Sign-in of this machine has no credit left"),
+            .starts_with("Claude · Account of this machine has no credit left"),
         "{}",
         out[0].title
     );
@@ -129,6 +129,60 @@ fn a_chat_without_credit_says_it() {
     };
     assert_eq!(out("chat-mobile").unwrap().quota, "claude");
     assert_eq!(out("chat-quotas"), None);
+}
+
+#[test]
+fn the_bar_speaks_of_the_sign_in_that_matters_most() {
+    let client = MockClient::new();
+    let asks = || sign_in_asks(&client.accounts().unwrap());
+    let quotas =
+        |asks: Vec<SignInAsk>| -> Vec<String> { asks.into_iter().map(|ask| ask.quota).collect() };
+    assert_eq!(quotas(asks()), ["claude"]);
+    client.sign_out_account("claude/pro").unwrap();
+    assert_eq!(quotas(asks()), ["claude", "claude/pro"]);
+
+    let ask = |quota: &str, usual| SignInAsk {
+        quota: quota.into(),
+        name: quota.into(),
+        usual,
+    };
+    let status = |signed_in, waiting_agents, state| SignInStatus {
+        signed_in: Some(signed_in),
+        can_sign_in: true,
+        waiting_agents,
+        flow: SignInFlow {
+            state,
+            ..SignInFlow::default()
+        },
+        ..SignInStatus::default()
+    };
+    let shown = |seen: Vec<(SignInAsk, SignInStatus)>, hidden| {
+        sign_in_bar(seen, hidden).map(|(ask, _)| ask.quota)
+    };
+    let usual = || (ask("claude", true), status(false, 0, SignInState::Idle));
+    // An account nobody waits for keeps quiet; the one of new work says it once.
+    let other = (
+        ask("claude/pro", false),
+        status(false, 0, SignInState::Idle),
+    );
+    assert_eq!(shown(vec![other], None), None);
+    assert_eq!(shown(vec![usual()], None).as_deref(), Some("claude"));
+    assert_eq!(shown(vec![usual()], Some("claude")), None);
+    let failed = (
+        ask("claude/pro", false),
+        status(false, 0, SignInState::Failed),
+    );
+    let waited = (ask("codex", false), status(false, 2, SignInState::Idle));
+    let runs = (
+        ask("claude/x", false),
+        status(false, 0, SignInState::Running),
+    );
+    let mut seen = vec![usual(), failed];
+    assert_eq!(shown(seen.clone(), None).as_deref(), Some("claude/pro"));
+    seen.push(waited);
+    assert_eq!(shown(seen.clone(), Some("codex")).as_deref(), Some("codex"));
+    seen.push(runs);
+    assert_eq!(shown(seen, None).as_deref(), Some("claude/x"));
 }
 
 #[test]

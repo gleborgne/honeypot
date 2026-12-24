@@ -21,7 +21,7 @@ use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::layers;
 
-mod banner;
+pub(crate) mod banner;
 mod header;
 mod navigation;
 mod projects;
@@ -211,6 +211,8 @@ pub struct Shell {
     /// The groups unfolded in the menu that shows the tree: none when it opens.
     pub picker_unfolded: HashSet<GroupId>,
     pub sign_in: sign_in::SignInBar,
+    /// The dialog of the Accounts page.
+    pub accounts: Option<crate::screens::accounts::Dialog>,
     pub cockpit: cockpit::CockpitState,
     pub thread: thread::ThreadState,
     pub board: board::BoardState,
@@ -289,6 +291,7 @@ impl Shell {
             picker_search: link_picker::search_box(window, cx),
             picker_unfolded: HashSet::new(),
             sign_in: sign_in::SignInBar::default(),
+            accounts: None,
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),
             board: board::BoardState::default(),
@@ -313,7 +316,7 @@ impl Shell {
             service,
             startup: onboarding::StartupState::new(window, cx),
             global: global_settings::GlobalSettingsState::default(),
-            status_bar: status_bar::StatusBar::new(cx),
+            status_bar: status_bar::StatusBar::new(),
             appearance: appearance::AppearanceState::default(),
             lightbox: None,
             description: crate::screens::description::DescriptionState::new(window, cx),
@@ -435,6 +438,7 @@ impl Shell {
         if matches!(self.route, Route::Agents) && agents::close_dialog(self)
             || matches!(self.route, Route::Orchestrations) && orchestrations::close_dialog(self)
             || settings::close_dialog(self, cx)
+            || crate::screens::accounts::close_dialog(self)
             || self.launch.take().is_some()
         {
             return true;

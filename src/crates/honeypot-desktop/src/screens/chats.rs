@@ -7,6 +7,7 @@ use gpui_kit::*;
 use honeypot_core::{ChatId, ProjectId, RequestId};
 
 use crate::app::Shell;
+use crate::screens::account_choice;
 use crate::screens::conversation::{self, Composer, WriteTo};
 use crate::store::Store;
 use honeypot_client::*;
@@ -296,9 +297,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 foot.pb_4()
             }
         })
+        .children(account_choice::of_chat(shell, detail, cx))
         .child(st.composer.boxed(message, cx));
 
-    let header = heading::heading(st, detail, layout, layout.conversation(window_width), cx);
+    let header = heading::heading(shell, detail, layout, layout.conversation(window_width), cx);
     let center = div()
         .flex_1()
         .min_w_0()

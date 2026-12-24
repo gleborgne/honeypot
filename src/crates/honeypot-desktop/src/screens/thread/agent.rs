@@ -13,6 +13,7 @@ use super::reading::{self, Jump};
 use super::state::message_box;
 use super::{agent_controls, agent_map, agent_search, agent_waiting, agent_width, talk};
 use crate::app::Shell;
+use crate::screens::account_choice;
 use crate::screens::background_row::background_row;
 use crate::screens::conversation;
 use honeypot_client::board::TaskAgent;
@@ -525,7 +526,8 @@ fn foot(
             // What writing does is said when the human is about to write.
             let hints = !message.folded();
             let over = agent.filter(|_| hints && !live && !closed);
-            page.children(background(talk))
+            page.children(account_choice::of_agent(reader.shell, reader.agent, cx))
+                .children(background(talk))
                 .children(agent_waiting::card(reader, talk, cx))
                 .children((hints && closed).then(super::home::closed_hint))
                 .children(over.map(|_| muted(tr("ui.thread.agent.finished")).px(px(10.)).pb_2()))

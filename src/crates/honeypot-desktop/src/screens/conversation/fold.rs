@@ -100,7 +100,8 @@ pub fn settle(
         return;
     };
     let field = composer.input.entity_id();
-    let menu = matches!(menu, Some(Menu::Rights(id) | Menu::Model(id)) if id == field);
+    let menu =
+        matches!(menu, Some(Menu::Rights(id) | Menu::Model(id) | Menu::Account(id)) if id == field);
     if composer.fold.area.is_focused(window) {
         // A click between the buttons: the human wants to write.
         composer

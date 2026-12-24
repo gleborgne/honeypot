@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::*;
 use honeypot_core::StepState;
+use honeypot_core::accounts::AccountsView;
 
 use crate::app::Shell;
 use honeypot_client::*;
@@ -13,7 +14,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel::{self};
 
 /// The agents of a step (harness, model, who it may call) and why it waits for a slot.
-fn step_extra(exec: &ExecutionView, step: &StepView) -> Vec<Div> {
+fn step_extra(exec: &ExecutionView, step: &StepView, accounts: &AccountsView) -> Vec<Div> {
     let line = |text: String, color: theme::Color| {
         div()
             .text_size(theme::text_meta())
@@ -31,7 +32,7 @@ fn step_extra(exec: &ExecutionView, step: &StepView) -> Vec<Div> {
         .iter()
         .filter(|q| q.step.as_ref() == Some(&step.id))
     {
-        lines.push(line(viewmodel::queue_text(queued), theme::LINK));
+        lines.push(line(viewmodel::queue_text(queued, accounts), theme::LINK));
     }
     lines
 }
@@ -156,6 +157,7 @@ pub(super) fn step_row(
     exec: &ExecutionView,
     ix: usize,
     step: &StepView,
+    accounts: &AccountsView,
     now: jiff::Timestamp,
 ) -> Stateful<Div> {
     let look = step_look(step);
@@ -206,7 +208,7 @@ pub(super) fn step_row(
                     .text_color(c(theme::TEXT_SUBTLE))
                     .child(meta),
             )
-            .children(step_extra(exec, step));
+            .children(step_extra(exec, step, accounts));
     }
     let row = div()
         .id(("step", ix))

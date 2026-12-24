@@ -25,7 +25,7 @@ use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{Fold, Side, fit};
 
 mod agent;
-mod agent_controls;
+pub(in crate::screens) mod agent_controls;
 mod agent_list;
 mod agent_map;
 mod agent_search;

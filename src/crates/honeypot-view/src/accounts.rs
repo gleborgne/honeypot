@@ -1,8 +1,8 @@
 //! Several accounts of one harness (spec §14, "Several accounts"), in words: what can be done
 //! with each one, what to choose from when one has nothing left, and which one worked.
 
-use honeypot_client::board::RunAgents;
-use honeypot_client::{AccountUse, AccountUseKind, LiveSession};
+use honeypot_client::board::{RunAgents, TaskAgent};
+use honeypot_client::{AccountUse, AccountUseKind, LiveSession, SignInState, SignInStatus};
 use honeypot_core::HarnessKind;
 use honeypot_core::accounts::{AccountRef, AccountView, AccountsView, HarnessAccounts};
 use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
@@ -86,6 +86,73 @@ pub fn use_text(work: &AccountUse) -> String {
     trf(key, &[("title", title.unwrap_or_default())])
 }
 
+/// The account in a sentence about it: its own name only where there are several.
+fn label(harness: &HarnessAccounts, account: &AccountView) -> String {
+    let name = harness_name(harness.harness);
+    if harness.accounts.len() > 1 {
+        format!("{name} · {}", account_name(account))
+    } else {
+        name
+    }
+}
+
+// ---------------------------------------------------------------- signing in
+
+/// An account the sign-in bar may speak about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignInAsk {
+    pub quota: String,
+    pub name: String,
+    /// New work starts under it: it is worth a word before an agent waits. Only Claude's, the
+    /// harness of the first steps: the others may stay signed out on purpose.
+    pub usual: bool,
+}
+
+/// The accounts whose sign-in is worth a question to the service: each answer runs a command.
+pub fn sign_in_asks(view: &AccountsView) -> Vec<SignInAsk> {
+    let mut asks = Vec::new();
+    for harness in view.harnesses.iter().filter(|h| h.several) {
+        let claude = harness.harness == HarnessKind::Claude;
+        for account in &harness.accounts {
+            let usual = claude && account.is_default;
+            if usual || account.signed_in == Some(false) {
+                asks.push(SignInAsk {
+                    quota: account.quota.clone(),
+                    name: label(harness, account),
+                    usual,
+                });
+            }
+        }
+    }
+    asks
+}
+
+/// What the bar says: the sign-in that runs, else the account agents wait for, else the one that
+/// went wrong, else the one of new work. `hidden`: closed by the person; an agent which waits
+/// cannot be forgotten.
+pub fn sign_in_bar(
+    seen: Vec<(SignInAsk, SignInStatus)>,
+    hidden: Option<&str>,
+) -> Option<(SignInAsk, SignInStatus)> {
+    let rank = |(ask, status): &(SignInAsk, SignInStatus)| {
+        let state = status.flow.state;
+        if state == SignInState::Running {
+            return Some(0);
+        }
+        if status.signed_in != Some(false) || !status.can_sign_in {
+            return None;
+        }
+        if status.waiting_agents > 0 {
+            return Some(1);
+        }
+        let failed = matches!(state, SignInState::Failed | SignInState::TimedOut);
+        (hidden != Some(ask.quota.as_str()) && (failed || ask.usual))
+            .then_some(2 + u8::from(!failed))
+    };
+    let ranked = seen.into_iter().filter_map(|one| Some((rank(&one)?, one)));
+    ranked.min_by_key(|(rank, _)| *rank).map(|(_, one)| one)
+}
+
 // ---------------------------------------------------------------- choosing
 
 /// An account to work under.
@@ -97,6 +164,8 @@ pub struct Choice {
     pub level: String,
     /// It has credit, or nobody knows, and it is signed in.
     pub ready: bool,
+    /// Nothing can work under it before somebody signs in.
+    pub signed_out: bool,
     pub current: bool,
 }
 
@@ -124,6 +193,7 @@ fn choice(account: &AccountView, current: &str, now: Timestamp, tz: &TimeZone) -
         name: account_name(account),
         level,
         ready: !signed_out && !empty,
+        signed_out,
         current: account.quota == current,
     }
 }
@@ -185,15 +255,7 @@ fn out_of_credit(
     tz: &TimeZone,
 ) -> Option<OutOfCredit> {
     let (harness, account) = view.account(quota)?;
-    let name = if harness.accounts.len() > 1 {
-        format!(
-            "{} · {}",
-            harness_name(harness.harness),
-            account_name(account)
-        )
-    } else {
-        harness_name(harness.harness)
-    };
+    let name = label(harness, account);
     let title = match back_at(account, now) {
         Some(at) => {
             let when = relative_when(at, now, tz);
@@ -231,12 +293,7 @@ pub fn run_out_of_credit(
     }
     let live = run.agents.iter().filter(|a| a.status.is_live());
     let mut quotas: Vec<String> = Vec::new();
-    for agent in live {
-        let harness = agent.harness.as_deref().unwrap_or_default();
-        let harness = harness.split(" · ").next().unwrap_or_default();
-        let Some(quota) = run_quota(view, run, harness) else {
-            continue;
-        };
+    for quota in live.filter_map(|agent| agent_quota(view, run, agent)) {
         if !quotas.contains(&quota) {
             quotas.push(quota);
         }
@@ -247,6 +304,26 @@ pub fn run_out_of_credit(
     found
         .filter_map(|quota| out_of_credit(view, quota, now, tz))
         .collect()
+}
+
+/// The same for one agent.
+pub fn agent_out_of_credit(
+    view: &AccountsView,
+    run: &RunAgents,
+    agent: &TaskAgent,
+    now: Timestamp,
+    tz: &TimeZone,
+) -> Option<OutOfCredit> {
+    let quota = agent_quota(view, run, agent)?;
+    let mut all = run_out_of_credit(view, run, now, tz);
+    all.retain(|out| agent.status.is_live() && out.quota == quota);
+    all.pop()
+}
+
+/// The account of an agent.
+pub fn agent_quota(view: &AccountsView, run: &RunAgents, agent: &TaskAgent) -> Option<String> {
+    let harness = agent.harness.as_deref()?;
+    run_quota(view, run, harness.split(" · ").next()?)
 }
 
 /// The account a run works under with this harness, or would start under.

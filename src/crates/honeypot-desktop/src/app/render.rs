@@ -20,7 +20,6 @@ impl Render for Shell {
         layers::frame(&self.focus, menu, window, cx);
         // Not one of them once it is docked beside the page.
         crate::screens::points::restore_focus(self, window, cx);
-        super::status_bar::restore_focus(self, window, cx);
         // Keyboard shortcuts need focus inside the shell, at start too.
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx);
@@ -117,7 +116,7 @@ impl Render for Shell {
             root = root.child(crate::screens::points::render(self, window, cx));
         }
         if !self.startup.ready {
-            root = root.children(super::status_bar::render(self, window, cx));
+            root = root.children(super::status_bar::render(self, cx));
             root = root.children(super::status_bar::details(self, window, cx));
         }
         if self.project_menu {
@@ -143,6 +142,7 @@ impl Render for Shell {
         });
         root = root.children(settings::render_dialog(self, cx));
         root = root.children(crate::screens::prepare::dialog::render(self, window, cx));
+        root = root.children(crate::screens::accounts::render_dialog(self, cx));
         if self.remove_project.is_some() {
             root = root.child(remove_project::render(self, cx));
         }

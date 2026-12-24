@@ -100,6 +100,8 @@ fn with<R>(
 /// How much of the page still shows.
 pub enum Shade {
     Dialog,
+    /// All of it: the layer opens beside its button, like a menu.
+    None,
     /// Around a picture.
     Picture,
 }
@@ -124,6 +126,7 @@ pub fn over(
         .size_full()
         .bg(match shade {
             Shade::Dialog => theme::scrim(),
+            Shade::None => transparent_black(),
             Shade::Picture => theme::c(theme::SCRIM).opacity(0.78),
         })
         .occlude()

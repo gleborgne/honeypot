@@ -270,7 +270,7 @@ The inbox empties over time. Learned rules are written into the YAML files of th
 
 ## 6. Harness connectors
 
-Principle: **no risk with the providers' terms of use**. HoneyPot drives the official CLIs, on which the user has logged in themselves with their subscription. HoneyPot never stores or handles credentials.
+Principle: **no risk with the providers' terms of use**. HoneyPot drives the official CLIs, on which the user has logged in themselves with their subscription. HoneyPot never stores or handles credentials. For several accounts of one harness, it keeps a name and a folder; the sign-in in that folder belongs to the harness (§14, "Several accounts").
 
 Internal model: HoneyPot speaks an internal format inspired by **ACP** (Agent Client Protocol: new session, send message, permission request, resume, MCP server injection). Each harness has a connector that translates.
 
@@ -799,7 +799,7 @@ Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run 
 ## 14. Quotas, consumption and robustness
 
 - Display of consumption (tokens) per run and per agent.
-- **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` and resumes automatically when the quota comes back. Detection strategy for the return: read the reset time if the harness gives it in the error, otherwise periodic polling with exponential backoff + manual **"Retry now"** button.
+- **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` until the human presses **"Try again"** or chooses another account of the harness ("Several accounts" below). When the automatic switch is on, the next account comes before the `fallback`. **To do**: resume by itself at the reset (§15).
 - **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume, with one exception: when a run the human started in an open task was only waiting for them at a top-level `human_gate`, the service asks again at start (no agent starts). The interrupted step **goes on in place**: its agents come back with the same ids and files, those that worked resume their session, those that slept keep sleeping, finished results are kept. When the session of the step's first agent is unknown, the step restarts from its checkpoint.
 - **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
 
@@ -812,7 +812,27 @@ Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run 
 - From 80 % (adjustable, setting of the machine), a notice on the Board names the account, the window, its reset, and the agents and recipes concerned. The human closes it once per window: it comes back only after the reset. The launch dialog and the preparation page show the same line for the accounts the launch would use, even when the notice is closed.
 - The warning blocks nothing: launch anyway, choose another agent, or launch after the reset (§8, "Scheduled launch"), offered when the reset time is known.
 - **Sources**: the official command of each harness, never its login file or its token. Codex reports the windows while it works and when asked (`account/rateLimits`). Claude Code reports them while it works, and answers a usage request on a session that sends no prompt; this request is not documented by Anthropic, so a version that no longer answers gives "unknown". Antigravity answers through `agy usage` (version 1.5.22 or later). The service asks when it starts, from time to time, when a window starts again, and when the human refreshes.
-- **Status bar**: one quiet line at the bottom of the app. For each harness, its icon and the share used of its tightest window. The details (accounts, windows, resets) show on hover, and open on a click. Only a level over the threshold gets a sign. A harness that says nothing about its levels is not in the bar.
+- **Status bar**: one quiet line at the bottom of the app. For each harness, its logo and the share used of its tightest window, without a word. The details (name, accounts, windows, resets) show on hover, and open on a click. Only a level over the threshold gets a sign. A harness that says nothing about its levels is not in the bar.
+
+### Several accounts
+
+**Implemented** for Claude Code and Codex. One harness can hold several accounts (for example "Work" and "Personal"), and work goes on under another one when an account has no credit left.
+
+- **The account of the machine** is the sign-in the harness already has on the computer. It is there from the start, it is the default one, and it can be neither renamed nor removed.
+- **An added account** is a name and a folder of the data folder (`CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for Codex: the way each harness documents). The list is `accounts.json` in the data folder. The harness writes its sign-in in that folder. HoneyPot never reads it, and shows, logs or journals nothing of it. The folder also has its own settings of the harness: the personal instructions, extensions and memory of the machine account do not follow, and the app says so.
+- **The page "Accounts"** adds, names, orders, signs in, signs out and removes, and chooses the account of new work. Signing in and out runs the official command of the harness, never a form of HoneyPot. One sign-in at a time per harness.
+- An account in use can be neither signed out nor removed: the answer names the tasks and chats that use it. Removing signs out, then deletes the folder of the account with the conversations it holds. The journals stay.
+- When the harness works with an API key or another service set on the computer, it counts for all the accounts: the page says so and offers no sign-in.
+- **Antigravity** keeps one sign-in for the whole computer: the page says that it cannot have a second account.
+
+**Going on under another account**
+
+- A run has one account per harness, and a chat has one. It starts under the default account and keeps it: a new default account changes only new work.
+- No credit left: the Thread, the page of the agent, the technical details and the chat show the same card. It names the account and its reset, and offers the other accounts with their level, "Try again" and the settings. Nothing is lost: the message without an answer is kept in the journal, and the step, the files and the checkpoints do not change.
+- By hand, at any time: the message box of an agent and the title of a chat have a menu of the accounts. Agents at work change at the end of their turn.
+- **The conversation follows** when it can: HoneyPot copies the files of that conversation alone to the folder of the other account, and resumes it there with the official command. When it cannot, the agent starts a new conversation and reads what it was asked, the end of the former one, and that it must look at what is done first. The Thread says which of the two happened.
+- **Automatic switch**, off by default, one setting per harness: the agents take the next account of the list, in its order, then start again from the top. It skips an account that is signed out, whose limit is reached, or that an agent found empty and that was not reset since. When no account is left, the run waits: it never goes round in circles. The app asks to check the terms of the subscriptions before turning it on.
+- The journal says each time which account worked, which one replaced it, and why (`account_switched`, `agent_out_of_credit`, and the account of each session). The Thread and the transcript show it.
 
 ### Statistics **[Later]**
 Computed from the event journal, per orchestration, per agent and per model:
@@ -863,6 +883,8 @@ Nothing left here for now.
 #### P1 — Supervise several tasks and review the result
 
 - **Compact list on the Board** (§8): switch between the cards and a dense list.
+- **After the reset of an account** (§14): a run paused for lack of credit resumes by itself, when the human allows it. Today it waits for "Try again".
+- **Account at launch** (§14): choose the account in the launch dialog, or fix one for an agent or a project. Today new work takes the default account, and the menu changes it afterwards.
 - **Review by success criterion** (§8). Lead with blockers and missing evidence. Link each criterion to the relevant check, screenshot or change.
 - **Follow pull requests** (§7). Show CI and review status in the Thread before enabling automated fixes.
 - **`wait_ci` action and `watch-ci` orchestration**.

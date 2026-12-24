@@ -10,6 +10,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::accounts::quota_name;
 use honeypot_view::viewmodel::{self};
 
 // ---------------------------------------------------------------- why panel
@@ -83,7 +84,7 @@ pub fn reason_panel(shell: &Shell, exec: &ExecutionView, cx: &mut Context<Shell>
                             .font_weight(FontWeight::MEDIUM)
                             .child(trf(
                                 "ui.lifecycle.quota.paused",
-                                &[("quota", quota.quota.clone())],
+                                &[("quota", quota_name(&shell.store.accounts, &quota.quota))],
                             )),
                     )
                     .child(
