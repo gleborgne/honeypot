@@ -5,6 +5,7 @@ use gpui_kit::*;
 use super::{NavTarget, Route, Shell};
 use crate::screens::new_task;
 use crate::service_process::ServiceState;
+use crate::window_bar::{HEADER, bar, still};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
@@ -34,9 +35,14 @@ const NAV: [(&str, &str, AppIcon, NavTarget, &str); 3] = [
     ),
 ];
 
+/// Under this width of the window, the logo goes without its name.
+const NO_NAME: Pixels = px(820.);
+/// Under this one, the views are icons only, their names in the tooltips.
+const ICONS_ONLY: Pixels = px(740.);
+
 impl Shell {
     /// The "Board / Thread / Projects" switch.
-    fn nav(&self, cx: &mut Context<Self>) -> Div {
+    fn nav(&self, icons_only: bool, cx: &mut Context<Self>) -> Div {
         let mut nav = div()
             .flex()
             .flex_none()
@@ -65,7 +71,7 @@ impl Shell {
                     cx.listener(move |this, _, window, cx| this.go_section(target, window, cx)),
                 )
                 .child(icon(name, ICON))
-                .child(label.clone());
+                .children((!icons_only).then(|| label.clone()));
             item = if NavTarget::of(&self.route) == target {
                 item.bg(c(theme::SURFACE))
                     .border_color(c(theme::BORDER_STRONG))
@@ -147,7 +153,7 @@ impl Shell {
         Some(with_tooltip_lines(focusable(chip), lines))
     }
 
-    pub(super) fn header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn header(&mut self, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
         let in_config = NavTarget::of(&self.route) == NavTarget::Config;
         let mut settings = square_button(
             "nav-config",
@@ -172,33 +178,11 @@ impl Shell {
         // The click leaves the keyboard where it is: the dialog gives it back there.
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .on_click(cx.listener(|this, _, window, cx| new_task::open(this, window, cx)));
-        div()
+        let actions = div()
             .flex()
             .flex_none()
             .items_center()
             .gap_3()
-            .h(px(64.))
-            .px(px(32.))
-            .bg(c(theme::SURFACE))
-            .border_b_1()
-            .border_color(c(theme::BORDER))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_2p5()
-                    .mr_3()
-                    .child(img(honeypot_ui::logo::header_logo()).size(px(26.)))
-                    .child(
-                        div()
-                            .text_size(theme::text_heading())
-                            .font_weight(FontWeight::BOLD)
-                            .child("HoneyPot"),
-                    ),
-            )
-            .child(self.nav(cx))
-            .child(div().flex_1())
             .children(self.service_chip(cx))
             .child(
                 square_button(
@@ -226,6 +210,36 @@ impl Shell {
                     crate::screens::points::open(this, None, window, cx)
                 })),
             )
-            .child(add)
+            .child(add);
+        let content = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .pl(px(20.))
+            .pr_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2p5()
+                    .mr_3()
+                    .child(img(honeypot_ui::logo::header_logo()).size(px(26.)))
+                    .children((width >= NO_NAME).then(|| {
+                        div()
+                            .text_size(theme::text_heading())
+                            .font_weight(FontWeight::BOLD)
+                            .child("HoneyPot")
+                    })),
+            )
+            .child(still(self.nav(width < ICONS_ONLY, cx)))
+            .child(div().flex_1())
+            .child(still(actions));
+        div()
+            .flex_none()
+            .bg(c(theme::SURFACE))
+            .border_b_1()
+            .border_color(c(theme::BORDER))
+            .child(bar(HEADER, content))
     }
 }

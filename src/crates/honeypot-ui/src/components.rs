@@ -438,6 +438,16 @@ pub fn modal(id: impl Into<ElementId>, panel: Div) -> AnyElement {
         .justify_center()
         .bg(theme::scrim())
         .occlude()
+        // The scrim covers the bar of the window: its top still moves the window.
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w_full()
+                .h(px(40.))
+                .window_control_area(WindowControlArea::Drag),
+        )
         .child(panel)
         .into_any_element()
 }

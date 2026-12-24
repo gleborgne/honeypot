@@ -61,9 +61,14 @@ a task) but it is never the default path. When in doubt, remove what invites the
 
 ## Navigation
 
-The header has the logo, a three-way switch (icon + label at every width) and, on the right, the
-service chip (only when the service has a problem), the "Search everywhere", settings, "Add a point"
-and "New task" icon buttons.
+The header has the logo, a three-way switch and, on the right, the service chip (only when the
+service has a problem), the "Search everywhere", settings, "Add a point" and "New task" icon buttons.
+Under 820px the logo loses its name; under 740px the switch keeps only its icons.
+
+It is also the bar of the window (`window_bar.rs`): the system draws none. It is 56px high (44px while
+the app starts and in the first-run guide). What is not a button in it moves the window. Minimise,
+maximise and close are at its right end, 46px wide each, drawn over every dialog: a window can always
+be put aside. They turn `placeholder` when another window has the focus; close turns `danger` on hover.
 
 | Entry | Route | Content |
 |---|---|---|

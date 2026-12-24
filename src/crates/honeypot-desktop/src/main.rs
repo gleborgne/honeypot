@@ -87,6 +87,7 @@ mod service_process;
 mod setup;
 mod store;
 mod tray;
+mod window_bar;
 
 use std::sync::Arc;
 
@@ -183,13 +184,9 @@ fn show_window(cx: &mut App) {
     let bounds = Bounds::centered(None, config.window, cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some("HoneyPot".into()),
-            ..Default::default()
-        }),
         // Linux: links the window to its icon, through `installer/linux/honeypot.desktop`.
         app_id: Some("honeypot".to_owned()),
-        ..Default::default()
+        ..window_bar::window_options()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
@@ -224,20 +221,24 @@ fn show_window(cx: &mut App) {
     match opened {
         Ok((handle, shell)) => {
             cx.set_global(MainShell(shell.downgrade()));
-            let asked = shell.downgrade();
             let _ = handle.update(cx, |_, window, cx| {
                 appearance::follow(window, cx);
-                window.on_window_should_close(cx, move |_, cx| {
-                    let may = asked.update(cx, |shell, cx| {
-                        screens::thread::may_leave(shell, Leave::Window, cx)
-                    });
-                    may.unwrap_or(true)
-                });
+                window.on_window_should_close(cx, |_, cx| may_close_window(cx));
             });
         }
         Err(error) => eprintln!("honeypot-desktop: cannot open the window: {error}"),
     }
     cx.activate(true);
+}
+
+/// Whether the window can close now. When a command runs in a terminal, the app asks first.
+fn may_close_window(cx: &mut App) -> bool {
+    let shell = cx.try_global::<MainShell>().and_then(|s| s.0.upgrade());
+    shell.is_none_or(|shell| {
+        shell.update(cx, |shell, cx| {
+            screens::thread::may_leave(shell, Leave::Window, cx)
+        })
+    })
 }
 
 /// "Quit" of the tray: at once, unless a command runs in a terminal.

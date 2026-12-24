@@ -668,6 +668,11 @@ ui:
     quit: "Quitter"
     show: "Afficher HoneyPot"
     tooltip: "HoneyPot"
+  window:
+    close: "Fermer la fenêtre"
+    maximize: "Agrandir la fenêtre"
+    minimize: "Réduire la fenêtre"
+    restore: "Rétablir la taille de la fenêtre"
   # Batch D — execution lifecycle
   lifecycle:
     action:

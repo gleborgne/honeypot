@@ -9,6 +9,7 @@ use crate::screens::{
     projects, remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::ServiceState;
+use crate::window_bar;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 
@@ -45,7 +46,8 @@ impl Render for Shell {
             let startup = onboarding::render_startup(self, cx);
             return root
                 .child(onboarding::minimal_header(self))
-                .child(div().flex_1().min_h_0().child(startup));
+                .child(div().flex_1().min_h_0().child(startup))
+                .children(window_bar::controls(window_bar::SLIM, window));
         }
         root = add_folder::target(root, cx);
         let body = if self.startup.ready {
@@ -93,7 +95,7 @@ impl Render for Shell {
                 }
             }
         };
-        root = root.child(self.header(cx));
+        root = root.child(self.header(window.viewport_size().width, cx));
         root = root.children(super::banner::render(&self.store, cx));
         root = root.children(sign_in::render(self, window, cx));
         root = root.children(decision_queue::bar(self, cx));
@@ -222,6 +224,6 @@ impl Render for Shell {
                     })),
             );
         }
-        root
+        root.children(window_bar::controls(window_bar::HEADER, window))
     }
 }
