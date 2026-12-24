@@ -21,11 +21,12 @@ pub fn group_color(group: Group) -> theme::Color {
 }
 
 /// "Your turn 3": a click folds or unfolds the group. Folded, the count of what waits for the
-/// human turns amber, so that it is not forgotten.
+/// human turns amber, so that it is not forgotten. `more`: its menu "…".
 pub fn group_heading(
     group: Group,
     count: usize,
     open: bool,
+    more: Option<Div>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     folding(group, count, open, cx)
@@ -34,6 +35,7 @@ pub fn group_heading(
         .child(chevron(open))
         .child(title(group))
         .child(number(count, group == Group::YourTurn && !open))
+        .children(more)
 }
 
 /// The title of a group in the task list. Only "Your turn" is written large, with its count on
@@ -42,6 +44,7 @@ pub fn list_heading(
     group: Group,
     count: usize,
     open: bool,
+    more: Option<Div>,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
     let yours = group == Group::YourTurn;
@@ -51,6 +54,7 @@ pub fn list_heading(
         .child(title(group))
         .child(number(count, yours).text_size(theme::text_meta()))
         .child(div().flex_1())
+        .children(more)
         .child(chevron(open));
     if yours {
         heading

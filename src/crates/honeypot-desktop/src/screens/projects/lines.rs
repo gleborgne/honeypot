@@ -5,7 +5,7 @@ use std::ops::Range;
 use gpui_kit::*;
 
 use super::moving::{self, Lifted};
-use super::{Naming, compose, fold, menu, naming, tasks};
+use super::{Naming, compose, fold, menu, naming, tasks, worktrees};
 use crate::app::Shell;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
@@ -114,25 +114,19 @@ pub(super) fn table(
                 let node = head.node.clone();
                 let renamed = matches!((&shell.tree.naming, &node),
                     (Some(Naming::Rename(id)), Node::Group(group)) if id == group);
-                table = if renamed {
+                if renamed {
                     table.child(naming::row(shell, depth, cx))
                 } else {
                     table.child(head_row(shell, depth, head, query, cx))
-                };
-                table.children(
-                    (shell.tree.compose.as_ref() == Some(&node))
-                        .then(|| compose::form(shell, depth + 1, &node, cx)),
-                )
+                }
             }
             Kind::Task(task) => table.child(tasks::row(depth, task, query, window, cx)),
+            Kind::Worktree(tree) => table.child(worktrees::row(depth, tree, cx)),
             Kind::Finished { owner, count, open } => {
                 table.child(tasks::finished(depth, &owner, count, open, cx))
             }
             // Something is being written there.
-            Kind::Empty(node)
-                if shell.tree.compose.as_ref() == Some(&node)
-                    || matches!(&new, Some((_, Some(parent))) if *parent == node) =>
-            {
+            Kind::Empty(node) if matches!(&new, Some((_, Some(parent))) if *parent == node) => {
                 table
             }
             Kind::Empty(node) => table.child(empty(depth, &node)),
@@ -305,7 +299,8 @@ fn head_row(
                         .text_size(theme::text_secondary())
                         .text_color(c(theme::TEXT_SUBTLE))
                         .child(note),
-                ),
+                )
+                .children((head.worktrees > 0).then(|| held(&key, head.worktrees))),
         )
         .children(count_cells(&key, &head.counts, open))
         .child(buttons(shell, &node, &head.name, cx));
@@ -321,6 +316,24 @@ fn head_row(
         moving::ghost(cx),
     );
     moving::target(row, place, cx)
+}
+
+/// How many worktrees the tasks under this line hold.
+fn held(key: &str, n: usize) -> Stateful<Div> {
+    with_tooltip(
+        div()
+            .id(SharedString::from(format!("held-{key}")))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .pl_1()
+            .text_size(theme::text_secondary())
+            .text_color(c(theme::TEXT_SUBTLE))
+            .child(icon(AppIcon::Branch, ICON_SMALL))
+            .child(n.to_string()),
+        trn("ui.board.worktrees", n),
+    )
 }
 
 /// The numbers of a line. Folded, what waits for the human and what moves stand out; open, the

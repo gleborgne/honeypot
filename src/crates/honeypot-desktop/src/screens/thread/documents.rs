@@ -5,6 +5,7 @@ use gpui_kit::*;
 use honeypot_core::{Actor, ItemStatus, TaskId};
 use jiff::Timestamp;
 
+use super::home_points::at_work;
 use super::open_tab;
 use super::page_parts::{COLUMN, PAGE_SIDE, agent_chip, page_choice, page_heading, segment_line};
 use crate::app::Shell;
@@ -42,13 +43,20 @@ fn section(title: SharedString) -> Div {
 
 // ---------------------------------------------------------------- on the first page
 
-/// The documents the agents published.
-pub(super) fn published(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
-    if shell.thread.documents.is_empty() {
-        return None;
-    }
+/// The documents the agents published, without the one whose text already shows.
+pub(super) fn published(
+    shell: &Shell,
+    shown: Option<&str>,
+    cx: &mut Context<Shell>,
+) -> Option<Div> {
+    let documents = &shell.thread.documents;
+    let mut listed = documents
+        .iter()
+        .filter(|d| Some(d.name.as_str()) != shown)
+        .peekable();
+    listed.peek()?;
     let mut list = card().overflow_hidden();
-    for (ix, document) in shell.thread.documents.iter().enumerate() {
+    for (ix, document) in listed.enumerate() {
         let line = document_row(document, cx);
         list = list.child(if ix > 0 {
             line.border_t_1().border_color(c(theme::BORDER))
@@ -481,6 +489,16 @@ fn sets(
     }))
 }
 
+pub(super) fn item_sign(status: ItemStatus) -> (AppIcon, theme::Color) {
+    match status {
+        ItemStatus::Verified => (AppIcon::Verified, theme::SUCCESS),
+        ItemStatus::Done => (AppIcon::CircleCheck, theme::SUCCESS),
+        ItemStatus::Doing => (AppIcon::Doing, theme::RUNNING),
+        ItemStatus::Todo => (AppIcon::CircleTodo, theme::TEXT_SUBTLE),
+        ItemStatus::Dropped => (AppIcon::Kept, theme::TEXT_SUBTLE),
+    }
+}
+
 fn item_row(
     shell: &Shell,
     tab: &Tab,
@@ -489,15 +507,13 @@ fn item_row(
     item: &DocumentItem,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let (name, color) = match item.status {
-        ItemStatus::Verified => (AppIcon::Verified, theme::SUCCESS),
-        ItemStatus::Done => (AppIcon::CircleCheck, theme::SUCCESS),
-        ItemStatus::Doing => (AppIcon::Doing, theme::RUNNING),
-        ItemStatus::Todo => (AppIcon::CircleTodo, theme::TEXT_SUBTLE),
-        ItemStatus::Dropped => (AppIcon::Kept, theme::TEXT_SUBTLE),
-    };
+    let (name, color) = item_sign(item.status);
     let open = shell.thread.page(tab).open_item.as_ref() == Some(&item.id);
     let note = model::item_note(item);
+    let agent = item.agent.as_ref().and_then(|a| match &a.actor {
+        Actor::Agent(agent) => Some(agent),
+        _ => None,
+    });
     let check: AnyElement = if item.status == ItemStatus::Done {
         let button = square_button(
             SharedString::from(format!("verify-{}", item.id)),
@@ -545,7 +561,8 @@ fn item_row(
             .flex_1()
             .min_w_0()
             .child(title)
-            .children((!note.is_empty()).then(|| muted(note).truncate())),
+            .children((!note.is_empty()).then(|| muted(note).truncate()))
+            .children(at_work(shell, item.status, agent)),
     )
     .child(status_pill(item.status))
     .child(check);

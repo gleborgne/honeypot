@@ -2,7 +2,7 @@
 //! conversations.
 
 use gpui_kit::*;
-use honeypot_core::AgentRef;
+use honeypot_core::{AgentRef, PlanStatus, PlanStep};
 use jiff::Timestamp;
 
 use super::open_tab;
@@ -42,6 +42,35 @@ pub(super) fn page_choice(id: &'static str, label: SharedString, selected: bool)
         .px(px(2.))
         .mr_3()
         .text_size(theme::text_lead())
+}
+
+/// Steps by name, with a mark for those done and the one at work.
+pub(super) fn step_rows(steps: &[PlanStep]) -> Div {
+    let rows = steps.iter().map(|step| {
+        let (name, color) = match step.status {
+            PlanStatus::Completed => (AppIcon::CircleCheck, theme::SUCCESS),
+            PlanStatus::InProgress => (AppIcon::Doing, theme::RUNNING),
+            PlanStatus::Pending => (AppIcon::CircleTodo, theme::TEXT_SUBTLE),
+        };
+        let title = div().flex_1().min_w_0().child(step.title.clone());
+        div()
+            .flex()
+            .flex_none()
+            .items_start()
+            .gap_2()
+            .child(
+                div()
+                    .flex_none()
+                    .mt(px(2.))
+                    .child(icon_colored(name, ICON, color)),
+            )
+            .child(if step.status == PlanStatus::InProgress {
+                title.font_weight(FontWeight::SEMIBOLD)
+            } else {
+                title
+            })
+    });
+    div().flex().flex_col().gap_2().children(rows)
 }
 
 /// The state of an agent of the open task.

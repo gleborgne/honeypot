@@ -456,8 +456,8 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 9: the code around the gates.
-    const STATE_VERSION: u32 = 9;
+    /// Version 10: the code around the gates, and how often an agent says where it is.
+    const STATE_VERSION: u32 = 10;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -545,6 +545,11 @@ impl Projection for ExecutionState {
                     if label.is_some() {
                         track.label.clone_from(label);
                     }
+                }
+            }
+            ExecutionEvent::AgentReminded { agent, .. } => {
+                if let Some(track) = self.agents.get_mut(agent) {
+                    track.pulse.tracking.reminded();
                 }
             }
             ExecutionEvent::AgentMessage { .. }

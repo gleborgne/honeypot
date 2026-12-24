@@ -3,6 +3,7 @@
 //! answers the API calls of the UI (human answers, permissions, cancellation).
 
 pub(crate) mod agent;
+mod at_rest;
 mod control;
 pub(crate) mod ctx;
 mod flow;
@@ -35,6 +36,7 @@ use crate::tools::EngineTools;
 use ctx::{QuotaBoard, Services};
 
 pub use agent::Left;
+pub use at_rest::{AtRest, at_rest};
 pub use ctx::{GateEdits, ReviewWords};
 pub use launch::{ExecutionHandle, ExecutionOutcome, StartRequest};
 pub use task::{StartedRun, TaskSpec};

@@ -7,11 +7,14 @@ use jiff::Timestamp;
 use super::agent_list::state_icon;
 use super::documents::{heading, notes, published};
 use super::git_drawer::file_row;
+use super::home_recap;
 use super::open_tab;
+use super::page_parts::step_rows;
 use crate::app::Shell;
 use honeypot_ui::components::*;
-use honeypot_ui::i18n::{tr, trn};
+use honeypot_ui::i18n::{tr, trf, trn};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, AgentRow, Facts};
 
@@ -49,8 +52,13 @@ fn at_work(shell: &Shell) -> Vec<AgentRow> {
         .collect()
 }
 
-/// The agents at work, in short, under a conversation that has no column beside it.
-pub(super) fn live(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
+/// The agents at work, in short, or what was done, under a conversation that has no column beside
+/// it.
+pub(super) fn live(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
+    // The last words of an agent are in the conversation just above.
+    if let Some(recap) = home_recap::of(shell, row).filter(|r| r.document.is_some()) {
+        return Some(home_recap::recap(shell, recap, cx));
+    }
     let mut rows = at_work(shell);
     if rows.is_empty() {
         return None;
@@ -69,7 +77,68 @@ pub(super) fn live(shell: &Shell, cx: &mut Context<Shell>) -> Option<Div> {
     Some(cards)
 }
 
-pub(super) fn status(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+pub(super) fn status(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
+    let recap = home_recap::of(shell, row).filter(|_| shell.thread.ready);
+    let shown = recap.as_ref().and_then(|r| r.document.clone());
+    let now = match recap {
+        Some(recap) => home_recap::recap(shell, recap, cx),
+        None => working(shell, cx),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(26.))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .child(column_title(tr("ui.thread.status")))
+                .child(now),
+        )
+        .children(steps(row))
+        .children(published(shell, shown.as_deref(), cx))
+        .children(changes(shell, cx))
+        .children(notes(shell, cx))
+}
+
+/// The steps of the task by name: the items of its plans, or what its agent announced.
+fn steps(row: &Row) -> Option<Div> {
+    let progress = row.task.progress.as_ref()?;
+    if progress.steps.is_empty() {
+        return None;
+    }
+    let count = trf(
+        "ui.thread.done_of",
+        &[
+            ("done", progress.done.to_string()),
+            ("total", progress.total.to_string()),
+        ],
+    );
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .child(heading(tr("ui.talk.steps")))
+                    .child(muted(count)),
+            )
+            .child(
+                div()
+                    .id("task-steps")
+                    .max_h(px(320.))
+                    .overflow_y_scroll()
+                    .child(step_rows(&progress.steps)),
+            ),
+    )
+}
+
+fn working(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let live = at_work(shell);
     let mut working = div()
         .flex()
@@ -82,21 +151,7 @@ pub(super) fn status(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     for row in &live {
         working = working.child(agent_card(row, cx));
     }
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(26.))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .child(column_title(tr("ui.thread.status")))
-                .child(working),
-        )
-        .children(published(shell, cx))
-        .children(changes(shell, cx))
-        .children(notes(shell, cx))
+    working
 }
 
 /// An agent at work: its name, its step, its last words. A click opens its work.
@@ -158,10 +213,7 @@ fn agent_card(row: &AgentRow, cx: &mut Context<Shell>) -> Stateful<Div> {
                 div()
                     .text_size(theme::text_secondary())
                     .text_color(c(theme::TEXT_STRONG_MUTED))
-                    .child(match &row.facts.announced {
-                        Some(age) => format!("{} · {age}", row.line),
-                        None => row.line.clone(),
-                    })
+                    .child(row.line.clone())
             }))
             .children(facts(&row.facts))
             .children(
@@ -202,6 +254,7 @@ fn facts(facts: &Facts) -> Option<Div> {
     let lines: Vec<Div> = doing
         .chain(more)
         .chain(facts.still.clone().map(line))
+        .chain(facts.quiet.clone().map(line))
         .chain(facts.requests.clone().map(line))
         .chain((facts.overdue.clone()).map(|late| line(late).text_color(c(theme::DANGER))))
         .chain((facts.shared.clone()).map(|same| line(same).text_color(c(theme::DANGER))))

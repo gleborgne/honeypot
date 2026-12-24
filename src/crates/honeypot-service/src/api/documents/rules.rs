@@ -2,7 +2,7 @@
 
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
-use honeypot_core::projection::TaskState;
+use honeypot_core::projection::{TASK_POINTS, TaskState};
 use honeypot_core::{Actor, AgentRef, DocumentRecord, ItemRecord, ItemSpec, ItemStatus, TaskId};
 use honeypot_engine::documents::{MAX_DOCUMENT_BYTES, document_name};
 use honeypot_engine::{DocumentCaller, ItemKey, NewDocument};
@@ -79,16 +79,22 @@ pub(super) fn document<'a>(state: &'a TaskState, name: &str) -> ApiResult<&'a Do
 }
 
 pub(super) fn item<'a>(state: &'a TaskState, key: &ItemKey) -> ApiResult<&'a ItemRecord> {
-    let record = document(state, &key.document)?;
-    record
-        .items
+    let items: Vec<&ItemRecord> = match &state.record {
+        Some(task) if key.document == TASK_POINTS => task.points.iter().map(|p| &p.item).collect(),
+        _ => document(state, &key.document)?.items.iter().collect(),
+    };
+    let known = || {
+        let ids: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+        ids.join(", ")
+    };
+    items
         .iter()
+        .copied()
         .find(|i| i.id.eq_ignore_ascii_case(&key.item))
         .ok_or_else(|| {
-            let known: Vec<&str> = record.items.iter().map(|i| i.id.as_str()).collect();
             ApiError::not_found(
                 "unknown_item",
-                format!("no item {key} (its items: {})", known.join(", ")),
+                format!("no item {key} (its items: {})", known()),
             )
         })
 }

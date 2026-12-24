@@ -119,6 +119,9 @@ pub struct ScheduleBody {
     /// End at this human review, as confirmed on the preview; absent = the whole recipe.
     #[serde(default)]
     end: Option<LaunchEnd>,
+    /// The points to add to the request.
+    #[serde(default)]
+    points: Vec<u64>,
 }
 
 /// Plans the launch of a task (replaces a previous plan).
@@ -137,6 +140,9 @@ pub async fn schedule(
             "task_closed",
             "the task is closed: reopen it first",
         ));
+    }
+    if !body.points.is_empty() {
+        super::points::append(record, &body.points, &mut String::new())?;
     }
     // Refuse at once what could never start; the configuration is frozen at launch.
     let catalog = core.catalog();
@@ -163,6 +169,7 @@ pub async fn schedule(
             mode,
             repos: body.repos,
             end: body.end,
+            points: body.points,
         },
     )?;
     Ok(Json(view_of(core, &task)?))
@@ -209,8 +216,15 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
         .iter()
         .filter(|(_, plan)| plan.at <= now)
         .filter_map(|(task, plan)| {
-            let project = board.tasks.get(task)?.main_project()?.clone();
-            Some((project, task.clone(), plan.clone()))
+            let record = board.tasks.get(task)?;
+            let mut plan = plan.clone();
+            // Those another run took meanwhile are done with.
+            let waits = |id: &u64| {
+                let mut points = record.points.iter();
+                points.any(|p| p.id == *id && p.is_waiting())
+            };
+            plan.points.retain(waits);
+            Some((record.main_project()?.clone(), task.clone(), plan))
         })
         .collect();
     {
@@ -224,6 +238,7 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 Some(mode),
                 plan.repos.clone(),
                 plan.end.clone(),
+                plan.points.clone(),
             );
             match launch(Arc::clone(core), project.clone(), task.clone(), body).await {
                 Ok((id, _, _)) => {

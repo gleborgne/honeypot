@@ -17,7 +17,7 @@ use honeypot_view::project_tree::{Node, TaskLine};
 
 const TASK: f32 = 40.;
 /// Where the status is written.
-const STATUS: f32 = 130.;
+pub(super) const STATUS: f32 = 130.;
 /// Below this width the agents and the worktrees of a task are left to its page.
 const ROOMY: f32 = 1200.;
 

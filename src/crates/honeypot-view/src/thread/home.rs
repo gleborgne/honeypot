@@ -9,6 +9,8 @@ use super::Block;
 const TWO_FROM: f32 = 1080.;
 /// From here, the request has a column of its own.
 const THREE_FROM: f32 = 1700.;
+/// From here, the technical details show beside the rest.
+const FOUR_FROM: f32 = 1900.;
 
 /// The columns of the page, with the widths of the ones around the conversation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,6 +21,12 @@ pub enum HomeLayout {
     Two { side: f32 },
     /// The request, the conversation, "where it stands".
     Three { request: f32, status: f32 },
+    /// The same, then the technical details.
+    Four {
+        request: f32,
+        status: f32,
+        details: f32,
+    },
 }
 
 /// The columns that fit in a page of this width, in logical pixels.
@@ -29,10 +37,16 @@ pub fn home_layout(width: f32) -> HomeLayout {
         HomeLayout::Two {
             side: (width * 0.34).clamp(360., 520.),
         }
-    } else {
+    } else if width < FOUR_FROM {
         HomeLayout::Three {
             request: (width * 0.28).clamp(460., 816.),
             status: (width * 0.22).clamp(370., 600.),
+        }
+    } else {
+        HomeLayout::Four {
+            request: (width * 0.23).clamp(460., 816.),
+            status: (width * 0.2).clamp(400., 600.),
+            details: (width * 0.16).clamp(340., 480.),
         }
     }
 }
@@ -112,19 +126,27 @@ mod tests {
         assert!(matches!(home_layout(1080.), HomeLayout::Two { .. }));
         assert!(matches!(home_layout(1699.), HomeLayout::Two { .. }));
         assert!(matches!(home_layout(1700.), HomeLayout::Three { .. }));
+        assert!(matches!(home_layout(1899.), HomeLayout::Three { .. }));
+        assert!(matches!(home_layout(1900.), HomeLayout::Four { .. }));
     }
 
     #[test]
     fn the_conversation_stays_the_widest_column() {
         for width in (1080..5200).step_by(20) {
             let width = width as f32;
-            let (left, right) = match home_layout(width) {
+            let others = match home_layout(width) {
                 HomeLayout::One => unreachable!(),
-                HomeLayout::Two { side } => (0., side),
-                HomeLayout::Three { request, status } => (request, status),
+                HomeLayout::Two { side } => vec![side],
+                HomeLayout::Three { request, status } => vec![request, status],
+                HomeLayout::Four {
+                    request,
+                    status,
+                    details,
+                } => vec![request, status, details],
             };
-            let talk = width - left - right;
-            assert!(talk > left.max(right) && talk > 640., "{width}: {talk}");
+            let talk = width - others.iter().sum::<f32>();
+            let widest = others.into_iter().fold(640., f32::max);
+            assert!(talk > widest, "{width}: {talk}");
         }
     }
 

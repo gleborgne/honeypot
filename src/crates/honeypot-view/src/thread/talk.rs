@@ -48,6 +48,14 @@ pub struct Mark {
     pub text: Option<String>,
 }
 
+/// The turns shown with turn `at` of `len`: one before and three after, more of one side when
+/// the other has none left.
+pub fn neighbours(len: usize, at: usize) -> std::ops::Range<usize> {
+    const SHOWN: usize = 5;
+    let start = at.saturating_sub(1).min(len.saturating_sub(SHOWN));
+    start..(start + SHOWN).min(len)
+}
+
 /// The pictures of one block, for the "pictures only" view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shown<'a> {

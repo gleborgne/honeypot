@@ -263,9 +263,10 @@ impl StartBody {
         mode: Option<WorkspaceMode>,
         repos: Option<Vec<String>>,
         end: Option<LaunchEnd>,
+        points: Vec<u64>,
     ) -> Self {
         Self {
-            points: Vec::new(),
+            points,
             orchestration,
             mode,
             repos,

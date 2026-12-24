@@ -562,12 +562,7 @@ fn separator() -> Div {
 
 /// A Markdown text as it reads, with the pictures of the task. `missing` stands for a picture
 /// not there yet.
-pub fn page(
-    id: &'static str,
-    text: &str,
-    pictures: Pictures,
-    missing: Option<Arc<Image>>,
-) -> AnyElement {
+pub fn page(id: &str, text: &str, pictures: Pictures, missing: Option<Arc<Image>>) -> AnyElement {
     let text = edit::pictures_apart(text);
     markdown(SharedString::from(format!("{id}-page")), text)
         .selectable(true)

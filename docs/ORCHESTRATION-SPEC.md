@@ -143,7 +143,9 @@ Priorities, in order:
 
 An extra supervisor turn that prevents three agents following an invalid plan is useful.
 A concierge explanation that saves the person a transcript investigation is useful.
-Repeated reminders that produce no new information are waste.
+Repeated reminders that produce no new information are waste. The one reminder during the work, to an
+agent that does not say where it is (SPEC, "No silent work"), stays in its turn and waits twice as
+long each time it is ignored.
 
 ### Six principles
 
@@ -161,7 +163,7 @@ Repeated reminders that produce no new information are waste.
 | Passive `AgentPulse` derived from events | Adopt. It provides observations, with explicit unknowns; it cannot guarantee semantic progress. |
 | Per-agent inactivity instead of execution-wide activity | Adopt. Reuse the existing `last_activity` projection and distinguish known waits. |
 | Native plans instead of duplicate progress reporting | Adopt. Harness support does not guarantee that a session emits a plan. |
-| Hide `report_progress` for every native-plan harness | Modify. Prefer native plans, retain a fallback when a session has no dependable plan channel. |
+| Hide `report_progress` for every native-plan harness | Modify. Prefer native plans, but keep the tool: it is also how an agent gives its name to the human. |
 | Remove repeated `ASK_PROGRESS` injections | Adopt after passive visibility ships. No recurring progress interrogation. |
 | Smaller tool catalogue | Adopt by stable session capabilities and actual contracts, not only live agent count or role names. |
 | Unified agent, concierge and human delivery | Adopt as an internal module; no external broker or generic distributed bus. |
@@ -568,7 +570,8 @@ Do not build a general dependency graph, automatic edit lock or concierge chat n
 Use fake harnesses and deterministic clocks; no real LLM in engine/service tests.
 
 1. An agent never reports progress: its current observed action and coverage are visible;
-   no recurring reminder session is started and no completion percentage is invented.
+   no reminder session is started (it is asked in its own running turn, less and less often) and no
+   completion percentage is invented.
 2. A native plan exists: no duplicate progress instruction is required and the label is present.
    A native-capable harness emitting no plan still produces an honest pulse.
 3. One sibling produces continuous events while another becomes inactive: only the latter

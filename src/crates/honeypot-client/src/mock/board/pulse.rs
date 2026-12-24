@@ -2,7 +2,7 @@
 
 use honeypot_core::projection::{
     Activity, AgentPulse, AgentWait, CheckResult, FileOutcome, OpenAction, SharedFile, TouchedFile,
-    WaitReason,
+    Tracking, WaitReason,
 };
 
 use crate::mock::mock_ago;
@@ -33,6 +33,13 @@ pub(super) fn pulse_of(agent: &str, minutes: i64) -> AgentPulse {
     match agent {
         "lot-5" => AgentPulse {
             reported_at: Some(mock_ago(25 * 60)),
+            tracking: Tracking {
+                actions: 42,
+                signs: 2,
+                reminders: 1,
+                quiet_actions: 18,
+                quiet_since: Some(mock_ago(25 * 60)),
+            },
             actions: vec![
                 action("a", "Bash", Activity::Unknown, "npm run build", 4),
                 action("b", "Edit", Activity::Editing, "src/app/menu.tsx", 2),
@@ -48,6 +55,23 @@ pub(super) fn pulse_of(agent: &str, minutes: i64) -> AgentPulse {
                 passed: false,
                 at: mock_ago(9 * 60),
             }),
+            ..seen
+        },
+        "lot-5-relecture" => AgentPulse {
+            last_action: Some(action(
+                "c",
+                "Read",
+                Activity::Exploring,
+                "src/app/main.tsx",
+                minutes,
+            )),
+            tracking: Tracking {
+                actions: 9,
+                signs: 3,
+                quiet_actions: 1,
+                quiet_since: Some(mock_ago(minutes * 60)),
+                ..Tracking::default()
+            },
             ..seen
         },
         _ => seen,

@@ -7,7 +7,7 @@ use honeypot_core::projection::ProposalResolution;
 use honeypot_core::{Actor, AgentRef, ExecutionId, RequestId, TaskUpdateKind};
 use jiff::Timestamp;
 
-use super::{agent_chip, open_tab, page_parts::column};
+use super::{agent_chip, open_tab, page_parts::column, spoken::spoken};
 use crate::app::Shell;
 use crate::screens::board::proposal_view;
 use crate::screens::conversation;
@@ -15,7 +15,6 @@ use crate::screens::decisions;
 use honeypot_client::{Answer, AttachmentSource, Decision, DecisionBody};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf, trn};
-use honeypot_ui::markdown::markdown;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
@@ -54,12 +53,8 @@ fn bubble(mine: bool) -> Div {
     }
 }
 
-fn text_of(id: &str, text: String) -> Div {
-    bubble(false).child(
-        markdown(SharedString::from(format!("say-{id}")), text)
-            .selectable(true)
-            .text_size(theme::text_lead()),
-    )
+fn text_of(shell: &Shell, id: &str, text: &str, cx: &mut Context<Shell>) -> Div {
+    bubble(false).child(spoken(shell, format!("say-{id}"), text, cx).text_size(theme::text_lead()))
 }
 
 fn stack() -> Div {
@@ -179,7 +174,7 @@ pub(super) fn block_view(
         Block::Concierge { id, text, stamp } => to_you(
             AppIcon::Concierge,
             said(tr("ui.thread.concierge").into(), &stamp),
-            text_of(&id, text),
+            text_of(shell, &id, &text, cx),
         )
         .into_any_element(),
         Block::Agent {
@@ -190,7 +185,7 @@ pub(super) fn block_view(
         } => to_you(
             AppIcon::Agent,
             agent_said(&id, shell, &from, &stamp, cx),
-            text_of(&id, text),
+            text_of(shell, &id, &text, cx),
         )
         .into_any_element(),
         Block::Update {
@@ -222,7 +217,7 @@ pub(super) fn block_view(
             to_you(
                 AppIcon::Agent,
                 agent_said(&id, shell, &from, &stamp, cx),
-                stack().child(head).child(text_of(&id, text)),
+                stack().child(head).child(text_of(shell, &id, &text, cx)),
             )
             .into_any_element()
         }
@@ -556,7 +551,7 @@ fn question(
             div()
                 .w_full()
                 .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(markdown(SharedString::from(format!("ask-{id}")), rest).selectable(true))
+                .child(spoken(shell, format!("ask-{id}"), &rest, cx))
         }))
         .children(from.map(|agent| {
             agent_chip(
