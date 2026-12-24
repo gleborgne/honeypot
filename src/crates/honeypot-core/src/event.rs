@@ -14,6 +14,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::accounts::AccountRef;
+use crate::answered::DeviceRef;
 use crate::session::{ContextUse, SessionSettings};
 use crate::{
     Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
@@ -368,6 +369,9 @@ pub enum ExecutionEvent {
     PermissionAnswered {
         request: RequestId,
         decision: PermissionDecision,
+        /// The phone the answer came from. Absent: the PC.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<DeviceRef>,
     },
     /// The execution waits for a human: review gate, question, `ask_human`,
     /// loop at its maximum, step failure.
@@ -394,6 +398,9 @@ pub enum ExecutionEvent {
         /// Where the concierge read the answer.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<AnswerSource>,
+        /// The phone the answer came from. Absent: the PC.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<DeviceRef>,
     },
     /// The code of `repo` was restored to a checkpoint ("undo this step").
     CheckpointRestored {

@@ -63,6 +63,9 @@ pub struct ReviewView {
     puts_aside: bool,
     /// What changed since the gate opened, by repository.
     hand_edits: Vec<RepoEdits>,
+    /// All that asking for corrections takes out of the code, by repository: these edits, and
+    /// those made before the gate opened again. Empty when the code does not go back.
+    leaves_code: Vec<RepoEdits>,
     last_review: Option<LastReviewView>,
 }
 
@@ -102,7 +105,10 @@ pub async fn get(
             st.pending.iter().find(|(_, p)| Some(&p.step) == step)
         })
         .map(|(request, pending)| (request.clone(), pending.step.clone()));
-    let goes_back = asked.as_ref().is_some_and(|(_, step)| goes_back(&st, step));
+    let back_to = asked
+        .as_ref()
+        .filter(|_| gate.as_ref().is_some_and(|gate| !gate.crowded))
+        .and_then(|(_, step)| goes_back_to(&st, step));
     let last = match st.gates.last_review.clone() {
         Some(review) => {
             let (repos, diff) = since(&id, &exec, &st, review.repos).await?;
@@ -116,33 +122,46 @@ pub async fn get(
         }
         None => None,
     };
+    let shared = gate.as_ref().is_some_and(|gate| gate.shared);
+    let revision = gate.as_ref().map(|gate| gate.edits.revision.clone());
+    let hand_edits = gate.map(|gate| gate.edits.repos).unwrap_or_default();
     Ok(Json(ReviewView {
         request: asked.map(|(request, _)| request),
-        puts_aside: goes_back && gate.as_ref().is_some_and(|gate| !gate.crowded),
-        shared: gate.as_ref().is_some_and(|gate| gate.shared),
-        revision: gate.as_ref().map(|gate| gate.edits.revision.clone()),
-        hand_edits: gate.map(|gate| gate.edits.repos).unwrap_or_default(),
+        puts_aside: back_to.is_some(),
+        leaves_code: back_to
+            .map(|step| st.gates.would_leave(&st.checkpoints, &step, &hand_edits))
+            .unwrap_or_default(),
+        shared,
+        revision,
+        hand_edits,
         last_review: last,
     }))
 }
 
-/// Does a rejection at the gate `step` put the code back to an earlier checkpoint?
-fn goes_back(state: &ExecutionState, step: &StepId) -> bool {
-    fn find(steps: &[ResolvedStep], path: &str) -> bool {
-        steps.iter().any(|step| match step {
-            ResolvedStep::HumanGate(gate) => {
-                gate.id == path && gate.rollback && matches!(gate.on_reject, OnReject::Goto(_))
+/// The step whose checkpoint a rejection at the gate `step` puts the code back to. `None` when
+/// the code stays as it is.
+fn goes_back_to(state: &ExecutionState, step: &StepId) -> Option<StepId> {
+    /// `path` is that of the gate from here, and so is the answer.
+    fn find(steps: &[ResolvedStep], path: &str) -> Option<String> {
+        steps.iter().find_map(|step| match step {
+            ResolvedStep::HumanGate(gate) if gate.id == path && gate.rollback => {
+                match &gate.on_reject {
+                    OnReject::Goto(target) => Some(target.clone()),
+                    OnReject::Abort => None,
+                }
             }
             ResolvedStep::Loop(inner) => find(&inner.steps, path),
-            ResolvedStep::Orchestration(sub) => path
-                .strip_prefix(&sub.id)
-                .and_then(|s| s.strip_prefix('.'))
-                .is_some_and(|rest| find(&sub.scope.steps, rest)),
-            _ => false,
+            ResolvedStep::Orchestration(sub) => {
+                let rest = path.strip_prefix(&sub.id)?.strip_prefix('.')?;
+                Some(format!("{}.{}", sub.id, find(&sub.scope.steps, rest)?))
+            }
+            _ => None,
         })
     }
-    serde_json::from_value::<ResolvedOrchestration>(state.resolved_config.clone())
-        .is_ok_and(|plan| find(&plan.root.steps, step.as_str()))
+    let plan: ResolvedOrchestration = serde_json::from_value(state.resolved_config.clone()).ok()?;
+    let target = StepId::from(find(&plan.root.steps, step.as_str())?);
+    let saved = state.checkpoints.iter().any(|c| c.step == target);
+    saved.then_some(target)
 }
 
 /// `GET /executions/{e}/diff`: unified diff of the repositories of the execution against the

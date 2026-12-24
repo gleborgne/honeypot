@@ -1,0 +1,294 @@
+//! The service, as one call of one phone sees it: a closed list of what the screens read, and of
+//! what they change. A change asks once more, right before it leaves, whether the phone is still
+//! welcome and its door still open: what was read before it may have taken long. The client itself
+//! is out of reach, so that no change can forget to ask.
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+
+use honeypot_client::board::{BoardTask, DocumentDetail, NewTask, RunAgents, TaskThread, Written};
+use honeypot_client::concierge::ConciergeView;
+use honeypot_client::{
+    AgentDetail, AgentSession, AnswerRequest, AttachmentSource, ChatActivity, ChatDetail,
+    ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters, Decision,
+    DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion, MessageDelivery,
+    NewChat, OutgoingMessage, ProjectSummary, RemoteClient, ReviewCode, ReviewView, TaskCard,
+    TaskFields, TaskPlace, UploadedAttachment,
+};
+use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
+use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
+use jiff::Timestamp;
+
+/// The code of a phone that is not welcome, or no longer.
+pub(crate) const NOT_PAIRED: &str = "not_paired";
+
+pub(crate) struct Pc<'a> {
+    client: &'a dyn RemoteClient,
+    /// May this phone still change something?
+    may_write: &'a dyn Fn() -> ClientResult<()>,
+    /// A change left for the service.
+    wrote: Cell<bool>,
+    /// The service did one.
+    changed: Cell<bool>,
+    pub device: DeviceRef,
+    pub now: Timestamp,
+}
+
+impl<'a> Pc<'a> {
+    pub fn new(
+        client: &'a dyn RemoteClient,
+        may_write: &'a dyn Fn() -> ClientResult<()>,
+        device: DeviceRef,
+    ) -> Self {
+        Self {
+            client,
+            may_write,
+            wrote: Cell::new(false),
+            changed: Cell::new(false),
+            device,
+            now: Timestamp::now(),
+        }
+    }
+
+    /// `false`: whatever went wrong, nothing was done.
+    pub fn wrote(&self) -> bool {
+        self.wrote.get()
+    }
+
+    /// `true`: whatever went wrong afterwards, something was done.
+    pub fn changed(&self) -> bool {
+        self.changed.get()
+    }
+}
+
+/// The refusal of a phone revoked meanwhile.
+pub(crate) fn no_longer_paired() -> ClientError {
+    ClientError::Api {
+        code: NOT_PAIRED.into(),
+        message: "this phone is no longer paired".into(),
+    }
+}
+
+macro_rules! reads {
+    ($(fn $name:ident($($arg:ident: $of:ty),*) -> $gives:ty;)*) => {
+        impl Pc<'_> {
+            $(pub fn $name(&self, $($arg: $of),*) -> ClientResult<$gives> {
+                self.client.$name($($arg),*)
+            })*
+        }
+    };
+}
+
+macro_rules! writes {
+    ($(fn $name:ident($($arg:ident: $of:ty),*) -> $gives:ty;)*) => {
+        impl Pc<'_> {
+            $(pub fn $name(&self, $($arg: $of),*) -> ClientResult<$gives> {
+                (self.may_write)()?;
+                self.wrote.set(true);
+                let done = self.client.$name($($arg),*)?;
+                self.changed.set(true);
+                Ok(done)
+            })*
+        }
+    };
+}
+
+// Only what changes nothing on the PC.
+reads! {
+    fn agents(project: Option<&ProjectId>) -> Vec<AgentDetail>;
+    fn answer_effects(execution: &ExecutionId, request: &RequestId) -> AnswerEffects;
+    fn answered(request: &RequestId) -> AnsweredRequest;
+    fn attachment(source: &AttachmentSource, file: &str) -> Vec<u8>;
+    fn board() -> Vec<BoardTask>;
+    fn board_task(task: &TaskId) -> BoardTask;
+    fn chat(chat: &ChatId) -> ChatDetail;
+    fn chat_activity(project: &ProjectId) -> Vec<ChatActivity>;
+    fn chats(project: &ProjectId) -> Vec<ChatSummary>;
+    fn concierge() -> Option<ConciergeView>;
+    fn counters() -> Counters;
+    fn diff(execution: &ExecutionId) -> DiffData;
+    fn document(task: &TaskId, name: &str) -> DocumentDetail;
+    fn execution(task: &TaskId) -> Option<ExecutionView>;
+    fn inbox() -> Vec<Decision>;
+    fn kanban() -> Vec<TaskCard>;
+    fn launch_effects(project: &ProjectId) -> BTreeMap<String, LaunchEffects>;
+    fn launch_preview(question: &LaunchQuestion) -> LaunchPreview;
+    fn places(task: &TaskId) -> Vec<TaskPlace>;
+    fn projects() -> Vec<ProjectSummary>;
+    fn review(task: &TaskId) -> ReviewView;
+    fn review_code(execution: &ExecutionId) -> ReviewCode;
+    fn sessions(execution: &ExecutionId) -> Vec<AgentSession>;
+    fn task_agents(task: &TaskId) -> Vec<RunAgents>;
+    fn task_fields(task: &TaskId) -> TaskFields;
+    fn task_launch_effects(task: &TaskId) -> BTreeMap<String, LaunchEffects>;
+    fn thread(task: &TaskId) -> TaskThread;
+}
+
+// Everything else.
+writes! {
+    fn add_task(new: NewTask) -> TaskId;
+    fn answer_chat_from(device: &DeviceRef, chat: &ChatId, request: &RequestId, allow: bool) -> ();
+    fn answer_from(device: &DeviceRef, request: &RequestId, answer: AnswerRequest) -> ();
+    fn cancel_execution(execution: &ExecutionId) -> ();
+    fn control(execution: &ExecutionId, action: ControlAction) -> ();
+    fn create_chat(project: &ProjectId, options: NewChat) -> ChatId;
+    fn send_chat(chat: &ChatId, message: OutgoingMessage) -> MessageDelivery;
+    fn set_task_description(project: &ProjectId, task: &TaskId, description: &str) -> ();
+    fn start_shown(task: &TaskId, options: LaunchOptions, revision: &str) -> ExecutionId;
+    fn stop_chat(chat: &ChatId) -> ();
+    fn stop_turn(conversation: &ConversationRef) -> ();
+    fn upload_task_attachment(
+        project: &ProjectId, task: &TaskId, name: &str, media_type: &str, bytes: Vec<u8>
+    ) -> UploadedAttachment;
+    fn write_to_task_from(device: &DeviceRef, task: &TaskId, message: OutgoingMessage) -> Written;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use honeypot_client::board::BoardClient;
+    use honeypot_client::mock::MockClient;
+
+    use crate::dto::Created;
+    use crate::refusal::Answer;
+
+    /// The first bytes of a picture, enough to be taken for one.
+    const PNG: &str = "iVBORw0KGgoAAAAA";
+
+    fn device() -> DeviceRef {
+        DeviceRef {
+            id: "d".into(),
+            name: "Phone".into(),
+        }
+    }
+
+    fn new_task() -> NewTask {
+        NewTask {
+            title: "too late".into(),
+            ..NewTask::default()
+        }
+    }
+
+    fn message() -> OutgoingMessage {
+        OutgoingMessage {
+            text: "too late".into(),
+            images: Vec::new(),
+            hold: false,
+        }
+    }
+
+    #[test]
+    fn a_phone_revoked_between_what_it_reads_and_what_it_changes_changes_nothing() {
+        let client = MockClient::new();
+        let before = client.board().expect("board").len();
+        let welcome = Cell::new(true);
+        let may_write = || welcome.get().then_some(()).ok_or_else(no_longer_paired);
+        let pc = Pc::new(&client, &may_write, device());
+        assert_eq!(pc.board().expect("read").len(), before);
+        // On the PC, meanwhile.
+        welcome.set(false);
+        assert_eq!(pc.add_task(new_task()), Err(no_longer_paired()));
+        assert!(!pc.wrote());
+        assert_eq!(client.board().expect("board").len(), before);
+
+        welcome.set(true);
+        pc.add_task(new_task()).expect("added");
+        assert!(pc.wrote());
+        assert_eq!(client.board().expect("board").len(), before + 1);
+    }
+
+    #[test]
+    fn a_creation_that_breaks_off_is_not_told_as_a_warning() {
+        use crate::dto::{NewChatBody, NewTaskBody};
+        use crate::views::{chat, new_task};
+        use serde_json::{from_value, json};
+
+        type Create<'a> = dyn Fn(&Pc<'_>) -> Answer<Created> + 'a;
+
+        let client = MockClient::new();
+        let free = || Ok(());
+        let known = new_task::choices(&Pc::new(&client, &free, device())).expect("choices");
+        let project = known.projects.iter().find(|p| !p.runners.is_empty());
+        let project = project.expect("a project");
+        let runner = &project.runners[0];
+        // One change leaves, then the next one meets `error`.
+        let after_one = |error: ClientError, create: &Create| {
+            let left = Cell::new(1);
+            let may_write = || match left.replace(0) {
+                0 => Err(error.clone()),
+                _ => Ok(()),
+            };
+            create(&Pc::new(&client, &may_write, device()))
+        };
+        let picture = json!({ "name": "a.png", "media_type": "image/png", "data": PNG });
+        let with_picture = |pc: &Pc<'_>| {
+            let body = json!({ "key": "k", "text": "New", "images": [picture] });
+            new_task::create(pc, from_value::<NewTaskBody>(body).expect("body"))
+        };
+        let started = |pc: &Pc<'_>| {
+            let body = json!({
+                "key": "k", "text": "New", "project": project.id,
+                "start": runner.id, "revision": runner.revision, "confirmed": true,
+            });
+            new_task::create(pc, from_value::<NewTaskBody>(body).expect("body"))
+        };
+        let a_chat = |pc: &Pc<'_>| {
+            let body = json!({ "project": project.id, "message": { "key": "k", "text": "Hi" } });
+            chat::create(pc, from_value::<NewChatBody>(body).expect("body"))
+        };
+        let api = |code: &str| ClientError::Api {
+            code: code.into(),
+            message: "why".into(),
+        };
+        let creations: [&Create; 3] = [&with_picture, &started, &a_chat];
+        for create in creations {
+            for (error, code) in [
+                (no_longer_paired(), NOT_PAIRED),
+                (api("not_confirmed"), "not_confirmed"),
+                (ClientError::Unavailable("closed".into()), "service_down"),
+            ] {
+                let refused = after_one(error, create).expect_err("told");
+                assert_eq!(refused.code, code);
+            }
+            let created = after_one(api("too_many"), create).expect("created");
+            assert!(created.warning.is_some(), "an ordinary failure");
+        }
+    }
+
+    #[test]
+    fn every_change_asks_first() {
+        let client = MockClient::new();
+        let asked = Cell::new(0);
+        let may_write = || {
+            asked.set(asked.get() + 1);
+            Err(no_longer_paired())
+        };
+        let pc = Pc::new(&client, &may_write, device());
+        let (project, task) = (ProjectId::from("p"), TaskId::from("t-vague"));
+        let (execution, chat) = (ExecutionId::from("e"), ChatId::from("chat-quotas"));
+        let request = RequestId::from("req-perm");
+        let turn = ConversationRef::Chat(chat.clone());
+        let allow = || honeypot_client::Answer::Retry.into();
+        let refused = [
+            pc.add_task(new_task()).err(),
+            pc.answer_chat_from(&pc.device, &chat, &request, true).err(),
+            pc.answer_from(&pc.device, &request, allow()).err(),
+            pc.cancel_execution(&execution).err(),
+            pc.control(&execution, ControlAction::Pause).err(),
+            pc.create_chat(&project, NewChat::default()).err(),
+            pc.send_chat(&chat, message()).err(),
+            pc.set_task_description(&project, &task, "x").err(),
+            pc.start_shown(&task, LaunchOptions::default(), "r").err(),
+            pc.stop_chat(&chat).err(),
+            pc.stop_turn(&turn).err(),
+            pc.upload_task_attachment(&project, &task, "a.png", "image/png", Vec::new())
+                .err(),
+            pc.write_to_task_from(&pc.device, &task, message()).err(),
+        ];
+        assert_eq!(asked.get(), refused.len());
+        for error in refused {
+            assert_eq!(error, Some(no_longer_paired()));
+        }
+        assert!(!pc.wrote());
+    }
+}

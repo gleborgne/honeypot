@@ -29,10 +29,12 @@ pub mod commands;
 pub mod folders;
 pub mod launches;
 pub mod learning;
+pub mod risks;
 
 use std::path::{Component, Path, PathBuf};
 
 use honeypot_config::model::{PermissionMode, PermissionPolicy, PermissionRule, WORKSPACE_PATTERN};
+use honeypot_core::FOLDER_GRANT;
 use serde_json::Value;
 
 use crate::commands::Dialect;
@@ -119,6 +121,8 @@ pub struct Touch {
 }
 
 const EDIT_TOOLS: &[&str] = &["Edit", "Write", "MultiEdit", "NotebookEdit"];
+/// A file an agent takes away with a tool of its own (Codex): no command says so.
+const DELETE_TOOL: &str = "Delete";
 const NETWORK_TOOLS: &[&str] = &["WebFetch", "WebSearch"];
 /// Tools that only read files (Claude Code names).
 const READ_TOOLS: &[&str] = &["Read", "Glob", "Grep", "LS", "NotebookRead"];
@@ -163,35 +167,15 @@ fn is_delete_command_raw(command: &str) -> bool {
     })
 }
 
-/// The `git` sub-command of a simple command, global options skipped.
-fn git_subcommand(part: &[String]) -> Option<&str> {
-    if part.first().map(String::as_str) != Some("git") {
-        return None;
-    }
-    let mut i = 1;
-    while let Some(word) = part.get(i) {
-        match word.as_str() {
-            "-C" | "-c" => i += 2,
-            w if w.starts_with('-') => i += 1,
-            w => return Some(w),
-        }
-    }
-    None
-}
-
-/// `(git push, delete)` found in a command line. Split into parts when possible (so
-/// quoted text does not count), else the raw text is searched.
+/// `(git push, delete)` found in a command line, whatever the way it is written ([`risks`]). The
+/// raw text of a line the splitter cannot read is searched too.
 fn command_effects(command: &str, dialect: Dialect) -> (bool, bool) {
-    match commands::split(command, dialect) {
-        Ok(parts) => (
-            parts.iter().any(|p| git_subcommand(p) == Some("push")),
-            parts.iter().any(|p| {
-                DELETE_COMMANDS.contains(&p[0].to_ascii_lowercase().as_str())
-                    || git_subcommand(p) == Some("rm")
-            }),
-        ),
-        Err(_) => (command.contains("git push"), is_delete_command_raw(command)),
-    }
+    let risks = risks::of_line(command, dialect);
+    let raw = commands::split(command, dialect).is_err();
+    (
+        risks.push || (raw && command.contains("git push")),
+        risks.delete || (raw && is_delete_command_raw(command)),
+    )
 }
 
 /// The command line of a shell tool call: a `command` string (Claude's `Bash` and
@@ -235,11 +219,18 @@ fn is_shell(program: &str) -> bool {
 /// The categories `tool` called with `input` touches. Empty: unknown tool.
 pub fn categorize(tool: &str, input: &Value) -> Vec<Touch> {
     let mut touches = Vec::new();
-    if EDIT_TOOLS.contains(&tool) {
+    if EDIT_TOOLS.contains(&tool) || tool == FOLDER_GRANT {
         let path = PATH_FIELDS.iter().find_map(|f| str_field(input, f));
         touches.push(Touch {
             category: Category::EditFiles,
             subject: path.map(str::to_owned),
+        });
+    } else if tool == DELETE_TOOL {
+        // Without a path, all it says: remembered, it never covers another delete.
+        let path = PATH_FIELDS.iter().find_map(|f| str_field(input, f));
+        touches.push(Touch {
+            category: Category::DeleteFiles,
+            subject: Some(path.map_or_else(|| input.to_string(), str::to_owned)),
         });
     } else if NETWORK_TOOLS.contains(&tool) {
         let target = str_field(input, "url").or_else(|| str_field(input, "query"));
@@ -521,7 +512,10 @@ pub fn evaluate(
         .collect();
     if verdicts.contains(&PolicyVerdict::Deny) {
         PolicyVerdict::Deny
-    } else if verdicts.contains(&PolicyVerdict::Ask) {
+    } else if verdicts.contains(&PolicyVerdict::Ask)
+        // `delete_files` was written for commands: only full access speaks for this tool.
+        || (tool == DELETE_TOOL && !is_full_access(policy))
+    {
         PolicyVerdict::Ask
     } else {
         PolicyVerdict::Allow

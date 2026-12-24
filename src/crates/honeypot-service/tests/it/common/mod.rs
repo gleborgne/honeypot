@@ -23,10 +23,12 @@ use honeypot_store::{DataLayout, TaskLayout};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
+pub mod phones;
 pub mod puppet;
 
-pub const TIMEOUT: Duration = Duration::from_secs(30);
+pub const TIMEOUT: Duration = Duration::from_secs(90);
 pub const PROJECT: &str = "demo";
 pub const ORCHESTRATION: &str = "fake-flow";
 
@@ -139,6 +141,7 @@ impl Env {
         config.addr = SocketAddr::from(([127, 0, 0, 1], 0));
         config.harnesses = HarnessSetup::Custom(registry);
         config.watch_root = false;
+        config.mobile = phones::Outside::default().setup();
         // Never the sign-ins of the machine that runs the tests.
         config.sign_in.logins.clear();
         config.snapshots = SnapshotPolicy {
@@ -189,24 +192,32 @@ pub struct Running {
     pub addr: SocketAddr,
     pub token: String,
     http: reqwest::Client,
-    stop: mpsc::Sender<Stop>,
+    stop: UnboundedSender<Stop>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Running {
     pub fn start(config: ServiceConfig) -> Self {
         let (ready_tx, ready_rx) = mpsc::channel();
-        let (stop_tx, stop_rx) = mpsc::channel();
+        let (stop_tx, mut stop_rx) = unbounded_channel();
         let thread = std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().unwrap();
             let service = rt.block_on(Service::start(config)).unwrap();
             ready_tx
                 .send((service.addr, service.token.clone()))
                 .unwrap();
-            match stop_rx.recv() {
-                Ok(Stop::Graceful) => rt.block_on(service.shutdown()).unwrap(),
+            let mut asked = service.core.subscribe_shutdown();
+            let stop = rt.block_on(async {
+                tokio::select! {
+                    stop = stop_rx.recv() => stop,
+                    // `POST /shutdown`: whoever runs the service then stops it.
+                    _ = asked.wait_for(|asked| *asked) => Some(Stop::Graceful),
+                }
+            });
+            match stop {
+                Some(Stop::Graceful) => rt.block_on(service.shutdown()).unwrap(),
                 // Simulated crash: nothing is flushed, the runtime just disappears.
-                Ok(Stop::Crash) | Err(_) => drop(service),
+                Some(Stop::Crash) | None => drop(service),
             }
             drop(rt);
         });

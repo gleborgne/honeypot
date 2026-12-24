@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use honeypot_config::ResolveError;
 use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::{ChatRecord, TranscriptEntry, transcript};
 use honeypot_core::{
     ChatId, EventEnvelope, ExecutionEvent, HarnessKind, PermissionDecision, ProjectEvent,
@@ -23,7 +24,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::sessions::{Conversation, MessageBody, attachment_response};
-use super::{ApiJson, project_id};
+use super::{ApiJson, answered, project_id};
 use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -45,6 +46,10 @@ pub struct ChatView {
     conversation: Conversation,
     /// The running session, `null` when it is stopped (the next message resumes it).
     live: Option<SessionInfo>,
+    /// Permissions its agent waits for.
+    pending_permissions: usize,
+    /// Those, by id: the agent took the others back, whatever its journal says.
+    waiting_requests: Vec<RequestId>,
 }
 
 #[derive(Serialize)]
@@ -84,6 +89,7 @@ fn chat_view(
             )
         })
         .count();
+    let waiting = core.engine.chat_waiting(id);
     ChatView {
         id: id.clone(),
         project: project.clone(),
@@ -98,6 +104,8 @@ fn chat_view(
         last_activity: events.last().map_or(record.created_at, |e| e.ts),
         messages,
         conversation: Conversation::of(core, record.harness, events, CHAT_AGENT),
+        pending_permissions: waiting.len(),
+        waiting_requests: waiting,
         live: core.engine.chat_session(id),
     }
 }
@@ -333,6 +341,9 @@ pub(crate) async fn resume_signed_out(core: Arc<Core>) {
 #[derive(Deserialize)]
 pub struct PermissionBody {
     decision: PermissionDecision,
+    /// The paired phone it comes from.
+    #[serde(default)]
+    device: Option<DeviceRef>,
 }
 
 pub async fn answer(
@@ -343,9 +354,14 @@ pub async fn answer(
     let core = &state.core;
     let id = ChatId::from(chat);
     find(core, &id)?;
-    core.engine
-        .answer_chat_permission(&id, &RequestId::from(request), body.decision)?;
-    Ok(StatusCode::NO_CONTENT)
+    let request = RequestId::from(request);
+    let done = core
+        .engine
+        .answer_chat_permission_from(&id, &request, body.decision, body.device);
+    match done {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(refusal) => Err(answered::or_answered(core, &request, refusal.into()).await),
+    }
 }
 
 /// Stops the chat session (the next message resumes it).

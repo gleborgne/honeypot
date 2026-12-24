@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::State;
+use honeypot_core::mobile::MobileChange;
 use honeypot_engine::scheduler::QuotaKey;
 use honeypot_harness::doctor::{self, HarnessHealth};
 use honeypot_store::{MachineSettings, SettingsError, parse_quota_key};
@@ -98,10 +99,21 @@ pub async fn get(State(state): State<AppState>) -> ApiResult<Json<SettingsView>>
     Ok(Json(view(&state, settings)))
 }
 
-/// Replaces the settings. The root folder must be an existing folder.
+/// Turns the ways in of the phones on or off: only `PUT /mobile` does.
+pub fn change_mobile(core: &Core, change: MobileChange) -> ApiResult<()> {
+    let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = MachineSettings::load(&core.layout).map_err(settings_error)?;
+    let mobile = &mut settings.mobile;
+    mobile.tailscale = change.tailscale.unwrap_or(mobile.tailscale);
+    mobile.lan = change.lan.unwrap_or(mobile.lan);
+    settings.save(&core.layout).map_err(settings_error)
+}
+
+/// Replaces the settings, but `mobile`: an app that shows older ones must not open a door the
+/// human closed. The root folder must be an existing folder.
 pub async fn put(
     State(state): State<AppState>,
-    ApiJson(settings): ApiJson<MachineSettings>,
+    ApiJson(mut settings): ApiJson<MachineSettings>,
 ) -> ApiResult<Json<SettingsView>> {
     settings.validate().map_err(settings_error)?;
     if let Some(root) = &settings.root
@@ -114,6 +126,10 @@ pub async fn put(
     }
     {
         let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+        // A file that cannot be read may still hold the doors of the phones: it is not replaced.
+        settings.mobile = MachineSettings::load(&state.core.layout)
+            .map_err(settings_error)?
+            .mobile;
         settings.save(&state.core.layout).map_err(settings_error)?;
     }
     apply_limits(&state.core, &settings);

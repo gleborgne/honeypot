@@ -54,6 +54,8 @@ serde_json = "=1.0.154"
 # version as `src/Cargo.lock`).
 serde_yaml_ng = "=0.10.0"
 jiff = "=1.0.3"
+# The QR code of the address a phone opens (Settings › Phones): only its squares, drawn here.
+qrcode = { version = "=0.15.0", default-features = false, features = ["std"] }
 # Decodes the embedded logo PNG for the tray icon (already in the lock through GPUI).
 # Also turns a pasted Windows screenshot (BMP) into a PNG before it is uploaded.
 image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }

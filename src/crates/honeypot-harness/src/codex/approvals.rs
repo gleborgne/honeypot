@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use honeypot_core::HONEYPOT_MCP_SERVER;
+use honeypot_core::{FOLDER_GRANT, HONEYPOT_MCP_SERVER};
 use serde_json::{Value, json};
 
 use super::items;
@@ -113,9 +113,12 @@ fn patch_questions(params: &Value, changes: &[Value]) -> Vec<Question> {
             questions.push(("Write".into(), json!({"file_path": path})));
         }
     }
-    // Asks to write in a whole folder until the end of the session.
+    // The "yes" to the patch then covers a whole folder until the end of the session.
     if let Some(root) = params["grantRoot"].as_str() {
-        questions.push(("Write".into(), json!({"file_path": root})));
+        questions.push((
+            FOLDER_GRANT.into(),
+            json!({"path": root, "until": "the end of the session"}),
+        ));
     }
     if questions.is_empty() {
         // A patch nobody described: no rule can speak for it, so the person is asked.
@@ -202,20 +205,19 @@ mod tests {
             json!({"path": "b", "kind": {"type": "update", "move_path": "c"}, "diff": ""}),
         ];
         let approval = asked(method, json!({"grantRoot": "/r"}), &changes);
-        let paths: Vec<(&str, &str)> = approval
-            .questions
+        let mut questions = approval.questions;
+        // The folder is not one more file: the answer lasts, and says so.
+        let (tool, input) = questions.pop_back().unwrap();
+        assert_eq!(
+            (tool.as_str(), &input["path"]),
+            (FOLDER_GRANT, &json!("/r"))
+        );
+        assert_eq!(input["until"], "the end of the session");
+        let paths: Vec<(&str, &str)> = questions
             .iter()
             .map(|(tool, input)| (tool.as_str(), input["file_path"].as_str().unwrap()))
             .collect();
-        assert_eq!(
-            paths,
-            [
-                ("Write", "a"),
-                ("Edit", "b"),
-                ("Write", "c"),
-                ("Write", "/r")
-            ]
-        );
+        assert_eq!(paths, [("Write", "a"), ("Edit", "b"), ("Write", "c")]);
         assert_eq!(asked(method, json!({}), &[]).questions[0].0, "apply_patch");
     }
 

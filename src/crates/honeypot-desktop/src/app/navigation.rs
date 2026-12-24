@@ -81,6 +81,7 @@ impl Shell {
                 }
             }
             Route::GlobalSettings | Route::Accounts => global_settings::load(self, window, cx),
+            Route::Phones => global_settings::phones::load(self, window, cx),
             Route::Concierge => concierge::load(self, window, cx),
             Route::Chats => {
                 let projects = self.store.projects.clone();

@@ -1,0 +1,195 @@
+// The messages of a task or of a chat.
+
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { Choice } from '../api/types/Choice';
+import type { ImageLink } from '../api/types/ImageLink';
+import type { ThreadBlock } from '../api/types/ThreadBlock';
+import type { ThreadView } from '../api/types/ThreadView';
+import { useWords } from '../i18n/strings';
+import { draft } from '../state/draft';
+import { href } from '../state/router';
+import { useStore } from '../state/store';
+import { Button, Disc } from '../ui/controls';
+import { Icon } from '../ui/icons';
+import { useOnline } from '../ui/layout';
+import { Markdown } from '../ui/markdown';
+import { PrivateImage } from '../ui/private-image';
+
+/** Answers a request inside a chat; a task sends to the screen of the request instead. */
+export type AnswerHere = (block: Extract<ThreadBlock, { type: 'ask' }>, choice: Choice) => void;
+
+function Images({ images }: { images: ImageLink[] }) {
+  if (images.length === 0) return null;
+  return (
+    <div className="bubble-images">
+      {images.map((image) => (
+        <PrivateImage key={image.url} url={image.url} name={image.name} />
+      ))}
+    </div>
+  );
+}
+
+function Block({ block, task, answer, busy }: { block: ThreadBlock; task: string | null; answer?: AnswerHere | undefined; busy: boolean }) {
+  const { t } = useWords();
+  const online = useOnline();
+  switch (block.type) {
+    case 'event':
+      return <p className={`event${block.alert ? ' alert' : ''}`}>{block.text}</p>;
+    case 'mine':
+      return (
+        <div className="msg mine">
+          <span className="stamp">{block.waiting ? `${block.stamp} · ${t('thread.unread')}` : block.stamp}</span>
+          <div className="bubble">
+            <p className="plain">{block.text}</p>
+            <Images images={block.images} />
+          </div>
+        </div>
+      );
+    case 'theirs':
+      return (
+        <div className="msg theirs">
+          <span className="stamp">
+            <strong>{block.author}</strong> · {block.stamp}
+          </span>
+          <div className="bubble">
+            <Markdown text={block.text} />
+            <Images images={block.images} />
+          </div>
+        </div>
+      );
+    case 'document':
+      return task === null ? (
+        <p className="event">{block.title}</p>
+      ) : (
+        <a className="row-card doc-chip" href={href('tasks', task, 'documents', block.name)}>
+          <Icon name="file-text" />
+          <span>{block.title}</span>
+          <Icon name="chevron-right" size={18} />
+        </a>
+      );
+    case 'ask': {
+      const head = (
+        <>
+          <Disc icon="hand" tone="accent" />
+          <span className="grow">{block.text}</span>
+        </>
+      );
+      if (!answer) {
+        return (
+          <a className="card waiting ask" href={href('requests', block.request)}>
+            <span className="ask-head">
+              {head}
+              <Icon name="chevron-right" />
+            </span>
+            {block.command ? <code className="command">{block.command}</code> : null}
+          </a>
+        );
+      }
+      return (
+        <div className="card waiting ask">
+          <span className="ask-head">{head}</span>
+          {block.command ? <code className="command">{block.command}</code> : null}
+          {block.choices.map((choice) =>
+            choice.blocked ? (
+              <p key={choice.kind} className="note alert">
+                {choice.blocked}
+              </p>
+            ) : null,
+          )}
+          <div className="buttons">
+            {block.choices.map((choice) => (
+              <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || busy || !!choice.blocked} onClick={() => answer(block, choice)}>
+                {choice.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+    case 'answered':
+      return (
+        <div className="answered">
+          <span>{block.question}</span>
+          <span>
+            <Icon name="check" size={16} /> {block.answer}
+          </span>
+          <span className="stamp">
+            {block.by} · {block.stamp}
+          </span>
+        </div>
+      );
+  }
+}
+
+/** Keeps the latest message in view, unless the reader went up to read older ones. */
+function useFollow(marker: string, sending: boolean) {
+  const end = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  useEffect(() => {
+    const box = end.current?.closest<HTMLElement>('[data-scroll]');
+    if (!box) return;
+    const watch = () => {
+      following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    };
+    box.addEventListener('scroll', watch, { passive: true });
+    // The header may grow, or a picture arrive, after the messages are drawn.
+    const resized =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (following.current) box.scrollTop = box.scrollHeight;
+          });
+    resized?.observe(box);
+    if (end.current?.parentElement) resized?.observe(end.current.parentElement);
+    return () => {
+      box.removeEventListener('scroll', watch);
+      resized?.disconnect();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const box = end.current?.closest<HTMLElement>('[data-scroll]');
+    // Who sends a message wants to see it, wherever they were reading.
+    if (sending) following.current = true;
+    if (box && following.current) box.scrollTop = box.scrollHeight;
+  }, [marker, sending]);
+  return end;
+}
+
+export function Thread({ thread, scope, task, answer, answering = false, children }: {
+  thread: ThreadView;
+  /** The draft of this conversation. */
+  scope: string;
+  task: string | null;
+  answer?: AnswerHere;
+  answering?: boolean;
+  children?: ReactNode;
+}) {
+  const { t } = useWords();
+  const current = useStore(draft(scope));
+  const last = thread.blocks.at(-1);
+  const end = useFollow(`${thread.blocks.length}:${last?.id}:${thread.busy}`, current.sending);
+  return (
+    <div className="thread">
+      {thread.cut ? <p className="event">{t('thread.older')}</p> : null}
+      {thread.blocks.length === 0 && !current.sending ? <p className="event">{t('thread.empty')}</p> : null}
+      {thread.blocks.map((block) => (
+        <Block key={block.id} block={block} task={task} answer={answer} busy={answering} />
+      ))}
+      {current.sending ? (
+        <div className="msg mine" role="status">
+          <span className="stamp">{t('write.sending')}</span>
+          <div className="bubble">
+            <p className="plain">{current.text}</p>
+          </div>
+        </div>
+      ) : null}
+      {thread.busy ? (
+        <p className="event busy" role="status">
+          <Icon name="loader-circle" size={14} /> {t('thread.busy')}
+        </p>
+      ) : null}
+      {children}
+      <div ref={end} />
+    </div>
+  );
+}

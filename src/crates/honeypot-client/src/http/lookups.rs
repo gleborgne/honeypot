@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::api::{self, ApiCatalogEntry, ApiExecution, ApiTask};
-use honeypot_core::{ExecutionId, ProjectId, RequestId, TaskId};
+use honeypot_core::{ExecutionId, ExecutionStatus, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -127,7 +127,8 @@ impl HttpClient {
             return Ok(exec.clone());
         }
         let exec: ApiExecution = self.get(&format!("/executions/{}", segment(id.as_str())))?;
-        if exec.is_final() {
+        // An interrupted run can go on: it is read again each time.
+        if exec.is_final() && exec.status != ExecutionStatus::Interrupted {
             lock(&self.finished).insert(id.clone(), exec.clone());
         }
         Ok(exec)
@@ -160,10 +161,11 @@ impl HttpClient {
             .collect()
     }
 
-    pub(super) fn start_in(
+    pub(crate) fn start_in(
         &self,
         task: &TaskId,
         options: &LaunchOptions,
+        revision: Option<&str>,
     ) -> ClientResult<ExecutionId> {
         let mode = mode_name(options.mode);
         // No repo listed means "all of them" for the service.
@@ -177,6 +179,7 @@ impl HttpClient {
                 "engine": options.engine,
                 "points": options.points,
                 "end": options.end,
+                "revision": revision,
             }),
         )?;
         Ok(exec.id)

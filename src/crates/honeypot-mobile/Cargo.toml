@@ -1,0 +1,45 @@
+[package]
+name = "honeypot-mobile"
+description = "The door of the phones: their own listeners, a closed list of routes, pairing and the page."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+honeypot-client.workspace = true
+honeypot-config.workspace = true
+honeypot-core.workspace = true
+honeypot-i18n.workspace = true
+honeypot-permissions.workspace = true
+honeypot-view.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+jiff.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+ts-rs.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+tempfile.workspace = true
+tokio-tungstenite.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

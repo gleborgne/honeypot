@@ -9,6 +9,7 @@
 pub const API_VERSION: u32 = 1;
 
 pub mod accounts;
+pub mod answered;
 pub mod capabilities;
 pub mod command_line;
 pub mod commands;
@@ -21,6 +22,7 @@ pub mod harness;
 pub mod ids;
 pub mod launch;
 pub mod limits;
+pub mod mobile;
 pub mod models;
 pub mod plan;
 pub mod projection;
@@ -30,7 +32,9 @@ pub mod stall;
 pub mod status;
 
 pub use accounts::AccountRef;
-pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
+pub use capabilities::{
+    AgentOption, FOLDER_GRANT, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection,
+};
 pub use commands::SlashCommand;
 pub use concierge::{
     ConciergeEvent, DigestTime, ScheduleState, SkipReason, WakeFailure, WakeTrigger,

@@ -18,6 +18,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::EngineError;
 
+/// What the human reads when a harness would only allow `tool` for good.
+pub(crate) fn only_for_good(tool: &str) -> String {
+    honeypot_i18n::translate("engine.only_for_good", &[("tool", tool.to_owned())])
+}
+
 /// Largest image a message may carry, in bytes.
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 /// Most images one message may carry.

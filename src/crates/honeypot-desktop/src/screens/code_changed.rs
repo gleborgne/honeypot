@@ -13,7 +13,7 @@ use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::hand_edits::{asks_corrections, needs_a_look, with_seen};
+use honeypot_view::hand_edits::{asks_corrections, concerned, needs_a_look, with_seen};
 
 /// What goes once the human saw the changes.
 #[derive(Debug, Clone)]
@@ -167,18 +167,16 @@ pub fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> Option
             &[("answer", dialog.words.to_string())],
         )));
     }
+    let corrections = dialog.resend.asks_corrections();
     panel = match (&dialog.code, &dialog.error) {
-        (Some(code), _) if code.hand_edits.is_empty() => {
+        (Some(code), _) if concerned(code, corrections).is_empty() => {
             panel.child(div().child(tr("ui.review.edits_dialog.nothing")))
         }
         (Some(code), _) => panel.child(
             hand_edits::frame()
-                .child(hand_edits::title(code))
-                .child(hand_edits::list(code, window))
-                .child(hand_edits::sentences(
-                    code,
-                    dialog.resend.asks_corrections(),
-                )),
+                .child(hand_edits::title(concerned(code, corrections)))
+                .child(hand_edits::list(concerned(code, corrections), window))
+                .child(hand_edits::sentences(code, corrections)),
         ),
         (None, Some(error)) => panel.child(div().text_color(c(theme::DANGER)).child(error.clone())),
         (None, None) => panel.child(

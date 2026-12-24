@@ -8,6 +8,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use honeypot_config::model::{PermissionPolicy, PermissionRule};
+use honeypot_core::FOLDER_GRANT;
 use serde_json::Value;
 
 use crate::{Category, categorize, glob_match, within};
@@ -58,6 +59,9 @@ fn plain(text: &str) -> Option<&Path> {
 
 /// The file a request edits, when the request does nothing else.
 fn edited_file(tool: &str, input: &Value) -> Option<String> {
+    if tool == FOLDER_GRANT {
+        return None;
+    }
     match categorize(tool, input).as_slice() {
         [touch] if touch.category == Category::EditFiles => touch.subject.clone(),
         _ => None,

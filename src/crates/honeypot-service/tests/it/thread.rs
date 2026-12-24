@@ -205,11 +205,17 @@ async fn a_message_answers_the_question_its_agent_waits_on() {
         .service
         .post(
             &s.messages(),
-            json!({ "text": "Redis, see the graph.", "images": [image] }),
+            json!({
+                "text": "Redis, see the graph.", "images": [image],
+                "device": { "id": "d1", "name": "Pixel" },
+            }),
         )
         .await;
     assert_eq!(sent["answered"], question["request"]);
     assert_eq!(sent["attachments"].as_array().unwrap().len(), 1);
+    let request = question["request"].as_str().unwrap();
+    let by = s.service.get(&format!("/requests/{request}/answer")).await;
+    assert_eq!(by["device"]["name"], "Pixel", "{by}");
     let answer = asking.await.unwrap();
     assert!(
         answer.to_string().contains("Redis, see the graph."),

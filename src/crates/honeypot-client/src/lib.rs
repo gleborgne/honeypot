@@ -26,7 +26,9 @@ pub mod launch_preview;
 pub mod lifecycle;
 pub mod machine;
 pub mod mock;
+pub mod phones;
 pub mod places;
+pub mod remote;
 pub mod settings;
 pub mod sign_in;
 pub mod task_attachments;
@@ -93,9 +95,11 @@ pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,
     TaskInfo,
 };
+pub use phones::PhonesClient;
 pub use places::{
     ChangedFile, FileChange as PlaceFileChange, FileContent, FolderEntry, FoundFile, MergeOutcome,
     PlaceCommit, PlaceGit, PlaceKind, PlacesClient, TaskPlace,
 };
+pub use remote::{ChatActivity, RemoteClient};
 pub use sign_in::{ExternalAuth, SignInClient, SignInFlow, SignInState, SignInStatus};
 pub use task_attachments::{TaskAttachment, TaskAttachmentClient, UploadedAttachment};

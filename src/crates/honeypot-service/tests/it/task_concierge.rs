@@ -315,6 +315,27 @@ async fn it_sorts_the_messages_written_to_the_task() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_it_forgets_keeps_the_name_of_the_phone() {
+    let env = Env::new();
+    let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;
+    let asking = s.ask("Which cache?");
+    let question = wait_for("the question", || async {
+        s.entries("question").await.pop()
+    })
+    .await;
+    let words = json!({ "text": "Redis.", "device": { "id": "d1", "name": "Pixel" } });
+    let path = format!("/tasks/{}/messages", s.task);
+    s.service.post(&path, words).await;
+    s.puppets.wait("concierge", 0).await.end_turn();
+    let answer = asking.await.unwrap();
+    assert!(answer.to_string().contains("Redis."), "{answer}");
+    let request = question["request"].as_str().unwrap();
+    let by = s.service.get(&format!("/requests/{request}/answer")).await;
+    assert_eq!(by["device"]["name"], "Pixel", "{by}");
+    s.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_message_it_forgets_goes_to_the_agent_in_charge() {
     let env = Env::new();
     let (s, _analyst) = Setup::with_analyst(&env, HOLD).await;

@@ -2,6 +2,7 @@
 
 mod accounts;
 mod afterword;
+mod answered;
 mod approve_close;
 mod catalog;
 mod chats;
@@ -11,10 +12,13 @@ mod control;
 mod conversation;
 mod deletion;
 mod documents;
+mod effects;
 mod executions;
+mod folders;
 mod groups;
 mod inbox;
 mod launch_preview;
+mod mobile;
 mod place_files;
 mod places;
 mod planning;
@@ -135,6 +139,11 @@ pub fn routes() -> Router<AppState> {
         .route("/kanban", get(tasks::global_kanban))
         // Executions
         .route("/launch-preview", post(launch_preview::preview))
+        .route("/folders", get(folders::list))
+        .route(
+            "/projects/{project}/launch-effects",
+            get(effects::of_launches),
+        )
         .route("/executions/{execution}", get(executions::get))
         .route("/executions/{execution}/cancel", post(executions::cancel))
         .route("/executions/{execution}/events", get(executions::events))
@@ -151,6 +160,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/executions/{execution}/requests/{request}/answer",
             post(inbox::answer_in_execution),
+        )
+        .route(
+            "/executions/{execution}/requests/{request}/effects",
+            get(effects::get),
         )
         // Agent sessions as a chat, human messages (§6 "Mode chat")
         .route("/executions/{execution}/sessions", get(sessions::list))
@@ -186,6 +199,7 @@ pub fn routes() -> Router<AppState> {
         .route("/inbox", get(inbox::list))
         .route("/alerts/{id}/dismiss", post(inbox::dismiss_alert))
         .route("/inbox/{request}/answer", post(inbox::answer))
+        .route("/requests/{request}/answer", get(answered::get))
         .route("/proposals/{proposal}/accept", post(inbox::accept_proposal))
         .route(
             "/proposals/{proposal}/dismiss",
@@ -196,6 +210,7 @@ pub fn routes() -> Router<AppState> {
         .merge(control_and_planning_routes())
         .merge(conversation::routes())
         .merge(sign_in::routes())
+        .merge(mobile::routes())
         .merge(accounts::routes())
         .merge(settings_routes())
 }
@@ -259,6 +274,7 @@ fn task_actions() -> Router<AppState> {
             "/executions",
             get(executions::list_for_task).post(executions::start),
         )
+        .route("/launch-effects", get(effects::of_task_launches))
         .route(
             "/schedule",
             put(planning::schedule).delete(planning::unschedule),

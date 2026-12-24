@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::mailbox::{InboxMessage, Mailbox};
-use crate::messages::{journal_result, store_pictures};
+use crate::messages::{self, journal_result, store_pictures};
 use crate::scheduler::{QuotaKey, WaitReason};
 use crate::sync::lock;
 use crate::tools::{AgentStatus, ToolError, ToolRequest, engine_tool_name};
@@ -594,6 +594,13 @@ impl Player<'_> {
                         command,
                     },
                 ))?;
+            }
+            HarnessEvent::OnlyForGood { tool } => {
+                ctx.append(ExecutionEvent::AgentError {
+                    step: run.step.clone(),
+                    agent,
+                    message: messages::only_for_good(&tool),
+                })?;
             }
             HarnessEvent::SettingsRefused { message } => {
                 tracing::debug!(agent = %run.id, message, "the settings need a new process");

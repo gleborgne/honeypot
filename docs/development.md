@@ -58,10 +58,14 @@ All Rust code lives in [`src/`](../src), split across two Cargo workspaces.
 | `honeypot-scheduler`, `honeypot-permissions` | Agent slots, quotas and permission rules. |
 | `honeypot-workspace` | Worktrees, checkpoints and Git hosting. |
 | `honeypot-service` | Local service: HTTP and WebSocket API on 127.0.0.1, Bearer token. |
+| `honeypot-mobile` | The door of the phones: their own listeners, pairing, and the page of `src/mobile-web/`. |
 | `honeypot-cli` | The `honeypot` command. |
 | `honeypot-client`, `honeypot-view` | Service client, demo data and screen logic. |
 | `honeypot-desktop`, `honeypot-ui` | GPUI desktop app and components in the desktop workspace. |
 | `honeypot-mermaid`, `honeypot-syntax`, `honeypot-terminal` | Diagrams, syntax highlighting and terminal support. |
+
+The page of the phones is in [`src/mobile-web/`](../src/mobile-web/) (TypeScript, React). See
+[how it is built](MOBILE-BUILD.md).
 
 See also the [generated schemas](../src/schemas/) and [example configuration](../src/examples/root/).
 
@@ -78,6 +82,12 @@ cd crates/honeypot-desktop
 cargo fmt --all
 cargo clippy --workspace --all-targets
 cargo test --workspace
+
+# the page of the phones (Node 24); without it, a phone sees "page not built"
+cd ../../mobile-web
+npm ci
+npm run build
+npm test
 ```
 
 See the [agent guide](../CLAUDE.md) for workspace conventions and the
@@ -95,7 +105,7 @@ The script writes the version, commits, tags `v0.2.0` and pushes. GitHub then bu
 publishes the release ([`release.yml`](../.github/workflows/release.yml)). To try the build without
 publishing, start the **Release** workflow by hand from the Actions tab.
 
-`scripts\build-installer.ps1` builds the same installer on your machine, in `dist/`. Install
+`scripts\build-installer.ps1` builds the same installer on your machine, in `dist/`. Install Node 24 and
 [Inno Setup 6](https://jrsoftware.org/isinfo.php) with `winget install JRSoftware.InnoSetup`.
 On Linux, use `scripts/build-linux-package.sh` with the dependencies in
 `scripts/linux-build-deps.txt`.

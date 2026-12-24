@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::TaskRecord;
 use honeypot_core::{
     Actor, ExecutionEvent, ExecutionId, HumanRequestKind, RequestId, TaskEvent, TaskId,
@@ -155,6 +156,8 @@ enum News {
         id: String,
         text: String,
         at: Timestamp,
+        /// The paired phone it comes from; not known any more after a restart.
+        device: Option<DeviceRef>,
     },
     Question(RequestId),
     Stuck {
@@ -231,7 +234,12 @@ pub fn attends(core: &Core, record: &TaskRecord) -> bool {
 }
 
 /// The human wrote to the task.
-pub fn message(core: &Arc<Core>, task: &TaskId, text: String) -> Result<(), ApiError> {
+pub fn message(
+    core: &Arc<Core>,
+    task: &TaskId,
+    text: String,
+    device: Option<DeviceRef>,
+) -> Result<(), ApiError> {
     let id = honeypot_engine::messages::new_message_id();
     // The clock of the journals: it is compared with the time of the questions.
     let at = Timestamp::now();
@@ -244,7 +252,13 @@ pub fn message(core: &Arc<Core>, task: &TaskId, text: String) -> Result<(), ApiE
             to_sort: true,
         },
     )?;
-    add(core, task, News::Message { id, text, at });
+    let news = News::Message {
+        id,
+        text,
+        at,
+        device,
+    };
+    add(core, task, news);
     start(core, task);
     Ok(())
 }
@@ -264,6 +278,7 @@ pub fn restore(core: &Core) {
                     id: id_of_message,
                     text,
                     at,
+                    device: None,
                 },
             );
         }

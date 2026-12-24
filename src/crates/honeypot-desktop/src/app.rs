@@ -99,7 +99,8 @@ impl NavTarget {
             | Route::Agents
             | Route::Orchestrations
             | Route::Chats
-            | Route::Concierge => Self::Config,
+            | Route::Concierge
+            | Route::Phones => Self::Config,
         }
     }
 }
@@ -132,6 +133,8 @@ pub enum Route {
     Shortcuts,
     /// The look of the app: its theme.
     Appearance,
+    /// Settings › Phones: which phones reach this PC, and how.
+    Phones,
 }
 
 impl Route {
@@ -167,6 +170,8 @@ impl Route {
             name if settings::DEMOS.contains(&name) => Self::Settings,
             "shortcuts" => Self::Shortcuts,
             "global-settings" => Self::GlobalSettings,
+            "phones" => Self::Phones,
+            name if name.starts_with("phones-") => Self::Phones,
             "accounts" => Self::Accounts,
             "appearance" | "appearance-themes" => Self::Appearance,
             "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
@@ -247,6 +252,7 @@ pub struct Shell {
     /// First launch, connection and failed start screens.
     pub startup: onboarding::StartupState,
     pub global: global_settings::GlobalSettingsState,
+    pub(crate) phones: global_settings::phones::PhonesState,
     pub status_bar: status_bar::StatusBar,
     pub appearance: appearance::AppearanceState,
     /// An image of a conversation shown large, over the screen.
@@ -319,6 +325,7 @@ impl Shell {
             service,
             startup: onboarding::StartupState::new(window, cx),
             global: global_settings::GlobalSettingsState::default(),
+            phones: global_settings::phones::PhonesState::default(),
             status_bar: status_bar::StatusBar::new(),
             appearance: appearance::AppearanceState::default(),
             lightbox: None,
@@ -392,6 +399,9 @@ impl Shell {
         }
         if self.add_folder.is_open() {
             add_folder::close(self);
+            return true;
+        }
+        if global_settings::phones::close_dialog(self) {
             return true;
         }
         if self.code_changed.take().is_some() {

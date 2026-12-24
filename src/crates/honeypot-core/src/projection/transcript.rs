@@ -168,7 +168,9 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
             out.len() - 1
         };
         match &env.event {
-            ExecutionEvent::PermissionAnswered { request, decision } => {
+            ExecutionEvent::PermissionAnswered {
+                request, decision, ..
+            } => {
                 if let Some(&i) = permissions.get(request)
                     && let TranscriptItem::Permission {
                         decision: d,
@@ -703,6 +705,7 @@ mod tests {
             ExecutionEvent::PermissionAnswered {
                 request: RequestId::from("p1"),
                 decision: PermissionDecision::AllowOnce,
+                device: None,
             },
             ExecutionEvent::HumanMessage {
                 step: step(),

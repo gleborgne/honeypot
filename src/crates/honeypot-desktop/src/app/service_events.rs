@@ -45,6 +45,10 @@ impl Shell {
         // Images that arrived since the last pump: draw them.
         dirty |= self.store.thumbs.take_arrived();
         self.tick += 1;
+        // The time left of a pairing code, drawn again every second.
+        dirty |= self.route == Route::Phones
+            && self.phones.pairing_open()
+            && self.tick.is_multiple_of(4);
         // Also every 2 s: the snapshot refetches what is older than its TTL.
         if changed || self.tick.is_multiple_of(8) {
             self.reload_live(window, cx);
@@ -71,6 +75,7 @@ impl Shell {
             Route::Agents => agents::load(self, window, cx),
             Route::Settings => settings::refresh(self, window, cx),
             Route::Concierge => concierge::reload_quietly(self),
+            Route::Phones => global_settings::phones::load(self, window, cx),
             Route::Chats => {
                 let projects = self.store.projects.clone();
                 self.chats

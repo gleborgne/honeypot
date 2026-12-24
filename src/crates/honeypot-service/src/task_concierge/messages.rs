@@ -1,6 +1,7 @@
 //! What became of each message of the human during a wake-up. Handling one says nothing of the
 //! others: those left go to the agent in charge.
 
+use honeypot_core::answered::DeviceRef;
 use jiff::Timestamp;
 
 /// A message of the human the concierge has to sort.
@@ -13,6 +14,8 @@ pub(super) struct HumanMessage {
     pub text: String,
     /// When the human wrote it.
     pub at: Timestamp,
+    /// The paired phone it comes from.
+    pub device: Option<DeviceRef>,
     outcome: Outcome,
 }
 
@@ -36,16 +39,19 @@ pub(super) enum By {
 pub(super) struct Messages(Vec<HumanMessage>);
 
 impl Messages {
-    /// `messages`: their ids, texts and times, oldest first.
-    pub fn new(messages: impl IntoIterator<Item = (String, String, Timestamp)>) -> Self {
+    /// `messages`: their ids, texts, times and phones, oldest first.
+    pub fn new(
+        messages: impl IntoIterator<Item = (String, String, Timestamp, Option<DeviceRef>)>,
+    ) -> Self {
         let named = messages.into_iter().enumerate();
         Self(
             named
-                .map(|(n, (id, text, at))| HumanMessage {
+                .map(|(n, (id, text, at, device))| HumanMessage {
                     label: format!("M{}", n + 1),
                     id,
                     text,
                     at,
+                    device,
                     outcome: Outcome::Open,
                 })
                 .collect(),
@@ -131,6 +137,7 @@ mod tests {
                 format!("id-{n}"),
                 format!("text {n}"),
                 Timestamp::UNIX_EPOCH,
+                None,
             )
         }))
     }

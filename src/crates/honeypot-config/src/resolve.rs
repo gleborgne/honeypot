@@ -75,12 +75,14 @@ impl ResolvedOrchestration {
 
     /// Recomputes the hash from the content.
     pub fn compute_hash(&self) -> String {
-        let digest = Sha256::digest(self.canonical_json().as_bytes());
-        let mut hex = String::from("sha256:");
-        for byte in digest {
-            let _ = write!(hex, "{byte:02x}");
-        }
-        hex
+        sha256(&self.canonical_json())
+    }
+
+    /// Changes with anything that decides what a run does: what the hash covers, and the
+    /// profiles its agents may create others from.
+    pub fn revision(&self) -> String {
+        let agents = serde_json::to_string(&self.agents).unwrap_or_default();
+        sha256(&format!("{}\n{agents}", self.canonical_json()))
     }
 
     /// Another model and effort for the agent of an `agent:<name>` launch, chosen for this run
@@ -107,6 +109,14 @@ impl ResolvedOrchestration {
     pub fn verify_hash(&self) -> bool {
         self.hash == self.compute_hash()
     }
+}
+
+fn sha256(text: &str) -> String {
+    let mut hex = String::from("sha256:");
+    for byte in Sha256::digest(text.as_bytes()) {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
 }
 
 /// Project settings needed at run time.

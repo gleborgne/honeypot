@@ -18,6 +18,7 @@ use honeypot_harness::pi::PiHarness;
 use honeypot_store::{DataLayout, MachineSettings};
 use honeypot_workspace::git_host::CliGitHost;
 
+use crate::mobile::MobileSetup;
 use crate::sign_in::SignInSetup;
 use crate::task_concierge::Timings;
 
@@ -113,6 +114,8 @@ pub struct ServiceConfig {
     pub concierge_timings: Timings,
     /// The Claude account the human signs in to.
     pub sign_in: SignInSetup,
+    /// Where the phones come in, once the human lets them.
+    pub mobile: MobileSetup,
     /// How often the harnesses are asked what is left of their accounts.
     pub limits_every: Duration,
 }
@@ -180,6 +183,7 @@ impl ServiceConfig {
             time_zone: jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC),
             concierge_timings: Timings::default(),
             sign_in: SignInSetup::default(),
+            mobile: MobileSetup::default(),
             limits_every: Duration::from_secs(10 * 60),
         }
     }

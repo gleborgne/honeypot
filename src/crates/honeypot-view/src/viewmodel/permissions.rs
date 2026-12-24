@@ -2,10 +2,11 @@
 
 use honeypot_client::*;
 use honeypot_config::model::PermissionRule;
+use honeypot_core::FOLDER_GRANT;
 use honeypot_i18n::{tr, trf};
 use honeypot_permissions::commands::{self, Dialect};
 use honeypot_permissions::folders::{self, Places};
-use honeypot_permissions::{Category, categorize, learned_rules};
+use honeypot_permissions::{Category, categorize, learned_rules, risks};
 
 use super::slashed;
 
@@ -97,7 +98,7 @@ pub struct PermissionFacts {
     pub workdir: Option<String>,
     /// The file lies outside the working folder.
     pub outside: bool,
-    /// A delete or a push: a checkpoint cannot undo it.
+    /// A delete, a push, or work that is overwritten: a checkpoint cannot undo it.
     pub irreversible: bool,
     /// What the "Always" answers remember.
     pub always: Always,
@@ -194,6 +195,7 @@ pub fn clipped(text: &str) -> Option<String> {
 /// "dev-1 wants to run:", said after what is asked.
 pub fn wants_text(facts: &PermissionFacts, agent: &str, tool: &str) -> String {
     let key = match facts.categories.first() {
+        _ if tool == FOLDER_GRANT => "ui.permission.wants.folder",
         Some(PermissionCategory::EditFiles) => "ui.permission.wants.edit",
         Some(PermissionCategory::Network) => "ui.permission.wants.network",
         Some(_) => "ui.inbox.permission.wants",
@@ -267,7 +269,10 @@ pub fn permission_facts(
         }
         _ => {}
     }
-    facts.irreversible = facts.categories.iter().any(|c| c.irreversible());
+    facts.irreversible = facts.categories.iter().any(|c| c.irreversible())
+        || (facts.categories.first() == Some(&PermissionCategory::RunCommands)
+            && (facts.target.as_deref())
+                .is_some_and(|line| risks::of_line(line, Dialect::of_tool(tool)).overwrites));
     facts.always = always_of(tool, input, &facts);
     facts
 }

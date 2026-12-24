@@ -357,6 +357,7 @@ async fn drive(
             | HarnessEvent::ContextUse { .. }
             | HarnessEvent::Compacted { .. }
             | HarnessEvent::BackgroundCommand(_)
+            | HarnessEvent::OnlyForGood { .. }
             | HarnessEvent::SettingsRefused { .. }
             | HarnessEvent::TurnStopped { .. }
             | HarnessEvent::Plan { .. } => {}

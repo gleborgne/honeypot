@@ -25,7 +25,10 @@ pub struct Entry {
     definition: Value,
 }
 
-fn check_project(catalog: &honeypot_config::Catalog, project: Option<&str>) -> ApiResult<()> {
+pub(super) fn check_project(
+    catalog: &honeypot_config::Catalog,
+    project: Option<&str>,
+) -> ApiResult<()> {
     match project {
         Some(p) if !catalog.projects.contains_key(p) => Err(ApiError::not_found(
             "unknown_project",

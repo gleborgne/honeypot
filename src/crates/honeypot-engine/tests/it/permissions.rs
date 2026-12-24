@@ -85,6 +85,26 @@ turns:
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tool_refused_for_want_of_a_single_yes_is_said_and_the_run_goes_on() {
+    let flow = "name: once\nsteps:\n  - { id: work, type: agent, agent: dev }\n";
+    let f = Fixture::new(&[("dev", "")], &[("once", flow)], Some(1));
+    f.router.script(
+        "dev",
+        "turns: [{ events: [{ type: only_for_good, tool: Deploy }, { type: message, text: OK }] }]",
+    );
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("once", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let said = next_journal(&mut rx, &id, |e| match e {
+        ExecutionEvent::AgentError { message, .. } => Some(message.clone()),
+        _ => None,
+    })
+    .await;
+    assert!(said.contains("Deploy"), "{said}");
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn read_only_requests_never_reach_the_human() {
     let orchestration = r#"
 name: reads
