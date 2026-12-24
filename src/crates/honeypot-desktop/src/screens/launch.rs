@@ -304,8 +304,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .child(field(tr("ui.launch.orchestration"), picker))
         .child(field(tr("ui.launch.mode"), modes))
         .children(has_repos.then(|| field(tr("ui.launch.repos"), repos)))
-        .children(checks)
-        .children((!notes.is_empty()).then(|| div().flex().flex_col().gap_2().children(notes)));
+        // A dependency is why "Launch" is off: it comes before the rest.
+        .children((!notes.is_empty()).then(|| div().flex().flex_col().gap_2().children(notes)))
+        .children(checks);
     let cancel = button("launch-cancel", tr("ui.common.cancel"), BtnKind::Secondary).on_click(
         cx.listener(|this, _, _, cx| {
             this.launch = None;
