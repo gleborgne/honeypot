@@ -5,6 +5,14 @@ use std::sync::Arc;
 use super::*;
 use crate::execution::team::Ending;
 
+impl Team {
+    async fn wait_for(&self, ids: Vec<AgentId>) -> Result<Waited, ToolError> {
+        let watch = self.watch(ids)?;
+        watch.ready().await;
+        Ok(watch.take())
+    }
+}
+
 fn id(name: &str) -> AgentId {
     AgentId::from(name)
 }
@@ -104,4 +112,28 @@ async fn a_failure_nobody_read_comes_back() {
         names(&team.wait_for(vec![id("a")]).await.unwrap().failed),
         ["b"]
     );
+}
+
+#[tokio::test]
+async fn a_wait_cut_after_it_saw_a_failure_takes_nothing() {
+    let team = team(&["a", "b"]);
+    let watch = team.watch(vec![id("a")]).unwrap();
+    fails(&team, "b");
+    watch.ready().await;
+    drop(watch);
+    assert!(team.has_failures());
+}
+
+#[tokio::test]
+async fn the_news_of_one_wait_ends_the_others() {
+    let team = team(&["a", "b"]);
+    let watch = team.watch(vec![id("a")]).unwrap();
+    team.cut_waits();
+    watch.ready().await;
+    let waited = watch.take();
+    assert!(waited.results.is_empty() && waited.failed.is_empty());
+    // A later one is not concerned.
+    let later = team.watch(vec![id("a")]).unwrap();
+    let limit = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(limit, later.ready()).await.is_err());
 }

@@ -67,7 +67,7 @@ fn bare(tool: &str) -> &str {
 /// A tool call without its result yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenAction {
-    /// Harness id of the call.
+    /// Harness id of the call. Empty: its harness gives none.
     pub call: String,
     pub tool: String,
     pub activity: Activity,
@@ -164,6 +164,8 @@ impl AgentPulse {
     pub(super) fn apply(&mut self, event: &ExecutionEvent, seq: u64, ts: Timestamp) {
         self.seen_at = Some(ts);
         self.seen_seq = seq;
+        // A call without id lasts until the agent does anything else.
+        self.actions.retain(|a| !a.call.is_empty());
         match event {
             ExecutionEvent::ToolCall {
                 tool,
@@ -224,10 +226,14 @@ impl AgentPulse {
         {
             self.touched(path, FileOutcome::Attempted, ts);
         }
-        let Some(call) = call else {
+        // Its harness does not number its calls. Only a wait says why nothing follows.
+        let call = call.unwrap_or_default();
+        if call.is_empty() {
             self.partial = true;
-            return;
-        };
+            if activity != Activity::Waiting {
+                return;
+            }
+        }
         if self.actions.len() >= MAX_ACTIONS {
             self.more_actions += 1;
             return;

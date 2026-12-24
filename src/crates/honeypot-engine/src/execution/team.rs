@@ -13,7 +13,7 @@ mod waiting;
 mod wake;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use honeypot_core::ExecutionId;
@@ -25,7 +25,6 @@ use crate::tools::{AgentId, SubAgentResult};
 
 pub(crate) use rights::{Crew, Grant};
 pub(crate) use spawn::{SpawnSpec, spawn};
-pub(crate) use waiting::Waited;
 
 /// Levels of agents below the first agent of a step.
 pub(crate) const MAX_DEPTH: u32 = 3;
@@ -90,6 +89,8 @@ pub(crate) struct Team {
     pub wake: Notify,
     /// Moves each time there is news, for the tool calls that wait.
     changes: watch::Sender<u64>,
+    /// How many times one call of `wait_agent` brought news that ends the others.
+    cuts: AtomicU64,
     /// The agent is over: it creates nothing any more.
     closed: AtomicBool,
     /// Supervisors: `complete_step` was accepted.

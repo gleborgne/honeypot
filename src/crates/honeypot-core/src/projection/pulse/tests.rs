@@ -299,6 +299,26 @@ fn an_interrupted_run_has_nobody_at_work() {
 }
 
 #[test]
+fn a_wait_without_call_id_is_known_until_the_agent_does_anything_else() {
+    let mut events = vec![
+        registered("dev-2", Some("dev-1")),
+        call(
+            None,
+            "mcp__honeypot__wait_agent",
+            json!({"agent_id": "dev-2"}),
+        ),
+    ];
+    let reason = |events: &[ExecutionEvent]| {
+        ExecutionState::replay(&journal(events.to_vec()))
+            .agent_wait("dev-1")
+            .map(|w| w.reason)
+    };
+    assert_eq!(reason(&events), Some(WaitReason::Children));
+    events.push(call(None, "Read", json!({"path": "a.rs"})));
+    assert_eq!(reason(&events), None);
+}
+
+#[test]
 fn the_reason_of_a_wait_is_known_or_absent() {
     let reason = |events: Vec<ExecutionEvent>| {
         ExecutionState::replay(&journal(events))

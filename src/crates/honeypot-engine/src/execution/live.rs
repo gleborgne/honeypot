@@ -232,6 +232,7 @@ impl Engine {
         let agents = ctx.shutdown_agents().await;
         super::control::processes_gone(driver.iter().chain(&agents)).await;
         lock(&self.services.executions).remove(execution);
+        ctx.tell_the_other_runs();
         let journaled = ctx.set_status(ExecutionStatus::Cancelled, None);
         ctx.done.send_replace(true);
         journaled

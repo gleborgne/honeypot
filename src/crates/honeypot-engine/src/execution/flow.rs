@@ -126,6 +126,7 @@ pub(crate) async fn drive_from(ctx: Arc<ExecutionCtx>, start: usize) -> Executio
         Err(halt) => (ExecutionStatus::Failed, Some(halt.reason())),
     };
     ctx.shutdown_agents().await;
+    ctx.tell_the_other_runs();
     if let Err(e) = ctx.set_status(status, reason.clone()) {
         tracing::error!(execution = %ctx.id, error = %e, "cannot journal the final status");
     }

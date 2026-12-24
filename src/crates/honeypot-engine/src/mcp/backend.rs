@@ -452,10 +452,7 @@ impl ToolBackend for McpBackend {
                 let (status, result) = match results.into_iter().next() {
                     Some(r) if r.succeeded => ("done", r.message),
                     Some(r) => ("failed", r.error),
-                    None if !failed_meanwhile.is_empty() || !requests.is_empty() => {
-                        ("running", None)
-                    }
-                    None => return Err(McpToolError::NotFound("no such sub-agent".to_owned())),
+                    None => ("running", None),
                 };
                 Ok(WaitAgentResponse {
                     status: status.to_owned(),

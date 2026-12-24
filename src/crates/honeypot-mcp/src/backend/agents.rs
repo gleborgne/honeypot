@@ -104,7 +104,8 @@ pub struct WaitAgentRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WaitAgentResponse {
     /// Final status of the agent: `done` or `failed`. `running`: it still works, the wait
-    /// ended because of `failed_meanwhile` or `requests`. Call again to go on waiting.
+    /// ended because of `failed_meanwhile` or `requests`, here or in another `wait_agent` you
+    /// called at the same time. Call again to go on waiting.
     pub status: String,
     /// The agent's final report, if any.
     #[serde(default)]

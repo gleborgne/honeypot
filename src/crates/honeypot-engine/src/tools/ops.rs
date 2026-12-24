@@ -4,15 +4,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use honeypot_core::{ExecutionId, HumanRequestKind, Progress};
+use honeypot_core::{HumanRequestKind, Progress};
 
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
 use crate::checks::run_locked_check;
 use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, read_own_file};
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
-use crate::execution::mail::{Delivered, NewMail};
-use crate::execution::team::{Crew, SpawnSpec, Team, Waited, spawn};
+use crate::execution::mail::{Delivered, NewMail, beside};
+use crate::execution::team::{Crew, SpawnSpec, Team, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
 use crate::runs::{self, RunSpec};
@@ -198,12 +198,27 @@ async fn run(
                 needs_reply: needs_reply || wait.is_some(),
                 reply_to: reply_to.filter(|id| !id.trim().is_empty()),
             };
-            if let Some(request) = &mail.reply_to {
-                ctx.check_request(&me.id, request)?;
-            }
+            let author = match &mail.reply_to {
+                Some(request) => Some(ctx.author_of(&me.id, request)?),
+                None => None,
+            };
             let reader = ctx.reader(me, &to)?;
+            let to = match author {
+                // Someone else would make nothing of it, and the author would go on waiting.
+                Some(author) => {
+                    let to = reader.as_ref().map_or(to.as_str(), AgentId::as_str);
+                    if to != author && !beside::is_of_run(&author, to) {
+                        return Err(ToolError::invalid(format!(
+                            "`reply_to`: this request came from {author:?}, send your answer to \
+                             it"
+                        )));
+                    }
+                    author
+                }
+                None => to,
+            };
             // Refused before the message leaves.
-            let _asking = match (&reader, wait) {
+            let asking = match (&reader, wait) {
                 (Some(reader), Some(_)) => Some(ctx.asking(&me.id, reader)?),
                 _ => None,
             };
@@ -211,16 +226,13 @@ async fn run(
                 Some(reader) => ctx.deliver(me, reader, &mail)?.into_iter().collect(),
                 None => Vec::new(),
             };
-            if sent.is_empty()
-                && let Some(run) = ctx.services.execution(&ExecutionId::from(to.as_str()))
-                && run.task.id == ctx.task.id
-            {
-                if wait.is_some() {
+            if sent.is_empty() {
+                if wait.is_some() && ctx.is_beside(&to) {
                     return Err(ToolError::invalid(
                         "waiting for an answer only works with an agent of your own run",
                     ));
                 }
-                sent = run.deliver_from_run(&format!("{} of {}", me.id, ctx.id), &mail)?;
+                sent = ctx.deliver_beside(me, &to, &mail)?;
             }
             if sent.is_empty() {
                 return Err(ToolError::not_found(format!(
@@ -234,12 +246,13 @@ async fn run(
                 [one] => Some(one.id.clone()),
                 _ => None,
             };
-            let answer = match (&id, wait) {
-                (Some(id), Some(seconds)) => {
+            let answer = match (&id, wait, asking) {
+                (Some(id), Some(seconds), Some(asking)) => {
                     let limit = Duration::from_secs(seconds.into());
-                    let answer = ctx.answer_to(&me.id, id, limit);
+                    let comes = ctx.answer_comes(asking, id, limit);
                     // The place in the queue is given back meanwhile.
-                    caller.slot.wait(WaitReason::SubAgents, answer).await
+                    caller.slot.wait(WaitReason::SubAgents, comes).await;
+                    ctx.take_answer(&me.id, id)
                 }
                 _ => None,
             };
@@ -325,20 +338,25 @@ async fn run(
             })
         }
         ToolRequest::WaitAgent { agents } => {
-            // The place in the queue is given back meanwhile.
+            let watch = caller.team.watch(agents)?;
             let wait = async {
                 tokio::select! {
-                    biased;
-                    waited = caller.team.wait_for(agents) => waited.map(|w| (w, Vec::new())),
+                    () = watch.ready() => {}
                     // One of the agents waited for may be the one that asks.
-                    requests = ctx.requests(&me.id) => Ok((Waited::default(), requests)),
+                    () = ctx.request_comes(&me.id) => {}
                 }
             };
-            let (Waited { results, failed }, requests) =
-                caller.slot.wait(WaitReason::SubAgents, wait).await?;
+            // The place in the queue is given back meanwhile. Nothing counts as read before it
+            // is back: the call may be cut until then.
+            caller.slot.wait(WaitReason::SubAgents, wait).await;
+            let waited = watch.take();
+            let requests = ctx.take_requests(&me.id);
+            if !waited.failed.is_empty() || !requests.is_empty() {
+                caller.team.cut_waits();
+            }
             Ok(ToolResponse::Waited {
-                results,
-                failed,
+                results: waited.results,
+                failed: waited.failed,
                 requests,
             })
         }

@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SendMessageRequest {
     /// Id of the agent to message, as returned by `list_agents`. A name works too when only
-    /// one agent has it.
+    /// one agent has it. For another run of the task: the id of the run, or the `from` of a
+    /// message you received from it.
     pub to: String,
     /// Message text.
     pub body: String,

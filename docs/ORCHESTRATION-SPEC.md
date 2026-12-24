@@ -22,7 +22,8 @@ Gaps of A:
 - Messages of the human that the task concierge has not handled yet are kept in memory. When the
   service stops during a wake-up, they stay visible in the thread but nobody routes them again.
 - Alerts of one task are separate cards, not grouped into one (4.4).
-- A harness that gives no id to its calls has reduced coverage: the screen says so.
+- A harness that gives no id to its calls has reduced coverage: the screen says so. Only its last
+  call is known, when it is a wait, until the agent does anything else.
 - Only `run_check` is recognized as a check. Harness adapters do not normalize tool names; the
   core recognizes a short list of them.
 - The label of an agent still comes from its parent or its first report (4.3): there is no
@@ -38,12 +39,20 @@ Done in B:
 - Tracked mail (5.1, 5.2): each message between agents has an id and is journaled with its outcome
   (`submitted`, `answered`, `undelivered`). A request (`needs_reply`) and the answer to one
   (`reply_to`) wake their reader up, and it does not finish before it has received them. News does
-  neither. The author of a request that never reached its reader is told. A name held by several live
-  agents is refused with their ids. The Thread shows the requests that wait for an agent, and those
+  neither. The author of a request that never reached its reader is told, even in another run of the
+  task (`dev-1 of <run>` is its address). An answer is accepted for the author of the request only. A
+  name held by several live agents is refused with their ids. The Thread shows the requests that wait for an agent, and those
   an ended agent never received.
 
+- A tool call that waits only looks at what arrives. It takes it, and journals it as received, once
+  the slot of the agent is back: a call cut before that loses nothing. News that ends one
+  `wait_agent` ends the others the same agent made at the same time.
+- After a restart of the service, the journal says again how each agent that goes on stands (asleep,
+  queued, waiting for the human), and unread mail reaches its reader.
+
 Acceptance scenarios covered by tests for B: the request received before the end, the news that holds
-nobody back, the lost request told to its author, and the early failure.
+nobody back, the lost request told to its author, the early failure, calls cut on the way, calls made
+together, requests between two runs, and two restarts in a row.
 
 Gaps of B:
 
@@ -53,7 +62,9 @@ Gaps of B:
   shared ideas, not one module.
 - A step whose `complete_step` was accepted ends even with unread requests. They are reported as
   never received.
-- After a restart, unread mail reaches its reader again when its run goes on. No test covers it.
+- An answer is journaled as received when the tool returns it. If the connection of the agent breaks
+  at that very moment, HoneyPot does not know that the agent never saw it.
+- A `wait_agent` that starts just after another one brought news is not ended by it.
 - No `any` mode for `wait_agent`, and no per-completion wake for pipelines (6.1).
 
 Done in C:

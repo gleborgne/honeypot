@@ -157,8 +157,11 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
             }
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
                 find(&mut out, agent, &mut |s| {
-                    s.status = *status;
-                    s.status_seq = env.seq;
+                    // Said again after a restart: it did not change then.
+                    if s.status != *status {
+                        s.status = *status;
+                        s.status_seq = env.seq;
+                    }
                 });
             }
             ExecutionEvent::AgentProgress {
@@ -546,4 +549,51 @@ fn restore_child(
             false,
         );
     Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use honeypot_core::EventPayload;
+
+    /// A parent that sleeps, and what ends meanwhile: its status is journaled again at each
+    /// restart, and what it has not read stays unread.
+    #[test]
+    fn a_status_said_again_after_a_restart_is_not_a_change() {
+        let registered = |agent: &str, parent: Option<&str>| ExecutionEvent::AgentRegistered {
+            step: "work".into(),
+            agent: agent.into(),
+            name: "dev".into(),
+            role: Role::StepAgent,
+            repo: None,
+            parent: parent.map(str::to_owned),
+            label: None,
+            worktree: None,
+            key: None,
+            prompt: None,
+        };
+        let status = |agent: &str, status| ExecutionEvent::AgentStatusChanged {
+            step: "work".into(),
+            agent: agent.into(),
+            status,
+        };
+        let events: Vec<_> = [
+            registered("dev-1", None),
+            registered("dev-2", Some("dev-1")),
+            status("dev-1", AgentStatus::Asleep),
+            status("dev-2", AgentStatus::Succeeded),
+            status("dev-1", AgentStatus::Asleep),
+        ]
+        .into_iter()
+        .zip(1..)
+        .map(|(event, seq)| EventEnvelope {
+            v: ExecutionEvent::SCHEMA_VERSION,
+            seq,
+            ts: jiff::Timestamp::UNIX_EPOCH,
+            event,
+        })
+        .collect();
+        let saved = fold(&events);
+        assert!(saved[1].status_seq > saved[0].status_seq);
+    }
 }

@@ -348,3 +348,78 @@ async fn runs_are_checked_found_again_and_stopped() {
         ExecutionStatus::Cancelled
     );
 }
+
+fn message(to: &str, text: &str, needs_reply: bool, reply_to: Option<&str>) -> ToolRequest {
+    ToolRequest::SendMessage {
+        to: to.into(),
+        text: text.into(),
+        needs_reply,
+        reply_to: reply_to.map(str::to_owned),
+        wait_seconds: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_request_between_two_runs_is_answered_or_told_as_lost() {
+    let (f, host) = fixture();
+    f.router.script("lead", ASKS);
+    f.router.script("dev", ASKS);
+    let mut rx = f.engine.subscribe();
+    let mut children = f.engine.subscribe();
+    let handle = start(&f, &host);
+    let id = handle.id().clone();
+    permission(&mut rx, &id).await;
+    let tools = f.engine.tools();
+    let lead = caller(&id, "lead-1");
+    tools.call(&lead, run("a")).await.unwrap();
+    let child = host.started.lock().unwrap()[0].1.clone();
+    permission(&mut children, &child).await;
+    let dev = caller(&child, "dev-1");
+    let read = || async {
+        match tools.call(&lead, ToolRequest::ReadMessages).await.unwrap() {
+            ToolResponse::Messages { messages } => messages,
+            other => panic!("{other:?}"),
+        }
+    };
+
+    let ask = message(child.as_str(), "Which port?", true, None);
+    tools.call(&lead, ask).await.unwrap();
+    let asked = f.replay(&child).mail[0].mail.clone();
+    assert_eq!(asked.from, format!("lead-1 of {id}"));
+    // The answer goes to the exact author, named by its address or by its run.
+    let wrong = message("dev-9 of elsewhere", "8080", false, Some(&asked.id));
+    assert_eq!(
+        code(tools.call(&dev, wrong).await),
+        ToolErrorCode::InvalidInput
+    );
+    for to in [asked.from.as_str(), id.as_str()] {
+        let answer = message(to, "8080", false, Some(&asked.id));
+        tools.call(&dev, answer).await.unwrap();
+        let got = read().await;
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].mail.text, "8080");
+        assert_eq!(got[0].mail.reply_to.as_ref(), Some(&asked.id));
+    }
+    assert_eq!(
+        f.replay(&child).mail[0].outcome,
+        Some(honeypot_core::MailOutcome::Answered)
+    );
+
+    // The other run stops with a request unread.
+    let ask = message(child.as_str(), "And the host?", true, None);
+    tools.call(&lead, ask).await.unwrap();
+    f.engine.cancel(&child).await.unwrap();
+    let told = read().await;
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0]
+            .mail
+            .text
+            .contains("without having received your message: \"And the host?\""),
+        "{}",
+        told[0].mail.text
+    );
+    assert_eq!(f.replay(&child).requests_to("dev-1").lost, 1);
+    f.engine.cancel(&id).await.unwrap();
+    finish(handle).await;
+}

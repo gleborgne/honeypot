@@ -20,6 +20,7 @@ use crate::tools::{AgentId, AgentInfo, AgentMail, AgentStatus, Role};
 use crate::turns::{ContextMeter, wanted};
 
 use crate::execution::agent::AgentRun;
+use crate::execution::mail::question::Asked;
 use crate::execution::restart::Saved;
 use crate::execution::team::{Crew, Grant, Team};
 use crate::execution::worktrees::Place;
@@ -63,7 +64,7 @@ pub(crate) struct AgentEntry {
     pub workdir: PathBuf,
     pub mailbox: Vec<AgentMail>,
     /// The agent whose answer it waits for, in `send_message`.
-    pub asks: Option<AgentId>,
+    pub asks: Option<Asked>,
     /// The agents it created.
     pub team: Arc<Team>,
     /// What it may create.
@@ -142,6 +143,14 @@ impl ExecutionCtx {
                 worktree: place.worktree.clone(),
                 key,
                 prompt,
+            })?;
+        }
+        // The end of the service ended its process, for the journal as well: it lives again.
+        if let Some(saved) = saved.filter(|s| s.status.is_live()) {
+            self.append(ExecutionEvent::AgentStatusChanged {
+                step: step.clone(),
+                agent: id.to_string(),
+                status: saved.status,
             })?;
         }
         lock(&self.agents).insert(
