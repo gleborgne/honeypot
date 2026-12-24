@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, OutwardAction};
+use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 use reqwest::Method;
@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 
 use super::http::{HttpClient, segment};
 use super::{
-    AnswerRequest, ChatSummary, ClientError, ClientResult, OutgoingMessage, ServiceClient, api,
+    AnswerRequest, ChatSummary, ClientError, ClientResult, LaunchOptions, OutgoingMessage,
+    ServiceClient, api,
 };
 use crate::board::Written;
 
@@ -55,12 +56,22 @@ pub trait RemoteClient: ServiceClient {
         request: &RequestId,
     ) -> ClientResult<AnswerEffects>;
 
-    /// What each recipe of a project sends outside before it asks the human for the first time.
-    /// A recipe that cannot be read is absent.
-    fn launch_effects(
+    /// What each recipe of a project, and each of its agents alone (`agent:<name>`), sends outside
+    /// before it asks the human for the first time. One that cannot be read is absent.
+    fn launch_effects(&self, project: &ProjectId) -> ClientResult<BTreeMap<String, LaunchEffects>>;
+
+    /// The folders of the PC a phone must not read about: the data of HoneyPot (worktrees and
+    /// documents included), its configuration, the projects, and the home of the person.
+    fn pc_folders(&self) -> ClientResult<Vec<String>>;
+
+    /// [`ServiceClient::start_execution`], of what the human was shown: another
+    /// [`LaunchEffects::revision`] now, and it is refused (`recipe_changed`).
+    fn start_shown(
         &self,
-        project: &ProjectId,
-    ) -> ClientResult<BTreeMap<String, Vec<OutwardAction>>>;
+        task: &TaskId,
+        options: LaunchOptions,
+        revision: &str,
+    ) -> ClientResult<ExecutionId>;
 
     /// [`BoardClient::write_to_task`](crate::board::BoardClient::write_to_task) to whoever the
     /// task talks to, recorded as the message of `device`.
@@ -155,14 +166,24 @@ impl RemoteClient for HttpClient {
         ))
     }
 
-    fn launch_effects(
-        &self,
-        project: &ProjectId,
-    ) -> ClientResult<BTreeMap<String, Vec<OutwardAction>>> {
+    fn launch_effects(&self, project: &ProjectId) -> ClientResult<BTreeMap<String, LaunchEffects>> {
         self.get(&format!(
             "/projects/{}/launch-effects",
             segment(project.as_str())
         ))
+    }
+
+    fn pc_folders(&self) -> ClientResult<Vec<String>> {
+        self.get("/folders")
+    }
+
+    fn start_shown(
+        &self,
+        task: &TaskId,
+        options: LaunchOptions,
+        revision: &str,
+    ) -> ClientResult<ExecutionId> {
+        self.start_in(task, &options, Some(revision))
     }
 
     fn write_to_task_from(

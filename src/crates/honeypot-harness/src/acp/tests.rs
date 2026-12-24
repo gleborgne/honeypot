@@ -166,7 +166,10 @@ impl FakeAgent {
                     json!({"optionId": "a", "name": "Always", "kind": "allow_always"}),
                     json!({"optionId": "n", "name": "Reject", "kind": "reject_once"}),
                 ];
-                if text != "for good" {
+                if text == "only for good" {
+                    options[1] =
+                        json!({"optionId": "never", "name": "Never", "kind": "reject_always"});
+                } else if text != "for good" {
                     options.push(json!({"optionId": "y", "name": "Allow", "kind": "allow_once"}));
                 }
                 self.send(json!({"jsonrpc": "2.0", "id": 5,
@@ -336,6 +339,7 @@ fn acp_mcp_entries_pass_through() {
 async fn what_can_only_be_allowed_for_good_is_refused_and_said() {
     let (mut s, log) = connect(SessionSpec::default()).await;
     s.send("for good".into()).await.unwrap();
+    s.send("only for good".into()).await.unwrap();
     let events = drain(&mut s).await;
     let said = |e: &HarnessEvent| matches!(e, HarnessEvent::OnlyForGood { .. });
     assert!(events.iter().any(said), "{events:?}");
@@ -348,8 +352,12 @@ async fn what_can_only_be_allowed_for_good_is_refused_and_said() {
         "{events:?}"
     );
     let log = log.lock().unwrap();
-    let answer = log.iter().find(|m| m["id"] == json!(5)).unwrap();
-    assert_eq!(answer["result"]["outcome"]["optionId"], "n");
+    let answers = log.iter().filter(|m| m["id"] == json!(5));
+    let outcomes: Vec<&Value> = answers.map(|m| &m["result"]["outcome"]).collect();
+    let once = json!({"outcome": "selected", "optionId": "n"});
+    // Never the "no" that the agent would remember.
+    let never = json!({"outcome": "cancelled"});
+    assert_eq!(outcomes, [&once, &never]);
 }
 
 #[tokio::test]

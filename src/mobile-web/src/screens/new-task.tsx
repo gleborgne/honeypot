@@ -6,7 +6,7 @@ import { api } from '../api/client';
 import type { NewTaskBody } from '../api/types/NewTaskBody';
 import { useWords } from '../i18n/strings';
 import { draft, edit, submit } from '../state/draft';
-import { useResource } from '../state/resource';
+import { refresh, useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
 import { startSpec } from '../ui/confirm-answer';
@@ -18,7 +18,7 @@ import { useConfirm } from '../ui/sheet';
 import { failure } from './failure';
 
 /** What a creation asks for besides the words and the pictures. */
-type Asked = { project: NewTaskBody['project']; start: NewTaskBody['start']; confirmed: boolean };
+type Asked = { project: NewTaskBody['project']; start: NewTaskBody['start']; revision: NewTaskBody['revision']; confirmed: boolean };
 
 export function NewTask() {
   const words = useWords();
@@ -57,7 +57,8 @@ export function NewTask() {
       (error) => failure(words, error, true),
       () => JSON.stringify(asked),
     );
-    if (!created) return;
+    // A recipe that changed is read again, to be looked at and confirmed anew.
+    if (!created) return refresh();
     const { id, warning } = created.value;
     if (warning) setStarted({ id, warning });
     else go(href('tasks', id), true);
@@ -109,14 +110,14 @@ export function NewTask() {
               </Button>
             ) : (
               <>
-                <Button disabled={!ready} onClick={() => void create({ project: chosen?.id ?? null, start: null, confirmed: false })}>
+                <Button disabled={!ready} onClick={() => void create({ project: chosen?.id ?? null, start: null, revision: null, confirmed: false })}>
                   {t('new.create')}
                 </Button>
                 <Button
                   tone="primary"
                   className="wide"
                   disabled={!ready || !who}
-                  onClick={() => void create({ project: chosen?.id ?? null, start: who?.id ?? null, confirmed: false })}
+                  onClick={() => void create({ project: chosen?.id ?? null, start: who?.id ?? null, revision: who?.revision ?? null, confirmed: false })}
                 >
                   {current.sending ? t('write.sending') : t('new.create_start')}
                 </Button>
@@ -152,7 +153,7 @@ export function NewTask() {
                 <span>{t('new.project')}</span>
                 <select
                   value={lost ? (lost.project ?? '') : (chosen?.id ?? '')}
-                  disabled={lost !== null}
+                  disabled={current.sending || lost !== null}
                   onChange={(event) => {
                     setProject(event.target.value);
                     setRunner(null);
@@ -172,7 +173,7 @@ export function NewTask() {
                   <span>{t('new.who')}</span>
                   <select
                     value={lost?.start ?? who?.id ?? ''}
-                    disabled={lost !== null}
+                    disabled={current.sending || lost !== null}
                     onChange={(event) => {
                       setRunner(event.target.value);
                       edit(store, {});

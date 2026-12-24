@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { api } from './api/client';
-import { ApiError, deviceKey, Unreachable } from './api/http';
+import { deviceKey, Unreachable } from './api/http';
 import { useWords } from './i18n/strings';
 import { Live, type SocketLike } from './live/socket';
 import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
@@ -41,9 +41,19 @@ function useLive(active: boolean): void {
       clearTimeout(pending);
       pending = setTimeout(refresh, wait);
     };
-    const live = new Live(eventsSocket, {
+    // The key the socket in use was opened with.
+    let used: string | null = null;
+    const open = () => {
+      used = deviceKey();
+      return eventsSocket();
+    };
+    const live: Live = new Live(open, {
       changed: () => soon(250),
-      revoked: markUnpaired,
+      revoked: () => {
+        // Another tab paired again since: listen with the new key.
+        if (deviceKey() === used) markUnpaired();
+        else live.start();
+      },
       down: () => {
         clearTimeout(pending);
         pending = setTimeout(invalidate, 500);
@@ -95,9 +105,9 @@ export function screenFor(route: Route) {
 
 function checkSession(): void {
   api.session().then(markPaired, (error: unknown) => {
-    if (error instanceof ApiError && error.status === 401) markUnpaired();
+    // A refused key is heard of by `onHttp`, which knows which key it was.
     // The PC is away: an already paired phone opens on its screens, which say so.
-    else if (error instanceof Unreachable && wasPaired()) pairing.set('paired');
+    if (error instanceof Unreachable && wasPaired()) pairing.set('paired');
   });
 }
 

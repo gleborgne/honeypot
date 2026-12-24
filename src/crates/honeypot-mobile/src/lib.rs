@@ -15,6 +15,7 @@ mod once;
 pub mod page;
 mod pairing;
 mod paths;
+mod pc;
 pub mod private_file;
 mod refusal;
 mod routes;

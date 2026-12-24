@@ -60,6 +60,10 @@ struct State {
     /// Who answered the decisions that are gone.
     answers: remote::Answers,
     orchestrations: Vec<OrchestrationSummary>,
+    /// How many times each recipe or agent was edited ([`MockClient::edit_recipe`]).
+    recipe_edits: std::collections::HashMap<String, usize>,
+    /// The folders this PC says it has.
+    folders: Vec<String>,
     log: Vec<LogEntry>,
     chats: Vec<ChatDetail>,
     /// Conversations with the agents of the live execution, by agent id.
@@ -238,6 +242,8 @@ impl MockClient {
             decisions: sample_decisions(),
             answers: Default::default(),
             orchestrations: sample_orchestrations(),
+            recipe_edits: Default::default(),
+            folders: vec!["/home/demo".into()],
             log: sample_log(),
             chats: sample_chats(),
             agent_chats: [sample_agent_chats(), board::sample_agent_chats()].concat(),

@@ -30,11 +30,14 @@ pub(crate) fn labelled(label: &str, text: &str) -> String {
 }
 
 /// Checks an answer against the choices the server itself offers now: a kind it does not offer,
-/// words that miss, or a risk the human did not say yes to, and nothing is done. Gives the words.
+/// one only the PC may give, words that miss, or a risk the human did not say yes to, and nothing is done. Gives the words.
 pub(crate) fn accept(choices: &[Choice], body: &AnswerBody) -> Answer<String> {
     let refused = |code| Refusal::new(StatusCode::BAD_REQUEST, code);
     let choice = (choices.iter().find(|choice| choice.kind == body.kind))
         .ok_or_else(|| refused("not_a_choice"))?;
+    if choice.blocked.is_some() {
+        return Err(Refusal::conflict("only_on_pc"));
+    }
     let words = body.text.as_deref().unwrap_or_default().trim().to_owned();
     if choice.needs_text && words.is_empty() {
         return Err(refused("words_needed"));

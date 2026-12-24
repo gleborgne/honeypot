@@ -73,9 +73,19 @@ pub struct AnswerEffects {
     /// Asking for changes stops the run for good: its gate goes nowhere on a rejection.
     #[serde(default)]
     pub reject_ends: bool,
-    /// What runs when changes are asked for, when it does not end there.
+    /// What runs when changes are asked for. With `reject_ends`: only if the refusal itself fails.
     #[serde(default)]
     pub rejected: Vec<OutwardAction>,
+}
+
+/// `GET /projects/{project}/launch-effects`, for one recipe, or one agent alone (`agent:<name>`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchEffects {
+    /// What decides what would run now, called recipes included. A start that sends it back is
+    /// refused when it is no longer the same.
+    pub revision: String,
+    /// What a start does outside before it asks the human for the first time.
+    pub actions: Vec<OutwardAction>,
 }
 
 #[cfg(test)]

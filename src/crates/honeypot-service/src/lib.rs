@@ -15,6 +15,7 @@ pub mod core;
 pub mod error;
 pub mod mobile;
 pub mod platform;
+mod private_data;
 pub mod sign_in;
 pub mod task_concierge;
 mod watch;
@@ -130,6 +131,10 @@ impl Service {
             mobile,
             limits_every,
         } = config;
+        let secured = layout.clone();
+        tokio::task::spawn_blocking(move || private_data::secure(&secured))
+            .await
+            .context("the data folder")?;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
         let outside = core::Outside {
@@ -188,9 +193,6 @@ impl Service {
             tracing::warn!(error = %e, "cannot watch the root folder (use POST /api/v1/catalog/reload)");
         }
 
-        if let Err(error) = honeypot_mobile::private_file::only_we_write(layout.root()) {
-            tracing::warn!(%error, "other accounts of this machine may write in the data folder");
-        }
         let gateway_token = honeypot_mobile::secret::token().context("the token of the phones")?;
         let phones = Phones::new(Arc::clone(&core), mobile, addr, &gateway_token);
         let state = AppState {

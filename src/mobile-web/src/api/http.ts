@@ -24,6 +24,11 @@ export class Unreachable extends Error {
   }
 }
 
+/** No news, or "not confirmed": what was sent may have been done all the same. */
+export function mayHaveArrived(error: unknown): boolean {
+  return error instanceof Unreachable || (error instanceof ApiError && error.code === 'not_confirmed');
+}
+
 export interface HttpEvents {
   reached(): void;
   unreachable(): void;
@@ -69,6 +74,8 @@ function withLang(path: string): string {
 }
 
 async function call(path: string, init: RequestInit): Promise<unknown> {
+  // The credential this request goes out with: a refusal is about that one.
+  const used = deviceKey();
   let response: Response;
   try {
     response = await fetch(withLang(path), { credentials: 'same-origin', cache: 'no-store', ...init });
@@ -98,7 +105,8 @@ async function call(path: string, init: RequestInit): Promise<unknown> {
   }
   events.reached();
   const error = new ApiError(response.status, body ?? { code: 'unknown', message: '', answered: null });
-  if (error.code === 'not_paired') events.unpaired();
+  // Not about a pairing made since: a late refusal of the old key leaves the new one alone.
+  if (error.code === 'not_paired' && deviceKey() === used) events.unpaired();
   throw error;
 }
 

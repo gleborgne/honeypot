@@ -206,7 +206,8 @@ describe('a review', () => {
     screen.getByText('src/a.ts');
     screen.getByText('Kept in the branch.');
     screen.getByText('Asking for changes puts them aside.');
-    screen.getByText('Another task works in this folder.');
+    // With the buttons it disables, not up in what scrolls away.
+    expect(screen.getByText('Another task works in this folder.').closest('.foot')).not.toBeNull();
   });
 });
 

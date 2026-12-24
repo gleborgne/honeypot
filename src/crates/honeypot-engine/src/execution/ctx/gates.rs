@@ -4,6 +4,7 @@
 //! Nobody commits, restores or removes these edits here: they are read, and said.
 
 use std::fmt::Write as _;
+use std::sync::MutexGuard;
 
 use honeypot_core::{
     ExecutionEvent, FileChange, GateAnswered, GateOpened, HandEdits, RepoEdits, RequestId,
@@ -12,6 +13,7 @@ use honeypot_core::{
 use honeypot_workspace::marks::{self, Edits};
 
 use crate::error::EngineError;
+use crate::sync::lock;
 use crate::workspace::WorkspaceMode;
 
 use super::ExecutionCtx;
@@ -39,10 +41,27 @@ pub struct GateEdits {
     pub crowded: bool,
 }
 
+/// Nothing else happens to the gate of the run as long as this is held: no answer is taken in,
+/// no agent starts to work for the human, no gate opens again. What looks at the code and then
+/// writes down what it saw does both under one of these.
+///
+/// Lock order: `Services::reopening`, then this one, then the others (`Services::executions`,
+/// `ExecutionCtx::talks`, `pending`, the journal). It is not re-entrant: what needs it takes it
+/// as an argument instead of asking for it again.
+pub(crate) struct GateHold<'a> {
+    _held: MutexGuard<'a, ()>,
+}
+
 impl ExecutionCtx {
+    pub fn hold_gate(&self) -> GateHold<'_> {
+        GateHold {
+            _held: lock(&self.gate_hold),
+        }
+    }
+
     /// The gate `step` waits for the human: keeps the code as it is now. A gate asked again
     /// after a restart keeps its first snapshot, so that what changed meanwhile is seen.
-    pub fn open_gate(&self, step: &StepId) -> Result<(), EngineError> {
+    fn open_gate(&self, _hold: &GateHold<'_>, step: &StepId) -> Result<(), EngineError> {
         let known = self.journal.with_state(|state| {
             state
                 .gates
@@ -63,11 +82,12 @@ impl ExecutionCtx {
     /// The run reaches the gate `step`. An agent the human talks to may still be at work: the
     /// gate looks at the code once it is done.
     pub fn wait_at_gate(&self, step: &StepId) -> Result<(), EngineError> {
-        self.open_gate(step)?;
+        let hold = self.hold_gate();
+        self.open_gate(&hold, step)?;
         if self.talking().is_empty() {
             return Ok(());
         }
-        self.note_hand_edits()
+        self.suspend_gate(&hold)
     }
 
     fn mark_code(&self) -> Result<Vec<honeypot_core::RepoMark>, EngineError> {
@@ -83,9 +103,13 @@ impl ExecutionCtx {
     /// What changed since the open gate. `None` when no gate waits, or when an agent works for
     /// the human meanwhile: the changes are its own.
     pub fn gate_edits(&self) -> Result<Option<GateEdits>, EngineError> {
+        self.edits_at_gate(&self.hold_gate())
+    }
+
+    fn edits_at_gate(&self, hold: &GateHold<'_>) -> Result<Option<GateEdits>, EngineError> {
         let Some(gate) = self.journal.with_state(|state| state.gates.open.clone()) else {
             // The end of the talk was cut: what is there now is what the human goes on from.
-            self.reopen_gate()?;
+            self.wake_gate(hold)?;
             return Ok(None);
         };
         Ok(Some(GateEdits {
@@ -98,8 +122,11 @@ impl ExecutionCtx {
 
     /// Writes down what the human changed since the open gate, before something else changes
     /// the code: an agent that works again, or a checkpoint that comes back.
-    pub fn note_hand_edits(&self) -> Result<(), EngineError> {
-        let Some(gate) = self.gate_edits()? else {
+    ///
+    /// The gate is suspended from then on: whoever opens a talk holds the gate from before the
+    /// talk to after this, or an answer could be taken in for code the agent already changes.
+    pub fn suspend_gate(&self, hold: &GateHold<'_>) -> Result<(), EngineError> {
+        let Some(gate) = self.edits_at_gate(hold)? else {
             return Ok(());
         };
         self.append(ExecutionEvent::HandEdits(HandEdits {
@@ -111,11 +138,15 @@ impl ExecutionCtx {
 
     /// An agent finished working for the human: the gate that waits starts again from there.
     pub fn reopen_gate(&self) -> Result<(), EngineError> {
+        self.wake_gate(&self.hold_gate())
+    }
+
+    fn wake_gate(&self, hold: &GateHold<'_>) -> Result<(), EngineError> {
         match self
             .journal
             .with_state(|state| state.gates.suspended.clone())
         {
-            Some(step) if self.talking().is_empty() => self.open_gate(&step),
+            Some(step) if self.talking().is_empty() => self.open_gate(hold, &step),
             _ => Ok(()),
         }
     }
@@ -128,13 +159,14 @@ impl ExecutionCtx {
     /// the revision is that of now, whoever else writes in the folder.
     pub fn close_gate(
         &self,
+        hold: &GateHold<'_>,
         request: &RequestId,
         step: &StepId,
         review: bool,
         words: ReviewWords,
         from_device: bool,
     ) -> Result<(), EngineError> {
-        let gate = self.gate_edits()?;
+        let gate = self.edits_at_gate(hold)?;
         if from_device && gate.as_ref().is_none_or(|gate| gate.step != *step) {
             return Err(EngineError::CodeChanged);
         }

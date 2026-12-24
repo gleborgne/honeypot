@@ -2,8 +2,9 @@
 
 use gpui_kit::*;
 use honeypot_client::*;
-use honeypot_core::mobile::{MobileChange, MobileChannel, MobileStatus};
+use honeypot_core::mobile::{MobileChange, MobileChannel};
 
+use super::changes::{Answer, Change};
 use crate::app::Shell;
 use crate::screens::global_settings::run;
 
@@ -14,7 +15,7 @@ pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         return;
     }
     shell.phones.loading = true;
-    let generation = shell.phones.generation;
+    let stamp = shell.phones.stamp();
     run(
         shell,
         window,
@@ -23,7 +24,7 @@ pub fn load(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         move |shell, result, _, _| {
             let st = &mut shell.phones;
             st.loading = false;
-            if st.generation != generation {
+            if st.stamp() != stamp {
                 return;
             }
             match result {
@@ -40,20 +41,22 @@ fn change(
     shell: &mut Shell,
     window: &mut Window,
     cx: &mut Context<Shell>,
-    job: impl FnOnce(&dyn ServiceClient) -> ClientResult<MobileStatus> + Send + 'static,
+    what: Change,
+    job: impl FnOnce(&dyn ServiceClient) -> Answer + Send + 'static,
 ) {
-    let st = &mut shell.phones;
-    st.busy = true;
-    st.generation += 1;
-    st.error = None;
-    run(shell, window, cx, job, |shell, result, _, _| {
-        let st = &mut shell.phones;
-        st.busy = false;
-        match result {
-            Ok(status) => st.accept(status),
-            Err(e) => st.error = Some(e.to_string()),
-        }
-    });
+    let ticket = shell.phones.begin(what);
+    run(
+        shell,
+        window,
+        cx,
+        // `run` wants a result of its own: the two outcomes of the job travel inside it.
+        |client| Ok(job(client)),
+        move |shell, answer, _, _| {
+            shell
+                .phones
+                .finish(what, ticket, answer.and_then(|answer| answer));
+        },
+    );
     cx.notify();
 }
 
@@ -70,7 +73,9 @@ pub(super) fn set_channel(
         MobileChannel::Lan => wanted.lan = Some(on),
     }
     shell.phones.firewall = None;
-    change(shell, window, cx, move |client| client.set_mobile(wanted));
+    change(shell, window, cx, Change::Channel(channel), move |client| {
+        client.set_mobile(wanted).map(Ok)
+    });
 }
 
 pub(super) fn start_pairing(
@@ -80,23 +85,23 @@ pub(super) fn start_pairing(
     channel: MobileChannel,
 ) {
     shell.phones.outcome = None;
-    change(shell, window, cx, move |client| {
+    change(shell, window, cx, Change::Pairing, move |client| {
         client.start_mobile_pairing(channel)?;
-        client.mobile_status()
+        Ok(client.mobile_status())
     });
 }
 
 pub(super) fn cancel_pairing(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    change(shell, window, cx, |client| {
+    change(shell, window, cx, Change::Pairing, |client| {
         client.cancel_mobile_pairing()?;
-        client.mobile_status()
+        Ok(client.mobile_status())
     });
 }
 
 pub(super) fn revoke(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>, id: String) {
     shell.phones.outcome = None;
-    change(shell, window, cx, move |client| {
+    change(shell, window, cx, Change::Pairing, move |client| {
         client.revoke_mobile_device(&id)?;
-        client.mobile_status()
+        Ok(client.mobile_status())
     });
 }

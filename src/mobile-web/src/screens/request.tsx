@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { answer } from '../api/answer';
 import { api } from '../api/client';
-import { ApiError, Unreachable } from '../api/http';
+import { ApiError, mayHaveArrived, Unreachable } from '../api/http';
 import type { BoardView } from '../api/types/BoardView';
 import type { Choice } from '../api/types/Choice';
 import type { RequestCard } from '../api/types/RequestCard';
@@ -63,7 +63,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
-  const { sheet, ask } = useConfirm(!online || !fresh);
+  const { sheet, ask, dismiss } = useConfirm(!online || !fresh);
   const store = draft(`request:${id}`);
   const typed = useStore(store).text;
   const [picked, setPicked] = useState(view.question?.options[0] ?? '');
@@ -82,8 +82,16 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
   const changed = codeChanged(id, seen);
   const stale = (choice: Choice) =>
     changed && (choice.kind === 'approve' || choice.kind === 'reply' || (choice.kind === 'request_changes' && !!edits?.put_aside));
-  // The held sentence is already above the buttons.
+  // The held sentence is shown on its own above the buttons.
   const blocked = [...new Set(view.choices.flatMap((choice) => (choice.blocked ? [choice.blocked] : [])))].filter((why) => why !== card.held);
+  // A sheet is about what was on screen when it opened: it closes when that is no longer so.
+  const asking = useRef<{ kind: Choice['kind']; seen: string | null } | null>(null);
+  useEffect(() => {
+    const about = asking.current;
+    if (!about) return;
+    const now = view.choices.find((choice) => choice.kind === about.kind);
+    if (gone !== null || (fresh && (!now || now.blocked || stale(now) || seen !== about.seen))) dismiss();
+  });
   const wantsText = view.choices.some((choice) => choice.needs_text);
   const command = permission?.command ?? card.command;
 
@@ -102,7 +110,10 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
         text: choice.needs_text ? text : typed,
         seen,
         send: (body) => api.answer(id, body),
-        ask: (confirm) => ask(confirmSpec(words, choice, confirm, command)),
+        ask: (confirm) => {
+          asking.current = { kind: choice.kind, seen };
+          return ask(confirmSpec(words, choice, confirm, command));
+        },
       });
       if (done === 'sent') {
         setOutcome({ sent: choice });
@@ -111,12 +122,13 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
       }
     } catch (error) {
       const answered = error instanceof ApiError ? error.body.answered : null;
-      if (error instanceof Unreachable) answerLost(id);
+      if (mayHaveArrived(error)) answerLost(id);
       if (answered) setOutcome({ elsewhere: answered.sentence });
       else setProblem(failure(words, error as Error));
       // The request may have changed, or have been answered before the connection dropped.
       if (error instanceof ApiError || error instanceof Unreachable) refresh();
     } finally {
+      asking.current = null;
       setBusy(false);
     }
   };
@@ -162,13 +174,8 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
                   setPicked(option);
                   edit(store, { text: '' });
                 }}
-                disabled={!open}
+                disabled={!open || busy}
               />
-            ) : null}
-            {card.held ? (
-              <Notice tone="danger" icon="clock">
-                {card.held}
-              </Notice>
             ) : null}
             {review ? <Review part={review} request={id} /> : null}
             {edits ? <HandEdits part={edits} /> : null}
@@ -181,6 +188,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
                   className="field"
                   rows={question ? 3 : 2}
                   value={typed}
+                  readOnly={busy}
                   placeholder={question ? t('request.answer_placeholder') : t('request.message_placeholder')}
                   onChange={(event) => edit(store, { text: event.target.value })}
                 />
@@ -206,6 +214,12 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
           nextLink
         ) : (
           <>
+            {/* In the foot, like the other reasons of a disabled button: never scrolled away. */}
+            {card.held ? (
+              <Notice tone="danger" icon="clock">
+                {card.held}
+              </Notice>
+            ) : null}
             {changed ? (
               <>
                 <Notice tone="danger" icon="triangle-alert">

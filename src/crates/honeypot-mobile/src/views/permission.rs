@@ -2,6 +2,7 @@
 //! rules of the engine (`honeypot_permissions`), through the facts the PC shows.
 
 use honeypot_client::{Decision, DecisionBody};
+use honeypot_core::FOLDER_GRANT;
 use honeypot_i18n::{tr, trf};
 use honeypot_permissions::commands::Dialect;
 use honeypot_permissions::risks::{self, Risks};
@@ -15,6 +16,8 @@ use crate::visible::{is_hidden, visible};
 /// The longest command the card of the Board shows whole.
 const SHORT: usize = 80;
 const SHELLS: &[&str] = &["Bash", "PowerShell", "Shell", "shell"];
+/// Codex: a patch nobody described, and a wider access until the end of the turn.
+const UNSAID: &[&str] = &["apply_patch", "request_permissions"];
 /// Tools that act on the one file they name.
 const FILE_TOOLS: &[&str] = &["Read", "Edit", "Write", "Delete"];
 /// Fields that hold a command, whatever the tool.
@@ -26,6 +29,8 @@ pub(crate) struct Asked {
     pub quick: bool,
     risks: Risks,
     facts: PermissionFacts,
+    /// A "yes" would last longer than this request: a phone only allows once.
+    lasts: bool,
 }
 
 pub(crate) fn of(decision: &Decision, workdir: Option<&str>) -> Option<Asked> {
@@ -59,6 +64,7 @@ impl Asked {
             quick,
             risks: risks_of(tool, input, &facts),
             facts,
+            lasts: tool == FOLDER_GRANT,
         }
     }
 
@@ -69,7 +75,7 @@ impl Asked {
                 "mobile_gateway.risk.leaves",
                 "mobile_gateway.confirm.leaves",
             ))
-        } else if self.risks.delete || self.facts.irreversible {
+        } else if self.risks.delete || self.risks.overwrites || self.facts.irreversible {
             Some(("mobile_gateway.risk.lost", "mobile_gateway.confirm.lost"))
         } else if self.risks.opaque {
             Some((
@@ -126,7 +132,8 @@ impl Asked {
         vec![
             button(AnswerKind::Deny, "deny", false),
             Choice {
-                confirm,
+                confirm: confirm.filter(|_| !self.lasts),
+                blocked: self.lasts.then(|| tr("mobile_gateway.folder_grant")),
                 ..button(AnswerKind::Allow, "allow", true)
             },
         ]
@@ -201,8 +208,9 @@ fn risks_of(tool: &str, input: &Value, facts: &PermissionFacts) -> Risks {
     let mut risks = Risks {
         push: has(PermissionCategory::GitPush),
         delete: has(PermissionCategory::DeleteFiles),
-        // A shell or a patch that does not say what it runs or changes.
-        opaque: facts.target.is_none() && (SHELLS.contains(&tool) || tool == "apply_patch"),
+        overwrites: false,
+        // A shell that does not say what it runs.
+        opaque: facts.target.is_none() && (SHELLS.contains(&tool) || UNSAID.contains(&tool)),
     };
     let dialect = if SHELLS.contains(&tool) {
         Dialect::of_tool(tool)
@@ -253,6 +261,7 @@ fn add_command(command: &Value, dialect: Dialect, risks: &mut Risks) {
     };
     risks.push |= found.push;
     risks.delete |= found.delete;
+    risks.overwrites |= found.overwrites;
     risks.opaque |= found.opaque;
 }
 
@@ -274,6 +283,9 @@ mod tests {
         for command in [
             "git push origin main",
             "rm -rf build",
+            "git reset --hard",
+            "git checkout -- src",
+            ">push.log git.exe push",
             "cargo test && git push",
             "git.exe push",
             r#""C:\Program Files\Git\bin\git.exe" push"#,
@@ -351,7 +363,7 @@ mod tests {
 
     #[test]
     fn a_request_that_does_not_say_what_it_does_asks_twice() {
-        for tool in ["shell", "Bash", "apply_patch"] {
+        for tool in ["shell", "Bash", "apply_patch", "request_permissions"] {
             let asked = Asked::new(tool, &json!({ "description": "Run it" }), "", None);
             assert!(asks_twice(&asked) && !asked.quick, "{tool}");
         }
@@ -369,6 +381,21 @@ mod tests {
         assert!(push.command.contains("git push origin main"));
         assert!(asks_twice(&push));
         assert!(!asks_twice(&ask("cargo fetch")));
+    }
+
+    #[test]
+    fn a_whole_folder_until_the_end_of_the_session_is_only_allowed_on_the_pc() {
+        let input = json!({ "path": "/r", "until": "the end of the session" });
+        let asked = Asked::new(FOLDER_GRANT, &input, "", Some("/r"));
+        assert!(asked.command.contains("/r") && asked.command.contains("the end of the session"));
+        let choices = asked.choices();
+        assert!(!asked.quick && choices[0].blocked.is_none() && choices[1].blocked.is_some());
+        let answer = |kind: &str| {
+            let body = json!({ "kind": kind, "confirmed": true });
+            crate::views::accept(&choices, &serde_json::from_value(body).unwrap())
+        };
+        assert_eq!(answer("allow").unwrap_err().code, "only_on_pc");
+        assert!(answer("deny").is_ok());
     }
 
     #[test]

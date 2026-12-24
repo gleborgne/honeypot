@@ -149,11 +149,15 @@ impl DeviceLog for Journal {
     }
 }
 
+/// In the global folder: the paired phones, and what HoneyPot added to Tailscale.
+pub(crate) const PHONES_FILE: &str = "phones.json";
+pub(crate) const ENTRY_FILE: &str = "tailscale-entry.json";
+
 impl Phones {
     /// `api`: where the local API listens, and `token` what it accepts from the gateway. Nothing
     /// opens before [`Self::follow`].
     pub fn new(core: Arc<Core>, setup: MobileSetup, api: SocketAddr, token: &str) -> Arc<Self> {
-        let owned = core.layout.global_dir().join("tailscale-entry.json");
+        let owned = core.layout.global_dir().join(ENTRY_FILE);
         Arc::new(Self {
             core,
             setup,
@@ -300,7 +304,7 @@ impl Phones {
     }
 
     fn devices_file(&self) -> std::path::PathBuf {
-        self.core.layout.global_dir().join("phones.json")
+        self.core.layout.global_dir().join(PHONES_FILE)
     }
 
     async fn gateway(&self) -> ApiResult<Gateway> {
@@ -436,7 +440,7 @@ impl Phones {
             if way.open.is_some() {
                 self.close(TAILSCALE, &mut way).await;
             }
-            if self.owned.read().is_none() {
+            if self.owned.is_empty() {
                 self.shown().tailscale = MobileChannelState::default();
                 return;
             }

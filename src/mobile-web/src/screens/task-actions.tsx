@@ -45,8 +45,16 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
   const [menu, setMenu] = useState<'actions' | 'start' | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // A start whose answer never came is tried again with its key; one that went through has none left.
+  // A start whose answer never came is tried again with its key; one that went through has none
+  // left. A key belongs to the run on screen then: once another one shows up, the next start is new.
   const keys = useRef(new Map<string, string>());
+
+  // A sheet about something the task no longer offers closes.
+  const asking = useRef<'cancel' | 'start' | null>(null);
+  useEffect(() => {
+    const about = asking.current;
+    if (fresh && ((about === 'cancel' && !task.can_cancel) || (about === 'start' && !task.can_start))) dismiss();
+  }, [fresh, task.can_cancel, task.can_start, dismiss]);
 
   // What was asked about a run does not hold for another one.
   // Not on the first draw: that would close a menu opened right then.
@@ -78,6 +86,7 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
   const cancel = async () => {
     setMenu(null);
     const shown = task.execution;
+    asking.current = 'cancel';
     const yes = await ask({
       title: t('confirm.cancel_title'),
       text: t('confirm.cancel_text'),
@@ -85,23 +94,28 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
       safe: t('confirm.cancel_keep'),
       button: t('confirm.cancel_button'),
     });
+    asking.current = null;
     if (yes) await control('cancel', shown, true);
   };
 
   const start = (runner: RunnerChoice) => {
     const send = async (confirmed: boolean) => {
-      const name = `${runner.id}:${confirmed}`;
+      const name = `${task.execution}:${runner.id}:${runner.revision}:${confirmed}`;
       const key = keys.current.get(name) ?? newKey();
       keys.current.set(name, key);
       try {
-        await api.startTask(task.id, { key, runner: runner.id, confirmed });
+        await api.startTask(task.id, { key, runner: runner.id, revision: runner.revision, confirmed });
       } catch (error) {
         if (error instanceof ApiError && error.code === 'key_reused') keys.current.delete(name);
         throw error;
       }
       keys.current.delete(name);
     };
-    void run(() => confirmedStart(runner.confirm, (confirm, why) => ask(startSpec(words, confirm, why, runner.name)), send));
+    const yes = (spec: Parameters<typeof ask>[0]) => {
+      asking.current = 'start';
+      return ask(spec).finally(() => (asking.current = null));
+    };
+    void run(() => confirmedStart(runner.confirm, (confirm, why) => yes(startSpec(words, confirm, why, runner.name)), send));
   };
 
   const disabled = !online || !fresh || busy;

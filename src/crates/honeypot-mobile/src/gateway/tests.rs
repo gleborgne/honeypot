@@ -336,6 +336,8 @@ async fn a_revoked_phone_is_out_and_the_others_stay() {
 
     let out = site.write("/api/unpair", &kept, json!({})).await;
     assert_eq!(out.status, StatusCode::NO_CONTENT);
+    // Late, it would erase the cookie of a tab that paired again meanwhile.
+    assert!(!out.headers.contains_key(header::SET_COOKIE));
     let refusal = site.read("/api/board", &kept).await.refusal();
     assert_eq!(refusal, refused(401, "not_paired"));
     let written = site.written.0.lock().expect("lines").clone();

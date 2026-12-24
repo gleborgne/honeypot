@@ -1,7 +1,6 @@
 //! What a route knows of the phone that calls it, and how it asks the service: on a thread that may
 //! block and that speaks the language of the phone.
 
-use std::ops::Deref;
 use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
@@ -9,11 +8,10 @@ use axum::extract::{FromRequest, FromRequestParts, Path, Request};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::IntoResponse;
-use honeypot_client::RemoteClient;
+use honeypot_client::{ClientError, ClientResult};
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::mobile::MobileDevice;
 use honeypot_i18n::use_locale_here;
-use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -21,6 +19,8 @@ use tokio::sync::watch;
 
 use crate::gateway::Gateway;
 use crate::guard::Lang;
+pub(crate) use crate::pc::Pc;
+use crate::pc::no_longer_paired;
 use crate::refusal::{Answer, Refusal};
 use crate::routes::Phone;
 use crate::secret;
@@ -34,21 +34,6 @@ pub(crate) struct Caller {
     closing: watch::Receiver<bool>,
 }
 
-/// The service, as one call of one phone sees it.
-pub(crate) struct Pc<'a> {
-    client: &'a (dyn RemoteClient + 'static),
-    pub device: DeviceRef,
-    pub now: Timestamp,
-}
-
-impl Deref for Pc<'_> {
-    type Target = dyn RemoteClient;
-
-    fn deref(&self) -> &Self::Target {
-        self.client
-    }
-}
-
 /// A service that is not there says so at once. Later than this, the call left and its answer was
 /// lost: it may have been done.
 const LEFT_AFTER: Duration = Duration::from_secs(10);
@@ -57,8 +42,22 @@ const BODY_OF_A_PHONE: Duration = Duration::from_secs(5 * 60);
 const BODY_OF_ANYONE: Duration = Duration::from_secs(10);
 /// The code of a write nobody knows the end of.
 pub(crate) const NOT_CONFIRMED: &str = "not_confirmed";
+/// The code of a message whose pictures arrived, and not its text.
+pub(crate) const PARTLY_SENT: &str = "partly_sent";
 
 impl Caller {
+    /// Its body took time to come, the call waited for a thread, or read a lot first: the phone
+    /// may have been revoked since the door let it in, and the door may be closing.
+    fn still_welcome(&self) -> ClientResult<()> {
+        if !self.gateway.0.devices.contains(&self.device.id) {
+            return Err(no_longer_paired());
+        }
+        if *self.closing.borrow() {
+            return Err(ClientError::Unavailable("the door closes".into()));
+        }
+        Ok(())
+    }
+
     /// Asks the service something.
     pub async fn ask<T: Send + 'static>(
         &self,
@@ -66,28 +65,19 @@ impl Caller {
     ) -> Answer<T> {
         let caller = self.clone();
         tokio::task::spawn_blocking(move || {
-            // Its body took time to come, or the call waited for a thread: the phone may have been
-            // revoked since the door let it in.
-            if !caller.gateway.0.devices.contains(&caller.device.id) {
-                return Err(Refusal::not_paired());
-            }
-            if *caller.closing.borrow() {
-                return Err(Refusal::service_down());
-            }
+            caller.still_welcome()?;
             let _speak = use_locale_here(caller.lang.0);
             let client = caller
                 .gateway
                 .0
                 .client()
                 .ok_or_else(Refusal::service_down)?;
-            work(&Pc {
-                client: &*client,
-                device: DeviceRef {
-                    id: caller.device.id.as_str().into(),
-                    name: caller.device.name.clone(),
-                },
-                now: Timestamp::now(),
-            })
+            let device = DeviceRef {
+                id: caller.device.id.as_str().into(),
+                name: caller.device.name.clone(),
+            };
+            let _hide = crate::paths::hide_here(client.clone());
+            work(&Pc::new(&*client, &|| caller.still_welcome(), device))
         })
         .await
         .unwrap_or_else(|panic| Err(Refusal::internal(&panic)))
@@ -100,14 +90,23 @@ impl Caller {
         work: impl FnOnce(&Pc<'_>) -> Answer<T> + Send + 'static,
     ) -> Answer<T> {
         let start = Instant::now();
-        self.ask(work).await.map_err(|refusal| {
-            let lost = refusal.code == "service_down" && start.elapsed() >= LEFT_AFTER;
-            if lost || refusal.code == "internal" {
-                Refusal::new(StatusCode::CONFLICT, NOT_CONFIRMED)
-            } else {
-                refusal
-            }
-        })
+        let sure = move |pc: &Pc<'_>| {
+            Ok(work(pc).map_err(|refusal| {
+                let lost = refusal.code == "service_down"
+                    && (pc.changed() || start.elapsed() >= LEFT_AFTER);
+                if pc.wrote() && (lost || refusal.code == "internal") {
+                    not_confirmed()
+                } else {
+                    refusal
+                }
+            }))
+        };
+        match self.ask(sure).await {
+            Ok(done) => done,
+            // The work broke off, nobody knows where.
+            Err(refusal) if refusal.code == "internal" => Err(not_confirmed()),
+            Err(refusal) => Err(refusal),
+        }
     }
 
     /// [`Self::act`], once for each `key`. `what` is done with the body `print` comes from.
@@ -127,6 +126,10 @@ impl Caller {
             .run(&self.device.id, key, &format!("{what} {print}"), call)
             .await
     }
+}
+
+fn not_confirmed() -> Refusal {
+    Refusal::new(StatusCode::CONFLICT, NOT_CONFIRMED)
 }
 
 impl FromRequestParts<Phone> for Caller {
@@ -224,6 +227,102 @@ pub(crate) fn is_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    use honeypot_client::board::{BoardClient, NewTask};
+    use honeypot_client::mock::MockClient;
+    use honeypot_core::mobile::MobileChannel;
+
+    use crate::devices::Devices;
+    use crate::gateway::DeviceLog;
+
+    struct NoLog;
+
+    impl DeviceLog for NoLog {
+        fn paired(&self, _: &MobileDevice) {}
+        fn revoked(&self, _: &MobileDevice) {}
+    }
+
+    /// A paired phone, its door, and the PC behind.
+    fn phone() -> (Caller, watch::Sender<bool>, Arc<MockClient>) {
+        let pc = Arc::new(MockClient::new());
+        let gateway = Gateway::new(pc.clone(), Devices::in_memory(), Box::new(NoLog), "test");
+        let (device, _) = gateway.pair("Phone", MobileChannel::Lan).expect("paired");
+        let (stop, closing) = watch::channel(false);
+        let caller = Caller {
+            gateway,
+            device,
+            lang: Lang("en"),
+            closing,
+        };
+        (caller, stop, pc)
+    }
+
+    /// Reads, lets something happen, then adds a task.
+    async fn add_after(caller: &Caller, meanwhile: impl FnOnce() + Send + 'static) -> String {
+        let done = caller.act(move |pc| {
+            pc.board()?;
+            meanwhile();
+            Ok(pc.add_task(NewTask {
+                title: "too late".into(),
+                ..NewTask::default()
+            })?)
+        });
+        done.await.map_or_else(|no| no.code, |_| "added".into())
+    }
+
+    #[tokio::test]
+    async fn what_was_let_in_asks_again_right_before_it_changes_something() {
+        let (caller, stop, pc) = phone();
+        let tasks = || pc.board().expect("board").len();
+        let before = tasks();
+        let (gateway, id) = (caller.gateway.clone(), caller.device.id.clone());
+        let revoked = add_after(&caller, move || {
+            assert!(gateway.revoke(&id).expect("written"));
+        });
+        assert_eq!((revoked.await.as_str(), tasks()), ("not_paired", before));
+        drop(stop);
+
+        let (caller, stop, pc) = phone();
+        let closed = add_after(&caller, move || stop.send(true).expect("open"));
+        assert_eq!(closed.await, "service_down");
+        assert_eq!(pc.board().expect("board").len(), before);
+
+        let (caller, _stop, pc) = phone();
+        assert_eq!(add_after(&caller, || ()).await, "added");
+        assert_eq!(pc.board().expect("board").len(), before + 1);
+    }
+
+    #[tokio::test]
+    async fn only_a_change_that_left_may_have_been_done() {
+        let (caller, _stop, _pc) = phone();
+        let broken = |write: bool| {
+            caller.act(move |pc| {
+                if write {
+                    let _ = pc.add_task(NewTask::default());
+                }
+                Err::<(), _>(Refusal::internal(&"unreadable"))
+            })
+        };
+        let code = |done: Answer<()>| done.expect_err("refused").code;
+        assert_eq!(code(broken(false).await), "internal");
+        assert_eq!(code(broken(true).await), NOT_CONFIRMED);
+        let panics = caller.act(|_| -> Answer<()> { panic!("on purpose") }).await;
+        assert_eq!(code(panics), NOT_CONFIRMED);
+    }
+
+    #[tokio::test]
+    async fn a_door_that_closes_between_two_changes_does_not_say_nothing_was_done() {
+        let (caller, stop, pc) = phone();
+        let before = pc.board().expect("board").len();
+        let done = caller.act(move |pc| {
+            pc.add_task(NewTask::default())?;
+            stop.send(true).expect("open");
+            Ok(pc.add_task(NewTask::default())?)
+        });
+        assert_eq!(done.await.expect_err("refused").code, NOT_CONFIRMED);
+        assert_eq!(pc.board().expect("board").len(), before + 1);
+    }
 
     #[test]
     fn a_name_is_never_a_way_somewhere_else() {

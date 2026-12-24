@@ -17,6 +17,7 @@ mod documents;
 mod error_codes;
 mod groups;
 mod launch_preview;
+mod launch_revision;
 mod lifecycle;
 mod messages;
 mod mobile;

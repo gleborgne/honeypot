@@ -171,10 +171,14 @@ async fn a_phone_does_the_whole_journey() {
     // A task made and started on the phone.
     let choices = phone.see("/api/new-task").await;
     let runners = choices["projects"][0]["runners"].as_array().unwrap();
-    assert!(runners.iter().any(|r| r["id"] == ORCHESTRATION));
-    let body = json!({
+    let shown = runners.iter().find(|r| r["id"] == ORCHESTRATION);
+    let revision = &shown.expect("the recipe")["revision"];
+    let mut body = json!({
         "key": "k2", "text": "Say goodbye\nOn exit.", "project": PROJECT, "start": ORCHESTRATION,
     });
+    let unseen = phone.post("/api/tasks", body.clone()).await;
+    assert_eq!(code(&unseen), (409, "recipe_changed"));
+    body["revision"] = revision.clone();
     let made = phone.post("/api/tasks", body.clone()).await;
     assert_eq!(made.0, StatusCode::OK, "{}", made.1);
     assert_eq!(made.1["warning"], Value::Null, "{}", made.1);
@@ -190,7 +194,10 @@ async fn a_phone_does_the_whole_journey() {
     let later = phone.post("/api/tasks", body).await.1["id"].clone();
     let start = format!("/api/tasks/{}/start", later.as_str().unwrap());
     let started = phone
-        .post(&start, json!({ "key": "k4", "runner": ORCHESTRATION }))
+        .post(
+            &start,
+            json!({ "key": "k4", "runner": ORCHESTRATION, "revision": revision }),
+        )
         .await;
     assert_eq!(started.0, StatusCode::NO_CONTENT, "{}", started.1);
 
@@ -549,6 +556,40 @@ async fn a_tailscale_that_never_answers_holds_nothing_up() {
     };
     let limit = std::time::Duration::from_secs(10);
     (tokio::time::timeout(limit, quickly).await).expect("nothing waits for Tailscale");
+    lab.service.shutdown();
+}
+
+/// The journal of the service made `global/` with the rights of the umask, and someone of the same
+/// group put a phone and a token there before the first pairing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_others_put_in_the_data_folder_opens_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let lab = Lab::new();
+    let phone = lab.phone("Theirs").await;
+    phone.see("/api/board").await;
+    let Lab {
+        env,
+        outside,
+        service,
+    } = lab;
+    service.shutdown();
+    let known = std::fs::read_to_string(env.layout.api_token_file()).unwrap();
+    let global = env.layout.global_dir();
+    std::fs::set_permissions(&global, std::fs::Permissions::from_mode(0o775)).unwrap();
+
+    let lab = Lab {
+        service: Running::start(config(&env, &outside)),
+        env,
+        outside,
+    };
+    let status = lab.service.get("/mobile").await;
+    assert_eq!(status["devices"], json!([]), "{status}");
+    let token = std::fs::read_to_string(lab.env.layout.api_token_file()).unwrap();
+    assert_ne!(token, known);
+    let mode = std::fs::metadata(&global).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
     lab.service.shutdown();
 }
 

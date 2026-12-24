@@ -78,19 +78,16 @@ impl HarnessSession for AcpSession {
             .permissions
             .remove(request_id)
             .ok_or_else(|| HarnessError::UnknownPermission(request_id.to_owned()))?;
-        let kinds: &[&str] = match decision {
+        let kind = match decision {
             // Never `allow_always`: the human said yes to this one only.
-            PermissionDecision::Allow => &[ALLOW_ONCE],
-            PermissionDecision::Deny => &["reject_once", "reject_always"],
+            PermissionDecision::Allow => ALLOW_ONCE,
+            // Nor `reject_always`: the agent would remember a "no" nobody said for good.
+            PermissionDecision::Deny => "reject_once",
         };
-        let option_id = kinds.iter().find_map(|kind| {
-            pending
-                .options
-                .iter()
-                .find(|o| o.get("kind").and_then(Value::as_str) == Some(kind))
-                .and_then(|o| o.get("optionId"))
-                .cloned()
-        });
+        let option_id = (pending.options.iter())
+            .find(|o| o.get("kind").and_then(Value::as_str) == Some(kind))
+            .and_then(|o| o.get("optionId"))
+            .cloned();
         let outcome = match option_id {
             Some(id) => json!({"outcome": "selected", "optionId": id}),
             None => json!({"outcome": "cancelled"}),

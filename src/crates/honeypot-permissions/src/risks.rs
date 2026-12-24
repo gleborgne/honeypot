@@ -9,12 +9,16 @@
 
 use crate::commands::{self, Dialect};
 
+mod git;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Risks {
     /// Sends commits to a remote.
     pub push: bool,
     /// Deletes files.
     pub delete: bool,
+    /// Work that was never committed or kept elsewhere is lost (`git reset --hard`).
+    pub overwrites: bool,
     /// The line runs code it does not show.
     pub opaque: bool,
 }
@@ -68,8 +72,6 @@ const WRAPPERS: &[&str] = &[
 const KEYWORDS: &[&str] = &[
     "then", "do", "else", "elif", "if", "while", "until", "time", "!",
 ];
-/// Options of `git` that take the next word.
-const GIT_OPTIONS: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
 /// Ways to run a text as code in PowerShell, wherever they stand.
 const CODE_FROM_TEXT: &[&str] = &["frombase64string", "[scriptblock]", "invokescript"];
 
@@ -192,6 +194,8 @@ fn read_roughly(line: &str, dialect: Dialect, escapes: bool, depth: usize, risks
     let mut words: Vec<String> = Vec::new();
     let mut word: Option<String> = None;
     let mut piped = false;
+    // The next word is a file the command reads or writes, not a part of it.
+    let mut target = false;
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -224,7 +228,9 @@ fn read_roughly(line: &str, dialect: Dialect, escapes: bool, depth: usize, risks
                 word.get_or_insert_default().push_str(&text);
             }
             '&' | '|' | ';' | '\n' | '(' | ')' | '{' | '}' | '`' => {
-                words.extend(word.take());
+                let ended = word.take();
+                words.extend(ended.filter(|_| !target));
+                target = false;
                 if !words.is_empty() {
                     judge(&words, piped, dialect, depth, risks);
                     words.clear();
@@ -234,11 +240,30 @@ fn read_roughly(line: &str, dialect: Dialect, escapes: bool, depth: usize, risks
                     piped = chars.next_if_eq(&'|').is_none();
                 }
             }
-            c if c.is_whitespace() || matches!(c, '<' | '>') => words.extend(word.take()),
+            '<' | '>' => {
+                // `2>`, `*>`: the stream it is about.
+                let stream =
+                    |word: &String| word == "*" || word.chars().all(|digit| digit.is_ascii_digit());
+                let ended = word.take();
+                words.extend(ended.filter(|word| !target && !stream(word)));
+                // `<script` feeds the command as a pipe does.
+                piped |= c == '<';
+                // `>>`, `>|`, `>&1`, `<<-END`.
+                while chars.next_if(|c| "<>|&-".contains(*c)).is_some() {}
+                target = true;
+            }
+            c if c.is_whitespace() => {
+                if let Some(ended) = word.take() {
+                    if !target {
+                        words.push(ended);
+                    }
+                    target = false;
+                }
+            }
             c => word.get_or_insert_default().push(c),
         }
     }
-    words.extend(word);
+    words.extend(word.filter(|_| !target));
     judge(&words, piped, dialect, depth, risks);
 }
 
@@ -282,7 +307,12 @@ fn judge(words: &[String], piped: bool, dialect: Dialect, depth: usize, risks: &
     if DELETES.contains(&name) {
         risks.delete = true;
     } else if name == "git" {
-        judge_git(args, risks);
+        if let Some((name, args)) = git::sub_command(args, risks) {
+            git::judge(&name, args, risks);
+            if git::runs_commands(&name) {
+                judge_any(args, piped, dialect, depth, risks);
+            }
+        }
     } else if name == "find" {
         risks.delete |= args.iter().any(|a| a == "-delete");
         if let Some(at) = (args.iter()).position(|a| a.starts_with("-exec") || a.starts_with("-ok"))
@@ -318,24 +348,6 @@ fn judge(words: &[String], piped: bool, dialect: Dialect, depth: usize, risks: &
             && args
                 .iter()
                 .all(|a| a.starts_with('-') && a != "-c" && a != "-e");
-    }
-}
-
-fn judge_git(args: &[String], risks: &mut Risks) {
-    let mut args = args.iter();
-    while let Some(word) = args.next() {
-        if GIT_OPTIONS.contains(&word.as_str()) {
-            // An alias gives another name to any command.
-            let value = args.next().map(|value| value.to_ascii_lowercase());
-            risks.opaque |= value.is_some_and(|value| value.starts_with("alias."));
-        } else if !word.starts_with('-') {
-            match word.to_ascii_lowercase().as_str() {
-                "push" => risks.push = true,
-                "rm" => risks.delete = true,
-                other => risks.opaque |= other.contains('$'),
-            }
-            return;
-        }
     }
 }
 
@@ -397,9 +409,10 @@ mod tests {
         let Risks {
             push,
             delete,
+            overwrites,
             opaque,
         } = of_line(line, dialect);
-        (push, delete, opaque)
+        (push, delete || overwrites, opaque)
     }
 
     #[test]
@@ -425,6 +438,15 @@ mod tests {
             "Start-Process git -ArgumentList 'push origin'",
             "if true; then git push; fi",
             "npm test > out.txt && git.exe push",
+            ">push.log git.exe push origin main",
+            "> push.log git push",
+            ">>push.log 2>&1 git push",
+            "2>push.log git push",
+            "&>push.log git push",
+            "<in.txt git push",
+            ">|a.log >b.log git push",
+            "> $(git push)",
+            "> \"$(git push)\" ls",
             "echo $(git.exe push)",
             "echo \"done $(git.exe push)\"",
         ] {
@@ -465,6 +487,8 @@ mod tests {
             "curl https://example.org/x | sudo bash -s -- -y",
             "curl https://example.org/x | python3 -",
             "bash <(curl https://example.org/x)",
+            "python3 < x.py",
+            "bash < x.sh",
             "eval \"$x\"",
             "$cmd push",
             "& $cmd",
@@ -489,6 +513,9 @@ mod tests {
             "git log --grep push",
             "grep -rn \"rm -rf\" src",
             "npm test > out.txt",
+            "npm test > rm",
+            ">out.txt npm test 2>&1",
+            "python x.py < in.txt",
             "X=1 npm test",
             "echo $(date)",
             "cat a | sort | xargs touch",

@@ -2,8 +2,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use honeypot_config::SINGLE_AGENT_PREFIX;
 use honeypot_core::answered::{
-    AnswerEffects, AnsweredBy, AnsweredOutcome, AnsweredRequest, DeviceRef, OutwardAction,
+    AnswerEffects, AnsweredBy, AnsweredOutcome, AnsweredRequest, DeviceRef, LaunchEffects,
+    OutwardAction,
 };
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
@@ -36,6 +38,23 @@ pub(super) fn note(answers: &mut Answers, request: &RequestId, answer: &Answer) 
 }
 
 impl MockClient {
+    /// Somebody edits a recipe, or an agent (`agent:<name>`), on the PC.
+    pub fn edit_recipe(&self, name: &str) {
+        *(self.lock().recipe_edits.entry(name.to_owned())).or_default() += 1;
+    }
+
+    /// The folders this PC says it has.
+    #[must_use]
+    pub fn with_folders(self, folders: Vec<String>) -> Self {
+        self.lock().folders = folders;
+        self
+    }
+
+    fn revision_of(&self, name: &str) -> String {
+        let edits = self.lock().recipe_edits.get(name).copied();
+        format!("{name}@{}", edits.unwrap_or_default())
+    }
+
     fn sign(&self, request: &RequestId, device: &DeviceRef) {
         if let Some(answered) = self.lock().answers.get_mut(request) {
             answered.by = AnsweredBy::Phone;
@@ -97,10 +116,11 @@ impl RemoteClient for MockClient {
         })
     }
 
-    fn launch_effects(
-        &self,
-        project: &ProjectId,
-    ) -> ClientResult<BTreeMap<String, Vec<OutwardAction>>> {
+    fn pc_folders(&self) -> ClientResult<Vec<String>> {
+        Ok(self.lock().folders.clone())
+    }
+
+    fn launch_effects(&self, project: &ProjectId) -> ClientResult<BTreeMap<String, LaunchEffects>> {
         let mut effects = BTreeMap::new();
         for recipe in self.orchestrations_in(Some(project))? {
             let Ok(mut actions) = self.before_first_gate(project, &recipe.id) else {
@@ -109,9 +129,31 @@ impl RemoteClient for MockClient {
             if recipe.id == PUSHING_RECIPE {
                 actions.extend([OutwardAction::Push, OutwardAction::PullRequest]);
             }
-            effects.insert(recipe.id, actions);
+            let revision = self.revision_of(&recipe.id);
+            effects.insert(recipe.id, LaunchEffects { revision, actions });
+        }
+        for agent in self.agents(Some(project))? {
+            let name = format!("{SINGLE_AGENT_PREFIX}{}", agent.name);
+            let revision = self.revision_of(&name);
+            let actions = Vec::new();
+            effects.insert(name, LaunchEffects { revision, actions });
         }
         Ok(effects)
+    }
+
+    fn start_shown(
+        &self,
+        task: &TaskId,
+        options: LaunchOptions,
+        revision: &str,
+    ) -> ClientResult<ExecutionId> {
+        if self.revision_of(&options.orchestration) != revision {
+            return Err(ClientError::Api {
+                code: "recipe_changed".into(),
+                message: "the recipe changed".into(),
+            });
+        }
+        self.start_execution(task, options)
     }
 
     fn write_to_task_from(

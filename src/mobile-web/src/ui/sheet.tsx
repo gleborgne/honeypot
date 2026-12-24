@@ -79,10 +79,18 @@ function ConfirmSheet({ spec, blocked, done }: { spec: ConfirmSpec; blocked: boo
 export function useConfirm(blocked = false): { sheet: ReactNode; ask: (spec: ConfirmSpec) => Promise<boolean>; dismiss: () => void } {
   const [open, setOpen] = useState<{ spec: ConfirmSpec; resolve: (yes: boolean) => void } | null>(null);
   const pending = useRef<((yes: boolean) => void) | null>(null);
-  useEffect(() => () => pending.current?.(false), []);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      pending.current?.(false);
+    };
+  }, []);
   const ask = useCallback(
     (spec: ConfirmSpec) =>
       new Promise<boolean>((resolve) => {
+        if (gone.current) return resolve(false);
         pending.current?.(false);
         pending.current = resolve;
         setOpen({ spec, resolve });

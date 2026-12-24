@@ -89,9 +89,16 @@ function Block({ block, task, answer, busy }: { block: ThreadBlock; task: string
         <div className="card waiting ask">
           <span className="ask-head">{head}</span>
           {block.command ? <code className="command">{block.command}</code> : null}
+          {block.choices.map((choice) =>
+            choice.blocked ? (
+              <p key={choice.kind} className="note alert">
+                {choice.blocked}
+              </p>
+            ) : null,
+          )}
           <div className="buttons">
             {block.choices.map((choice) => (
-              <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || busy} onClick={() => answer(block, choice)}>
+              <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || busy || !!choice.blocked} onClick={() => answer(block, choice)}>
                 {choice.label}
               </Button>
             ))}

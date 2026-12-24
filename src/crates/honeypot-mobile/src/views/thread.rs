@@ -207,7 +207,9 @@ mod tests {
 
     #[test]
     fn the_question_of_a_gate_does_not_tell_the_folders_of_the_pc() {
-        let prompt = "Read C:/Users/me/data/plan.md, which changes /api/v1/users".to_owned();
+        let pc = honeypot_client::mock::MockClient::new().with_folders(vec!["/srv/data".into()]);
+        let _pc = crate::paths::hide_here(std::sync::Arc::new(pc));
+        let prompt = "Read /srv/data/tasks/t/plan.md, which changes /api/v1/users".to_owned();
         let kept = "Read plan.md, which changes /api/v1/users";
         let ask = Block::Ask {
             id: "1".into(),

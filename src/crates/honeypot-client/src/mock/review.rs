@@ -105,12 +105,19 @@ impl Demo {
             | MockReview::Held
             | MockReview::Unreadable => false,
         };
+        let hand_edits = if edited { vec![edits()] } else { Vec::new() };
+        let puts_aside = self.case == MockReview::HandEdits;
         ReviewCode {
             request: Some(RequestId::from(REQUEST)),
             revision: Some(if edited { "edited" } else { "opened" }.to_owned()),
             shared: self.case == MockReview::SharedEdits,
-            puts_aside: self.case == MockReview::HandEdits,
-            hand_edits: if edited { vec![edits()] } else { Vec::new() },
+            puts_aside,
+            leaves_code: if puts_aside {
+                hand_edits.clone()
+            } else {
+                Vec::new()
+            },
+            hand_edits,
             last_review: match self.case {
                 MockReview::Again => Some(last_review(ReviewBase::LastReview)),
                 MockReview::AgainGone => Some(last_review(ReviewBase::Rewritten)),

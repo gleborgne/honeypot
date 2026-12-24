@@ -62,19 +62,14 @@ impl Devices {
         }
     }
 
-    /// Reads the file. One that cannot be read lets nobody in, and is kept aside.
+    /// Reads the file. One that cannot be read lets nobody in, and is kept aside. One that others
+    /// could have written lets nobody in either.
     pub fn load(path: PathBuf) -> Self {
-        let list = match std::fs::read(&path) {
-            Ok(bytes) => {
-                if let Err(error) = private_file::restrict(&path) {
-                    tracing::warn!(%error, "other accounts of this machine may read the list of phones");
-                }
-                Self::read(&path, &bytes)
-            }
+        let list = match private_file::read(&path) {
+            Ok(Some(bytes)) => Self::read(&path, &bytes),
+            Ok(None) => Vec::new(),
             Err(error) => {
-                if error.kind() != io::ErrorKind::NotFound {
-                    tracing::error!(%error, "the list of phones cannot be read");
-                }
+                tracing::error!(%error, "the list of phones cannot be read");
                 Vec::new()
             }
         };
@@ -310,10 +305,32 @@ mod tests {
     fn an_unreadable_file_lets_nobody_in_and_is_kept() {
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("phones.json");
-        std::fs::write(&path, "{ not json").expect("write");
+        private_file::write(&path, b"{ not json").expect("write");
         assert!(Devices::load(path.clone()).all().is_empty());
         assert!(!path.exists());
         assert!(dir.path().join("phones.json.unreadable").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_list_others_could_write_lets_nobody_in() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("dir");
+        let global = dir.path().join("global");
+        let path = global.join("phones.json");
+        let devices = Devices::load(path.clone());
+        let (_, given) = devices.add("Theirs", Lan, now()).expect("add");
+        let set = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&global, mode).expect("mode");
+        };
+        // The global journal made the folder first, before any phone was paired.
+        set(0o775);
+        let planted = Devices::load(path.clone());
+        assert_eq!(planted.of(&given.token, &given.key, Lan, now()), None);
+        assert!(planted.all().is_empty());
+        set(0o700);
+        assert_eq!(Devices::load(path).all().len(), 1);
     }
 
     #[test]

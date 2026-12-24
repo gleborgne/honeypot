@@ -195,7 +195,7 @@ export const chat: ChatView = {
 
 export const newTaskChoices: NewTaskChoices = {
   projects: [
-    { id: 'p1', name: 'website', runners: [{ id: 'flow', name: 'Build and review', description: 'Two agents.', confirm: null }] },
+    { id: 'p1', name: 'website', runners: [{ id: 'flow', name: 'Build and review', description: 'Two agents.', confirm: null, revision: 'rev-1' }] },
     { id: 'p2', name: 'empty', runners: [] },
   ],
 };

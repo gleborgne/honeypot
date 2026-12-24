@@ -27,7 +27,9 @@ pub mod stall;
 pub mod status;
 
 pub use accounts::AccountRef;
-pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
+pub use capabilities::{
+    AgentOption, FOLDER_GRANT, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection,
+};
 pub use commands::SlashCommand;
 pub use concierge::{
     ConciergeEvent, DigestTime, ScheduleState, SkipReason, WakeFailure, WakeTrigger,

@@ -1,10 +1,11 @@
 // The chats: the list, one chat, and a new one.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { answer } from '../api/answer';
 import { api } from '../api/client';
 import { ApiError } from '../api/http';
 import type { ChatRow } from '../api/types/ChatRow';
+import type { Choice } from '../api/types/Choice';
 import { useWords } from '../i18n/strings';
 import { draft, edit, keep, submit } from '../state/draft';
 import { refresh, useResource } from '../state/resource';
@@ -92,11 +93,21 @@ export function Chat({ id }: { id: string }) {
   const { t } = words;
   const online = useOnline();
   const chat = useResource(`chat:${id}`, () => api.chat(id));
-  const { sheet, ask } = useConfirm(!online || !chat.fresh);
+  const { sheet, ask, dismiss } = useConfirm(!online || !chat.fresh);
   const [answering, setAnswering] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const data = chat.data;
+  // The answer the open sheet is about: answered, withdrawn or refused since, the sheet closes.
+  const asking = useRef<{ request: string; kind: Choice['kind'] } | null>(null);
+  useEffect(() => {
+    const about = asking.current;
+    if (!about || !chat.fresh || !data) return;
+    const offered = data.thread.blocks.some(
+      (block) => block.type === 'ask' && block.request === about.request && block.choices.some((choice) => choice.kind === about.kind && !choice.blocked),
+    );
+    if (!offered) dismiss();
+  });
 
   const answerHere: AnswerHere = (block, choice) => {
     setAnswering(true);
@@ -104,13 +115,17 @@ export function Chat({ id }: { id: string }) {
     answer({
       choice,
       send: (body) => api.chatAnswer(id, block.request, body),
-      ask: (confirm) => ask(confirmSpec(words, choice, confirm, block.command)),
+      ask: (confirm) => {
+        asking.current = { request: block.request, kind: choice.kind };
+        return ask(confirmSpec(words, choice, confirm, block.command));
+      },
     })
       .catch((error: Error) => {
         const elsewhere = error instanceof ApiError ? error.body.answered?.sentence : undefined;
         setProblem(elsewhere ?? failure(words, error));
       })
       .finally(() => {
+        asking.current = null;
         setAnswering(false);
         refresh();
       });
@@ -240,6 +255,7 @@ export function NewChat() {
               <span>{t('new.project')}</span>
               <select
                 value={chosen}
+                disabled={current.sending || current.uncertain !== null}
                 onChange={(event) => {
                   setProject(event.target.value);
                   edit(store, {});

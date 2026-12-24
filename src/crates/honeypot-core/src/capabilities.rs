@@ -13,6 +13,10 @@ use crate::HarnessKind;
 /// Name of HoneyPot's own MCP server: always plugged in, reserved.
 pub const HONEYPOT_MCP_SERVER: &str = "honeypot";
 
+/// The tool name of a request to write anywhere in a folder (`path`) until the end of the
+/// session: a "yes" to it covers every file the agent will write there, not one of them.
+pub const FOLDER_GRANT: &str = "WriteFolder";
+
 /// How HoneyPot reaches an MCP server.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

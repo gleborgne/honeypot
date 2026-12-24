@@ -70,6 +70,22 @@ pub(crate) fn confirm_end(button: &str) -> Confirm {
     }
 }
 
+/// [`confirm_end`], when a failure may still set `actions` off.
+pub(crate) fn confirm_end_or(actions: &[OutwardAction], button: &str) -> Confirm {
+    let end = confirm_end(button);
+    match confirm(actions, button) {
+        Some(also) => Confirm {
+            text: format!(
+                "{} {}",
+                end.text,
+                trf("mobile_gateway.confirm.or_fails", &[("then", also.text)])
+            ),
+            ..end
+        },
+        None => end,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

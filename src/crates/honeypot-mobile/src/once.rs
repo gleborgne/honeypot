@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde_json::Value;
 use tokio::sync::watch;
 
-use crate::caller::NOT_CONFIRMED;
+use crate::caller::{NOT_CONFIRMED, PARTLY_SENT};
 use crate::refusal::{Answer, Refusal};
 
 /// The finished calls remembered, all phones together. Kept in memory: a restart of the service
@@ -89,8 +89,10 @@ impl Once {
 
 impl State {
     fn end(&mut self, id: Id, done: &Answer<Value>) {
-        // Nobody knows how a call that was not confirmed ended: the same key must not do it again.
-        let nothing_done = |refusal: &Refusal| refusal.code != NOT_CONFIRMED;
+        // Nobody knows how a call that was not confirmed ended, and the pictures of one that was
+        // partly sent are there: the same key must not do it again.
+        let nothing_done =
+            |refusal: &Refusal| ![NOT_CONFIRMED, PARTLY_SENT].contains(&refusal.code.as_str());
         if done.as_ref().is_err_and(nothing_done) {
             self.calls.remove(&id);
             return;
@@ -213,13 +215,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_call_that_may_have_been_done_is_not_done_again() {
-        let (once, done) = (Once::default(), Arc::new(AtomicU32::new(0)));
-        let lost = Refusal::conflict(NOT_CONFIRMED);
-        let first = lost.clone();
-        let refused = once.run("d", "k", "m", async { Err(first) }).await;
-        assert_eq!(refused, Err(lost.clone()));
-        assert_eq!(once.run("d", "k", "m", count(&done)).await, Err(lost));
-        assert_eq!(done.load(Ordering::SeqCst), 0);
+        for code in [NOT_CONFIRMED, PARTLY_SENT] {
+            let (once, done) = (Once::default(), Arc::new(AtomicU32::new(0)));
+            let lost = Refusal::conflict(code);
+            let first = lost.clone();
+            let refused = once.run("d", "k", "m", async { Err(first) }).await;
+            assert_eq!(refused, Err(lost.clone()));
+            assert_eq!(once.run("d", "k", "m", count(&done)).await, Err(lost));
+            assert_eq!(done.load(Ordering::SeqCst), 0);
+        }
     }
 
     #[tokio::test]

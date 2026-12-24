@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, header};
-use honeypot_client::board::BoardClient;
+use honeypot_client::board::{BoardClient, NewTask};
 use honeypot_client::mock::{MockClient, MockReview};
-use honeypot_client::{ReviewClient, ServiceClient};
+use honeypot_client::{Links, ReviewClient, ServiceClient};
 use honeypot_core::mobile::{MobileChannel, MobileDevice};
-use honeypot_core::{ChatId, ExecutionId, ExecutionStatus, TaskId};
+use honeypot_core::{ChatId, ExecutionId, ExecutionStatus, ProjectId, TaskId};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tower::ServiceExt;
@@ -131,6 +131,31 @@ impl Phone {
 
 fn conflict(code: &str) -> (u16, String) {
     (409, code.to_owned())
+}
+
+#[tokio::test]
+async fn a_task_of_several_projects_is_started_with_the_runners_of_the_main_one() {
+    let phone = Phone::on(MockClient::new()).await;
+    let choices = phone.read("/api/new-task").await;
+    let offered = choices["projects"].as_array().expect("projects");
+    let ids: Vec<&str> = (offered.iter())
+        .filter_map(|project| project["id"].as_str())
+        .collect();
+    let [.., second, main] = ids.as_slice() else {
+        panic!("two projects: {ids:?}")
+    };
+    let links = Links {
+        projects: vec![ProjectId::from(*main), ProjectId::from(*second)],
+        ..Links::default()
+    };
+    let task = NewTask {
+        title: "Both".into(),
+        links,
+        ..NewTask::default()
+    };
+    let task = phone.pc.add_task(task).expect("created");
+    let view = phone.read(&format!("/api/tasks/{task}")).await;
+    assert_eq!(view["project_id"], *main, "{view}");
 }
 
 fn choice<'a>(view: &'a Value, kind: &str) -> &'a Value {
@@ -273,6 +298,7 @@ async fn a_recipe_that_pushes_at_once_is_confirmed_before_anything_is_created() 
     let before = tasks();
     let mut body = json!({
         "key": "k1", "text": "Watch it", "project": "honeypot", "start": PUSHING,
+        "revision": runner(PUSHING)["revision"],
     });
     let asked = conflict("confirmation_required");
     assert_eq!(phone.refused("/api/tasks", body.clone()).await, asked);
@@ -282,9 +308,53 @@ async fn a_recipe_that_pushes_at_once_is_confirmed_before_anything_is_created() 
     phone.write("/api/tasks", body).await;
     assert_eq!(tasks(), before + 1);
 
-    let start = json!({ "key": "k3", "runner": PUSHING });
+    let start = json!({
+        "key": "k3", "runner": PUSHING, "revision": runner(PUSHING)["revision"],
+    });
     let refused = phone.refused("/api/tasks/t-trans/start", start).await;
     assert_eq!(refused, asked);
+    assert_eq!(phone.status("t-trans"), None);
+}
+
+#[tokio::test]
+async fn a_yes_is_worth_nothing_for_a_recipe_edited_since() {
+    let phone = Phone::on(MockClient::new()).await;
+    let choices = phone.read("/api/new-task").await;
+    let projects = choices["projects"].as_array().expect("projects");
+    let project = projects.iter().find(|p| p["id"] == "honeypot");
+    let runners = project.expect("project")["runners"].as_array();
+    let runners = runners.expect("runners").clone();
+    let agent = runners.iter().find(|r| {
+        let id = r["id"].as_str();
+        id.is_some_and(|id| id.starts_with("agent:"))
+    });
+    let agent = agent.expect("an agent")["id"].as_str().expect("id");
+    let tasks = || phone.pc.board().expect("board").len();
+    let before = tasks();
+    let changed = conflict("recipe_changed");
+    for (n, id) in [PUSHING, agent].into_iter().enumerate() {
+        let shown = runners.iter().find(|r| r["id"] == id).expect("runner");
+        // Before the edit, a phone that says nothing of what it saw is not believed.
+        for (m, revision) in [Value::Null, json!("another"), shown["revision"].clone()]
+            .into_iter()
+            .enumerate()
+        {
+            if m == 2 {
+                phone.pc.edit_recipe(id);
+            }
+            let create = json!({
+                "key": format!("c{n}{m}"), "text": "Watch it", "project": "honeypot",
+                "start": id, "revision": revision, "confirmed": true,
+            });
+            assert_eq!(phone.refused("/api/tasks", create).await, changed);
+            let start = json!({
+                "key": format!("s{n}{m}"), "runner": id, "revision": revision, "confirmed": true,
+            });
+            let refused = phone.refused("/api/tasks/t-trans/start", start).await;
+            assert_eq!(refused, changed);
+        }
+    }
+    assert_eq!(tasks(), before, "nothing is created");
     assert_eq!(phone.status("t-trans"), None);
 }
 

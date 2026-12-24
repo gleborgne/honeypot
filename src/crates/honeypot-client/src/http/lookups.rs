@@ -161,10 +161,11 @@ impl HttpClient {
             .collect()
     }
 
-    pub(super) fn start_in(
+    pub(crate) fn start_in(
         &self,
         task: &TaskId,
         options: &LaunchOptions,
+        revision: Option<&str>,
     ) -> ClientResult<ExecutionId> {
         let mode = mode_name(options.mode);
         // No repo listed means "all of them" for the service.
@@ -178,6 +179,7 @@ impl HttpClient {
                 "engine": options.engine,
                 "points": options.points,
                 "end": options.end,
+                "revision": revision,
             }),
         )?;
         Ok(exec.id)

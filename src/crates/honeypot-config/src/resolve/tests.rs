@@ -101,6 +101,43 @@ fn lists_every_agent_of_the_project_outside_the_hash() {
 }
 
 #[test]
+fn the_revision_follows_everything_a_run_is_made_of() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = dir.path();
+    let agent = |name: &str, network: &str| {
+        let text =
+            format!("name: {name}\nharness: claude\npermissions: {{ network: {network} }}\n");
+        write(r, &format!("agents/{name}.yaml"), &text);
+    };
+    let child = |step: &str| {
+        let text = format!("name: child\nsteps:\n  - {{ id: {step}, type: agent, agent: a }}\n");
+        write(r, "orchestrations/child.yaml", &text);
+    };
+    agent("a", "ask");
+    agent("other", "ask");
+    child("s");
+    write(r, "projects/p/project.yaml", "name: P\n");
+    write(
+        r,
+        "orchestrations/parent.yaml",
+        "name: parent\nsteps:\n  - { id: c, type: orchestration, use: child }\n",
+    );
+    let revision = || resolve(&load_root(r), "p", "parent").unwrap().revision();
+
+    let mut seen = vec![revision()];
+    assert_eq!(revision(), seen[0], "read twice, nothing changed");
+    child("t");
+    seen.push(revision());
+    agent("a", "allow");
+    seen.push(revision());
+    // No step runs it, but an agent of the run may create it.
+    agent("other", "allow");
+    seen.push(revision());
+    let different: std::collections::BTreeSet<_> = seen.iter().collect();
+    assert_eq!(different.len(), seen.len(), "{seen:?}");
+}
+
+#[test]
 fn resolves_feature_standard_for_demo() {
     let catalog = example();
     let r = resolve(&catalog, "demo", "feature-standard").unwrap();

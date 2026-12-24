@@ -5,8 +5,8 @@ use std::path::Path;
 use crate::common::*;
 use honeypot_core::answered::DeviceRef;
 use honeypot_core::{
-    ExecutionId, ExecutionStatus, FileChange, HandEdits, HumanAnswer, NoteLines, NoteSide,
-    RequestId, ReviewNote,
+    ExecutionEvent, ExecutionId, ExecutionStatus, FileChange, HandEdits, HumanAnswer, NoteLines,
+    NoteSide, RequestId, ReviewNote,
 };
 use honeypot_engine::{EngineError, GateEdits, ReviewWords, TaskSpec, WorkspaceMode};
 
@@ -429,6 +429,58 @@ async fn a_phone_answers_only_for_the_code_it_showed_even_among_other_runs() {
     assert_finished(&finish(other).await, ExecutionStatus::Succeeded);
     answer(approve(), Some(edits(&f, &id).edits.revision)).unwrap();
     assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+}
+
+/// An agent goes back to work while the answer of a phone is being taken in. Git is made slow, so
+/// that it always happens between the look at the code and the answer in the journal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_answer_is_taken_in_once_an_agent_works_again() {
+    let f = fixture(false);
+    let talk = "resumed: [{ events: [{ type: message, text: Again. }], hang: true }]";
+    f.router.script("dev", &format!("{DEV_SUMMARY}{talk}"));
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("flow", WorkspaceMode::Worktree);
+    let id = handle.id().clone();
+    let (request, _, _) = next_human(&mut rx, &id).await;
+    let dir = f.worktree(&id);
+    let slow = "f() { sleep 1; cat; }; f";
+    git(&dir, &["config", "filter.slow.clean", slow]);
+    write(&dir, ".gitattributes", "slow.txt filter=slow\n");
+    write(&dir, "slow.txt", "mine\n");
+    let seen = Some(edits(&f, &id).edits.revision);
+
+    let folder = f.folder_of(&id);
+    let project = f.project();
+    let answered = std::thread::scope(|scope| {
+        let answered = scope.spawn(|| from_phone(&f, &id, &request, approve(), seen));
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let sent = f.engine.continue_agent(
+            &project,
+            &id,
+            &folder,
+            TaskSpec::new("Add a greeting"),
+            "dev-1",
+            "Rename it.".into(),
+            false,
+        );
+        tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(sent)).unwrap();
+        answered.join().unwrap()
+    });
+
+    // Either the answer came first, or it was refused.
+    let events = f.journal(&id);
+    let at = |of: fn(&ExecutionEvent) -> bool| events.iter().position(|e| of(&e.event));
+    let written = at(|event| matches!(event, ExecutionEvent::HumanMessage { .. }));
+    let taken_in = at(|event| matches!(event, ExecutionEvent::HumanAnswered { .. }));
+    assert_eq!(answered.is_ok(), taken_in.is_some(), "{answered:?}");
+    if taken_in.is_some() {
+        assert!(taken_in < written, "{taken_in:?} {written:?}");
+    }
+    if answered.is_err() {
+        f.engine.answer_human(&id, &request, approve()).unwrap();
+    }
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+    let _ = f.engine.cancel(&id).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

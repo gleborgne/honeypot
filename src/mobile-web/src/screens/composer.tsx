@@ -27,12 +27,13 @@ export function Composer({ scope, label, images, send }: {
 
   const go = async () => {
     if (empty || preparing || !online) return;
-    const sent = await submit(
+    await submit(
       store,
       (key, message, pictures) => send({ key, text: message, images: pictures }),
       (cause) => failure(words, cause, true),
     );
-    if (sent) refresh();
+    // What failed may have arrived, in whole or in part: the conversation says.
+    refresh();
   };
 
   return (

@@ -4,7 +4,9 @@
 use honeypot_client::{ClientError, Decision, DecisionBody, DiffData, ReviewCode};
 use honeypot_core::ExecutionId;
 use honeypot_i18n::{tr, trf};
-use honeypot_view::hand_edits::{EditRow, change_name, edit_rows, edits_title, what_happens};
+use honeypot_view::hand_edits::{
+    EditRow, change_name, concerned, edit_rows, edits_title, what_happens,
+};
 
 use crate::caller::Pc;
 use crate::dto::{AnswerKind, Confirm, HandEditLine, HandEditsPart};
@@ -94,7 +96,8 @@ impl WaitingCode {
     }
 
     pub fn hand_edits(&self) -> Option<HandEditsPart> {
-        let edits = &self.code.hand_edits;
+        // Those that leave the code if changes are asked for, however old, or those of now.
+        let edits = concerned(&self.code, true);
         if edits.is_empty() {
             return None;
         }
@@ -136,7 +139,7 @@ impl WaitingCode {
     }
 
     fn put_aside(&self) -> Option<String> {
-        let aside = self.code.puts_aside && !self.code.hand_edits.is_empty();
+        let aside = !self.code.leaves_code.is_empty();
         aside.then(|| tr("ui.review.edits.put_aside"))
     }
 
@@ -152,7 +155,7 @@ impl WaitingCode {
                 ..confirm
             },
             None => Confirm {
-                title: edits_title(&self.code.hand_edits),
+                title: edits_title(&self.code.leaves_code),
                 text: aside,
                 button: tr("mobile_gateway.confirm.changes"),
             },

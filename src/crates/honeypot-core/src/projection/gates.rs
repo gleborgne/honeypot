@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::execution::CheckpointRecord;
-use crate::event::{GateAnswered, GateOpened, HandEdits, RepoMark, ReviewNote};
+use crate::event::{GateAnswered, GateOpened, HandEdits, RepoEdits, RepoMark, ReviewNote};
 use crate::{RequestId, StepId, StepState};
 
 /// See the module.
@@ -50,7 +50,56 @@ pub struct LastReview {
     pub comments: Vec<ReviewNote>,
 }
 
+/// When the checkpoint that `step` goes back to was taken in `repo`. `None`: there is none, and
+/// the code of that repository stays as it is.
+fn taken_at(checkpoints: &[CheckpointRecord], step: &StepId, repo: &str) -> Option<u64> {
+    let mut last = checkpoints.iter().rev();
+    last.find(|c| c.step == *step && c.repo == repo)
+        .map(|c| c.seq)
+}
+
+impl HandEditsRecord {
+    /// These edits are in the code of `repo`, and leave it when it goes back to the moment
+    /// `taken`.
+    fn leaves(&self, repo: &str, taken: u64) -> bool {
+        self.seq > taken
+            && !self.put_aside.contains_key(repo)
+            && self.edits.repos.iter().any(|r| r.repo == repo)
+    }
+}
+
 impl Gates {
+    /// What going back to the checkpoint of `step` takes out of the code: what was changed by
+    /// hand since the gate opened (`now`), and before that, at this gate or another one.
+    /// `restored` marks the same ones once it is done.
+    pub fn would_leave(
+        &self,
+        checkpoints: &[CheckpointRecord],
+        step: &StepId,
+        now: &[RepoEdits],
+    ) -> Vec<RepoEdits> {
+        let mut out: BTreeMap<&str, RepoEdits> = BTreeMap::new();
+        let before = self.hand_edits.iter().flat_map(|record| {
+            let repos = record.edits.repos.iter();
+            repos.map(move |edits| (Some(record), edits))
+        });
+        for (record, edits) in before.chain(now.iter().map(|edits| (None, edits))) {
+            let Some(taken) = taken_at(checkpoints, step, &edits.repo) else {
+                continue;
+            };
+            if record.is_some_and(|record| !record.leaves(&edits.repo, taken)) {
+                continue;
+            }
+            match out.get_mut(edits.repo.as_str()) {
+                Some(known) => known.add(edits),
+                None => {
+                    out.insert(&edits.repo, edits.clone());
+                }
+            }
+        }
+        out.into_values().collect()
+    }
+
     pub(super) fn opened(&mut self, gate: &GateOpened) {
         self.open = Some(gate.clone());
         self.suspended = None;
@@ -103,17 +152,10 @@ impl Gates {
         let Some(safety) = safety else {
             return;
         };
-        let taken = checkpoints
-            .iter()
-            .rev()
-            .find(|c| c.step == *step && c.repo == repo)
-            .map_or(0, |c| c.seq);
+        let taken = taken_at(checkpoints, step, repo).unwrap_or(0);
         for record in &mut self.hand_edits {
-            if record.seq > taken && record.edits.repos.iter().any(|r| r.repo == repo) {
-                record
-                    .put_aside
-                    .entry(repo.to_owned())
-                    .or_insert_with(|| safety.to_owned());
+            if record.leaves(repo, taken) {
+                record.put_aside.insert(repo.to_owned(), safety.to_owned());
             }
         }
     }

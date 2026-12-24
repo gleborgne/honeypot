@@ -8,6 +8,7 @@ use honeypot_i18n::{translate, use_locale_here};
 
 use crate::dto::{AnsweredElsewhere, ErrorBody};
 use crate::paths::without_folders;
+use crate::pc::NOT_PAIRED;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refusal {
@@ -44,10 +45,11 @@ impl Refusal {
         self
     }
 
-    /// `sentence`: already in the language of the phone.
+    /// `sentence`: already in the language of the phone. Said where the folders of the PC are
+    /// known, which is no longer so where the answer is written.
     pub fn said(status: StatusCode, code: &str, sentence: impl Into<String>) -> Self {
         Self {
-            sentence: Sentence::Said(sentence.into()),
+            sentence: Sentence::Said(without_folders(&sentence.into())),
             ..Self::new(status, code)
         }
     }
@@ -57,7 +59,7 @@ impl Refusal {
     }
 
     pub fn not_paired() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "not_paired")
+        Self::new(StatusCode::UNAUTHORIZED, NOT_PAIRED)
     }
 
     pub fn not_found() -> Self {
@@ -78,7 +80,7 @@ impl Refusal {
 
     pub fn already_answered(sentence: String) -> Self {
         Self {
-            answered: Some(sentence.clone()),
+            answered: Some(without_folders(&sentence)),
             ..Self::said(StatusCode::CONFLICT, "already_answered", sentence)
         }
     }
@@ -91,13 +93,12 @@ impl Refusal {
 
     /// Why, in the language of the thread.
     pub fn text(&self) -> String {
-        let text = match &self.sentence {
+        match &self.sentence {
             Sentence::OfCode(args) => {
                 translate(&format!("mobile_gateway.error.{}", self.code), args)
             }
             Sentence::Said(text) => text.clone(),
-        };
-        without_folders(&text)
+        }
     }
 
     pub fn body(&self, lang: &str) -> ErrorBody {
@@ -105,9 +106,10 @@ impl Refusal {
         ErrorBody {
             code: self.code.clone(),
             message: self.text(),
-            answered: self.answered.as_ref().map(|sentence| AnsweredElsewhere {
-                sentence: without_folders(sentence),
-            }),
+            answered: self
+                .answered
+                .clone()
+                .map(|sentence| AnsweredElsewhere { sentence }),
         }
     }
 }
@@ -124,6 +126,7 @@ impl From<ClientError> for Refusal {
             ClientError::NotFound(_) => Self::not_found(),
             ClientError::BadResponse(cause) => Self::internal(cause),
             ClientError::Api { code, .. } if code == "internal" => Self::internal(&error),
+            ClientError::Api { code, .. } if code == NOT_PAIRED => Self::not_paired(),
             ClientError::Api { code, .. } => {
                 let status = if code == "not_found" || code.starts_with("unknown_") {
                     StatusCode::NOT_FOUND
@@ -158,6 +161,22 @@ mod tests {
         let refusal = Refusal::not_paired();
         assert_ne!(refusal.body("fr").message, refusal.body("en").message);
         assert!(!refusal.body("fr").message.contains("mobile_gateway"));
+    }
+
+    #[test]
+    fn a_refusal_that_names_a_folder_loses_it_where_the_folders_are_known() {
+        let pc =
+            honeypot_client::mock::MockClient::new().with_folders(vec!["/srv/honeypot".into()]);
+        let refusal = {
+            let _pc = crate::paths::hide_here(std::sync::Arc::new(pc));
+            let why = "/srv/honeypot/tasks/t1 is not a repository, see /home/v1/users";
+            Refusal::said(StatusCode::CONFLICT, "cannot_start", why)
+        };
+        // Written on another thread.
+        let message = refusal.body("en").message;
+        assert!(message.contains("t1 is not"), "{message}");
+        assert!(!message.contains("/srv"), "{message}");
+        assert!(message.contains("/home/v1/users"), "{message}");
     }
 
     #[test]

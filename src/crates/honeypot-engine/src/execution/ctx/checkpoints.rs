@@ -48,7 +48,9 @@ impl ExecutionCtx {
         if !known {
             return Ok(());
         }
-        self.note_hand_edits()?;
+        // Until the code is back: an agent the human writes to works on the code of after.
+        let hold = self.hold_gate();
+        self.suspend_gate(&hold)?;
         for (r, safety) in self.workspace.restore(self.id.as_str(), step.as_str())? {
             self.append(ExecutionEvent::CheckpointRestored {
                 step: step.clone(),

@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import logo from '../../../../docs/honeypot-logo-simple.svg';
 import { answer } from '../api/answer';
 import { api } from '../api/client';
-import { ApiError } from '../api/http';
+import { ApiError, mayHaveArrived } from '../api/http';
 import type { BoardGroup } from '../api/types/BoardGroup';
 import type { BoardView } from '../api/types/BoardView';
 import type { Choice } from '../api/types/Choice';
@@ -20,6 +20,7 @@ import { Icon, type IconName } from '../ui/icons';
 import { Loaded, Nav, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { ARM_MS, useConfirm } from '../ui/sheet';
+import { answerLost } from '../state/request-memory';
 import { failure } from './failure';
 
 export const KIND_ICON: Record<RequestKind, IconName> = {
@@ -104,6 +105,8 @@ function QuickCard({ card, fresh, guard }: { card: RequestCard; fresh: boolean; 
         refresh();
       }
     } catch (error) {
+      // The screen of the request is not to say later that this answer did not go.
+      if (mayHaveArrived(error)) answerLost(card.id);
       const elsewhere = error instanceof ApiError ? error.body.answered?.sentence : undefined;
       setSaid({ tone: 'danger', text: elsewhere ?? failure(words, error as Error) });
       refresh();

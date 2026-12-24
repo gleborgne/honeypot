@@ -1,8 +1,9 @@
 // What is being written, kept in memory per conversation. A send that fails keeps the text, and
-// trying again reuses the same key, so the PC does the thing once.
+// trying again reuses the same key, so the PC does the thing once — as long as it has not
+// restarted, which forgets the keys.
 
 import { Cancelled } from '../api/answer';
-import { ApiError, Unreachable } from '../api/http';
+import { ApiError, mayHaveArrived } from '../api/http';
 import { newKey } from '../api/key';
 import { Store } from './store';
 import type { ImageBody } from '../api/types/ImageBody';
@@ -95,14 +96,18 @@ export async function submit<T>(
       store.set({ ...now, sending: false, key: null });
       return undefined;
     }
-    // The PC had this key with something else: it is spent.
-    const spent = error instanceof ApiError && error.code === 'key_reused';
+    const code = error instanceof ApiError ? error.code : null;
+    // The pictures are there already: only the text is left to send, as something new.
+    const partly = code === 'partly_sent';
+    // The PC had this key with something else, or what it was about is no more: it is spent.
+    const spent = partly || code === 'key_reused' || code === 'recipe_changed';
     store.set({
       ...now,
+      images: partly ? [] : now.images,
       sending: false,
       error: wording(error as Error),
-      key: spent ? null : now.key,
-      uncertain: error instanceof Unreachable ? asked() : null,
+      key: spent ? null : key,
+      uncertain: mayHaveArrived(error) ? asked() : null,
     });
     return undefined;
   }

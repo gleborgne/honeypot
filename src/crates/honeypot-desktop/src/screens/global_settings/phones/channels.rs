@@ -45,7 +45,7 @@ fn channel_card(
         ChannelLook::Failing(_) if state.on => tr("phones.switch.failing"),
         ChannelLook::Failing(_) => tr("phones.switch.closed"),
     };
-    let (on, enabled) = (state.on, !shell.phones.busy);
+    let (on, enabled) = (state.on, !shell.phones.switching(channel));
     let mut switch = toggle(
         SharedString::from(format!("phones-switch-{key}")),
         on,

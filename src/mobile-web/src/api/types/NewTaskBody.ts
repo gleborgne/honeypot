@@ -18,6 +18,11 @@ text: string, project: string | null, images: Array<ImageBody>,
  */
 start: string | null, 
 /**
+ * With `start`: `RunnerChoice::revision` as it was shown. Missing, or no longer the one of
+ * the PC: 409 `recipe_changed`, and nothing is created.
+ */
+revision: string | null, 
+/**
  * The human said yes to `RunnerChoice::confirm`.
  */
 confirmed: boolean, };

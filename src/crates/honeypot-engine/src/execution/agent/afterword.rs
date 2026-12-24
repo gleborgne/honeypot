@@ -209,12 +209,16 @@ impl Engine {
         } else {
             saved.status
         };
+        // No answer to the gate is taken in between the two: it would be for code the agent
+        // already changes.
+        let hold = ctx.hold_gate();
         let Some(talk) = Talk::open(&ctx, &saved.id, before) else {
             return Ok(None);
         };
         drop(guard);
         // What the agent changes from now on is not the human's.
-        ctx.note_hand_edits()?;
+        ctx.suspend_gate(&hold)?;
+        drop(hold);
         let (run, session) = revive(&ctx, &agents, saved)?;
         hold_messages(&ctx, &run);
         let sent = ctx.send_human_message(agent, message, Actor::Human, false)?;

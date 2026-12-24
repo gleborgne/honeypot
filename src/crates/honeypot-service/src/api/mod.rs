@@ -14,6 +14,7 @@ mod deletion;
 mod documents;
 mod effects;
 mod executions;
+mod folders;
 mod groups;
 mod inbox;
 mod launch_preview;
@@ -138,6 +139,7 @@ pub fn routes() -> Router<AppState> {
         .route("/kanban", get(tasks::global_kanban))
         // Executions
         .route("/launch-preview", post(launch_preview::preview))
+        .route("/folders", get(folders::list))
         .route(
             "/projects/{project}/launch-effects",
             get(effects::of_launches),

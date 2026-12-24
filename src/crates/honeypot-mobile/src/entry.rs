@@ -58,13 +58,14 @@ pub(crate) async fn session(State(phone): State<Phone>, caller: Caller) -> Json<
     Json(session_of(&phone, caller.device.name))
 }
 
-pub(crate) async fn unpair(State(phone): State<Phone>, caller: Caller) -> Answer<Response> {
+/// Leaves the cookie, which opens nothing any more: this answer may come after another tab paired
+/// again, and must not take the new one away.
+pub(crate) async fn unpair(State(phone): State<Phone>, caller: Caller) -> Answer<StatusCode> {
     phone
         .gateway
         .revoke(&caller.device.id)
         .map_err(|error| Refusal::internal(&error))?;
-    let gone = cookie(&phone.door, "", 0);
-    Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, gone)]).into_response())
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn session_of(phone: &Phone, device_name: String) -> Session {

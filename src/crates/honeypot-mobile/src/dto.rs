@@ -12,8 +12,9 @@ use ts_rs::TS;
 #[ts(export)]
 pub struct ErrorBody {
     /// `not_paired`, `bad_code`, `pairing_closed`, `already_answered`, `confirmation_required`,
-    /// `code_changed`, `diff_unavailable`, `state_changed`, `service_down`… The page has a
-    /// sentence for the ones it knows.
+    /// `code_changed`, `diff_unavailable`, `state_changed`, `recipe_changed`, `only_on_pc`,
+    /// `partly_sent`, `not_confirmed`, `service_down`… The page has a sentence for the ones it
+    /// knows.
     pub code: String,
     /// Ready to show.
     pub message: String,
@@ -607,6 +608,9 @@ pub struct RunnerChoice {
     pub description: String,
     /// To ask before starting with it; the body then carries `confirmed`.
     pub confirm: Option<Confirm>,
+    /// What it is made of now. Sent back as is with a start: the human says yes to what they were
+    /// shown.
+    pub revision: String,
 }
 
 /// `POST /api/tasks`. Answers [`Created`].
@@ -625,6 +629,10 @@ pub struct NewTaskBody {
     /// Start it at once with this runner; `None` keeps it for later.
     #[serde(default)]
     pub start: Option<String>,
+    /// With `start`: `RunnerChoice::revision` as it was shown. Missing, or no longer the one of
+    /// the PC: 409 `recipe_changed`, and nothing is created.
+    #[serde(default)]
+    pub revision: Option<String>,
     /// The human said yes to `RunnerChoice::confirm`.
     #[serde(default)]
     pub confirmed: bool,
@@ -637,6 +645,10 @@ pub struct NewTaskBody {
 pub struct StartBody {
     pub key: String,
     pub runner: String,
+    /// `RunnerChoice::revision` as it was shown. Missing, or no longer the one of the PC: 409
+    /// `recipe_changed`, and nothing starts.
+    #[serde(default)]
+    pub revision: Option<String>,
     /// The human said yes to `RunnerChoice::confirm`.
     #[serde(default)]
     pub confirmed: bool,

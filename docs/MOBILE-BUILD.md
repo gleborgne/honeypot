@@ -72,8 +72,14 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
 - Pairing: 6 digits from a secure random source, 2 minutes on a clock that cannot be set back, one use, dead after
   5 wrong tries in all, constant-time comparison. No window open: `pairing_closed`, and nothing is counted.
 - Revoking refuses the phone and closes its WebSockets at once, even if the list cannot be written: the removal is
-  then tried again. A call that had not reached the service yet is refused. Pairing and revoking write
-  `DevicePaired` and `DeviceRevoked` in the global journal, the second once the phone is out of the file.
+  then tried again. Pairing and revoking write `DevicePaired` and `DeviceRevoked` in the global journal, the
+  second once the phone is out of the file.
+- Every change a phone asks of the service goes through `Pc` (`pc.rs`), which checks right before it leaves that the
+  phone is still paired and its door still open. A call of several changes stops at the first one refused:
+  `not_paired` for a revoked phone; for a closing door `service_down`, or `not_confirmed` when an earlier change was
+  done.
+- `POST /api/unpair` leaves the cookie, which opens nothing any more. Clearing it in a late answer would erase the
+  cookie of a tab that paired again meanwhile.
 - "Always allow" does not exist. What cannot be undone, what ends a run for good (stop after a failure, changes
   asked at a gate that has no `on_reject`, `cancel` of a task), and a review followed by a push, a pull request or a
   command (a reply to a question of the recipe too), has a `Confirm` (for `cancel`, the page words it and sends `confirmed`); without `confirmed` the server answers 409 `confirmation_required`. The server
@@ -81,7 +87,12 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
 - An answer is recorded with the phone it came from.
 - Second answer: 409 `already_answered` with who and when.
 - The same `key` twice from one phone does the thing once and gives the same answer. The body must be the same,
-  byte for byte, on the same route: otherwise 409 `key_reused`. A failure after something was done keeps its key.
+  byte for byte, on the same route: otherwise 409 `key_reused`. A failure after something was done (`not_confirmed`, `partly_sent`)
+  keeps its key: what is sent next needs a new one.
+- `phones.json`, `api-token` and `tailscale-entry.json` are trusted only if nobody else could write them. On Unix the
+  service takes the data folder back at start, before it reads anything there: others may not write in it, nor open
+  `global/`. What they could write until then is set aside as `<name>.untrusted`: the phones pair again, the
+  token is new.
 - A listener holds 128 connections (16 per address on the LAN). The head of a request has 10 s, its body 10 s, or
   5 minutes from a paired phone. A connection lives 10 minutes, a WebSocket as long as it likes.
 - Headers of every answer: strict `Content-Security-Policy` (`default-src 'none'`, own files only, `blob:` for
@@ -89,7 +100,10 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   `Cache-Control: no-store`.
 - While an agent works again on what there is to review, `ReviewPart.seen` is `null` and an approval is
   refused with 409 `code_changed`: read the request again.
-- Never in an answer: a path of the PC outside the text written by agents, the token of the local API.
+- Never in an answer: a path of the PC outside the text written by agents, the token of the local API. The gateway
+  asks the service which folders the PC has (`GET /folders`), at most once a call, and leaves only the last name of a
+  path in one of them; a path with a drive letter or on another machine is always cut. `/home/v1/users` stays whole
+  when it is in none of them. The service does not say: every absolute path is cut.
 
 ## What a phone may approve
 
@@ -98,18 +112,30 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
 - Commands: the names of programs are normalised before they are judged. Code that cannot be read (a script given
   to a shell, an encoded command) asks for the confirmation. A plain unknown command does not, but the Board offers
   "Allow" only for commands understood in full as harmless.
-- "Allow" means once. When the agent offers only "always", HoneyPot refuses for it and the thread says so.
+- Git commands that lose work ask for the confirmation: `reset --hard`, `clean`, `checkout -- <path>`, `restore`,
+  `stash drop`, `branch -D`… In doubt (`checkout src`: a branch or a folder?), it is asked.
+- "Allow" means once. When the agent offers only "always", HoneyPot refuses for it and the thread says so. An answer is
+  never turned into one that lasts: an agent (ACP) that has no "refuse once" gets a cancelled request.
+- Codex may ask for a whole folder until the end of its session. The phone shows which one, and can only refuse:
+  409 `only_on_pc` on an "allow".
 - Code: an answer to a review, or to a question of the recipe, sends back the `seen` it was shown. The engine compares
   it while it holds the answer, and also checks that the run still waits at that gate: otherwise 409 `code_changed`.
   Changes that cannot be read cannot be approved.
-- Changes the person made by hand are listed in the review. When a refusal puts them aside, it needs `confirmed`.
+- An answer to a gate and an agent of the run that goes back to work exclude each other: whichever comes second sees
+  what the first one did.
+- Changes the person made by hand are listed in the review. When a refusal puts them aside, it needs `confirmed`: all
+  those the return to the checkpoint would remove, also the ones made before the gate opened again (`leaves_code`).
 - Starting a task: `RunnerChoice.confirm` says what the recipe does before its first human gate, when it cannot be
   undone. Without `confirmed`: 409 `confirmation_required`, and nothing is created.
+- What starts is what was shown: `RunnerChoice.revision` goes back with the start. It covers the recipe, those it calls
+  and the agents. Another one now, or none sent: 409 `recipe_changed`, and nothing is created. The service compares it
+  again with the very plan it starts.
 - `control` names the run (`TaskView.execution`). Another run is there now: 409 `state_changed`.
 - A recipe that goes on with `run_checks` asks for no confirmation, on purpose. It runs the project's own checks, which
   its agents run all the time without asking; the phone can neither choose nor change them. A question there would
   teach people to say yes without reading.
-- `not_confirmed` on a message: its images left, its text did not. Do not send it all again; read the thread.
+- `partly_sent` on a message: its images left, its text did not. Send the text alone. `not_confirmed`, on any write:
+  nobody knows how it ended. Do not send it again; read the thread.
 
 ## Desktop routes (local API, `/api/v1`)
 
@@ -125,7 +151,10 @@ What the gateway reads and says besides, on the same local API:
 
 | Route | Body → answer |
 |---|---|
-| `GET /projects/{project}/launch-effects` | → for each recipe, what it does before its first human gate |
+| `GET /projects/{project}/launch-effects` | → for each recipe and each `agent:<name>`: `revision`, and `actions`, what it does before its first human gate or when that gate fails |
+| `POST /projects/{project}/tasks/{task}/executions` | takes `revision`, the one that was shown; 409 `recipe_changed` |
+| `GET /executions/{execution}/review` | `leaves_code`: the hand edits a refusal would take out of the code |
+| `GET /folders` | → the folders of the PC a phone must not read about: data, configuration, projects, home |
 | `GET /requests/{request}/answer` | → who answered, from which phone, however old |
 | `POST /tasks/{task}/messages` | takes `device`: when the message answers a question, the journal names the phone |
 
@@ -133,9 +162,11 @@ What the gateway reads and says besides, on the same local API:
 never changes the channels. A channel that cannot open is tried again every 10 s (30 s for Tailscale).
 
 Turning Tailscale on runs `tailscale serve --bg --https=7443 http://127.0.0.1:7421`. Before that, the entry is
-written down in `tailscale-entry.json` (global data folder). Turning it off removes the entry only if it is written
-there and is still exactly what HoneyPot set; one the person made is used and never removed, one changed since is
-left. An address `7443` used by something else is left alone (`tailscale_failed`). A removal that fails shows
+written down in `tailscale-entry.json` (global data folder) as `creating`; once Tailscale said it was added, as
+`ours`. Turning it off removes the entry only if it is `ours` and still exactly what HoneyPot set; one the person made
+is used and never removed, one changed since is left. A `creating` one left by a crash or a failure is settled by
+looking at the status: absent, it is forgotten; present, nobody knows who added it, so it stays, with a warning in
+the log. An address `7443` used by something else is left alone (`tailscale_failed`). A removal that fails shows
 `on: false` with `tailscale_failed`; it is tried again every 30 s, at the next start, and on
 `PUT /mobile {"tailscale": false}`. Nothing else waits for a command of Tailscale. The entry stays when the service
 stops: it leads nowhere until it is back. HTTPS on Tailscale publishes the name of the PC in a public log: the desktop app

@@ -8,17 +8,20 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::Response;
+use honeypot_mobile::private_file;
 
 use crate::AppState;
 use crate::error::ApiError;
 
-/// Reads the existing token, or creates a new one (random, 2 × UUID v4).
+/// Reads the existing token, or creates a new one (random, 2 × UUID v4). One that another account
+/// of the machine could have written is not used: whoever wrote it would know it.
 pub fn load_or_create_token(path: &Path) -> io::Result<String> {
-    match fs::read_to_string(path) {
-        Ok(token) if !token.trim().is_empty() => return Ok(token.trim().to_owned()),
-        Ok(_) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+    if let Some(bytes) = private_file::read(path)? {
+        let token = String::from_utf8(bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if !token.trim().is_empty() {
+            return Ok(token.trim().to_owned());
+        }
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -28,21 +31,8 @@ pub fn load_or_create_token(path: &Path) -> io::Result<String> {
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
-    fs::write(path, &token)?;
-    restrict_permissions(path)?;
+    private_file::replace(path, token.as_bytes())?;
     Ok(token)
-}
-
-#[cfg(unix)]
-fn restrict_permissions(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-}
-
-#[cfg(not(unix))]
-fn restrict_permissions(_path: &Path) -> io::Result<()> {
-    // On Windows, %LOCALAPPDATA% is already restricted to the user.
-    Ok(())
 }
 
 /// Middleware: requires `Authorization: Bearer <token>`.
@@ -126,13 +116,35 @@ pub fn check_origin(headers: &HeaderMap) -> Result<(), ApiError> {
 mod tests {
     use super::*;
 
+    /// As the start of the service leaves it, whatever the umask.
+    fn data_folder() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        private_file::claim(dir.path(), private_file::Others::MayRead).unwrap();
+        dir
+    }
+
     #[test]
     fn token_is_created_once_then_reused() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = data_folder();
         let path = dir.path().join("api-token");
         let first = load_or_create_token(&path).unwrap();
         assert_eq!(first.len(), 64);
         assert_eq!(load_or_create_token(&path).unwrap(), first);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_token_others_could_write_is_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = data_folder();
+        let path = dir.path().join("api-token");
+        fs::write(&path, "known by someone else").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o664)).unwrap();
+        let token = load_or_create_token(&path).unwrap();
+        assert_eq!(token.len(), 64);
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(load_or_create_token(&path).unwrap(), token);
     }
 
     #[test]

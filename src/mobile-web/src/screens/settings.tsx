@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { api } from '../api/client';
-import { ApiError } from '../api/http';
+import { ApiError, deviceKey } from '../api/http';
 import { chooseLanguage, useWords, type Lang } from '../i18n/strings';
 import { markForgotten } from '../state/connection';
 import { forgetDrafts } from '../state/draft';
@@ -35,11 +35,14 @@ export function Settings() {
       button: t('confirm.forget_button'),
     });
     if (!yes) return;
+    const used = deviceKey();
     try {
       await api.unpair();
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'not_paired')) return setProblem(failure(words, error as Error));
     }
+    // Another tab paired again meanwhile: that pairing stays.
+    if (deviceKey() !== used && deviceKey() !== null) return;
     forgetData();
     forgetDrafts();
     markForgotten();

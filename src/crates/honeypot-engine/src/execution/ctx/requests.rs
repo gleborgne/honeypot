@@ -14,6 +14,7 @@ use crate::slot::AgentSlot;
 use crate::sync::lock;
 use crate::tools::AgentId;
 
+use super::gates::GateHold;
 use super::{ExecutionCtx, Pending, PendingTx, ReviewWords};
 
 /// What a human is asked.
@@ -101,6 +102,7 @@ impl ExecutionCtx {
     /// When `request` is that of a `human_gate`: what the answer needs to know about the code.
     fn leave_gate(
         &self,
+        hold: &GateHold<'_>,
         request: &RequestId,
         answer: &HumanAnswer,
         words: ReviewWords,
@@ -120,7 +122,7 @@ impl ExecutionCtx {
         // A run that stops needs nothing of it, and stays possible when git does not answer.
         match gate {
             Some((step, review)) if *answer != HumanAnswer::Abort => {
-                self.close_gate(request, &step, review, words, from_device)
+                self.close_gate(hold, request, &step, review, words, from_device)
             }
             _ => Ok(()),
         }
@@ -135,9 +137,10 @@ impl ExecutionCtx {
         words: ReviewWords,
         device: Option<DeviceRef>,
     ) -> Result<(), EngineError> {
-        // One answer at a time: the code is looked at before the answer is accepted.
-        let _answering = lock(&self.answering);
-        self.leave_gate(request, &answer, words, device.is_some())?;
+        // From the look at the code to the answer in the journal: one answer at a time, and no
+        // agent goes back to work in between.
+        let hold = self.hold_gate();
+        self.leave_gate(&hold, request, &answer, words, device.is_some())?;
         let mut pending = lock(&self.pending);
         match pending.get(request).map(|p| &p.tx) {
             None => return Err(EngineError::UnknownRequest(request.clone())),

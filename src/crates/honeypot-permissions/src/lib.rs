@@ -34,6 +34,7 @@ pub mod risks;
 use std::path::{Component, Path, PathBuf};
 
 use honeypot_config::model::{PermissionMode, PermissionPolicy, PermissionRule, WORKSPACE_PATTERN};
+use honeypot_core::FOLDER_GRANT;
 use serde_json::Value;
 
 use crate::commands::Dialect;
@@ -218,7 +219,7 @@ fn is_shell(program: &str) -> bool {
 /// The categories `tool` called with `input` touches. Empty: unknown tool.
 pub fn categorize(tool: &str, input: &Value) -> Vec<Touch> {
     let mut touches = Vec::new();
-    if EDIT_TOOLS.contains(&tool) {
+    if EDIT_TOOLS.contains(&tool) || tool == FOLDER_GRANT {
         let path = PATH_FIELDS.iter().find_map(|f| str_field(input, f));
         touches.push(Touch {
             category: Category::EditFiles,

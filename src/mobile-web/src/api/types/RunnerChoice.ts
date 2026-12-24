@@ -9,4 +9,9 @@ id: string, name: string, description: string,
 /**
  * To ask before starting with it; the body then carries `confirmed`.
  */
-confirm: Confirm | null, };
+confirm: Confirm | null, 
+/**
+ * What it is made of now. Sent back as is with a start: the human says yes to what they were
+ * shown.
+ */
+revision: string, };

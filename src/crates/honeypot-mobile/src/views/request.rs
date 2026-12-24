@@ -251,7 +251,10 @@ fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> 
                 "mobile_gateway.choice.changes",
                 true,
                 code.confirm_changes(if effects.reject_ends {
-                    Some(effects::confirm_end("mobile_gateway.confirm.end"))
+                    Some(effects::confirm_end_or(
+                        &effects.rejected,
+                        "mobile_gateway.confirm.end",
+                    ))
                 } else {
                     effects::confirm(&effects.rejected, "mobile_gateway.confirm.changes")
                 }),

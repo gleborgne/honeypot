@@ -13,6 +13,7 @@ use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::phones::{known_phones, new_phone};
 
+mod changes;
 mod channels;
 mod devices;
 mod dialogs;
@@ -39,10 +40,14 @@ pub struct PhonesState {
     load_error: Option<String>,
     /// Why the last change was refused.
     error: Option<String>,
-    /// A change is on its way.
+    /// A code or a phone is being changed.
     busy: bool,
-    /// Counts the changes: a status read before one of them is out of date when it arrives.
-    generation: u64,
+    /// The switch of a network waits for its answer: Tailscale may take long.
+    switching_tailscale: bool,
+    switching_lan: bool,
+    /// Count the changes that left and came back: see `stamp`.
+    started: u64,
+    finished: u64,
     /// The network picked for the next pairing.
     choice: Option<MobileChannel>,
     /// The phones paired when the open window appeared.

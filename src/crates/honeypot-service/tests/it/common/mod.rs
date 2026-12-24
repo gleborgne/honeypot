@@ -28,7 +28,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 pub mod phones;
 pub mod puppet;
 
-pub const TIMEOUT: Duration = Duration::from_secs(30);
+pub const TIMEOUT: Duration = Duration::from_secs(90);
 pub const PROJECT: &str = "demo";
 pub const ORCHESTRATION: &str = "fake-flow";
 

@@ -312,7 +312,7 @@ pub(crate) fn hand_over(
 fn half_sent(refusal: &ApiError) -> ApiError {
     let detail = &refusal.message;
     ApiError::conflict(
-        "not_confirmed",
+        "partly_sent",
         format!("the images were sent, not the text: {detail}"),
     )
 }
@@ -373,5 +373,18 @@ async fn deliver(
         Ok(()) => Ok(written),
         Err(refusal) if ahead => Err(half_sent(&refusal)),
         Err(refusal) => Err(refusal),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_whose_images_left_alone_says_so_and_why() {
+        // Not `not_confirmed`: here, it is known what was sent.
+        let refusal = half_sent(&ApiError::conflict("already_answered", "too late"));
+        assert_eq!(refusal.code, "partly_sent");
+        assert!(refusal.message.contains("too late"), "{}", refusal.message);
     }
 }

@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use honeypot_config::ResolvedOrchestration;
-use honeypot_config::model::{ActionKind, ExitCondition, OnError, OnReject};
+use honeypot_config::model::{ActionKind, ExitCondition, GateKind, OnError, OnReject};
 use honeypot_config::resolve::ResolvedStep;
-use honeypot_core::answered::{AnswerEffects, OutwardAction};
+use honeypot_config::{ResolvedOrchestration, SINGLE_AGENT_PREFIX};
+use honeypot_core::answered::{AnswerEffects, LaunchEffects, OutwardAction};
 use honeypot_core::projection::PendingKind;
 use honeypot_core::{HumanRequestKind, RequestId};
 
@@ -45,19 +45,26 @@ pub async fn get(
         .ok_or_else(|| ApiError::internal(format!("step {} is not in the recipe", pending.step)))
 }
 
-/// `GET /projects/{project}/launch-effects`: for each recipe of the project. One that cannot be
-/// read is left out: what it does is not known.
+/// `GET /projects/{project}/launch-effects`: for each recipe of the project, and for each of its
+/// agents alone. One that cannot be read is left out: it could not start either.
 pub async fn of_launches(
     State(state): State<AppState>,
     Path(project): Path<String>,
-) -> ApiResult<Json<BTreeMap<String, Vec<OutwardAction>>>> {
+) -> ApiResult<Json<BTreeMap<String, LaunchEffects>>> {
     let catalog = state.core.catalog();
     check_project(&catalog, Some(&project))?;
     let id = project_id(project.clone());
     let recipes = catalog.orchestrations_for(Some(&project)).into_keys();
-    let known = recipes.filter_map(|name| {
-        let plan = resolve(&catalog, &id, name).ok()?;
-        Some((name.to_owned(), of_launch(&plan.root.steps)))
+    let agents = catalog.agents_for(Some(&project)).into_keys();
+    let names = (recipes.map(str::to_owned))
+        .chain(agents.map(|name| format!("{SINGLE_AGENT_PREFIX}{name}")));
+    let known = names.filter_map(|name| {
+        let plan = resolve(&catalog, &id, &name).ok()?;
+        let effects = LaunchEffects {
+            revision: plan.revision(),
+            actions: of_launch(&plan.root.steps),
+        };
+        Some((name, effects))
     });
     Ok(Json(known.collect()))
 }
@@ -77,14 +84,18 @@ fn of_step(steps: &[ResolvedStep], path: &str) -> Option<AnswerEffects> {
     let mut map = Map::default();
     map.add(steps, "", &[], None, None);
     let place = map.places.iter().find(|place| place.path == path)?;
+    let mut next = place.leaves_to.clone();
+    next.extend(place.reply_fails);
+    let rejected = match place.rejected {
+        Rejected::GoesTo(node) => Some(node),
+        Rejected::Ends | Rejected::NotAGate => None,
+    };
+    let rejected: Vec<usize> = rejected.into_iter().chain(place.reject_fails).collect();
     Some(AnswerEffects {
         again: map.reached(&[place.enter]),
-        next: map.reached(&place.leaves_to),
+        next: map.reached(&next),
         reject_ends: place.rejected == Rejected::Ends,
-        rejected: match place.rejected {
-            Rejected::GoesTo(node) => map.reached(&[node]),
-            Rejected::Ends | Rejected::NotAGate => Vec::new(),
-        },
+        rejected: map.reached(&rejected),
     })
 }
 
@@ -98,9 +109,12 @@ struct Map {
 #[derive(Default)]
 struct Node {
     does: Vec<OutwardAction>,
-    /// The human is asked here: nothing after it runs without them.
+    /// The human is asked here: nothing in `to` runs without them.
     asks: bool,
     to: Vec<usize>,
+    /// Where a failure jumps by itself, before the human is asked as well: a gate first writes
+    /// the documents it shows.
+    fails: Option<usize>,
 }
 
 struct Place {
@@ -109,6 +123,9 @@ struct Place {
     /// Once the step is done or skipped.
     leaves_to: Vec<usize>,
     rejected: Rejected,
+    /// Where the run goes when the words of a reply, or of a refusal, cannot be written.
+    reply_fails: Option<usize>,
+    reject_fails: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -151,10 +168,17 @@ impl Map {
             let mut to = leaves_to.clone();
             let path = format!("{prefix}{}", step.id());
             let mut rejected = Rejected::NotAGate;
+            let fails = match on_error(step) {
+                OnError::Goto(target) => Some(self.target(&lists, target)),
+                OnError::Retry(_) | OnError::AskHuman => None,
+            };
+            let (mut reply_fails, mut reject_fails) = (None, None);
             match step {
                 ResolvedStep::Agent(_) | ResolvedStep::Supervised(_) => {}
                 ResolvedStep::HumanGate(gate) => {
                     self.nodes[enter].asks = true;
+                    reject_fails = fails;
+                    reply_fails = fails.filter(|_| gate.kind == GateKind::Question);
                     rejected = match &gate.on_reject {
                         OnReject::Abort => Rejected::Ends,
                         OnReject::Goto(target) => Rejected::GoesTo(self.target(&lists, target)),
@@ -187,6 +211,8 @@ impl Map {
                     // The loop around is checked after the whole sub-recipe, not after its steps.
                     let end = self.node();
                     self.nodes[end].to = leaves_to.clone();
+                    // It fails after its last step when one of its documents is missing.
+                    self.nodes[end].fails = fails;
                     let first = self.nodes.len();
                     // A `goto` cannot leave a sub-recipe: it fails there.
                     self.add(&sub.scope.steps, &format!("{path}."), &[], Some(end), None);
@@ -195,15 +221,15 @@ impl Map {
                     }
                 }
             }
-            if let OnError::Goto(target) = on_error(step) {
-                to.push(self.target(&lists, target));
-            }
             self.nodes[enter].to = to;
+            self.nodes[enter].fails = fails;
             self.places.push(Place {
                 path,
                 enter,
                 leaves_to,
                 rejected,
+                reply_fails,
+                reject_fails,
             });
         }
     }
@@ -233,6 +259,7 @@ impl Map {
                     found.push(*action);
                 }
             }
+            waiting.extend(node.fails);
             if !node.asks {
                 waiting.extend(node.to.iter().rev());
             }
@@ -369,6 +396,49 @@ mod tests {
         assert_eq!(of(recipe.clone(), "ship").next, [Push]);
         assert!(of(recipe.clone(), "ship").again.is_empty());
         assert_eq!(of_step(&steps(recipe), "ok"), None);
+    }
+
+    #[test]
+    fn a_gate_that_fails_may_jump_before_or_after_it_asks() {
+        let mut review = gate("review", json!("abort"));
+        review["on_error"] = json!({ "goto": "ship" });
+        let recipe = |first: &Value| {
+            json!([
+                first,
+                gate("other", json!("abort")),
+                action("ship", "run_command")
+            ])
+        };
+        // Its documents cannot be written: nobody is asked.
+        assert_eq!(of_launch(&steps(recipe(&review))), [RunCommand]);
+        let behind = json!([
+            gate("first", json!("abort")),
+            review,
+            action("ship", "git_push")
+        ]);
+        assert_eq!(of(behind, "first").next, [Push]);
+
+        // An approval writes nothing. The words of a refusal may not be written.
+        let answered = of(recipe(&review), "review");
+        assert!(answered.next.is_empty() && answered.reject_ends);
+        assert_eq!(answered.rejected, [RunCommand]);
+        review["kind"] = json!("question");
+        assert_eq!(of(recipe(&review), "review").next, [RunCommand]);
+        // It asks what to do when it fails.
+        review["on_error"] = json!("ask_human");
+        assert!(of_launch(&steps(recipe(&review))).is_empty());
+    }
+
+    #[test]
+    fn a_sub_recipe_may_fail_after_its_last_step() {
+        let mut ship = sub("ship", json!([gate("ok", json!("abort"))]));
+        ship["on_error"] = json!({ "goto": "push" });
+        let recipe = json!([
+            ship,
+            gate("last", json!("abort")),
+            action("push", "git_push")
+        ]);
+        assert_eq!(of(recipe, "ship.ok").next, [Push], "without its documents");
     }
 
     #[test]

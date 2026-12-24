@@ -25,6 +25,9 @@ pub struct ReviewCode {
     pub puts_aside: bool,
     /// What changed since the review began to wait, by repository.
     pub hand_edits: Vec<RepoEdits>,
+    /// All that asking for corrections takes out of the code: these edits, and those made
+    /// before the review opened again. Empty when the code stays.
+    pub leaves_code: Vec<RepoEdits>,
     pub last_review: Option<LastReview>,
 }
 
