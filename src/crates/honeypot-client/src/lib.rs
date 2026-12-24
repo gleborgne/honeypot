@@ -21,6 +21,7 @@ pub mod description;
 pub mod facts;
 pub mod groups;
 pub mod http;
+pub mod launch_preview;
 pub mod lifecycle;
 pub mod mock;
 pub mod places;
@@ -79,6 +80,9 @@ pub use honeypot_core::MessageDelivery;
 pub use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
 pub use honeypot_core::{
     AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange, SlashCommand,
+};
+pub use launch_preview::{
+    LaunchPreview, LaunchPreviewClient, LaunchProblem, LaunchQuestion, LaunchRepo,
 };
 pub use lifecycle::{
     AgentRole, ExecutionSummary, LifecycleClient, QueueReason, QueuedStep, QuotaState, StepAgent,

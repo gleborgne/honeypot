@@ -15,9 +15,11 @@
 //! - [`schema`]: the JSON schemas published for editor autocompletion.
 //! - [`writer`]: writes the root folder from the app (atomic, validated, hash-checked).
 //! - [`usage`]: what refers to an agent or orchestration ("used by").
+//! - [`launch_plan`]: the steps of a resolved orchestration, and where it can end early.
 //! - [`templates`]: starting points for new agents and orchestrations.
 
 pub mod effort;
+pub mod launch_plan;
 pub mod loader;
 pub mod model;
 pub mod resolve;

@@ -76,7 +76,7 @@ impl TaskCard {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WorkMode {
     #[default]
     Worktree,
@@ -101,6 +101,8 @@ pub struct LaunchOptions {
     pub repos: Vec<String>,
     /// Another model and effort for this run, when one agent does the work; `None`: its own.
     pub engine: Option<EngineChoice>,
+    /// The human chose to end this run at a review, before steps certain to fail.
+    pub end: Option<honeypot_core::LaunchEnd>,
 }
 
 /// The model and the effort of an agent; `None` is the default of its harness.

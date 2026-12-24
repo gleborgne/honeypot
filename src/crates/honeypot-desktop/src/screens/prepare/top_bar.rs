@@ -1,11 +1,11 @@
 //! The top of the page: status, launch button, and what keeps the task from starting.
 
 use gpui_kit::*;
-use honeypot_core::ExecutionStatus;
 
-use super::launching::{launch, launcher, pick};
+use super::launching::{launch, launcher, may_launch, pick};
 use crate::app::{Route, Shell};
 use crate::screens::delete_task;
+use crate::screens::launch_checks;
 use crate::screens::pickers::{self, Place};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
@@ -50,7 +50,7 @@ pub(super) fn top_bar(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
         tr("ui.cockpit.launch"),
         BtnKind::Primary,
     ));
-    let go = if task.blocked || shell.prepare.starting {
+    let go = if task.blocked || shell.prepare.starting || !may_launch(shell, task) {
         disabled(go)
     } else {
         let task = task.clone();
@@ -95,20 +95,7 @@ pub(super) fn top_bar(shell: &Shell, task: &BoardTask, cx: &mut Context<Shell>) 
 
 /// "Waits for the end of Export CSV": why the launch button is off.
 pub(super) fn blocked(shell: &Shell, task: &BoardTask) -> Option<Div> {
-    if !task.blocked {
-        return None;
-    }
-    let names: Vec<String> = task
-        .depends_on
-        .iter()
-        .filter_map(|id| shell.store.board_task(id))
-        .filter(|t| t.status != Some(ExecutionStatus::Succeeded) && t.closed_at.is_none())
-        .map(|t| t.title.clone())
-        .collect();
-    Some(note(
-        AppIcon::StateWaitingSlot,
-        trf("ui.calm.sheet.blocked_by", &[("task", names.join(", "))]),
-    ))
+    launch_checks::waits_for(shell, task).map(|text| note(AppIcon::StateWaitingSlot, text))
 }
 
 pub(super) fn note(mark: AppIcon, text: SharedString) -> Div {

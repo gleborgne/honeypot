@@ -86,6 +86,7 @@ fn errors_are_kept_and_retried() {
     }
     impl TaskAttachmentClient for MockDown {}
     impl PlacesClient for MockDown {}
+    impl LaunchPreviewClient for MockDown {}
     impl ConversationClient for MockDown {}
     impl SignInClient for MockDown {}
     impl crate::board::BoardClient for MockDown {}
