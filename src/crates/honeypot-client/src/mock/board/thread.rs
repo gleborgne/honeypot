@@ -64,14 +64,21 @@ pub(super) fn sample_thread() -> Vec<(TaskId, ThreadEntry)> {
             126,
             json!({ "kind": "agent_message", "from": from("chantier"),
                 "text": "Le lot 4 est fini. La relecture a trouvé une erreur, elle est corrigée. \
-                         Les lots 5 et 6 démarrent." }),
+                         Les lots 5 et 6 démarrent.\n\n\
+                         ### Ce qui a changé\n\n\
+                         - **Page programme :** deux requêtes sur trois ont disparu, et la page \
+                         s'affiche avant que la dernière soit finie.\n\
+                         - **Menu :** ses requêtes sont regroupées dans `src/menu/loader.ts`, le \
+                         reste du site ne change pas." }),
         ),
         entry(
             9,
             124,
             json!({ "kind": "document", "name": "compte-rendu-lot-4", "document_kind": "report",
                 "title": "Compte rendu du lot 4",
-                "summary": "Deux requêtes sur trois ont disparu de la page programme.",
+                "summary": "Deux requêtes sur trois ont disparu de la page programme. Le menu \
+                            demande ses données en une fois, et la page s'affiche avant la \
+                            dernière réponse.",
                 "version": 1,
                 "by": { "by": "agent", "execution": exec, "agent": "lot-4-correction" } }),
         ),

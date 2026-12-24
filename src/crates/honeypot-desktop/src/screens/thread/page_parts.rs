@@ -53,7 +53,11 @@ pub(super) fn agent_state(shell: &Shell, agent: &AgentRef) -> Option<AgentState>
         .map(|row| row.state)
 }
 
+/// The narrowest piece of a progress, when the line has to give up some room.
+const SEGMENT_MIN: f32 = 6.;
+
 /// The pieces of a progress, side by side. `soft`: what is done but not verified is lighter.
+/// They keep their width, unless the caller lets the line shrink.
 pub(super) fn segment_line(segments: &[Segment], width: f32, soft: bool) -> Div {
     let mut line = div().flex().flex_none().gap_1();
     for segment in segments {
@@ -66,7 +70,14 @@ pub(super) fn segment_line(segments: &[Segment], width: f32, soft: bool) -> Div 
             Segment::Todo => c(theme::BORDER_STRONG),
             Segment::Dropped => c(theme::TEXT_SUBTLE).opacity(0.7),
         };
-        line = line.child(div().w(px(width)).h(px(8.)).rounded_full().bg(color));
+        line = line.child(
+            div()
+                .w(px(width))
+                .min_w(px(SEGMENT_MIN))
+                .h(px(8.))
+                .rounded_full()
+                .bg(color),
+        );
     }
     line
 }

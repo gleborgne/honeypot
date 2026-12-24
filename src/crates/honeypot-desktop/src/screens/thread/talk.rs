@@ -66,6 +66,12 @@ fn stack() -> Div {
     div().flex().flex_col().items_start().min_w_0().gap_1p5()
 }
 
+/// The place of a bubble or of a card: it takes the width of its words, never more than the page
+/// has. Straight in a `stack`, a long line would push it out of a small window.
+fn fitted(content: impl IntoElement) -> Div {
+    div().flex().w_full().min_w_0().child(content)
+}
+
 /// Something said to the human: the sign of who speaks, the name and the time, then the bubble.
 fn to_you(sign: AppIcon, who: impl IntoElement, content: impl IntoElement) -> Div {
     div()
@@ -87,7 +93,7 @@ fn to_you(sign: AppIcon, who: impl IntoElement, content: impl IntoElement) -> Di
                 .bg(c(theme::SURFACE_MUTED))
                 .child(icon_colored(sign, ICON_SMALL, theme::TEXT_STRONG_MUTED)),
         )
-        .child(stack().flex_1().child(who).child(content))
+        .child(stack().flex_1().child(who).child(fitted(content)))
 }
 
 /// Something the human said, at right.
@@ -264,7 +270,7 @@ pub(super) fn block_view(
                 .children(source.filter(|s| !s.is_empty()).map(|s| quote("source", s)));
             match by {
                 Actor::Human => from_you(said(tr("ui.thread.you").into(), &stamp))
-                    .child(content)
+                    .child(fitted(content).justify_end())
                     .into_any_element(),
                 Actor::Concierge => to_you(
                     AppIcon::Concierge,
@@ -369,7 +375,8 @@ fn human(
     };
     let mut column = from_you(said(who.into(), stamp));
     if !text.is_empty() {
-        column = column.child(bubble(true).child(selectable(format!("say-{id}"), text)));
+        column = column
+            .child(fitted(bubble(true).child(selectable(format!("say-{id}"), text))).justify_end());
     }
     if !files.is_empty() {
         let mut row = div().flex().flex_wrap().justify_end().gap_2();
@@ -432,6 +439,7 @@ fn document_card(
             .items_center()
             .gap(px(14.))
             .max_w(px(text_width()))
+            .min_w_0()
             .px_4()
             .py_3()
             .rounded(theme::radius())
@@ -520,6 +528,7 @@ fn question(
         )
         .children((!rest.is_empty()).then(|| {
             div()
+                .w_full()
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(markdown(SharedString::from(format!("ask-{id}")), rest).selectable(true))
         }))

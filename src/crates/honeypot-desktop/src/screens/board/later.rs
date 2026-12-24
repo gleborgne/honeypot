@@ -150,6 +150,9 @@ fn draft(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
     )
 }
 
+/// Room for the words of a proposal. With less, its buttons go under them.
+const PROPOSAL_TEXT_MIN: f32 = 260.;
+
 /// A task an agent proposes: why, and "make it a task". The board and the thread share it.
 pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
     let DecisionBody::TaskProposal {
@@ -228,12 +231,12 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
     let project = linked(&decision.project)
         .first()
         .map(|_| mono_label(decisions::project_label(decision)));
-    div()
+    let words = div()
         .flex()
+        .flex_1()
+        .min_w(px(PROPOSAL_TEXT_MIN))
         .items_center()
         .gap(px(14.))
-        .px(px(18.))
-        .py_3()
         .child(
             div()
                 .flex_none()
@@ -269,7 +272,16 @@ pub fn proposal_view(decision: &Decision, cx: &mut Context<Shell>) -> Div {
                         .child(description.trim().to_owned())
                 }))
                 .child(muted(by)),
-        )
+        );
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(14.))
+        .gap_y_2()
+        .px(px(18.))
+        .py_3()
+        .child(words)
         .child(
             div()
                 .flex()

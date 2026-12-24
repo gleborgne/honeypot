@@ -271,6 +271,9 @@ fn place(shell: &mut Shell, scroll: &ScrollHandle, blocks: usize, reading: bool)
     }
 }
 
+/// Room for "step 3 of 7" and its pieces. With less, the buttons go on a line of their own.
+const STANDS_MIN: f32 = 200.;
+
 /// "≈ 55 %", the pieces, what they mean; at the right, what the human can do on the run.
 fn progress(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
     let segments = model::task_segments(row);
@@ -279,17 +282,17 @@ fn progress(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
             .w(px(200.))
             .child(progress_bar(row.done, theme::SUCCESS))
     } else {
+        // The pieces get narrower before the buttons go under them.
         segment_line(&segments, 34., false)
+            .flex_shrink_1()
+            .min_w_0()
     };
-    div()
+    let stands = div()
         .flex()
+        .flex_1()
+        .min_w(px(STANDS_MIN))
         .items_center()
         .gap(px(18.))
-        .flex_none()
-        .px(px(SIDE))
-        .py(px(12.))
-        .border_b_1()
-        .border_color(c(theme::BORDER))
         .child(
             div()
                 .flex_none()
@@ -305,7 +308,19 @@ fn progress(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Div {
                 .truncate()
                 .text_color(c(theme::TEXT_STRONG_MUTED))
                 .child(model::task_summary(row)),
-        )
+        );
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(18.))
+        .gap_y_2()
+        .flex_none()
+        .px(px(SIDE))
+        .py(px(12.))
+        .border_b_1()
+        .border_color(c(theme::BORDER))
+        .child(stands)
         .children(actions(shell, row, cx))
 }
 

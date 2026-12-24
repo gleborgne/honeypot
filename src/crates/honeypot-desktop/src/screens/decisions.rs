@@ -544,6 +544,7 @@ pub fn review_notice(decision: &Decision) -> Option<Div> {
     Some(if rule.is_blocked() {
         div()
             .flex()
+            .w_full()
             .gap_1p5()
             .text_color(c(theme::DANGER))
             .child(div().pt(px(2.)).flex_none().child(icon_colored(
