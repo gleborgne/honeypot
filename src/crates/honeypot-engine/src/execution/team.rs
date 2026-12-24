@@ -5,6 +5,7 @@
 //! stopping an agent stops its descendants.
 
 mod rights;
+pub(crate) mod runs_on;
 mod spawn;
 #[cfg(test)]
 mod tests;

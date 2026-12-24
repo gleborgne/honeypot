@@ -20,6 +20,7 @@ fn registered(agent: &str, parent: Option<&str>) -> ExecutionEvent {
         prompt: None,
         optional: false,
         early_result: false,
+        runs_on: Default::default(),
     }
 }
 

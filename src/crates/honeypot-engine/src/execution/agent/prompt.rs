@@ -7,12 +7,34 @@ use crate::artifacts::{HUMAN_FEEDBACK_MD, TASK_MD};
 
 use crate::execution::ctx::{ExecutionCtx, Scope};
 
+use crate::execution::team::Crew;
+
 use super::toolset::shows_its_plan;
 
 /// Told to every agent of a recipe that ends with a push or a pull request: only the commits
 /// leave the machine.
 const COMMIT_NOTE: &str = "If you change files, commit your work on this branch before the end: \
      this recipe publishes the commits, and does not see the rest.";
+
+/// Told to an agent that may create others, whatever its skills and its notes say: an agent
+/// started elsewhere is seen by nobody, and its result reaches nobody.
+fn other_agents_note(crew: &Crew) -> String {
+    let mut out = "## Other agents\n\nWhen the human or your work calls for another agent, \
+         create it with `spawn_agent`: the human sees it, and you are woken up with its result."
+        .to_owned();
+    if !crew.recipe {
+        out.push_str(
+            " For an agent of another brand or model (GPT, Gemini…), give `harness` and `model`: \
+             `list_agents` says what exists here.",
+        );
+    }
+    out.push_str(
+        " Never start one with a command (`codex exec`, `claude -p`…), a skill or another \
+         application (Orca…): HoneyPot would neither show it nor give you its result. This wins \
+         over a skill or a note that says otherwise.\n\n",
+    );
+    out
+}
 
 /// Does the recipe push the branch or open a pull request, nested recipes included?
 fn publishes(steps: &[ResolvedStep]) -> bool {
@@ -26,13 +48,15 @@ fn publishes(steps: &[ResolvedStep]) -> bool {
     })
 }
 
-/// The prompt of an agent: the task, its inputs and the outputs it must write.
+/// The prompt of an agent: the task, its inputs and the outputs it must write. `crew`: the
+/// agents it may create ([`Crew::open_at`]).
 pub(super) fn build_prompt(
     ctx: &ExecutionCtx,
     scope: &Scope,
     agent: &ResolvedAgent,
     inputs: &[String],
     outputs: &[String],
+    crew: Option<&Crew>,
     extra: Option<&str>,
 ) -> String {
     let task = &ctx.task;
@@ -97,6 +121,9 @@ pub(super) fn build_prompt(
         out.push_str("\n\n");
     }
     out.push_str(&ctx.documents_prompt(shows_its_plan(ctx, agent)));
+    if let Some(crew) = crew {
+        out.push_str(&other_agents_note(crew));
+    }
     if let Some(extra) = extra {
         out.push_str(extra.trim_end());
         out.push('\n');

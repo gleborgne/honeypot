@@ -1,9 +1,9 @@
 //! The [`ToolBackend`] implementation: one method per MCP tool.
 
 use async_trait::async_trait;
-use honeypot_core::{ItemSpec, PermissionDecision};
+use honeypot_core::{ItemSpec, PermissionDecision, RunsOn};
 use honeypot_mcp::{
-    Ack, AgentInfo as McpAgentInfo, AgentMessage, AskHumanRequest, AskHumanResponse,
+    Ack, AgentInfo as McpAgentInfo, AgentMessage, AgentProfile, AskHumanRequest, AskHumanResponse,
     CallerIdentity, ClaimFileRequest, ClaimFileResponse, CompleteStepRequest,
     CreateWorktreeRequest, CreateWorktreeResponse, FailedAgent, IntegrateWorktreeRequest,
     IntegrateWorktreeResponse, ListAgentsRequest, ListAgentsResponse, MergedRepo,
@@ -18,13 +18,14 @@ use honeypot_mcp::{
     WriteNoteRequest,
 };
 
+use crate::permissions::launches::started_agents;
 use crate::tools::{AgentId, AgentMail, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
     answer_text, note_for_human, note_scope, progress_line, published, role_name, status_name,
     unexpected,
 };
-use super::{McpBackend, PERMISSION_DENIED_MESSAGE, caller_of};
+use super::{LAUNCH_DENIED_MESSAGE, McpBackend, PERMISSION_DENIED_MESSAGE, caller_of};
 
 #[async_trait]
 impl ToolBackend for McpBackend {
@@ -88,6 +89,7 @@ impl ToolBackend for McpBackend {
                 },
             });
         }
+        let launches = !started_agents(&req.tool_name, &req.input).is_empty();
         let request = ToolRequest::RequestPermission {
             tool: req.tool_name,
             input: req.input.clone(),
@@ -104,7 +106,11 @@ impl ToolBackend for McpBackend {
             ToolResponse::Permission {
                 decision: PermissionDecision::Deny,
             } => Ok(McpDecision::Deny {
-                message: PERMISSION_DENIED_MESSAGE.to_owned(),
+                message: if launches {
+                    LAUNCH_DENIED_MESSAGE.to_owned()
+                } else {
+                    PERMISSION_DENIED_MESSAGE.to_owned()
+                },
                 interrupt: None,
             }),
             other => Err(unexpected(&other)),
@@ -277,8 +283,20 @@ impl ToolBackend for McpBackend {
         _req: ListAgentsRequest,
     ) -> ToolResult<ListAgentsResponse> {
         match self.call(caller, ToolRequest::ListAgents).await? {
-            ToolResponse::Agents { agents, available } => Ok(ListAgentsResponse {
-                available_profiles: available,
+            ToolResponse::Agents {
+                agents,
+                available,
+                harnesses,
+            } => Ok(ListAgentsResponse {
+                available_profiles: available
+                    .into_iter()
+                    .map(|p| AgentProfile {
+                        name: p.name,
+                        harness: p.harness,
+                        model: p.model,
+                    })
+                    .collect(),
+                available_harnesses: harnesses,
                 agents: agents
                     .into_iter()
                     .map(|a| McpAgentInfo {
@@ -342,6 +360,11 @@ impl ToolBackend for McpBackend {
             items: req.items,
             optional: req.optional,
             early_result: req.early_result,
+            runs_on: RunsOn {
+                harness: req.harness,
+                model: req.model,
+                effort: req.effort,
+            },
         };
         match self.call(caller, request).await? {
             ToolResponse::Spawned {

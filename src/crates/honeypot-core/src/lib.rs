@@ -17,6 +17,7 @@ pub mod launch;
 pub mod models;
 pub mod plan;
 pub mod projection;
+pub mod runs_on;
 pub mod session;
 pub mod stall;
 pub mod status;
@@ -45,6 +46,7 @@ pub use ids::{ChatId, DeviceId, ExecutionId, GroupId, ProjectId, RequestId, Step
 pub use launch::LaunchEnd;
 pub use plan::{PlanStatus, PlanStep};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
+pub use runs_on::RunsOn;
 pub use session::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};
 pub use stall::{StallAlert, StallDetails, StallRule, StallThresholds, stall_alerts};
 pub use status::{AgentRole, AgentRunStatus, ExecutionStatus, KanbanColumn, StepState};
