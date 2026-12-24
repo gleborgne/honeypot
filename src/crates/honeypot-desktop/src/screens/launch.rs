@@ -1,6 +1,8 @@
 //! Launch dialog: projects (when the task covers none), who does it, work mode and repos of a new
 //! execution. Opened by the "Launch" buttons of the board and of the task.
 
+use std::collections::HashSet;
+
 use gpui_kit::*;
 use honeypot_config::single_agent;
 use honeypot_core::{ProjectId, TaskId};
@@ -13,6 +15,26 @@ use honeypot_client::board::BoardTask;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+
+/// The repos a run on `projects` can work in.
+pub fn repos_of(store: &Store, projects: &[ProjectId]) -> Vec<String> {
+    let covered = store.projects.iter().filter(|p| projects.contains(&p.id));
+    covered.flat_map(|p| p.repos.iter().cloned()).collect()
+}
+
+/// What a launch says of its repos, without those left out: none listed means all of them.
+pub fn repos_kept(all: &[String], without: &HashSet<String>) -> Vec<String> {
+    let kept: Vec<String> = all
+        .iter()
+        .filter(|r| !without.contains(*r))
+        .cloned()
+        .collect();
+    if kept.len() == all.len() {
+        Vec::new()
+    } else {
+        kept
+    }
+}
 
 pub struct LaunchDialog {
     pub task: TaskId,
@@ -74,8 +96,7 @@ impl LaunchDialog {
             ask_projects: false,
             options: LaunchOptions {
                 orchestration: recipe.unwrap_or_default(),
-                mode: WorkMode::Worktree,
-                repos: vec![],
+                ..Default::default()
             },
             repos: vec![],
             refusal: None,
@@ -87,12 +108,8 @@ impl LaunchDialog {
 
     fn set_links(&mut self, links: Links, store: &Store) {
         let projects = links.scope(&store.tree);
-        self.repos = store
-            .projects
-            .iter()
-            .filter(|p| projects.contains(&p.id))
-            .flat_map(|p| p.repos.iter().map(|r| (r.clone(), true)))
-            .collect();
+        let repos = repos_of(store, &projects);
+        self.repos = repos.into_iter().map(|repo| (repo, true)).collect();
         // What a project offers is its own: the choice stays when it exists there too.
         self.options.orchestration =
             pickers::chosen(store, &projects, Some(&self.options.orchestration))

@@ -5,14 +5,14 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId};
 
 use super::{NavTarget, Shell};
-use crate::screens::link_picker::{self, mark, picked, size_hint, tree_menu, tree_row};
+use crate::screens::link_picker::{self, foldable, mark, picked, size_hint, tree_menu, tree_row};
 use crate::screens::pickers::menu_title;
 use crate::screens::settings;
 use honeypot_client::Links;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::project_picker::{self, Pick};
+use honeypot_view::project_picker::{self, Pick, Unfolded};
 use honeypot_view::project_tree::Node;
 
 impl Shell {
@@ -183,11 +183,17 @@ impl Shell {
             let name = tr("ui.header.all_projects");
             let all = tree_row("pm-all".into(), 0, AppIcon::NavProjects, name, "", true);
             let all = if chosen.is_empty() { picked(all) } else { all };
-            rows = rows.child(
-                all.on_click(cx.listener(|this, _, window, cx| this.set_project(None, window, cx))),
-            );
+            let all =
+                all.on_click(cx.listener(|this, _, window, cx| this.set_project(None, window, cx)));
+            rows = rows.child(foldable(self, None, all, cx));
         }
-        let lines = project_picker::lines(&store.tree, &store.projects, &chosen, &query);
+        let lines = project_picker::lines(
+            &store.tree,
+            &store.projects,
+            &chosen,
+            &query,
+            Unfolded::Only(&self.picker_unfolded),
+        );
         let nothing = lines.is_empty() && searching;
         for line in lines {
             let hint = match &line.node {
@@ -206,9 +212,10 @@ impl Shell {
             };
             let active = !in_config || !matches!(line.node, Node::Group(_));
             let on = line.pick == Pick::Yes;
-            let row = tree_row(id, line.depth, mark(&line.node), line.name, hint, active);
+            let name = line.name.clone();
+            let row = tree_row(id, 0, mark(&line.node), name, hint, active);
             let row = if on { picked(row) } else { row };
-            rows = rows.child(match line.node {
+            let row = match line.node.clone() {
                 Node::Group(id) if active => {
                     row.on_click(cx.listener(move |this, _, window, cx| {
                         this.set_group(id.clone(), window, cx)
@@ -218,7 +225,8 @@ impl Shell {
                     this.set_project(Some(id.clone()), window, cx)
                 })),
                 _ => row,
-            });
+            };
+            rows = rows.child(foldable(self, Some(&line), row, cx));
         }
         if nothing {
             rows = rows.child(menu_title(tr("ui.pick.none_found")));

@@ -1,6 +1,7 @@
 //! The shell: shared header, navigation, project switcher, event pump and the modal launch dialog.
 //! Each screen lives in `screens/` and only draws its part.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -205,6 +206,8 @@ pub struct Shell {
     pub open_menu: Option<pickers::Menu>,
     /// The search of the menus that show the tree of the groups.
     pub picker_search: Entity<InputState>,
+    /// The groups unfolded in the menu that shows the tree: none when it opens.
+    pub picker_unfolded: HashSet<GroupId>,
     pub sign_in: sign_in::SignInBar,
     pub cockpit: cockpit::CockpitState,
     pub thread: thread::ThreadState,
@@ -272,6 +275,7 @@ impl Shell {
             delete_task: None,
             open_menu: None,
             picker_search: link_picker::search_box(window, cx),
+            picker_unfolded: HashSet::new(),
             sign_in: sign_in::SignInBar::default(),
             cockpit: cockpit::CockpitState::new(window, cx),
             thread: thread::ThreadState::new(cx),

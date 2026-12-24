@@ -4,6 +4,7 @@ use gpui_kit::*;
 
 use crate::app::Shell;
 use crate::screens::description::{self, Incoming, LinkIn};
+use crate::screens::launch;
 use crate::screens::link_picker;
 use crate::screens::pickers::{self, Place};
 use honeypot_client::board::BoardTask;
@@ -55,13 +56,7 @@ pub(super) fn launcher(shell: &Shell, task: &BoardTask) -> Option<String> {
 }
 
 pub(super) fn repos(shell: &Shell, task: &BoardTask) -> Vec<String> {
-    shell
-        .store
-        .projects
-        .iter()
-        .filter(|p| task.projects.contains(&p.id))
-        .flat_map(|p| p.repos.iter().cloned())
-        .collect()
+    launch::repos_of(&shell.store, &task.projects)
 }
 
 /// What a launch needs, or `None` with the reason on the page.
@@ -82,20 +77,11 @@ fn options(
     };
     let all = repos(shell, task);
     let st = &shell.prepare;
-    let kept: Vec<String> = all
-        .iter()
-        .filter(|r| !st.without.contains(*r))
-        .cloned()
-        .collect();
     Some(LaunchOptions {
         orchestration,
         mode: st.mode,
-        // None listed means all of them.
-        repos: if kept.len() == all.len() {
-            vec![]
-        } else {
-            kept
-        },
+        repos: launch::repos_kept(&all, &st.without),
+        engine: None,
     })
 }
 

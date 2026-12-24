@@ -98,6 +98,15 @@ pub struct LaunchOptions {
     pub orchestration: String,
     pub mode: WorkMode,
     pub repos: Vec<String>,
+    /// Another model and effort for this run, when one agent does the work; `None`: its own.
+    pub engine: Option<EngineChoice>,
+}
+
+/// The model and the effort of an agent; `None` is the default of its harness.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+pub struct EngineChoice {
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 /// A closed task (§8): out of the Board and the task lists, it can be reopened.

@@ -119,6 +119,13 @@ impl Asked {
     }
 }
 
+/// Can `model` be given to a harness? It goes on its command line.
+pub fn is_model_name(model: &str) -> bool {
+    !model.is_empty()
+        && !model.starts_with('-')
+        && !model.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
 /// Whether a session whose harness has these `controls` can take `change`.
 pub(crate) fn check_change(
     change: &SettingsChange,
@@ -142,9 +149,7 @@ pub(crate) fn check_change(
         }
     }
     if let Some(model) = &change.model
-        && (model.trim().is_empty()
-            || model.starts_with('-')
-            || model.chars().any(|c| c.is_control() || c.is_whitespace()))
+        && !is_model_name(model)
     {
         return Err(EngineError::InvalidSetting(model.clone()));
     }
