@@ -13,6 +13,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Group, Row, Tone};
+use honeypot_view::board_layout::filled_columns;
 use honeypot_view::task_mark::has_progress;
 use honeypot_view::viewmodel::{Choice, TaskState, decision_choices};
 
@@ -33,17 +34,6 @@ pub(super) fn resume_all(
     lifecycle::resume_all_button("board-resume-all", &stopped, cx).map(|b| b.into_any_element())
 }
 
-/// How many cards fit side by side.
-pub(super) fn columns(content: f32) -> u16 {
-    if content >= 1080. {
-        3
-    } else if content >= 720. {
-        2
-    } else {
-        1
-    }
-}
-
 pub(super) fn grid(
     shell: &Shell,
     rows: &[Row],
@@ -51,9 +41,10 @@ pub(super) fn grid(
     ruler: &Ruler,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let mut cards = div().grid().grid_cols(columns(content)).gap(px(14.));
+    let columns = filled_columns(content, rows.len());
+    let mut cards = div().grid().grid_cols(columns).gap_4();
     for (ix, row) in rows.iter().enumerate() {
-        let first = ix < usize::from(columns(content));
+        let first = ix < usize::from(columns);
         let view = card(shell, row, first.then_some((ruler, ix)), cx);
         cards = cards.child(with_task_tip_under(view, row, shell, cx));
     }
@@ -163,19 +154,24 @@ fn card(
     .child(
         div()
             .flex()
-            .items_center()
             .gap_3()
-            .child(status_dot(Some(group_color(row.group))))
+            .child(
+                div()
+                    .flex_none()
+                    .pt(px(8.))
+                    .child(status_dot(Some(group_color(row.group)))),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .line_clamp(2)
+                    .text_ellipsis()
                     .text_size(theme::text_heading())
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(task.title.clone()),
             )
-            .child(muted(row.when.clone()).flex_none()),
+            .child(muted(row.when.clone()).flex_none().pt(px(3.))),
     )
     .child(
         div()

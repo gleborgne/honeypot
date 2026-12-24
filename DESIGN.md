@@ -121,15 +121,27 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
 - The groups fold: a click on their title. The folds are remembered, and shared with the task list of
   the Thread. **For later**, **Finished earlier** and **Closed** start folded. Folded, **Your turn** shows its
   count on amber, so that it is not forgotten.
-- **Your turn** comes first, as cards in a grid (one to three columns) that take the answer on the
-  spot: title, the request (two lines), at most two answers (and an "open" icon), project,
+- Every group takes the whole width, one under the other. The wider the window, the more columns: one
+  to five for the cards, one to four for the small ones. A row that is not full gives its room to its
+  cards. The widths where it changes are in `honeypot_view::board_layout`.
+- The search field and the project filter are right beside the title, not at the other end of the
+  window. When work goes on and nothing waits for the human, a green check says so after them, unless
+  a filter hides tasks.
+- **Your turn** comes first, as cards that take the answer on the spot: title (two lines at most), the request (two lines), at most two answers (and an "open" icon), project,
   progress, agent and worktree counts. Cards have an `accent` border. Failed, interrupted and
   to-review tasks are here too.
-- Then **Moving without you** and **Waiting**, as quieter cards: title, since when, one sentence on
-  where it stands (red when something is wrong), project, progress, agent and worktree counts. Then
-  **Finished today**, **Finished earlier** and **Closed** (the last closed first), as rows. A row
-  ends with its action icons (see below). Empty groups are hidden. A click opens the task.
-- **Actions on a task**, in the task list of the Thread and on the rows of the Board: small grey icons
+- Then **Moving without you**, as quieter cards: title, since when, one sentence on where it stands
+  (red when something is wrong), project, progress, agent and worktree counts. When only a few tasks
+  move (two on a laptop, three on a very wide screen), their cards are large and tell more: the steps
+  as one bar in pieces, what happens now and who says it, the step before and the one after, what the
+  human asked, the documents.
+- **Waiting**, **Finished today** and **Finished earlier** are small cards: the icon of the state, title,
+  since when, project, documents, worktrees kept. Only a task that waits or was cancelled has a
+  sentence: "finished" is already the name of the group. **Closed** (the last closed first) has the
+  same columns, as grey lines without a card. The action icons (see below) take the place of the
+  time under the pointer, or when the keyboard reaches them. Empty groups are hidden. A click opens
+  the task.
+- **Actions on a task**, in the task list of the Thread and on the small cards of the Board: small grey icons
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
   relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the human on the
   same screen: when the open task goes, its neighbour in the list opens in its place.
