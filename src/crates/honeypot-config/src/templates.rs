@@ -54,6 +54,11 @@ const CONCIERGE_INSTRUCTIONS: &str =
   6. Publish the digest with `post_note`, kind `digest`. Then stop.
 ";
 
+/// `text` as a YAML scalar, whatever it holds: a JSON string is one.
+pub(crate) fn scalar(text: &str) -> String {
+    serde_json::to_string(text).unwrap_or_else(|_| format!("{text:?}"))
+}
+
 /// The YAML text of a new concierge agent file (spec §17): no built-in tool, no extra MCP
 /// server, every permission denied, and its instructions.
 pub fn concierge_agent(
@@ -67,9 +72,7 @@ pub fn concierge_agent(
          name: {CONCIERGE_AGENT}\nharness: {harness}\n"
     );
     if let Some(model) = model {
-        // A JSON string is a valid YAML scalar, whatever the model name holds.
-        let quoted = serde_json::to_string(model).unwrap_or_else(|_| format!("{model:?}"));
-        text.push_str(&format!("model: {quoted}\n"));
+        text.push_str(&format!("model: {}\n", scalar(model)));
     }
     if let Some(effort) = effort {
         text.push_str(&format!("effort: {effort}\n"));

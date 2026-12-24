@@ -40,12 +40,15 @@ mod commands;
 pub mod doctor;
 mod failures;
 pub mod fake;
+pub mod installer;
 mod instructions;
 mod json_rpc;
+pub mod known_folders;
 pub mod models;
 pub mod opencode;
 pub mod pi;
 pub mod pictures;
+pub mod sign_in;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
