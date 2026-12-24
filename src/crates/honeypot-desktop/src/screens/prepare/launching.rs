@@ -89,6 +89,7 @@ fn options(
         .collect();
     Some(LaunchOptions {
         orchestration,
+        points: vec![],
         mode: st.mode,
         // None listed means all of them.
         repos: if kept.len() == all.len() {

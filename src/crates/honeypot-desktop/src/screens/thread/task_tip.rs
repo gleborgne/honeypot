@@ -19,6 +19,9 @@ const WIDTH: f32 = 400.;
 const GAP: f32 = 8.;
 
 struct TaskTip {
+    shell: WeakEntity<Shell>,
+    task: Option<honeypot_core::TaskId>,
+    count: usize,
     preview: TaskPreview,
     /// From the pointer to the place of the card.
     offset: Pixels,
@@ -26,17 +29,35 @@ struct TaskTip {
 
 impl Render for TaskTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .pl(self.offset)
-            .font_family(theme::sans())
-            .child(body(&self.preview))
+        let mut card = body(&self.preview);
+        if let Some(task) = self.task.clone() {
+            let shell = self.shell.clone();
+            let label = crate::screens::points::label(self.count);
+            card = card.child(button("tip-point", label, BtnKind::Secondary).on_click(
+                move |_, window, cx| {
+                    cx.stop_propagation();
+                    let _ = shell.update(cx, |this, cx| {
+                        crate::screens::points::open(this, Some(task.clone()), window, cx)
+                    });
+                },
+            ));
+        }
+        div().pl(self.offset).font_family(theme::sans()).child(card)
     }
 }
 
 /// Shows the preview of `row` beside `element` when the pointer rests on it. A button inside keeps
 /// its own tooltip: GPUI shows the innermost one.
-pub(super) fn with_task_tip(element: Stateful<Div>, row: &Row, shell: &Shell) -> Stateful<Div> {
+pub(super) fn with_task_tip(
+    element: Stateful<Div>,
+    row: &Row,
+    shell: &Shell,
+    cx: &Context<Shell>,
+) -> Stateful<Div> {
     let preview = task_preview(row, |id| shell.store.project_name(id));
+    let task = row.task.closed_at.is_none().then(|| row.task.id.clone());
+    let count = honeypot_view::points::pending(&row.task);
+    let shell = cx.weak_entity();
     // GPUI places a tooltip from the pointer: the right edge of the element says how far to push.
     let right = Rc::new(Cell::new(Pixels::ZERO));
     let measured = right.clone();
@@ -50,10 +71,17 @@ pub(super) fn with_task_tip(element: Stateful<Div>, row: &Row, shell: &Shell) ->
             .absolute()
             .inset_0(),
         )
-        .tooltip(move |window, cx| {
+        .hoverable_tooltip(move |window, cx| {
             let offset = (right.get() - window.mouse_position().x).max(Pixels::ZERO) + px(GAP);
             let preview = preview.clone();
-            cx.new(|_| TaskTip { preview, offset }).into()
+            cx.new(|_| TaskTip {
+                preview,
+                offset,
+                task: task.clone(),
+                shell: shell.clone(),
+                count,
+            })
+            .into()
         })
 }
 

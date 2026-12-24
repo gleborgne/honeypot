@@ -31,6 +31,11 @@ pub(super) fn decide(
     let Some(request) = pending_request(shell, &task) else {
         return;
     };
+    if matches!(answer, Answer::RequestChanges)
+        && crate::screens::points::preview_review(shell, &task, &request, window, cx)
+    {
+        return;
+    }
     shell.review.keep_comment(cx);
     let message = shell.review.comment.read(cx).value().to_string();
     let comment = shell.review.comments.list.message(&message);

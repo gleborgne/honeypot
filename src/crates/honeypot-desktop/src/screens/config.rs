@@ -14,7 +14,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::chat_layout::config_nav_width;
 
 /// A page of the section: `(element id, label key, icon, route)`.
-const PAGES: [(&str, &str, AppIcon, ConfigPage); 7] = [
+const PAGES: [(&str, &str, AppIcon, ConfigPage); 8] = [
     (
         "config-projects",
         "ui.settings.tab.projects",
@@ -46,6 +46,12 @@ const PAGES: [(&str, &str, AppIcon, ConfigPage); 7] = [
         ConfigPage::Machine,
     ),
     (
+        "config-shortcuts",
+        "ui.keys.title",
+        AppIcon::FormView,
+        ConfigPage::Shortcuts,
+    ),
+    (
         "config-appearance",
         "ui.appearance.title",
         AppIcon::Appearance,
@@ -66,6 +72,7 @@ enum ConfigPage {
     Orchestrations,
     Chats,
     Machine,
+    Shortcuts,
     Appearance,
     Concierge,
 }
@@ -78,6 +85,7 @@ impl ConfigPage {
             Self::Orchestrations => Route::Orchestrations,
             Self::Chats => Route::Chats,
             Self::Machine => Route::GlobalSettings,
+            Self::Shortcuts => Route::Shortcuts,
             Self::Appearance => Route::Appearance,
             Self::Concierge => Route::Concierge,
         }

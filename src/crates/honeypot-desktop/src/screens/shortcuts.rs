@@ -1,0 +1,288 @@
+//! Configurable shell and quick capture commands. Local editor bindings stay with their views.
+use super::points;
+use crate::{
+    app::{NavTarget, Shell},
+    prefs,
+};
+use gpui_kit::*;
+use honeypot_ui::components::*;
+use honeypot_ui::i18n::tr;
+use std::collections::BTreeMap;
+
+#[cfg(target_os = "macos")]
+const PRIMARY: &str = "Cmd";
+#[cfg(not(target_os = "macos"))]
+const PRIMARY: &str = "Ctrl";
+
+fn commands() -> [(&'static str, &'static str, String); 7] {
+    [
+        ("point", "ui.points.add", "Alt+N".into()),
+        ("save_point", "ui.keys.save", format!("{PRIMARY}+Enter")),
+        ("new", "ui.header.new_task", format!("{PRIMARY}+N")),
+        ("1", "ui.nav.board", format!("{PRIMARY}+1")),
+        ("2", "ui.nav.thread", format!("{PRIMARY}+2")),
+        ("3", "ui.nav.projects", format!("{PRIMARY}+3")),
+        ("4", "ui.nav.config", format!("{PRIMARY}+4")),
+    ]
+}
+fn chord(k: &Keystroke) -> String {
+    let m = k.modifiers;
+    let mut words = vec![];
+    if m.control {
+        words.push("Ctrl");
+    }
+    if m.platform {
+        words.push("Cmd");
+    }
+    if m.alt {
+        words.push("Alt");
+    }
+    if m.shift {
+        words.push("Shift");
+    }
+    let key = if k.key == "enter" {
+        "Enter".to_owned()
+    } else {
+        k.key.to_uppercase()
+    };
+    words.push(&key);
+    words.join("+")
+}
+
+#[derive(Default)]
+pub struct Shortcuts {
+    bindings: BTreeMap<String, String>,
+    capture: Option<&'static str>,
+    error: Option<&'static str>,
+}
+impl Shortcuts {
+    pub fn new(window: &Window, cx: &mut Context<Shell>) -> Self {
+        let weak = cx.weak_entity();
+        let id = window.window_handle().window_id();
+        cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle().window_id() != id || event.keystroke.is_modifier_key() {
+                return;
+            }
+            let _ = weak.update(cx, |this, cx| handle(this, &event.keystroke, window, cx));
+        })
+        .detach();
+        Self {
+            bindings: prefs::shortcuts(),
+            ..Default::default()
+        }
+    }
+    fn binding(&self, id: &str) -> String {
+        self.bindings
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| commands().into_iter().find(|c| c.0 == id).unwrap().2)
+    }
+    pub fn label(&self, id: &str) -> Option<SharedString> {
+        let s = self.binding(id);
+        (!s.is_empty()).then(|| s.into())
+    }
+    pub fn tip(&self, id: &str, name: SharedString) -> Vec<SharedString> {
+        std::iter::once(name).chain(self.label(id)).collect()
+    }
+    pub fn cancel(&mut self) {
+        self.capture = None;
+        self.error = None;
+    }
+    fn change(&mut self, id: &str, value: String) {
+        self.bindings.insert(id.into(), value);
+        prefs::set_shortcuts(self.bindings.clone());
+        self.cancel();
+    }
+    fn in_use(&self, id: &str, value: &str) -> bool {
+        commands()
+            .iter()
+            .any(|(other, _, _)| *other != id && self.binding(other) == value)
+    }
+    fn record(&mut self, id: &str, key: &Keystroke) {
+        let m = key.modifiers;
+        let value = chord(key);
+        let valid = key.key == "enter"
+            || (key.key.len() == 1 && key.key.as_bytes()[0].is_ascii_alphanumeric());
+        if !valid
+            || !(m.control || m.alt || m.platform)
+            || m.control && m.alt
+            || matches!(
+                value.as_str(),
+                "Ctrl+C"
+                    | "Ctrl+V"
+                    | "Ctrl+X"
+                    | "Ctrl+Z"
+                    | "Ctrl+A"
+                    | "Ctrl+F"
+                    | "Ctrl+S"
+                    | "Ctrl+Y"
+                    | "Cmd+C"
+                    | "Cmd+V"
+                    | "Cmd+X"
+                    | "Cmd+Z"
+                    | "Cmd+A"
+                    | "Cmd+F"
+                    | "Cmd+S"
+            )
+        {
+            self.error = Some("ui.keys.invalid");
+            return;
+        }
+        if self.in_use(id, &value) {
+            self.error = Some("ui.keys.conflict");
+            return;
+        }
+        self.change(id, value);
+    }
+}
+
+fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Context<Shell>) {
+    if let Some(id) = this.shortcuts.capture {
+        if key.key == "escape" {
+            this.shortcuts.cancel()
+        } else {
+            this.shortcuts.record(id, key)
+        }
+    } else if this.points.open
+        && key.key == "escape"
+        && this.lightbox.is_none()
+        && (!this.points.docked() || this.points.editor_focused(window, cx))
+    {
+        this.points.close();
+    } else if points::picking(this) && matches!(key.key.as_str(), "up" | "down") {
+        points::step(this, key.key == "up", cx);
+    } else {
+        let m = key.modifiers;
+        if !(m.control || m.platform || m.alt) || m.control && m.alt {
+            return;
+        }
+        let value = chord(key);
+        let Some((id, _, _)) = commands()
+            .into_iter()
+            .find(|(id, _, _)| this.shortcuts.binding(id) == value)
+        else {
+            return;
+        };
+        if id == "save_point"
+            && this.points.writing()
+            && this.lightbox.is_none()
+            && this.points.editor_focused(window, cx)
+        {
+            points::store(this, window, cx);
+        } else if (this.points.open && !this.points.docked()) || id == "save_point" {
+            return;
+        } else {
+            match id {
+                "point"
+                    if !crate::focus::overlay_open(this)
+                        && matches!(
+                            this.service.state(),
+                            crate::service_process::ServiceState::Running { .. }
+                        ) =>
+                {
+                    points::open(this, None, window, cx)
+                }
+                "new" => super::new_task::open(this, window, cx),
+                "1" => this.go_nav(NavTarget::Board, window, cx),
+                "2" => this.go_nav(NavTarget::Thread, window, cx),
+                "3" => this.go_nav(NavTarget::Projects, window, cx),
+                "4" => this.go_nav(NavTarget::Config, window, cx),
+                _ => return,
+            }
+        }
+    }
+    cx.stop_propagation();
+    window.prevent_default();
+    cx.notify()
+}
+
+pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
+    let st = &shell.shortcuts;
+    let mut page = div()
+        .id("shortcuts")
+        .size_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .p_6()
+        .gap_3()
+        .child(page_title(tr("ui.keys.title")))
+        .child(muted(tr("ui.keys.help")));
+    for (id, key, _) in commands() {
+        let active = st.capture == Some(id);
+        let name = if active {
+            tr("ui.keys.press")
+        } else {
+            st.label(id).unwrap_or_else(|| tr("ui.keys.off"))
+        };
+        let row = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(div().flex_1().child(tr(key)))
+            .child(
+                button(
+                    format!("key-{id}"),
+                    name,
+                    if active {
+                        BtnKind::Primary
+                    } else {
+                        BtnKind::Secondary
+                    },
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.shortcuts.error = None;
+                    this.shortcuts.capture = (!active).then_some(id);
+                    cx.notify()
+                })),
+            )
+            .child(
+                icon_button(
+                    format!("disable-{id}"),
+                    AppIcon::Close,
+                    tr("ui.keys.disable"),
+                    IconBtnKind::Ghost,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.shortcuts.change(id, String::new());
+                    cx.notify()
+                })),
+            );
+        page = page.child(row);
+        if active && let Some(key) = st.error {
+            page = page.child(super::catalog_kit::field_error(tr(key).to_string()));
+        }
+    }
+    page.child(div().flex().child(
+        button("keys-reset", tr("ui.keys.reset"), BtnKind::Secondary).on_click(cx.listener(
+            |this, _, _, cx| {
+                this.shortcuts = Shortcuts::default();
+                prefs::set_shortcuts(BTreeMap::new());
+                cx.notify()
+            },
+        )),
+    ))
+    .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PRIMARY, Shortcuts, chord};
+    use gpui_kit::Keystroke;
+    #[test]
+    fn conflicts_include_defaults_but_disabled_actions_release_the_key() {
+        let mut keys = Shortcuts::default();
+        assert_eq!(keys.binding("save_point"), format!("{PRIMARY}+Enter"));
+        let shortcut = chord(&Keystroke::parse("alt-n").unwrap());
+        assert_eq!(keys.binding("point"), shortcut);
+        assert!(keys.in_use("new", &shortcut));
+        keys.bindings.insert("point".into(), String::new());
+        assert!(keys.label("point").is_none());
+        assert!(!keys.in_use("new", &shortcut));
+        keys.bindings.insert("point".into(), "Alt+P".into());
+        assert_eq!(keys.binding("point"), "Alt+P");
+        keys.record("point", &Keystroke::parse("ctrl-v").unwrap());
+        assert_eq!(keys.error, Some("ui.keys.invalid"));
+        assert_eq!(keys.binding("point"), "Alt+P");
+    }
+}

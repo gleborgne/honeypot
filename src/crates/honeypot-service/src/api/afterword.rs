@@ -68,6 +68,7 @@ pub(super) async fn write_to(
     }
     let origin = record.execution(execution).and_then(|e| e.origin.as_ref());
     let mut task = task_spec(&exec.task, record, origin);
+    super::points::restore(record, execution, &mut task.description);
     task.started_runs = started_runs(core, record, execution);
     let sent = core
         .engine

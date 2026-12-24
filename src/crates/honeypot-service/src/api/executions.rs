@@ -209,6 +209,8 @@ pub(crate) fn lookup(core: &Core, id: &ExecutionId) -> ApiResult<(ExecRef, Execu
 
 #[derive(Deserialize)]
 pub struct StartBody {
+    #[serde(default)]
+    points: Vec<u64>,
     orchestration: String,
     /// `worktree` (default) or `current_branch`.
     #[serde(default)]
@@ -225,6 +227,7 @@ impl StartBody {
         repos: Option<Vec<String>>,
     ) -> Self {
         Self {
+            points: Vec::new(),
             orchestration,
             mode,
             repos,
@@ -278,11 +281,15 @@ pub(crate) async fn launch(
     add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
     preflight::check(&core, &resolved, mode, body.repos.as_deref()).await?;
+    let mut spec = task_spec(&task, record, None);
+    if !body.points.is_empty() {
+        super::points::append(record, &body.points, &mut spec.description)?;
+    }
     let run = NewRun {
         project,
         orchestration: body.orchestration,
         folder: runtime.folder.clone(),
-        spec: task_spec(&task, record, None),
+        spec,
         resolved,
         mode,
         repos: body.repos,
@@ -293,6 +300,9 @@ pub(crate) async fn launch(
         EngineError::UnknownRepo(_) => ApiError::from(e),
         other => ApiError::invalid("start_failed", other.to_string()),
     })?;
+    if !body.points.is_empty() {
+        super::points::submitted(&core, &task, body.points, started.0.clone())?;
+    }
     if pstate.scheduled.contains_key(&task) {
         let unscheduled = core.append_task(
             &task,

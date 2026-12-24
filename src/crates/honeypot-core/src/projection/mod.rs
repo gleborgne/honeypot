@@ -42,7 +42,8 @@ pub use pulse::{
 pub use session::{agent_context, agent_settings, unanswered};
 pub use shared_files::SharedFile;
 pub use task::{
-    ExecutionRef, ProposalRecord, ScheduledLaunch, TaskRecord, TaskState, UnsortedMessage,
+    ExecutionRef, ProposalRecord, ScheduledLaunch, TaskPoint, TaskRecord, TaskState,
+    UnsortedMessage,
 };
 pub use thread::{
     ProposalResolution, QuestionAnswer, ThreadEntry, ThreadItem, run_thread, task_thread,

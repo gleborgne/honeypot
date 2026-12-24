@@ -68,6 +68,7 @@ pub struct TaskView {
     /// Human name of the main project (`project.yaml`); `null` when it left the root folder.
     project_name: Option<String>,
     title: String,
+    points: Vec<honeypot_core::projection::TaskPoint>,
     description: String,
     success_criteria: Vec<String>,
     ticket_url: Option<String>,
@@ -214,6 +215,7 @@ pub fn task_view(
             .collect(),
         project_name: project.and_then(|p| core.project_name(p)),
         title: record.title.clone(),
+        points: record.points.clone(),
         description: record.description.clone(),
         success_criteria: record.success_criteria.clone(),
         ticket_url: record.ticket_url.clone(),

@@ -24,6 +24,54 @@ fn main_project(state: &crate::mock::State, links: &Links) -> String {
 }
 
 impl BoardClient for MockClient {
+    fn add_point(
+        &self,
+        task: &TaskId,
+        text: &str,
+        review: bool,
+        replaces: Option<u64>,
+    ) -> ClientResult<()> {
+        let mut s = self.lock();
+        s.task_mut(task)?;
+        let list = s.points.entry(task.clone()).or_default();
+        let id = list.last().map_or(1, |p| p.id + 1);
+        if let Some(old) = replaces {
+            list.retain(|p| p.id != old);
+        }
+        list.push(honeypot_core::projection::TaskPoint {
+            id,
+            text: text.into(),
+            review,
+            created_at: Timestamp::now(),
+            submitted: None,
+        });
+        s.changed();
+        Ok(())
+    }
+    fn review_points(
+        &self,
+        task: &TaskId,
+        request: &RequestId,
+        points: &[u64],
+        comment: &str,
+    ) -> ClientResult<()> {
+        self.answer(
+            request,
+            AnswerRequest {
+                answer: Answer::RequestChanges,
+                comment: Some(comment.into()),
+            },
+        )?;
+        let mut s = self.lock();
+        for p in s.points.entry(task.clone()).or_default() {
+            if points.contains(&p.id) {
+                p.submitted = Some(exec_id(task.as_str()));
+            }
+        }
+        s.changed();
+        Ok(())
+    }
+
     fn board(&self) -> ClientResult<Vec<BoardTask>> {
         let s = self.lock();
         Ok(s.tasks

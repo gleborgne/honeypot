@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Prefs {
+    point_pin: Option<String>,
+    shortcuts: BTreeMap<String, String>,
     /// The look of the app.
     appearance: Appearance,
     /// The `published_at` (RFC 3339) of the digest the user folded: a newer digest opens again.
@@ -51,6 +53,8 @@ struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            point_pin: None,
+            shortcuts: BTreeMap::new(),
             appearance: Appearance::default(),
             folded_digest: None,
             opened_digest: None,
@@ -155,6 +159,29 @@ pub fn set_appearance(choice: Appearance) {
     let mut st = state();
     load(&mut st);
     st.prefs.appearance = choice;
+    save(&st);
+}
+
+pub fn point_pin() -> Option<String> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.point_pin.clone()
+}
+pub fn pin_point(task: Option<String>) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.point_pin = task;
+    save(&st);
+}
+pub fn shortcuts() -> BTreeMap<String, String> {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.shortcuts.clone()
+}
+pub fn set_shortcuts(map: BTreeMap<String, String>) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.shortcuts = map;
     save(&st);
 }
 

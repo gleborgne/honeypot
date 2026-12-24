@@ -23,6 +23,8 @@ mod http;
 /// A task with its live counters.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct BoardTask {
+    #[serde(default)]
+    pub points: Vec<honeypot_core::projection::TaskPoint>,
     pub id: TaskId,
     /// Every project it covers, the main one first. Empty: a task without a project.
     #[serde(default)]
@@ -410,6 +412,25 @@ fn unknown<T>() -> ClientResult<T> {
 
 /// The calls on tasks, whatever their projects. Defaults answer "not found" (test clients).
 pub trait BoardClient {
+    fn add_point(
+        &self,
+        _task: &TaskId,
+        _text: &str,
+        _review: bool,
+        _replaces: Option<u64>,
+    ) -> ClientResult<()> {
+        Err(ClientError::NotFound("points".into()))
+    }
+    fn review_points(
+        &self,
+        _task: &TaskId,
+        _request: &RequestId,
+        _points: &[u64],
+        _comment: &str,
+    ) -> ClientResult<()> {
+        Err(ClientError::NotFound("points".into()))
+    }
+
     /// Every task, the closed ones included.
     fn board(&self) -> ClientResult<Vec<BoardTask>> {
         Ok(Vec::new())

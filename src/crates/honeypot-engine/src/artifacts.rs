@@ -149,15 +149,31 @@ pub fn sync_task_attachments(
     root: &ArtifactScope,
     task: &crate::TaskSpec,
 ) -> Result<bool, EngineError> {
+    sync_files(src, root, task, "")
+}
+
+/// Captures staged for points must not become inputs of unrelated runs. A review
+/// can supply its own selection after launch, including in a nested scope.
+pub(crate) fn sync_files(
+    src: &Path,
+    root: &ArtifactScope,
+    task: &crate::TaskSpec,
+    feedback: &str,
+) -> Result<bool, EngineError> {
     let files: Vec<PathBuf> = match fs::read_dir(src) {
         Ok(entries) => entries
             .filter_map(Result::ok)
             .map(|e| e.path())
             .filter(|p| {
                 p.is_file()
-                    && p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| !n.starts_with('.'))
+                    && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        if n.starts_with("hp-point-") {
+                            let link = format!("attachments/{n})");
+                            task.description.contains(&link) || feedback.contains(&link)
+                        } else {
+                            !n.starts_with('.')
+                        }
+                    })
             })
             .collect(),
         Err(_) => Vec::new(),

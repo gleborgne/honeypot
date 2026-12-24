@@ -16,6 +16,7 @@ mod inbox;
 mod place_files;
 mod places;
 mod planning;
+mod points;
 mod preflight;
 mod projects;
 mod runs;
@@ -84,6 +85,8 @@ pub fn routes() -> Router<AppState> {
                 .patch(tasks::update_any)
                 .delete(deletion::remove_task),
         )
+        .route("/tasks/{task}/points", post(points::add))
+        .route("/tasks/{task}/points/review", post(points::review))
         .route("/tasks/{task}/deletion", get(deletion::preview))
         .route("/tasks/{task}/projects", put(tasks::link_projects))
         // The conversation of the task, over all its runs

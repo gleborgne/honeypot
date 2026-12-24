@@ -95,6 +95,7 @@ pub struct TaskFields {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LaunchOptions {
+    pub points: Vec<u64>,
     pub orchestration: String,
     pub mode: WorkMode,
     pub repos: Vec<String>,

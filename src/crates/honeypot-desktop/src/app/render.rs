@@ -2,10 +2,7 @@
 
 use gpui_kit::*;
 
-use super::{
-    CloseDialog, GoBoard, GoConfig, GoProjects, GoThread, KEY_CONTEXT, NavTarget, NewTask, Route,
-    Shell,
-};
+use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
 use crate::screens::{
     add_folder, agents, board, chats, close_task, cockpit, concierge, config, delete_task,
     global_settings, launch, lifecycle, new_task, onboarding, orchestrations, projects,
@@ -19,6 +16,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Keyboard shortcuts need focus inside the shell. At start, and when the focused element
         // went away (a closed dialog, a removed row), focus comes back to the shell root.
+        crate::screens::points::restore_focus(self, window, cx);
         new_task::restore_focus(self, window, cx);
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx);
@@ -27,21 +25,6 @@ impl Render for Shell {
             .id("shell")
             .track_focus(&self.focus)
             .key_context(KEY_CONTEXT)
-            .on_action(
-                cx.listener(|this, _: &NewTask, window, cx| new_task::open(this, window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &GoBoard, window, cx| {
-                this.go_nav(NavTarget::Board, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &GoThread, window, cx| {
-                this.go_nav(NavTarget::Thread, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &GoProjects, window, cx| {
-                this.go_nav(NavTarget::Projects, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &GoConfig, window, cx| {
-                this.go_nav(NavTarget::Config, window, cx)
-            }))
             .on_action(cx.listener(|this, _: &CloseDialog, _, cx| {
                 if this.close_top_dialog(cx) {
                     cx.notify();
@@ -91,6 +74,10 @@ impl Render for Shell {
                     let page = global_settings::render(self, window, cx);
                     config::render(self, page, window, cx)
                 }
+                Route::Shortcuts => {
+                    let page = crate::screens::shortcuts::render(self, cx);
+                    config::render(self, page, window, cx)
+                }
                 Route::Appearance => {
                     let page = crate::screens::appearance::render(self, cx);
                     config::render(self, page, window, cx)
@@ -116,6 +103,9 @@ impl Render for Shell {
                 .child(body)
                 .children(new_task::said(self, cx)),
         );
+        if self.points.docked() {
+            root = root.child(crate::screens::points::render(self, window, cx));
+        }
         if self.project_menu {
             // The menu itself is drawn by the filter button, above this.
             root = root.child(
@@ -163,6 +153,9 @@ impl Render for Shell {
         }
         if self.new_task.is_open() {
             root = root.child(new_task::render(self, window, cx));
+        }
+        if self.points.open && !self.points.docked() {
+            root = root.child(crate::screens::points::render(self, window, cx));
         }
         // A folder can be dropped beside the new task, and a picture enlarged from it.
         root = root.children(add_folder::hint(self, cx));

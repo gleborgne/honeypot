@@ -40,6 +40,7 @@ impl Shell {
         if is_review(&route) && !is_review(&self.route) {
             self.review.from = Some(self.route.clone());
         }
+        self.shortcuts.cancel();
         self.route = route;
         self.project_menu = false;
         self.open_menu = None;
@@ -78,6 +79,7 @@ impl Shell {
                 self.chats
                     .load(self.project.clone(), &projects, &mut self.store)
             }
+            Route::Shortcuts => {}
             Route::Appearance => self.appearance.enter(cx),
             Route::Board | Route::Projects => {}
         }
@@ -95,7 +97,7 @@ impl Shell {
 
     /// Opens a header section from the keyboard. Not while the service is down: the start-up
     /// screens have no sections.
-    pub(super) fn go_nav(
+    pub(crate) fn go_nav(
         &mut self,
         target: NavTarget,
         window: &mut Window,
