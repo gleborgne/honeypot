@@ -95,6 +95,9 @@ fn control(request: &Value) {
         json!({"commands": [
             {"name": "review", "description": "Reviews the changes", "argumentHint": "<branch>"},
             {"name": "compact", "description": "", "argumentHint": ""}]})
+    } else if request["request"]["subtype"] == "get_usage" {
+        json!({"rate_limits_available": true, "rate_limits": {
+            "five_hour": {"utilization": 73, "resets_at": "2060-01-01T00:00:00Z"}}})
     } else {
         json!({})
     };

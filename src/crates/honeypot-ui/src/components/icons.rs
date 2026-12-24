@@ -175,6 +175,12 @@ app_icons! {
     Erase => Eraser,
     SignIn => LogIn,
     Spinner => LoaderCircle,
+    // Accounts of the harnesses.
+    Accounts => CircleUserRound,
+    Gauge => Gauge,
+    HarnessClaude => Asterisk,
+    HarnessCodex => Hexagon,
+    HarnessAntigravity => Rocket,
 }
 
 /// The app's asset source: the selected Lucide icons, then the default component icons.

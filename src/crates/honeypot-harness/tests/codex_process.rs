@@ -76,7 +76,9 @@ async fn events(session: &mut dyn HarnessSession) -> Vec<HarnessEvent> {
     while let Some(event) = next(session).await {
         if !matches!(
             event,
-            HarnessEvent::MessageDelta { .. } | HarnessEvent::ContextUse { .. }
+            HarnessEvent::MessageDelta { .. }
+                | HarnessEvent::ContextUse { .. }
+                | HarnessEvent::Limits { .. }
         ) {
             out.push(event);
         }
@@ -384,4 +386,13 @@ async fn commands_become_requests() {
         env.asked("turn/start")[0]["input"][1],
         json!({"type": "skill", "name": "ask", "path": "/s/ask"})
     );
+}
+
+#[tokio::test]
+async fn the_limits_are_read_without_a_conversation() {
+    let env = Env::new();
+    let report = harness().limits(env.spec()).await.expect("limits");
+    assert!(report.whole);
+    assert_eq!(report.windows[0].used, Some(11));
+    assert!(env.asked("thread/start").is_empty());
 }

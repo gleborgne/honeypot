@@ -3,6 +3,7 @@
 //! This crate depends on neither the UI, nor storage, nor any specific harness.
 //! All other crates build on it (spec §3: "UI-independent core").
 
+pub mod accounts;
 pub mod capabilities;
 pub mod command_line;
 pub mod commands;
@@ -14,6 +15,7 @@ pub mod groups;
 pub mod harness;
 pub mod ids;
 pub mod launch;
+pub mod limits;
 pub mod models;
 pub mod plan;
 pub mod projection;
@@ -42,6 +44,7 @@ pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};
 pub use harness::HarnessKind;
 pub use ids::{ChatId, DeviceId, ExecutionId, GroupId, ProjectId, RequestId, StepId, TaskId};
 pub use launch::LaunchEnd;
+pub use limits::{AccountLimits, LimitReading, LimitReport, LimitWindow};
 pub use plan::{PlanStatus, PlanStep};
 pub use projection::{ExecutionState, GlobalState, ProjectState, Projection, TaskBoard, TaskState};
 pub use session::{AccessMode, ContextUse, SessionControls, SessionSettings, SettingsChange};

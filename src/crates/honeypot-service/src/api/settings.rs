@@ -85,6 +85,7 @@ pub fn apply_machine_settings(core: &Core) {
         Ok(settings) => {
             apply_limits(core, &settings);
             core.set_stall_settings(settings.stall_alerts);
+            core.accounts.set_warn_from(settings.limits_warn_from);
             core.concierge
                 .set_settings(settings.concierge.clone(), settings.language.clone());
         }
@@ -117,6 +118,7 @@ pub async fn put(
     }
     apply_limits(&state.core, &settings);
     state.core.set_stall_settings(settings.stall_alerts);
+    state.core.accounts.set_warn_from(settings.limits_warn_from);
     state
         .core
         .concierge

@@ -11,6 +11,7 @@ use crate::error::EngineError;
 use crate::execution::agent::{STOP_TURN_LIMIT, until};
 use crate::mailbox::InboxMessage;
 use crate::messages::{journal_result, store_pictures};
+use crate::scheduler::QuotaKey;
 use crate::sync::lock;
 use crate::turns::{Asked, Outgoing, difference, wanted};
 
@@ -337,6 +338,11 @@ impl Player<'_> {
                 ctx.withdraw_requests();
                 let unanswered = self.asked.take_all().unwrap_or_default();
                 return Ok(Some(End::SignedOut(unanswered)));
+            }
+            HarnessEvent::Limits { report } => {
+                if let Some(host) = &ctx.accounts {
+                    host.limits_read(&QuotaKey::harness(ctx.spec.agent.harness), report);
+                }
             }
             HarnessEvent::QuotaExhausted { .. } => {
                 return self.gone("the quota of the chat harness is exhausted".to_owned());

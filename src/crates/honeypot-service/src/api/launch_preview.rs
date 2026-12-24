@@ -46,6 +46,14 @@ pub struct PreviewView {
     end: Option<LaunchEnd>,
     /// The quotas used up now: the agents wait for them, the launch is not refused.
     paused: Vec<String>,
+    /// The accounts the agents of the recipe work under.
+    quotas: Vec<QuotaUse>,
+}
+
+#[derive(Serialize)]
+struct QuotaUse {
+    quota: String,
+    agents: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -83,6 +91,7 @@ pub async fn preview(
         problems,
         end,
         paused: paused(core, &resolved),
+        quotas: quotas(&resolved),
     }))
 }
 
@@ -111,6 +120,23 @@ async fn branches(
     })
     .await
     .map_err(ApiError::internal)
+}
+
+fn quotas(resolved: &ResolvedOrchestration) -> Vec<QuotaUse> {
+    let mut out: Vec<QuotaUse> = Vec::new();
+    for agent in resolved.working_agents() {
+        let quota = QuotaKey::harness(agent.harness).to_string();
+        let name = agent.name.clone();
+        match out.iter_mut().find(|used| used.quota == quota) {
+            Some(used) if used.agents.contains(&name) => {}
+            Some(used) => used.agents.push(name),
+            None => out.push(QuotaUse {
+                quota,
+                agents: vec![name],
+            }),
+        }
+    }
+    out
 }
 
 /// The quotas used up that hold an agent of the recipe: its own, when no replacement can work.

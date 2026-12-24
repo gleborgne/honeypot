@@ -69,6 +69,8 @@ pub(crate) struct Services {
     pub runs: std::sync::RwLock<Option<Arc<dyn crate::runs::RunHost>>>,
     /// What stores the documents of the tasks, injected by the service.
     pub documents: std::sync::RwLock<Option<Arc<dyn crate::documents::DocumentHost>>>,
+    /// What keeps the accounts, injected by the service.
+    pub accounts: std::sync::RwLock<Option<Arc<dyn crate::accounts::AccountHost>>>,
     /// The host of the concierge's tools (§17), injected by the service.
     pub concierge: std::sync::RwLock<Option<Arc<dyn crate::concierge::ConciergeHost>>>,
 }

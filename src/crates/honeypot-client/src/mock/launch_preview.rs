@@ -48,12 +48,26 @@ impl LaunchPreviewClient for MockClient {
             .first()
             .and_then(|first| end_before(&steps, &first.step));
         let paused = self.quotas()?.into_iter().filter(|q| q.paused);
+        // Every agent of the demo recipes works with Claude Code.
+        let mut quota = LaunchQuota {
+            quota: "claude".into(),
+            agents: Vec::new(),
+        };
+        for step in &steps {
+            if let LaunchStepKind::Agent { agent } | LaunchStepKind::Supervised { agent } =
+                &step.kind
+                && !quota.agents.contains(agent)
+            {
+                quota.agents.push(agent.clone());
+            }
+        }
         Ok(LaunchPreview {
             steps,
             repos,
             problems,
             end,
             paused: paused.map(|q| q.quota).collect(),
+            quotas: vec![quota],
         })
     }
 }

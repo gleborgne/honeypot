@@ -276,14 +276,18 @@ impl Parser {
 
     fn rate_limit(&mut self, v: &Value) -> Vec<HarnessEvent> {
         let info = v.get("rate_limit_info");
+        let mut out: Vec<_> = info
+            .and_then(super::limits::event)
+            .map(|report| HarnessEvent::Limits { report })
+            .into_iter()
+            .collect();
         if info.and_then(|i| i.get("status")).and_then(Value::as_str) != Some("rejected") {
-            return Vec::new();
+            return out;
         }
         let resets_at = info
             .and_then(|i| i.get("resetsAt"))
             .and_then(Value::as_i64)
             .and_then(|s| Timestamp::from_second(s).ok());
-        let mut out = Vec::new();
         self.quota(&mut out, resets_at);
         out
     }

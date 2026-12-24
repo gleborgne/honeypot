@@ -64,6 +64,13 @@ impl HarnessRegistry {
         self.entries.get(&kind).map(|e| Arc::clone(&e.harness))
     }
 
+    /// The registered harnesses, always in the same order.
+    pub fn kinds(&self) -> Vec<HarnessKind> {
+        let mut kinds: Vec<_> = self.entries.keys().copied().collect();
+        kinds.sort_by_key(|kind| *kind as u8);
+        kinds
+    }
+
     /// What the harness of `agent` does by itself. Nothing when it is not registered.
     pub fn own_means(&self, agent: &ResolvedAgent) -> OwnMeans {
         self.entries

@@ -29,6 +29,7 @@ use honeypot_store::EventLog;
 use serde::Serialize;
 use tokio::sync::{Notify, broadcast, oneshot, watch};
 
+use crate::accounts::AccountHost;
 use crate::error::EngineError;
 use crate::execution::Engine;
 use crate::execution::ctx::Services;
@@ -147,6 +148,8 @@ pub(crate) struct ChatCtx {
     state: Mutex<State>,
     pending: Mutex<HashMap<RequestId, oneshot::Sender<PermissionDecision>>>,
     stop: Notify,
+    /// What keeps the accounts of the harnesses.
+    accounts: Option<Arc<dyn AccountHost>>,
     /// Its process is gone and its journal closed: it can start again.
     ended: watch::Sender<bool>,
 }

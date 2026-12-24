@@ -34,7 +34,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
+use honeypot_core::{HarnessKind, LimitReport, SessionControls, SlashCommand};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -66,6 +66,9 @@ pub struct FakeScript {
     /// What the sessions offer after a `/`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<SlashCommand>,
+    /// What is left of the subscription. Absent: the harness cannot tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<LimitReport>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -144,6 +147,13 @@ impl Harness for FakeHarness {
 
     async fn commands(&self, _spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
         Ok(self.script.commands.clone())
+    }
+
+    async fn limits(&self, _spec: SessionSpec) -> Result<LimitReport, HarnessError> {
+        self.script
+            .limits
+            .clone()
+            .ok_or_else(|| HarnessError::Unsupported("give its limits".into()))
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

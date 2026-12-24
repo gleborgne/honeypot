@@ -176,6 +176,7 @@ impl Engine {
             chats: Default::default(),
             runs: std::sync::RwLock::new(None),
             documents: std::sync::RwLock::new(None),
+            accounts: std::sync::RwLock::new(None),
             concierge: std::sync::RwLock::new(None),
         });
         if let (Some((listener, _)), Some(link)) = (listener, services.mcp.as_ref()) {

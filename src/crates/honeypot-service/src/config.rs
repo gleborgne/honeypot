@@ -3,6 +3,7 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context;
 use honeypot_core::HarnessKind;
@@ -112,6 +113,8 @@ pub struct ServiceConfig {
     pub concierge_timings: Timings,
     /// The Claude account the human signs in to.
     pub sign_in: SignInSetup,
+    /// How often the harnesses are asked what is left of their accounts.
+    pub limits_every: Duration,
 }
 
 /// A source of the current time. The system clock, except in tests that need time to
@@ -177,6 +180,7 @@ impl ServiceConfig {
             time_zone: jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC),
             concierge_timings: Timings::default(),
             sign_in: SignInSetup::default(),
+            limits_every: Duration::from_secs(10 * 60),
         }
     }
 }

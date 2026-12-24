@@ -15,7 +15,7 @@ use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::mailbox::{InboxMessage, Mailbox};
 use crate::messages::{journal_result, store_pictures};
-use crate::scheduler::WaitReason;
+use crate::scheduler::{QuotaKey, WaitReason};
 use crate::sync::lock;
 use crate::tools::{AgentStatus, ToolError, ToolRequest, engine_tool_name};
 use crate::turns::{Asked, Outgoing, difference};
@@ -549,6 +549,10 @@ impl Player<'_> {
                     unanswered: self.asked.take_all().unwrap_or_default(),
                     last_message: self.last_message.take(),
                 }));
+            }
+            HarnessEvent::Limits { report } => {
+                let account = QuotaKey::harness(run.agent.harness);
+                ctx.services.limits_read(&account, report);
             }
             HarnessEvent::QuotaExhausted { .. } => {
                 // The session that takes over knows nothing of them.

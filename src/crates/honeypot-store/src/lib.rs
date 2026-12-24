@@ -13,12 +13,14 @@
 //! No database: a single process writes (the service).
 
 mod event_log;
+mod json_file;
 mod layout;
 mod migrate;
 mod settings;
 mod snapshot;
 
 pub use event_log::{EventLog, StoreError, read_from};
+pub use json_file::{read_json, write_json};
 pub use layout::{DataLayout, TaskLayout};
 pub use migrate::{MigrationReport, migrate_to_task_folders};
 pub use settings::{

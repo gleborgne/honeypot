@@ -140,6 +140,7 @@ mod background;
 mod capabilities;
 mod commands;
 mod control;
+mod limits;
 mod parse;
 mod session;
 mod signed_out;
@@ -151,7 +152,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::hides_honeypot_tools;
-use honeypot_core::{HarnessKind, SessionControls, SlashCommand, ToolSelection};
+use honeypot_core::{HarnessKind, LimitReport, SessionControls, SlashCommand, ToolSelection};
 use serde_json::{Value, json};
 
 use crate::{Harness, HarnessError, HarnessSession, OwnMeans, SessionSpec, UserMessage};
@@ -346,6 +347,10 @@ impl Harness for ClaudeHarness {
 
     async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
         commands::list(&self.config, spec).await
+    }
+
+    async fn limits(&self, spec: SessionSpec) -> Result<LimitReport, HarnessError> {
+        limits::read(&self.config, spec).await
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError> {

@@ -23,7 +23,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::concierge::CONCIERGE_AGENT;
-use honeypot_core::{HarnessKind, ToolSelection};
+use honeypot_core::{HarnessKind, LimitReport, ToolSelection};
 use honeypot_harness::{
     HarnessEvent, HarnessSession, PermissionDecision, SessionSpec, TokenUsage, UserMessage,
 };
@@ -259,7 +259,15 @@ impl Engine {
                 let mut tokens = None;
                 let outcome = match tokio::time::timeout_at(
                     deadline,
-                    drive(session.as_mut(), &run, host.as_deref(), &mut tokens),
+                    drive(
+                        session.as_mut(),
+                        &run,
+                        host.as_deref(),
+                        &mut tokens,
+                        &|report| {
+                            services.limits_read(&QuotaKey::harness(kind), report);
+                        },
+                    ),
                 )
                 .await
                 {
@@ -293,6 +301,7 @@ async fn drive(
     run: &ConciergeRun,
     host: Option<&dyn ConciergeHost>,
     tokens: &mut Option<TokenUsage>,
+    limits: &(dyn Fn(LimitReport) + Sync),
 ) -> ConciergeOutcome {
     if let Err(e) = session.send(UserMessage::text(&run.prompt)).await {
         return ConciergeOutcome::HarnessError(format!("cannot send the wake-up message: {e}"));
@@ -328,6 +337,7 @@ async fn drive(
                 *tokens = usage;
                 return ConciergeOutcome::Finished;
             }
+            HarnessEvent::Limits { report } => limits(report),
             HarnessEvent::QuotaExhausted { .. } => return ConciergeOutcome::Quota,
             HarnessEvent::Error { message } | HarnessEvent::SignedOut { message } => {
                 return ConciergeOutcome::HarnessError(message);

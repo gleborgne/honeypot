@@ -254,13 +254,25 @@ or waits), both from the journal timestamps.
 | POST | `/harnesses/claude/sign-in/code` | `{code}`: the code the site showed -> 204 |
 | DELETE | `/harnesses/claude/sign-in` | gives up the running sign-in -> 204, also when none runs |
 
+### Accounts and subscription levels (§14)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/accounts` | `{warn_from, refreshing, harnesses: [{harness, accounts: [{quota, name, is_default, gauge, windows, seen, paused}]}]}`. Harnesses this machine does not have are left out |
+| POST | `/accounts/refresh` | asks every harness for its limits (no LLM call) -> 202, the same view; the answers come with `accounts_changed` frames. One refresh at a time |
+| POST | `/accounts/warnings/close` | `{quota, periods}`: these windows do not warn again before their reset; the same view |
+
+`gauge`: `read`, `unsupported` (this harness or this kind of sign-in does not say), `unavailable` (no
+answer; the last known levels stay). `windows`: `[{id, minutes, scope, used, resets_at, read_at}]`,
+`used` in percent (`null` = unknown; also unknown once `resets_at` is past). The levels come from
+the harness itself: asked at start, every 10 minutes, after a reset, and read along the turns.
+
 Control actions on an execution that ended answer 409 `not_running`. Cancel and rewind are applied
 by the execution's own task: the answer can come before their events.
 
 ### Machine settings and service control
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes}`. `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
+| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, limits_warn_from}` (`limits_warn_from`: percent, 1 to 100). `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
 | PUT | `/settings` | the whole `settings` object; limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
 
@@ -379,7 +391,7 @@ Text frames, tagged by `type`:
   `concierge_changed` (`GET /concierge` changed), `questions_released` (`task`: its concierge leaves
   its questions to the human, read `/inbox` again), `places_changed` (`task`: the human committed,
   pushed or merged in one of its places, read `/tasks/{t}/places` again), `sign_in_changed`
-  (`GET /harnesses/claude/sign-in` changed).
+  (`GET /harnesses/claude/sign-in` changed), `accounts_changed` (`GET /accounts` changed).
 
 ## Journals
 

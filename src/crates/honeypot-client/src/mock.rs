@@ -19,6 +19,7 @@ mod groups;
 mod places;
 pub mod task_attachments;
 
+mod accounts;
 mod concierge_calls;
 mod conversation_calls;
 mod conversations;
@@ -66,6 +67,7 @@ struct State {
     details: std::collections::HashMap<TaskId, (String, Vec<String>)>,
     /// The Claude quota is exhausted (the "paused quota" demo task waits on it).
     claude_paused: bool,
+    accounts: accounts::Demo,
     /// The images of the task descriptions, by task.
     task_files: Vec<(TaskId, task_attachments::MockFile)>,
     /// The concierge: its digest, its agent file and its settings.
@@ -170,6 +172,7 @@ impl MockClient {
                     )
                 )
             });
+            s.claude_paused = false;
             for card in &mut s.tasks {
                 if matches!(
                     card.status,
@@ -231,6 +234,7 @@ impl MockClient {
             closed: Vec::new(),
             details: task_attachments::sample_details(),
             claude_paused: true,
+            accounts: accounts::Demo::default(),
             points: Default::default(),
             task_files: task_attachments::sample_files(),
             concierge: super::concierge::MockState::new(

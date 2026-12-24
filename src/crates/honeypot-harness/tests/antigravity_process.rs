@@ -314,3 +314,14 @@ async fn commands_are_listed_in_a_session_of_their_own() {
     assert_ne!(new["cwd"], json!(env.path("session")));
     assert!(!env.path("session").exists());
 }
+
+#[tokio::test]
+async fn the_limits_are_read_without_a_session() {
+    let env = Env::new();
+    let report = AntigravityHarness::with_command(FAKE, Vec::new())
+        .limits(env.spec())
+        .await
+        .expect("limits");
+    assert_eq!(report.windows[0].used, Some(46));
+    assert_eq!(report.windows[0].scope.as_deref(), Some("Gemini"));
+}

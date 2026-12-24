@@ -113,6 +113,7 @@ pub(super) async fn start_chat(
         }),
         pending: Mutex::default(),
         stop: Notify::new(),
+        accounts: services.account_host(),
         ended: watch::Sender::new(false),
         spec,
     });

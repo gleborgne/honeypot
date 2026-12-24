@@ -52,18 +52,32 @@ pub async fn check_all() -> Vec<HarnessHealth> {
     all
 }
 
+/// The command of a harness; `None` when it is not known here (`acp`, `fake`).
+pub fn program(kind: HarnessKind) -> Option<&'static str> {
+    match kind {
+        HarnessKind::Claude => Some("claude"),
+        HarnessKind::Codex => Some("codex"),
+        HarnessKind::Antigravity => Some("agy"),
+        HarnessKind::Opencode => Some("opencode"),
+        HarnessKind::Pi => Some("pi"),
+        HarnessKind::Acp | HarnessKind::Fake => None,
+    }
+}
+
+pub fn is_installed(kind: HarnessKind) -> bool {
+    program(kind).is_some_and(|program| find_program(program).is_some())
+}
+
 /// Checks one harness; `None` when its command is not known here (`acp`, `fake`).
 pub async fn check(kind: HarnessKind) -> Option<HarnessHealth> {
-    let home = home_dir();
-    let (program, logged_in) = match kind {
-        HarnessKind::Claude => ("claude", ClaudeAccount::shared().signed_in().await),
-        HarnessKind::Codex => ("codex", codex_logged_in(home.as_deref())),
+    let program = program(kind)?;
+    let logged_in = match kind {
+        HarnessKind::Claude => ClaudeAccount::shared().signed_in().await,
+        HarnessKind::Codex => codex_logged_in(home_dir().as_deref()),
         // Where `agy` keeps its login cannot be told without running it.
-        HarnessKind::Antigravity => ("agy", None),
+        HarnessKind::Antigravity => None,
         // Both run some models without any login (free ones, local ones).
-        HarnessKind::Opencode => ("opencode", None),
-        HarnessKind::Pi => ("pi", None),
-        HarnessKind::Acp | HarnessKind::Fake => return None,
+        _ => None,
     };
     let path = find_program(program);
     let version = match &path {

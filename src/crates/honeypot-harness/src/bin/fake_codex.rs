@@ -167,6 +167,9 @@ impl Server {
                 {"name": "ask", "description": "Asks.", "path": "/s/ask", "enabled": true},
                 {"name": "off", "description": "", "path": "/s/off", "enabled": false},
                 {"name": "review", "description": "", "path": "/s/r", "enabled": true}]}]})),
+            Some("account/rateLimits/read") => answer(json!({"rateLimits": {"limitId": "codex",
+                "primary": {"usedPercent": 11, "windowDurationMins": 300,
+                    "resetsAt": 2_900_000_000_i64}}})),
             Some("thread/start") => answer(json!({"thread": {"id": THREAD}})),
             Some("thread/resume") => {
                 answer(json!({"thread": {"id": THREAD}}));

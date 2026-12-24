@@ -53,8 +53,8 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
 pub use honeypot_core::{
-    BackgroundCommand, BackgroundKind, BackgroundStatus, ContextUse, McpServer, McpTransport,
-    PlanStatus, PlanStep, SessionControls, SlashCommand, ToolSelection,
+    BackgroundCommand, BackgroundKind, BackgroundStatus, ContextUse, LimitReport, McpServer,
+    McpTransport, PlanStatus, PlanStep, SessionControls, SlashCommand, ToolSelection,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -226,6 +226,10 @@ pub enum HarnessEvent {
         #[serde(default)]
         resets_at: Option<Timestamp>,
     },
+    /// What is left of the subscription, read along the way. Never written to a journal.
+    Limits {
+        report: LimitReport,
+    },
     /// The turn ended because of [`HarnessSession::interrupt`]. The `unread` last messages
     /// sent never reached the agent.
     TurnStopped {
@@ -334,6 +338,13 @@ pub trait Harness: Send + Sync {
     async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
         let _ = spec;
         Err(HarnessError::Unsupported("list its commands".into()))
+    }
+
+    /// What is left of the subscription of the account `spec` starts (its `env`), as the
+    /// harness itself says it. Never an LLM call, and never read from the sign-in files.
+    async fn limits(&self, spec: SessionSpec) -> Result<LimitReport, HarnessError> {
+        let _ = spec;
+        Err(HarnessError::Unsupported("give its limits".into()))
     }
 }
 

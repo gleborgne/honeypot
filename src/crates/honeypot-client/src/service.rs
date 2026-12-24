@@ -23,6 +23,7 @@ pub enum ServiceEvent {
 /// through [`cache::CachedClient`] (never blocks) and the shell runs writes off the UI thread.
 pub trait ServiceClient:
     config::ConfigClient
+    + AccountsClient
     + board::BoardClient
     + GroupsClient
     + LaunchPreviewClient

@@ -438,3 +438,20 @@ async fn a_refused_list_is_an_error() {
         "{failure:?}"
     );
 }
+
+#[tokio::test]
+async fn the_limits_are_read_without_a_turn() {
+    let env = Env::new("");
+    let spec = |env: &Env| SessionSpec {
+        workdir: env.dir.path().to_path_buf(),
+        env: env.vars.iter().cloned().collect(),
+        ..SessionSpec::default()
+    };
+    let claude = ClaudeHarness::with_binary(FAKE);
+    let report = claude.limits(spec(&env)).await.expect("limits");
+    assert_eq!(report.windows[0].used, Some(73));
+    assert!(!env.read("stdin").contains(r#""type":"user""#));
+
+    let refused = env.with("FAKE_CLAUDE_CONTROL", "refuse");
+    assert!(claude.limits(spec(&refused)).await.is_err());
+}

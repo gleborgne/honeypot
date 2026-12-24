@@ -169,4 +169,10 @@ app_icons! {
     Erase,
     SignIn,
     Spinner,
+    // The accounts and what is left of them: one shape per harness.
+    Accounts,
+    Gauge,
+    HarnessClaude,
+    HarnessCodex,
+    HarnessAntigravity,
 }

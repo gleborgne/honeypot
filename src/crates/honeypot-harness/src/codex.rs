@@ -39,12 +39,13 @@ mod commands;
 mod handshake;
 mod incoming;
 mod items;
+mod limits;
 mod params;
 mod session;
 mod turns;
 
 use async_trait::async_trait;
-use honeypot_core::{HarnessKind, SessionControls, SlashCommand, ToolSelection};
+use honeypot_core::{HarnessKind, LimitReport, SessionControls, SlashCommand, ToolSelection};
 
 use self::session::CodexSession;
 use crate::commands::{Question, within_time};
@@ -116,6 +117,17 @@ impl Harness for CodexHarness {
             let commands = session.offered_commands().await;
             session.stop().await?;
             commands
+        })
+        .await
+    }
+
+    async fn limits(&self, spec: SessionSpec) -> Result<LimitReport, HarnessError> {
+        let question = Question::new(spec);
+        within_time(async {
+            let mut session = self.launch(&question.spec).await?;
+            let limits = session.read_limits().await;
+            session.stop().await?;
+            limits
         })
         .await
     }
