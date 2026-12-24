@@ -20,7 +20,8 @@ use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
     AnswerBody, BoardView, ChatRow, ChatView, ControlBody, DiffView, DocumentView, MessageBody,
-    NewChatBody, NewTaskBody, NewTaskChoices, RequestView, StartBody, TaskView, ThreadView,
+    NewChatBody, NewTaskBody, NewTaskChoices, RequestView, RunnerChoice, StartBody, TaskView,
+    ThreadView,
 };
 use crate::gateway::Gateway;
 use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
@@ -62,6 +63,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/tasks/{id}/thread", get(read_thread))
         .route("/api/tasks/{id}/documents/{name}", get(read_document))
         .route("/api/tasks/{id}/diff", get(read_diff))
+        .route("/api/tasks/{id}/runners", get(read_runners))
         .route("/api/tasks/{id}/control", post(control_task))
         .route("/api/tasks/{id}/start", post(start_task))
         .route("/api/new-task", get(new_task_choices))
@@ -158,6 +160,12 @@ async fn read_document(caller: Caller, Names([id, name]): Names<2>) -> Answer<Js
 async fn read_diff(caller: Caller, Names([id]): Names<1>) -> Answer<Json<DiffView>> {
     let id = id.as_str().into();
     caller.ask(move |pc| task::diff(pc, &id)).await.map(Json)
+}
+
+async fn read_runners(caller: Caller, Names([id]): Names<1>) -> Answer<Json<Vec<RunnerChoice>>> {
+    let id = id.as_str().into();
+    let runners = caller.ask(move |pc| new_task::runners_of(pc, &id)).await?;
+    Ok(Json(runners))
 }
 
 async fn new_task_choices(caller: Caller) -> Answer<Json<NewTaskChoices>> {

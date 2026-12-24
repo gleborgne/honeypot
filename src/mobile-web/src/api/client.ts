@@ -16,6 +16,7 @@ import type { NewTaskChoices } from './types/NewTaskChoices';
 import type { PairBody } from './types/PairBody';
 import type { Paired } from './types/Paired';
 import type { RequestView } from './types/RequestView';
+import type { RunnerChoice } from './types/RunnerChoice';
 import type { Session } from './types/Session';
 import type { StartBody } from './types/StartBody';
 import type { TaskView } from './types/TaskView';
@@ -45,6 +46,7 @@ export const api = {
   control: (id: string, body: ControlBody) => post(`/api/tasks/${enc(id)}/control`, body),
   newTaskChoices: () => get<NewTaskChoices>('/api/new-task'),
   createTask: (body: NewTaskBody) => post<Created>('/api/tasks', body),
+  taskRunners: (id: string) => get<RunnerChoice[]>(`/api/tasks/${enc(id)}/runners`),
   startTask: (id: string, body: StartBody) => post(`/api/tasks/${enc(id)}/start`, body),
   chats: () => get<ChatRow[]>('/api/chats'),
   createChat: (body: NewChatBody) => post<Created>('/api/chats', body),

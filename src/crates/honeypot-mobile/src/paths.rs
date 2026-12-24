@@ -146,8 +146,10 @@ fn after_space(path: &str, end: usize) -> Option<usize> {
     for _ in 0..WORDS {
         let rest = path[at..].strip_prefix(' ')?;
         let word = &rest[..bare_end(rest)];
-        if word.is_empty() || word.contains("://") || next_path(word).is_some_and(|(at, _)| at == 0)
-        {
+        // Another path, of this PC or not: `/home/me/repo or /home/v2/users`.
+        let starts = word.trim_start_matches(['(', '[', '{']);
+        let other = starts.starts_with('/') || next_path(starts).is_some_and(|(at, _)| at == 0);
+        if word.is_empty() || word.contains("://") || other {
             return None;
         }
         at += 1 + word.len();
@@ -261,6 +263,15 @@ mod tests {
             ("PATH=/bin:/home/me/bin", "PATH=/bin:bin"),
             ("see file:///home/me/a.md", "see file://a.md"),
             (r"C:\work\site is dirty", "site is dirty"),
+            (
+                "Use /home/me/repo or /home/v2/users?",
+                "Use repo or /home/v2/users?",
+            ),
+            (
+                "Use /home/me/repo (or (/home/v2/users)",
+                "Use repo (or (/home/v2/users)",
+            ),
+            (r"Use C:\work\site or D:\x\b now", "Use site or b now"),
             (r"C:\work\a.rs or src\b.rs", r"a.rs or src\b.rs"),
         ] {
             assert_eq!(without_folders(text), kept, "{text}");

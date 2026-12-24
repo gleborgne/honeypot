@@ -324,7 +324,9 @@ pub(crate) async fn launch(
 
     let catalog = core.catalog();
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
-    // Of the very plan that starts: the catalog may be read again at any time.
+    add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
+    // Of the very plan that starts, linked repositories included: the catalog may be read again,
+    // and a project linked, at any time.
     if let Some(shown) = &body.revision
         && *shown != resolved.revision()
     {
@@ -336,7 +338,6 @@ pub(crate) async fn launch(
     if let Some(engine) = body.engine {
         engine.apply(&mut resolved)?;
     }
-    add_linked_repos(&catalog, &project, &record.projects, &mut resolved);
     let mode = body.mode.unwrap_or(WorkspaceMode::Worktree);
     let resolved = preflight::confirmed(
         &core,

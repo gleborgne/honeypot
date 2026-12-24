@@ -2996,6 +2996,7 @@ mobile:
     message_placeholder: "Nécessaire pour demander des corrections"
     criteria: "Critères de réussite"
     code_changed: "Le code a changé depuis que tu l’as regardé. Rouvre les changements pour décider."
+    consequence_changed: "Ce que ça ferait a changé. Relis, puis choisis."
     files:
       one: "%{count} fichier changé"
       other: "%{count} fichiers changés"
@@ -3063,6 +3064,7 @@ mobile:
     unconfirmed: "Pas de réponse du PC : c’est peut-être passé, ou pas. Vérifie avant de réessayer."
     preparing: "Préparation de l’image…"
     picture_failed: "Une image n’a pas pu être ajoutée."
+    check_board: "C’est peut-être déjà fait. Regarde le tableau, ou la conversation, avant de le renvoyer."
   diff:
     title: "Changements"
     empty: "Aucun fichier changé."

@@ -32,6 +32,7 @@ const routes: Record<string, Route> = {
   'GET /api/chats': [sample.chat.row],
   'GET /api/chats/c1': sample.chat,
   'GET /api/new-task': sample.newTaskChoices,
+  'GET /api/tasks/t1/runners': sample.newTaskChoices.projects[0]!.runners,
 };
 
 function open(hash: string, extra: Record<string, Route> = {}) {
@@ -230,7 +231,7 @@ describe('an outcome the PC could not confirm', () => {
       'POST /api/requests/r2/answer': () => (++tries === 1 ? refusal(409, 'not_confirmed', 'Not confirmed.') : answeredElsewhere),
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Send the answer' }));
-    await screen.findByText('Not confirmed.');
+    await screen.findByText(strings.en['write.check_board']!);
     await read();
     fireEvent.click(button('Send the answer'));
     await screen.findByText('Answered at 10:40.');
@@ -250,13 +251,22 @@ describe('an outcome the PC could not confirm', () => {
     expect(mayHaveAnswered('r1')).toBe(true);
   });
 
-  it('leaves a creation to be asked again as it was', async () => {
-    open('#/new', { 'POST /api/tasks': refusal(409, 'not_confirmed', 'Not confirmed.') });
+  it('spends the key of a creation: to be checked, then asked as something new', async () => {
+    let tries = 0;
+    const { sent } = open('#/new', {
+      'POST /api/tasks': () => (++tries === 1 ? refusal(409, 'not_confirmed', 'Not confirmed.') : { id: 't9', warning: null }),
+    });
     await screen.findByRole('combobox', { name: 'Project' });
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Add a footer' } });
     fireEvent.click(button('Create and start'));
-    await screen.findByRole('button', { name: 'Try again' });
-    expect(select('Project').disabled).toBe(true);
+    await screen.findByText(strings.en['write.check_board']!);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(select('Project').disabled).toBe(false);
+    await read(() => {});
+    fireEvent.click(button('Create and start'));
+    await waitFor(() => expect(location.hash).toBe('#/tasks/t9'));
+    const [first, second] = writes(sent).map((call) => (call.body as { key: string }).key);
+    expect(second).not.toBe(first);
   });
 });
 
@@ -303,7 +313,10 @@ describe('a recipe that changed since it was shown', () => {
 
   it('is read again before a task is started anew', async () => {
     let revision = 'rev-1';
-    const { sent } = open('#/tasks/t1', { 'GET /api/new-task': () => choices(revision), 'POST /api/tasks/t1/start': changed });
+    const { sent } = open('#/tasks/t1', {
+      'GET /api/tasks/t1/runners': () => choices(revision).projects[0]!.runners,
+      'POST /api/tasks/t1/start': changed,
+    });
     const start = async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
       fireEvent.click(button('Start the task'));
@@ -322,6 +335,59 @@ describe('a recipe that changed since it was shown', () => {
     const [first, second] = bodies(sent);
     expect([first!.revision, second!.revision]).toEqual(['rev-1', 'rev-2']);
     expect(second!.key).not.toBe(first!.key);
+  });
+});
+
+describe('another pairing since the answer was lost', () => {
+  afterEach(() => setDeviceKey(null));
+  const check = strings.en['write.check_board']!;
+
+  it('sends nothing by itself, and asks for the confirmation again', async () => {
+    setDeviceKey('old');
+    const confirm = { title: 'Runs a command', text: 'On your PC.', button: 'Yes, start' };
+    const runner = { ...sample.newTaskChoices.projects[0]!.runners[0]!, confirm };
+    let tries = 0;
+    const { sent } = open('#/new', {
+      'GET /api/new-task': { projects: [{ ...sample.newTaskChoices.projects[0]!, runners: [runner] }] },
+      'POST /api/tasks': () => (++tries === 1 ? 'offline' : { id: 't9', warning: null }),
+    });
+    await screen.findByRole('combobox', { name: 'Project' });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Add a footer' } });
+    const confirmed = async () => {
+      armed(() => fireEvent.click(button('Create and start')));
+      await read(() => fireEvent.click(button('Yes, start')));
+    };
+    await confirmed();
+    await screen.findByRole('button', { name: 'Try again' });
+    setDeviceKey('new');
+    await read(() => connection.set({ online: true, lastSeen: 1 }));
+    await read(() => fireEvent.click(button('Try again')));
+    await screen.findByText(check);
+    expect(writes(sent)).toHaveLength(1);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Add a footer');
+    await confirmed();
+    await waitFor(() => expect(writes(sent)).toHaveLength(2));
+    const [first, second] = writes(sent).map((call) => (call.body as { key: string }).key);
+    expect(second).not.toBe(first);
+  });
+
+  it('holds the start of a task until it was said', async () => {
+    setDeviceKey('old');
+    const { sent } = open('#/tasks/t1', { 'POST /api/tasks/t1/start': 'offline' });
+    const start = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Other actions' }));
+      fireEvent.click(button('Start the task'));
+      fireEvent.click(await screen.findByRole('button', { name: /Build and review/ }));
+    };
+    await screen.findByText('I am on it.');
+    await start();
+    await waitFor(() => expect(writes(sent)).toHaveLength(1));
+    setDeviceKey('new');
+    await read(() => connection.set({ online: true, lastSeen: 1 }));
+    await read();
+    await start();
+    await screen.findByText(check);
+    expect(writes(sent)).toHaveLength(1);
   });
 });
 
@@ -373,6 +439,23 @@ describe('a sheet left open', () => {
     await read(() => connection.set({ online: true, lastSeen: 1 }));
     await read();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes(sent)).toEqual([]);
+  });
+
+  it('closes when what saying yes would do has changed', async () => {
+    const confirm = { title: 'Runs a command', text: 'On your PC.', button: 'Yes' };
+    const choices = [sample.choice('request_changes', 'Ask for changes', { confirm })];
+    let view = { ...sample.review, choices };
+    const { sent } = open('#/requests/r3', { 'GET /api/requests/r3': () => view });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask for changes' }));
+    screen.getByRole('dialog', { name: 'Runs a command' });
+    view = {
+      ...view,
+      hand_edits: { title: '1 file changed by hand', lines: [], notes: [], put_aside: 'Your edits are put aside.' },
+    };
+    await read();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    screen.getByText(strings.en['request.consequence_changed']!);
     expect(writes(sent)).toEqual([]);
   });
 

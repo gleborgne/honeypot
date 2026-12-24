@@ -1,9 +1,10 @@
-// What is being written, kept in memory per conversation. A send that fails keeps the text, and
-// trying again reuses the same key, so the PC does the thing once — as long as it has not
-// restarted, which forgets the keys.
+// What is being written, kept in memory per conversation. A send that fails keeps the text. After a
+// lost answer, trying again reuses the same key, so the PC does the thing once — as long as it has
+// not restarted, which forgets the keys, and as long as the pairing is the same one. Otherwise the
+// person is told to check, and what they send next is new.
 
 import { Cancelled } from '../api/answer';
-import { ApiError, mayHaveArrived } from '../api/http';
+import { ApiError, pairingId, Unreachable } from '../api/http';
 import { newKey } from '../api/key';
 import { Store } from './store';
 import type { ImageBody } from '../api/types/ImageBody';
@@ -30,9 +31,11 @@ export interface Draft {
    * so it is asked again as it was.
    */
   uncertain: string | null;
+  /** The pairing that sent `key`. */
+  by: string | null;
 }
 
-const EMPTY: Draft = { text: '', images: [], key: null, sending: false, error: null, pending: 0, pictureError: null, uncertain: null };
+const EMPTY: Draft = { text: '', images: [], key: null, sending: false, error: null, pending: 0, pictureError: null, uncertain: null, by: null };
 
 const drafts = new Map<string, Store<Draft>>();
 
@@ -80,8 +83,15 @@ export async function submit<T>(
 ): Promise<{ value: T } | undefined> {
   const before = store.get();
   if (before.sending || before.pending > 0) return undefined;
+  const by = pairingId();
+  if (before.uncertain !== null && before.by !== by) {
+    // The PC would take the key as new from another pairing: nothing is sent, and no consent holds.
+    const unknown = new ApiError(0, { code: 'not_confirmed', message: '', answered: null });
+    store.set({ ...before, key: null, uncertain: null, error: wording(unknown) });
+    return undefined;
+  }
   const key = before.key ?? newKey();
-  store.set({ ...before, key, sending: true, error: null });
+  store.set({ ...before, key, by, sending: true, error: null });
   try {
     const value = await post(
       key,
@@ -99,15 +109,16 @@ export async function submit<T>(
     const code = error instanceof ApiError ? error.code : null;
     // The pictures are there already: only the text is left to send, as something new.
     const partly = code === 'partly_sent';
-    // The PC had this key with something else, or what it was about is no more: it is spent.
-    const spent = partly || code === 'key_reused' || code === 'recipe_changed';
+    // The PC had this key with something else, what it was about is no more, or it answers that it
+    // cannot tell (and would say so again for this key): it is spent.
+    const spent = partly || code === 'key_reused' || code === 'recipe_changed' || code === 'not_confirmed';
     store.set({
       ...now,
       images: partly ? [] : now.images,
       sending: false,
       error: wording(error as Error),
       key: spent ? null : key,
-      uncertain: mayHaveArrived(error) ? asked() : null,
+      uncertain: error instanceof Unreachable ? asked() : null,
     });
     return undefined;
   }

@@ -274,6 +274,7 @@ fn task_actions() -> Router<AppState> {
             "/executions",
             get(executions::list_for_task).post(executions::start),
         )
+        .route("/launch-effects", get(effects::of_task_launches))
         .route(
             "/schedule",
             put(planning::schedule).delete(planning::unschedule),

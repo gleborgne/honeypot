@@ -131,6 +131,12 @@ impl Service {
             mobile,
             limits_every,
         } = config;
+        // First of all: with its port taken, another service runs, perhaps on this data folder. Its
+        // token and its phones stay as they are.
+        let listener = tokio::net::TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("listening on {addr}"))?;
+        let addr = listener.local_addr()?;
         let secured = layout.clone();
         tokio::task::spawn_blocking(move || private_data::secure(&secured))
             .await
@@ -142,10 +148,6 @@ impl Service {
             harnesses: harnesses.build()?,
             git_host,
         };
-        let listener = tokio::net::TcpListener::bind(addr)
-            .await
-            .with_context(|| format!("listening on {addr}"))?;
-        let addr = listener.local_addr()?;
 
         let core = {
             let layout = layout.clone();

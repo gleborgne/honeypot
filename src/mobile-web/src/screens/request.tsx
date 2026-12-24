@@ -84,16 +84,24 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
     changed && (choice.kind === 'approve' || choice.kind === 'reply' || (choice.kind === 'request_changes' && !!edits?.put_aside));
   // The held sentence is shown on its own above the buttons.
   const blocked = [...new Set(view.choices.flatMap((choice) => (choice.blocked ? [choice.blocked] : [])))].filter((why) => why !== card.held);
+  const command = permission?.command ?? card.command;
   // A sheet is about what was on screen when it opened: it closes when that is no longer so.
-  const asking = useRef<{ kind: Choice['kind']; seen: string | null } | null>(null);
+  const asking = useRef<{ kind: Choice['kind']; seen: string | null; does: string } | null>(null);
+  // What saying yes would do, as far as the screen tells it.
+  const does = (choice: Choice) => JSON.stringify([choice.label, choice.confirm, command, edits]);
   useEffect(() => {
     const about = asking.current;
     if (!about) return;
     const now = view.choices.find((choice) => choice.kind === about.kind);
-    if (gone !== null || (fresh && (!now || now.blocked || stale(now) || seen !== about.seen))) dismiss();
+    const moved = gone !== null || (fresh && (!now || now.blocked || stale(now) || seen !== about.seen));
+    // Nothing else on the screen says that only the consequence changed.
+    const other = !moved && fresh && !!now && does(now) !== about.does;
+    if (!moved && !other) return;
+    asking.current = null;
+    dismiss();
+    if (other) setProblem(t('request.consequence_changed'));
   });
   const wantsText = view.choices.some((choice) => choice.needs_text);
-  const command = permission?.command ?? card.command;
 
   const send = async (choice: Choice) => {
     const text = typed.trim() || (question && choice.needs_text ? picked : '');
@@ -111,7 +119,7 @@ function Body({ id, view, fresh, gone, next }: BodyProps) {
         seen,
         send: (body) => api.answer(id, body),
         ask: (confirm) => {
-          asking.current = { kind: choice.kind, seen };
+          asking.current = { kind: choice.kind, seen, does: does(choice) };
           return ask(confirmSpec(words, choice, confirm, command));
         },
       });

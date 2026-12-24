@@ -27,6 +27,7 @@ pub struct ReviewCode {
     pub hand_edits: Vec<RepoEdits>,
     /// All that asking for corrections takes out of the code: these edits, and those made
     /// before the review opened again. Empty when the code stays.
+    /// A service that does not send it: what [`Self::puts_aside`] says of `hand_edits`.
     pub leaves_code: Vec<RepoEdits>,
     pub last_review: Option<LastReview>,
 }
@@ -57,6 +58,18 @@ pub enum ReviewBase {
     Gone,
     /// The branch was rebased, reset or switched since: all the changes are there.
     Rewritten,
+}
+
+/// Reads the answer of the service. An absent `leaves_code` is not an empty one: an older service
+/// only says that corrections put the edits aside.
+fn read(text: &str) -> Result<ReviewCode, serde_json::Error> {
+    let answer: serde_json::Value = serde_json::from_str(text)?;
+    let said = answer.get("leaves_code").is_some();
+    let mut code: ReviewCode = serde_json::from_value(answer)?;
+    if !said && code.puts_aside {
+        code.leaves_code.clone_from(&code.hand_edits);
+    }
+    Ok(code)
 }
 
 fn diff_text<'de, D: Deserializer<'de>>(from: D) -> Result<DiffData, D::Error> {
@@ -108,7 +121,7 @@ impl ReviewClient for HttpClient {
     fn review_code(&self, execution: &ExecutionId) -> ClientResult<ReviewCode> {
         let path = format!("/executions/{}/review", segment(execution.as_str()));
         let text = self.send(Method::GET, &path, None)?;
-        serde_json::from_str(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
+        read(&text).map_err(|e| ClientError::BadResponse(e.to_string()))
     }
 }
 
@@ -155,6 +168,25 @@ mod tests {
         // A run without a review yet.
         let none: ReviewCode = serde_json::from_value(json!({ "last_review": null })).unwrap();
         assert_eq!(none, ReviewCode::default());
+    }
+
+    #[test]
+    fn an_older_service_still_says_that_the_edits_are_put_aside() {
+        let answer = |puts_aside: bool, leaves: Option<serde_json::Value>| {
+            let mut answer = json!({
+                "puts_aside": puts_aside,
+                "hand_edits": [{ "repo": "web", "files": [] }],
+            });
+            if let Some(leaves) = leaves {
+                answer["leaves_code"] = leaves;
+            }
+            read(&answer.to_string()).unwrap()
+        };
+        let older = answer(true, None);
+        assert_eq!(older.leaves_code, older.hand_edits);
+        assert!(answer(false, None).leaves_code.is_empty());
+        // Said empty: nothing leaves.
+        assert!(answer(true, Some(json!([]))).leaves_code.is_empty());
     }
 
     #[test]

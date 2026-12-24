@@ -43,11 +43,23 @@ impl MockClient {
         *(self.lock().recipe_edits.entry(name.to_owned())).or_default() += 1;
     }
 
+    /// The configuration folder of a project disappears; the project stays in the lists.
+    pub fn lose_project(&self, project: &ProjectId) {
+        self.lock().lost.push(project.clone());
+    }
+
     /// The folders this PC says it has.
     #[must_use]
     pub fn with_folders(self, folders: Vec<String>) -> Self {
         self.lock().folders = folders;
         self
+    }
+
+    /// As the service: the linked projects of a task are part of what starts.
+    fn task_revision(&self, task: &TaskId, name: &str) -> ClientResult<String> {
+        let linked = self.board_task(task)?.projects;
+        let own = self.revision_of(name);
+        Ok((linked.iter().skip(1)).fold(own, |revision, project| format!("{revision}+{project}")))
     }
 
     fn revision_of(&self, name: &str) -> String {
@@ -121,22 +133,53 @@ impl RemoteClient for MockClient {
     }
 
     fn launch_effects(&self, project: &ProjectId) -> ClientResult<BTreeMap<String, LaunchEffects>> {
+        if self.lock().lost.contains(project) {
+            return Err(ClientError::Api {
+                code: "unknown_project".into(),
+                message: format!("no project {project} in the root folder"),
+            });
+        }
         let mut effects = BTreeMap::new();
-        for recipe in self.orchestrations_in(Some(project))? {
+        let recipes = self.orchestrations_in(Some(project))?;
+        for recipe in recipes.into_iter().filter(|recipe| recipe.valid) {
             let Ok(mut actions) = self.before_first_gate(project, &recipe.id) else {
                 continue;
             };
             if recipe.id == PUSHING_RECIPE {
                 actions.extend([OutwardAction::Push, OutwardAction::PullRequest]);
             }
-            let revision = self.revision_of(&recipe.id);
-            effects.insert(recipe.id, LaunchEffects { revision, actions });
+            let known = LaunchEffects {
+                revision: self.revision_of(&recipe.id),
+                actions,
+                description: recipe.description,
+                steps: recipe.steps.len(),
+                ..LaunchEffects::default()
+            };
+            effects.insert(recipe.id, known);
         }
         for agent in self.agents(Some(project))? {
             let name = format!("{SINGLE_AGENT_PREFIX}{}", agent.name);
-            let revision = self.revision_of(&name);
-            let actions = Vec::new();
-            effects.insert(name, LaunchEffects { revision, actions });
+            let known = LaunchEffects {
+                revision: self.revision_of(&name),
+                steps: 1,
+                harness: serde_json::from_value(agent.harness.into()).ok(),
+                model: agent.model,
+                ..LaunchEffects::default()
+            };
+            effects.insert(name, known);
+        }
+        Ok(effects)
+    }
+
+    fn task_launch_effects(&self, task: &TaskId) -> ClientResult<BTreeMap<String, LaunchEffects>> {
+        let project = self.board_task(task)?.project().cloned();
+        let project = project.ok_or_else(|| ClientError::Api {
+            code: "project_required".into(),
+            message: "link a project to the task before starting it".into(),
+        })?;
+        let mut effects = self.launch_effects(&project)?;
+        for (name, known) in &mut effects {
+            known.revision = self.task_revision(task, name)?;
         }
         Ok(effects)
     }
@@ -147,7 +190,7 @@ impl RemoteClient for MockClient {
         options: LaunchOptions,
         revision: &str,
     ) -> ClientResult<ExecutionId> {
-        if self.revision_of(&options.orchestration) != revision {
+        if self.task_revision(task, &options.orchestration)? != revision {
             return Err(ClientError::Api {
                 code: "recipe_changed".into(),
                 message: "the recipe changed".into(),

@@ -64,6 +64,13 @@ export function setDeviceKey(key: string | null): void {
   else localStorage.setItem(KEY, key);
 }
 
+/** Tells one pairing from another, without being its secret (FNV-1a of the key). */
+export function pairingId(): string {
+  let hash = 0x811c9dc5;
+  for (const char of deviceKey() ?? '') hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  return (hash >>> 0).toString(16);
+}
+
 function authorised(headers: Record<string, string> = {}): Record<string, string> {
   const key = deviceKey();
   return key === null ? headers : { ...headers, 'X-HP-Key': key };

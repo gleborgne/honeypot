@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Response};
 use honeypot_client::ClientError;
 use honeypot_i18n::{translate, use_locale_here};
 
+use crate::caller::NOT_CONFIRMED;
 use crate::dto::{AnsweredElsewhere, ErrorBody};
 use crate::paths::without_folders;
 use crate::pc::NOT_PAIRED;
@@ -89,6 +90,12 @@ impl Refusal {
     pub fn internal(cause: &dyn std::fmt::Display) -> Self {
         tracing::error!(%cause, "the phone gateway failed");
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+    }
+
+    /// Not about what was asked: the phone or its door is no longer let in, or nobody knows
+    /// whether it was done. A call that already did something else never tells it as a detail.
+    pub fn breaks_the_call(&self) -> bool {
+        [NOT_PAIRED, "service_down", NOT_CONFIRMED].contains(&self.code.as_str())
     }
 
     /// Why, in the language of the thread.

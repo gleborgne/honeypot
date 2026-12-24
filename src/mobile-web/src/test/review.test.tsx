@@ -28,6 +28,7 @@ const routes: Record<string, Route> = {
   'GET /api/chats': [sample.chat.row],
   'GET /api/chats/c1': sample.chat,
   'GET /api/new-task': sample.newTaskChoices,
+  'GET /api/tasks/t1/runners': sample.newTaskChoices.projects[0]!.runners,
 };
 
 function open(hash: string, extra: Record<string, Route> = {}) {
@@ -261,8 +262,8 @@ describe('a task', () => {
 
   it('asks before a start the PC wants confirmed', async () => {
     const confirm = { title: 'This costs a lot', text: 'Five agents.', button: 'Yes, start' };
-    const choices = { projects: [{ ...sample.newTaskChoices.projects[0]!, runners: [{ ...sample.newTaskChoices.projects[0]!.runners[0]!, confirm }] }] };
-    const { sent } = open('#/tasks/t1', { 'GET /api/new-task': choices });
+    const runners = [{ ...sample.newTaskChoices.projects[0]!.runners[0]!, confirm }];
+    const { sent } = open('#/tasks/t1', { 'GET /api/tasks/t1/runners': runners });
     const runner = await picker();
     armed(() => fireEvent.click(runner));
     expect(writes(sent)).toEqual([]);
@@ -282,10 +283,10 @@ describe('a task', () => {
     expect(second).not.toBe(first);
   });
 
-  it('offers the runners of its own project, found by id', async () => {
-    const twin = { projects: [{ ...sample.newTaskChoices.projects[0]!, id: 'other', runners: [] }, ...sample.newTaskChoices.projects] };
-    open('#/tasks/t1', { 'GET /api/new-task': twin });
+  it('offers the runners read for the task itself', async () => {
+    const { sent } = open('#/tasks/t1');
     await picker();
+    expect(sent.map((call) => call.path)).not.toContain('/api/new-task');
   });
 });
 

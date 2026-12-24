@@ -2996,6 +2996,7 @@ mobile:
     message_placeholder: "Needed to ask for changes"
     criteria: "Success criteria"
     code_changed: "The code changed since you looked. Open the changes again to decide."
+    consequence_changed: "What this would do has changed. Read it again, then choose."
     files:
       one: "%{count} file changed"
       other: "%{count} files changed"
@@ -3060,6 +3061,7 @@ mobile:
     not_sent: "Not sent. Your text is still there."
     not_sent_offline: "No answer from the PC: this may not have arrived. Your text is still there. If the PC restarted in the meantime, check the list or the conversation before you send it again."
     too_large: "Too large to send. Remove a picture or shorten the text."
+    check_board: "It may have been done all the same. Look at the board, or the conversation, before you send it again."
     unconfirmed: "No answer from the PC: this may or may not have gone through. Check before trying again."
     preparing: "Preparing the picture…"
     picture_failed: "A picture could not be added."

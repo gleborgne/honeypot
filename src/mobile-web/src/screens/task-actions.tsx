@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Cancelled, confirmedStart } from '../api/answer';
 import { api } from '../api/client';
-import { ApiError } from '../api/http';
+import { ApiError, pairingId } from '../api/http';
 import { newKey } from '../api/key';
 import type { ControlKind } from '../api/types/ControlKind';
 import type { RunnerChoice } from '../api/types/RunnerChoice';
@@ -18,13 +18,13 @@ import { failure } from './failure';
 
 function Runners({ task, start }: { task: TaskView; start: (runner: RunnerChoice) => void }) {
   const { t } = useWords();
-  const choices = useResource('new-task', api.newTaskChoices);
-  const project = choices.data?.projects.find((other) => other.id === task.project_id);
-  if (!choices.data) return <p className="subtle">{choices.error?.message ?? t('common.loading')}</p>;
-  if (!project?.runners.length) return <p className="subtle">{t('new.no_runner')}</p>;
+  // Read for this task: what would run covers the projects linked to it.
+  const runners = useResource(`runners:${task.id}`, () => api.taskRunners(task.id));
+  if (!runners.data) return <p className="subtle">{runners.error?.message ?? t('common.loading')}</p>;
+  if (!runners.data.length) return <p className="subtle">{t('new.no_runner')}</p>;
   return (
     <div className="list">
-      {project.runners.map((runner) => (
+      {runners.data.map((runner) => (
         <button type="button" className="row-card" key={runner.id} onClick={() => start(runner)}>
           <span className="stack grow">
             <strong>{runner.name}</strong>
@@ -45,9 +45,9 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
   const [menu, setMenu] = useState<'actions' | 'start' | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // A start whose answer never came is tried again with its key; one that went through has none
+  // A start whose answer never came is tried again with its key; one the PC answered has none
   // left. A key belongs to the run on screen then: once another one shows up, the next start is new.
-  const keys = useRef(new Map<string, string>());
+  const keys = useRef(new Map<string, { key: string; by: string }>());
 
   // A sheet about something the task no longer offers closes.
   const asking = useRef<'cancel' | 'start' | null>(null);
@@ -99,14 +99,21 @@ export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean })
   };
 
   const start = (runner: RunnerChoice) => {
+    // Another pairing: the PC would not know the keys, and the start in doubt may have worked.
+    if ([...keys.current.values()].some((kept) => kept.by !== pairingId())) {
+      keys.current.clear();
+      setMenu(null);
+      setProblem(t('write.check_board'));
+      return;
+    }
     const send = async (confirmed: boolean) => {
       const name = `${task.execution}:${runner.id}:${runner.revision}:${confirmed}`;
-      const key = keys.current.get(name) ?? newKey();
-      keys.current.set(name, key);
+      const kept = keys.current.get(name) ?? { key: newKey(), by: pairingId() };
+      keys.current.set(name, kept);
       try {
-        await api.startTask(task.id, { key, runner: runner.id, revision: runner.revision, confirmed });
+        await api.startTask(task.id, { key: kept.key, runner: runner.id, revision: runner.revision, confirmed });
       } catch (error) {
-        if (error instanceof ApiError && error.code === 'key_reused') keys.current.delete(name);
+        if (error instanceof ApiError) keys.current.delete(name);
         throw error;
       }
       keys.current.delete(name);

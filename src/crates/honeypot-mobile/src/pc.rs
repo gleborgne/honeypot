@@ -12,8 +12,8 @@ use honeypot_client::{
     AgentDetail, AgentSession, AnswerRequest, AttachmentSource, ChatActivity, ChatDetail,
     ChatSummary, ClientError, ClientResult, ControlAction, ConversationRef, Counters, Decision,
     DiffData, ExecutionView, LaunchOptions, LaunchPreview, LaunchQuestion, MessageDelivery,
-    NewChat, OrchestrationSummary, OutgoingMessage, ProjectSummary, RemoteClient, ReviewCode,
-    ReviewView, TaskCard, TaskFields, TaskPlace, UploadedAttachment,
+    NewChat, OutgoingMessage, ProjectSummary, RemoteClient, ReviewCode, ReviewView, TaskCard,
+    TaskFields, TaskPlace, UploadedAttachment,
 };
 use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, LaunchEffects};
 use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
@@ -113,7 +113,6 @@ reads! {
     fn kanban() -> Vec<TaskCard>;
     fn launch_effects(project: &ProjectId) -> BTreeMap<String, LaunchEffects>;
     fn launch_preview(question: &LaunchQuestion) -> LaunchPreview;
-    fn orchestrations_in(project: Option<&ProjectId>) -> Vec<OrchestrationSummary>;
     fn places(task: &TaskId) -> Vec<TaskPlace>;
     fn projects() -> Vec<ProjectSummary>;
     fn review(task: &TaskId) -> ReviewView;
@@ -121,6 +120,7 @@ reads! {
     fn sessions(execution: &ExecutionId) -> Vec<AgentSession>;
     fn task_agents(task: &TaskId) -> Vec<RunAgents>;
     fn task_fields(task: &TaskId) -> TaskFields;
+    fn task_launch_effects(task: &TaskId) -> BTreeMap<String, LaunchEffects>;
     fn thread(task: &TaskId) -> TaskThread;
 }
 
@@ -148,6 +148,12 @@ mod tests {
     use super::*;
     use honeypot_client::board::BoardClient;
     use honeypot_client::mock::MockClient;
+
+    use crate::dto::Created;
+    use crate::refusal::Answer;
+
+    /// The first bytes of a picture, enough to be taken for one.
+    const PNG: &str = "iVBORw0KGgoAAAAA";
 
     fn device() -> DeviceRef {
         DeviceRef {
@@ -189,6 +195,64 @@ mod tests {
         pc.add_task(new_task()).expect("added");
         assert!(pc.wrote());
         assert_eq!(client.board().expect("board").len(), before + 1);
+    }
+
+    #[test]
+    fn a_creation_that_breaks_off_is_not_told_as_a_warning() {
+        use crate::dto::{NewChatBody, NewTaskBody};
+        use crate::views::{chat, new_task};
+        use serde_json::{from_value, json};
+
+        type Create<'a> = dyn Fn(&Pc<'_>) -> Answer<Created> + 'a;
+
+        let client = MockClient::new();
+        let free = || Ok(());
+        let known = new_task::choices(&Pc::new(&client, &free, device())).expect("choices");
+        let project = known.projects.iter().find(|p| !p.runners.is_empty());
+        let project = project.expect("a project");
+        let runner = &project.runners[0];
+        // One change leaves, then the next one meets `error`.
+        let after_one = |error: ClientError, create: &Create| {
+            let left = Cell::new(1);
+            let may_write = || match left.replace(0) {
+                0 => Err(error.clone()),
+                _ => Ok(()),
+            };
+            create(&Pc::new(&client, &may_write, device()))
+        };
+        let picture = json!({ "name": "a.png", "media_type": "image/png", "data": PNG });
+        let with_picture = |pc: &Pc<'_>| {
+            let body = json!({ "key": "k", "text": "New", "images": [picture] });
+            new_task::create(pc, from_value::<NewTaskBody>(body).expect("body"))
+        };
+        let started = |pc: &Pc<'_>| {
+            let body = json!({
+                "key": "k", "text": "New", "project": project.id,
+                "start": runner.id, "revision": runner.revision, "confirmed": true,
+            });
+            new_task::create(pc, from_value::<NewTaskBody>(body).expect("body"))
+        };
+        let a_chat = |pc: &Pc<'_>| {
+            let body = json!({ "project": project.id, "message": { "key": "k", "text": "Hi" } });
+            chat::create(pc, from_value::<NewChatBody>(body).expect("body"))
+        };
+        let api = |code: &str| ClientError::Api {
+            code: code.into(),
+            message: "why".into(),
+        };
+        let creations: [&Create; 3] = [&with_picture, &started, &a_chat];
+        for create in creations {
+            for (error, code) in [
+                (no_longer_paired(), NOT_PAIRED),
+                (api("not_confirmed"), "not_confirmed"),
+                (ClientError::Unavailable("closed".into()), "service_down"),
+            ] {
+                let refused = after_one(error, create).expect_err("told");
+                assert_eq!(refused.code, code);
+            }
+            let created = after_one(api("too_many"), create).expect("created");
+            assert!(created.warning.is_some(), "an ordinary failure");
+        }
     }
 
     #[test]

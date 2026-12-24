@@ -312,13 +312,18 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewChatBody) -> Answer<Created> {
     let harnesses = chat_harnesses(&pc.counters()?.harnesses);
     let options = new_chat(None, None, "", has_chat_agent, &harnesses);
     let chat = pc.create_chat(&project, options)?;
-    let sent = pc.send_chat(&chat, message);
+    let sent = pc.send_chat(&chat, message).map_err(Refusal::from);
+    let warning = match sent {
+        Err(refusal) if refusal.breaks_the_call() => return Err(refusal),
+        Err(refusal) => {
+            let why = without_folders(&refusal.text());
+            Some(trf("mobile_gateway.chat.not_sent", &[("why", why)]))
+        }
+        Ok(_) => None,
+    };
     Ok(Created {
         id: chat.to_string(),
-        warning: sent.err().map(|error| {
-            let why = without_folders(&error.to_string());
-            trf("mobile_gateway.chat.not_sent", &[("why", why)])
-        }),
+        warning,
     })
 }
 

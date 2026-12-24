@@ -249,8 +249,15 @@ fn read_roughly(line: &str, dialect: Dialect, escapes: bool, depth: usize, risks
                 // `<script` feeds the command as a pipe does.
                 piped |= c == '<';
                 // `>>`, `>|`, `>&1`, `<<-END`.
-                while chars.next_if(|c| "<>|&-".contains(*c)).is_some() {}
-                target = true;
+                let mut sign = String::from(c);
+                while let Some(c) = chars.next_if(|c| "<>|&".contains(*c)) {
+                    sign.push(c);
+                }
+                let duplicates = sign.ends_with('&');
+                while duplicates && chars.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
+                // `2>&-` closes a stream: it has no target.
+                let dash = (duplicates || sign == "<<") && chars.next_if_eq(&'-').is_some();
+                target = !(duplicates && dash);
             }
             c if c.is_whitespace() => {
                 if let Some(ended) = word.take() {
@@ -445,6 +452,13 @@ mod tests {
             "&>push.log git push",
             "<in.txt git push",
             ">|a.log >b.log git push",
+            "git 2>&- push origin main",
+            "git <&- push",
+            "2>&- git push",
+            "git >&-push",
+            "git >& - push",
+            "git 2>&1 push",
+            "git 3>&2- push",
             "> $(git push)",
             "> \"$(git push)\" ls",
             "echo $(git.exe push)",

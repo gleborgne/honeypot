@@ -23,6 +23,7 @@ const routes: Record<string, Route> = {
   'GET /api/chats': [sample.chatRow],
   'GET /api/chats/c1': sample.chat,
   'GET /api/new-task': sample.newTaskChoices,
+  'GET /api/tasks/t1/runners': sample.newTaskChoices.projects[0]!.runners,
   'GET /api/session': { device_name: 'iPhone', secure: false, version: '0.2.0' },
 };
 

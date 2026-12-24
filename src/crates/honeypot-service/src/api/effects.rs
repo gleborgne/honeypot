@@ -8,13 +8,14 @@ use axum::Json;
 use axum::extract::{Path, State};
 use honeypot_config::model::{ActionKind, ExitCondition, GateKind, OnError, OnReject};
 use honeypot_config::resolve::ResolvedStep;
-use honeypot_config::{ResolvedOrchestration, SINGLE_AGENT_PREFIX};
+use honeypot_config::{Catalog, ResolvedOrchestration, SINGLE_AGENT_PREFIX, Severity};
 use honeypot_core::answered::{AnswerEffects, LaunchEffects, OutwardAction};
 use honeypot_core::projection::PendingKind;
-use honeypot_core::{HumanRequestKind, RequestId};
+use honeypot_core::{HumanRequestKind, ProjectId, RequestId};
 
 use super::catalog::check_project;
-use super::executions::{lookup, resolve};
+use super::executions::{add_linked_repos, lookup, resolve};
+use super::tasks::TaskPath;
 use super::{execution_id, project_id};
 use crate::AppState;
 use crate::error::{ApiError, ApiResult};
@@ -46,27 +47,70 @@ pub async fn get(
 }
 
 /// `GET /projects/{project}/launch-effects`: for each recipe of the project, and for each of its
-/// agents alone. One that cannot be read is left out: it could not start either.
+/// agents alone, in a task that has no other project.
 pub async fn of_launches(
     State(state): State<AppState>,
     Path(project): Path<String>,
 ) -> ApiResult<Json<BTreeMap<String, LaunchEffects>>> {
     let catalog = state.core.catalog();
     check_project(&catalog, Some(&project))?;
-    let id = project_id(project.clone());
-    let recipes = catalog.orchestrations_for(Some(&project)).into_keys();
-    let agents = catalog.agents_for(Some(&project)).into_keys();
-    let names = (recipes.map(str::to_owned))
-        .chain(agents.map(|name| format!("{SINGLE_AGENT_PREFIX}{name}")));
-    let known = names.filter_map(|name| {
-        let plan = resolve(&catalog, &id, &name).ok()?;
-        let effects = LaunchEffects {
+    Ok(Json(launches(&catalog, &project_id(project), &[])))
+}
+
+/// `GET /tasks/{task}/launch-effects`: the same, of the plans a start of this task would run.
+pub async fn of_task_launches(
+    State(state): State<AppState>,
+    Path(path): Path<TaskPath>,
+) -> ApiResult<Json<BTreeMap<String, LaunchEffects>>> {
+    let board = path.board(&state.core)?;
+    let record = path.find(&board)?;
+    let project = path.run_project(record)?;
+    let catalog = state.core.catalog();
+    check_project(&catalog, Some(project.as_str()))?;
+    Ok(Json(launches(&catalog, &project, &record.projects)))
+}
+
+/// One that cannot be read is left out: it could not start either.
+fn launches(
+    catalog: &Catalog,
+    project: &ProjectId,
+    linked: &[ProjectId],
+) -> BTreeMap<String, LaunchEffects> {
+    let effects = |name: &str| {
+        let mut plan = resolve(catalog, project, name).ok()?;
+        add_linked_repos(catalog, project, linked, &mut plan);
+        Some(LaunchEffects {
             revision: plan.revision(),
             actions: of_launch(&plan.root.steps),
+            steps: plan.root.steps.len(),
+            ..LaunchEffects::default()
+        })
+    };
+    let wrong = |path: &std::path::Path| {
+        let mut found = catalog.diagnostics.iter();
+        found.any(|d| d.severity == Severity::Error && d.path == path)
+    };
+    let recipes = catalog.orchestrations_for(Some(project.as_str()));
+    let recipes = recipes.into_iter().filter(|(_, file)| !wrong(&file.path));
+    let recipes = recipes.filter_map(|(name, file)| {
+        let description = file.value.description.clone().unwrap_or_default();
+        let effects = LaunchEffects {
+            description,
+            ..effects(name)?
+        };
+        Some((name.to_owned(), effects))
+    });
+    let agents = catalog.agents_for(Some(project.as_str())).into_iter();
+    let agents = agents.filter_map(|(name, file)| {
+        let name = format!("{SINGLE_AGENT_PREFIX}{name}");
+        let effects = LaunchEffects {
+            harness: Some(file.value.harness),
+            model: file.value.model.clone(),
+            ..effects(&name)?
         };
         Some((name, effects))
     });
-    Ok(Json(known.collect()))
+    recipes.chain(agents).collect()
 }
 
 fn of_launch(steps: &[ResolvedStep]) -> Vec<OutwardAction> {

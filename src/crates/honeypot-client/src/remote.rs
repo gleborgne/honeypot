@@ -58,7 +58,12 @@ pub trait RemoteClient: ServiceClient {
 
     /// What each recipe of a project, and each of its agents alone (`agent:<name>`), sends outside
     /// before it asks the human for the first time. One that cannot be read is absent.
+    /// It is what a task of this project alone would start.
     fn launch_effects(&self, project: &ProjectId) -> ClientResult<BTreeMap<String, LaunchEffects>>;
+
+    /// [`Self::launch_effects`] of what this task would start: with its main project, and the
+    /// repositories of the others.
+    fn task_launch_effects(&self, task: &TaskId) -> ClientResult<BTreeMap<String, LaunchEffects>>;
 
     /// The folders of the PC a phone must not read about: the data of HoneyPot (worktrees and
     /// documents included), its configuration, the projects, and the home of the person.
@@ -171,6 +176,10 @@ impl RemoteClient for HttpClient {
             "/projects/{}/launch-effects",
             segment(project.as_str())
         ))
+    }
+
+    fn task_launch_effects(&self, task: &TaskId) -> ClientResult<BTreeMap<String, LaunchEffects>> {
+        self.get(&format!("/tasks/{}/launch-effects", segment(task.as_str())))
     }
 
     fn pc_folders(&self) -> ClientResult<Vec<String>> {

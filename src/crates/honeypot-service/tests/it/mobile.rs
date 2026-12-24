@@ -5,7 +5,7 @@ use std::net::Ipv4Addr;
 use crate::common::phones::{NAME, Outside, Phone};
 use crate::common::*;
 use honeypot_core::GlobalEvent;
-use honeypot_service::ServiceConfig;
+use honeypot_service::{Service, ServiceConfig};
 use honeypot_store::MachineSettings;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -591,6 +591,34 @@ async fn what_others_put_in_the_data_folder_opens_nothing() {
     let mode = std::fs::metadata(&global).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
     lab.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_start_on_a_taken_port_leaves_the_token_of_the_first() {
+    let env = Env::new();
+    let service = env.start();
+    let second = || async {
+        let mut config = env.config();
+        config.addr = service.addr;
+        let refused = Service::start(config).await.err().expect("a taken port");
+        assert!(refused.to_string().contains("listening"), "{refused:#}");
+    };
+    let path = env.layout.api_token_file();
+    // As an older version left it under the umask 002.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let open = std::fs::Permissions::from_mode(0o775);
+        std::fs::set_permissions(env.layout.global_dir(), open).unwrap();
+    }
+    second().await;
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), service.token);
+    service.get("/projects").await;
+    // Nor does it write one.
+    std::fs::remove_file(&path).unwrap();
+    second().await;
+    assert!(!path.exists());
+    service.shutdown();
 }
 
 /// The gateway reconnects to the local API and shows its token: whoever takes the port of a

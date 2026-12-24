@@ -156,6 +156,40 @@ async fn a_task_of_several_projects_is_started_with_the_runners_of_the_main_one(
     let task = phone.pc.add_task(task).expect("created");
     let view = phone.read(&format!("/api/tasks/{task}")).await;
     assert_eq!(view["project_id"], *main, "{view}");
+
+    // The linked project is part of what starts: the words of the form are not enough.
+    let (path, form) = (format!("/api/tasks/{task}"), offered[ids.len() - 1].clone());
+    let of = |runners: &Value| {
+        let mut all = runners.as_array().expect("runners").iter();
+        let agent = all.find(|runner| {
+            runner["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("agent:"))
+        });
+        agent.expect("an agent").clone()
+    };
+    let start = |key: &str, shown: Value| json!({ "key": key, "runner": shown["id"], "revision": shown["revision"] });
+    let old = start("k1", of(&form["runners"]));
+    let refused = phone.refused(&format!("{path}/start"), old).await;
+    assert_eq!(refused, conflict("recipe_changed"));
+    let shown = of(&phone.read(&format!("{path}/runners")).await);
+    phone
+        .write(&format!("{path}/start"), start("k2", shown))
+        .await;
+    assert!(phone.status(task.as_str()).is_some());
+}
+
+#[tokio::test]
+async fn a_project_whose_folder_is_gone_leaves_the_others_their_runners() {
+    let phone = Phone::on(MockClient::new()).await;
+    phone.pc.lose_project(&ProjectId::from("honeypot"));
+    let choices = phone.read("/api/new-task").await;
+    let projects = choices["projects"].as_array().expect("projects");
+    assert!(projects.len() > 1, "{choices}");
+    for project in projects {
+        let runners = project["runners"].as_array().expect("runners");
+        assert_eq!(runners.is_empty(), project["id"] == "honeypot", "{project}");
+    }
 }
 
 fn choice<'a>(view: &'a Value, kind: &str) -> &'a Value {

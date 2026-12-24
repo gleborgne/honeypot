@@ -4,7 +4,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::DeviceId;
+use crate::{DeviceId, HarnessKind};
 
 /// The paired phone an answer came from. Absent: the answer was given on the PC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,14 +78,27 @@ pub struct AnswerEffects {
     pub rejected: Vec<OutwardAction>,
 }
 
-/// `GET /projects/{project}/launch-effects`, for one recipe, or one agent alone (`agent:<name>`).
+/// `GET /projects/{project}/launch-effects` and `GET /tasks/{task}/launch-effects`, for one recipe,
+/// or one agent alone (`agent:<name>`). Everything comes from one reading of the configuration:
+/// the words shown are those of the revision.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchEffects {
-    /// What decides what would run now, called recipes included. A start that sends it back is
-    /// refused when it is no longer the same.
+    /// What decides what would run now: the called recipes and, for a task, the repositories of
+    /// its linked projects included. A start that sends it back is refused when it is no longer
+    /// the same.
     pub revision: String,
     /// What a start does outside before it asks the human for the first time.
     pub actions: Vec<OutwardAction>,
+    /// The words of a recipe about itself.
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub steps: usize,
+    /// Of an agent alone.
+    #[serde(default)]
+    pub harness: Option<HarnessKind>,
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[cfg(test)]

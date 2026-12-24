@@ -1,13 +1,16 @@
 //! A new task: what the form offers, the task itself, and its start.
 
+use std::collections::BTreeMap;
+
 use axum::http::StatusCode;
 use honeypot_client::api::NO_PROJECT;
 use honeypot_client::board::NewTask;
 use honeypot_client::description::{extension_for, image_link, next_capture_name};
 use honeypot_client::{
-    ClientResult, ImageAttachment, LaunchOptions, LaunchQuestion, Links, WorkMode,
+    ClientError, ClientResult, ImageAttachment, LaunchOptions, LaunchQuestion, Links, WorkMode,
 };
 use honeypot_config::SINGLE_AGENT_PREFIX;
+use honeypot_core::answered::LaunchEffects;
 use honeypot_core::{ProjectId, TaskId};
 use honeypot_i18n::{trf, trn};
 use honeypot_view::launch_checks::{Gate, gate};
@@ -22,11 +25,14 @@ use crate::images;
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
 
+/// By the name to start it with.
+type Launches = BTreeMap<String, LaunchEffects>;
+
 pub(crate) fn choices(pc: &Pc<'_>) -> Answer<NewTaskChoices> {
     let projects = pc.projects()?.into_iter().map(|project| {
         Ok(ProjectChoice {
             name: project.label(),
-            runners: runners(pc, &project.id)?,
+            runners: offered(pc.launch_effects(&project.id))?,
             id: project.id.to_string(),
         })
     });
@@ -35,41 +41,51 @@ pub(crate) fn choices(pc: &Pc<'_>) -> Answer<NewTaskChoices> {
     })
 }
 
-/// The recipes then the agents of a project: the default one of the PC comes first.
-fn runners(pc: &Pc<'_>, project: &ProjectId) -> ClientResult<Vec<RunnerChoice>> {
-    let recipes = pc.orchestrations_in(Some(project))?.into_iter();
-    // What the PC cannot read is not offered: it could not start.
-    let launch = pc.launch_effects(project)?;
-    let recipes = recipes.filter(|recipe| recipe.valid).filter_map(|recipe| {
-        let steps = trn("ui.pick.steps", recipe.steps.len());
-        let known = launch.get(&recipe.id)?;
-        Some(RunnerChoice {
-            confirm: effects::confirm(&known.actions, "mobile_gateway.confirm.start"),
-            revision: known.revision.clone(),
-            name: recipe.id.clone(),
-            description: match recipe.description.trim() {
-                "" => steps,
-                text => format!("{steps} · {text}"),
-            },
-            id: recipe.id,
-        })
-    });
-    let agents = pc.agents(Some(project))?.into_iter().filter_map(|agent| {
-        let harness = harness_title(&agent.harness);
-        let id = format!("{SINGLE_AGENT_PREFIX}{}", agent.name);
-        let known = launch.get(&id)?;
-        Some(RunnerChoice {
-            confirm: effects::confirm(&known.actions, "mobile_gateway.confirm.start"),
-            revision: known.revision.clone(),
-            id,
-            description: match &agent.model {
-                Some(model) => format!("{harness} · {model}"),
-                None => harness,
-            },
-            name: agent.name,
-        })
-    });
-    Ok(recipes.chain(agents).collect())
+/// What can start this task: its linked projects count too.
+pub(crate) fn runners_of(pc: &Pc<'_>, id: &TaskId) -> Answer<Vec<RunnerChoice>> {
+    match pc.board_task(id)?.project() {
+        Some(_) => Ok(offered(pc.task_launch_effects(id))?),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Nothing runs in a project whose folder is gone; the others keep their runners.
+fn offered(known: ClientResult<Launches>) -> ClientResult<Vec<RunnerChoice>> {
+    match known {
+        Err(ClientError::Api { code, .. }) if code == "unknown_project" => Ok(Vec::new()),
+        known => known.map(runners),
+    }
+}
+
+/// The recipes, then the agents. All that is said of one comes from the same reading of the
+/// configuration as its revision.
+fn runners(known: Launches) -> Vec<RunnerChoice> {
+    let (agents, recipes): (Vec<_>, Vec<_>) = known
+        .into_iter()
+        .partition(|(id, _)| id.starts_with(SINGLE_AGENT_PREFIX));
+    let all = recipes.into_iter().chain(agents);
+    all.map(|(id, known)| RunnerChoice {
+        confirm: effects::confirm(&known.actions, "mobile_gateway.confirm.start"),
+        name: id.strip_prefix(SINGLE_AGENT_PREFIX).unwrap_or(&id).into(),
+        description: match &known.harness {
+            Some(harness) => {
+                let harness = harness_title(&harness.to_string());
+                let model = known.model.iter().cloned();
+                let words: Vec<_> = [harness].into_iter().chain(model).collect();
+                words.join(" · ")
+            }
+            None => {
+                let steps = trn("ui.pick.steps", known.steps);
+                match known.description.trim() {
+                    "" => steps,
+                    text => format!("{steps} · {text}"),
+                }
+            }
+        },
+        revision: known.revision,
+        id,
+    })
+    .collect()
 }
 
 pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
@@ -91,7 +107,8 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
         Some(runner) => {
             let project = project.as_ref().ok_or_else(Refusal::bad_request)?;
             let shown = body.revision.as_deref();
-            Some(allowed_runner(pc, project, runner, shown, body.confirmed)?)
+            let offered = runners(pc.launch_effects(project)?);
+            Some(allowed_runner(offered, runner, shown, body.confirmed)?)
         }
         None => None,
     };
@@ -100,19 +117,28 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
         description: text.to_owned(),
         links: Links::from(project.iter().cloned().collect::<Vec<_>>()),
     })?;
-    // From here on the task exists: what fails is a warning, not a refusal.
-    let warning = match attach(pc, project.as_ref(), &task, text, images) {
-        Err(why) => Some(("mobile_gateway.new_task.images_lost", why)),
+    // From here on the task exists: what fails is a warning, not a refusal, unless the whole call
+    // broke off.
+    let failed = match attach(pc, project.as_ref(), &task, text, images) {
+        Err(refusal) => Some(("mobile_gateway.new_task.images_lost", refusal)),
         Ok(()) => match (&start, &project) {
             (Some(runner), Some(project)) => launch(pc, &task, project, runner)
                 .err()
-                .map(|refusal| ("mobile_gateway.new_task.not_started", refusal.text())),
+                .map(|refusal| ("mobile_gateway.new_task.not_started", refusal)),
             _ => None,
         },
     };
+    let warning = match failed {
+        Some((_, refusal)) if refusal.breaks_the_call() => return Err(refusal),
+        Some((key, refusal)) => {
+            let why = without_folders(&refusal.text());
+            Some(trf(key, &[("why", why)]))
+        }
+        None => None,
+    };
     Ok(Created {
         id: task.to_string(),
-        warning: warning.map(|(key, why)| trf(key, &[("why", without_folders(&why))])),
+        warning,
     })
 }
 
@@ -123,7 +149,7 @@ fn attach(
     task: &TaskId,
     text: &str,
     images: Vec<ImageAttachment>,
-) -> Result<(), String> {
+) -> Answer<()> {
     if images.is_empty() {
         return Ok(());
     }
@@ -140,14 +166,13 @@ fn attach(
                 stored.push(uploaded.file);
             }
             Err(error) => {
-                done = Err(error.to_string());
+                done = Err(error.into());
                 break;
             }
         }
     }
     if !stored.is_empty() {
-        pc.set_task_description(&project, task, &description)
-            .map_err(|error| error.to_string())?;
+        pc.set_task_description(&project, task, &description)?;
     }
     done
 }
@@ -160,26 +185,20 @@ pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, body: &StartBody) -> Answer<()> {
         return Err(Refusal::conflict("state_changed"));
     }
     let project = task.project().ok_or_else(Refusal::bad_request)?;
-    let runner = allowed_runner(
-        pc,
-        project,
-        runner,
-        body.revision.as_deref(),
-        body.confirmed,
-    )?;
+    let offered = runners(pc.task_launch_effects(id)?);
+    let runner = allowed_runner(offered, runner, body.revision.as_deref(), body.confirmed)?;
     launch(pc, id, project, &runner)
 }
 
 /// Only what the form offers, as it was shown, and only with the yes of the human when it sends
 /// something outside before it asks them again.
 fn allowed_runner(
-    pc: &Pc<'_>,
-    project: &ProjectId,
+    offered: Vec<RunnerChoice>,
     runner: &str,
     shown: Option<&str>,
     confirmed: bool,
 ) -> Answer<RunnerChoice> {
-    let known = runners(pc, project)?.into_iter().find(|r| r.id == runner);
+    let known = offered.into_iter().find(|r| r.id == runner);
     let known = known.ok_or_else(Refusal::bad_request)?;
     if shown != Some(known.revision.as_str()) {
         return Err(Refusal::conflict("recipe_changed"));

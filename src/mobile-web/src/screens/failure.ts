@@ -7,6 +7,8 @@ import type { Words } from '../i18n/strings';
  */
 export function failure({ t }: Words, error: Error, draft = false): string {
   if (error instanceof ApiError) {
+    // The PC may have done it: said the same way wherever it happens.
+    if (error.code === 'not_confirmed') return t('write.check_board');
     if (error.status === 413) return t('write.too_large');
     if (error.message) return error.message;
   }

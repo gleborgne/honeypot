@@ -224,6 +224,11 @@ pub(super) fn block(
     )
 }
 
+/// Whether there is nothing to show of this answer: what was changed has been undone.
+fn undone(code: &ReviewCode, corrections: bool) -> bool {
+    concerned(code, corrections).is_empty()
+}
+
 /// The code changed since the human opened the review: what changed, before the answer leaves.
 pub(super) fn fresh_look(
     code: &ReviewCode,
@@ -240,7 +245,7 @@ pub(super) fn fresh_look(
                 .child(tr("ui.review.fresh.title")),
         )
         .child(muted(tr("ui.review.fresh.body")));
-    let bar = if code.hand_edits.is_empty() {
+    let bar = if undone(code, corrections) {
         bar.child(muted(tr("ui.review.fresh.undone")))
     } else {
         let edits = concerned(code, corrections);
@@ -278,4 +283,23 @@ pub(super) fn fresh_look(
                 ),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: `gpui_kit::*` brings a `test` attribute of its own.
+    use super::undone;
+    use honeypot_client::ReviewCode;
+    use honeypot_core::RepoEdits;
+
+    #[test]
+    fn corrections_do_not_call_undone_what_they_put_aside() {
+        // Edited before the review opened again, nothing since.
+        let code = ReviewCode {
+            leaves_code: vec![RepoEdits::default()],
+            ..ReviewCode::default()
+        };
+        assert!(!undone(&code, true));
+        assert!(undone(&code, false));
+    }
 }

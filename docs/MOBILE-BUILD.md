@@ -41,6 +41,7 @@ is accepted on writes (the errors are sentences). No cookie is needed for the fi
 | `GET /api/tasks/{id}/documents/{name}` | → `DocumentView` |
 | `GET /api/tasks/{id}/diff` | → `DiffView` |
 | `POST /api/tasks/{id}/control` | `ControlBody` → 204 |
+| `GET /api/tasks/{id}/runners` | → `RunnerChoice[]`, what can start this task |
 | `GET /api/new-task` | → `NewTaskChoices` |
 | `POST /api/tasks` | `NewTaskBody` → `Created` |
 | `POST /api/tasks/{id}/start` | `StartBody` → 204 |
@@ -77,7 +78,7 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
 - Every change a phone asks of the service goes through `Pc` (`pc.rs`), which checks right before it leaves that the
   phone is still paired and its door still open. A call of several changes stops at the first one refused:
   `not_paired` for a revoked phone; for a closing door `service_down`, or `not_confirmed` when an earlier change was
-  done.
+  done. A new task or chat too: only an ordinary failure after its creation is a `warning`.
 - `POST /api/unpair` leaves the cookie, which opens nothing any more. Clearing it in a late answer would erase the
   cookie of a tab that paired again meanwhile.
 - "Always allow" does not exist. What cannot be undone, what ends a run for good (stop after a failure, changes
@@ -90,7 +91,7 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   byte for byte, on the same route: otherwise 409 `key_reused`. A failure after something was done (`not_confirmed`, `partly_sent`)
   keeps its key: what is sent next needs a new one.
 - `phones.json`, `api-token` and `tailscale-entry.json` are trusted only if nobody else could write them. On Unix the
-  service takes the data folder back at start, before it reads anything there: others may not write in it, nor open
+  service takes the data folder back at start, once it holds its port and before it reads anything there: others may not write in it, nor open
   `global/`. What they could write until then is set aside as `<name>.untrusted`: the phones pair again, the
   token is new.
 - A listener holds 128 connections (16 per address on the LAN). The head of a request has 10 s, its body 10 s, or
@@ -103,7 +104,8 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
 - Never in an answer: a path of the PC outside the text written by agents, the token of the local API. The gateway
   asks the service which folders the PC has (`GET /folders`), at most once a call, and leaves only the last name of a
   path in one of them; a path with a drive letter or on another machine is always cut. `/home/v1/users` stays whole
-  when it is in none of them. The service does not say: every absolute path is cut.
+  when it is in none of them. The service does not say: every absolute path is cut. A folder
+  that does not answer within a second (a share that is gone) is hidden as it is configured, and under the real name it had last.
 
 ## What a phone may approve
 
@@ -127,8 +129,10 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 408 `too_slow`, 409, 4
   those the return to the checkpoint would remove, also the ones made before the gate opened again (`leaves_code`).
 - Starting a task: `RunnerChoice.confirm` says what the recipe does before its first human gate, when it cannot be
   undone. Without `confirmed`: 409 `confirmation_required`, and nothing is created.
-- What starts is what was shown: `RunnerChoice.revision` goes back with the start. It covers the recipe, those it calls
-  and the agents. Another one now, or none sent: 409 `recipe_changed`, and nothing is created. The service compares it
+- What starts is what was shown: `RunnerChoice.revision` goes back with the start. It covers the recipe, those it calls,
+  the agents, and the repositories of the projects linked to the task (with their `setup`). So a task that exists is
+  started with its own runners (`GET /api/tasks/{id}/runners`), not those of the new-task form. The words of a runner
+  come from the same reading of the configuration as its revision. Another one now, or none sent: 409 `recipe_changed`, and nothing is created. The service compares it
   again with the very plan it starts.
 - `control` names the run (`TaskView.execution`). Another run is there now: 409 `state_changed`.
 - A recipe that goes on with `run_checks` asks for no confirmation, on purpose. It runs the project's own checks, which
@@ -151,7 +155,8 @@ What the gateway reads and says besides, on the same local API:
 
 | Route | Body → answer |
 |---|---|
-| `GET /projects/{project}/launch-effects` | → for each recipe and each `agent:<name>`: `revision`, and `actions`, what it does before its first human gate or when that gate fails |
+| `GET /projects/{project}/launch-effects` | → for each recipe and each `agent:<name>`: `revision`, and `actions`, what it does before its first human gate or when that gate fails; `description` and `steps` of a recipe, `harness` and `model` of an agent |
+| `GET /tasks/{task}/launch-effects` | → the same for what this task would start, linked repositories included |
 | `POST /projects/{project}/tasks/{task}/executions` | takes `revision`, the one that was shown; 409 `recipe_changed` |
 | `GET /executions/{execution}/review` | `leaves_code`: the hand edits a refusal would take out of the code |
 | `GET /folders` | → the folders of the PC a phone must not read about: data, configuration, projects, home |
