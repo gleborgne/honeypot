@@ -15,6 +15,7 @@ mod common;
 mod control;
 mod engine;
 mod gates_loops;
+mod hand_edits;
 mod lanes;
 #[cfg(windows)]
 mod long_paths;

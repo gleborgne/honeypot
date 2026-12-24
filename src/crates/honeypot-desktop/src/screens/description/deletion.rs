@@ -61,18 +61,12 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     );
 }
 
-/// Esc closes the delete confirmation (unless it works).
+/// Esc closes the delete confirmation (unless it works). `false`: it was not open.
 pub fn close_dialog(shell: &mut Shell) -> bool {
-    if shell
-        .description
-        .confirm_delete
-        .as_ref()
-        .is_some_and(|d| !d.busy)
-    {
-        shell.description.confirm_delete = None;
-        return true;
-    }
-    false
+    let dialog = &mut shell.description.confirm_delete;
+    let open = dialog.is_some();
+    dialog.take_if(|d| !d.busy);
+    open
 }
 
 /// Asks before deleting a file of the task; says so when its text shows the file.

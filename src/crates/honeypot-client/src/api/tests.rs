@@ -217,6 +217,7 @@ fn answers_map_to_the_api_bodies() {
         answer_body(&AnswerRequest {
             answer,
             comment: comment.map(str::to_owned),
+            words: ReviewWords::default(),
         })
     };
     assert_eq!(

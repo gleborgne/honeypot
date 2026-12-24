@@ -252,7 +252,7 @@ fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-fn parse_commit(line: &str) -> Result<OwnCommit> {
+pub(crate) fn parse_commit(line: &str) -> Result<OwnCommit> {
     let mut parts = line.split('\u{1f}');
     let mut next = || {
         parts
@@ -349,7 +349,7 @@ impl Status {
 }
 
 /// `git diff --numstat -z`: the lines added and removed, by (new) path.
-fn parse_numstat(text: &str) -> HashMap<String, (u32, u32)> {
+pub(crate) fn parse_numstat(text: &str) -> HashMap<String, (u32, u32)> {
     let mut out = HashMap::new();
     let mut records = text.split('\0');
     while let Some(record) = records.next() {

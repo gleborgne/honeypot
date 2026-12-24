@@ -1,22 +1,12 @@
 //! Which part of the window holds the keyboard.
 
 use gpui_kit::*;
+use honeypot_ui::layers;
 
-/// True while a dialog or a menu of the shell sits over the screen.
-pub fn overlay_open(shell: &crate::app::Shell) -> bool {
-    shell.palette.open
-        || shell.project_menu
-        || shell.launch.is_some()
-        || (shell.points.open && !shell.points.docked())
-        || shell.new_task.is_open()
-        || shell.remove_project.is_some()
-        || shell.close_task.is_some()
-        || shell.lightbox.is_some()
-        || shell.delete_task.is_some()
-        || shell.open_menu.is_some()
-        || shell.thread.leaving.is_some()
-        || shell.thread.quitting.is_some()
-        || shell.cockpit.life.confirm.is_some()
+/// True while a dialog or a menu sits over the screen. The dialogs say so themselves
+/// (`honeypot_ui::layers`).
+pub fn overlay_open(shell: &crate::app::Shell, window: &Window, cx: &App) -> bool {
+    shell.project_menu || shell.open_menu.is_some() || layers::is_open(window, cx)
 }
 
 /// Gives the keyboard focus to a screen root with its own shortcuts (DESIGN.md "Focus and
@@ -28,18 +18,20 @@ pub fn claim_focus(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if overlay_open(shell) {
+    if overlay_open(shell, window, cx) {
         return;
     }
     let screens = [
         &shell.cockpit.focus,
         &shell.thread.focus,
         &shell.review.focus,
+        shell.review.changes_focus(),
         &shell.queue.heading,
     ];
-    let stale = window
-        .focused(cx)
-        .is_some_and(|focused| &focused != handle && screens.iter().any(|s| **s == focused));
+    // A part of this screen (the changes of the review) keeps the focus it has.
+    let stale = window.focused(cx).is_some_and(|focused| {
+        !handle.contains(&focused, window) && screens.iter().any(|s| **s == focused)
+    });
     if stale {
         window.focus(handle, cx);
     } else {

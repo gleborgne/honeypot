@@ -4,6 +4,7 @@ use honeypot_core::{ExecutionId, ProjectId, RequestId, StepId, TaskId};
 use jiff::Timestamp;
 
 use crate::review::VerdictView;
+use crate::review_code::ReviewWords;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DecisionBody {
@@ -141,4 +142,15 @@ pub struct ProposalEdits {
 pub struct AnswerRequest {
     pub answer: Answer,
     pub comment: Option<String>,
+    pub words: ReviewWords,
+}
+
+impl From<Answer> for AnswerRequest {
+    fn from(answer: Answer) -> Self {
+        Self {
+            answer,
+            comment: None,
+            words: ReviewWords::default(),
+        }
+    }
 }

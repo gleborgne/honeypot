@@ -81,6 +81,12 @@ pub enum EngineError {
     RewindUnreachable(StepId),
     #[error("step {0} has no checkpoint to go back to")]
     NoCheckpoint(StepId),
+    /// The human answers a gate without having seen what changed by hand since it opened.
+    #[error("files changed by hand since this gate opened: look at them before you answer")]
+    HandEdits,
+    /// The human saw an older state of the code.
+    #[error("the code changed since it was read: look at it again before you answer")]
+    CodeChanged,
     /// Other executions work on the same current branch (§8): forcing is needed.
     #[error("other executions share the branch: going back would erase their work")]
     RollbackBlocked,

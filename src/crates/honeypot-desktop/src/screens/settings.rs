@@ -197,12 +197,13 @@ pub fn render(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) 
         .into_any_element()
 }
 
-/// Esc: closes the "unsaved changes" question (staying on the page), else the window
-/// of a project, else cancels the revocation of a learned permission. `true` when something closed.
+/// Esc: closes the "unsaved changes" question and stays on the page. `true` when it closed.
+pub fn close_guard(shell: &mut Shell) -> bool {
+    shell.settings.guard.take().is_some()
+}
+
+/// Esc: closes the window of a project, else cancels the revocation of a learned permission. `true` when something closed.
 pub fn close_dialog(shell: &mut Shell, cx: &App) -> bool {
-    if shell.settings.guard.take().is_some() {
-        return true;
-    }
     if shell.settings.dialog {
         dialog::close(shell, cx);
         return true;

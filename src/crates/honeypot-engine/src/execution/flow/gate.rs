@@ -45,6 +45,7 @@ pub(super) async fn gate_step(
     let prompt = translate(key, &[("step", id.to_string()), ("artifacts", listing)]);
     loop {
         ctx.set_step(id, StepState::WaitingHuman, None)?;
+        ctx.wait_at_gate(id).map_err(Halt::Fatal)?;
         let answer = ctx
             .ask_human(id, kind, prompt.clone(), None)
             .await

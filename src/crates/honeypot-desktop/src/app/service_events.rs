@@ -66,7 +66,7 @@ impl Shell {
         crate::screens::command_palette::reload(self, cx);
         match self.route.clone() {
             Route::Thread | Route::Cockpit => self.open_first_task(window, cx),
-            Route::Review(task) => self.review.reload(&task, &mut self.store),
+            Route::Review(task) => self.review.reload(&task, &mut self.store, cx),
             Route::Orchestrations => orchestrations::load(self, window, cx),
             Route::Agents => agents::load(self, window, cx),
             Route::Settings => settings::refresh(self, window, cx),

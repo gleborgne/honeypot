@@ -13,7 +13,7 @@ use crate::scheduler::QuotaKey;
 use crate::sync::lock;
 use crate::tools::{AgentId, AgentInfo};
 
-use super::ctx::ExecutionCtx;
+use super::ctx::{ExecutionCtx, GateEdits, ReviewWords};
 
 use super::Engine;
 
@@ -39,8 +39,31 @@ impl Engine {
         request: &RequestId,
         answer: HumanAnswer,
     ) -> Result<(), EngineError> {
+        self.live(execution)?.answer_human(
+            request,
+            answer,
+            Actor::Human,
+            None,
+            ReviewWords::default(),
+        )
+    }
+
+    /// The same for a `human_gate`, with the code the human had before them and what they
+    /// wrote on it. Refused when files changed that they did not see.
+    pub fn answer_gate(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+        answer: HumanAnswer,
+        words: ReviewWords,
+    ) -> Result<(), EngineError> {
         self.live(execution)?
-            .answer_human(request, answer, Actor::Human, None)
+            .answer_human(request, answer, Actor::Human, None, words)
+    }
+
+    /// What changed by hand since the gate that waits opened. `None` when no gate waits.
+    pub fn gate_edits(&self, execution: &ExecutionId) -> Result<Option<GateEdits>, EngineError> {
+        self.live(execution)?.gate_edits()
     }
 
     /// Answers the question of an agent for the human, from something already written.
@@ -56,6 +79,7 @@ impl Engine {
             HumanAnswer::Reply { text },
             Actor::Concierge,
             Some(source),
+            ReviewWords::default(),
         )
     }
 

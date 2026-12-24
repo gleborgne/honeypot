@@ -231,7 +231,21 @@ task by hand also drops its plan.
 | GET | `/executions/{e}/events?from=` | durable journal events from a seq |
 | GET | `/executions/{e}/artifacts` | artifacts, plus the virtual `execution.diff` |
 | GET | `/executions/{e}/artifacts/{name}` | raw text |
-| GET | `/executions/{e}/diff` | diff of the execution (computed with git) |
+| GET | `/executions/{e}/diff` | diff of the execution (computed with git), against the code before its first step |
+| GET | `/executions/{e}/review` | what a review needs beside the diff: `{request, revision, shared, puts_aside, hand_edits, last_review}` (below) |
+
+`GET /executions/{e}/review`: `request`: the review or question that waits (`null` without one).
+`revision` names the code as it is now, to send back as `seen` with the answer: read it **before** the
+diff (`null` when no gate waits, or when an agent works for the human on what there is to review).
+`hand_edits`: what changed since the gate opened, `[{repo, files: [{path, from?, change:
+added|modified|deleted|renamed, added, removed}], more_files?, commits?: [{id, title, author}],
+more_commits?, rewritten?, unknown?}]`. `shared: true`: the run works directly on the branch, another
+program may have made them. `puts_aside: true`: a rejection takes the code back to a checkpoint, and
+these edits with it (kept in a safety ref). `last_review` (`null` before the first one): `{at,
+message, comments: [{path, lines?: {side: old|new|reviewed, start, end}, code, text}], repos: [{repo,
+base: last_review|gone|rewritten}], diff}`; `diff` holds the changes since that review, all of them
+for a repository whose `base` is `gone` (snapshot removed) or `rewritten` (branch rebased, reset or
+switched).
 
 The execution view also has `workspace: {mode, repos: [{name, branch, workdir}]}` (`null` for
 journals written before it was recorded), `rewinds: [{to, forced, seq, rewound_at}]` and
@@ -361,6 +375,12 @@ Answer bodies: human requests take `{"kind": "approve", "comment"?}`, `{"kind": 
 `{"kind": "reply", "text"}`, `{"kind": "retry"}`, `{"kind": "skip"}`, `{"kind": "abort"}`;
 permission requests take `{"decision": "allow_once"|"allow_always_project"|"allow_always_agent"|"deny"}`. A mismatch is 422
 `wrong_answer_kind`.
+
+The answer to a review or a question of the run also takes `{seen?, message?, comments?}`: the
+`revision` the human had before them, and their words, kept for the next review (`comments` as in
+`last_review`; the feedback holds them too). `points/review` and `approve-and-close` take the same.
+409 `hand_edits`: files changed by hand since the gate opened and the answer has no `seen`; 409
+`code_changed`: they changed again since `seen`. Nothing is answered then. `abort` is never refused.
 
 ### Concierge (§17)
 | Method | Path | Notes |

@@ -87,7 +87,15 @@ pub(super) fn read_project(
             if shell.settings.detail.as_ref().map(|d| &d.id) != Some(&read) {
                 return;
             }
+            let first = shell
+                .settings
+                .detail
+                .as_ref()
+                .is_some_and(|d| d.file.is_none());
             apply_read(shell, fresh, file, repos, learned, agents, window, cx);
+            if first && shell.settings.dialog {
+                honeypot_ui::layers::filled(super::dialog::LAYER, window, cx);
+            }
         },
     );
 }

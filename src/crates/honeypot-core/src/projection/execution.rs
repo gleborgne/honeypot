@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
-use super::{AccountsInUse, AgentPulse, Coordination, MailRecord, Projection};
+use super::{AccountsInUse, AgentPulse, Coordination, Gates, MailRecord, Projection};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
@@ -63,6 +63,9 @@ pub struct ExecutionState {
     /// The accounts its agents work under.
     #[serde(default)]
     pub accounts: AccountsInUse,
+    /// The code around the `human_gate` steps.
+    #[serde(default)]
+    pub gates: Gates,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -260,6 +263,7 @@ impl Default for ExecutionState {
             mail: Vec::new(),
             coordination: Coordination::default(),
             accounts: AccountsInUse::default(),
+            gates: Gates::default(),
         }
     }
 }
@@ -456,8 +460,8 @@ fn is_approval(tool: &str, input: &serde_json::Value) -> bool {
 
 impl Projection for ExecutionState {
     type Event = ExecutionEvent;
-    /// Version 7: the messages between agents.
-    const STATE_VERSION: u32 = 8;
+    /// Version 9: the code around the gates.
+    const STATE_VERSION: u32 = 9;
 
     fn apply(&mut self, envelope: &EventEnvelope<ExecutionEvent>) {
         let ts = envelope.ts;
@@ -477,7 +481,10 @@ impl Projection for ExecutionState {
                 step,
                 state,
                 reason,
-            } => self.set_step(step, *state, reason.clone(), (seq, ts)),
+            } => {
+                self.gates.step_changed(step, *state);
+                self.set_step(step, *state, reason.clone(), (seq, ts));
+            }
             ExecutionEvent::ToolCall {
                 step,
                 tool,
@@ -657,14 +664,21 @@ impl Projection for ExecutionState {
                 repo,
                 git_ref,
                 safety_ref,
-            } => self.restores.push(RestoreRecord {
-                step: step.clone(),
-                repo: repo.clone(),
-                git_ref: git_ref.clone(),
-                safety_ref: safety_ref.clone(),
-                seq,
-                restored_at: ts,
-            }),
+            } => {
+                self.gates
+                    .restored(&self.checkpoints, step, repo, safety_ref.as_deref());
+                self.restores.push(RestoreRecord {
+                    step: step.clone(),
+                    repo: repo.clone(),
+                    git_ref: git_ref.clone(),
+                    safety_ref: safety_ref.clone(),
+                    seq,
+                    restored_at: ts,
+                });
+            }
+            ExecutionEvent::GateOpened(gate) => self.gates.opened(gate),
+            ExecutionEvent::HandEdits(edits) => self.gates.edited(edits, seq),
+            ExecutionEvent::GateAnswered(gate) => self.gates.answered(gate, ts),
             ExecutionEvent::WorkspacePrepared { mode, repos } => {
                 self.workspace = Some(WorkspaceRecord {
                     mode: *mode,

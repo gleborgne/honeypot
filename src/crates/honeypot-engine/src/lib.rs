@@ -40,7 +40,7 @@ mod unread;
 // The parts of the engine that live in their own crate, under their engine names.
 pub use honeypot_permissions as permissions;
 pub use honeypot_scheduler as scheduler;
-pub use honeypot_workspace::{actions, git_env, release, workspace};
+pub use honeypot_workspace::{actions, git_env, marks, release, workspace};
 
 pub use accounts::{AccountHost, AccountUse, AccountUser};
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
@@ -52,7 +52,8 @@ pub use error::EngineError;
 pub use events::EngineEvent;
 pub use execution::{
     ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP, Engine, EngineConfig,
-    ExecutionHandle, ExecutionOutcome, Left, StartRequest, StartedRun, TaskSpec,
+    ExecutionHandle, ExecutionOutcome, GateEdits, Left, ReviewWords, StartRequest, StartedRun,
+    TaskSpec,
 };
 pub use mcp::McpBackend;
 pub use registry::HarnessRegistry;

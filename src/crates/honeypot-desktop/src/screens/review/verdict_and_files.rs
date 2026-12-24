@@ -8,6 +8,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::review_comments::file_name;
+use honeypot_view::review_places::file_path;
 
 pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
     let Some(verdict) = verdict else {
@@ -60,11 +61,16 @@ pub(super) fn verdict_banner(verdict: Option<&VerdictView>) -> Div {
 /// The changed files with their counts; a click jumps to the file in the diff.
 pub(super) fn file_list(
     shell: &Shell,
-    review: &ReviewView,
-    starts: &[usize],
+    diff: &DiffData,
     split: bool,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
+    let changes = &shell.review.changes;
+    let starts = if split {
+        &changes.split_starts
+    } else {
+        &changes.unified_starts
+    };
     let mut list = div()
         .id("review-files")
         .flex()
@@ -75,10 +81,11 @@ pub(super) fn file_list(
         .border_r_1()
         .border_color(c(theme::BORDER))
         .overflow_y_scroll();
-    for (ix, file) in review.diff.files.iter().enumerate() {
+    for (ix, file) in diff.files.iter().enumerate() {
         let line = starts.get(ix).copied().unwrap_or_default();
         let name = file_name(&file.path).to_owned();
-        let count = shell.review.comments.list.in_file(&file.path);
+        let path = file_path(file);
+        let count = shell.review.comments.list.in_file(&path);
         let commented = (count > 0).then(|| {
             div()
                 .flex()
@@ -122,10 +129,10 @@ pub(super) fn file_list(
                         .child(format!("−{}", file.removed)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.review.show_row(line, split);
+                    this.review.changes.show_row(line, split);
                     cx.notify();
                 })),
-            file.path.clone().into(),
+            path.into(),
         ));
     }
     list
@@ -160,7 +167,7 @@ pub(super) fn layout_toggle(split: bool, cx: &mut Context<Shell>) -> Div {
                 !split,
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.review.prefer_unified = true;
+                this.review.changes.prefer_unified = true;
                 cx.notify();
             })),
         )
@@ -172,7 +179,7 @@ pub(super) fn layout_toggle(split: bool, cx: &mut Context<Shell>) -> Div {
                 split,
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.review.prefer_unified = false;
+                this.review.changes.prefer_unified = false;
                 cx.notify();
             })),
         )

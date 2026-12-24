@@ -6,6 +6,7 @@ use super::{
 };
 use crate::app::{Route, Shell};
 use crate::prefs;
+use crate::screens::code_changed::{self, Resend};
 use crate::screens::decision_queue;
 use crate::screens::decisions::sending;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -51,6 +52,8 @@ struct Batch {
     request: Option<honeypot_core::RequestId>,
     comment: String,
     ids: Vec<u64>,
+    /// The code the human saw after the review: it takes the place of the one of the review.
+    seen: Option<String>,
 }
 impl Points {
     pub fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
@@ -357,8 +360,21 @@ fn prepare(shell: &mut Shell, cx: &mut Context<Shell>) {
         request,
         comment,
         ids,
+        seen: None,
     });
     cx.notify()
+}
+/// Sends the corrections, now that the human saw the code.
+pub(super) fn submit_seen(
+    shell: &mut Shell,
+    seen: Option<String>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    if let Some(batch) = shell.points.batch.as_mut() {
+        batch.seen = seen;
+        submit(shell, window, cx);
+    }
 }
 fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let st = &mut shell.points;
@@ -371,10 +387,14 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let ids = batch.ids.clone();
     if let Some(request) = batch.request.clone() {
         let comment = batch.comment.clone();
+        let mut with = shell.review.words(&task, cx);
+        if batch.seen.is_some() {
+            with.seen.clone_from(&batch.seen);
+        }
         let id = task.clone();
         let sent = request.to_string();
         let words = tr("ui.review.send_changes");
-        if !sending::start(shell, &sent, words) {
+        if !sending::start(shell, &sent, words.clone()) {
             return;
         }
         shell.points.busy = true;
@@ -382,17 +402,24 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             shell,
             window,
             cx,
-            move |client| client.review_points(&id, &request, &ids, &comment),
+            move |client| client.review_points(&id, &request, &ids, &comment, with),
             move |shell, result, w, cx| {
                 let ours = decision_queue::holds(shell, &sent);
                 let st = &mut shell.points;
                 st.busy = false;
-                st.batch = None;
                 if result.is_ok() {
+                    st.batch = None;
                     // Before the queue moves on: it leaves the keyboard to an open dialog.
                     st.close();
                 }
                 sending::finish(shell, &sent, result.as_ref().err(), w, cx);
+                // The points stay ready under the question about the code.
+                if let Err(error) = &result
+                    && code_changed::ask(shell, &sent, error, Resend::Points, words, w, cx)
+                {
+                    return;
+                }
+                shell.points.batch = None;
                 let st = &mut shell.points;
                 if result.is_ok() {
                     shell.review.forget(&task, w, cx);

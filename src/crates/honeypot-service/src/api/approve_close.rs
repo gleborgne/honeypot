@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use super::ApiJson;
 use super::inbox::is_final_review;
+use super::review::Words;
 use super::tasks::{self, CloseReport, TaskPath, is_active};
 use crate::AppState;
 use crate::core::Core;
@@ -22,6 +23,8 @@ const POLL: Duration = Duration::from_millis(50);
 pub struct ApproveAndClose {
     /// The review the human saw.
     request: RequestId,
+    #[serde(flatten)]
+    words: Words,
 }
 
 /// `POST /tasks/{t}/approve-and-close`: approves the review, waits for the end of its run, then
@@ -33,11 +36,11 @@ pub async fn approve_and_close(
     Path(path): Path<TaskPath>,
     ApiJson(body): ApiJson<ApproveAndClose>,
 ) -> ApiResult<Json<CloseReport>> {
-    approve(&state.core, &path, &body.request).await?;
+    approve(&state.core, &path, &body.request, body.words).await?;
     tasks::close(State(state), Path(path)).await
 }
 
-async fn approve(core: &Core, path: &TaskPath, request: &RequestId) -> ApiResult<()> {
+async fn approve(core: &Core, path: &TaskPath, request: &RequestId, words: Words) -> ApiResult<()> {
     let execution = {
         let runtime = core.task(&path.task)?;
         // No launch between the checks and the answer.
@@ -69,8 +72,12 @@ async fn approve(core: &Core, path: &TaskPath, request: &RequestId) -> ApiResult
                 "the task has another execution in progress",
             ));
         }
-        core.engine
-            .answer_human(&execution, request, HumanAnswer::Approve { comment: None })?;
+        core.engine.answer_gate(
+            &execution,
+            request,
+            HumanAnswer::Approve { comment: None },
+            words.into(),
+        )?;
         execution
     };
     let finished = async {

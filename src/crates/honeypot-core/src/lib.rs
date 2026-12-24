@@ -35,10 +35,12 @@ pub use document::{
 };
 pub use event::{
     AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerSource, Attachment, BackgroundCommand,
-    BackgroundCommandChanged, BackgroundKind, BackgroundStatus, EventEnvelope, EventPayload,
-    ExecutionEvent, GlobalEvent, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome,
-    MessageDelivery, PermissionDecision, ProjectEvent, RunOrigin, SourceKind, SwitchCause,
-    TaskEvent, TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
+    BackgroundCommandChanged, BackgroundKind, BackgroundStatus, EditedFile, EventEnvelope,
+    EventPayload, ExecutionEvent, FileChange, GateAnswered, GateOpened, GlobalEvent, HandCommit,
+    HandEdits, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, NoteLines,
+    NoteSide, PermissionDecision, ProjectEvent, RepoEdits, RepoMark, ReviewNote, RunOrigin,
+    SourceKind, SwitchCause, TaskEvent, TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo,
+    WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};

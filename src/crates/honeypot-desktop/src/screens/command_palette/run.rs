@@ -13,6 +13,7 @@ use crate::screens::{
 };
 use honeypot_client::{ControlAction, Decision, TaskPlace};
 use honeypot_ui::i18n::tr;
+use honeypot_ui::layers;
 use honeypot_view::palette_commands::{Command, Line, Page, anywhere, of_task};
 use honeypot_view::quick_open::Target;
 use honeypot_view::row_actions::RowAction;
@@ -108,8 +109,7 @@ pub(super) fn chosen(shell: &mut Shell, at: usize, window: &mut Window, cx: &mut
             };
             let target = found.entry.target.clone();
             // The keyboard goes to the screen that opens, not to a field of the one left.
-            shell.palette.back = None;
-            close(shell, window, cx);
+            leave(shell, window, cx);
             show(shell, target, window, cx);
         }
         Listed::Actions(lines) => {
@@ -117,14 +117,20 @@ pub(super) fn chosen(shell: &mut Shell, at: usize, window: &mut Window, cx: &mut
                 return;
             };
             if matches!(command, Command::Go(_) | Command::StartQueue(_)) {
-                shell.palette.back = None;
+                leave(shell, window, cx);
             }
-            // Closed first: a dialog that opens gives the keyboard back to where it was.
-            close(shell, window, cx);
+            close(shell, cx);
             run(shell, command, window, cx);
         }
     }
     cx.notify();
+}
+
+/// Closes the palette for another screen.
+fn leave(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    layers::forget(window, cx);
+    shell.take_focus(None, window, cx);
+    close(shell, cx);
 }
 
 fn show(shell: &mut Shell, target: Target, window: &mut Window, cx: &mut Context<Shell>) {

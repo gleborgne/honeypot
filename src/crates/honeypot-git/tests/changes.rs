@@ -1,0 +1,116 @@
+//! What changed between two moments of a working tree.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use honeypot_git::{Change, Repo};
+use tempfile::TempDir;
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+fn lab() -> (TempDir, PathBuf, Repo) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dir = tmp.path().join("repo");
+    fs::create_dir_all(&dir).expect("mkdir");
+    git(&dir, &["init", "-q", "-b", "main"]);
+    fs::write(dir.join("a.txt"), "1\n2\n3\n").expect("write");
+    fs::write(dir.join("b.txt"), "alpha\nbeta\ngamma\n").expect("write");
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "first"]);
+    let repo = Repo::open(&dir).expect("open");
+    (tmp, dir, repo)
+}
+
+#[test]
+fn files_edited_added_deleted_and_renamed_are_told_apart() {
+    let (_tmp, dir, repo) = lab();
+    let before = repo.create_checkpoint("e", "one").expect("checkpoint");
+    fs::write(dir.join("a.txt"), "1\ntwo\n3\n4\n").expect("write");
+    fs::rename(dir.join("b.txt"), dir.join("caf\u{e9} \u{e9}t\u{e9}.txt")).expect("rename");
+    fs::write(dir.join("z.txt"), "z\n").expect("write");
+    let tree = repo.working_tree_id().expect("tree");
+    let changes = repo
+        .changes_between(&before.reference, &tree)
+        .expect("changes");
+    let seen: Vec<_> = changes
+        .iter()
+        .map(|c| {
+            (
+                c.path.as_str(),
+                c.from.as_deref(),
+                c.change,
+                c.added,
+                c.removed,
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("a.txt", None, Change::Modified, 2, 1),
+            (
+                "caf\u{e9} \u{e9}t\u{e9}.txt",
+                Some("b.txt"),
+                Change::Renamed,
+                0,
+                0
+            ),
+            ("z.txt", None, Change::Added, 1, 0),
+        ]
+    );
+    // Looking changes nothing.
+    assert!(git(&dir, &["diff", "--cached", "--name-only"]).is_empty());
+}
+
+#[test]
+fn commits_are_counted_and_a_rewritten_branch_is_said() {
+    let (_tmp, dir, repo) = lab();
+    let base = repo.head().expect("head").expect("a commit");
+    let none = repo.commits_since(Some(&base), 5).expect("commits");
+    assert_eq!((none.total, none.rewritten), (0, false));
+    for n in 0..3 {
+        git(
+            &dir,
+            &["commit", "-q", "--allow-empty", "-m", &format!("c{n}")],
+        );
+    }
+    let since = repo.commits_since(Some(&base), 2).expect("commits");
+    let titles: Vec<&str> = since.commits.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!((titles.as_slice(), since.total), (&["c2", "c1"][..], 3));
+
+    let later = repo.head().expect("head").expect("a commit");
+    git(&dir, &["reset", "-q", "--hard", "HEAD~1"]);
+    assert!(
+        repo.commits_since(Some(&later), 5)
+            .expect("commits")
+            .rewritten
+    );
+}
+
+#[test]
+fn a_checkpoint_kept_under_another_name_outlives_a_new_one() {
+    let (_tmp, dir, repo) = lab();
+    repo.create_checkpoint("e", "step").expect("checkpoint");
+    let kept = repo.keep_checkpoint("e", "step", "start").expect("kept");
+    fs::write(dir.join("a.txt"), "changed\n").expect("write");
+    let again = repo.create_checkpoint("e", "step").expect("checkpoint");
+    let show = |rev: &str| git(&dir, &["show", &format!("{rev}:a.txt")]);
+    assert_eq!(show(&kept), "1\n2\n3");
+    assert_eq!(show(&again.reference), "changed");
+}

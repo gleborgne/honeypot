@@ -137,6 +137,8 @@ impl From<EngineError> for ApiError {
                 Self::conflict("rewind_unreachable", e.to_string())
             }
             EngineError::NoCheckpoint(_) => Self::conflict("no_checkpoint", e.to_string()),
+            EngineError::HandEdits => Self::conflict("hand_edits", e.to_string()),
+            EngineError::CodeChanged => Self::conflict("code_changed", e.to_string()),
             EngineError::RollbackBlocked => Self::conflict("rollback_blocked", e.to_string()),
             EngineError::NotInterrupted(_) => Self::conflict("not_interrupted", e.to_string()),
             EngineError::Talking(_) => Self::conflict("agent_talking", e.to_string()),

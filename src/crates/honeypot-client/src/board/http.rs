@@ -65,11 +65,12 @@ impl BoardClient for HttpClient {
         request: &RequestId,
         points: &[u64],
         comment: &str,
+        words: ReviewWords,
     ) -> ClientResult<()> {
         self.send(
             Method::POST,
             &format!("{}/points/review", task_path(task)),
-            Some(&json!({"request":request,"points":points,"comment":comment})),
+            Some(&words.join(json!({"request":request,"points":points,"comment":comment}))),
         )?;
         Ok(())
     }

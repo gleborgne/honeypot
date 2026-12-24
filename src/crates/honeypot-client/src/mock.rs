@@ -17,7 +17,10 @@ use super::*;
 pub mod board;
 mod groups;
 mod places;
+mod review;
 pub mod task_attachments;
+
+pub use review::MockReview;
 
 mod accounts;
 mod concierge_calls;
@@ -47,6 +50,8 @@ struct State {
     points: std::collections::HashMap<TaskId, Vec<honeypot_core::projection::TaskPoint>>,
     /// The review screen shows a verdict (false: no reviewer submitted one).
     with_verdict: bool,
+    /// What happened to the code of the review of the demo.
+    review: Option<review::Demo>,
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
     orchestrations: Vec<OrchestrationSummary>,
@@ -221,6 +226,7 @@ impl MockClient {
     pub fn new() -> Self {
         let state = Arc::new(Mutex::new(State {
             with_verdict: true,
+            review: None,
             tasks: sample_tasks(),
             decisions: sample_decisions(),
             orchestrations: sample_orchestrations(),

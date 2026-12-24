@@ -21,6 +21,7 @@ mod messages;
 mod places;
 mod proposals;
 mod publish;
+mod review;
 mod runs;
 mod settings;
 mod several_accounts;

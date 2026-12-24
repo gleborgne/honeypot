@@ -73,7 +73,6 @@ fn counts_line(counts: Counts) -> Div {
 /// Escape, one layer at a time: a dialog, then the field being typed in, then the queue.
 fn escape(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     if shell.close_top_dialog(cx) {
-        shell.queue.heading.focus(window, cx);
         cx.notify();
     } else if shell.decisions.is_typing(window, cx) {
         shell.queue.heading.focus(window, cx);

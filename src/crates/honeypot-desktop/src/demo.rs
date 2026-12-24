@@ -109,6 +109,7 @@ const OWN: &[(&str, &str)] = &[
     ("dialog-rewind", "cockpit"),
     ("dialog-force-rewind", "cockpit"),
     ("dialog-review-rollback", "review"),
+    ("dialog-hand-edits", "review"),
     ("menu-project", "board"),
     ("new-task", "board"),
     ("menu-links", "board"),
@@ -272,6 +273,7 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
                 task,
                 title,
                 approve: None,
+                seen: None,
                 busy: false,
                 report: (name == "dialog-close-task-report").then(report),
                 error: None,
@@ -321,6 +323,8 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         // `Route::Review` loads the review, which resets the question: ask it after.
         "dialog-review-rollback" => shell.review.confirm_rollback = true,
+        // Approved from the queue: the human did not see what was changed by hand.
+        "dialog-hand-edits" => crate::screens::code_changed::demo(shell, window, cx),
         "menu-project" => shell.open_project_menu(window, cx),
         "menu-links" => crate::screens::link_picker::open(
             shell,

@@ -102,12 +102,18 @@ fn human_points_remain_on_the_task_until_selected() {
     assert_eq!(during.status, Some(ExecutionStatus::WaitingReview));
     assert!(
         client
-            .review_points(&task, &review.id, &[first], "")
+            .review_points(&task, &review.id, &[first], "", ReviewWords::default())
             .is_err()
     );
     let feedback = during.points[2].id;
     client
-        .review_points(&task, &review.id, &[feedback], "Line comment")
+        .review_points(
+            &task,
+            &review.id,
+            &[feedback],
+            "Line comment",
+            ReviewWords::default(),
+        )
         .unwrap();
     poll("next review", || {
         client
@@ -129,7 +135,7 @@ fn human_points_remain_on_the_task_until_selected() {
     assert_eq!(read().points[2].submitted.as_ref(), Some(&run));
     assert!(
         client
-            .review_points(&task, &review.id, &[feedback], "")
+            .review_points(&task, &review.id, &[feedback], "", ReviewWords::default())
             .is_err()
     );
 }
@@ -151,7 +157,7 @@ fn sending_points_cannot_abort_a_review_without_a_correction_step() {
     let review = poll("review", || client.inbox().unwrap().into_iter().next());
     client.add_point(&task, "Keep this", true, None).unwrap();
     let point = client.board_task(&task).unwrap().points[0].id;
-    let result = client.review_points(&task, &review.id, &[point], "");
+    let result = client.review_points(&task, &review.id, &[point], "", ReviewWords::default());
     assert!(
         matches!(result, Err(honeypot_client::ClientError::Api { code, .. }) if code == "review_stops")
     );

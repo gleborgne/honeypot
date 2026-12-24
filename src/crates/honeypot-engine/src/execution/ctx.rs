@@ -9,6 +9,7 @@ mod agents;
 mod approvals;
 mod checkpoints;
 mod coordination;
+mod gates;
 mod requests;
 mod talks;
 
@@ -44,6 +45,7 @@ use super::restart::Interrupted;
 use super::worktrees::NamedWorktree;
 
 pub(crate) use agents::{AgentEntry, NewAgent, Registered};
+pub use gates::{GateEdits, ReviewWords};
 pub(crate) use requests::{ParkedRequest, Question};
 pub(crate) use talks::Talk;
 
@@ -171,6 +173,8 @@ pub(crate) struct ExecutionCtx {
     /// The folder of the task: this run, its worktrees and its sessions live in it.
     pub folder: TaskLayout,
     pending: Mutex<HashMap<RequestId, Pending>>,
+    /// Held while an answer of the human is taken in.
+    answering: Mutex<()>,
     learned: Mutex<HashMap<String, Learned>>,
     agents: Mutex<BTreeMap<AgentId, AgentEntry>>,
     next_agent: AtomicU64,
@@ -222,6 +226,7 @@ impl ExecutionCtx {
             },
             folder,
             pending: Mutex::new(HashMap::new()),
+            answering: Mutex::new(()),
             learned: Mutex::new(HashMap::new()),
             agents: Mutex::new(BTreeMap::new()),
             next_agent: AtomicU64::new(1),

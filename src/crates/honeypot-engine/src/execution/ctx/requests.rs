@@ -1,5 +1,6 @@
 //! Questions to the human: ask, answer, withdraw, park.
 
+use honeypot_core::projection::PendingKind;
 use honeypot_core::{
     Actor, AnswerSource, ExecutionEvent, HumanAnswer, HumanRequestKind, RequestId, StepId,
 };
@@ -12,7 +13,7 @@ use crate::slot::AgentSlot;
 use crate::sync::lock;
 use crate::tools::AgentId;
 
-use super::{ExecutionCtx, Pending, PendingTx};
+use super::{ExecutionCtx, Pending, PendingTx, ReviewWords};
 
 /// What a human is asked.
 pub(crate) struct Question {
@@ -96,13 +97,44 @@ impl ExecutionCtx {
         answer.map_err(|_| EngineError::Invalid(format!("request {request} was dropped")))
     }
 
+    /// When `request` is that of a `human_gate`: what the answer needs to know about the code.
+    fn leave_gate(
+        &self,
+        request: &RequestId,
+        answer: &HumanAnswer,
+        words: ReviewWords,
+    ) -> Result<(), EngineError> {
+        let gate = self.journal.with_state(|state| {
+            let asked = state.pending.get(request)?;
+            match asked.kind {
+                PendingKind::Human {
+                    kind: kind @ (HumanRequestKind::Review | HumanRequestKind::Question),
+                    agent: None,
+                    ..
+                } => Some((asked.step.clone(), kind == HumanRequestKind::Review)),
+                _ => None,
+            }
+        });
+        // A run that stops needs nothing of it, and stays possible when git does not answer.
+        match gate {
+            Some((step, review)) if *answer != HumanAnswer::Abort => {
+                self.close_gate(request, &step, review, words)
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn answer_human(
         &self,
         request: &RequestId,
         answer: HumanAnswer,
         by: Actor,
         source: Option<AnswerSource>,
+        words: ReviewWords,
     ) -> Result<(), EngineError> {
+        // One answer at a time: the code is looked at before the answer is accepted.
+        let _answering = lock(&self.answering);
+        self.leave_gate(request, &answer, words)?;
         let mut pending = lock(&self.pending);
         match pending.get(request).map(|p| &p.tx) {
             None => return Err(EngineError::UnknownRequest(request.clone())),

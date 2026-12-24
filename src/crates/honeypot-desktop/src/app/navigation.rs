@@ -9,6 +9,7 @@ use crate::screens::{
     settings, thread,
 };
 use crate::service_process::ServiceState;
+use honeypot_ui::layers;
 use honeypot_view::tabs::Tab;
 
 impl Shell {
@@ -30,10 +31,11 @@ impl Shell {
         if in_config(&route) {
             self.last_config = route.clone();
         }
-        // A shortcut that changes the screen closes the new task, whose words are kept; the
-        // keyboard goes to the new screen.
-        if new_task::close(self) {
-            self.new_task.forget_focus();
+        // A shortcut that changes the screen closes the new task, whose words are kept.
+        new_task::close(self);
+        // From a dialog, the keyboard goes to the new screen, not back to what opened it.
+        if layers::is_open(window, cx) {
+            layers::forget(window, cx);
             self.take_focus(None, window, cx);
         }
         if self.route == Route::Thread && route != Route::Thread {

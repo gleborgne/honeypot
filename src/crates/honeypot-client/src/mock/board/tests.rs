@@ -31,10 +31,7 @@ fn a_decision_reads_as_a_question_of_the_thread_then_as_answered() {
     client
         .answer(
             &RequestId::from("req-lot6"),
-            AnswerRequest {
-                answer: Answer::Reply("Oui, 5 minutes".into()),
-                comment: None,
-            },
+            Answer::Reply("Oui, 5 minutes".into()).into(),
         )
         .unwrap();
     assert_eq!(waiting(&client), 0);
