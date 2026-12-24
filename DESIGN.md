@@ -141,7 +141,8 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   and **Deny** on the spot; the tooltip of Allow holds the exact command.
   Resting the pointer on any task opens a light card beside it, in the rail too: its projects and
   groups, the whole title, the start of the description, then where it stands. When it waits for
-  you, the request comes last instead (commands, question and answers, steps of the plan, error).
+  you, the request comes last instead (commands, question and answers, steps of the plan, error),
+  with the same buttons as on the Board: the pointer can go to the card, which stays open under it.
 - **Titles of the groups, in the task list**: 12px and grey, quieter than the tasks. Only "Your turn"
   is written at the size of the body, with its count on amber.
 - **Marks of the task list**: an icon replaces the dot. Hand on an `accent` disc (your turn), alert

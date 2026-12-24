@@ -164,8 +164,9 @@ fn card(row: &Row, first: Option<(&Ruler, usize)>, cx: &mut Context<Shell>) -> S
         )
 }
 
-/// The two buttons of a card: the answer that moves the work on, then the other one.
-fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+/// The two buttons of a card: the answer that moves the work on, then the other one. The card of
+/// the task list shows them too.
+pub fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let id = &row.task.id;
     let answer = |decision: &Decision,
                   slot: usize,

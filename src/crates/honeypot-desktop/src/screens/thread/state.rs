@@ -13,6 +13,7 @@ use super::files_drawer::Explorer;
 use super::git_actions::GitWork;
 use super::page_parts::agent_state;
 use super::reading::Reading;
+use super::task_tip::TaskTip;
 use super::terminal::Leave;
 use super::terminal_screen::TerminalScreen;
 use crate::app::Shell;
@@ -99,6 +100,8 @@ pub struct ThreadState {
     pub(super) later_scroll: ScrollHandle,
     /// The list has yet to show the open task (once: the human may then fold or scroll).
     pub(super) reveal: bool,
+    /// The card beside the task under the pointer.
+    pub(super) tip: TaskTip,
     /// The row of tabs of each pane.
     pub(super) bars: [ScrollHandle; MAX_PANES],
     /// Asked before losing what is written in a file.
@@ -128,6 +131,7 @@ impl ThreadState {
             list_scroll: ScrollHandle::new(),
             later_scroll: ScrollHandle::new(),
             reveal: false,
+            tip: TaskTip::default(),
             bars: std::array::from_fn(|_| ScrollHandle::new()),
             leaving: None,
             quitting: None,
@@ -153,6 +157,7 @@ impl ThreadState {
         }
         self.ready = false;
         self.reveal = true;
+        self.tip.hide();
         self.thread = TaskThread::default();
         self.runs.clear();
         self.documents.clear();

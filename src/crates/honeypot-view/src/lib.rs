@@ -12,6 +12,7 @@ pub mod concierge;
 pub mod dropped_folder;
 pub mod engine_choice;
 pub mod explorer;
+pub mod hover_card;
 pub mod markdown_edit;
 pub mod markdown_file;
 pub mod own_commands;
