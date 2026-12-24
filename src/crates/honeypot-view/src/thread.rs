@@ -29,7 +29,7 @@ pub use agents::{
 };
 pub use blocks::{Block, blocks};
 pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_text};
-pub use home::{HomeLayout, changed_files, excerpt, home_layout};
+pub use home::{HomeLayout, HomeTalk, changed_files, excerpt, home_layout, home_talk};
 pub use pieces::{Fold, Piece, open_for, pieces};
 pub use progress::{Segment, item_segments, step_segments, task_segments, task_summary};
 pub use pulse::{Doing, Facts};

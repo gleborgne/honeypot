@@ -1,5 +1,6 @@
 //! The first tab of a task: its progress on top, then one to three columns: what was asked
-//! (`home_request`), the conversation with a box to write, where it stands (`home_status`).
+//! (`home_request`), the conversation with a box to write, where it stands (`home_status`). What
+//! waits for the human is above what scrolls.
 
 use gpui_kit::*;
 use jiff::Timestamp;
@@ -9,13 +10,15 @@ use super::state::message_box;
 use super::{home_request, home_status, talk};
 use crate::app::{Route, Shell};
 use crate::screens::{close_task, conversation, delete_task, lifecycle, prepare};
-use honeypot_client::Decision;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
-use honeypot_view::thread::{self as model, Block, HomeLayout, home_layout};
+use honeypot_view::thread::{self as model, Block, HomeLayout, HomeTalk, home_layout, home_talk};
+
+/// Space on both sides of a column beside the conversation.
+const COLUMN_SIDE: f32 = 28.;
 
 /// The place of the request in the column at the right, when it is under "where it stands".
 pub(super) const REQUEST_UNDER_STATUS: usize = 1;
@@ -33,37 +36,64 @@ pub(super) fn render(
         return prepare::render(shell, &row.task, window, cx);
     }
     let layout = home_layout(width);
+    let blocks = if shell.thread.ready {
+        model::blocks(&shell.thread.thread, &shell.thread.runs, Timestamp::now())
+    } else {
+        Vec::new()
+    };
+    let talk = home_talk(blocks, &shell.store.inbox, &row.task.id);
+    let cards = waiting_cards(shell, row, &talk, window, cx);
+    let said = talk.said;
     let mut columns = div().flex().flex_1().min_h_0().w_full();
     match layout {
-        HomeLayout::One => columns = columns.child(talk_column(shell, row, true, window, cx)),
+        HomeLayout::One => {
+            let waiting = waiting(shell, cards, SIDE, 0.6)
+                .map(|(zone, cards)| zone.child(cards.max_w(px(column() + 2. * SIDE))));
+            let talk = talk_column(shell, row, said, true, window, cx);
+            columns = columns.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .children(waiting)
+                    .child(talk),
+            );
+        }
         HomeLayout::Two { side } => {
             let scroll = shell.thread.page(&Tab::Home).side_scroll.clone();
-            let talk = talk_column(shell, row, false, window, cx);
+            let waiting =
+                waiting(shell, cards, COLUMN_SIDE, 0.8).map(|(zone, cards)| zone.child(cards));
+            let talk = talk_column(shell, row, said, false, window, cx);
             let request = home_request::request(shell, row, window, cx);
+            let status = scrolled("home-side", &scroll)
+                .child(padded(home_status::status(shell, cx)))
+                .child(padded(request).border_t_1().border_color(c(theme::BORDER)));
             columns = columns.child(talk).child(
-                side_column("home-side", side, &scroll)
+                side_column(side)
                     .border_l_1()
-                    .child(padded(home_status::status(shell, cx)))
-                    .child(padded(request).border_t_1().border_color(c(theme::BORDER))),
+                    .children(waiting)
+                    .child(status),
             );
         }
         HomeLayout::Three { request, status } => {
             let page = shell.thread.page(&Tab::Home);
             let (left, right) = (page.request_scroll.clone(), page.side_scroll.clone());
             let asked = home_request::request(shell, row, window, cx);
-            let talk = talk_column(shell, row, false, window, cx);
+            let waiting =
+                waiting(shell, cards, COLUMN_SIDE, 0.8).map(|(zone, cards)| zone.child(cards));
+            let talk = talk_column(shell, row, said, false, window, cx);
             columns = columns
                 .child(
-                    side_column("home-request", request, &left)
+                    side_column(request)
                         .border_r_1()
-                        .child(padded(asked)),
+                        .child(scrolled("home-request", &left).child(padded(asked))),
                 )
                 .child(talk)
-                .child(
-                    side_column("home-side", status, &right)
-                        .border_l_1()
-                        .child(padded(home_status::status(shell, cx))),
-                );
+                .child(side_column(status).border_l_1().children(waiting).child(
+                    scrolled("home-side", &right).child(padded(home_status::status(shell, cx))),
+                ));
         }
     }
     div()
@@ -76,73 +106,107 @@ pub(super) fn render(
         .into_any_element()
 }
 
-/// A column beside the conversation, with its own scroll.
-fn side_column(id: &'static str, width: f32, scroll: &ScrollHandle) -> Stateful<Div> {
+/// A column beside the conversation.
+fn side_column(width: f32) -> Div {
     div()
-        .id(id)
         .flex()
         .flex_col()
         .flex_none()
         .w(px(width))
         .h_full()
-        .overflow_y_scroll()
-        .track_scroll(scroll)
         .bg(c(theme::SURFACE_SOFT))
         .border_color(c(theme::BORDER))
+}
+
+/// The part of a column that scrolls.
+fn scrolled(id: &'static str, scroll: &ScrollHandle) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+}
+
+/// What waits for the human, one card each.
+fn waiting_cards(
+    shell: &mut Shell,
+    row: &Row,
+    talk: &HomeTalk,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Vec<AnyElement> {
+    let mut cards = Vec::new();
+    for ask in &talk.asks {
+        cards.push(talk::block_view(shell, row, ask.clone(), window, cx));
+    }
+    for decision in &talk.elsewhere {
+        cards.push(talk::decision_view(shell, decision, window, cx));
+    }
+    cards
+}
+
+/// The place of the cards, above what scrolls, and the cards: the first thing the human sees.
+/// Over `most` of the height they scroll on their own, and leave room for the rest.
+fn waiting(
+    shell: &Shell,
+    cards: Vec<AnyElement>,
+    side: f32,
+    most: f32,
+) -> Option<(Stateful<Div>, Div)> {
+    if cards.is_empty() {
+        return None;
+    }
+    let zone = div()
+        .id("home-waiting")
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w_full()
+        .max_h(relative(most))
+        .overflow_y_scroll()
+        .track_scroll(&shell.thread.page(&Tab::Home).waiting_scroll)
+        .border_b_1()
+        .border_color(c(theme::BORDER));
+    let cards = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w_full()
+        .mx_auto()
+        .gap(px(12.))
+        .px(px(side))
+        .py(px(16.))
+        .children(cards);
+    Some((zone, cards))
 }
 
 fn padded(content: Div) -> Div {
     div()
         .flex_none()
         .w_full()
-        .px(px(28.))
+        .px(px(COLUMN_SIDE))
         .pt(px(16.))
         .pb(px(28.))
         .child(content)
 }
 
-/// The conversation: what waits for the human, what was said, the box to write. `alone`: the
-/// request is folded on top of it.
+/// The conversation: what was said, the box to write. `alone`: the request is folded on top of it.
 fn talk_column(
     shell: &mut Shell,
     row: &Row,
+    said: Vec<Block>,
     alone: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let blocks = if shell.thread.ready {
-        model::blocks(&shell.thread.thread, &shell.thread.runs, Timestamp::now())
-    } else {
-        Vec::new()
-    };
-    // What waits for the human without a place in the thread: a stuck task.
-    let elsewhere: Vec<Decision> = shell
-        .store
-        .inbox
-        .iter()
-        .filter(|d| d.task == row.task.id)
-        .filter(|d| {
-            !blocks.iter().any(|b| match b {
-                Block::Ask { request, .. } => *request == d.id,
-                Block::Proposal { proposal, .. } => *proposal == d.id,
-                _ => false,
-            })
-        })
-        .cloned()
-        .collect();
-    let (asks, said): (Vec<Block>, Vec<Block>) = blocks
-        .into_iter()
-        .partition(|b| matches!(b, Block::Ask { held: None, .. }));
-    let scroll = shell.thread.page(&Tab::Home).scroll.clone();
+    // Its own page from the first draw: the place set below must not be lost with the blank one.
+    let scroll = shell.thread.page_mut(&Tab::Home).scroll.clone();
     if shell.thread.ready {
         let reading = alone && shell.thread.page(&Tab::Home).show_request;
-        place(
-            shell,
-            &scroll,
-            said.len(),
-            asks.len() + elsewhere.len(),
-            reading,
-        );
+        place(shell, &scroll, said.len(), reading);
     }
 
     let mut column = div()
@@ -164,12 +228,6 @@ fn talk_column(
                 .filter(|_| row.task.closed_at.is_none())
                 .and_then(|exec| lifecycle::reason_panel(shell, &exec, cx)),
         );
-    for ask in asks {
-        column = column.child(talk::block_view(shell, row, ask, window, cx));
-    }
-    for decision in &elsewhere {
-        column = column.child(talk::decision_view(shell, decision, window, cx));
-    }
     if alone {
         column = column.child(home_request::folded(shell, row, window, cx));
     }
@@ -189,7 +247,7 @@ fn talk_column(
         .flex_col()
         .flex_1()
         .min_w_0()
-        .h_full()
+        .min_h_0()
         .child(
             div()
                 .id("thread-scroll")
@@ -202,17 +260,13 @@ fn talk_column(
         .children(foot(shell, row, window, cx))
 }
 
-/// Where the page is: the questions first; without one, the last words. Then it follows the new
-/// words, unless the human scrolled up to read. `reading`: the request is unfolded on top.
-fn place(shell: &mut Shell, scroll: &ScrollHandle, blocks: usize, asks: usize, reading: bool) {
+/// Where the page is: the last words. Then it follows the new ones, unless the human scrolled up
+/// to read. `reading`: the request is unfolded on top.
+fn place(shell: &mut Shell, scroll: &ScrollHandle, blocks: usize, reading: bool) {
     let page = shell.thread.page_mut(&Tab::Home);
-    let (before, asked) = std::mem::replace(&mut page.seen, (blocks, asks));
+    let before = std::mem::replace(&mut page.seen, blocks);
     let left = f32::from(scroll.max_offset().y) + f32::from(scroll.offset().y);
-    if asks > asked && before > 0 {
-        scroll.set_offset(point(px(0.), px(0.)));
-    } else if (before == 0 && asks == 0 && !reading)
-        || (blocks > before && before > 0 && left < 60.)
-    {
+    if (before == 0 && !reading) || (blocks > before && before > 0 && left < 60.) {
         scroll.scroll_to_bottom();
     }
 }

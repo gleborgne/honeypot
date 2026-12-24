@@ -58,8 +58,10 @@ pub struct Page {
     /// Home tab: the column of the request when it has its own, and the one at the right.
     pub(super) request_scroll: ScrollHandle,
     pub(super) side_scroll: ScrollHandle,
-    /// Home tab: the blocks and the questions of the last draw, to notice the new ones.
-    pub(super) seen: (usize, usize),
+    /// Home tab: what waits for the human, above what scrolls.
+    pub(super) waiting_scroll: ScrollHandle,
+    /// Home tab: the blocks of the last draw, to notice the new ones.
+    pub(super) seen: usize,
 }
 
 /// The tabs of one task and their pages, and how the human left the sections of the column.

@@ -475,7 +475,7 @@ fn question(
         Some((head, rest)) => (head.trim().to_owned(), rest.trim().to_owned()),
         None => (prompt, String::new()),
     };
-    let mut buttons = div().flex().flex_wrap().gap_2();
+    let mut buttons = div().flex().flex_wrap().w_full().gap_2();
     for (ix, option) in options.iter().enumerate() {
         let (request, reply) = (request.clone(), option.clone());
         let kind = if ix == 0 && held.is_none() {
@@ -560,7 +560,7 @@ pub(super) fn decision_view(
         } else {
             tr("ui.board.say.review")
         };
-        let mut row = div().flex().flex_wrap().gap_2();
+        let mut row = div().flex().flex_wrap().w_full().gap_2();
         for (ix, choice) in decision_choices(&decision.body).into_iter().enumerate() {
             let kind = if ix == 0 {
                 BtnKind::Primary
@@ -597,7 +597,7 @@ pub(super) fn decision_view(
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .children(decisions::review_notice(decision))
+            .children(decisions::review_notice(decision).map(|notice| notice.w_full()))
             .children(
                 (!summary.trim().is_empty()).then(|| {
                     selectable(format!("review-summary-{}", decision.id), summary.clone())

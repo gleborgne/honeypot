@@ -1,6 +1,9 @@
 //! The first page of a task: how many columns it has, and what is said in short on it.
 
-use honeypot_client::{ChangedFile, TaskPlace};
+use honeypot_client::{ChangedFile, Decision, TaskPlace};
+use honeypot_core::TaskId;
+
+use super::Block;
 
 /// Under this, everything is in one column.
 const TWO_FROM: f32 = 1080.;
@@ -34,6 +37,41 @@ pub fn home_layout(width: f32) -> HomeLayout {
     }
 }
 
+/// The conversation of a task, with what waits for the human set apart: it never scrolls away
+/// with the rest.
+#[derive(Debug, Default)]
+pub struct HomeTalk {
+    /// Asked in the thread, and nobody else looks for the answer.
+    pub asks: Vec<Block>,
+    /// Waits for the human without a place in the thread: a stuck task.
+    pub elsewhere: Vec<Decision>,
+    /// Everything else, oldest first.
+    pub said: Vec<Block>,
+}
+
+pub fn home_talk(blocks: Vec<Block>, inbox: &[Decision], task: &TaskId) -> HomeTalk {
+    let elsewhere = inbox
+        .iter()
+        .filter(|d| d.task == *task)
+        .filter(|d| {
+            !blocks.iter().any(|b| match b {
+                Block::Ask { request, .. } => *request == d.id,
+                Block::Proposal { proposal, .. } => *proposal == d.id,
+                _ => false,
+            })
+        })
+        .cloned()
+        .collect();
+    let (asks, said) = blocks
+        .into_iter()
+        .partition(|b| matches!(b, Block::Ask { held: None, .. }));
+    HomeTalk {
+        asks,
+        elsewhere,
+        said,
+    }
+}
+
 /// The first words of a Markdown text, on one line: no title marks, no bullets, no images.
 pub fn excerpt(text: &str) -> String {
     text.lines()
@@ -62,10 +100,10 @@ pub fn changed_files(places: &[TaskPlace]) -> Vec<(&TaskPlace, &ChangedFile)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use honeypot_client::PlacesClient;
     use honeypot_client::mock::MockClient;
     use honeypot_client::mock::board::BIG_TASK;
-    use honeypot_core::TaskId;
+    use honeypot_client::{PlacesClient, ServiceClient};
+    use honeypot_core::RequestId;
 
     #[test]
     fn the_columns_follow_the_width() {
@@ -88,6 +126,49 @@ mod tests {
             let talk = width - left - right;
             assert!(talk > left.max(right) && talk > 640., "{width}: {talk}");
         }
+    }
+
+    fn ask(request: &RequestId, held: Option<&str>) -> Block {
+        Block::Ask {
+            id: request.to_string(),
+            request: request.clone(),
+            prompt: "Ready?".into(),
+            options: Vec::new(),
+            from: None,
+            held: held.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn what_waits_for_the_human_leaves_the_conversation() {
+        let inbox = MockClient::new().inbox().unwrap();
+        let review = inbox
+            .iter()
+            .find(|d| d.id.to_string() == "req-diff")
+            .unwrap();
+        let event = Block::Event {
+            id: "e".into(),
+            text: "Launched".into(),
+            alert: false,
+        };
+        let asked = ask(&review.id, None);
+        let talk = home_talk(vec![event.clone(), asked.clone()], &inbox, &review.task);
+        assert_eq!(talk.asks, [asked]);
+        assert_eq!(talk.said, [event]);
+        // Shown once, and nothing of another task.
+        assert!(talk.elsewhere.iter().all(|d| d.id != review.id));
+        assert!(talk.elsewhere.iter().all(|d| d.task == review.task));
+        // Without a place in the thread, it still shows.
+        let talk = home_talk(Vec::new(), &inbox, &review.task);
+        assert!(talk.elsewhere.iter().any(|d| d.id == review.id));
+    }
+
+    #[test]
+    fn what_the_concierge_looks_for_stays_in_the_conversation() {
+        let held = ask(&RequestId::from("r"), Some("9:14"));
+        let talk = home_talk(vec![held.clone()], &[], &TaskId::from("t"));
+        assert!(talk.asks.is_empty());
+        assert_eq!(talk.said, [held]);
     }
 
     #[test]

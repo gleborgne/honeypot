@@ -338,10 +338,10 @@ pub fn decision_card(
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(format!("{}.", ix + 1)),
                         )
-                        .child(selectable(
-                            format!("plan-step-{ix}-{}", decision.id),
-                            step.clone(),
-                        )),
+                        .child(
+                            selectable(format!("plan-step-{ix}-{}", decision.id), step.clone())
+                                .flex_1(),
+                        ),
                 );
             }
             let mut crit = div().flex().flex_col().gap_1();
@@ -352,10 +352,13 @@ pub fn decision_card(
                         .gap_2()
                         .items_center()
                         .child(icon_colored(AppIcon::Check, ICON_SMALL, theme::SUCCESS))
-                        .child(selectable(
-                            format!("plan-criterion-{ix}-{}", decision.id),
-                            item.clone(),
-                        )),
+                        .child(
+                            selectable(
+                                format!("plan-criterion-{ix}-{}", decision.id),
+                                item.clone(),
+                            )
+                            .flex_1(),
+                        ),
                 );
             }
             div()

@@ -180,9 +180,13 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
 - **Conversation**: one thread for the whole task (you, the concierge, the agents, documents,
   questions and their answers), as a chat. The concierge and the agents speak in bubbles at left
   (`bubble`) with a round sign, you in bubbles at right (`bubble-you`); who and when in small text.
-  What happened (a launch, a step) is a small centred line. Open questions are on top, in amber,
-  and answered in place; once answered, they stay as a quote with the answer. The box at the bottom
-  writes to the task.
+  What happened (a launch, a step) is a small centred line. Once answered, a question stays as a
+  quote with the answer. The box at the bottom writes to the task.
+- **What waits for you** (a review, a question, a permission, a failure): amber cards, answered in
+  place. They are the first thing one sees, and never scroll away with the conversation: fixed at
+  the top of the column "Where it stands", or above the conversation when there is one column. They
+  take 80 % of the height of the column at most (60 % above the conversation), then scroll on
+  their own.
 - **Where it stands**: the agents at work, the documents they published, the files changed and not
   committed, the notes (folded). A click opens each one in place. In one column, the documents and
   the notes are in the card of the request, and the agents at work are in short under the last
