@@ -116,7 +116,7 @@ function Block({ block, task, answer, busy }: { block: ThreadBlock; task: string
 }
 
 /** Keeps the latest message in view, unless the reader went up to read older ones. */
-function useFollow(marker: string) {
+function useFollow(marker: string, sending: boolean) {
   const end = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   useEffect(() => {
@@ -126,12 +126,26 @@ function useFollow(marker: string) {
       following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     };
     box.addEventListener('scroll', watch, { passive: true });
-    return () => box.removeEventListener('scroll', watch);
+    // The header may grow, or a picture arrive, after the messages are drawn.
+    const resized =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (following.current) box.scrollTop = box.scrollHeight;
+          });
+    resized?.observe(box);
+    if (end.current?.parentElement) resized?.observe(end.current.parentElement);
+    return () => {
+      box.removeEventListener('scroll', watch);
+      resized?.disconnect();
+    };
   }, []);
   useLayoutEffect(() => {
     const box = end.current?.closest<HTMLElement>('[data-scroll]');
+    // Who sends a message wants to see it, wherever they were reading.
+    if (sending) following.current = true;
     if (box && following.current) box.scrollTop = box.scrollHeight;
-  }, [marker]);
+  }, [marker, sending]);
   return end;
 }
 
@@ -147,7 +161,7 @@ export function Thread({ thread, scope, task, answer, answering = false, childre
   const { t } = useWords();
   const current = useStore(draft(scope));
   const last = thread.blocks.at(-1);
-  const end = useFollow(`${thread.blocks.length}:${last?.id}:${current.sending}:${thread.busy}`);
+  const end = useFollow(`${thread.blocks.length}:${last?.id}:${thread.busy}`, current.sending);
   return (
     <div className="thread">
       {thread.cut ? <p className="event">{t('thread.older')}</p> : null}

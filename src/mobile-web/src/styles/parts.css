@@ -400,6 +400,11 @@
 .md h4 {
   font-size: 1.0625rem;
 }
+.md img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+}
 .md a {
   color: var(--hp-link);
   text-decoration: underline;
@@ -475,4 +480,12 @@
 }
 .sheet > .disc + .sheet-title + .strong ~ .sheet-buttons {
   margin-top: min(4rem, 6dvh);
+}
+
+/* A line that must not push the screen down */
+.meta.one-line {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

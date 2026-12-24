@@ -10,6 +10,7 @@ import { href } from '../state/router';
 import { Disc, IconLink, Progress } from '../ui/controls';
 import { Icon, type IconName } from '../ui/icons';
 import { Foot, Loaded, Screen, Title } from '../ui/layout';
+import { Markdown } from '../ui/markdown';
 import { Composer } from './composer';
 import { TaskActions } from './task-actions';
 import { Thread } from './thread';
@@ -90,7 +91,7 @@ function Standing({ task }: { task: TaskView }) {
       {task.description ? (
         <section className="section">
           <h2 className="group-title">{t('task.description')}</h2>
-          <p className="plain">{task.description}</p>
+          <Markdown text={task.description} />
         </section>
       ) : null}
     </div>
@@ -114,7 +115,7 @@ export function Task({ id, tab }: { id: string; tab: 'thread' | 'progress' }) {
             <IconLink icon="chevron-left" label={t('task.back')} to="#/" />
             <div className="grow">
               <Title>{data?.title ?? ''}</Title>
-              <span className="meta">
+              <span className="meta one-line">
                 {data?.project ? (
                   <>
                     <code>{data.project}</code> ·{' '}

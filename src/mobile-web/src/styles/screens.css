@@ -323,6 +323,7 @@ ul.plan {
   overflow: hidden;
 }
 .head-problem {
+  white-space: pre-line;
   position: absolute;
   left: 0.75rem;
   right: 0.75rem;

@@ -135,15 +135,24 @@ describe('live', () => {
 });
 
 describe('markdown', () => {
-  it('never lets markup, scripts or pictures through', () => {
+  it('never lets markup, scripts or pictures from elsewhere through', () => {
     const html = renderMarkdown(
       '<img src=x onerror=alert(1)> <script>alert(1)</script>\n\n[a](javascript:alert(1)) [b](data:text/html,x) ![c](https://e.test/c.png) [d](file:///c:/x) [e](/api/unpair)',
     );
     const box = document.createElement('div');
     box.innerHTML = html;
     expect(box.querySelector('img, script')).toBeNull();
-    // A picture becomes a plain link to the web; no other address becomes a link at all.
-    expect([...box.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(['https://e.test/c.png']);
+    // A picture from elsewhere leaves its words only; no other address becomes a link at all.
+    expect(box.querySelectorAll('a')).toHaveLength(0);
+    expect(box.textContent).toContain('c ');
+  });
+
+  it('shows the pictures of the gateway and no other path of this origin', () => {
+    const box = document.createElement('div');
+    box.innerHTML = renderMarkdown(
+      '![one](/api/images/task/t-1/a.png) ![two](/api/images/../unpair) ![three](/api/images/%2e%2e/board) ![four](//e.test/x.png)',
+    );
+    expect([...box.querySelectorAll('img')].map((image) => image.getAttribute('src'))).toEqual(['/api/images/task/t-1/a.png']);
   });
 
   it('opens web links apart and keeps links to a screen', () => {

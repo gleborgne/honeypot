@@ -128,7 +128,7 @@ function Body({ id, view, gone, next }: { id: string; view: RequestView; gone: s
           </>
         ) : (
           <>
-            {view.text ? <Markdown text={view.text} className="strong" /> : null}
+            {view.text && view.text.trim() !== card.sentence.trim() ? <Markdown text={view.text} className="strong" /> : null}
             {permission ? <Permission part={permission} /> : null}
             {question ? (
               <Question
