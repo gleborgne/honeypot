@@ -188,11 +188,15 @@ impl Render for Shell {
                         cx.notify();
                     }))
                     .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .child(img(image).size_full().object_fit(ObjectFit::Contain)),
+                        // The image is out of the flow: in it, a percentage height is not known yet
+                        // and GPUI works it out from the width, so a tall image leaves the window.
+                        div().relative().flex_1().min_h_0().w_full().child(
+                            img(image)
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        ),
                     )
                     .child(
                         div()
