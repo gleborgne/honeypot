@@ -9,7 +9,7 @@ fn author(agent: &str) -> serde_json::Value {
     let label = big_agents()
         .into_iter()
         .find(|a| a.id == agent)
-        .map(|a| (a.name.clone(), a.title().to_owned(), a.status.is_live()));
+        .map(|a| (a.name.clone(), a.title(), a.status.is_live()));
     let (name, label, live) = label.unwrap_or_default();
     json!({ "by": "agent", "execution": big_exec(), "agent": agent, "name": name,
             "label": label, "live": live })

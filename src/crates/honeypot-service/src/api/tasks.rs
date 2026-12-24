@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use honeypot_config::model::RepoConfig;
-use honeypot_core::projection::{ExecutionRef, ScheduledLaunch, TaskRecord};
+use honeypot_core::projection::{Coordination, ExecutionRef, ScheduledLaunch, TaskRecord};
 use honeypot_core::{
     ExecutionId, ExecutionStatus, GroupId, ItemCounts, KanbanColumn, ProjectId, TaskBoard,
     TaskEvent, TaskId, WorkMode,
@@ -47,6 +47,9 @@ pub struct ExecutionSummary {
     /// The agent that started it (`start_run`); absent for a run of the human.
     #[serde(skip_serializing_if = "Option::is_none")]
     origin: Option<OriginView>,
+    /// How much its agents talked to each other; absent when the journal cannot be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coordination: Option<Coordination>,
 }
 
 #[derive(Serialize)]
@@ -242,10 +245,12 @@ pub fn task_view(
 
 impl ExecutionSummary {
     pub fn new(core: &Core, e: &ExecutionRef) -> Self {
+        let state = core.exec_state(&e.execution);
         Self {
             id: e.execution.clone(),
             orchestration: e.orchestration.clone(),
-            status: core.exec_status(&e.execution),
+            status: state.as_ref().map(|s| s.status()),
+            coordination: state.map(|s| s.coordination),
             created_at: e.created_at,
             project: e.project.clone(),
             origin: e.origin.as_ref().map(OriginView::from),

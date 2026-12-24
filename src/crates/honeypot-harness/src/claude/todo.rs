@@ -10,9 +10,23 @@
 
 use std::collections::HashMap;
 
+use honeypot_core::ToolSelection;
 use serde_json::Value;
 
 use crate::{PlanStatus, PlanStep};
+
+/// The tools of the list: the old one, and the two that replace it.
+const LIST_TOOLS: [&str; 3] = ["TodoWrite", "TaskCreate", "TaskUpdate"];
+
+/// Whether an agent with these tools surely has a to-do list, whatever the version.
+pub(super) fn is_available(tools: &ToolSelection) -> bool {
+    let kept = |tool: &&str| {
+        let named = |list: &[String]| list.iter().any(|t| t == tool);
+        tools.allow.as_deref().is_none_or(named) && !named(tools.denied())
+    };
+    let wildcard = tools.denied().iter().any(|t| t.contains('*'));
+    !wildcard && LIST_TOOLS.iter().all(kept)
+}
 
 #[derive(Debug, Default)]
 pub(super) struct TodoList {
@@ -134,4 +148,27 @@ fn created_id(output: &Value) -> Option<String> {
         .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
     (!id.is_empty()).then_some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_is_there_unless_the_tools_say_otherwise() {
+        let tools = |allow: Option<&[&str]>, deny: &[&str]| {
+            let owned = |list: &[&str]| list.iter().map(|t| (*t).to_owned()).collect();
+            is_available(&ToolSelection {
+                allow: allow.map(owned),
+                deny: Some(owned(deny)),
+            })
+        };
+        assert!(tools(None, &[]));
+        assert!(tools(None, &["Bash"]));
+        assert!(tools(Some(&LIST_TOOLS), &[]));
+        // One is missing: the version that uses it has no list.
+        assert!(!tools(Some(&["Read", "TodoWrite"]), &[]));
+        assert!(!tools(None, &["TaskCreate"]));
+        assert!(!tools(None, &["Task*"]));
+    }
 }

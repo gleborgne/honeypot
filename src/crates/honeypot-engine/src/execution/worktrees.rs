@@ -463,6 +463,13 @@ impl ExecutionCtx {
         }
     }
 
+    /// Whether `agent` asked for a worktree that is not merged yet.
+    pub fn has_worktrees(&self, agent: &AgentId) -> bool {
+        lock(&self.worktrees)
+            .values()
+            .any(|w| w.creator.as_ref() == Some(agent) && !matches!(w.state, State::Integrated))
+    }
+
     /// The worktree `name` of this run.
     pub fn named_place(&self, name: &str) -> Result<Place, ToolError> {
         match lock(&self.worktrees).get(name).map(|w| &w.state) {

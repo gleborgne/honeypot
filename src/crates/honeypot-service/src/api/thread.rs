@@ -264,8 +264,12 @@ fn belongs(record: &TaskRecord, task: &TaskId, agent: &AgentRef) -> ApiResult<()
     }
 }
 
-/// The oldest question `agent` waits on.
-fn open_question(core: &Core, agent: &AgentRef) -> Option<RequestId> {
+/// The oldest question `agent` waits on, among those asked before `written` if given.
+fn open_question(
+    core: &Core,
+    agent: &AgentRef,
+    written: Option<jiff::Timestamp>,
+) -> Option<RequestId> {
     let state = core.engine.state(&agent.execution)?;
     state
         .pending
@@ -275,15 +279,21 @@ fn open_question(core: &Core, agent: &AgentRef) -> Option<RequestId> {
                 &p.kind,
                 PendingKind::Human { kind: HumanRequestKind::AskHuman, agent: Some(a), .. }
                     if *a == agent.agent
-            )
+            ) && written.is_none_or(|at| p.requested_at <= at)
         })
         .min_by_key(|(_, p)| p.seq)
         .map(|(request, _)| request.clone())
 }
 
-/// Hands to an agent what the human wrote to the task, when the concierge did not do it.
-pub(crate) fn hand_over(core: &Core, to: &AgentRef, text: String) -> ApiResult<()> {
-    if let Some(request) = open_question(core, to) {
+/// Hands to an agent what the human wrote to the task at `written`, when the concierge did not
+/// do it. It answers a question only if the human could have read that question.
+pub(crate) fn hand_over(
+    core: &Core,
+    to: &AgentRef,
+    text: String,
+    written: jiff::Timestamp,
+) -> ApiResult<()> {
+    if let Some(request) = open_question(core, to, Some(written)) {
         let answer = HumanAnswer::Reply { text };
         core.engine.answer_human(&to.execution, &request, answer)?;
     } else {
@@ -302,7 +312,7 @@ async fn deliver(
     message: UserMessage,
     hold: bool,
 ) -> ApiResult<Written> {
-    let question = open_question(core, &to).filter(|_| !message.text.trim().is_empty());
+    let question = open_question(core, &to, None).filter(|_| !message.text.trim().is_empty());
     let Some(request) = question else {
         let sent = write_to(core, &to.execution, &to.agent, message, hold).await?;
         return Ok(Written {

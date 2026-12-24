@@ -103,6 +103,7 @@ async fn a_turn_from_the_prompt_to_its_usage() {
     let usage = TokenUsage {
         input_tokens: 15,
         output_tokens: 2,
+        cached_input_tokens: Some(5),
     };
     assert_eq!(
         events.last(),

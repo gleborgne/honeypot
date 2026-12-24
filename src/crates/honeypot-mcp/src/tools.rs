@@ -27,26 +27,6 @@ impl ToolSpec {
 /// Tools of the supervisor of a supervised step.
 const SUPERVISOR_TOOLS: &[&str] = &["complete_step", "start_run"];
 
-/// Tools that create and follow agents: every agent of a run has them, chats do not.
-const TEAM_TOOLS: &[&str] = &[
-    "spawn_agent",
-    "create_worktree",
-    "integrate_worktree",
-    "wait_agent",
-    "read_result",
-    "stop_agent",
-];
-
-/// Tools that share the work in the task: chats have none.
-const SHARING_TOOLS: &[&str] = &[
-    "publish_document",
-    "read_document",
-    "update_item",
-    "write_note",
-    "read_notes",
-    "report_progress",
-];
-
 /// Role gating: the concierge sees only its own tools (plus the permission prompt, which
 /// the engine always denies for it); no other role sees them.
 fn visible(name: &str, role: Role) -> bool {
@@ -58,12 +38,10 @@ fn visible(name: &str, role: Role) -> bool {
     }
     match role {
         _ if TASK_CONCIERGE_ONLY.contains(&name) => false,
-        Role::Concierge | Role::TaskConcierge => name == "request_permission",
+        // A chat has no run: the other tools have nothing to work on.
+        Role::Concierge | Role::TaskConcierge | Role::Chat => name == "request_permission",
         Role::Supervisor => true,
         Role::Agent => !SUPERVISOR_TOOLS.contains(&name),
-        Role::Chat => ![SUPERVISOR_TOOLS, TEAM_TOOLS, SHARING_TOOLS]
-            .concat()
-            .contains(&name),
     }
 }
 
@@ -128,7 +106,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<WriteNoteRequest>(
             "write_note",
             "Leave a short fact for the other agents (a decision, an interface, a trap), signed \
-             and added at the end of a topic. For a report, use `publish_document`.",
+             and added at the end of a topic. For a report, use `publish_document`. With the \
+             audience `human`, it also shows in the thread of the task: at most a few times, for \
+             what the person would want to know now. Nobody answers it: for a decision, use \
+             ask_human.",
         ),
         spec::<ReadNotesRequest>(
             "read_notes",
@@ -144,9 +125,9 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<SendMessageRequest>(
             "send_message",
             "Send a message to another agent of this execution. Use list_agents to find ids. By \
-             default it is news, read when the agent next stops. Set `needs_reply` for a \
-             question or a request; its answer reaches you as a message between two turns, as long \
-             as you still work. Set `wait_seconds` when you need the answer now. For a decision \
+             default it is news, read when the agent next calls a HoneyPot tool or stops. Set \
+             `needs_reply` for a question or a request; its answer reaches you with the result of \
+             a HoneyPot tool or between two turns, as long as you still work. Set `wait_seconds` when you need the answer now. For a decision \
              of the human, use ask_human.",
         ),
         spec::<ReadMessagesRequest>(
@@ -174,7 +155,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "Create an agent that works for you, with a given profile and a self-contained task. \
              Returns immediately with the agent id. Give a `key` so that calling again never \
              creates a duplicate. Then either go on, or simply end your turn: you are woken up \
-             with the results once your agents have finished, or at once when one of them fails. \
+             with the results once your agents have finished, or at once when one of them fails \
+             (sooner for one with `early_result`). \
              It works in the same files as you \
              unless you give it a `worktree`: do so when several agents write at the same \
              time, then merge each one with `integrate_worktree`. It never has more permissions than you. Use it \
@@ -196,7 +178,8 @@ pub fn catalogue() -> Vec<ToolSpec> {
         ),
         spec::<WaitAgentRequest>(
             "wait_agent",
-            "Wait until an agent you created finishes and return its final status and report. \
+            "Wait until an agent you created finishes, or the first of several with `any`, and \
+             return its final status and report. \
              Blocks, possibly for a long time: when you have nothing else to do, end your turn \
              instead, you are woken up with the results. Returns early, with status `running`, \
              when another of your agents fails or when an agent asks you something.",

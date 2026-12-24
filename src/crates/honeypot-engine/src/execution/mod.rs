@@ -171,6 +171,7 @@ impl Engine {
             quota: QuotaBoard::default(),
             sign_in: Default::default(),
             executions: std::sync::Mutex::new(Default::default()),
+            reopening: std::sync::Mutex::new(()),
             mcp,
             chats: Default::default(),
             runs: std::sync::RwLock::new(None),

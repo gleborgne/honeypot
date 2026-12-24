@@ -92,6 +92,7 @@ fn message(to: &str, text: &str, needs_reply: bool, reply_to: Option<&str>) -> T
         needs_reply,
         reply_to: reply_to.map(str::to_owned),
         wait_seconds: None,
+        reply_within: None,
     }
 }
 
@@ -112,6 +113,7 @@ async fn a_request_is_received_before_the_end_and_its_answer_comes_back() {
     let waiting = RequestCount {
         waiting: 1,
         lost: 0,
+        overdue: 0,
     };
     assert_eq!(handle.state().requests_to("helper-2"), waiting);
     let mail = handle.state().mail[0].mail.id.clone();
@@ -177,6 +179,7 @@ async fn the_author_of_a_lost_request_hears_of_it() {
     let lost = RequestCount {
         waiting: 0,
         lost: 1,
+        overdue: 0,
     };
     assert_eq!(state.requests_to("helper-2"), lost);
     let prompts = f.router.sessions_of("dev")[0].prompts.join("\n");
@@ -222,6 +225,7 @@ fn question(to: &str, text: &str, seconds: u32) -> ToolRequest {
         needs_reply: false,
         reply_to: None,
         wait_seconds: Some(seconds),
+        reply_within: None,
     }
 }
 
@@ -245,6 +249,7 @@ async fn an_agent_waits_for_the_answer_of_the_one_that_waits_for_it() {
     let leads = async {
         let wait = ToolRequest::WaitAgent {
             agents: vec![AgentId::from("helper-2")],
+            any: false,
         };
         let ToolResponse::Waited {
             results, requests, ..

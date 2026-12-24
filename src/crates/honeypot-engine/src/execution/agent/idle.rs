@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use tokio::time::Instant;
+
 use crate::mailbox::Mailbox;
 use crate::scheduler::WaitReason;
 use crate::tools::{AgentStatus, Role};
@@ -50,17 +52,29 @@ pub(super) enum Sleep {
     Long,
 }
 
-/// Until the agents it created have all finished or one it needs has failed, or until
-/// the human writes to it or another agent expects something from it.
+/// Until the agents it created have all finished, one it needs has failed or one whose result it
+/// wants early has ended, or until the human writes to it or another agent expects something
+/// from it.
 pub(super) async fn nap(ctx: &ExecutionCtx, run: &AgentRun, inbox: &Mailbox) {
     while !run.team.running().is_empty()
         && !run.team.has_failures()
         && !inbox.has_messages()
         && !ctx.has_pressing_mail(&run.id)
     {
+        let early = run.team.early_news_at();
+        if early.is_some_and(|at| at <= Instant::now()) {
+            break;
+        }
+        let early = async {
+            match early {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
             () = inbox.news() => {}
             () = run.team.wake.notified() => {}
+            () = early => {}
         }
     }
     ctx.wait_resumed().await;

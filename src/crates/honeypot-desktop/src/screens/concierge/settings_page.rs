@@ -222,6 +222,14 @@ fn state_card(view: &ConciergeView) -> Div {
                 )
             },
         ))
+        .child(state_line(
+            "ui.concierge.settings.spent_digest",
+            honeypot_view::concierge::spending(&view.spent_today.digest),
+        ))
+        .child(state_line(
+            "ui.concierge.settings.spent_tasks",
+            honeypot_view::concierge::spending(&view.spent_today.tasks),
+        ))
         .child(state_line("ui.concierge.settings.next_digest", next))
         .child(state_line("ui.concierge.settings.last_digest", last))
 }

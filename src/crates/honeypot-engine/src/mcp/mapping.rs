@@ -1,9 +1,9 @@
 //! Conversions between the types of the engine and those of the MCP server.
 
-use honeypot_core::{ExecutionId, HumanAnswer, Progress};
+use honeypot_core::{ExecutionId, HumanAnswer, Progress, TaskUpdateKind};
 use honeypot_mcp::{
-    CallerIdentity, NoteScope as McpNoteScope, PublishedDocument, Role as McpRole,
-    ToolError as McpToolError,
+    CallerIdentity, NoteAudience, NoteKind, NoteScope as McpNoteScope, PublishedDocument,
+    Role as McpRole, ToolError as McpToolError,
 };
 
 use crate::documents::Published;
@@ -96,6 +96,24 @@ pub(super) fn note_scope(scope: McpNoteScope) -> NoteScope {
     }
 }
 
+/// What a note tells the human, when it is for them too.
+pub(super) fn note_for_human(
+    audience: NoteAudience,
+    kind: Option<NoteKind>,
+) -> Result<Option<TaskUpdateKind>, McpToolError> {
+    match (audience, kind) {
+        (NoteAudience::Agents, None) => Ok(None),
+        (NoteAudience::Agents, Some(_)) => Err(McpToolError::Invalid(
+            "`kind` goes with the audience `human`".into(),
+        )),
+        (NoteAudience::Human, kind) => Ok(Some(match kind.unwrap_or_default() {
+            NoteKind::Milestone => TaskUpdateKind::Milestone,
+            NoteKind::Warning => TaskUpdateKind::Warning,
+            NoteKind::Finding => TaskUpdateKind::Finding,
+        })),
+    }
+}
+
 /// `2/5: fix the cache`.
 pub(super) fn progress_line(progress: &Progress) -> String {
     let mut out = progress.current.to_string();
@@ -106,4 +124,28 @@ pub(super) fn progress_line(progress: &Progress) -> String {
         out.push_str(&format!(": {step}"));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kind_only_goes_with_a_note_for_the_human() {
+        let read = |json: &str| {
+            let req: honeypot_mcp::WriteNoteRequest = serde_json::from_str(json).unwrap();
+            note_for_human(req.audience, req.kind).ok()
+        };
+        // The notes agents wrote before the audience existed.
+        assert_eq!(read(r#"{"topic":"a","text":"b"}"#), Some(None));
+        assert_eq!(
+            read(r#"{"topic":"a","text":"b","audience":"human"}"#),
+            Some(Some(TaskUpdateKind::Finding))
+        );
+        assert_eq!(
+            read(r#"{"topic":"a","text":"b","audience":"human","kind":"warning"}"#),
+            Some(Some(TaskUpdateKind::Warning))
+        );
+        assert_eq!(read(r#"{"topic":"a","text":"b","kind":"warning"}"#), None);
+    }
 }

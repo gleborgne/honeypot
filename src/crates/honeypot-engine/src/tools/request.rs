@@ -1,6 +1,6 @@
 //! What a tool call asks for, and the names of the tools.
 
-use honeypot_core::{DocumentKind, ItemSpec, ItemStatus};
+use honeypot_core::{DocumentKind, ItemSpec, ItemStatus, TaskUpdateKind};
 use serde::{Deserialize, Serialize};
 
 use crate::notes::NoteScope;
@@ -66,6 +66,9 @@ pub enum ToolRequest {
         text: String,
         #[serde(default)]
         scope: NoteScope,
+        /// Also shown to the human, in the thread of the task.
+        #[serde(default)]
+        for_human: Option<TaskUpdateKind>,
     },
     ReadNotes {
         #[serde(default)]
@@ -97,6 +100,9 @@ pub enum ToolRequest {
         /// Wait so long for the answer, two minutes at most. It is then a request.
         #[serde(default)]
         wait_seconds: Option<u32>,
+        /// Tell the caller when no answer came after so long. It is then a request.
+        #[serde(default)]
+        reply_within: Option<u32>,
     },
     ReadMessages,
     ListAgents,
@@ -127,6 +133,9 @@ pub enum ToolRequest {
         /// The caller can finish without it: its failure waits for the end of the others.
         #[serde(default)]
         optional: bool,
+        /// The caller is woken up with its result, before the end of the others.
+        #[serde(default)]
+        early_result: bool,
     },
     /// Creates a named worktree, starting from the last commit of the caller.
     CreateWorktree {
@@ -146,6 +155,9 @@ pub enum ToolRequest {
         /// Empty: every agent the caller created and every run it started.
         #[serde(default)]
         agents: Vec<AgentId>,
+        /// Until one of them ends, whose result the caller does not have yet.
+        #[serde(default)]
+        any: bool,
     },
     /// Status of an agent (or a run) below the caller, with its result once it ended.
     ReadResult {

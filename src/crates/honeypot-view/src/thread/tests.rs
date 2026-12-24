@@ -3,7 +3,7 @@ use honeypot_client::board::BoardClient;
 use honeypot_client::board::TaskThread;
 use honeypot_client::mock::MockClient;
 use honeypot_client::mock::board::BIG_TASK;
-use honeypot_core::{AgentRef, ExecutionId, ItemStatus, TaskId};
+use honeypot_core::{AgentRef, ExecutionId, ItemStatus, TaskId, TaskUpdateKind};
 
 fn big() -> (MockClient, TaskId) {
     (MockClient::new(), TaskId::from(BIG_TASK))
@@ -88,6 +88,28 @@ fn the_thread_opens_with_the_creation_and_ends_with_the_question() {
 }
 
 #[test]
+fn an_update_reads_with_its_kind_and_those_it_stands_for() {
+    let (mock, task) = big();
+    let thread = mock.thread(&task).unwrap();
+    let runs = mock.task_agents(&task).unwrap();
+    let all = blocks(&thread, &runs, Timestamp::now());
+    let updates: Vec<_> = all
+        .iter()
+        .filter_map(|b| match b {
+            Block::Update { kind, earlier, .. } => Some((*kind, earlier.is_some())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        updates,
+        [
+            (TaskUpdateKind::Warning, false),
+            (TaskUpdateKind::Milestone, true)
+        ]
+    );
+}
+
+#[test]
 fn a_held_question_does_not_wait_for_the_human() {
     let (mock, task) = big();
     let runs = mock.task_agents(&task).unwrap();
@@ -154,4 +176,25 @@ fn the_steps_of_an_agent_read_as_segments() {
     assert!(step_segments(progress, Some(AgentState::Done)).is_empty());
     assert!(!step_segments(progress, Some(AgentState::Failed)).contains(&Segment::Doing));
     assert_eq!(harness_title("claude · opus"), "Claude Opus");
+}
+
+#[test]
+fn an_agent_without_a_label_says_its_step() {
+    let (client, task) = big();
+    let mut agent = client
+        .task_agents(&task)
+        .unwrap()
+        .remove(0)
+        .agents
+        .remove(0);
+    agent.id = "dev-1".into();
+    agent.step = Some("build".into());
+    agent.parent = None;
+    agent.label = Some("Azure sync".into());
+    assert_eq!(agent.title(), "Azure sync");
+    agent.label = Some("  ".into());
+    assert_eq!(agent.title(), "dev-1 · build");
+    // The step of a child is the one of its parent: it tells nothing of the child.
+    agent.parent = Some("lead-1".into());
+    assert_eq!(agent.title(), "dev-1");
 }

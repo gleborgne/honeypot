@@ -61,6 +61,12 @@ impl EngineTools {
             .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))
     }
 
+    /// The messages that wait for the caller, to join to the answer of the tool it called.
+    pub(crate) fn mail_to_attach(&self, caller: &Caller) -> Option<String> {
+        let ctx = self.services.execution(&caller.execution)?;
+        ctx.mail_to_attach(&caller.agent)
+    }
+
     /// Information about the calling agent (what its session token stands for).
     pub fn whoami(&self, caller: &Caller) -> Result<AgentInfo, ToolError> {
         let ctx = self
@@ -146,6 +152,7 @@ impl EngineTools {
                     worktree: None,
                     items: Vec::new(),
                     optional: false,
+                    early_result: false,
                 },
             )
             .await?
@@ -161,7 +168,8 @@ impl EngineTools {
         caller: &Caller,
         agents: Vec<AgentId>,
     ) -> Result<Vec<SubAgentResult>, ToolError> {
-        match self.call(caller, ToolRequest::WaitAgent { agents }).await? {
+        let any = false;
+        match (self.call(caller, ToolRequest::WaitAgent { agents, any })).await? {
             ToolResponse::Waited { results, .. } => Ok(results),
             other => Err(unexpected(other)),
         }

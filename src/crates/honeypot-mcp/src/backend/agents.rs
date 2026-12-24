@@ -49,6 +49,10 @@ pub struct SpawnAgentRequest {
     /// the results of the others, instead of at once.
     #[serde(default)]
     pub optional: bool,
+    /// True when you can use its result while your other agents still work: you are woken up
+    /// with it as soon as it ends, instead of when they have all ended.
+    #[serde(default)]
+    pub early_result: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -98,18 +102,30 @@ pub struct StopAgentResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WaitAgentRequest {
     /// Id returned by `spawn_agent` or `start_run`.
-    pub agent_id: String,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    /// Instead of `agent_id`: wait for the first of these agents to finish. Call again with
+    /// `remaining` for the next one.
+    #[serde(default)]
+    pub any: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WaitAgentResponse {
     /// Final status of the agent: `done` or `failed`. `running`: it still works, the wait
     /// ended because of `failed_meanwhile` or `requests`, here or in another `wait_agent` you
-    /// called at the same time. Call again to go on waiting.
+    /// called at the same time. Call again to go on waiting. `read`: other calls gave you the
+    /// results of all these agents.
     pub status: String,
+    /// With `any`: the agent that finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
     /// The agent's final report, if any.
     #[serde(default)]
     pub result: Option<String>,
+    /// With `any`: the agents whose result you do not have yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remaining: Vec<String>,
     /// Other agents of yours that failed while you were waiting.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed_meanwhile: Vec<FailedAgent>,

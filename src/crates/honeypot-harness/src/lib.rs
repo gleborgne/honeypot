@@ -266,8 +266,12 @@ pub enum HarnessEvent {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {
+    /// Everything the model read, what came from a cache included.
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// The part of `input_tokens` read from a cache. `None`: the harness does not say.
+    #[serde(default)]
+    pub cached_input_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,9 +298,26 @@ pub enum HarnessError {
 }
 
 /// A harness: knows how to open sessions.
+/// What a harness does by itself: its agents need no HoneyPot tool for it. Only what is certain
+/// is `true`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OwnMeans {
+    /// It gives the to-do list of its agents ([`HarnessEvent::Plan`]).
+    pub plan: bool,
+    /// It asks for its permissions itself ([`HarnessEvent::PermissionRequested`]), not through
+    /// a tool of HoneyPot.
+    pub permissions: bool,
+}
+
 #[async_trait]
 pub trait Harness: Send + Sync {
     fn kind(&self) -> HarnessKind;
+
+    /// What it does by itself for an agent with these `tools`.
+    fn own_means(&self, tools: &ToolSelection) -> OwnMeans {
+        let _ = tools;
+        OwnMeans::default()
+    }
 
     /// What the human can do with its sessions.
     fn controls(&self) -> SessionControls {

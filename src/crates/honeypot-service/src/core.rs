@@ -162,6 +162,10 @@ impl Core {
         let _ = self.shutdown.send(true);
     }
 
+    pub(crate) fn is_stopping(&self) -> bool {
+        *self.shutdown.borrow()
+    }
+
     /// Clean shutdown: snapshot every journal. Executions are left as they are: they
     /// will be marked `interrupted` at the next start (§14).
     pub fn snapshot_all(&self) {

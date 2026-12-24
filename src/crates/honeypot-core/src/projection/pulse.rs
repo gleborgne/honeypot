@@ -39,9 +39,10 @@ impl Activity {
         let lower = bare(tool).to_ascii_lowercase();
         match lower.as_str() {
             "read" | "glob" | "grep" | "ls" | "read_file" | "read_artifact" | "notebookread"
-            | "webfetch" | "websearch" | "web_fetch" | "web_search" | "read_document"
-            | "read_notes" => Self::Exploring,
-            "write" | "edit" | "multiedit" | "notebookedit" | "write_file" => Self::Editing,
+            | "webfetch" | "websearch" | "web_fetch" | "web_search" | "codesearch"
+            | "read_document" | "read_notes" => Self::Exploring,
+            "write" | "edit" | "multiedit" | "notebookedit" | "write_file" | "delete"
+            | "apply_patch" => Self::Editing,
             "run_check" => Self::Checking,
             "ask_human" | "request_permission" | "wait_agent" => Self::Waiting,
             "send_message" | "read_messages" | "list_agents" | "spawn_agent" | "read_result"

@@ -146,7 +146,7 @@ pub fn context_gauge(context: &ContextUse) -> Option<ContextGauge> {
 }
 
 /// "84 000", with spaces which never break a line.
-fn thousands(n: u64) -> String {
+pub(crate) fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (ix, digit) in digits.chars().enumerate() {

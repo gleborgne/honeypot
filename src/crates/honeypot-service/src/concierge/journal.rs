@@ -1,8 +1,9 @@
 //! The runtime of the concierge: its journal, its live wake-up, its settings.
 
 use crate::core::lock;
-use honeypot_core::concierge::{ConciergeEvent, WakeFailure, local_date};
-use honeypot_core::{EventEnvelope, HarnessKind};
+use honeypot_core::concierge::{ConciergeEvent, WakeFailure, WakeSpending, WakeTokens, local_date};
+use honeypot_core::{EventEnvelope, HarnessKind, TaskId};
+use honeypot_engine::SessionUse;
 use honeypot_store::{ConciergeSettings, DataLayout, EventLog, StoreError};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -23,6 +24,22 @@ pub(super) struct LiveWake {
     pub(super) model: Option<String>,
 }
 
+/// What one session used, for the sums of the day.
+struct Spent {
+    at: Timestamp,
+    of_task: bool,
+    tokens: Option<WakeTokens>,
+}
+
+/// One session of a wake-up, for the journal.
+pub struct WakeSession<'a> {
+    pub wake: &'a str,
+    /// `None`: the daily digest.
+    pub task: Option<&'a TaskId>,
+    pub harness: HarnessKind,
+    pub model: Option<String>,
+}
+
 /// What the `concierge_changed` frame tracks: a frame is sent when it changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Fingerprint {
@@ -38,6 +55,8 @@ pub struct ConciergeRuntime {
     /// When the concierge of a task woke up (`crate::task_concierge`). Kept apart: the rules
     /// of the digest read every other event again and again.
     task_wakes: Mutex<Vec<Timestamp>>,
+    /// What the sessions of the last days used, digest and tasks.
+    spent: Mutex<Vec<Spent>>,
     pub(super) live: Mutex<Option<LiveWake>>,
     pub(super) tz: TimeZone,
     pub(super) started_at: Timestamp,
@@ -52,9 +71,24 @@ impl ConciergeRuntime {
     /// (`interrupted`), and the leftover session folders are removed.
     pub fn open(layout: &DataLayout, now: Timestamp, tz: TimeZone) -> Result<Self, StoreError> {
         let (mut log, events) = EventLog::<ConciergeEvent>::open(layout.concierge_events())?;
-        let (of_tasks, mut events): (Vec<_>, Vec<_>) = events
-            .into_iter()
-            .partition(|e| matches!(e.event, ConciergeEvent::TaskWake { .. }));
+        let mut task_wakes = Vec::new();
+        let mut spent = Vec::new();
+        let mut events = events;
+        events.retain(|e| match &e.event {
+            ConciergeEvent::TaskWake { .. } => {
+                task_wakes.push(e.ts);
+                false
+            }
+            ConciergeEvent::WakeUsage { task, tokens, .. } => {
+                spent.push(Spent {
+                    at: e.ts,
+                    of_task: task.is_some(),
+                    tokens: *tokens,
+                });
+                false
+            }
+            _ => true,
+        });
         for wake in unfinished(&events) {
             events.push(log.append_at(
                 ConciergeEvent::WakeFailed {
@@ -72,7 +106,8 @@ impl ConciergeRuntime {
         }
         Ok(Self {
             journal: Mutex::new(ConciergeJournal { log, events }),
-            task_wakes: Mutex::new(of_tasks.iter().map(|e| e.ts).collect()),
+            task_wakes: Mutex::new(task_wakes),
+            spent: Mutex::new(spent),
             live: Mutex::new(None),
             tz,
             started_at: now,
@@ -128,21 +163,83 @@ impl ConciergeRuntime {
         Ok(envelope)
     }
 
-    /// Journals a wake-up of the concierge of a task.
+    /// Takes one of the wake-ups that tasks may have today, all tasks together. Counted at once:
+    /// two tasks at the same moment do not share the last one. `false`: none is left.
+    pub fn reserve_task_wake(&self, now: Timestamp) -> bool {
+        let max = self.settings().max_task_wakeups_per_day;
+        let mut wakes = lock(&self.task_wakes);
+        if self.count_today(&mut wakes, now) >= max {
+            return false;
+        }
+        wakes.push(now);
+        true
+    }
+
+    /// Gives back a wake-up taken at `at` that did not start.
+    pub fn give_back_task_wake(&self, at: Timestamp) {
+        let mut wakes = lock(&self.task_wakes);
+        if let Some(ix) = wakes.iter().rposition(|t| *t == at) {
+            wakes.remove(ix);
+        }
+    }
+
+    /// Journals a wake-up of the concierge of a task, already reserved.
     pub fn append_task_wake(
         &self,
         event: ConciergeEvent,
         now: Timestamp,
     ) -> Result<(), StoreError> {
         lock(&self.journal).log.append_at(event, now)?;
-        lock(&self.task_wakes).push(now);
         Ok(())
+    }
+
+    /// Journals what a session used. Nothing when none ran.
+    pub fn session_ended(&self, of: &WakeSession<'_>, used: Option<SessionUse>, now: Timestamp) {
+        let Some(used) = used else {
+            return;
+        };
+        let tokens = used.tokens.map(|t| WakeTokens {
+            input: t.input_tokens,
+            output: t.output_tokens,
+            cached: t.cached_input_tokens,
+        });
+        let event = ConciergeEvent::WakeUsage {
+            wake: of.wake.to_owned(),
+            task: of.task.cloned(),
+            harness: of.harness,
+            model: of.model.clone(),
+            tokens,
+        };
+        if let Err(e) = lock(&self.journal).log.append_at(event, now) {
+            tracing::warn!(wake = of.wake, error = %e, "cannot journal what the concierge used");
+        }
+        lock(&self.spent).push(Spent {
+            at: now,
+            of_task: of.task.is_some(),
+            tokens,
+        });
+    }
+
+    /// What the sessions used today: those of the digest, those of the tasks.
+    pub fn spent_today(&self, now: Timestamp) -> (WakeSpending, WakeSpending) {
+        let today = local_date(now, &self.tz);
+        let mut spent = lock(&self.spent);
+        spent.retain(|s| local_date(s.at, &self.tz) >= today);
+        let (mut digest, mut tasks) = (WakeSpending::default(), WakeSpending::default());
+        for s in spent.iter() {
+            let sum = if s.of_task { &mut tasks } else { &mut digest };
+            sum.add(s.tokens);
+        }
+        (digest, tasks)
     }
 
     /// How many times the concierge of a task woke up today, all tasks together.
     pub fn task_wakeups_today(&self, now: Timestamp) -> u32 {
+        self.count_today(&mut lock(&self.task_wakes), now)
+    }
+
+    fn count_today(&self, wakes: &mut Vec<Timestamp>, now: Timestamp) -> u32 {
         let today = local_date(now, &self.tz);
-        let mut wakes = lock(&self.task_wakes);
         wakes.retain(|at| local_date(*at, &self.tz) >= today);
         u32::try_from(wakes.len()).unwrap_or(u32::MAX)
     }
@@ -165,7 +262,9 @@ pub(super) fn unfinished(events: &[EventEnvelope<ConciergeEvent>]) -> Vec<String
             ConciergeEvent::WakeStarted { wake, .. } => open.push(wake.clone()),
             ConciergeEvent::DigestPublished { wake, .. }
             | ConciergeEvent::WakeFailed { wake, .. } => open.retain(|w| w != wake),
-            ConciergeEvent::WakeSkipped { .. } | ConciergeEvent::TaskWake { .. } => {}
+            ConciergeEvent::WakeSkipped { .. }
+            | ConciergeEvent::TaskWake { .. }
+            | ConciergeEvent::WakeUsage { .. } => {}
         }
     }
     open

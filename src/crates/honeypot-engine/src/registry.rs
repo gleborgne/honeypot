@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
+use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::HarnessKind;
-use honeypot_harness::Harness;
+use honeypot_harness::{Harness, OwnMeans};
 
 #[derive(Clone)]
 struct Entry {
@@ -61,6 +62,22 @@ impl HarnessRegistry {
 
     pub fn get(&self, kind: HarnessKind) -> Option<Arc<dyn Harness>> {
         self.entries.get(&kind).map(|e| Arc::clone(&e.harness))
+    }
+
+    /// What the harness of `agent` does by itself. Nothing when it is not registered.
+    pub fn own_means(&self, agent: &ResolvedAgent) -> OwnMeans {
+        self.entries
+            .get(&agent.harness)
+            .map_or_else(OwnMeans::default, |e| e.harness.own_means(&agent.tools))
+    }
+
+    /// The tools a session without a run (chat, concierge) is not shown.
+    pub(crate) fn hidden_outside_runs(&self, agent: &ResolvedAgent) -> Vec<String> {
+        let hidden = self.own_means(agent).permissions;
+        hidden
+            .then(|| "request_permission".to_owned())
+            .into_iter()
+            .collect()
     }
 
     pub fn bridges_tools(&self, kind: HarnessKind) -> bool {

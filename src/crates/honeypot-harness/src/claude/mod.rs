@@ -133,7 +133,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use honeypot_core::capabilities::hides_honeypot_tools;
-use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
+use honeypot_core::{HarnessKind, SessionControls, SlashCommand, ToolSelection};
 use honeypot_process::{SpawnSpec, SupervisedChild};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -141,8 +141,8 @@ use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
 
 use crate::{
-    Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
-    SessionSpec, UserMessage,
+    Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, OwnMeans,
+    PermissionDecision, SessionSpec, UserMessage,
 };
 use capabilities::skills_root;
 use control::{Answer, Control, control_response, is_result};
@@ -318,6 +318,14 @@ impl ClaudeHarness {
 impl Harness for ClaudeHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Claude
+    }
+
+    fn own_means(&self, tools: &ToolSelection) -> OwnMeans {
+        OwnMeans {
+            plan: todo::is_available(tools),
+            // `--permission-prompt-tool` is a tool of HoneyPot: Claude must see it.
+            permissions: false,
+        }
     }
 
     fn controls(&self) -> SessionControls {

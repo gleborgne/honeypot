@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use honeypot_core::{HumanRequestKind, Progress};
+use honeypot_core::{ExecutionEvent, HumanRequestKind, Progress, TaskUpdate};
 
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
 use crate::checks::run_locked_check;
@@ -12,7 +12,7 @@ use crate::documents::{self, DocumentHost, ItemKey, NewDocument, document_name, 
 use crate::events::EngineEvent;
 use crate::execution::ctx::{ExecutionCtx, Question, Scope};
 use crate::execution::mail::{Delivered, NewMail, beside};
-use crate::execution::team::{Crew, SpawnSpec, Team, spawn};
+use crate::execution::team::{Crew, Needs, SpawnSpec, Team, Until, spawn};
 use crate::execution::worktrees::{self, Naming, NewWorktree};
 use crate::notes::{self, NoteScope};
 use crate::runs::{self, RunSpec};
@@ -152,9 +152,32 @@ async fn run(
             )?;
             Ok(ToolResponse::Ok)
         }
-        ToolRequest::WriteNote { topic, text, scope } => {
+        ToolRequest::WriteNote {
+            topic,
+            text,
+            scope,
+            for_human,
+        } => {
+            // Refused rather than cut: its author can say it in fewer words.
+            if for_human.is_some() && text.trim().chars().count() > notes::MAX_UPDATE_CHARS {
+                return Err(ToolError::invalid(format!(
+                    "a note for the human has {} characters at most: say the essential, and put \
+                     the rest in a document",
+                    notes::MAX_UPDATE_CHARS
+                )));
+            }
             let now = jiff::Timestamp::now();
-            notes::write(&notes_dir(ctx, scope), &topic, me.id.as_str(), now, &text)?;
+            let dir = notes_dir(ctx, scope);
+            let topic = notes::write(&dir, &topic, me.id.as_str(), now, &text)?;
+            if let Some(kind) = for_human {
+                ctx.append(ExecutionEvent::TaskUpdate(TaskUpdate {
+                    step: me.step.clone(),
+                    agent: me.id.to_string(),
+                    kind,
+                    topic,
+                    text: text.trim().to_owned(),
+                }))?;
+            }
             Ok(ToolResponse::Ok)
         }
         ToolRequest::ReadNotes { topic, scope } => Ok(ToolResponse::Notes {
@@ -191,12 +214,15 @@ async fn run(
             needs_reply,
             reply_to,
             wait_seconds,
+            reply_within,
         } => {
             let wait = wait_seconds.filter(|s| *s > 0);
+            let within = reply_within.filter(|s| *s > 0);
             let mail = NewMail {
                 text,
-                needs_reply: needs_reply || wait.is_some(),
+                needs_reply: needs_reply || wait.is_some() || within.is_some(),
                 reply_to: reply_to.filter(|id| !id.trim().is_empty()),
+                answer_within: within.map(|s| Duration::from_secs(s.into())),
             };
             let author = match &mail.reply_to {
                 Some(request) => Some(ctx.author_of(&me.id, request)?),
@@ -252,7 +278,11 @@ async fn run(
                     let comes = ctx.answer_comes(asking, id, limit);
                     // The place in the queue is given back meanwhile.
                     caller.slot.wait(WaitReason::SubAgents, comes).await;
-                    ctx.take_answer(&me.id, id)
+                    let answer = ctx.take_answer(&me.id, id);
+                    if answer.is_none() {
+                        ctx.mail_overdue(id);
+                    }
+                    answer
                 }
                 _ => None,
             };
@@ -286,6 +316,7 @@ async fn run(
             worktree,
             items,
             optional,
+            early_result,
         } => {
             let items = items
                 .iter()
@@ -299,7 +330,10 @@ async fn run(
                 label,
                 worktree,
                 items,
-                optional,
+                needs: Needs {
+                    optional,
+                    early: early_result,
+                },
             };
             let spawned = spawn(ctx, &me.id, spec).await?;
             Ok(ToolResponse::Spawned {
@@ -337,8 +371,9 @@ async fn run(
                     .collect(),
             })
         }
-        ToolRequest::WaitAgent { agents } => {
-            let watch = caller.team.watch(agents)?;
+        ToolRequest::WaitAgent { agents, any } => {
+            let until = if any { Until::Any } else { Until::All };
+            let watch = caller.team.watch(agents, until)?;
             let wait = async {
                 tokio::select! {
                     () = watch.ready() => {}
@@ -358,6 +393,7 @@ async fn run(
                 results: waited.results,
                 failed: waited.failed,
                 requests,
+                remaining: waited.remaining,
             })
         }
         ToolRequest::ReadResult { agent } => {
@@ -401,6 +437,12 @@ async fn run(
                     "sub-agents still running: {}",
                     names.join(", ")
                 )));
+            }
+            if ctx.has_pressing_mail(&me.id) {
+                return Err(ToolError::refused(
+                    "another agent expects something of you, or answered you: call \
+                     `read_messages` first",
+                ));
             }
             caller.team.complete();
             Ok(ToolResponse::Ok)

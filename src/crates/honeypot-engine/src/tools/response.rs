@@ -118,6 +118,9 @@ pub enum ToolResponse {
         /// Other agents expect something of the caller. Not empty: the wait was cut short.
         #[serde(default)]
         requests: Vec<AgentMail>,
+        /// The agents waited for whose result the caller does not have yet.
+        #[serde(default)]
+        remaining: Vec<AgentId>,
     },
     ArtifactWritten {
         name: String,

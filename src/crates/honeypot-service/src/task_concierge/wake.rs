@@ -1,10 +1,11 @@
 //! One wake-up of the concierge of a task: start, run, end, and what it says.
 
 use crate::api::{hand_over, recipient};
-use crate::concierge::excerpt;
+use crate::concierge::{WakeSession, excerpt};
 use crate::core::{Core, lock};
 use crate::error::ApiError;
-use honeypot_core::concierge::ConciergeEvent;
+use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::concierge::{ConciergeEvent, WakeReason};
 use honeypot_core::{Actor, RequestId, TaskEvent, TaskId};
 use honeypot_engine::{ConciergeOutcome, ConciergeRun};
 use jiff::Timestamp;
@@ -45,7 +46,7 @@ pub(super) fn start(core: &Arc<Core>, task: &TaskId) {
             _ => None,
         });
         let written = news.iter().filter_map(|n| match n {
-            News::Message { id, text } => Some((id.clone(), text.clone())),
+            News::Message { id, text, at } => Some((id.clone(), text.clone(), *at)),
             _ => None,
         });
         desk.wake = Some(Wake {
@@ -79,25 +80,22 @@ async fn run(
     seen: Option<Timestamp>,
 ) -> Result<(), String> {
     let mut agent = agent_now(core).ok_or("off, or without budget or quota")?;
-    let prompt = {
-        let (core, task) = (Arc::clone(core), task.clone());
-        tokio::task::spawn_blocking(move || prompt(&core, &task, seen))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.message)?
+    let at = core.now();
+    // Another task may take the last one while the message is written.
+    if !core.concierge.reserve_task_wake(at) {
+        return Err("without budget".to_owned());
+    }
+    let prompt = match prepare(core, task, wake, seen, &agent).await {
+        Ok(prompt) => prompt,
+        Err(e) => {
+            core.concierge.give_back_task_wake(at);
+            return Err(e);
+        }
     };
-    let event = ConciergeEvent::TaskWake {
-        wake: wake.to_owned(),
-        task: task.clone(),
-        harness: agent.harness,
-        model: agent.model.clone(),
-    };
-    core.concierge
-        .append_task_wake(event, core.now())
-        .map_err(|e| e.to_string())?;
     loop {
         let fallback = agent.fallback.take();
-        let outcome = core
+        let (harness, model) = (agent.harness, agent.model.clone());
+        let end = core
             .engine
             .run_concierge(ConciergeRun {
                 wake: wake.to_owned(),
@@ -108,7 +106,15 @@ async fn run(
                 task: Some(task.to_string()),
             })
             .await;
-        match (outcome, fallback) {
+        let session = WakeSession {
+            wake,
+            task: Some(task),
+            harness,
+            model,
+        };
+        core.concierge
+            .session_ended(&session, end.session, core.now());
+        match (end.outcome, fallback) {
             (ConciergeOutcome::Finished, _) => return Ok(()),
             // The other agent starts over: only if nothing was sent yet.
             (ConciergeOutcome::Quota, Some(other))
@@ -122,6 +128,50 @@ async fn run(
             (ConciergeOutcome::HarnessError(message), _) => return Err(message),
         }
     }
+}
+
+/// Writes the message of the wake-up, and journals that it starts.
+async fn prepare(
+    core: &Arc<Core>,
+    task: &TaskId,
+    wake: &str,
+    seen: Option<Timestamp>,
+    agent: &ResolvedAgent,
+) -> Result<String, String> {
+    let prompt = {
+        let (core, task) = (Arc::clone(core), task.clone());
+        tokio::task::spawn_blocking(move || prompt(&core, &task, seen))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.message)?
+    };
+    let event = ConciergeEvent::TaskWake {
+        wake: wake.to_owned(),
+        task: task.clone(),
+        harness: agent.harness,
+        model: agent.model.clone(),
+        reasons: reasons(core, task),
+        prompt_chars: u64::try_from(prompt.chars().count()).ok(),
+    };
+    core.concierge
+        .append_task_wake(event, core.now())
+        .map_err(|e| e.to_string())?;
+    Ok(prompt)
+}
+
+/// What the running wake-up is for, each reason once.
+fn reasons(core: &Core, task: &TaskId) -> Vec<WakeReason> {
+    let desks = lock(&core.desks.desks);
+    let news = desks.get(task).and_then(|d| d.wake.as_ref());
+    let reasons = news.into_iter().flat_map(|w| &w.news).map(|n| match n {
+        News::Message { .. } => WakeReason::Message,
+        News::Question(_) => WakeReason::Question,
+        News::Stuck { .. } => WakeReason::Stuck,
+    });
+    reasons
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 fn actions(core: &Core, task: &TaskId) -> u32 {
@@ -140,25 +190,33 @@ fn finish(core: &Core, task: &TaskId) {
     };
     let left: Vec<RequestId> = wake.labels.into_values().collect();
     release(core, task, &left);
+    // No agent takes anything any more: the messages come back with the next start.
+    if core.is_stopping() {
+        return;
+    }
     // One by one: a message no agent takes does not hold back the others.
     for message in wake.messages.left() {
         let board = core.board();
         let to = board.tasks.get(task).and_then(|r| recipient(core, r));
         let sent = to.is_some_and(|to| {
-            let sent = hand_over(core, &to, message.text.clone());
+            let sent = hand_over(core, &to, message.text.clone(), message.at);
             if let Err(e) = &sent {
                 tracing::warn!(%task, message = %message.id, error = %e.message, "cannot hand over a message to the task");
             }
             sent.is_ok()
         });
         if sent {
+            settle(core, task, message.id);
             continue;
         }
         let about = [("message", excerpt(&message.text, NOTICE_CHARS))];
         let locale = core.concierge.language();
         let text = honeypot_i18n::translate_in(&locale, "concierge.task.nobody", &about);
-        if let Err(e) = say(core, task, text) {
-            tracing::warn!(%task, message = %message.id, error = %e.message, "cannot write in the thread of a task");
+        match say(core, task, text) {
+            Ok(()) => settle(core, task, message.id),
+            Err(e) => {
+                tracing::warn!(%task, message = %message.id, error = %e.message, "cannot write in the thread of a task");
+            }
         }
     }
 }
@@ -168,6 +226,15 @@ pub(super) fn say(core: &Core, task: &TaskId, text: String) -> Result<(), ApiErr
         id: honeypot_engine::messages::new_message_id(),
         by: Actor::Concierge,
         text,
+        to_sort: false,
     };
     core.append_task(task, event).map(|_| ())
+}
+
+/// Writes down that a message of the human needs nothing more. Without this line it would only
+/// go out once more after a restart.
+pub(super) fn settle(core: &Core, task: &TaskId, id: String) {
+    if let Err(e) = core.append_task(task, TaskEvent::MessageSettled { id }) {
+        tracing::warn!(%task, error = %e.message, "cannot write that a message is settled");
+    }
 }

@@ -9,7 +9,7 @@ use honeypot_core::{HarnessKind, PlanStatus, PlanStep};
 use honeypot_engine::{ENV_AGENT, ENV_MCP_URL};
 use honeypot_harness::{
     Harness, HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, SessionSpec,
-    UserMessage,
+    TokenUsage, UserMessage,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -98,12 +98,15 @@ impl Puppet {
     }
 
     pub fn end_turn(&self) {
+        self.end_turn_with(None);
+    }
+
+    /// Its harness also says what the turn used.
+    pub fn end_turn_with(&self, usage: Option<TokenUsage>) {
         let _ = self.events.send(HarnessEvent::Message {
             text: "Done.".into(),
         });
-        let _ = self
-            .events
-            .send(HarnessEvent::TurnCompleted { usage: None });
+        let _ = self.events.send(HarnessEvent::TurnCompleted { usage });
     }
 
     pub fn prompts(&self) -> Vec<String> {

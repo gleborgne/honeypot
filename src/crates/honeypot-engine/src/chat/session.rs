@@ -160,6 +160,7 @@ async fn start_session(
             step: None,
             agent: CHAT_AGENT.to_owned(),
             role: McpRole::Chat,
+            hidden: services.harnesses.hidden_outside_runs(agent),
         });
         env.insert(TOKEN_ENV_VAR.to_owned(), t.expose().to_owned());
         env.insert(ENV_MCP_URL.to_owned(), link.url.clone());

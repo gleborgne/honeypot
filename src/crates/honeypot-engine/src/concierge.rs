@@ -25,7 +25,7 @@ use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::concierge::CONCIERGE_AGENT;
 use honeypot_core::{HarnessKind, ToolSelection};
 use honeypot_harness::{
-    HarnessEvent, HarnessSession, PermissionDecision, SessionSpec, UserMessage,
+    HarnessEvent, HarnessSession, PermissionDecision, SessionSpec, TokenUsage, UserMessage,
 };
 use honeypot_mcp::{
     CONCIERGE_TOOLS, CallerIdentity, Role as McpRole, TASK_CONCIERGE_TOOLS, TOKEN_ENV_VAR,
@@ -110,6 +110,30 @@ pub enum ConciergeOutcome {
     HarnessError(String),
 }
 
+/// The end of a wake-up session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConciergeEnd {
+    pub outcome: ConciergeOutcome,
+    /// What it used. `None`: nothing ran.
+    pub session: Option<SessionUse>,
+}
+
+/// What a session used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionUse {
+    /// `None`: its harness did not say, or the session was cut before its end.
+    pub tokens: Option<TokenUsage>,
+}
+
+impl ConciergeEnd {
+    fn not_run(outcome: ConciergeOutcome) -> Self {
+        Self {
+            outcome,
+            session: None,
+        }
+    }
+}
+
 impl Engine {
     /// Injects the host of the concierge tools. Without one, they are refused.
     pub fn set_concierge_host(&self, host: Arc<dyn ConciergeHost>) {
@@ -128,11 +152,13 @@ impl Engine {
     }
 
     /// Runs one concierge wake-up to its end (see the module documentation).
-    pub async fn run_concierge(&self, run: ConciergeRun) -> ConciergeOutcome {
+    pub async fn run_concierge(&self, run: ConciergeRun) -> ConciergeEnd {
         let services = Arc::clone(&self.services);
         let kind = run.agent.harness;
         let Some(harness) = services.harnesses.get(kind) else {
-            return ConciergeOutcome::HarnessError(format!("no harness registered for {kind}"));
+            return ConciergeEnd::not_run(ConciergeOutcome::HarnessError(format!(
+                "no harness registered for {kind}"
+            )));
         };
         let mut request = AgentRequest::new(CONCIERGE_PROJECT, QuotaKey::harness(kind));
         if run.task.is_none() {
@@ -143,12 +169,15 @@ impl Engine {
             None => slot.await,
             Some(limit) => match tokio::time::timeout(limit, slot).await {
                 Ok(permit) => permit,
-                Err(_) => return ConciergeOutcome::Busy,
+                Err(_) => return ConciergeEnd::not_run(ConciergeOutcome::Busy),
             },
         };
         let dir = services.layout.concierge_sessions().join(&run.wake);
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            return ConciergeOutcome::HarnessError(format!("cannot create {}: {e}", dir.display()));
+            return ConciergeEnd::not_run(ConciergeOutcome::HarnessError(format!(
+                "cannot create {}: {e}",
+                dir.display()
+            )));
         }
 
         let mut env = BTreeMap::from([
@@ -172,6 +201,7 @@ impl Engine {
                 step: None,
                 agent: CONCIERGE_AGENT.to_owned(),
                 role: run.role(),
+                hidden: services.harnesses.hidden_outside_runs(&run.agent),
             });
             env.insert(TOKEN_ENV_VAR.to_owned(), t.expose().to_owned());
             env.insert(ENV_MCP_URL.to_owned(), link.url.clone());
@@ -220,13 +250,16 @@ impl Engine {
             .then(|| services.concierge_host())
             .flatten();
         let deadline = tokio::time::Instant::now() + run.max_duration;
-        let outcome = match tokio::time::timeout_at(deadline, harness.start(spec)).await {
-            Err(_) => ConciergeOutcome::Timeout,
-            Ok(Err(e)) => ConciergeOutcome::HarnessError(format!("cannot start the session: {e}")),
+        let end = match tokio::time::timeout_at(deadline, harness.start(spec)).await {
+            Err(_) => ConciergeEnd::not_run(ConciergeOutcome::Timeout),
+            Ok(Err(e)) => ConciergeEnd::not_run(ConciergeOutcome::HarnessError(format!(
+                "cannot start the session: {e}"
+            ))),
             Ok(Ok(mut session)) => {
+                let mut tokens = None;
                 let outcome = match tokio::time::timeout_at(
                     deadline,
-                    drive(session.as_mut(), &run, host.as_deref()),
+                    drive(session.as_mut(), &run, host.as_deref(), &mut tokens),
                 )
                 .await
                 {
@@ -236,26 +269,30 @@ impl Engine {
                 if let Err(e) = session.stop().await {
                     tracing::debug!(wake = %run.wake, error = %e, "stopping the concierge session");
                 }
-                outcome
+                ConciergeEnd {
+                    outcome,
+                    session: Some(SessionUse { tokens }),
+                }
             }
         };
         drop(permit);
-        if outcome == ConciergeOutcome::Quota {
+        if end.outcome == ConciergeOutcome::Quota {
             services.quota.pause(kind);
             services.scheduler.pause_quota(QuotaKey::harness(kind));
         }
         if let Err(e) = std::fs::remove_dir_all(&dir) {
             tracing::debug!(path = %dir.display(), error = %e, "removing the concierge session folder");
         }
-        outcome
+        end
     }
 }
 
-/// Sends the wake-up message and follows the turn to its end.
+/// Sends the wake-up message and follows the turn to its end. `tokens`: what it used, once known.
 async fn drive(
     session: &mut dyn HarnessSession,
     run: &ConciergeRun,
     host: Option<&dyn ConciergeHost>,
+    tokens: &mut Option<TokenUsage>,
 ) -> ConciergeOutcome {
     if let Err(e) = session.send(UserMessage::text(&run.prompt)).await {
         return ConciergeOutcome::HarnessError(format!("cannot send the wake-up message: {e}"));
@@ -287,7 +324,10 @@ async fn drive(
                     tracing::debug!(wake = %run.wake, tool = bare, error = %e, "concierge tool failed");
                 }
             }
-            HarnessEvent::TurnCompleted { .. } => return ConciergeOutcome::Finished,
+            HarnessEvent::TurnCompleted { usage } => {
+                *tokens = usage;
+                return ConciergeOutcome::Finished;
+            }
             HarnessEvent::QuotaExhausted { .. } => return ConciergeOutcome::Quota,
             HarnessEvent::Error { message } | HarnessEvent::SignedOut { message } => {
                 return ConciergeOutcome::HarnessError(message);
@@ -422,8 +462,10 @@ mod tests {
         let mut harnesses = HarnessRegistry::new();
         harnesses.register(HarnessKind::Fake, Arc::new(Hang));
         let engine = Engine::try_new(EngineConfig::new(layout.clone(), harnesses)).unwrap();
-        let outcome = engine.run_concierge(run(Duration::from_millis(200))).await;
-        assert_eq!(outcome, ConciergeOutcome::Timeout);
+        let end = engine.run_concierge(run(Duration::from_millis(200))).await;
+        assert_eq!(end.outcome, ConciergeOutcome::Timeout);
+        // It ran: what it used is unknown, not zero.
+        assert_eq!(end.session, Some(SessionUse { tokens: None }));
         assert!(!layout.concierge_sessions().join("w1").exists());
     }
 
@@ -438,6 +480,7 @@ turns:
       - { type: tool_call, id: t1, name: overview, input: {} }
       - { type: tool_call, id: t2, name: mcp__honeypot__post_note, input: { kind: digest, text: "All good." } }
       - { type: tool_call, id: t3, name: write_artifact, input: { name: x.md, content: "x" } }
+      - { type: turn_completed, usage: { input_tokens: 900, output_tokens: 40, cached_input_tokens: 600 } }
 "#,
         )
         .unwrap();
@@ -448,8 +491,11 @@ turns:
             Engine::try_new(EngineConfig::new(DataLayout::new(tmp.path()), harnesses)).unwrap();
         let host = Arc::new(Recorder::default());
         engine.set_concierge_host(host.clone());
-        let outcome = engine.run_concierge(run(Duration::from_secs(10))).await;
-        assert_eq!(outcome, ConciergeOutcome::Finished);
+        let end = engine.run_concierge(run(Duration::from_secs(10))).await;
+        assert_eq!(end.outcome, ConciergeOutcome::Finished);
+        let tokens = end.session.unwrap().tokens.unwrap();
+        assert_eq!((tokens.input_tokens, tokens.output_tokens), (900, 40));
+        assert_eq!(tokens.cached_input_tokens, Some(600));
         let calls = host.0.lock().unwrap().clone();
         let names: Vec<&str> = calls.iter().map(|c| c.1.as_str()).collect();
         // Only the concierge tools, never the tools of the execution agents.

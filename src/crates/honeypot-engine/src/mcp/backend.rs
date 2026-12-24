@@ -21,12 +21,17 @@ use honeypot_mcp::{
 use crate::tools::{AgentId, AgentMail, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
-    answer_text, note_scope, progress_line, published, role_name, status_name, unexpected,
+    answer_text, note_for_human, note_scope, progress_line, published, role_name, status_name,
+    unexpected,
 };
-use super::{McpBackend, PERMISSION_DENIED_MESSAGE};
+use super::{McpBackend, PERMISSION_DENIED_MESSAGE, caller_of};
 
 #[async_trait]
 impl ToolBackend for McpBackend {
+    fn mail_for(&self, caller: &CallerIdentity) -> Option<String> {
+        self.tools().ok()?.mail_to_attach(&caller_of(caller))
+    }
+
     async fn ask_human(
         &self,
         caller: &CallerIdentity,
@@ -192,6 +197,7 @@ impl ToolBackend for McpBackend {
             topic: req.topic,
             text: req.text,
             scope: note_scope(req.scope),
+            for_human: note_for_human(req.audience, req.kind)?,
         };
         self.call_ack(caller, request).await
     }
@@ -237,6 +243,7 @@ impl ToolBackend for McpBackend {
             needs_reply: req.needs_reply,
             reply_to: req.reply_to,
             wait_seconds: req.wait_seconds,
+            reply_within: req.reply_within,
         };
         match self.call(caller, request).await? {
             ToolResponse::MessageSent { id, answer, .. } => Ok(SendMessageResponse {
@@ -333,6 +340,7 @@ impl ToolBackend for McpBackend {
             worktree: req.worktree,
             items: req.items,
             optional: req.optional,
+            early_result: req.early_result,
         };
         match self.call(caller, request).await? {
             ToolResponse::Spawned {
@@ -433,14 +441,23 @@ impl ToolBackend for McpBackend {
         caller: &CallerIdentity,
         req: WaitAgentRequest,
     ) -> ToolResult<WaitAgentResponse> {
-        let request = ToolRequest::WaitAgent {
-            agents: vec![AgentId::from(req.agent_id)],
+        let any = !req.any.is_empty();
+        let agents: Vec<AgentId> = match req.agent_id.filter(|id| !id.trim().is_empty()) {
+            Some(id) if !any => vec![AgentId::from(id)],
+            None if any => req.any.into_iter().map(AgentId::from).collect(),
+            _ => {
+                return Err(McpToolError::Invalid(
+                    "give either `agent_id` or `any`".to_owned(),
+                ));
+            }
         };
+        let request = ToolRequest::WaitAgent { agents, any };
         match self.call(caller, request).await? {
             ToolResponse::Waited {
                 results,
                 failed,
                 requests,
+                remaining,
             } => {
                 let failed_meanwhile: Vec<FailedAgent> = failed
                     .into_iter()
@@ -449,14 +466,20 @@ impl ToolBackend for McpBackend {
                         error: r.error,
                     })
                     .collect();
-                let (status, result) = match results.into_iter().next() {
+                let first = results.into_iter().next();
+                let agent_id = (first.as_ref().filter(|_| any)).map(|r| r.agent.to_string());
+                let (status, result) = match first {
                     Some(r) if r.succeeded => ("done", r.message),
                     Some(r) => ("failed", r.error),
+                    None if any && remaining.is_empty() => ("read", None),
                     None => ("running", None),
                 };
+                let remaining = remaining.iter().filter(|_| any);
                 Ok(WaitAgentResponse {
                     status: status.to_owned(),
+                    agent_id,
                     result,
+                    remaining: remaining.map(ToString::to_string).collect(),
                     failed_meanwhile,
                     requests: requests.into_iter().map(agent_message).collect(),
                 })

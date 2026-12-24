@@ -1,6 +1,8 @@
 //! Messages between agents. Each one is journaled before it waits for its reader, and so is
 //! what becomes of it: handed over, answered, or never received.
 
+use std::time::Duration;
+
 use honeypot_core::{AgentMailSent, ExecutionEvent, MailOutcome};
 
 use crate::messages::new_message_id;
@@ -8,7 +10,9 @@ use crate::tools::{AgentId, AgentInfo, AgentMail, ToolError, ToolErrorCode};
 
 use super::ctx::ExecutionCtx;
 
+mod attach;
 pub(crate) mod beside;
+mod deadline;
 pub(crate) mod question;
 
 /// Longest start of a lost message quoted to its author.
@@ -29,6 +33,8 @@ pub(crate) struct NewMail {
     pub needs_reply: bool,
     /// The message it answers.
     pub reply_to: Option<String>,
+    /// How long the author counts on an answer, without waiting for it.
+    pub answer_within: Option<Duration>,
 }
 
 impl ExecutionCtx {
@@ -82,11 +88,15 @@ impl ExecutionCtx {
             text: mail.text.clone(),
             needs_reply: mail.needs_reply,
             reply_to: mail.reply_to.clone(),
+            deadline: mail.answer_within.and_then(|limit| {
+                let limit = jiff::SignedDuration::try_from(limit).ok()?;
+                jiff::Timestamp::now().checked_add(limit).ok()
+            }),
         };
         // Before the reader can take it: its outcome comes after it in the journal.
         self.append(ExecutionEvent::AgentMailSent(sent.clone()))
             .map_err(|e| ToolError::new(ToolErrorCode::Internal, e.to_string()))?;
-        let id = sent.id.clone();
+        let (id, deadline) = (sent.id.clone(), sent.deadline);
         let received = self
             .with_agent(to, |e| {
                 let live = e.info.status.is_live();
@@ -106,6 +116,9 @@ impl ExecutionCtx {
         if !received {
             self.settle_mail(&id, MailOutcome::Undelivered);
             return Ok(None);
+        }
+        if let Some(deadline) = deadline {
+            self.watch_deadline(&id, deadline);
         }
         let reader = to.clone();
         Ok(Some(Delivered { reader, id }))
@@ -150,10 +163,14 @@ impl ExecutionCtx {
         let mail: Vec<AgentMail> = self
             .with_agent(id, |e| e.mailbox.extract_if(.., |m| wanted(m)).collect())
             .unwrap_or_default();
-        for m in &mail {
+        self.handed_over(&mail);
+        mail
+    }
+
+    fn handed_over(&self, mail: &[AgentMail]) {
+        for m in mail {
             self.settle_mail(&m.mail.id, MailOutcome::Submitted);
         }
-        mail
     }
 
     /// A request or an answer waits for `id`. News alone does not wake an agent up, nor keep
@@ -192,39 +209,49 @@ impl ExecutionCtx {
     /// Tells the author of a request, in this run or in another one, that `reader` will never
     /// receive it.
     fn tell_lost(&self, reader: &AgentId, request: &AgentMailSent) {
+        self.tell_author(reader, request, |from, quote| {
+            format!(
+                "{from} ended without having received your message{quote}. Nobody will answer it."
+            )
+        });
+    }
+
+    /// Says `what` (made of the name of `reader` and of a quote) to the author of a request, in
+    /// this run or in another one.
+    fn tell_author(
+        &self,
+        reader: &AgentId,
+        request: &AgentMailSent,
+        what: impl FnOnce(&str, &str) -> String,
+    ) {
         let mut quote: String = request.text.chars().take(MAX_QUOTE_CHARS).collect();
         if quote.len() < request.text.len() {
             quote.push('…');
         }
+        if !quote.is_empty() {
+            quote = format!(": \"{quote}\"");
+        }
         let author = AgentId::from(request.from.as_str());
         let here = self.with_agent(&author, |e| e.info.status.is_live());
-        let beside = match here {
-            Some(true) => None,
-            Some(false) => return, // It is over too.
-            None => match self.agent_beside(&request.from) {
-                Some(found) => Some(found),
-                None => return,
-            },
-        };
-        let from = match beside {
-            Some(_) => self.address(reader),
-            None => reader.to_string(),
+        if here == Some(false) {
+            return; // It is over too.
+        }
+        let from = match here {
+            Some(_) => reader.to_string(),
+            None => self.address(reader),
         };
         let notice = NewMail {
-            text: format!(
-                "{from} ended without having received your message: \"{quote}\". Nobody will \
-                 answer it."
-            ),
-            needs_reply: false,
+            text: what(&from, &quote),
             // Its author expects something: this is the answer.
             reply_to: Some(request.id.clone()),
+            ..NewMail::default()
         };
-        let told = match &beside {
-            Some((run, author)) => run.post(&from, "HoneyPot", author, &notice),
-            None => self.post(&from, "HoneyPot", &author, &notice),
+        let told = match here {
+            Some(_) => self.post(&from, "HoneyPot", &author, &notice).map(|_| ()),
+            None => self.tell_beside(&from, &request.from, &notice),
         };
         if let Err(e) = told {
-            tracing::warn!(agent = %request.from, error = %e, "telling a lost message");
+            tracing::warn!(agent = %request.from, error = %e, "telling what became of a message");
         }
     }
 }

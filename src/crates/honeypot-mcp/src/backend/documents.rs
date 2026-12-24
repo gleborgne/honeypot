@@ -83,6 +83,30 @@ pub enum NoteScope {
     Project,
 }
 
+/// Who a note is written for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteAudience {
+    /// The other agents (default).
+    #[default]
+    Agents,
+    /// The human too: it also shows in the thread of the task. 600 characters at most.
+    Human,
+}
+
+/// What a note for the human tells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NoteKind {
+    /// Something that counts is done.
+    Milestone,
+    /// Something to know about, that needs no decision.
+    Warning,
+    /// Something learned on the way (default).
+    #[default]
+    Finding,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WriteNoteRequest {
     /// Short name of the subject (e.g. `cache`). The note is added at its end.
@@ -91,6 +115,11 @@ pub struct WriteNoteRequest {
     pub text: String,
     #[serde(default)]
     pub scope: NoteScope,
+    #[serde(default)]
+    pub audience: NoteAudience,
+    /// Only for the audience `human`.
+    #[serde(default)]
+    pub kind: Option<NoteKind>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]

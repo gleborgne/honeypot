@@ -171,3 +171,42 @@ fn choices_follow_the_card_order_and_answers_are_primary() {
     assert_eq!(choice_style(Choice::Retry), BtnKind::Secondary);
     assert_eq!(choice_style(Choice::Deny), BtnKind::Danger);
 }
+
+#[test]
+fn the_alerts_of_one_task_share_a_card_and_nothing_else_does() {
+    let alert =
+        |id: &str, task: &str| stuck(id, task, StallRule::NoProgress, StallDetails::default());
+    let mut asked = question("t1", 1);
+    asked.id = "q".into();
+    let inbox = [
+        alert("a", "t1"),
+        asked,
+        alert("b", "t2"),
+        alert("c", "t1"),
+        question("t2", 1),
+    ];
+    let cards: Vec<Vec<String>> = decisions_by_card(&inbox)
+        .iter()
+        .map(|card| card.iter().map(|d| d.id.to_string()).collect())
+        .collect();
+    let last = inbox[4].id.to_string();
+    assert_eq!(
+        cards,
+        [
+            vec!["a".to_owned(), "c".to_owned()],
+            vec!["q".to_owned()],
+            vec!["b".to_owned()],
+            vec![last],
+        ]
+    );
+
+    let of = |ids: &[usize]| ids.iter().map(|n| &inbox[*n]).collect::<Vec<_>>();
+    let one = stalls_sentence(&of(&[0, 1])).unwrap();
+    assert_eq!(
+        one,
+        stall_sentence(StallRule::NoProgress, &StallDetails::default())
+    );
+    let two = stalls_sentence(&of(&[0, 1, 3])).unwrap();
+    assert!(two.starts_with('2') && two.ends_with(&one), "{two}");
+    assert_eq!(stalls_sentence(&of(&[1])), None);
+}

@@ -18,6 +18,8 @@ fn registered(agent: &str, parent: Option<&str>) -> ExecutionEvent {
         worktree: None,
         key: None,
         prompt: None,
+        optional: false,
+        early_result: false,
     }
 }
 
@@ -129,6 +131,25 @@ fn an_edit_is_an_attempt_until_its_result() {
     events.push(edit("c", "a.rs"));
     events.push(result("c", json!("no match"), true));
     assert_eq!(outcomes(events)[1].1, FileOutcome::Confirmed);
+}
+
+#[test]
+fn a_deleted_file_is_a_changed_file() {
+    let input = json!({"file_path": "src/old.rs"});
+    let pulse = pulse(vec![
+        call(Some("a"), "Delete", input),
+        result("a", json!("completed"), false),
+        // A patch on several files: its harness does not say which.
+        call(
+            Some("b"),
+            "apply_patch",
+            json!({"patchText": "*** Begin Patch"}),
+        ),
+    ]);
+    let files: Vec<_> = pulse.files.iter().map(|f| (&*f.path, f.outcome)).collect();
+    assert_eq!(files, [("src/old.rs", FileOutcome::Confirmed)]);
+    assert_eq!(pulse.actions[0].activity, Activity::Editing);
+    assert_eq!(pulse.actions[0].target, None);
 }
 
 #[test]

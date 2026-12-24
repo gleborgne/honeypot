@@ -9,6 +9,7 @@ use super::page_parts::{SIDE, column, older, segment_line};
 use super::state::message_box;
 use super::{home_request, home_status, talk};
 use crate::app::{Route, Shell};
+use crate::screens::decisions::alerts_card;
 use crate::screens::{close_task, conversation, delete_task, lifecycle, prepare};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
@@ -16,6 +17,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::board::Row;
 use honeypot_view::tabs::Tab;
 use honeypot_view::thread::{self as model, Block, HomeLayout, HomeTalk, home_layout, home_talk};
+use honeypot_view::viewmodel;
 
 /// Space on both sides of a column beside the conversation.
 const COLUMN_SIDE: f32 = 28.;
@@ -142,8 +144,11 @@ fn waiting_cards(
     for ask in &talk.asks {
         cards.push(talk::block_view(shell, row, ask.clone(), window, cx));
     }
-    for decision in &talk.elsewhere {
-        cards.push(talk::decision_view(shell, decision, window, cx));
+    for group in viewmodel::decisions_by_card(&talk.elsewhere) {
+        cards.push(match group.as_slice() {
+            [decision] => talk::decision_view(shell, decision, window, cx),
+            alerts => alerts_card(alerts, cx).into_any_element(),
+        });
     }
     cards
 }

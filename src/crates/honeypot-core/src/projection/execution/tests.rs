@@ -56,6 +56,8 @@ fn a_review_is_held_while_an_agent_works_again_after_its_step() {
         worktree: None,
         key: None,
         prompt: None,
+        optional: false,
+        early_result: false,
     };
     let mut events = vec![
         started(),

@@ -363,6 +363,7 @@ fn token_usage(u: &Value) -> TokenUsage {
             + n("cache_creation_input_tokens")
             + n("cache_read_input_tokens"),
         output_tokens: n("output_tokens"),
+        cached_input_tokens: u.get("cache_read_input_tokens").and_then(Value::as_u64),
     }
 }
 
@@ -430,7 +431,8 @@ mod tests {
                 HarnessEvent::TurnCompleted {
                     usage: Some(TokenUsage {
                         input_tokens: 120 + 10 + 300,
-                        output_tokens: 45
+                        output_tokens: 45,
+                        cached_input_tokens: Some(300),
                     })
                 },
             ]

@@ -82,7 +82,7 @@ Lead with the task title, project, wait time and reason. Put the consequence bef
 | Failed step | Show the failing check and a recovery action | Expose the error and the effect of retrying |
 | Interrupted run | Resume | Offer the existing group resume only for eligible runs |
 
-While the concierge checks a question (§17), keep it accessible in the Thread. It joins the queue when handed back or timed out, unless already answered. An active alert on the same run accompanies the request. An alert from another run names that run. Remove resolved alerts from the decision area. Use words and icons for state, amber for attention, and the normal primary button for the next action.
+While the concierge checks a question (§17), keep it accessible in the Thread. It joins the queue when handed back or timed out, unless already answered. An active alert on the same run accompanies the request. An alert from another run names that run. The alerts of one task share one card: their count first, then each cause with its agent and its actions. Remove resolved alerts from the decision area. Use words and icons for state, amber for attention, and the normal primary button for the next action.
 
 ### B4 · Compact list, filters and dependencies · P1
 

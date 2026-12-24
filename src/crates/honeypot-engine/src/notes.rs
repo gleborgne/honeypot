@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::documents::document_name;
 use crate::tools::ToolError;
 
+/// Longest note shown to the human in the thread.
+pub const MAX_UPDATE_CHARS: usize = 600;
 /// Below this, `read_notes` without a topic returns everything.
 const MAX_ALL_CHARS: usize = 8_000;
 /// Longest topic returned: its end is the most recent.

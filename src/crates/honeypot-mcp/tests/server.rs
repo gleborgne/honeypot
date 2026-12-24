@@ -22,6 +22,10 @@ impl Drop for DropFlag {
 
 #[async_trait]
 impl ToolBackend for Fake {
+    fn mail_for(&self, caller: &CallerIdentity) -> Option<String> {
+        (caller.agent == "reader").then(|| "Messages from other agents".to_owned())
+    }
+
     async fn ask_human(
         &self,
         _: &CallerIdentity,
@@ -253,6 +257,7 @@ fn identity(role: Role) -> CallerIdentity {
         step: Some("s".into()),
         agent: "claude-1".into(),
         role,
+        hidden: Vec::new(),
     }
 }
 
@@ -384,6 +389,24 @@ async fn initialize_and_role_filtering() {
         )
         .await;
     assert_eq!(text_json(&allowed)["agent_id"], "a-1");
+}
+
+/// Leaving a tool out of the list saves reading. It is not a right.
+#[tokio::test]
+async fn a_tool_left_out_of_the_list_still_answers() {
+    let h = start().await;
+    let mut caller = identity(Role::Agent);
+    caller.hidden = vec!["read_notes".to_owned()];
+    let t = h.registry.register(caller);
+    let tools = tool_names(&h.rpc(t.expose(), "tools/list", json!({})).await);
+    assert_eq!(tools.len(), 22);
+    assert!(!tools.contains(&"read_notes".to_owned()));
+    let r = h.call(t.expose(), "read_notes", json!({})).await;
+    assert_eq!(r["result"]["isError"], false);
+
+    let chat = h.registry.register(identity(Role::Chat));
+    let tools = tool_names(&h.rpc(chat.expose(), "tools/list", json!({})).await);
+    assert_eq!(tools, ["request_permission"]);
 }
 
 #[tokio::test]
@@ -570,9 +593,39 @@ async fn tools_receive_caller_identity_and_errors_are_tool_errors() {
 }
 
 #[tokio::test]
+async fn waiting_mail_is_a_second_block_and_never_next_to_a_permission() {
+    let h = start().await;
+    let token = |role| {
+        let mut reader = identity(role);
+        reader.agent = "reader".into();
+        h.registry.register(reader)
+    };
+    let (agent, chat) = (token(Role::Agent), token(Role::Chat));
+    let blocks = |r: &Value| r["result"]["content"].as_array().unwrap().len();
+
+    let r = h.call(agent.expose(), "read_notes", json!({})).await;
+    assert_eq!(text_json(&r)["content"], "agent=reader");
+    assert_eq!(
+        r["result"]["content"][1]["text"],
+        "Messages from other agents"
+    );
+    let edit = json!({"tool_name": "Edit", "input": {}});
+    let r = h.call(agent.expose(), "request_permission", edit).await;
+    assert_eq!(blocks(&r), 1);
+    // An error stays alone: the mail comes with the next answer.
+    let missing = json!({"check": "missing"});
+    let r = h.call(agent.expose(), "run_check", missing).await;
+    assert_eq!(blocks(&r), 1);
+    // A chat has no run: nothing to do with the tools of one.
+    let ask = json!({"question": "which db?"});
+    let r = h.call(chat.expose(), "ask_human", ask).await;
+    assert!(r["result"].is_null(), "{r}");
+}
+
+#[tokio::test]
 async fn long_running_call_completes() {
     let h = start().await;
-    let t = h.registry.register(identity(Role::Chat));
+    let t = h.registry.register(identity(Role::Agent));
     let started = std::time::Instant::now();
     let r = h
         .call(t.expose(), "ask_human", json!({"question":"which db?"}))

@@ -27,7 +27,7 @@ const BROKEN: &str = "turns:\n  - events:\n      - { type: error, message: boom 
 
 fn fixture(lead: &str) -> Fixture {
     let f = Fixture::new(
-        &[("dev", ""), ("slow", ""), ("broken", "")],
+        &[("dev", ""), ("slow", ""), ("broken", ""), ("quick", "")],
         &[("solo", SOLO)],
         None,
     );
@@ -128,4 +128,41 @@ turns:
     assert_eq!(prompts.len(), 2);
     assert!(prompts[1].contains("Slow report."), "{}", prompts[1]);
     assert!(prompts[1].contains("broken-3 (failed)"), "{}", prompts[1]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_result_wanted_early_wakes_the_parent_while_the_others_work() {
+    let f = fixture(
+        r#"
+turns:
+  - events:
+      - { type: tool_call, id: s1, name: spawn_agent, input: { agent: slow, prompt: "part A" } }
+      - { type: tool_call, id: s2, name: spawn_agent, input: { agent: quick, prompt: "part B", early_result: true } }
+  - events:
+      - { type: message, text: "I use part B." }
+  - events:
+      - { type: message, text: "All done." }
+"#,
+    );
+    f.router.script(
+        "quick",
+        "turns:\n  - events:\n      - { type: message, text: Quick report. }\n",
+    );
+    let (mut rx, mut done) = (f.engine.subscribe(), f.engine.subscribe());
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let request = asked(&mut rx, &id).await;
+    turns(&mut done, &id, 2).await;
+    f.engine
+        .answer_permission(&id, &request, PermissionDecision::AllowOnce)
+        .unwrap();
+    assert_finished(&finish(handle).await, ExecutionStatus::Succeeded);
+
+    let prompts = &f.router.sessions_of("dev")[0].prompts;
+    assert_eq!(prompts.len(), 3);
+    assert!(prompts[1].contains("Quick report."), "{}", prompts[1]);
+    assert!(prompts[1].contains("still work"), "{}", prompts[1]);
+    assert!(!prompts[1].contains("has failed"), "{}", prompts[1]);
+    assert!(prompts[2].contains("Slow report."), "{}", prompts[2]);
+    assert!(!prompts[2].contains("Quick report."), "{}", prompts[2]);
 }

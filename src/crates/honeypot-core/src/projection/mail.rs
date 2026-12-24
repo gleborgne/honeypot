@@ -16,6 +16,21 @@ pub struct MailRecord {
     /// `None`: it waits.
     #[serde(default)]
     pub outcome: Option<MailOutcome>,
+    /// No answer came in time.
+    #[serde(default)]
+    pub overdue: bool,
+}
+
+impl MailRecord {
+    /// Its answer may still come.
+    pub fn is_open(&self) -> bool {
+        self.mail.needs_reply && matches!(self.outcome, None | Some(MailOutcome::Submitted))
+    }
+
+    /// Its answer should have come by now.
+    fn is_late(&self) -> bool {
+        self.overdue && self.is_open()
+    }
 }
 
 /// The requests other agents sent to one agent.
@@ -27,6 +42,27 @@ pub struct RequestCount {
     /// It ended without having received them.
     #[serde(default)]
     pub lost: usize,
+    /// It has not answered them in time, received or not, and their author still works.
+    #[serde(default)]
+    pub overdue: usize,
+}
+
+/// How much the agents of a run talked to each other. Counts only: what a message cost is not
+/// known, as a turn mixes work and messages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Coordination {
+    /// Messages sent, requests included.
+    pub messages: u32,
+    /// Those which needed an answer.
+    pub requests: u32,
+    pub answered: u32,
+    /// Requests whose answer did not come in time, even if it came later.
+    pub late: u32,
+    /// Messages their reader never received.
+    pub undelivered: u32,
+    /// Times a sleeping agent was woken up.
+    pub wakes: u32,
 }
 
 impl ExecutionState {
@@ -34,11 +70,21 @@ impl ExecutionState {
         if self.mail.iter().any(|m| m.mail.id == mail.id) {
             return;
         }
+        self.coordination.messages += 1;
+        self.coordination.requests += u32::from(mail.needs_reply);
         self.mail.push(MailRecord {
             mail: mail.clone(),
             sent_at,
             outcome: None,
+            overdue: false,
         });
+    }
+
+    pub(super) fn mail_overdue(&mut self, id: &str) {
+        if let Some(record) = self.mail.iter_mut().find(|m| m.mail.id == id) {
+            self.coordination.late += u32::from(!record.overdue);
+            record.overdue = true;
+        }
     }
 
     pub(super) fn mail_settled(&mut self, id: &str, outcome: MailOutcome) {
@@ -51,6 +97,11 @@ impl ExecutionState {
             None => {}
             Some(MailOutcome::Submitted) if outcome == MailOutcome::Answered => {}
             Some(_) => return,
+        }
+        match outcome {
+            MailOutcome::Submitted => {}
+            MailOutcome::Answered => self.coordination.answered += 1,
+            MailOutcome::Undelivered => self.coordination.undelivered += 1,
         }
         if record.mail.needs_reply {
             record.outcome = Some(outcome);
@@ -84,7 +135,19 @@ impl ExecutionState {
         RequestCount {
             waiting: count(None),
             lost: count(Some(MailOutcome::Undelivered)),
+            overdue: self
+                .mail
+                .iter()
+                .filter(|m| m.mail.to == agent && m.is_late() && self.may_wait(&m.mail.from))
+                .count(),
         }
+    }
+
+    /// The author of a message can still use its answer. Nothing is known here of the agents of
+    /// another run: they may.
+    fn may_wait(&self, author: &str) -> bool {
+        let known = self.agents.get(author);
+        known.is_none_or(|agent| agent.status.is_live())
     }
 }
 
@@ -105,6 +168,7 @@ mod tests {
             text: "Which port?".into(),
             needs_reply,
             reply_to: None,
+            deadline: None,
         })
     }
 
@@ -141,10 +205,83 @@ mod tests {
         assert_eq!(state.mail[1].mail.text, "Which port?");
         let count = RequestCount {
             waiting: 1,
-            lost: 0,
+            ..RequestCount::default()
         };
         assert_eq!(state.requests_to("dev-1"), count);
         assert_eq!(state.requests_to("lead-2"), RequestCount::default());
+    }
+
+    #[test]
+    fn what_the_agents_told_each_other_is_counted() {
+        use crate::{AgentRole, AgentRunStatus};
+        let status = |status| ExecutionEvent::AgentStatusChanged {
+            step: "build".into(),
+            agent: "lead-2".into(),
+            status,
+        };
+        let late = || ExecutionEvent::AgentMailOverdue {
+            message: "a".into(),
+        };
+        let state = state(vec![
+            ExecutionEvent::AgentRegistered {
+                step: "build".into(),
+                agent: "lead-2".into(),
+                name: "lead".into(),
+                role: AgentRole::StepAgent,
+                repo: None,
+                parent: None,
+                label: None,
+                worktree: None,
+                key: None,
+                prompt: None,
+                optional: false,
+                early_result: false,
+            },
+            status(AgentRunStatus::Running),
+            sent("news", false),
+            sent("a", true),
+            sent("b", true),
+            settled("news", MailOutcome::Submitted),
+            late(),
+            late(),
+            settled("a", MailOutcome::Submitted),
+            status(AgentRunStatus::Asleep),
+            settled("a", MailOutcome::Answered),
+            settled("a", MailOutcome::Answered),
+            // It waits for a slot, then works: woken up once.
+            status(AgentRunStatus::Queued),
+            status(AgentRunStatus::Running),
+            settled("b", MailOutcome::Undelivered),
+        ]);
+        let expected = Coordination {
+            messages: 3,
+            requests: 2,
+            answered: 1,
+            late: 1,
+            undelivered: 1,
+            wakes: 1,
+        };
+        assert_eq!(state.coordination, expected);
+    }
+
+    #[test]
+    fn a_late_request_is_a_blocker_until_its_answer_comes() {
+        let late = |id: &str| ExecutionEvent::AgentMailOverdue { message: id.into() };
+        let mut events = vec![
+            sent("a", true),
+            sent("b", true),
+            late("a"),
+            settled("b", MailOutcome::Submitted),
+            late("b"),
+        ];
+        let overdue = |events: &[ExecutionEvent]| state(events.to_vec()).requests_to("dev-1");
+        assert_eq!(overdue(&events).overdue, 2);
+        assert_eq!(overdue(&events).waiting, 1);
+        events.push(settled("b", MailOutcome::Answered));
+        assert_eq!(overdue(&events).overdue, 1);
+        events.push(settled("a", MailOutcome::Undelivered));
+        let count = overdue(&events);
+        assert_eq!((count.overdue, count.lost), (0, 1));
     }
 
     #[test]
@@ -161,8 +298,8 @@ mod tests {
             status(ExecutionStatus::Failed),
         ]);
         let count = RequestCount {
-            waiting: 0,
             lost: 1,
+            ..RequestCount::default()
         };
         assert_eq!(over.requests_to("dev-1"), count);
         assert_eq!(over.mail.len(), 1);

@@ -22,7 +22,7 @@ use crate::turns::{ContextMeter, wanted};
 use crate::execution::agent::AgentRun;
 use crate::execution::mail::question::Asked;
 use crate::execution::restart::Saved;
-use crate::execution::team::{Crew, Grant, Team};
+use crate::execution::team::{Crew, Grant, Needs, Team};
 use crate::execution::worktrees::Place;
 
 use super::{ExecutionCtx, Scope};
@@ -43,6 +43,7 @@ pub(crate) struct NewAgent<'a> {
     pub key: Option<String>,
     /// What its parent asked for.
     pub prompt: Option<String>,
+    pub needs: Needs,
     /// The agent it was before the service restarted: it keeps its id, and is already in
     /// the journal.
     pub saved: Option<&'a Saved>,
@@ -65,6 +66,8 @@ pub(crate) struct AgentEntry {
     pub mailbox: Vec<AgentMail>,
     /// The agent whose answer it waits for, in `send_message`.
     pub asks: Option<Asked>,
+    /// The last of the waiting messages it was told of, without receiving them.
+    pub told_mail: Option<String>,
     /// The agents it created.
     pub team: Arc<Team>,
     /// What it may create.
@@ -118,6 +121,7 @@ impl ExecutionCtx {
             bounded_by,
             key,
             prompt,
+            needs,
             saved,
         } = new;
         let workdir = place.workspace.dir_for(repo.as_deref())?;
@@ -143,6 +147,8 @@ impl ExecutionCtx {
                 worktree: place.worktree.clone(),
                 key,
                 prompt,
+                optional: needs.optional,
+                early_result: needs.early,
             })?;
         }
         // The end of the service ended its process, for the journal as well: it lives again.
@@ -178,6 +184,7 @@ impl ExecutionCtx {
                 place,
                 workdir: workdir.clone(),
                 asks: None,
+                told_mail: None,
                 mailbox: saved.map_or_else(Vec::new, |s| self.waiting_mail(s.id.as_str())),
                 team: Arc::clone(&team),
                 crew,

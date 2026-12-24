@@ -5,15 +5,15 @@ use crate::concierge::{self, excerpt};
 use crate::core::{Core, lock};
 use crate::error::ApiError;
 use honeypot_core::projection::{PendingKind, TaskRecord, ThreadEntry, ThreadItem};
-use honeypot_core::{Actor, AgentRef, HumanAnswer, TaskId};
+use honeypot_core::{Actor, AgentRef, DocumentRecord, HumanAnswer, TaskId};
 use honeypot_engine::ConciergeToolError;
 use jiff::Timestamp;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use super::facts::facts;
-use super::{News, STUCK_LOG_EVENTS};
+use super::{News, STUCK_LOG_EVENTS, size};
 
 /// `r1/dev-2`: the agent, with the number of its run in the task.
 fn name_of(record: &TaskRecord, agent: &AgentRef) -> String {
@@ -124,6 +124,14 @@ fn thread_line(record: &TaskRecord, item: &ThreadItem) -> Option<String> {
         ThreadItem::AgentMessage { from, text } => {
             format!("{}: {}", name_of(record, from), excerpt(text, SHORT))
         }
+        ThreadItem::Update {
+            from, update, text, ..
+        } => format!(
+            "{} told the human ({}): {}",
+            name_of(record, from),
+            snake(update),
+            excerpt(text, SHORT)
+        ),
         ThreadItem::Question {
             execution,
             agent,
@@ -315,11 +323,7 @@ pub(super) fn prompt(
     if let Some(p) = task_progress(core, task, record) {
         let _ = writeln!(out, "Done: {} of {}", p.done, p.total);
     }
-    let _ = write!(
-        out,
-        "\n## Description\n\n{}\n",
-        excerpt(&record.description, 6000)
-    );
+    let head = std::mem::take(&mut out);
     if !record.success_criteria.is_empty() {
         out.push_str("\n## Success criteria\n\n");
         for criterion in &record.success_criteria {
@@ -329,33 +333,7 @@ pub(super) fn prompt(
     out.push_str("\n## Runs and agents\n\n");
     write_agents(core, record, &waiting, &mut out);
 
-    let documents = core.task(task)?.state().documents;
-    if !documents.is_empty() {
-        out.push_str("\n## Documents\n\n");
-        for (name, d) in &documents {
-            let counts = d.counts();
-            let _ = write!(
-                out,
-                "- `{name}` ({}): {} — {}",
-                snake(&d.kind),
-                d.title,
-                excerpt(&d.summary, 400)
-            );
-            if counts.total > 0 {
-                let _ = write!(
-                    out,
-                    " [{} items: {} to do, {} in progress, {} done, {} verified, {} dropped]",
-                    counts.total,
-                    counts.todo,
-                    counts.doing,
-                    counts.done,
-                    counts.verified,
-                    counts.dropped
-                );
-            }
-            out.push('\n');
-        }
-    }
+    let agents = std::mem::take(&mut out);
 
     let thread = thread_of(core, task, record)?;
     let recent = thread.len().saturating_sub(LAST_ENTRIES);
@@ -366,22 +344,19 @@ pub(super) fn prompt(
         .filter(|(_, e)| is_by_human(&e.item))
         .nth(LAST_OF_HUMAN - 1)
         .map_or(0, |(n, _)| n);
-    let lines: Vec<String> = thread
+    let lines: Vec<size::Line> = thread
         .iter()
         .enumerate()
         .filter(|(n, e)| *n >= recent || (*n >= of_human && is_by_human(&e.item)))
         .filter_map(|(_, e)| {
-            let new = if seen.is_some_and(|seen| e.ts <= seen) {
-                ""
-            } else {
-                "(new) "
-            };
-            Some(format!("- {new}{}", thread_line(record, &e.item)?))
+            let old = seen.is_some_and(|seen| e.ts <= seen);
+            let new = if old { "" } else { "(new) " };
+            Some(size::Line {
+                text: format!("- {new}{}", thread_line(record, &e.item)?),
+                keep: !old || is_by_human(&e.item),
+            })
         })
         .collect();
-    if !lines.is_empty() {
-        let _ = write!(out, "\n## Thread, oldest first\n\n{}\n", lines.join("\n"));
-    }
 
     let notebook =
         std::fs::read_to_string(core.task(task)?.folder.concierge_notebook()).unwrap_or_default();
@@ -394,7 +369,7 @@ pub(super) fn prompt(
     out.push_str("\n# News\n");
     for item in &news {
         match item {
-            News::Message { id, text } => {
+            News::Message { id, text, .. } => {
                 let _ = write!(
                     out,
                     "\n- {}. The human wrote to the task:\n\n{}\n",
@@ -449,7 +424,90 @@ pub(super) fn prompt(
         "\nWrite to the human in {}.\n",
         concierge::language_name(&locale)
     );
-    Ok(out)
+
+    // An answer is looked for in the description: it stays whole for a question.
+    let asks = news.iter().any(|n| matches!(n, News::Question(_)));
+    let documents = core.task(task)?.state().documents;
+    let middle = Middle {
+        description: &record.description,
+        documents: &documents,
+        agents: &agents,
+        may_shorten: !asks,
+    };
+    let around = size::chars(&head) + size::chars(&out);
+    Ok(format!("{head}{}{out}", middle.write(lines, around)))
+}
+
+/// The parts of the message that give way when it is too long.
+struct Middle<'a> {
+    description: &'a str,
+    documents: &'a BTreeMap<String, DocumentRecord>,
+    agents: &'a str,
+    may_shorten: bool,
+}
+
+impl Middle<'_> {
+    /// `around`: the characters of the rest of the message.
+    fn write(&self, lines: Vec<size::Line>, around: usize) -> String {
+        let thread: usize = lines.iter().map(|l| size::chars(&l.text) + 1).sum();
+        let may_go: usize = lines
+            .iter()
+            .filter(|l| !l.keep)
+            .map(|l| size::chars(&l.text) + 1)
+            .sum();
+        let mut before = self.before(size::DESCRIPTION, size::SUMMARY);
+        let mut over = (around + size::chars(&before) + thread).saturating_sub(size::TARGET_CHARS);
+        if over > may_go && self.may_shorten {
+            before = self.before(size::SHORT_DESCRIPTION, size::SHORT_SUMMARY);
+            over = (around + size::chars(&before) + thread).saturating_sub(size::TARGET_CHARS);
+        }
+        let lines = size::thread(lines, over);
+        if !lines.is_empty() {
+            let _ = write!(
+                before,
+                "\n## Thread, oldest first\n\n{}\n",
+                lines.join("\n")
+            );
+        }
+        before
+    }
+
+    fn before(&self, description: usize, summary: usize) -> String {
+        let text = excerpt(self.description, description);
+        let mut out = format!("\n## Description\n\n{text}\n");
+        let whole = size::chars(self.description.trim());
+        if whole > description {
+            let _ = writeln!(out, "\n({} more characters left out)", whole - description);
+        }
+        out.push_str(self.agents);
+        if !self.documents.is_empty() {
+            out.push_str("\n## Documents\n\n");
+        }
+        for (name, d) in self.documents {
+            let counts = d.counts();
+            let _ = write!(
+                out,
+                "- `{name}` ({}): {} — {}",
+                snake(&d.kind),
+                d.title,
+                excerpt(&d.summary, summary)
+            );
+            if counts.total > 0 {
+                let _ = write!(
+                    out,
+                    " [{} items: {} to do, {} in progress, {} done, {} verified, {} dropped]",
+                    counts.total,
+                    counts.todo,
+                    counts.doing,
+                    counts.done,
+                    counts.verified,
+                    counts.dropped
+                );
+            }
+            out.push('\n');
+        }
+        out
+    }
 }
 
 fn quoted(text: &str) -> String {

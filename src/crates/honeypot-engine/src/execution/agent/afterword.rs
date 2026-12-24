@@ -27,7 +27,7 @@ use crate::turns::Outgoing;
 use crate::execution::ctx::{ExecutionCtx, NewAgent, Scope, Talk};
 use crate::execution::launch::journal_events;
 use crate::execution::restart::{self, Saved};
-use crate::execution::team::{Crew, Grant};
+use crate::execution::team::{Crew, Grant, Needs};
 use crate::execution::{Engine, TaskSpec};
 
 use super::opening::{Next, Opening};
@@ -112,6 +112,7 @@ impl Engine {
         agent: &str,
         message: &UserMessage,
     ) -> Result<Left, EngineError> {
+        let _guard = lock(&self.services.reopening);
         if self.services.execution(execution).is_some() {
             return Ok(Left::Alone);
         }
@@ -187,6 +188,8 @@ impl Engine {
         if !path.exists() {
             return Err(EngineError::UnknownExecution(execution.clone()));
         }
+        // Until the run is in memory. Not longer: the end of a talk may take it too.
+        let guard = lock(&self.services.reopening);
         let agents = restart::fold(&journal_events(&path)?);
         let saved = agents
             .iter()
@@ -210,6 +213,7 @@ impl Engine {
         let Some(talk) = Talk::open(&ctx, &saved.id, before) else {
             return Ok(None);
         };
+        drop(guard);
         let (run, session) = revive(&ctx, &agents, saved)?;
         hold_messages(&ctx, &run);
         let sent = ctx.send_human_message(agent, message, Actor::Human, false)?;
@@ -348,11 +352,11 @@ fn revive(
         id: saved.id.clone(),
         slot,
         team,
+        prompt: build_prompt(ctx, &scope, &agent, &inputs, &[], saved.prompt.as_deref()),
         agent,
         step: saved.step.clone(),
         role: saved.role,
         workdir,
-        prompt: build_prompt(ctx, &scope, &inputs, &[], saved.prompt.as_deref()),
         outputs: Vec::new(),
         reminder: Reminder::default(),
         restart: None,
@@ -392,6 +396,7 @@ fn bring_back(
         bounded_by: None,
         key: None,
         prompt: None,
+        needs: Needs::default(),
         saved: Some(&root),
     })?;
     restart::restore_team(

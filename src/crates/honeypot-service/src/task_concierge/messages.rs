@@ -1,6 +1,8 @@
 //! What became of each message of the human during a wake-up. Handling one says nothing of the
 //! others: those left go to the agent in charge.
 
+use jiff::Timestamp;
+
 /// A message of the human the concierge has to sort.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct HumanMessage {
@@ -9,6 +11,8 @@ pub(super) struct HumanMessage {
     /// Its id in the journal of the task.
     pub id: String,
     pub text: String,
+    /// When the human wrote it.
+    pub at: Timestamp,
     outcome: Outcome,
 }
 
@@ -32,15 +36,16 @@ pub(super) enum By {
 pub(super) struct Messages(Vec<HumanMessage>);
 
 impl Messages {
-    /// `messages`: their ids and texts, oldest first.
-    pub fn new(messages: impl IntoIterator<Item = (String, String)>) -> Self {
+    /// `messages`: their ids, texts and times, oldest first.
+    pub fn new(messages: impl IntoIterator<Item = (String, String, Timestamp)>) -> Self {
         let named = messages.into_iter().enumerate();
         Self(
             named
-                .map(|(n, (id, text))| HumanMessage {
+                .map(|(n, (id, text, at))| HumanMessage {
                     label: format!("M{}", n + 1),
                     id,
                     text,
+                    at,
                     outcome: Outcome::Open,
                 })
                 .collect(),
@@ -82,14 +87,22 @@ impl Messages {
         names.iter().map(find).collect()
     }
 
-    /// The words of the concierge about these went out.
-    pub fn done(&mut self, which: &[usize], by: By) {
+    /// The words of the concierge about these went out. Returns the ids of those it settles.
+    pub fn done(&mut self, which: &[usize], by: By) -> Vec<String> {
+        let mut settled = Vec::new();
         for n in which {
-            let outcome = &mut self.0[*n].outcome;
-            if by == By::Forward || *outcome == Outcome::Open {
-                *outcome = Outcome::Handled;
+            let message = &mut self.0[*n];
+            let settles = match message.outcome {
+                Outcome::Open => true,
+                Outcome::Refused => by == By::Forward,
+                Outcome::Handled => false,
+            };
+            if settles {
+                message.outcome = Outcome::Handled;
+                settled.push(message.id.clone());
             }
         }
+        settled
     }
 
     /// The agent did not take these.
@@ -113,7 +126,13 @@ mod tests {
     use super::*;
 
     fn messages(count: usize) -> Messages {
-        Messages::new((1..=count).map(|n| (format!("id-{n}"), format!("text {n}"))))
+        Messages::new((1..=count).map(|n| {
+            (
+                format!("id-{n}"),
+                format!("text {n}"),
+                Timestamp::UNIX_EPOCH,
+            )
+        }))
     }
 
     fn left(messages: Messages) -> Vec<String> {
@@ -125,7 +144,9 @@ mod tests {
         let mut m = messages(3);
         assert_eq!(m.label_of("id-2"), Some("M2"));
         let second = m.named(Some(&["m2".to_owned()]), false).unwrap();
-        m.done(&second, By::Reply);
+        assert_eq!(m.done(&second, By::Reply), ["id-2"]);
+        // Settled once.
+        assert!(m.done(&second, By::Forward).is_empty());
         assert_eq!(left(m), ["id-1", "id-3"]);
     }
 

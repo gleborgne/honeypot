@@ -231,6 +231,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::WorktreeIntegrated { .. }
         | ExecutionEvent::AgentMailSent(_)
         | ExecutionEvent::AgentMailSettled { .. }
+        | ExecutionEvent::AgentMailOverdue { .. }
         | ExecutionEvent::AgentRegistered { .. }
         | ExecutionEvent::AgentStatusChanged { .. }
         | ExecutionEvent::AgentProgress { .. }
@@ -245,6 +246,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::ConversationCompacted { .. }
         | ExecutionEvent::AgentSignedOut { .. }
         | ExecutionEvent::AgentImages { .. }
+        | ExecutionEvent::TaskUpdate(_)
         | ExecutionEvent::AgentTurnCompleted { .. } => {
             return None;
         }

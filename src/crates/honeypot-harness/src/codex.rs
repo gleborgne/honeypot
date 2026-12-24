@@ -44,11 +44,11 @@ mod session;
 mod turns;
 
 use async_trait::async_trait;
-use honeypot_core::{HarnessKind, SessionControls, SlashCommand};
+use honeypot_core::{HarnessKind, SessionControls, SlashCommand, ToolSelection};
 
 use self::session::CodexSession;
 use crate::commands::{Question, within_time};
-use crate::{Harness, HarnessError, HarnessSession, SessionSpec, json_rpc};
+use crate::{Harness, HarnessError, HarnessSession, OwnMeans, SessionSpec, json_rpc};
 
 /// Harness that launches `codex app-server`.
 #[derive(Debug, Clone)]
@@ -88,6 +88,14 @@ impl CodexHarness {
 impl Harness for CodexHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Codex
+    }
+
+    fn own_means(&self, _tools: &ToolSelection) -> OwnMeans {
+        // Its plan is a tool of its own, that no setting takes away.
+        OwnMeans {
+            plan: true,
+            permissions: true,
+        }
     }
 
     fn controls(&self) -> SessionControls {

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::{
     Desk, MAX_ACTIONS, MAX_RESULT_CHARS, MAX_TEXT_BYTES, MIN_QUOTE_CHARS, News, WAKE_PREFIX, Wake,
-    agent_named, human_texts, messages::By, release, say,
+    agent_named, human_texts, messages::By, release, say, settle,
 };
 
 pub fn is_wake(wake: &str) -> bool {
@@ -155,7 +155,9 @@ fn handling(
     let wake = count_action(Some(wake))?;
     match send() {
         Ok(()) => {
-            wake.messages.done(&which, by);
+            for id in wake.messages.done(&which, by) {
+                settle(core, task, id);
+            }
             Ok(json!({ "ok": true }))
         }
         Err(e) => {

@@ -71,6 +71,40 @@ pub fn stall_sentence(rule: StallRule, details: &StallDetails) -> String {
     stall_sentence_with(&honeypot_i18n::translate, rule, details)
 }
 
+/// The alerts of one task in one line: how many there are when there are several, then the first.
+/// The number comes first: the end of a long sentence is cut on the board.
+pub fn stalls_sentence(inbox: &[&Decision]) -> Option<String> {
+    let mut alerts = inbox.iter().filter_map(|d| match &d.body {
+        DecisionBody::StuckAlert { rule, details, .. } => Some(stall_sentence(*rule, details)),
+        _ => None,
+    });
+    let first = alerts.next()?;
+    match alerts.count() {
+        0 => Some(first),
+        others => {
+            let count = honeypot_i18n::trn("ui.stall.count", others + 1);
+            Some(format!("{count} · {first}"))
+        }
+    }
+}
+
+/// What each card shows, in order. The alerts of one task share a card, at the place of the
+/// first: they are often the same trouble seen from several agents.
+pub fn decisions_by_card(decisions: &[Decision]) -> Vec<Vec<Decision>> {
+    let is_alert = |d: &Decision| matches!(d.body, DecisionBody::StuckAlert { .. });
+    let mut cards: Vec<Vec<Decision>> = Vec::new();
+    for decision in decisions {
+        let of_task = cards
+            .iter_mut()
+            .find(|card| is_alert(&card[0]) && card[0].task == decision.task);
+        match of_task {
+            Some(card) if is_alert(decision) => card.push(decision.clone()),
+            _ => cards.push(vec![decision.clone()]),
+        }
+    }
+    cards
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecisionKind {
     Permission,

@@ -1,7 +1,9 @@
 //! Permission requests and `ask_human`.
 
 use crate::common::*;
-use honeypot_core::{ExecutionEvent, ExecutionStatus, HumanAnswer, HumanRequestKind};
+use honeypot_core::{
+    ExecutionEvent, ExecutionStatus, HumanAnswer, HumanRequestKind, TaskUpdateKind,
+};
 use honeypot_engine::WorkspaceMode;
 
 use crate::engine::approve;
@@ -24,8 +26,12 @@ turns:
       - { type: permission_requested, request_id: p1, tool: Bash, input: { command: "npm test" } }
       - { type: tool_call, id: a1, name: ask_human, input: { question: "Which port?" } }
       - { type: tool_call, id: s1, name: write_note, input: { topic: api, text: "Port 8080." } }
+      - { type: tool_call, id: s2, name: write_note, input: { topic: api, text: "The API answers.", for_human: milestone } }
+      - { type: tool_call, id: s3, name: write_note, input: { topic: api, text: "@LONG@", for_human: warning } }
       - { type: message, text: "OK" }
-"#,
+"#
+        .replace("@LONG@", &"too long ".repeat(100))
+        .as_str(),
     );
     let mut rx = f.engine.subscribe();
     let handle = f.start("perms", WorkspaceMode::CurrentBranch);
@@ -60,6 +66,22 @@ turns:
     let task = f.execution_dir(&id).join("../..");
     let notes = std::fs::read_to_string(task.join("notes/api.md")).unwrap();
     assert!(notes.starts_with("**dev-1, ") && notes.contains("Port 8080."));
+    // The one for the human is in the notes too, and in the journal.
+    assert!(notes.contains("The API answers.") && !notes.contains("too long"));
+    let told: Vec<_> = f
+        .journal(&id)
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ExecutionEvent::TaskUpdate(update) => Some((update.kind, update.agent, update.text)),
+            _ => None,
+        })
+        .collect();
+    let update = (
+        TaskUpdateKind::Milestone,
+        "dev-1".into(),
+        "The API answers.".into(),
+    );
+    assert_eq!(told, [update]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

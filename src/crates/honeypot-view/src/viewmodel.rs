@@ -28,8 +28,8 @@ pub use composer::{
     MAX_IMAGE_BYTES, MAX_IMAGES, attach_image, can_send, message_hint, pasted_image_name,
 };
 pub use decisions::{
-    Choice, DecisionKind, choice_style, decision_choices, decision_kind, stall_sentence,
-    stall_sentence_with,
+    Choice, DecisionKind, choice_style, decision_choices, decision_kind, decisions_by_card,
+    stall_sentence, stall_sentence_with, stalls_sentence,
 };
 pub use diff::{change_text, diff_colors, diff_sign, diff_totals, flatten_diff};
 pub use honeypot_client::facts::*;

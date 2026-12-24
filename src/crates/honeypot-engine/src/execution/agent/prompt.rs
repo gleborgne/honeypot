@@ -1,11 +1,13 @@
 //! The prompt of an agent.
 
 use honeypot_config::model::ActionKind;
-use honeypot_config::resolve::ResolvedStep;
+use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 
 use crate::artifacts::{HUMAN_FEEDBACK_MD, TASK_MD};
 
 use crate::execution::ctx::{ExecutionCtx, Scope};
+
+use super::toolset::shows_its_plan;
 
 /// Told to every agent of a recipe that ends with a push or a pull request: only the commits
 /// leave the machine.
@@ -28,6 +30,7 @@ fn publishes(steps: &[ResolvedStep]) -> bool {
 pub(super) fn build_prompt(
     ctx: &ExecutionCtx,
     scope: &Scope,
+    agent: &ResolvedAgent,
     inputs: &[String],
     outputs: &[String],
     extra: Option<&str>,
@@ -92,7 +95,7 @@ pub(super) fn build_prompt(
         out.push_str(COMMIT_NOTE);
         out.push_str("\n\n");
     }
-    out.push_str(&ctx.documents_prompt());
+    out.push_str(&ctx.documents_prompt(shows_its_plan(ctx, agent)));
     if let Some(extra) = extra {
         out.push_str(extra.trim_end());
         out.push('\n');

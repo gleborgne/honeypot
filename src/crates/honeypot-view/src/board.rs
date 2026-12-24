@@ -251,12 +251,7 @@ fn row(
         .filter(|d| needs_you(d, now))
         .collect();
     yours.sort_by_key(|d| (!d.overdue, std::cmp::Reverse(d.minutes_ago)));
-    let stall = asked.iter().find_map(|d| match &d.body {
-        DecisionBody::StuckAlert { rule, details, .. } => {
-            Some(viewmodel::stall_sentence(*rule, details))
-        }
-        _ => None,
-    });
+    let stall = viewmodel::stalls_sentence(&asked);
     let held = asked
         .iter()
         .any(|d| d.concierge_until.is_some_and(|until| until > now));

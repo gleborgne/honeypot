@@ -10,6 +10,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 
+use crate::task_concierge::facts;
+
 use super::{
     ARTIFACT_MAX_BYTES, EXCERPT_CHARS, EXECUTIONS_IN_DIGEST, LOG_DEFAULT_EVENTS, LOG_MAX_EVENTS,
     OVERVIEW_MAX_FINISHED, OVERVIEW_MAX_TASKS, excerpt, head_bytes,
@@ -43,8 +45,17 @@ fn project_key(record: &TaskRecord) -> &str {
     record.main_project().map_or(NO_PROJECT, |p| p.as_str())
 }
 
+/// How much a card says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Detail {
+    /// One of many.
+    Overview,
+    /// The only one: what was seen of each agent too.
+    Agents,
+}
+
 /// The card of one task: where it stands, what waits, what is stuck.
-fn task_card(core: &Core, task: &TaskId, now: Timestamp) -> Value {
+fn task_card(core: &Core, task: &TaskId, now: Timestamp, detail: Detail) -> Value {
     let board = core.board();
     let Some(record) = board.tasks.get(task) else {
         return Value::Null;
@@ -109,6 +120,20 @@ fn task_card(core: &Core, task: &TaskId, now: Timestamp) -> Value {
             }
         }
     }
+    let mut agents: Vec<Value> = Vec::new();
+    for (id, st) in &active {
+        let live = st.agents.values().filter(|a| a.status.is_live()).count();
+        if live == 0 || st.is_finished() {
+            continue;
+        }
+        let mut run = json!({ "execution": id, "live": live });
+        if detail == Detail::Agents {
+            let (seen, more) = facts::seen(st, now);
+            run["seen"] = json!(seen);
+            run["not_shown"] = json!(more);
+        }
+        agents.push(run);
+    }
     let (loop_turns, last_error) = state.as_ref().map_or((None, None), loop_and_error);
     json!({
         "project": project,
@@ -128,6 +153,7 @@ fn task_card(core: &Core, task: &TaskId, now: Timestamp) -> Value {
         "minutes_since_activity": last_activity.map(|t| minutes_between(t, now)),
         "pending_decisions": pending,
         "stall_alerts": alerts,
+        "agents": agents,
         "loop_turns": loop_turns,
         "last_error": last_error,
         "summary_path": leading.and_then(|e| crate::api::summary_path(core, e)),
@@ -188,7 +214,7 @@ pub(super) fn overview(core: &Core, since: Timestamp) -> Value {
             if record.is_closed() {
                 continue;
             }
-            let card = task_card(core, task, now);
+            let card = task_card(core, task, now, Detail::Overview);
             let family: StateFamily =
                 serde_json::from_value(card["family"].clone()).unwrap_or(StateFamily::Waiting);
             if family == StateFamily::Done {
@@ -251,7 +277,7 @@ pub(super) fn task_digest(
         .get(&task)
         .ok_or_else(|| ConciergeToolError::NotFound(format!("task {project}/{task}")))?;
     let now = core.now();
-    let mut card = task_card(core, &task, now);
+    let mut card = task_card(core, &task, now, Detail::Agents);
     let executions: Vec<Value> = record
         .executions
         .iter()

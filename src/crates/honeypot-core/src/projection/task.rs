@@ -30,6 +30,17 @@ pub struct TaskState {
     pub deleting: bool,
     /// What its agents and the human published, by name.
     pub documents: BTreeMap<String, DocumentRecord>,
+    /// What the human wrote to the task and nobody took yet, oldest first.
+    #[serde(default)]
+    pub to_sort: Vec<UnsortedMessage>,
+}
+
+/// A message of the human the concierge has not settled yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnsortedMessage {
+    pub id: String,
+    pub text: String,
+    pub at: Timestamp,
 }
 
 /// A task proposed by an agent, not yet accepted or dismissed.
@@ -359,7 +370,19 @@ impl Projection for TaskState {
                     record.updated_at = ts;
                 }
             }
-            TaskEvent::Retired {} | TaskEvent::MessagePosted { .. } => {}
+            TaskEvent::Retired {} => {}
+            TaskEvent::MessagePosted {
+                id, text, to_sort, ..
+            } => {
+                if *to_sort {
+                    self.to_sort.push(UnsortedMessage {
+                        id: id.clone(),
+                        text: text.clone(),
+                        at: ts,
+                    });
+                }
+            }
+            TaskEvent::MessageSettled { id } => self.to_sort.retain(|m| m.id != *id),
             TaskEvent::StallAlertDismissed { execution, alert } => {
                 self.dismissed_alerts
                     .entry(execution.clone())
@@ -461,6 +484,29 @@ mod tests {
         .record
         .unwrap();
         assert_eq!(record.main_project(), None);
+    }
+
+    #[test]
+    fn a_message_waits_until_it_is_settled() {
+        let written = |id: &str, to_sort| TaskEvent::MessagePosted {
+            id: id.into(),
+            by: Actor::Human,
+            text: format!("text of {id}"),
+            to_sort,
+        };
+        let mut events = vec![
+            created(),
+            written("m1", true),
+            written("old", false),
+            written("m2", true),
+        ];
+        let waiting = |events: &[TaskEvent]| -> Vec<String> {
+            let state = replay(events.to_vec());
+            state.to_sort.into_iter().map(|m| m.id).collect()
+        };
+        assert_eq!(waiting(&events), ["m1", "m2"]);
+        events.push(TaskEvent::MessageSettled { id: "m1".into() });
+        assert_eq!(waiting(&events), ["m2"]);
     }
 
     #[test]

@@ -41,7 +41,9 @@ use serde_json::{Map, Value, json};
 use crate::acp::tool_names::{is_honeypot_tool, mcp_tool, server_names};
 use crate::acp::{self, AcpOptions, ResumeMethod, ToolTranslator};
 use crate::commands::Question;
-use crate::{Harness, HarnessError, HarnessSession, SessionSpec, install_skills, instructions};
+use crate::{
+    Harness, HarnessError, HarnessSession, OwnMeans, SessionSpec, install_skills, instructions,
+};
 
 const AGENT_NAME: &str = "honeypot-agent";
 
@@ -207,6 +209,14 @@ fn options(spec: &SessionSpec) -> AcpOptions {
 impl Harness for OpencodeHarness {
     fn kind(&self) -> HarnessKind {
         HarnessKind::Opencode
+    }
+
+    fn own_means(&self, _tools: &ToolSelection) -> OwnMeans {
+        // Nothing says that it gives a plan.
+        OwnMeans {
+            plan: false,
+            permissions: true,
+        }
     }
 
     fn controls(&self) -> SessionControls {

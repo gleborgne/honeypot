@@ -6,12 +6,14 @@ use jiff::Timestamp;
 
 use crate::concierge::excerpt;
 
+/// Agents described in the card of one task; the others are counted.
+const MAX_AGENTS: usize = 8;
 /// Running actions named for one agent; the others are counted.
 const MAX_ACTIONS: usize = 3;
 const TARGET_CHARS: usize = 100;
 
 /// "running Bash `npm run build` for 4 min; last sign 1 min ago". `None`: nothing to say.
-pub(super) fn facts(state: &ExecutionState, agent: &str, now: Timestamp) -> Option<String> {
+pub(crate) fn facts(state: &ExecutionState, agent: &str, now: Timestamp) -> Option<String> {
     let track = state.agents.get(agent)?;
     let requests = state.requests_to(agent);
     if !track.status.is_live() || state.is_finished() {
@@ -50,6 +52,17 @@ pub(super) fn facts(state: &ExecutionState, agent: &str, now: Timestamp) -> Opti
             requests.waiting
         ));
     }
+    if requests.overdue > 0 {
+        out.push(format!(
+            "{} request(s) of other agents without an answer in time",
+            requests.overdue
+        ));
+    }
+    if let Some(file) = state.shared_files(agent).first() {
+        let others = file.agents.join(", ");
+        let path = quoted(&file.path);
+        out.push(format!("changes {path} at the same time as {others}"));
+    }
     out.push(match pulse.seen_at {
         Some(at) => format!("last sign {} ago", ago(at)),
         None => "no sign yet".to_owned(),
@@ -58,6 +71,32 @@ pub(super) fn facts(state: &ExecutionState, agent: &str, now: Timestamp) -> Opti
         out.push("its harness does not say when an action ends".to_owned());
     }
     Some(out.join("; "))
+}
+
+/// What was seen of the agents of a live run, for the digest: those that wait first, since a
+/// person may have to act, then the ones seen last. And how many are left out.
+pub(crate) fn seen(state: &ExecutionState, now: Timestamp) -> (Vec<String>, usize) {
+    let mut live: Vec<_> = state
+        .agents
+        .iter()
+        .filter(|(_, track)| track.status.is_live() && !state.is_finished())
+        .map(|(id, track)| {
+            let rank = match state.agent_wait(id).map(|w| w.reason) {
+                Some(WaitReason::Human | WaitReason::Permission | WaitReason::SignIn) => 0,
+                Some(_) => 2,
+                None => 1,
+            };
+            (rank, std::cmp::Reverse(track.pulse.seen_at), id)
+        })
+        .collect();
+    live.sort();
+    let more = live.len().saturating_sub(MAX_AGENTS);
+    let lines = live.iter().take(MAX_AGENTS).filter_map(|(_, _, id)| {
+        let name = state.agents[*id].label.as_deref();
+        let name = name.map_or_else(String::new, |l| format!(" ({})", excerpt(l, 60)));
+        Some(format!("{id}{name}: {}", facts(state, id, now)?))
+    });
+    (lines.collect(), more)
 }
 
 fn minutes(at: Timestamp, now: Timestamp) -> String {
@@ -137,6 +176,7 @@ mod tests {
             text: "Which port?".into(),
             needs_reply: true,
             reply_to: None,
+            deadline: None,
         }))
     }
 
@@ -154,6 +194,40 @@ mod tests {
             facts,
             "running Bash `npm run 'build'` for 7 min; 1 request(s) of other agents wait for it; \
              last sign 7 min ago"
+        );
+    }
+
+    #[test]
+    fn the_digest_reads_the_agents_that_wait_for_the_human_first() {
+        let mut events = started();
+        for n in 2..=12 {
+            let agent = format!("dev-{n}");
+            events.push(json!({ "type": "agent_registered", "step": "work", "agent": agent, "name": "dev", "role": "sub_agent" }));
+            events.push(json!({ "type": "agent_status_changed", "step": "work", "agent": agent, "status": "running" }));
+        }
+        events.push(json!({ "type": "human_requested", "request": "q1", "step": "work", "kind": "ask_human", "prompt": "Which one?", "agent": "dev-7" }));
+        events.push(json!({ "type": "agent_status_changed", "step": "work", "agent": "dev-3", "status": "succeeded" }));
+        let (lines, more) = seen(&state(events), at(40));
+        assert_eq!((lines.len(), more), (MAX_AGENTS, 3));
+        assert!(
+            lines[0].starts_with("dev-7: waits for the answer to its question"),
+            "{lines:?}"
+        );
+        assert!(!lines.iter().any(|l| l.starts_with("dev-3:")), "{lines:?}");
+    }
+
+    #[test]
+    fn two_agents_on_one_file_are_told_to_the_concierge() {
+        let mut events = started();
+        events.push(json!({ "type": "agent_registered", "step": "work", "agent": "dev-2", "name": "dev", "role": "sub_agent" }));
+        events.push(json!({ "type": "agent_status_changed", "step": "work", "agent": "dev-2", "status": "running" }));
+        for agent in ["dev-1", "dev-2"] {
+            events.push(json!({ "type": "tool_call", "step": "work", "agent": agent, "tool": "Edit", "input": { "file_path": "src/a.rs" }, "call_id": agent }));
+        }
+        let facts = facts(&state(events), "dev-1", at(9)).unwrap();
+        assert!(
+            facts.contains("changes `src/a.rs` at the same time as dev-2"),
+            "{facts}"
         );
     }
 

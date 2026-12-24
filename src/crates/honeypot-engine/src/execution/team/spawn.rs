@@ -12,7 +12,7 @@ use crate::execution::agent::run_sub_agent;
 use crate::execution::ctx::{ExecutionCtx, NewAgent, Scope};
 use crate::execution::worktrees::{self, Naming, NewWorktree, Place};
 
-use super::{Crew, Ending, MAX_DEPTH, MAX_SUB_AGENTS, Team};
+use super::{Crew, Ending, MAX_DEPTH, MAX_SUB_AGENTS, Needs, Team};
 
 /// What `spawn_agent` asks for.
 #[derive(Debug, Clone, Default)]
@@ -27,8 +27,7 @@ pub(crate) struct SpawnSpec {
     pub worktree: Option<String>,
     /// Items of the documents it is put in charge of.
     pub items: Vec<ItemKey>,
-    /// The caller can finish without it: its failure is not urgent.
-    pub optional: bool,
+    pub needs: Needs,
 }
 
 /// What `spawn` did.
@@ -270,6 +269,7 @@ fn start(
         bounded_by: (!free).then(|| parent.clone()),
         key: key.clone(),
         prompt: Some(prompt.clone()),
+        needs: spec.needs,
         saved: None,
     })?;
     let id = registered.id.clone();
@@ -292,7 +292,7 @@ fn start(
         Arc::clone(&team),
         None,
     );
-    team.add(id.clone(), key, ending, task, false, spec.optional);
+    team.add(id.clone(), key, ending, task, false, spec.needs);
     Ok(Spawned {
         agent: id,
         existing: false,

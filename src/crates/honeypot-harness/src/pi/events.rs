@@ -96,6 +96,9 @@ impl PiSession {
             *total = TokenUsage {
                 input_tokens: total.input_tokens + read,
                 output_tokens: total.output_tokens + used("output"),
+                cached_input_tokens: Some(
+                    total.cached_input_tokens.unwrap_or(0) + used("cacheRead"),
+                ),
             };
             self.events.push_back(HarnessEvent::ContextUse {
                 context: ContextUse {
