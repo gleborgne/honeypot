@@ -1,6 +1,7 @@
 //! HoneyPot central service (spec §3).
 //!
-//! Separate process: tasks keep running when the desktop app is closed.
+//! Separate process: tasks keep running when the window of the desktop app is closed. A service
+//! the app started stops when the person quits the app; one started apart goes on.
 //! The desktop app, the CLI and the mobile web app are only clients of this API.
 //!
 //! Security (§12): authentication is mandatory, even on `localhost`.
@@ -23,6 +24,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use axum::{Json, Router, middleware, routing::get};
+use honeypot_store::MachineIdentity;
 use serde_json::json;
 use tokio::task::JoinHandle;
 
@@ -42,6 +44,8 @@ pub struct AppState {
     /// Where the loaded root folder comes from (`GET /settings`).
     pub root_source: RootSource,
     pub sign_in: Arc<SignInDesk>,
+    /// Who this machine is (`GET /info`).
+    pub machine: Arc<MachineIdentity>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -70,12 +74,13 @@ pub struct RunningService {
 }
 
 impl RunningService {
-    /// Waits for Ctrl+C or a shutdown asked through the API (`POST /shutdown`, used by the
+    /// Waits for Ctrl+C, the stop signal of the system or a shutdown asked through the API (`POST /shutdown`, used by the
     /// desktop app to restart the service on another root folder).
     pub async fn wait_for_stop(&self) {
         let mut stop = self.core.subscribe_shutdown();
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
+            _ = terminated() => {}
             _ = stop.wait_for(|stopped| *stopped) => {}
         }
     }
@@ -93,6 +98,22 @@ impl RunningService {
             .context("snapshot task")?;
         Ok(())
     }
+}
+
+/// `SIGTERM`: how systemd, launchd and `kill` ask a program to stop. Never ends elsewhere.
+async fn terminated() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut stop) => {
+                stop.recv().await;
+                return;
+            }
+            Err(e) => tracing::warn!(error = %e, "cannot listen to SIGTERM"),
+        }
+    }
+    std::future::pending().await
 }
 
 pub struct Service;
@@ -126,6 +147,17 @@ impl Service {
             .await
             .with_context(|| format!("listening on {addr}"))?;
         let addr = listener.local_addr()?;
+
+        // After the port: a second service on this data folder has already given up.
+        let machine = {
+            let layout = layout.clone();
+            tokio::task::spawn_blocking(move || {
+                MachineIdentity::load_or_create(&layout, platform::host_name)
+            })
+            .await
+            .context("machine identity task")?
+            .context("reading the identity of the machine")?
+        };
 
         let core = {
             let layout = layout.clone();
@@ -178,6 +210,7 @@ impl Service {
             api_token: Arc::from(token.as_str()),
             root_source,
             sign_in: Arc::clone(&sign_in),
+            machine: Arc::new(machine),
         };
         let mut stop = core.subscribe_shutdown();
         let server = tokio::spawn(async move {

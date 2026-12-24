@@ -17,6 +17,7 @@ mod error_codes;
 mod groups;
 mod launch_preview;
 mod lifecycle;
+mod machine;
 mod messages;
 mod places;
 mod proposals;

@@ -8,6 +8,8 @@
 //! a crash ("zéro processus orphelin"). Its output goes to `<data>/logs/service.log`; the last
 //! lines explain a failed start.
 //!
+//! With `--url`, the app is only attached to a service: see [`attached`].
+//!
 //! No UI here: the shell reads [`Supervisor::state`] on each tick and draws it.
 
 use std::collections::VecDeque;
@@ -22,6 +24,9 @@ use honeypot_store::{DataLayout, MachineSettings};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
 use honeypot_client::http::{DEFAULT_PORT, ServiceAddress};
+use honeypot_client::machine::MachineInfo;
+
+mod attached;
 
 /// Longest wait for a started service to answer.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
@@ -62,8 +67,14 @@ pub enum Failure {
     Timeout,
     /// A service that answered stopped answering.
     Lost,
-    /// The address is not on this machine: the app cannot start a service there.
-    Remote(String),
+    /// Attached: no HoneyPot service answers at this address.
+    Unreachable(String),
+    /// Attached: the service does not know the key of `--token`.
+    KeyRefused,
+    /// Attached: the service (its version) is older than the app, and must be updated.
+    ServiceTooOld(String),
+    /// Attached: the service (its version) is newer than the app.
+    AppTooOld(String),
     /// A running service did not stop for a restart.
     StopRefused,
     /// A service answers, but refuses the app's token: it runs on another data folder.
@@ -79,6 +90,8 @@ pub enum Cause {
     ServiceNotFound,
     /// The service refuses the app's token.
     TokenRefused,
+    /// The service the app is attached to cannot be used now.
+    Attached,
     /// Anything else: the screen gives the detail and the log.
     Other,
 }
@@ -89,6 +102,10 @@ impl Failure {
             Self::Exited(output) if port_in_use(output) => Cause::PortBusy,
             Self::NoBinary => Cause::ServiceNotFound,
             Self::TokenRefused => Cause::TokenRefused,
+            Self::Unreachable(_)
+            | Self::KeyRefused
+            | Self::ServiceTooOld(_)
+            | Self::AppTooOld(_) => Cause::Attached,
             _ => Cause::Other,
         }
     }
@@ -122,6 +139,10 @@ pub struct Supervisor {
 
 struct Inner {
     state: Mutex<ServiceState>,
+    /// The app only connects to this service (`attached.rs`).
+    attached: bool,
+    /// The machine of an attached service.
+    machine: Mutex<Option<MachineInfo>>,
     /// `None` for a fixed state (mock mode, `--screen` previews).
     live: Option<Live>,
 }
@@ -137,9 +158,25 @@ struct Live {
     busy: AtomicBool,
 }
 
+impl Live {
+    fn token(&self) -> String {
+        let fixed = self.address.token.clone();
+        fixed.unwrap_or_else(|| read_token(self.address.token_file.as_deref()))
+    }
+}
+
 impl Supervisor {
     /// The real supervisor of the service at `address`, with the data folder `layout`.
     pub fn new(address: ServiceAddress, layout: Option<DataLayout>) -> Self {
+        Self::watching(address, layout, false)
+    }
+
+    /// Only connects to the service at `address`: never starts, restarts or stops it.
+    pub fn attached(address: ServiceAddress) -> Self {
+        Self::watching(address, None, true)
+    }
+
+    fn watching(address: ServiceAddress, layout: Option<DataLayout>, attached: bool) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("honeypot-supervisor")
@@ -155,6 +192,8 @@ impl Supervisor {
         let supervisor = Self {
             inner: Arc::new(Inner {
                 state: Mutex::new(ServiceState::Connecting),
+                attached,
+                machine: Mutex::new(None),
                 live: Some(Live {
                     address,
                     layout,
@@ -170,11 +209,14 @@ impl Supervisor {
         supervisor
     }
 
-    /// A supervisor that only shows `state` (mock mode). A start makes it `Running`.
-    pub fn fixed(state: ServiceState) -> Self {
+    /// A supervisor that only shows `state` (mock mode), attached to `machine` when there is one.
+    /// A start makes it `Running`.
+    pub fn fixed(state: ServiceState, machine: Option<MachineInfo>) -> Self {
         Self {
             inner: Arc::new(Inner {
                 state: Mutex::new(state),
+                attached: machine.is_some(),
+                machine: Mutex::new(machine),
                 live: None,
             }),
         }
@@ -204,8 +246,12 @@ impl Supervisor {
     }
 
     /// Stops the service (`POST /shutdown`), then starts it again: after a change of root
-    /// folder. A service started from a terminal stops too, and comes back as a child.
+    /// folder. A service started from a terminal stops too, and comes back as a child. An
+    /// attached service is left alone.
     pub fn restart(&self) {
+        if self.is_attached() {
+            return;
+        }
         self.in_background(|this, live| {
             if this.stop_now(live) {
                 this.ensure_running(live);
@@ -231,7 +277,8 @@ impl Supervisor {
 
     fn in_background(&self, job: impl FnOnce(&Self, &Live) + Send + 'static) {
         let Some(live) = &self.inner.live else {
-            self.set(ServiceState::Running { managed: true });
+            let managed = !self.is_attached();
+            self.set(ServiceState::Running { managed });
             return;
         };
         if live.busy.swap(true, Ordering::SeqCst) {
@@ -261,11 +308,7 @@ impl Supervisor {
     /// `false` only when the service answers 401 to the app's token (any other answer, or no
     /// answer, is left to the client).
     fn token_accepted(&self, live: &Live) -> bool {
-        let token = live
-            .address
-            .token
-            .clone()
-            .unwrap_or_else(|| read_token(live.address.token_file.as_deref()));
+        let token = live.token();
         let url = format!("{}/api/v1/settings", live.address.base_url);
         live.runtime.block_on(async {
             match live.http.get(&url).bearer_auth(token).send().await {
@@ -276,6 +319,11 @@ impl Supervisor {
     }
 
     fn ensure_running(&self, live: &Live) {
+        if self.is_attached() {
+            let state = self.look(live);
+            self.set(state);
+            return;
+        }
         if self.healthy(live) {
             // A service started elsewhere (another data folder) may not know the app's token.
             if !self.token_accepted(live) {
@@ -287,9 +335,9 @@ impl Supervisor {
             return;
         }
         let Some(port) = local_port(&live.address.base_url) else {
-            self.set(ServiceState::Failed(Failure::Remote(
-                live.address.base_url.clone(),
-            )));
+            // Not an address the app can start a service on.
+            let url = live.address.base_url.clone();
+            self.set(ServiceState::Failed(Failure::Unreachable(url)));
             return;
         };
         if !root_is_known(live.layout.as_ref()) {
@@ -360,11 +408,7 @@ impl Supervisor {
     /// service the app did not start is still answering.
     fn stop_now(&self, live: &Live) -> bool {
         if self.healthy(live) {
-            let token = live
-                .address
-                .token
-                .clone()
-                .unwrap_or_else(|| read_token(live.address.token_file.as_deref()));
+            let token = live.token();
             let url = format!("{}/api/v1/shutdown", live.address.base_url);
             let _ = live.runtime.block_on(
                 live.http
@@ -392,7 +436,8 @@ impl Supervisor {
         !self.healthy(live)
     }
 
-    /// Watches a running service: a service that stops answering is reported.
+    /// Watches a running service: a service that stops answering is reported. An attached one
+    /// is watched all the time, to come back by itself.
     fn spawn_watch(&self) {
         let this = self.clone();
         std::thread::Builder::new()
@@ -406,8 +451,20 @@ impl Supervisor {
                     };
                     let _guard = live.runtime.enter();
                     let running = matches!(this.state(), ServiceState::Running { .. });
-                    if !running || live.busy.load(Ordering::SeqCst) {
+                    if live.busy.load(Ordering::SeqCst) || (!running && !this.is_attached()) {
                         misses = 0;
+                        continue;
+                    }
+                    if this.is_attached() {
+                        let now = this.look(live);
+                        let silent = matches!(now, ServiceState::Failed(Failure::Unreachable(_)));
+                        misses = if silent { misses + 1 } else { 0 };
+                        // One lost answer is not a cut.
+                        if !(silent && running && misses < WATCH_MISSES)
+                            && !live.busy.load(Ordering::SeqCst)
+                        {
+                            this.set(now);
+                        }
                         continue;
                     }
                     if this.healthy(live) {
@@ -596,11 +653,12 @@ mod tests {
         assert_eq!(Failure::NoBinary.cause(), Cause::ServiceNotFound);
         assert_eq!(Failure::TokenRefused.cause(), Cause::TokenRefused);
         assert_eq!(Failure::Timeout.cause(), Cause::Other);
+        assert_eq!(Failure::KeyRefused.cause(), Cause::Attached);
     }
 
     #[test]
     fn a_fixed_supervisor_starts_at_once() {
-        let supervisor = Supervisor::fixed(ServiceState::NeedsRoot);
+        let supervisor = Supervisor::fixed(ServiceState::NeedsRoot, None);
         assert_eq!(supervisor.state(), ServiceState::NeedsRoot);
         supervisor.start();
         assert_eq!(supervisor.state(), ServiceState::Running { managed: true });

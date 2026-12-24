@@ -351,6 +351,12 @@ fn control_and_planning_routes() -> Router<AppState> {
 async fn info(State(state): State<AppState>) -> Json<serde_json::Value> {
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
+        "api": honeypot_core::API_VERSION,
+        "machine": {
+            "id": state.machine.id,
+            "name": state.machine.name,
+            "os": std::env::consts::OS,
+        },
         "data_dir": state.core.layout.root(),
         "root": state.core.root,
     }))

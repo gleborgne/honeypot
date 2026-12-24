@@ -25,6 +25,29 @@ pub fn warnings() -> &'static [&'static str] {
     })
 }
 
+/// The name of this computer, `HoneyPot` when the system does not say.
+pub fn host_name() -> String {
+    let from_env = || std::env::var("COMPUTERNAME").ok();
+    let from_file = || std::fs::read_to_string("/etc/hostname").ok();
+    let from_command = || {
+        let output = std::process::Command::new("hostname").output().ok()?;
+        String::from_utf8(output.stdout).ok()
+    };
+    let name = if cfg!(windows) {
+        from_env()
+    } else {
+        first_name(from_file()).or_else(from_command)
+    };
+    first_name(name).unwrap_or_else(|| "HoneyPot".to_owned())
+}
+
+/// The first part of a host name (`tower.local` gives `tower`), `None` when it is empty.
+fn first_name(full: Option<String>) -> Option<String> {
+    let full = full?;
+    let name = full.trim().split('.').next()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// `Some(true/false)` on Windows (missing value = `false`), `None` elsewhere or when
 /// the registry cannot be read.
 pub fn long_paths_enabled() -> Option<bool> {
@@ -66,6 +89,15 @@ fn parse_reg_dword(text: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_host_name_is_one_short_word() {
+        let first = |s: &str| first_name(Some(s.to_owned()));
+        assert_eq!(first("tower.local\n").as_deref(), Some("tower"));
+        assert_eq!(first("GLE-DESKTOP").as_deref(), Some("GLE-DESKTOP"));
+        assert_eq!(first(" \n"), None);
+        assert!(!host_name().is_empty());
+    }
 
     #[test]
     fn parses_reg_output() {

@@ -91,12 +91,18 @@ string_id!(
     DeviceId
 );
 
+string_id!(
+    /// Identifier of a machine that runs a service: made once, kept in its data folder.
+    MachineId
+);
+
 generated_id!(GroupId);
 generated_id!(TaskId);
 generated_id!(ExecutionId);
 generated_id!(ChatId);
 generated_id!(RequestId);
 generated_id!(DeviceId);
+generated_id!(MachineId);
 
 #[cfg(test)]
 mod tests {

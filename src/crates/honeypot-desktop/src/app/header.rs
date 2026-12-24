@@ -3,7 +3,7 @@
 use gpui_kit::*;
 
 use super::{NavTarget, Route, Shell};
-use crate::screens::new_task;
+use crate::screens::{new_task, onboarding};
 use crate::service_process::ServiceState;
 use crate::window_bar::{HEADER, bar, still};
 use honeypot_ui::components::*;
@@ -102,8 +102,8 @@ impl Shell {
                 ),
                 ServiceState::Connecting => (
                     theme::RUNNING,
-                    tr("ui.service.connecting"),
-                    tr("ui.service.connecting"),
+                    onboarding::connecting_text(self),
+                    onboarding::connecting_text(self),
                 ),
                 ServiceState::NeedsRoot => (
                     theme::ACCENT,
@@ -112,8 +112,8 @@ impl Shell {
                 ),
                 ServiceState::Failed(_) => (
                     theme::DANGER,
-                    tr("ui.service.stopped"),
-                    tr("ui.service.stopped"),
+                    onboarding::failed_text(self),
+                    onboarding::failed_text(self),
                 ),
             };
         let mut lines = vec![long];

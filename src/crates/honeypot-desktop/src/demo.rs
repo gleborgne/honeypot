@@ -17,6 +17,7 @@ use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
 use crate::service_process::{Failure, ServiceState};
 use crate::tool_setup::Stage;
+use honeypot_client::machine::MachineInfo;
 use honeypot_client::{HarnessHealth, LaunchOptions, ReleaseOutcome, ReleasedLine};
 use honeypot_ui::components::tooltip_body;
 use honeypot_ui::i18n::{tr, trf};
@@ -45,6 +46,10 @@ pub const STARTUP: &[&str] = &[
     "connection-failed-no-service",
     "connection-failed-token",
     "connection-failed-other",
+    "attached-unreachable",
+    "attached-key",
+    "attached-old-service",
+    "attached-old-app",
 ];
 
 /// What the mock shows for a `--screen`: the service state, and whether the first-launch guide
@@ -69,8 +74,21 @@ pub fn startup_service(screen: Option<&str>) -> (ServiceState, bool) {
         "connection-failed-other" => failed(Failure::Exited(
             "Invalid root folder: C:\\Users\\camille\\HoneyPot\\agents\\dev.yaml line 4: unknown harness `claud`".into(),
         )),
+        "attached-unreachable" => failed(Failure::Unreachable("http://127.0.0.1:7421".into())),
+        "attached-key" => failed(Failure::KeyRefused),
+        "attached-old-service" => failed(Failure::ServiceTooOld("0.1.0".into())),
+        "attached-old-app" => failed(Failure::AppTooOld("0.9.0".into())),
         _ => (ServiceState::Running { managed: false }, false),
     }
+}
+
+/// The other machine the mock is attached to, for the `attached-*` screens.
+pub fn attached_machine(screen: Option<&str>) -> Option<MachineInfo> {
+    screen?.starts_with("attached-").then(|| MachineInfo {
+        id: "tower".into(),
+        name: "tour-bureau".into(),
+        os: "linux".into(),
+    })
 }
 
 /// What the harness check answers in the mock (`None`: still checking). By default Claude Code
@@ -241,6 +259,7 @@ const OWN: &[(&str, &str)] = &[
 
 /// `dialog-` names of the dialogs a screen demo already opens.
 const ALIASES: &[(&str, &str)] = &[
+    ("attached-settings", "global-settings"),
     ("dialog-remove-project", "project-delete"),
     ("dialog-remove-project-busy", "project-delete-busy"),
     ("dialog-revoke-permission", "project-revoke"),

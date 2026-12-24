@@ -9,11 +9,14 @@
 //! `Changed`, and a `Changed` invalidates the cache, so the open chat is read again whole
 //! (`GET /chats/{c}` returns the full transcript): no frame can be missed. Execution journals
 //! are read incrementally with `?from=` (see `HttpClient::read_journal`).
+//!
+//! A cut can be silent: a computer that sleeps, a tunnel that hangs. The client pings, and
+//! gives up a connection that says nothing for too long ([`Heartbeat`]).
 
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -54,6 +57,24 @@ impl Backoff {
 impl Default for Backoff {
     fn default() -> Self {
         Self::new(Duration::from_millis(500), Duration::from_secs(10))
+    }
+}
+
+/// How a dead connection is noticed.
+#[derive(Debug, Clone, Copy)]
+pub struct Heartbeat {
+    /// Quiet time before each ping.
+    pub every: Duration,
+    /// Longest silence (no frame, no answer to a ping) before the connection counts as lost.
+    pub silence: Duration,
+}
+
+impl Default for Heartbeat {
+    fn default() -> Self {
+        Self {
+            every: Duration::from_secs(10),
+            silence: Duration::from_secs(25),
+        }
     }
 }
 
@@ -100,6 +121,7 @@ pub async fn follow(
     token: impl Fn() -> String,
     events: Sender<ServiceEvent>,
     mut backoff: Backoff,
+    heartbeat: Heartbeat,
 ) {
     let url = events_url(&base_url);
     loop {
@@ -111,8 +133,24 @@ pub async fn follow(
                 {
                     return;
                 }
+                let mut heard = Instant::now();
                 loop {
-                    match socket.next().await {
+                    let received = tokio::select! {
+                        received = socket.next() => received,
+                        () = tokio::time::sleep(heartbeat.every) => {
+                            if heard.elapsed() >= heartbeat.silence {
+                                break ClientError::Unavailable(base_url.clone());
+                            }
+                            let ping = socket.send(Message::Ping(Default::default()));
+                            match tokio::time::timeout(heartbeat.silence, ping).await {
+                                Ok(Ok(())) => continue,
+                                Ok(Err(error)) => break ws_error(&error, &base_url),
+                                Err(_) => break ClientError::Unavailable(base_url.clone()),
+                            }
+                        }
+                    };
+                    heard = Instant::now();
+                    match received {
                         Some(Ok(Message::Text(text))) => {
                             if let Some(event) = frame_event(text.as_str())
                                 && events.send(event).is_err()
@@ -236,6 +274,7 @@ mod tests {
             String::new,
             tx,
             backoff,
+            Heartbeat::default(),
         ));
         let mut disconnections = 0;
         // A refused connection can take a couple of seconds on Windows.
@@ -249,5 +288,44 @@ mod tests {
         assert_eq!(disconnections, 2);
         drop(rx);
         runtime.shutdown_background();
+    }
+
+    /// A server that accepts the stream, answers the pings or not, and never sends anything.
+    async fn quiet_server(answers: bool) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    if answers {
+                        while let Some(Ok(_)) = socket.next().await {}
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                });
+            }
+        });
+        url
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_silent_connection_is_given_up_and_a_quiet_one_is_kept() {
+        let heartbeat = Heartbeat {
+            every: Duration::from_millis(100),
+            silence: Duration::from_millis(1500),
+        };
+        for answers in [false, true] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let url = quiet_server(answers).await;
+            let following =
+                tokio::spawn(follow(url, String::new, tx, Backoff::default(), heartbeat));
+            tokio::time::sleep(Duration::from_millis(3000)).await;
+            let lost = rx
+                .try_iter()
+                .any(|e| matches!(e, ServiceEvent::Disconnected(_)));
+            assert_eq!(lost, !answers, "answers to pings: {answers}");
+            following.abort();
+        }
     }
 }

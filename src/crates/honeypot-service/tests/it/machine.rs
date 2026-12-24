@@ -1,0 +1,26 @@
+//! What a service says of its machine (`GET /info`).
+
+use crate::common::*;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_machine_keeps_its_id_across_restarts() {
+    let env = Env::new();
+    let service = env.start();
+    let info = service.get("/info").await;
+    assert_eq!(info["api"], honeypot_core::API_VERSION);
+    assert_eq!(info["machine"]["os"], std::env::consts::OS);
+    assert!(!info["machine"]["name"].as_str().unwrap().is_empty());
+    let id = info["machine"]["id"].clone();
+    assert!(!id.as_str().unwrap().is_empty());
+    service.shutdown();
+
+    let service = env.start();
+    assert_eq!(service.get("/info").await["machine"]["id"], id);
+    service.shutdown();
+
+    // Another data folder is another machine for the app.
+    let other = Env::new();
+    let service = other.start();
+    assert_ne!(service.get("/info").await["machine"]["id"], id);
+    service.shutdown();
+}

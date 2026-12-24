@@ -533,6 +533,7 @@ impl ServiceClient for HttpClient {
             token,
             tx,
             Backoff::default(),
+            ws::Heartbeat::default(),
         ));
         rx
     }

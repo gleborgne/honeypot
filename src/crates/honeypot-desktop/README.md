@@ -29,8 +29,8 @@ else the user data folder).
 | Flag | Meaning |
 | --- | --- |
 | `--mock` | Use the in-memory `MockClient` (demo data, no service). |
-| `--url <url>` | Service URL, overrides the discovery (e.g. `http://127.0.0.1:7420`). |
-| `--token <token>` | Bearer token, overrides the token file. |
+| `--url <url>` | Only connect to this service (e.g. `http://127.0.0.1:7421`, the mouth of an SSH tunnel to another machine). The app never starts, restarts or stops it, and comes back by itself after a cut. For a local service on another port that the app starts, use `HONEYPOT_PORT`. |
+| `--token <token>` | Bearer token, overrides the token file. With `--url` to another machine: the `api-token` file of its data folder. |
 | `--lang fr\|en` | Initial language (otherwise `honeypot_i18n::init_from_env()`). |
 | `--screen <name>` | Start on `board`, `thread`, `cockpit` (technical details), `new-task`, `review`, `chats`, `orchestrations`, `agents`, `settings`, `global-settings`, `appearance`, `concierge-settings`. |
 | `--task <id> [--execution <id>]` | Open this task at start, and one of its older executions. |

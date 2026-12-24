@@ -9,6 +9,7 @@
 //! `--quiet` is for the checks run on a hidden desktop (`quiet.rs`).
 //!
 //! Without `--mock`, the app connects to the local service, or starts it (`service_process.rs`).
+//! With `--url`, it only connects: it never starts, restarts or stops that service.
 //! With `--mock`, `--screen` also takes the start-up screens (`demo::STARTUP`):
 //!
 //! - First-launch guide: `onboarding` (the welcome page), `onboarding-tools-found`,
@@ -19,6 +20,8 @@
 //!   `onboarding-ready-none` (no project), `onboarding-again` (opened from the settings).
 //! - Connection failed: `connection-failed` (= `connection-failed-port`),
 //!   `connection-failed-no-service`, `connection-failed-token`, `connection-failed-other`.
+//! - Attached to another machine: `attached-unreachable`, `attached-key`, `attached-old-service`,
+//!   `attached-old-app`, `attached-settings` (its settings).
 //!
 //! Mock-only demo screens, to review what a click opens (`demo.rs`, `screens/settings/demos.rs`):
 //!
@@ -311,6 +314,7 @@ fn main() {
     init_language(args.lang.as_deref());
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = demo::startup_service(args.screen.as_deref());
+        let machine = demo::attached_machine(args.screen.as_deref());
         harness_check::set_fixed(demo::mock_harnesses(args.screen.as_deref()));
         tool_setup::set_fixed(demo::mock_setups(args.screen.as_deref()));
         harness_models::set_mock();
@@ -339,12 +343,16 @@ fn main() {
             },
             _ => mock,
         };
-        (Arc::new(mock), Supervisor::fixed(state), ready)
+        (Arc::new(mock), Supervisor::fixed(state, machine), ready)
     } else {
         // Same discovery as the CLI. The supervisor connects to a running service or starts one.
         let address = ServiceAddress::discover(args.url.clone(), args.token.clone());
         eprintln!("honeypot-desktop: service {}", address.base_url);
-        let service = Supervisor::new(address.clone(), service_process::data_layout());
+        let service = if args.url.is_some() {
+            Supervisor::attached(address.clone())
+        } else {
+            Supervisor::new(address.clone(), service_process::data_layout())
+        };
         service.start();
         // Claude Code / Codex installed? PATH and `--version` only, in the background.
         harness_check::start();
