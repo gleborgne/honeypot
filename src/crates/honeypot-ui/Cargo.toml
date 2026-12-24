@@ -16,4 +16,5 @@ honeypot-mermaid = { path = "../honeypot-mermaid" }
 honeypot-view = { path = "../honeypot-view" }
 
 [dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
 honeypot-core = { path = "../honeypot-core" }

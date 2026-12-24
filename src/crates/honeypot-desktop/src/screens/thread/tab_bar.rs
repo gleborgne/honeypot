@@ -214,14 +214,14 @@ fn open_tab_view(
                 SquareKind::Ghost,
             )
             .size(px(28.))
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                close_tab(this, &cross, window, cx);
+                close_tab(this, &cross, cx);
             })),
         )
         .on_mouse_down(
             MouseButton::Middle,
-            cx.listener(move |this, _, window, cx| close_tab(this, &middle, window, cx)),
+            cx.listener(move |this, _, _, cx| close_tab(this, &middle, cx)),
         )
         .on_click(shows(tab, cx));
     let tip = terminal::face(shell, tab, cx).map_or_else(|| name.into(), |(_, tip, _)| tip);

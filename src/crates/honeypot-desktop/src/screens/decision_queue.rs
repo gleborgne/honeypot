@@ -18,6 +18,7 @@ use crate::app::{NavTarget, Route, Shell};
 use crate::screens::{board, task_filter};
 use honeypot_client::{ControlAction, Decision};
 use honeypot_ui::i18n::tr;
+use honeypot_ui::layers;
 use honeypot_view::board::Group;
 use honeypot_view::decision_queue::{Counts, Item, Key, Queue, State, pending};
 
@@ -177,7 +178,10 @@ fn shown(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     }
     if shell.route == Route::Decisions {
         shell.queue.scroll.set_offset(Point::default());
-        if !crate::focus::overlay_open(shell) {
+        if crate::focus::overlay_open(shell, window, cx) {
+            // Never the same button for another task: Enter would answer it.
+            layers::come_back_to(&shell.queue.heading, window, cx);
+        } else {
             shell.queue.heading.focus(window, cx);
         }
     }

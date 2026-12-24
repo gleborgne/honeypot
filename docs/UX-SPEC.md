@@ -236,6 +236,8 @@ Label the preview by task, worktree, branch and actual listening port. If two va
 
 ## 6. Shared interaction rules
 
+**Implemented for what covers the page:** every dialog, confirmation, covering drawer and enlarged picture takes the keyboard, keeps it, closes one layer at a time with Escape and gives the keyboard back. See “Focus and keyboard” in [the design system](../DESIGN.md).
+
 - Tab order follows the reading order. Give each icon an accessible name, a tooltip and visible keyboard focus. Expose status in text as well as color. A tooltip may explain a control, but consequences of approval or data loss must be visible without hovering.
 - Keep shortcuts local to their context. Letters such as `A`, `R`, `J` and `K` remain text while typing. Escape dismisses one layer at a time and restores focus. Preserve the existing macOS modifier convention.
 - Keep the selected object stable when updates arrive. If it disappears, explain why and move focus to a neighboring heading. Never move focus to a destructive or approving control.
