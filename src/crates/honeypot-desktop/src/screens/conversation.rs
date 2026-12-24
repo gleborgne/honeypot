@@ -197,11 +197,14 @@ fn read_image(path: &Path) -> Result<ImageAttachment, String> {
 }
 
 /// The images of a clipboard item: copied images, and copied image files. Pasted images get
-/// their name when added.
+/// their name when added. Word or Excel put a picture of the copied text next to it: the text is
+/// what the human wants, so that picture is left out.
 fn clipboard_images(item: &ClipboardItem) -> Vec<Result<ImageAttachment, String>> {
+    let has_text = item.text().is_some_and(|text| !text.trim().is_empty());
     let mut out = Vec::new();
     for entry in item.entries() {
         match entry {
+            ClipboardEntry::Image(_) if has_text => {}
             ClipboardEntry::Image(image) => out.push(Ok(ImageAttachment {
                 name: String::new(),
                 media_type: image.format.mime_type().to_owned(),
@@ -559,7 +562,7 @@ pub fn bubbles_with_status(
                     .bg(c(theme::INVERSE))
                     .text_color(c(theme::ON_INVERSE));
                 if !text.is_empty() {
-                    bubble = bubble.child(text.clone());
+                    bubble = bubble.child(selectable(format!("{id}-said-{n}"), text.clone()));
                 }
                 if !images.is_empty() {
                     let id = format!("{id}-image-{n}");
@@ -730,11 +733,52 @@ pub fn bubbles_with_status(
                 .rounded(theme::radius())
                 .bg(c(theme::DANGER_BG))
                 .text_color(c(theme::DANGER))
-                .child(text.clone()),
+                .child(selectable(format!("{id}-error-{n}"), text.clone())),
         });
     }
     if let Some(status) = status {
         column = column.child(working_line(status));
     }
     list.child(column)
+}
+
+#[cfg(test)]
+mod tests {
+    // Explicit imports: the glob of gpui_kit would shadow the std test attribute.
+    use super::clipboard_images;
+    use gpui_kit::{ClipboardEntry, ClipboardItem, ClipboardString, Image, ImageFormat};
+
+    fn picture() -> ClipboardEntry {
+        ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, vec![1, 2, 3]))
+    }
+
+    fn text(text: &str) -> ClipboardEntry {
+        ClipboardEntry::String(ClipboardString::new(text.to_owned()))
+    }
+
+    #[test]
+    fn a_copied_picture_joins_the_message() {
+        let item = ClipboardItem {
+            entries: vec![picture()],
+        };
+        assert_eq!(clipboard_images(&item).len(), 1);
+    }
+
+    #[test]
+    fn text_copied_with_its_picture_is_pasted_as_text() {
+        for entries in [
+            vec![text("a cell"), picture()],
+            vec![picture(), text("a cell")],
+        ] {
+            assert!(clipboard_images(&ClipboardItem { entries }).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_empty_text_does_not_hide_the_picture() {
+        let item = ClipboardItem {
+            entries: vec![text(" "), picture()],
+        };
+        assert_eq!(clipboard_images(&item).len(), 1);
+    }
 }

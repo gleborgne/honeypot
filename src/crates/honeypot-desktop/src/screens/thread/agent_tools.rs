@@ -272,9 +272,9 @@ fn output(seq: u64, command: Option<&str>, text: &str, failed: bool) -> AnyEleme
             div()
                 .pb_2()
                 .text_color(c(theme::TEXT))
-                .child(command.to_owned())
+                .child(selectable(format!("command-{seq}"), command.to_owned()))
         }))
-        .child(div().text_color(c(color)).child(text.to_owned()))
+        .child(selectable(format!("result-{seq}"), text.to_owned()).text_color(c(color)))
         .into_any_element()
 }
 

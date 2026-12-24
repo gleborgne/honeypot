@@ -288,7 +288,7 @@ pub fn decision_card(
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(div().child(text.clone()))
+                .child(selectable(format!("question-{key}"), text.clone()))
                 .child(choice_row(decision, None, cx))
                 .child(
                     div()
@@ -338,18 +338,24 @@ pub fn decision_card(
                                 .text_color(c(theme::TEXT_SUBTLE))
                                 .child(format!("{}.", ix + 1)),
                         )
-                        .child(step.clone()),
+                        .child(selectable(
+                            format!("plan-step-{ix}-{}", decision.id),
+                            step.clone(),
+                        )),
                 );
             }
             let mut crit = div().flex().flex_col().gap_1();
-            for item in criteria {
+            for (ix, item) in criteria.iter().enumerate() {
                 crit = crit.child(
                     div()
                         .flex()
                         .gap_2()
                         .items_center()
                         .child(icon_colored(AppIcon::Check, ICON_SMALL, theme::SUCCESS))
-                        .child(item.clone()),
+                        .child(selectable(
+                            format!("plan-criterion-{ix}-{}", decision.id),
+                            item.clone(),
+                        )),
                 );
             }
             div()
@@ -360,7 +366,10 @@ pub fn decision_card(
                     "ui.inbox.plan.by",
                     &[("file", plan_file.clone()), ("author", author.clone())],
                 )))
-                .child(div().font_weight(FontWeight::MEDIUM).child(title.clone()))
+                .child(
+                    selectable(format!("plan-title-{}", decision.id), title.clone())
+                        .font_weight(FontWeight::MEDIUM),
+                )
                 .child(list)
                 .child(section_label(tr("ui.inbox.plan.criteria")))
                 .child(crit)
@@ -371,7 +380,10 @@ pub fn decision_card(
             .flex_col()
             .gap_2()
             .children(review_notice(decision))
-            .child(div().child(summary.clone()))
+            .child(selectable(
+                format!("diff-summary-{}", decision.id),
+                summary.clone(),
+            ))
             .child(muted(trn("ui.inbox.diff.files", files)))
             .child(choice_row(decision, None, cx)),
         DecisionBody::StepFailure { agent, error } => {
@@ -386,7 +398,10 @@ pub fn decision_card(
                 .flex_col()
                 .gap_2()
                 .children(who)
-                .child(mono_block(error.clone()))
+                .child(mono_block(selectable(
+                    format!("failure-{}", decision.id),
+                    error.clone(),
+                )))
                 .child(
                     div()
                         .flex()
@@ -440,7 +455,10 @@ fn stuck_body(
         .as_ref()
         .filter(|e| rule == StallRule::RepeatedError && e.trim().lines().count() > 1)
     {
-        body = body.child(mono_block(error.clone()));
+        body = body.child(mono_block(selectable(
+            format!("stuck-error-{key}"),
+            error.clone(),
+        )));
     }
     let task = decision.task.clone();
     let open = icon_button(

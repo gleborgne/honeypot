@@ -243,7 +243,7 @@ pub(super) fn block_view(
         } => {
             let mine = by == Actor::Human;
             // The question first, as a quote: one reads what the answer is about.
-            let quote = |text: String| {
+            let quote = |part: &str, text: String| {
                 div()
                     .pl_3()
                     .border_l_2()
@@ -252,16 +252,16 @@ pub(super) fn block_view(
                     .text_color(c(theme::TEXT_STRONG_MUTED))
                     .line_clamp(3)
                     .text_ellipsis()
-                    .child(text)
+                    .child(selectable(format!("{part}-{id}"), text))
             };
             let content = bubble(mine)
                 .id(SharedString::from(format!("answered-{id}")))
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(quote(prompt))
-                .child(div().font_weight(FontWeight::MEDIUM).child(answer))
-                .children(source.filter(|s| !s.is_empty()).map(quote));
+                .child(quote("asked", prompt))
+                .child(selectable(format!("answer-{id}"), answer).font_weight(FontWeight::MEDIUM))
+                .children(source.filter(|s| !s.is_empty()).map(|s| quote("source", s)));
             match by {
                 Actor::Human => from_you(said(tr("ui.thread.you").into(), &stamp))
                     .child(content)
@@ -369,7 +369,7 @@ fn human(
     };
     let mut column = from_you(said(who.into(), stamp));
     if !text.is_empty() {
-        column = column.child(bubble(true).child(text));
+        column = column.child(bubble(true).child(selectable(format!("say-{id}"), text)));
     }
     if !files.is_empty() {
         let mut row = div().flex().flex_wrap().justify_end().gap_2();
@@ -514,15 +514,14 @@ fn question(
         .rounded(theme::radius_section())
         .border_1()
         .child(
-            div()
+            selectable(format!("ask-head-{id}"), head)
                 .text_size(theme::text_heading())
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(head),
+                .font_weight(FontWeight::SEMIBOLD),
         )
         .children((!rest.is_empty()).then(|| {
             div()
                 .text_color(c(theme::TEXT_STRONG_MUTED))
-                .child(markdown(SharedString::from(format!("ask-{id}")), rest))
+                .child(markdown(SharedString::from(format!("ask-{id}")), rest).selectable(true))
         }))
         .children(from.map(|agent| {
             agent_chip(
@@ -599,7 +598,11 @@ pub(super) fn decision_view(
                     .child(title),
             )
             .children(decisions::review_notice(decision))
-            .children((!summary.trim().is_empty()).then(|| div().child(summary.clone())))
+            .children(
+                (!summary.trim().is_empty()).then(|| {
+                    selectable(format!("review-summary-{}", decision.id), summary.clone())
+                }),
+            )
             .child(row)
             .into_any_element();
     }

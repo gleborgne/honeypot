@@ -212,7 +212,7 @@ fn step_row(key: &str, ix: usize, step: &CommandStep, marked: bool, open: bool) 
                 .font_family(theme::mono())
                 .text_size(theme::text_log())
                 .text_color(c(color))
-                .child(text),
+                .child(selectable(format!("command-text-{key}-{ix}"), text)),
         )
 }
 

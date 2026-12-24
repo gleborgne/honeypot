@@ -284,13 +284,13 @@ fn work_view(reader: &Reader, work: &Work, cx: &mut Context<Shell>) -> AnyElemen
                 }
             }))
             .into_any_element(),
-        Work::Error { text, .. } => div()
+        Work::Error { seq, text, .. } => div()
             .px_3()
             .py_2()
             .rounded(theme::radius())
             .bg(c(theme::DANGER_BG))
             .text_color(c(theme::DANGER))
-            .child(text.clone())
+            .child(selectable(format!("work-error-{seq}"), text.clone()))
             .into_any_element(),
     }
 }

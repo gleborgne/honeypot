@@ -6,6 +6,7 @@ mod icons;
 pub use honeypot_view::style::BtnKind;
 pub use icons::*;
 
+use gpui_kit::base::SelectableText;
 use gpui_kit::*;
 
 use crate::theme::{self, c};
@@ -511,8 +512,17 @@ pub fn said_action(id: impl Into<ElementId>, label: impl Into<SharedString>) -> 
     )
 }
 
+/// Plain text the human can select with the mouse and copy with Ctrl+C. `id` is unique on the
+/// screen: the selection is kept under it. Markdown has its own: `markdown(..).selectable(true)`.
+pub fn selectable(id: impl Into<SharedString>, text: impl Into<SharedString>) -> Div {
+    div()
+        .min_w_0()
+        .cursor_text()
+        .child(SelectableText::new(id.into(), text))
+}
+
 /// Monospace block (YAML, commands).
-pub fn mono_block(text: impl Into<SharedString>) -> Div {
+pub fn mono_block(text: impl IntoElement) -> Div {
     div()
         .p_3()
         .rounded(theme::radius_small())
@@ -522,5 +532,5 @@ pub fn mono_block(text: impl Into<SharedString>) -> Div {
         .font_family(theme::mono())
         .text_size(theme::text_log())
         .text_color(c(theme::TEXT))
-        .child(text.into())
+        .child(text)
 }
