@@ -20,6 +20,7 @@ mod planning;
 mod points;
 mod preflight;
 mod projects;
+mod review;
 mod runs;
 mod sessions;
 mod settings;
@@ -144,7 +145,8 @@ pub fn routes() -> Router<AppState> {
             "/executions/{execution}/artifacts/{*name}",
             get(executions::artifact),
         )
-        .route("/executions/{execution}/diff", get(executions::diff))
+        .route("/executions/{execution}/diff", get(review::diff))
+        .route("/executions/{execution}/review", get(review::get))
         .route(
             "/executions/{execution}/requests/{request}/answer",
             post(inbox::answer_in_execution),

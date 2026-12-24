@@ -81,6 +81,7 @@ pub(super) fn build_prompt(
             "A human reviewed the previous attempt: address the feedback in human_feedback.md.\n\n",
         );
     }
+    out.push_str(&ctx.hand_edits_prompt());
     if !outputs.is_empty() {
         out.push_str(
             "## Outputs\n\nWrite each of these artifacts with the `write_artifact` tool. \

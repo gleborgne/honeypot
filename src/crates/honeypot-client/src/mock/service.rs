@@ -211,10 +211,11 @@ impl ServiceClient for MockClient {
         &self,
         task: &TaskId,
         review: &RequestId,
+        seen: Option<String>,
     ) -> ClientResult<Vec<ReleasedLine>> {
         let approve = AnswerRequest {
-            answer: Answer::Approve,
-            comment: None,
+            words: ReviewWords::seen(seen),
+            ..Answer::Approve.into()
         };
         self.answer(review, approve)?;
         let project = {
@@ -360,6 +361,7 @@ impl ServiceClient for MockClient {
 
     fn answer(&self, request: &RequestId, answer: AnswerRequest) -> ClientResult<()> {
         let mut s = self.lock();
+        s.check_review(request, &answer)?;
         let pos = s
             .decisions
             .iter()
@@ -425,6 +427,7 @@ impl ServiceClient for MockClient {
     }
 
     fn review(&self, task: &TaskId) -> ClientResult<ReviewView> {
+        let code = self.review_code(&exec_id(task.as_str()))?;
         let s = self.lock();
         let card = s
             .tasks
@@ -467,6 +470,7 @@ impl ServiceClient for MockClient {
                 minutes_ago: 52,
             }),
             diff: theme_diff(),
+            code,
         })
     }
 

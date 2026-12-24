@@ -33,15 +33,7 @@ fn writes_go_through_and_invalidate() {
     let before = cached.inbox().unwrap();
     let first = before.first().expect("the mock has decisions").id.clone();
 
-    cached
-        .answer(
-            &first,
-            AnswerRequest {
-                answer: Answer::Deny,
-                comment: None,
-            },
-        )
-        .unwrap();
+    cached.answer(&first, Answer::Deny.into()).unwrap();
     // The stale value is shown until the refetch lands, then `Changed` announces the new one.
     let after = mock.inbox().unwrap();
     assert_ne!(after, before);
@@ -86,6 +78,7 @@ fn errors_are_kept_and_retried() {
     }
     impl TaskAttachmentClient for MockDown {}
     impl PlacesClient for MockDown {}
+    impl ReviewClient for MockDown {}
     impl LaunchPreviewClient for MockDown {}
     impl ConversationClient for MockDown {}
     impl SignInClient for MockDown {}
@@ -116,7 +109,12 @@ fn errors_are_kept_and_retried() {
         fn close_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<Vec<ReleasedLine>> {
             unimplemented!()
         }
-        fn approve_and_close(&self, _: &TaskId, _: &RequestId) -> ClientResult<Vec<ReleasedLine>> {
+        fn approve_and_close(
+            &self,
+            _: &TaskId,
+            _: &RequestId,
+            _: Option<String>,
+        ) -> ClientResult<Vec<ReleasedLine>> {
             unimplemented!()
         }
         fn reopen_task(&self, _: &ProjectId, _: &TaskId) -> ClientResult<()> {

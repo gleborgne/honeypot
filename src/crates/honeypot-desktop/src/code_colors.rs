@@ -219,6 +219,7 @@ mod tests {
     #[test]
     fn the_colours_of_a_diff_follow_its_flat_lines() {
         let file = |path: &str| honeypot_client::DiffFile {
+            repo: String::new(),
             path: path.into(),
             added: 1,
             removed: 0,

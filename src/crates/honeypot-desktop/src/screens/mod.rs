@@ -9,6 +9,7 @@ pub mod catalog_kit;
 pub mod chats;
 pub mod close_task;
 pub mod cockpit;
+pub mod code_changed;
 pub mod command_palette;
 pub mod concierge;
 pub mod config;

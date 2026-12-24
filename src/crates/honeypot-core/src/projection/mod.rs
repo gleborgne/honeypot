@@ -10,6 +10,7 @@
 
 mod board;
 mod execution;
+mod gates;
 mod global;
 mod lanes;
 mod mail;
@@ -33,6 +34,7 @@ pub use execution::{
     PendingRequest, RestoreRecord, RewindRecord, StepRecord, StepRun, WorkspaceRecord,
     WorktreeRecord,
 };
+pub use gates::{Gates, HandEditsRecord, LastReview};
 pub use global::{DeviceRecord, GlobalState, ProjectRecord, QuotaBlock};
 pub use lanes::{AgentLane, lanes};
 pub use mail::{Coordination, MailRecord, RequestCount};

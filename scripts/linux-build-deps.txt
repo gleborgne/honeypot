@@ -1,0 +1,14 @@
+build-essential
+clang
+cmake
+curl
+dpkg-dev
+git
+libfontconfig-dev
+libssl-dev
+libwayland-dev
+libx11-xcb-dev
+libxkbcommon-dev
+libxkbcommon-x11-dev
+pkg-config
+python3

@@ -2,6 +2,7 @@
 //! (`home_request`), the conversation with a box to write, where it stands (`home_status`). What
 //! waits for the human is above what scrolls.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use jiff::Timestamp;
 
@@ -403,11 +404,12 @@ fn foot(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<Shel
     }
     let to = message_box(shell, &Tab::Home, window, cx)?;
     let message = shell.thread.page(&Tab::Home).message.as_ref()?;
-    let closed = row.task.closed_at.map(|_| closed_hint());
+    let folded = message.folded();
+    let closed = row.task.closed_at.filter(|_| !folded);
     Some(
         foot.pt_2()
-            .pb_5()
-            .children(closed)
+            .map(|foot| if folded { foot.pb_2() } else { foot.pb_5() })
+            .children(closed.map(|_| closed_hint()))
             .child(conversation::write_box(
                 message,
                 "thread-message",

@@ -64,4 +64,6 @@ pub struct ReviewView {
     /// The save "Reject and roll back" goes back to (the latest checkpoint), if any.
     pub rollback: Option<Checkpoint>,
     pub diff: DiffData,
+    /// Read before `diff`: an edit made in between is refused rather than missed.
+    pub code: ReviewCode,
 }

@@ -294,6 +294,7 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
     box has its model, its rights and the stop button. Once it has finished, the box stays, with
     its model, its effort and its rights: a message makes it take its conversation up again. Only
     closing the task takes the box away.
+    In a low window, the empty box folds to one line until it takes the keyboard.
     Those messages also show in the task's thread.
   - The name of a document of the task, written as code in a message (`plan`, `plan#P2`), is a
     link: a click opens the document in a tab.
@@ -366,12 +367,23 @@ the wheel moves the page.
   when there is none.
 - **Files**: the right edge of the list is dragged like the other columns of the Thread ("Widths"),
   and its width is kept between runs. The changes keep their room in a small window.
-- **Comments**: a click on a line, or on the path of a file, opens an editor under it. Enter keeps
-  the comment, Shift+Enter starts a new line, Escape or Cancel drops what is typed. One comment per
-  place. It shows under its line and in the left column, where a click goes to the line; the file
-  list counts them. "Ask for changes" then leads.
+- **All changes / Since my last review**: a switch above the changes, shown when the task was already
+  reviewed. A repository whose last review is gone says so and shows all its changes.
+- **Comments**: a click on a line, or on the path of a file, opens an editor under it. For several
+  lines: drag over them, or Shift+click the last one. With the keyboard, `C` goes to the changes, the
+  arrows choose a line (left and right a side), Shift+arrows take more lines, Enter opens the editor.
+  In the editor, Enter keeps the comment, Shift+Enter starts a new line, Escape or Cancel drops what
+  is typed. One comment per place. It shows under its line and in the left column, where a click goes
+  to the line; the file list counts them. "Ask for changes" then leads.
 - The comments leave with the answer, after the message, each with its file, its line and its code.
   Until then they and the message stay when the human goes elsewhere, but not when the app closes.
+- **The last review**: its message and its comments are in the left column. Each comment is also under
+  its lines, with a clock icon, and says whether these lines changed since.
+- **Changed by hand**: when the human changed the code while the review waited, a block above the
+  decisions lists the files and the commits, before any answer leaves. It folds in a small window.
+- **A fresh look**: when the code moved after the review was opened, the answer is held and the block
+  says so: "Look again" shows the new changes, "Approve with these edits" sends it as it is. Outside
+  of the review, a dialog asks: see the changes, or send the answer.
 
 ## Task description
 
@@ -549,6 +561,20 @@ The values of HoneyPot's own themes; an imported one may change them.
   palette (a terminal that has the keyboard keeps it), Alt+N for point
   capture and Ctrl+Enter to save in the point editor. Use Cmd for Ctrl on macOS. Esc closes
   the top dialog. Text editing and screen-specific commands keep their local bindings.
+- **What covers the page** (dialog, confirmation, drawer with a scrim, picture enlarged) is a layer,
+  made with `components::modal` or, for another place or shape, `layers::over`. Never a scrim by
+  hand: a test of `honeypot-ui` refuses it. A layer has all this without a line of its own:
+  - it takes the keyboard when it opens: its first text field, else the dialog itself. Never a button,
+    so that Enter pressed too soon approves, deletes, launches or publishes nothing;
+  - Tab and Shift+Tab go around inside, and the page behind hears no key;
+  - when it closes, the control that opened it has the keyboard again, else the page itself. Over
+    another dialog, it goes back to where it was in that one.
+
+  Three cases need a call: `layers::come_back_to` when the page changed meanwhile and the opener is
+  now about something else, `layers::filled` when the fields come after the opening, `layers::forget`
+  when another screen opens. A new layer also adds its line to `Shell::close_top_dialog`, innermost
+  first, so that Esc closes one layer at a time. What sits beside the page without covering it (side
+  panel, banner, question inside a card) is not a layer: Tab goes through it like the rest.
 - **Screen shortcuts.** A screen that wants its own keys (A/R to approve or reject, J/K to move):
   1. declare `actions!(thread, [NextTask, PreviousTask])` in the screen module and a
      `pub fn key_bindings() -> Vec<KeyBinding>` with a context such as `"TaskList && !Input"`

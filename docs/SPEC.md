@@ -655,7 +655,7 @@ with the same rights, and answers; it may work again if the message asks for it.
 ### Thread layout and quoted context
 
 - **Implemented.** What waits for the human has a fixed place above what scrolls, at the top of “Where it stands”: its actions never leave the view.
-- **[Later]** In a short Thread, collapse an empty, unfocused message box to one line.
+- **Implemented.** In a low window (under 720 logical pixels), an empty, unfocused message box takes one line, in the Thread, the chats and the technical details of a run. It opens as soon as it takes the keyboard. It never folds with text, an image, a message being sent, an open menu or an error in it. The conversation stays where it was. The line keeps what the agent may do alone and “stop”; the model and the context gauge come back when it opens.
 - **[Later]** “Attach selection” inserts only the selected excerpt into an unsent draft. Show the task, recipient, source folder and a link back to the terminal, file, diff or message. Let the human inspect, redact or remove the excerpt before sending. Keep the excerpt intact if the original scrolls away.
 
 ### Side questions and earlier messages **[Later]**
@@ -685,14 +685,33 @@ Both start from a message the human picks in the conversation of an agent, or in
 ### Reviewing the result
 - **[MVP]** In HoneyPot: **`summary.md`** report above a **read-only diff view** (`execution.diff`), **global comment** field, **"Open in IDE / terminal"** button (on the right worktree or branch), and **"send back to the agents"** button that restarts the target step (via `on_reject` + `human_feedback.md`). The PR is only created at the end, when the human is satisfied.
 - **[MVP]** Comments on lines and files in the diff view: they are sent with the global comment, each with its file, its line and its code.
-- **[Later]** Automatic detection of changes made by hand in the IDE before resuming.
+  **Implemented**: also on several lines, on either side of the diff. With the mouse: drag, or Shift+click. With the keyboard: `C` goes to the changes, the arrows choose a line, Shift+arrows take several, Enter comments. A range stays between two `@@` lines of one file; `human_feedback.md` names it `file:start-end`.
+
+#### Changes made by hand while a gate waits
+
+**Implemented.** The human may change the code in their IDE while a `human_gate` waits.
+
+- When the gate opens, HoneyPot keeps the code of each repository of the run (a hidden Git reference, as for the checkpoints) and journals it. Until the answer, it compares the code with it: files edited, new, deleted or renamed, and commits made by hand.
+- The review lists them above its buttons, and follows them while it is open. An answer sent without having seen them is held back (the service answers `hand_edits`): a dialog lists them, then the human sends the answer, opens the review, or does not answer yet. Stopping a run is never held back.
+- **They are never lost, reverted or committed silently.** After the answer they stay in the code as they are, and are journaled. The agents that go on are told which files the human changed, and not to undo them. When the answer takes the code back to a checkpoint (`on_reject` with a rollback, or "Reject and roll back"), the review says beforehand that these edits leave the code; they stay saved in a hidden Git reference.
+- **A fresh look before approval**: the review keeps the revision of the code the human saw first. When the code changed since, the answer waits: the review shows what changed, then offers to look again or to answer with these edits. The service checks the same thing (`code_changed`), for the answers given elsewhere.
+- **In "current branch" mode**, the folder is shared: other runs and other programs may have made some of these changes. HoneyPot cannot tell them apart, so it lists them all and says so.
+- **Known limit**: what the human edits while an agent answers a message during the gate counts as the work of that agent.
+
+#### Changes since the previous review
+
+**Implemented.** When a review comes back after corrections, the diff offers "All changes" and "Since my last review", for every repository of the run.
+
+- The base is the code at the time of the last answer, kept with the message and the comments of the human. It survives a restart, and is freed when the task closes.
+- The previous comments stay under the lines they were about, and in the left column. Each says whether its lines changed since, whether only the rest of the file changed, or whether the file is gone from the changes.
+- When the base is gone in a repository (branch rebased or reset, snapshot missing), the review says so and shows all its changes.
 
 #### Review by success criterion **[Later]**
 
-- **Implemented**: on the Board, in the Thread and in Review, the verdict of the current run and revision, its first blocking point before the summary, “See blocker” instead of quick approval when corrections are requested, “Approve anyway” only inside Review, and a missing verdict said explicitly. **To do**: if the reviewed files change, require a fresh look before approval.
+- **Implemented**: on the Board, in the Thread and in Review, the verdict of the current run and revision, its first blocking point before the summary, “See blocker” instead of quick approval when corrections are requested, “Approve anyway” only inside Review, and a missing verdict said explicitly. A fresh look is asked for when the reviewed files change (above).
 - Start the review with blockers and criteria that lack evidence. For each criterion, distinguish an agent's assessment, a passing or failing automated check and anything still to verify. Link to the test output, screenshot or relevant lines in the diff. A proposed reading order puts substantive edits before mechanical ones.
 - Record the repository and revision for each piece of evidence, including a snapshot of uncommitted changes when relevant. Mark older evidence as such when the code changes. A missing or outdated result cannot count as a passing check.
-- Let the file list collapse to give the diff more room. Collect comments on lines or ranges with their original text and revision. Preview them with the global comment, then send one `human_feedback.md` through the gate's existing rejection path. On the next review, show the full diff or only what changed since the previous pass. Flag comments whose original lines can no longer be located.
+- Let the file list collapse to give the diff more room. Preview the comments with the global comment before they are sent.
 
 ## 9. Free chat
 
@@ -840,13 +859,11 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 
 #### P0 — Make the next decision reliable
 
-- **Message box in a short Thread** (§8). Collapse it to one line when it is empty and unfocused.
+Nothing left here for now.
 
 #### P1 — Supervise several tasks and review the result
 
 - **Compact list on the Board** (§8): switch between the cards and a dense list.
-- **Richer diff view**: comments on a range of lines (those on a line or a file are done, §8), and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
-  On the next pass, offer the changes since the previous review.
 - **Review by success criterion** (§8). Lead with blockers and missing evidence. Link each criterion to the relevant check, screenshot or change.
 - **Subscription gauge** (§14). Show how much of each subscription is left and when it resets. Warn from 80 %, before a run stops halfway.
 - **Follow pull requests** (§7). Show CI and review status in the Thread before enabling automated fixes.

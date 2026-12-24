@@ -51,15 +51,15 @@ impl AddFolderState {
     pub fn holds_folder(&self) -> bool {
         self.held.as_ref().is_some_and(|held| !held.is_empty())
     }
+
+    pub fn is_open(&self) -> bool {
+        self.dialog.is_some()
+    }
 }
 
-/// Esc. `true` when the dialog closed.
-pub fn close(shell: &mut Shell) -> bool {
-    let idle = shell.add_folder.dialog.as_ref().is_some_and(|d| !d.busy);
-    if idle {
-        shell.add_folder.dialog = None;
-    }
-    idle
+/// Esc: closes the dialog, unless it works.
+pub fn close(shell: &mut Shell) {
+    shell.add_folder.dialog.take_if(|d| !d.busy);
 }
 
 /// Makes the window take folders. A screen that takes files, or a group, answers before it.

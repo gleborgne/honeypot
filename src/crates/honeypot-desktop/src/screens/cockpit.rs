@@ -276,6 +276,11 @@ impl CockpitState {
     }
 }
 
+/// The list of the agents to write to is open.
+pub fn picks_reader(shell: &Shell) -> bool {
+    shell.cockpit.target_menu
+}
+
 pub fn composer(shell: &mut Shell) -> &mut Composer {
     &mut shell.cockpit.message
 }

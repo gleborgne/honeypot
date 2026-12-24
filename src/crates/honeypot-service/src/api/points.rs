@@ -92,6 +92,8 @@ pub struct ReviewPoints {
     request: RequestId,
     points: Vec<u64>,
     comment: String,
+    #[serde(flatten)]
+    words: super::review::Words,
 }
 pub async fn review(
     State(state): State<AppState>,
@@ -130,10 +132,11 @@ pub async fn review(
             "this gate has no correction step",
         ));
     }
-    core.engine.answer_human(
+    core.engine.answer_gate(
         &execution.execution,
         &body.request,
         HumanAnswer::Reject { feedback },
+        body.words.into(),
     )?;
     submitted(core, &path.task, body.points, execution.execution.clone())?;
     Ok(StatusCode::NO_CONTENT)

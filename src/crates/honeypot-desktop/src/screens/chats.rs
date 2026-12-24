@@ -2,6 +2,7 @@
 //! outside any task. Text and images; the agent's permission requests are answered here.
 
 use gpui_kit::component::input::InputState;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use honeypot_core::{ChatId, ProjectId, RequestId};
 
@@ -11,6 +12,7 @@ use crate::store::Store;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::layout::viewport_width;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::chat_layout::ChatLayout;
@@ -40,6 +42,8 @@ pub struct ChatsState {
     selected: Option<ChatId>,
     detail: Option<ChatDetail>,
     composer: Composer,
+    /// The place in the conversation.
+    scroll: ScrollHandle,
     /// Agents of the project (the root folder's `chat` agent is the default one).
     agents: Vec<String>,
     /// The same agents with their permissions, for the side panel.
@@ -60,6 +64,7 @@ impl ChatsState {
             selected: None,
             detail: None,
             composer: Composer::new(tr("ui.chats.placeholder"), WriteTo::Chat, window, cx),
+            scroll: ScrollHandle::new(),
             agents: vec![],
             agent_settings: vec![],
             form_open: false,
@@ -243,6 +248,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
     if beside {
         shell.chats.drawer = None;
     }
+    let scroll = shell.chats.scroll.clone();
+    conversation::settle(shell, &WriteTo::Chat, Some(&scroll), window, cx);
     let shell = &*shell;
     let st = &shell.chats;
     let Some(detail) = st.detail.as_ref() else {
@@ -273,21 +280,23 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             answer,
             cx,
         )
+        .track_scroll(&scroll)
         .into_any_element()
     };
     let hint = viewmodel::message_hint(detail.live.as_ref(), true, !st.composer.images.is_empty());
+    let message = conversation::render(&st.composer, "chat", &WriteTo::Chat, hint, cx);
     let composer = div()
         .w_full()
         .max_w(px(860.))
         .px_5()
-        .pb_4()
-        .child(conversation::render(
-            &st.composer,
-            "chat",
-            &WriteTo::Chat,
-            hint,
-            cx,
-        ));
+        .map(|foot| {
+            if st.composer.folded() {
+                foot.pb_1()
+            } else {
+                foot.pb_4()
+            }
+        })
+        .child(st.composer.boxed(message, cx));
 
     let header = heading::heading(st, detail, layout, layout.conversation(window_width), cx);
     let center = div()
@@ -322,12 +331,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 
 /// The panel opened over the conversation. The conversation stays as it was underneath: its
 /// place, and the words being written.
-fn drawer(
-    shell: &Shell,
-    detail: &ChatDetail,
-    open: Drawer,
-    cx: &mut Context<Shell>,
-) -> impl IntoElement {
+fn drawer(shell: &Shell, detail: &ChatDetail, open: Drawer, cx: &mut Context<Shell>) -> AnyElement {
     let close = |this: &mut Shell, cx: &mut Context<Shell>| {
         this.chats.drawer = None;
         cx.notify();
@@ -373,22 +377,17 @@ fn drawer(
         .aria_label(name)
         .child(head)
         .child(div().flex().flex_1().min_h_0().child(panel));
-    div()
+    let beside = div()
+        .id("chat-drawer-beside")
         .absolute()
         .size_full()
-        .child(
-            div()
-                .id("chat-drawer-scrim")
-                .occlude()
-                .absolute()
-                .size_full()
-                .bg(theme::scrim())
-                .on_click(cx.listener(move |this, _, _, cx| close(this, cx))),
-        )
-        .child(match open {
+        .on_click(cx.listener(move |this, _, _, cx| close(this, cx)));
+    layers::over("chat-drawer-scrim", Shade::Dialog, |layer| {
+        layer.child(beside).child(match open {
             Drawer::List => shape.left_0(),
             Drawer::Details => shape.right_0(),
         })
+    })
 }
 
 /// What a chat that never ran shows: what the agent can do, and that images can be pasted.

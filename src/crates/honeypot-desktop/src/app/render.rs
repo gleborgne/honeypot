@@ -10,14 +10,17 @@ use crate::screens::{
 };
 use crate::service_process::ServiceState;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::theme::{self, c};
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Keyboard shortcuts need focus inside the shell. At start, and when the focused element
-        // went away (a closed dialog, a removed row), focus comes back to the shell root.
+        // The dialogs take the keyboard and give it back by themselves.
+        let menu = self.project_menu || self.open_menu.is_some();
+        layers::frame(&self.focus, menu, window, cx);
+        // Not one of them once it is docked beside the page.
         crate::screens::points::restore_focus(self, window, cx);
-        new_task::restore_focus(self, window, cx);
+        // Keyboard shortcuts need focus inside the shell, at start too.
         if window.focused(cx).is_none() {
             self.focus.focus(window, cx);
         }
@@ -124,6 +127,11 @@ impl Render for Shell {
         if self.launch.is_some() {
             root = root.child(launch::render(self, cx));
         }
+        root = root.children(match self.route {
+            Route::Agents => agents::dialogs(self, cx),
+            Route::Orchestrations => orchestrations::dialogs(self, cx),
+            _ => None,
+        });
         root = root.children(settings::render_dialog(self, cx));
         root = root.children(crate::screens::prepare::dialog::render(self, window, cx));
         if self.remove_project.is_some() {
@@ -162,6 +170,7 @@ impl Render for Shell {
         if self.points.open && !self.points.docked() {
             root = root.child(crate::screens::points::render(self, window, cx));
         }
+        root = root.children(crate::screens::code_changed::render(self, window, cx));
         if self.palette.open {
             root = root.child(crate::screens::command_palette::render(self, cx));
         }
@@ -171,18 +180,14 @@ impl Render for Shell {
         root = root.children(crate::screens::appearance::render_dialog(self, cx));
         if let Some(image) = self.lightbox.clone() {
             // Click anywhere closes it.
-            root = root.child(
-                div()
-                    .id("lightbox")
-                    .absolute()
-                    .size_full()
+            root = root.child(layers::over("lightbox", Shade::Picture, |layer| {
+                layer
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
                     .gap_3()
                     .p_6()
-                    .bg(c(theme::SCRIM).opacity(0.78))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.lightbox = None;
@@ -204,8 +209,8 @@ impl Render for Shell {
                             .text_color(c(theme::ON_SCRIM))
                             .text_size(theme::text_secondary())
                             .child(tr("ui.chats.image_close")),
-                    ),
-            );
+                    )
+            }));
         }
         // Asked from the tray too, whatever is on screen.
         root = root.children(thread::quit_dialog(self, cx));

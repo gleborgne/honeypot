@@ -24,6 +24,7 @@ use honeypot_client::description as model;
 use honeypot_client::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::layers;
 use honeypot_ui::markdown_box::{BoxView, MarkdownBox, Pictures};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::launch_checks::Gate;
@@ -46,10 +47,6 @@ const TITLE_CHARS: usize = 80;
 pub struct NewTaskState {
     /// The dialog is on screen.
     open: bool,
-    /// What had the keyboard before the dialog, which gives it back.
-    back: Option<WeakFocusHandle>,
-    /// The dialog just closed: the keyboard goes back at the next drawing.
-    closed: bool,
     said: created::Said,
     text: MarkdownBox,
     links: Links,
@@ -97,8 +94,6 @@ impl NewTaskState {
         .detach();
         Self {
             open: false,
-            back: None,
-            closed: false,
             said: created::Said::default(),
             text,
             links: Links::default(),
@@ -109,12 +104,6 @@ impl NewTaskState {
             notice: None,
             busy: false,
         }
-    }
-
-    /// Another screen opens: the keyboard does not go back.
-    pub fn forget_focus(&mut self) {
-        self.back = None;
-        self.closed = false;
     }
 
     pub fn is_open(&self) -> bool {
@@ -172,6 +161,8 @@ impl NewTaskState {
     }
 }
 
+pub const LAYER: &str = "new-task-scrim";
+
 /// Opens the dialog over the current screen, the cursor in its box. Not before the first run is
 /// over: the start-up screens have no tasks.
 pub fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
@@ -185,11 +176,8 @@ pub fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         let filter = shell.filter_links();
         let st = &mut shell.new_task;
         st.prepare(filter, &shell.store, cx);
-        // Closed since the last drawing: what had the keyboard then still waits for it.
-        if !std::mem::take(&mut st.closed) {
-            st.back = window.focused(cx).map(|focus| focus.downgrade());
-        }
         st.open = true;
+        layers::remember(window, cx);
     }
     shell.new_task.text.focus(window, cx);
     cx.notify();
@@ -199,20 +187,9 @@ pub fn open(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 /// the task is being created, it stays.
 pub fn close(shell: &mut Shell) -> bool {
     let st = &mut shell.new_task;
-    if st.open && !st.busy {
-        st.open = false;
-        st.closed = true;
-    }
-    st.open || st.closed
-}
-
-/// Gives the keyboard back to what had it before the dialog.
-pub fn restore_focus(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
-    let st = &mut shell.new_task;
-    if std::mem::take(&mut st.closed) {
-        let back = st.back.take().and_then(|focus| focus.upgrade());
-        shell.take_focus(back, window, cx);
-    }
+    let was_open = st.open;
+    st.open = was_open && st.busy;
+    was_open
 }
 
 /// The name of a task from what the human wrote: its first line with words, without its
@@ -657,7 +634,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         .child(how)
         .child(foot)
         .children(notice.map(|notice| notice.flex_none()));
-    modal("new-task-scrim", panel)
+    modal(LAYER, panel)
 }
 
 #[cfg(test)]

@@ -289,7 +289,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
                 file_editor::demo_conflict(shell, &file, window, cx);
             }
             if name == "thread-file-leave" {
-                file_editor::close_tab(shell, &file, window, cx);
+                file_editor::close_tab(shell, &file, cx);
             }
         }
         "thread-terminal"

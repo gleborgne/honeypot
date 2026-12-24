@@ -196,13 +196,15 @@ fn over(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     }
 }
 
-/// Esc: not while the tasks go.
+/// Esc: not while the tasks go, and what is under the dialog stays too.
 pub fn close(shell: &mut Shell) -> bool {
-    let closes = shell.group_batch.as_ref().is_some_and(|b| !b.is_busy());
-    if closes {
+    let Some(batch) = &shell.group_batch else {
+        return false;
+    };
+    if !batch.is_busy() {
         shell.group_batch = None;
     }
-    closes
+    true
 }
 
 fn small_title(text: String) -> Div {

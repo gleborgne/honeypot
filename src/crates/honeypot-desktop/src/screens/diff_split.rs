@@ -8,6 +8,7 @@ use gpui_kit::*;
 use crate::code_colors::CodeColors;
 use honeypot_client::{DiffData, DiffKind, DiffLine};
 use honeypot_ui::theme::{self, c};
+use honeypot_view::review_places::file_path;
 use honeypot_view::viewmodel;
 
 /// One cell of a side: its line number, kind (context, removed or added) and text.
@@ -39,7 +40,7 @@ pub fn split_rows(diff: &DiffData) -> (Vec<SplitRow>, Vec<usize>) {
     let mut flat = 0;
     for file in &diff.files {
         starts.push(rows.len());
-        rows.push(SplitRow::Header(file.path.clone()));
+        rows.push(SplitRow::Header(file_path(file)));
         // The path has its own line in the flat diff.
         pair_lines(&file.lines, flat + 1, &mut rows);
         flat += 1 + file.lines.len();
@@ -211,6 +212,7 @@ mod tests {
         DiffData {
             files: vec![
                 DiffFile {
+                    repo: String::new(),
                     path: "a.rs".into(),
                     added: 3,
                     removed: 2,
@@ -226,6 +228,7 @@ mod tests {
                     ],
                 },
                 DiffFile {
+                    repo: String::new(),
                     path: "b.rs".into(),
                     added: 1,
                     removed: 0,

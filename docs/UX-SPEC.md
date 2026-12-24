@@ -111,7 +111,7 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 
 ### R1 · One verdict across entry points · P0
 
-**Partly implemented:** one rule for the Board, the task list, the Thread, the review and the command palette, first blocker included. To do: revalidate the revision when submitting.
+**Partly implemented:** one rule for the Board, the task list, the Thread, the review and the command palette, first blocker included. The revision is checked when submitting: an answer to code that changed is held back until the human saw the changes.
 
 Match the verdict to the pending review, run and code revision. The Board, compact list, Thread, queue, palette and keyboard all apply the same rules.
 
@@ -130,7 +130,7 @@ A refresh during review preserves the comment. Revalidate the pending request an
 - **P0.** Provide “Retour au Tableau”, “Retour au Fil” or “Retour aux décisions” according to entry point. Escape closes the innermost menu, draft editor or dialog first. From the review itself, Escape returns to the origin. Retain the unsent draft for the same request, including after a cancelled navigation.
 - **P0.** Keep verdict, primary action and access to the diff visible. When the file index crowds the code, collapse it into a searchable file picker. Retain the selected file and line. Prefer a single diff column before forcing two narrow ones. Support horizontal scrolling for long code lines.
 - **P1.** Put failed and unverified criteria first. Show separately what an agent claims and what a check demonstrated. Open the linked test output, screenshot or diff at the relevant location. Mark evidence tied to earlier code as outdated. Offer a guided order with mechanical edits last.
-- **P1.** Collect range comments alongside the global message. Prefill blockers only in an empty draft. Show the count and preview the combined message before one submission. On the next pass, offer “Depuis ma dernière relecture” and the full diff. Preserve original excerpts for comments whose lines have moved.
+- **P1.** Collect range comments alongside the global message. Prefill blockers only in an empty draft. Show the count and preview the combined message before one submission. On the next pass, offer “Depuis ma dernière relecture” and the full diff. Preserve original excerpts for comments whose lines have moved. **Implemented**, except the preview of the combined message: ranges with the mouse and the keyboard, changes and comments of the last review, files changed by hand listed above the buttons.
 
 ### R3 · Permission details · P0
 
@@ -151,7 +151,7 @@ For long commands, scroll the details within the available area. Keep the target
 
 ### T2 · Thread, agent and technical details · P0 / P1
 
-- **P0.** While a decision card's action is visible, omit its duplicate in the header. When the card leaves the viewport, show the same action there. Preserve the focused control while the user is tabbing. An empty unfocused composer collapses to one line in a short view. Never collapse typed text or pending attachments.
+- **P0.** While a decision card's action is visible, omit its duplicate in the header. When the card leaves the viewport, show the same action there. Preserve the focused control while the user is tabbing. An empty unfocused composer collapses to one line in a short view (implemented). Never collapse typed text or pending attachments.
 - **P0.** Distinguish sending a task message from answering a question. If the service will treat the message as the answer, identify the question and recipient before sending. In an agent tab, show who receives the message and whether it is queued, sent immediately or resumes a finished agent.
 - **P1.** Keep search, selection, reading position and draft per tab. When the user scrolls up, signal new content without moving the viewport. In a collapsed rail, reveal title, project and reason on keyboard focus as well as hover.
 - **P1.** “Joindre la sélection” puts only the selected terminal output, file lines, diff or message in a draft. Show source folder, recipient and excerpt. Allow editing, redaction and removal before sending. Preserve the excerpt if the source changes.
@@ -236,6 +236,8 @@ Label the preview by task, worktree, branch and actual listening port. If two va
 
 ## 6. Shared interaction rules
 
+**Implemented for what covers the page:** every dialog, confirmation, covering drawer and enlarged picture takes the keyboard, keeps it, closes one layer at a time with Escape and gives the keyboard back. See “Focus and keyboard” in [the design system](../DESIGN.md).
+
 - Tab order follows the reading order. Give each icon an accessible name, a tooltip and visible keyboard focus. Expose status in text as well as color. A tooltip may explain a control, but consequences of approval or data loss must be visible without hovering.
 - Keep shortcuts local to their context. Letters such as `A`, `R`, `J` and `K` remain text while typing. Escape dismisses one layer at a time and restores focus. Preserve the existing macOS modifier convention.
 - Keep the selected object stable when updates arrive. If it disappears, explain why and move focus to a neighboring heading. Never move focus to a destructive or approving control.
@@ -256,6 +258,8 @@ Check both languages. Start at 1440 × 920 screen pixels and repeat layout cases
 | B5 | Two requests for one task, one answered elsewhere, one deferred | No duplicate answer or automatic approval. Deferred work stays open. New arrivals leave the focused item stable. |
 | R1/R2 | `board` → review the dark theme → Escape | The lost theme preference is visible before approval. The override requires deliberate action. Escape returns to the same Board card. |
 | R2 | `review-changes`, edit feedback, then change revision | Preserve the draft, flag outdated evidence and retain the original locations of comments. |
+| R1/R2 | `review-moving`, wait 3 s, approve | The answer waits. The files changed by hand are listed. “Regarder” and “Approuver avec ces changements” are offered. |
+| R2 | `review-again` and `review-again-gone` | The last comments sit under their lines. A missing base is said, and all changes are shown. |
 | T1 | `new-task` and `dialog-launch`, select two repositories and an unsupported step | Both repositories and the unavailable step are named. Saving remains possible. No agent starts. |
 | T2 | `thread`, scroll past a decision, then open `thread-agent-working` | One primary review action is visible at a time. Recipient, draft and position survive tab changes. |
 | T3 | `dialog-close-task-report` with a retained branch and a failed release | The report distinguishes both outcomes and offers recovery without reopening the task. |

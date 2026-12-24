@@ -62,6 +62,7 @@ pub(in crate::mock) fn sample_diff(path: &str, added: u32, removed: u32) -> Diff
         );
     }
     DiffFile {
+        repo: String::new(),
         path: path.into(),
         added,
         removed,
@@ -77,6 +78,7 @@ pub(in crate::mock) fn theme_diff() -> DiffData {
         text: text.into(),
     };
     let tokens = DiffFile {
+        repo: String::new(),
         path: "src/theme/tokens.css".into(),
         added: 11,
         removed: 2,
@@ -112,4 +114,40 @@ pub(in crate::mock) fn theme_diff() -> DiffData {
         files.push(sample_diff(path, add, del));
     }
     DiffData { files }
+}
+
+/// What changed in the first file of [`theme_diff`] since the first review.
+pub(in crate::mock) fn tokens_since() -> DiffFile {
+    let l = |kind, old_no, new_no, text: &str| DiffLine {
+        kind,
+        old_no,
+        new_no,
+        text: text.into(),
+    };
+    DiffFile {
+        repo: String::new(),
+        path: "src/theme/tokens.css".into(),
+        added: 2,
+        removed: 1,
+        lines: vec![
+            l(DiffKind::Hunk, None, None, "@@ -13,5 +13,6 @@"),
+            l(DiffKind::Context, Some(13), Some(13), ""),
+            l(
+                DiffKind::Context,
+                Some(14),
+                Some(14),
+                "[data-theme=\"dark\"] {",
+            ),
+            l(
+                DiffKind::Context,
+                Some(15),
+                Some(15),
+                "  --surface-0: #15161a;",
+            ),
+            l(DiffKind::Removed, Some(16), None, "  --ink-0: #b9b9c0;"),
+            l(DiffKind::Added, None, Some(16), "  --ink-0: #ececef;"),
+            l(DiffKind::Added, None, Some(17), "  --focus: #8ab4ff;"),
+            l(DiffKind::Context, Some(17), Some(18), "}"),
+        ],
+    }
 }
