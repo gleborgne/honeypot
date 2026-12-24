@@ -4,7 +4,7 @@
 use axum::extract::{Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, ORIGIN, REFERRER_POLICY,
-    X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+    SEC_WEBSOCKET_PROTOCOL, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
@@ -21,10 +21,16 @@ use crate::routes::Phone;
 /// Own files only, and no inline script: a text of an agent that ends up in the page as HTML does
 /// nothing.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
-    img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; \
+    img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
 
 pub(crate) const EVENTS: &str = "/api/events";
+/// The second half of the credential.
+const KEY: HeaderName = HeaderName::from_static("x-hp-key");
+/// What the gateway speaks on [`EVENTS`]. A page cannot add a header there: it offers its key as
+/// another protocol, [`KEY_PROTOCOL`] before it.
+pub(crate) const PROTOCOL: &str = "hp";
+const KEY_PROTOCOL: &str = "key.";
 
 /// The language of the phone, `fr` or `en`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,25 +110,43 @@ pub(crate) async fn paired(
     mut request: Request,
     next: Next,
 ) -> Result<Response, Refusal> {
-    let device = device_of(&phone, request.headers()).ok_or_else(Refusal::not_paired)?;
+    let device = device_of(&phone, &request).ok_or_else(Refusal::not_paired)?;
     request.extensions_mut().insert(device);
     Ok(next.run(request).await)
 }
 
-/// The phone whose cookie came with a request.
-pub(crate) fn device_of(phone: &Phone, headers: &HeaderMap) -> Option<MobileDevice> {
-    let name = phone.door.cookie_name();
+/// The phone that proves itself with both halves of its credential.
+fn device_of(phone: &Phone, request: &Request) -> Option<MobileDevice> {
+    let headers = request.headers();
+    let key = if request.uri().path() == EVENTS {
+        key_offered(headers)?
+    } else {
+        only(headers, KEY)?
+    };
+    let (devices, channel) = (&phone.gateway.0.devices, phone.door.channel());
+    tokens(&phone.door, headers).find_map(|token| devices.of(token, key, channel, Timestamp::now()))
+}
+
+/// The key among the protocols a page offers, beside the one that is spoken.
+fn key_offered(headers: &HeaderMap) -> Option<&str> {
+    let offered = only(headers, SEC_WEBSOCKET_PROTOCOL)?;
+    let offered = || offered.split(',').map(str::trim);
+    let mut keys = offered().filter_map(|protocol| protocol.strip_prefix(KEY_PROTOCOL));
+    let key = keys.next()?;
+    (keys.next().is_none() && offered().any(|protocol| protocol == PROTOCOL)).then_some(key)
+}
+
+/// The cookies of this door that came with a request.
+pub(crate) fn tokens<'a>(door: &Door, headers: &'a HeaderMap) -> impl Iterator<Item = &'a str> {
+    let name = door.cookie_name();
     headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|line| line.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .filter(|(key, _)| *key == name)
-        .find_map(|(_, token)| {
-            let devices = &phone.gateway.0.devices;
-            devices.of_token(token, phone.door.channel(), Timestamp::now())
-        })
+        .filter(move |(key, _)| *key == name)
+        .map(|(_, token)| token)
 }
 
 fn finish(mut response: Response, lang: Lang, is_api: bool) -> Response {
@@ -171,6 +195,21 @@ mod tests {
         assert_eq!(of("/api/board?lang=en"), "en");
         assert_eq!(of("/api/board?lang=../../x"), "en");
         assert_eq!(of("/api/board"), "en");
+    }
+
+    #[test]
+    fn the_key_of_a_live_connection_comes_beside_the_protocol() {
+        let key = |offered: &str| {
+            let mut headers = HeaderMap::new();
+            let value = HeaderValue::from_str(offered).expect("value");
+            headers.insert(SEC_WEBSOCKET_PROTOCOL, value);
+            key_offered(&headers).map(str::to_owned)
+        };
+        assert_eq!(key("hp, key.abc"), Some("abc".into()));
+        assert_eq!(key("key.abc,hp"), Some("abc".into()));
+        for offered in ["hp", "key.abc", "hp, key.abc, key.def", "hp, abc", ""] {
+            assert_eq!(key(offered), None, "{offered}");
+        }
     }
 
     #[test]

@@ -104,6 +104,7 @@ impl ExecutionCtx {
         request: &RequestId,
         answer: &HumanAnswer,
         words: ReviewWords,
+        from_device: bool,
     ) -> Result<(), EngineError> {
         let gate = self.journal.with_state(|state| {
             let asked = state.pending.get(request)?;
@@ -119,7 +120,7 @@ impl ExecutionCtx {
         // A run that stops needs nothing of it, and stays possible when git does not answer.
         match gate {
             Some((step, review)) if *answer != HumanAnswer::Abort => {
-                self.close_gate(request, &step, review, words)
+                self.close_gate(request, &step, review, words, from_device)
             }
             _ => Ok(()),
         }
@@ -136,7 +137,7 @@ impl ExecutionCtx {
     ) -> Result<(), EngineError> {
         // One answer at a time: the code is looked at before the answer is accepted.
         let _answering = lock(&self.answering);
-        self.leave_gate(request, &answer, words)?;
+        self.leave_gate(request, &answer, words, device.is_some())?;
         let mut pending = lock(&self.pending);
         match pending.get(request).map(|p| &p.tx) {
             None => return Err(EngineError::UnknownRequest(request.clone())),

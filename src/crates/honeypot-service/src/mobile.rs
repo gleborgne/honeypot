@@ -3,12 +3,13 @@
 //!
 //! The gateway is a client of the local API like any other: it never sees [`crate::AppState`].
 
+mod entry;
 pub mod network;
 pub mod tailscale;
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard as StdMutexGuard};
 use std::time::{Duration, Instant};
 
 use honeypot_client::http::{HttpClient, ServiceAddress};
@@ -19,14 +20,18 @@ use honeypot_core::{DeviceId, GlobalEvent};
 use honeypot_mobile::devices::Devices;
 use honeypot_mobile::door::Door;
 use honeypot_mobile::gateway::{DeviceLog, Gateway, Listening};
-use honeypot_store::{MachineSettings, MobileSettings};
+use honeypot_store::MachineSettings;
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::sync::{Mutex, watch};
 
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
+use entry::{Entry, Owned};
 use network::Network;
-use tailscale::{Entry, Tailscale, Trouble};
+use tailscale::{Tailscale, Trouble};
+
+/// How long the calls of the phones have to end when the service stops.
+const CLOSING: Duration = Duration::from_secs(5);
 
 /// Where the phones come in, and what is outside HoneyPot (replaced in tests).
 #[derive(Clone)]
@@ -63,50 +68,59 @@ impl Default for MobileSetup {
 
 /// One way in.
 #[derive(Default)]
-struct Channel {
-    state: MobileChannelState,
+struct Way {
     /// The door that is open, and the address it is for.
     open: Option<(Listening, String)>,
+    /// When Tailscale was last asked.
+    asked: Option<Instant>,
+    stopped: bool,
 }
 
-impl Channel {
-    fn failed(&mut self, trouble: Trouble) {
-        self.state.url = None;
-        self.state.problem = Some(trouble.problem);
-        self.state.detail = trouble.detail;
-    }
-
-    fn works(&mut self, url: String) {
-        self.state.url = Some(url);
-        self.state.problem = None;
-        self.state.detail = None;
-    }
-
+impl Way {
     async fn close(&mut self) {
-        self.state.url = None;
         if let Some((listening, _)) = self.open.take() {
             listening.stop().await;
         }
     }
 }
 
+/// Where the ways in stand, for whoever asks.
 #[derive(Default)]
-struct Doors {
+struct Shown {
+    tailscale: MobileChannelState,
+    lan: MobileChannelState,
+}
+
+impl Shown {
+    fn of(&mut self, channel: MobileChannel) -> &mut MobileChannelState {
+        match channel {
+            MobileChannel::Tailscale => &mut self.tailscale,
+            MobileChannel::Lan => &mut self.lan,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Made {
     /// Made at the first need: it holds connections to the local API.
     gateway: Option<Gateway>,
-    tailscale: Channel,
-    lan: Channel,
-    /// When Tailscale was last asked.
-    asked: Option<Instant>,
     stopped: bool,
 }
 
+/// Revoking a phone or closing its pairing window must never wait for a command of Tailscale, nor
+/// for a door that closes: `made` is held for the time of a file, `shown` for no time at all.
 pub struct Phones {
     core: Arc<Core>,
     setup: MobileSetup,
     /// The local API, as the gateway reaches it.
     api: ServiceAddress,
-    doors: Mutex<Doors>,
+    owned: Owned,
+    made: Mutex<Made>,
+    shown: StdMutex<Shown>,
+    lan: Mutex<Way>,
+    tailscale: Mutex<Way>,
+    /// Moves each time the settings change: whoever waits for Tailscale starts again.
+    changes: watch::Sender<u64>,
 }
 
 /// Writes the comings and goings of the phones in the global journal.
@@ -136,8 +150,10 @@ impl DeviceLog for Journal {
 }
 
 impl Phones {
-    /// `api`: where the local API listens. Nothing opens before [`Self::follow`].
+    /// `api`: where the local API listens, and `token` what it accepts from the gateway. Nothing
+    /// opens before [`Self::follow`].
     pub fn new(core: Arc<Core>, setup: MobileSetup, api: SocketAddr, token: &str) -> Arc<Self> {
+        let owned = core.layout.global_dir().join("tailscale-entry.json");
         Arc::new(Self {
             core,
             setup,
@@ -146,112 +162,122 @@ impl Phones {
                 token: Some(token.to_owned()),
                 token_file: None,
             },
-            doors: Mutex::default(),
+            owned: Owned::at(owned),
+            made: Mutex::default(),
+            shown: StdMutex::default(),
+            lan: Mutex::default(),
+            tailscale: Mutex::default(),
+            changes: watch::channel(0).0,
         })
     }
 
     /// Opens what the settings ask for, then keeps it open until the service stops.
     pub async fn follow(self: Arc<Self>) {
         let mut stop = self.core.subscribe_shutdown();
-        loop {
-            let round = async {
-                drop(self.refresh(false).await);
+        let lan = async {
+            loop {
+                self.refresh_lan().await;
+                self.settle().await;
                 tokio::time::sleep(self.setup.follow).await;
-            };
-            // Stopping does not wait for Tailscale: its command is killed with the round.
-            tokio::select! {
-                _ = stop.wait_for(|stopped| *stopped) => break,
-                () = round => {}
             }
+        };
+        let tailscale = async {
+            loop {
+                self.look_at_tailscale(false).await;
+                tokio::time::sleep(self.setup.follow).await;
+            }
+        };
+        // Stopping does not wait for Tailscale: its command is killed with the round.
+        tokio::select! {
+            _ = stop.wait_for(|stopped| *stopped) => {}
+            () = lan => {}
+            () = tailscale => {}
         }
     }
 
-    /// Closes the doors for good. The entry of Tailscale stays: it leads nowhere until the
-    /// service is back.
+    /// Closes the doors for good, and waits until nothing can speak to the API for the phones. The
+    /// entry of Tailscale stays: it leads nowhere until the service is back.
     pub async fn stop(&self) {
-        let mut doors = self.doors.lock().await;
-        doors.stopped = true;
-        let Doors { tailscale, lan, .. } = &mut *doors;
-        tokio::join!(tailscale.close(), lan.close());
-        doors.gateway = None;
+        let close = async |way: &Mutex<Way>| {
+            let mut way = way.lock().await;
+            way.stopped = true;
+            way.close().await;
+        };
+        tokio::join!(close(&self.tailscale), close(&self.lan));
+        let gateway = {
+            let mut made = self.made.lock().await;
+            made.stopped = true;
+            made.gateway.take()
+        };
+        if let Some(gateway) = gateway
+            && !gateway.close(CLOSING).await
+        {
+            tracing::warn!("a call of a phone was still at work when the service stopped");
+        }
     }
 
-    /// Applies the settings now, and says where the channels stand.
+    /// Applies the settings now, and says where the channels stand. What Tailscale was asked for
+    /// the former settings is given up.
     pub async fn apply(&self) -> ApiResult<MobileStatus> {
+        self.changes.send_modify(|n| *n += 1);
         let mut stop = self.core.subscribe_shutdown();
-        let stopping = async {
-            let _ = stop.wait_for(|stopped| *stopped).await;
+        let applied = async {
+            tokio::join!(self.refresh_lan(), self.look_at_tailscale(true));
+            self.status().await
         };
         tokio::select! {
-            () = stopping => Err(ApiError::internal(io::Error::other(
-                "the service is stopping",
-            ))),
-            doors = self.refresh(true) => self.status_of(&doors).await,
+            _ = stop.wait_for(|stopped| *stopped) => Err(stopping()),
+            status = applied => status,
         }
     }
 
     pub async fn status(&self) -> ApiResult<MobileStatus> {
-        let doors = self.doors.lock().await;
-        self.status_of(&doors).await
-    }
-
-    async fn status_of(&self, doors: &Doors) -> ApiResult<MobileStatus> {
+        let (pairing, devices) = {
+            let made = self.made.lock().await;
+            match &made.gateway {
+                Some(gateway) => (gateway.pairing(), gateway.devices()),
+                // Nobody else holds the file while `made` is locked.
+                None => {
+                    let path = self.devices_file();
+                    (None, blocking(move || Devices::load(path).all()).await?)
+                }
+            }
+        };
+        let shown = self.shown();
         Ok(MobileStatus {
-            tailscale: doors.tailscale.state.clone(),
-            lan: doors.lan.state.clone(),
-            pairing: doors.gateway.as_ref().and_then(Gateway::pairing),
-            devices: match &doors.gateway {
-                Some(gateway) => gateway.devices(),
-                None => self.with_devices(|devices| devices.all()).await?,
-            },
+            tailscale: shown.tailscale.clone(),
+            lan: shown.lan.clone(),
+            pairing,
+            devices,
         })
     }
 
     /// Opens a pairing window on a channel that works.
     pub async fn open_pairing(&self, channel: MobileChannel) -> ApiResult<MobilePairing> {
-        let doors = self.doors.lock().await;
-        let state = match channel {
-            MobileChannel::Tailscale => &doors.tailscale.state,
-            MobileChannel::Lan => &doors.lan.state,
+        let off = || ApiError::conflict("mobile_channel_off", "this way in is not open");
+        let url = || self.shown().of(channel).url.clone();
+        let gateway = self.made.lock().await.gateway.clone();
+        let (Some(gateway), Some(address)) = (gateway, url()) else {
+            return Err(off());
         };
-        let (Some(gateway), Some(url)) = (&doors.gateway, &state.url) else {
-            return Err(ApiError::conflict(
-                "mobile_channel_off",
-                "this way in is not open",
-            ));
-        };
-        gateway
-            .open_pairing(channel, url)
-            .map_err(ApiError::internal)
+        let pairing = (gateway.open_pairing(channel, &address)).map_err(ApiError::internal)?;
+        // A way that closes says so, then closes its window: one of us sees the other.
+        if url().as_ref() != Some(&address) {
+            gateway.close_pairing_of(channel);
+            return Err(off());
+        }
+        Ok(pairing)
     }
 
     pub async fn close_pairing(&self) {
-        if let Some(gateway) = &self.doors.lock().await.gateway {
+        if let Some(gateway) = &self.made.lock().await.gateway {
             gateway.close_pairing();
         }
     }
 
     pub async fn revoke(&self, id: &str) -> ApiResult<()> {
-        let doors = self.doors.lock().await;
-        let removed = match doors.gateway.clone() {
-            Some(gateway) => {
-                let id = id.to_owned();
-                blocking(move || gateway.revoke(&id)).await?
-            }
-            None => {
-                let (wanted, core) = (id.to_owned(), Arc::clone(&self.core));
-                self.with_devices(move |devices| {
-                    let known = devices.all().into_iter().find(|d| d.id == wanted);
-                    let removed = devices.remove(&wanted);
-                    if let (Some(device), Ok(true)) = (&known, &removed) {
-                        Journal(core).revoked(device);
-                    }
-                    removed
-                })
-                .await?
-            }
-        };
-        match removed {
+        let (gateway, wanted) = (self.gateway().await?, id.to_owned());
+        match blocking(move || gateway.revoke(&wanted)).await? {
             Ok(true) => Ok(()),
             Ok(false) => Err(ApiError::not_found(
                 "unknown_device",
@@ -263,66 +289,90 @@ impl Phones {
         }
     }
 
-    /// Reads the file of the phones while no gateway holds it (the doors are locked).
-    async fn with_devices<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&Devices) -> T + Send + 'static,
-    ) -> ApiResult<T> {
-        let path = self.devices_file();
-        blocking(move || work(&Devices::load(path))).await
+    /// Forgets the revoked phones that could not be forgotten at once.
+    async fn settle(&self) {
+        let Some(gateway) = self.made.lock().await.gateway.clone() else {
+            return;
+        };
+        if let Ok(Err(error)) = blocking(move || gateway.settle()).await {
+            tracing::warn!(%error, "a revoked phone is still in the list on the disk");
+        }
     }
 
     fn devices_file(&self) -> std::path::PathBuf {
         self.core.layout.global_dir().join("phones.json")
     }
 
-    /// `now`: someone waits for the answer, so Tailscale is asked again too.
-    async fn refresh(&self, now: bool) -> MutexGuard<'_, Doors> {
-        let mut doors = self.doors.lock().await;
-        if doors.stopped {
-            return doors;
+    async fn gateway(&self) -> ApiResult<Gateway> {
+        let mut made = self.made.lock().await;
+        if made.stopped {
+            return Err(stopping());
         }
-        let wanted = match MachineSettings::load(&self.core.layout) {
-            Ok(settings) => settings.mobile,
-            Err(error) => {
-                tracing::warn!(%error, "the settings of the phones cannot be read: nothing changes");
-                MobileSettings {
-                    tailscale: doors.tailscale.state.on,
-                    lan: doors.lan.state.on,
-                }
-            }
-        };
-        if (wanted.tailscale || wanted.lan)
-            && doors.gateway.is_none()
-            && let Err(error) = self.make_gateway(&mut doors).await
-        {
-            tracing::error!(%error, "the phones cannot come in");
-            return doors;
+        if let Some(gateway) = &made.gateway {
+            return Ok(gateway.clone());
         }
-        self.refresh_lan(&mut doors, wanted.lan).await;
-        self.refresh_tailscale(&mut doors, wanted.tailscale, now)
-            .await;
-        doors
-    }
-
-    async fn make_gateway(&self, doors: &mut Doors) -> ApiResult<()> {
         let (api, path) = (self.api.clone(), self.devices_file());
         // The client holds a runtime of its own: it is not made on a thread of this one.
         let (client, devices) =
             blocking(move || (Arc::new(HttpClient::new(api)), Devices::load(path))).await?;
-        doors.gateway = Some(Gateway::new(
-            client,
-            devices,
-            Box::new(Journal(Arc::clone(&self.core))),
-            env!("CARGO_PKG_VERSION"),
-        ));
-        Ok(())
+        let journal = Box::new(Journal(Arc::clone(&self.core)));
+        let gateway = Gateway::new(client, devices, journal, env!("CARGO_PKG_VERSION"));
+        Ok(made.gateway.insert(gateway).clone())
     }
 
-    async fn refresh_lan(&self, doors: &mut Doors, on: bool) {
-        let Doors { gateway, lan, .. } = doors;
-        lan.state.on = on;
-        let Some(gateway) = gateway else { return };
+    fn shown(&self) -> StdMutexGuard<'_, Shown> {
+        self.shown.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn works(&self, channel: MobileChannel, url: String) {
+        *self.shown().of(channel) = MobileChannelState {
+            on: true,
+            url: Some(url),
+            ..MobileChannelState::default()
+        };
+    }
+
+    fn failed(&self, channel: MobileChannel, on: bool, trouble: Trouble) {
+        *self.shown().of(channel) = MobileChannelState {
+            on,
+            url: None,
+            problem: Some(trouble.problem),
+            detail: trouble.detail,
+        };
+    }
+
+    /// Nobody pairs nor comes in any more by this way, which is locked by the caller.
+    async fn close(&self, channel: MobileChannel, way: &mut Way) {
+        self.shown().of(channel).url = None;
+        if let Some(gateway) = &self.made.lock().await.gateway {
+            gateway.close_pairing_of(channel);
+        }
+        way.close().await;
+    }
+
+    /// Read once the way is locked: what was wanted before may no longer be.
+    fn is_wanted(&self, channel: MobileChannel) -> bool {
+        let mobile = match MachineSettings::load(&self.core.layout) {
+            Ok(settings) => settings.mobile,
+            Err(error) => {
+                tracing::warn!(%error, "the settings of the phones cannot be read: nothing changes");
+                return self.shown().of(channel).on;
+            }
+        };
+        match channel {
+            MobileChannel::Tailscale => mobile.tailscale,
+            MobileChannel::Lan => mobile.lan,
+        }
+    }
+
+    async fn refresh_lan(&self) {
+        const LAN: MobileChannel = MobileChannel::Lan;
+        let mut lan = self.lan.lock().await;
+        if lan.stopped {
+            return;
+        }
+        let on = self.is_wanted(LAN);
+        self.shown().lan.on = on;
         let address = if on { self.lan_address().await } else { None };
         let same = (lan.open.as_ref().zip(address))
             .is_some_and(|((open, _), address)| open.address().ip() == address);
@@ -331,27 +381,25 @@ impl Phones {
         }
         if lan.open.is_some() {
             // The phones paired on the old address stay paired; the code was for that address.
-            gateway.close_pairing_of(MobileChannel::Lan);
-            lan.close().await;
+            self.close(LAN, &mut lan).await;
         }
         if !on {
-            lan.state = MobileChannelState::default();
+            self.shown().lan = MobileChannelState::default();
             return;
         }
-        if !self.setup.has_page {
-            lan.failed(Trouble::new(MobileProblem::PageMissing, None));
-            return;
-        }
-        let Some(address) = address else {
-            lan.failed(Trouble::new(MobileProblem::NoNetwork, None));
-            return;
+        let opened = async {
+            if !self.setup.has_page {
+                return Err(Trouble::new(MobileProblem::PageMissing, None));
+            }
+            let address = address.ok_or_else(|| Trouble::new(MobileProblem::NoNetwork, None))?;
+            self.open(address, self.setup.lan_port, Door::lan).await
         };
-        match open(gateway, address, self.setup.lan_port, Door::lan).await {
+        match opened.await {
             Ok((listening, url)) => {
                 lan.open = Some((listening, url.clone()));
-                lan.works(url);
+                self.works(LAN, url);
             }
-            Err(trouble) => lan.failed(trouble),
+            Err(trouble) => self.failed(LAN, on, trouble),
         }
     }
 
@@ -360,114 +408,122 @@ impl Phones {
         blocking(move || network.address()).await.ok().flatten()
     }
 
-    async fn refresh_tailscale(&self, doors: &mut Doors, on: bool, now: bool) {
-        let was_on = std::mem::replace(&mut doors.tailscale.state.on, on);
-        let tailscale = &*self.setup.tailscale;
-        if !on {
-            let Some(gateway) = &doors.gateway else {
-                return;
-            };
-            if !was_on {
-                return;
+    /// [`Self::refresh_tailscale`], given up as soon as the settings change: the new ones do not
+    /// wait for the answer to the old ones. `now`: someone waits, so Tailscale is asked at once.
+    async fn look_at_tailscale(&self, now: bool) {
+        loop {
+            let mut changes = self.changes.subscribe();
+            tokio::select! {
+                () = self.refresh_tailscale(now) => return,
+                _ = changes.changed() => if !now {
+                    return;
+                }
             }
-            gateway.close_pairing_of(MobileChannel::Tailscale);
-            let port = (doors.tailscale.open.as_ref())
-                .map_or(self.setup.tailscale_port, |(open, _)| open.address().port());
-            // The door first: whatever Tailscale says, nobody comes in any more.
-            doors.tailscale.close().await;
-            doors.tailscale.state = MobileChannelState::default();
-            doors.asked = None;
-            let removed = self.entry(port).turn_off(tailscale).await;
-            if let Err(trouble) = removed
-                && trouble.problem == MobileProblem::TailscaleFailed
-            {
-                doors.tailscale.failed(trouble);
-            }
+        }
+    }
+
+    async fn refresh_tailscale(&self, now: bool) {
+        const TAILSCALE: MobileChannel = MobileChannel::Tailscale;
+        let mut way = self.tailscale.lock().await;
+        if way.stopped {
             return;
         }
-        let recent = (doors.asked).is_some_and(|at| at.elapsed() < self.setup.follow_tailscale);
+        let on = self.is_wanted(TAILSCALE);
+        let recent = (way.asked).is_some_and(|at| at.elapsed() < self.setup.follow_tailscale);
+        if !on {
+            // The door first: whatever Tailscale says, nobody comes in any more.
+            self.shown().tailscale.on = false;
+            if way.open.is_some() {
+                self.close(TAILSCALE, &mut way).await;
+            }
+            if self.owned.read().is_none() {
+                self.shown().tailscale = MobileChannelState::default();
+                return;
+            }
+        }
         if recent && !now {
             return;
         }
-        doors.asked = Some(Instant::now());
-        if let Err(trouble) = self.open_tailscale(doors).await {
-            if let Some(gateway) = &doors.gateway {
-                gateway.close_pairing_of(MobileChannel::Tailscale);
+        way.asked = Some(Instant::now());
+        if on {
+            self.shown().tailscale.on = true;
+            match self.open_tailscale(&mut way).await {
+                Ok(url) => self.works(TAILSCALE, url),
+                Err(trouble) => {
+                    self.close(TAILSCALE, &mut way).await;
+                    self.failed(TAILSCALE, on, trouble);
+                }
             }
-            doors.tailscale.close().await;
-            doors.tailscale.failed(trouble);
+            return;
+        }
+        match self.owned.turn_off(&*self.setup.tailscale).await {
+            // Without Tailscale the entry leads nowhere; it is looked for again if it comes back.
+            Err(trouble) if trouble.problem == MobileProblem::TailscaleFailed => {
+                self.failed(TAILSCALE, on, trouble);
+            }
+            _ => self.shown().tailscale = MobileChannelState::default(),
         }
     }
 
-    async fn open_tailscale(&self, doors: &mut Doors) -> Result<(), Trouble> {
+    async fn open_tailscale(&self, way: &mut Way) -> Result<String, Trouble> {
         if !self.setup.has_page {
             return Err(Trouble::new(MobileProblem::PageMissing, None));
         }
-        let Doors {
-            gateway: Some(gateway),
-            tailscale: channel,
-            ..
-        } = doors
-        else {
-            return Ok(());
-        };
         let tailscale = &*self.setup.tailscale;
         let name = tailscale::name(tailscale).await?;
-        let authority = match self.setup.tailscale_https {
-            443 => name,
+        let https = self.setup.tailscale_https;
+        let authority = match https {
+            443 => name.clone(),
             port => format!("{name}:{port}"),
         };
         let door = Door::tailscale(&authority);
-        let renamed = (channel.open.as_ref()).is_some_and(|(_, url)| url != door.url());
-        if renamed {
-            gateway.close_pairing_of(MobileChannel::Tailscale);
-            channel.close().await;
-        }
         let url = door.url().to_owned();
+        if (way.open.as_ref()).is_some_and(|(_, open)| *open != url) {
+            self.close(MobileChannel::Tailscale, way).await;
+        }
         // Listening first: Tailscale never leads to a port another program could hold.
-        let port = match &channel.open {
+        let port = match &way.open {
             Some((listening, _)) => listening.address().port(),
             None => {
                 let port = self.setup.tailscale_port;
-                let (listening, url) = open(gateway, Ipv4Addr::LOCALHOST, port, |_| door).await?;
-                let port = listening.address().port();
-                channel.open = Some((listening, url));
-                port
+                let opened = self.open(Ipv4Addr::LOCALHOST, port, |_| door).await?;
+                way.open.insert(opened).0.address().port()
             }
         };
-        self.entry(port).turn_on(tailscale).await?;
-        channel.works(url);
-        Ok(())
+        let entry = Entry { name, https, port };
+        self.owned.turn_on(&entry, tailscale).await?;
+        Ok(url)
     }
 
-    fn entry(&self, port: u16) -> Entry {
-        Entry {
-            https: self.setup.tailscale_https,
-            port,
-        }
+    /// Listens on one address, never on all of them.
+    async fn open(
+        &self,
+        address: Ipv4Addr,
+        port: u16,
+        door: impl FnOnce(SocketAddr) -> Door,
+    ) -> Result<(Listening, String), Trouble> {
+        let trouble = |error: io::Error| {
+            let problem = match error.kind() {
+                io::ErrorKind::AddrNotAvailable => MobileProblem::NoNetwork,
+                _ => MobileProblem::PortTaken,
+            };
+            Trouble::new(problem, error.to_string())
+        };
+        let gateway = self.gateway().await.map_err(|error| {
+            tracing::error!(?error, "the phones cannot come in");
+            Trouble::new(MobileProblem::Unknown, None)
+        })?;
+        let listener = TcpListener::bind((address, port)).await.map_err(trouble)?;
+        let door = door(listener.local_addr().map_err(trouble)?);
+        let url = door.url().to_owned();
+        let listening = gateway.listen(listener, door).map_err(trouble)?;
+        tracing::info!(%url, "the phones can come in");
+        Ok((listening, url))
     }
 }
 
-/// Listens on one address, never on all of them.
-async fn open(
-    gateway: &Gateway,
-    address: Ipv4Addr,
-    port: u16,
-    door: impl FnOnce(SocketAddr) -> Door,
-) -> Result<(Listening, String), Trouble> {
-    let trouble = |error: io::Error| {
-        let problem = match error.kind() {
-            io::ErrorKind::AddrNotAvailable => MobileProblem::NoNetwork,
-            _ => MobileProblem::PortTaken,
-        };
-        Trouble::new(problem, error.to_string())
-    };
-    let listener = TcpListener::bind((address, port)).await.map_err(trouble)?;
-    let door = door(listener.local_addr().map_err(trouble)?);
-    let url = door.url().to_owned();
-    let listening = gateway.listen(listener, door).map_err(trouble)?;
-    tracing::info!(%url, "the phones can come in");
-    Ok((listening, url))
+fn stopping() -> ApiError {
+    ApiError::internal(io::Error::other("the service is stopping"))
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {

@@ -4,6 +4,7 @@
 use honeypot_config::launch_plan::{LaunchStep, LaunchStepKind};
 use honeypot_config::model::{ActionKind, GateKind, Orchestration, Step};
 use honeypot_config::single_agent;
+use honeypot_core::answered::OutwardAction;
 use honeypot_core::{LaunchEnd, ProjectId, TaskId};
 
 use super::MockClient;
@@ -101,6 +102,32 @@ impl MockClient {
                 message: "the recipe changed".into(),
             }),
         }
+    }
+
+    /// What a recipe sends outside before it asks the human.
+    pub(super) fn before_first_gate(
+        &self,
+        project: &ProjectId,
+        recipe: &str,
+    ) -> ClientResult<Vec<OutwardAction>> {
+        let mut steps = Vec::new();
+        self.steps(Some(project), recipe, "", 0, &mut steps)?;
+        let gate = |step: &LaunchStep| {
+            matches!(step.kind, LaunchStepKind::Review | LaunchStepKind::Question)
+        };
+        let mut actions = Vec::new();
+        for step in steps.iter().take_while(|step| !gate(step)) {
+            let action = match step.kind {
+                LaunchStepKind::GitPush => OutwardAction::Push,
+                LaunchStepKind::CreatePr => OutwardAction::PullRequest,
+                LaunchStepKind::RunCommand { .. } => OutwardAction::RunCommand,
+                _ => continue,
+            };
+            if !actions.contains(&action) {
+                actions.push(action);
+            }
+        }
+        Ok(actions)
     }
 
     fn steps(

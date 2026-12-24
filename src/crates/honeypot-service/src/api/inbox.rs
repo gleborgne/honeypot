@@ -396,6 +396,19 @@ pub enum AnswerBody {
     },
 }
 
+/// Answers apart from the other calls: git looks at the code first, which may take long.
+async fn answer_apart(
+    core: &Arc<Core>,
+    execution: ExecutionId,
+    request: &RequestId,
+    body: AnswerBody,
+) -> ApiResult<()> {
+    let (core, request) = (Arc::clone(core), request.clone());
+    tokio::task::spawn_blocking(move || answer_in(&core, &execution, &request, body))
+        .await
+        .map_err(ApiError::internal)?
+}
+
 fn answer_in(
     core: &Core,
     execution: &ExecutionId,
@@ -451,7 +464,7 @@ pub async fn answer_in_execution(
     ApiJson(body): ApiJson<AnswerBody>,
 ) -> ApiResult<StatusCode> {
     let request = RequestId::from(request);
-    match answer_in(&state.core, &execution_id(execution), &request, body) {
+    match answer_apart(&state.core, execution_id(execution), &request, body).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(refusal) => Err(answered::or_answered(&state.core, &request, refusal).await),
     }
@@ -471,7 +484,7 @@ pub async fn answer(
             .is_some_and(|s| s.pending.contains_key(&request))
     });
     let done = match execution {
-        Some(execution) => answer_in(core, &execution, &request, body),
+        Some(execution) => answer_apart(core, execution, &request, body).await,
         None => Err(ApiError::not_found(
             "unknown_request",
             format!("no pending request {request}"),

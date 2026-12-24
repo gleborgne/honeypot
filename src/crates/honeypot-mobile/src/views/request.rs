@@ -12,10 +12,12 @@ use honeypot_i18n::{tr, trf};
 use honeypot_view::viewmodel::{quick_review, relative_when};
 use jiff::Timestamp;
 
+use super::waiting_code::WaitingCode;
 use super::{accept, board, effects, labelled, permission, task};
 use crate::caller::Pc;
 use crate::dto::{
-    AnswerBody, AnswerKind, Choice, Confirm, PlanPart, QuestionPart, RequestView, ReviewPart,
+    AnswerBody, AnswerKind, Choice, Confirm, DiffView, PlanPart, QuestionPart, RequestView,
+    ReviewPart,
 };
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
@@ -26,6 +28,10 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
     let card =
         board::card(&decision, row.as_ref(), pc.now).ok_or_else(|| unknown_or_answered(pc, id))?;
     let asked = permission::of(&decision, workdir(pc, &decision).as_deref());
+    let mut code = WaitingCode::of(pc, &decision)?;
+    if matches!(decision.body, DecisionBody::DiffReview { .. }) {
+        code.read_diff(pc, &decision.execution)?;
+    }
     let mut view = RequestView {
         card,
         text: String::new(),
@@ -33,7 +39,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
         question: None,
         review: None,
         plan: None,
-        choices: choices(pc, &decision),
+        hand_edits: code.hand_edits(),
+        choices: choices(pc, &decision, &code),
     };
     match &decision.body {
         DecisionBody::Permission { agent, reason, .. } => {
@@ -45,6 +52,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
             view.text = without_folders(text);
             view.question = Some(QuestionPart {
                 options: options.clone(),
+                seen: code.revision(),
             });
         }
         DecisionBody::PlanReview {
@@ -60,7 +68,7 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
             });
         }
         DecisionBody::DiffReview { summary, .. } => {
-            view.review = Some(review(pc, &decision, summary)?);
+            view.review = Some(review(pc, &decision, summary, &code)?);
         }
         DecisionBody::StepFailure { error, .. } => view.text = without_folders(error),
         DecisionBody::TaskProposal { .. } | DecisionBody::StuckAlert { .. } => {}
@@ -70,25 +78,43 @@ pub(crate) fn view(pc: &Pc<'_>, id: &RequestId) -> Answer<RequestView> {
 
 pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()> {
     let decision = find(pc, id)?;
-    let words = accept(&choices(pc, &decision), &body)?;
-    let said = || (!words.is_empty()).then(|| words.clone());
-    let is_review = matches!(decision.body, DecisionBody::DiffReview { .. });
-    if is_review && body.kind == AnswerKind::Approve && body.seen.is_none() {
-        // The phone was given a revision: an approval without it is one of nobody knows what.
-        let code = pc.review_code(&decision.execution)?;
-        if code.revision.is_some() {
-            return Err(Refusal::conflict("code_changed"));
-        }
+    let mut code = WaitingCode::of(pc, &decision)?;
+    if body.kind == AnswerKind::Approve && matches!(decision.body, DecisionBody::DiffReview { .. })
+    {
+        code.read_diff(pc, &decision.execution)?;
     }
+    if let Some(why) = code.forbids(body.kind) {
+        return Err(Refusal::conflict(why));
+    }
+    let words = accept(&choices(pc, &decision, &code), &body)?;
+    let said = || (!words.is_empty()).then(|| words.clone());
+    let on_code = matches!(
+        body.kind,
+        AnswerKind::Approve | AnswerKind::RequestChanges | AnswerKind::Reply
+    );
+    // The phone was given a revision: an answer without it is one to nobody knows what. The
+    // engine looks once more when it takes the answer.
+    if on_code
+        && code
+            .revision()
+            .is_some_and(|now| body.seen.as_ref() != Some(&now))
+    {
+        return Err(Refusal::conflict("code_changed"));
+    }
+    let is_review = body.kind != AnswerKind::Reply;
     let review_words = ReviewWords {
-        seen: body.seen.filter(|_| is_review),
+        seen: body.seen.filter(|_| on_code),
         message: said().filter(|_| is_review),
         comments: Vec::new(),
     };
     let request = match body.kind {
         AnswerKind::Allow => Reply::Allow(PermissionScope::Once).into(),
         AnswerKind::Deny => Reply::Deny.into(),
-        AnswerKind::Reply => Reply::Reply(words.clone()).into(),
+        AnswerKind::Reply => AnswerRequest {
+            answer: Reply::Reply(words.clone()),
+            comment: None,
+            words: review_words,
+        },
         AnswerKind::Approve => AnswerRequest {
             answer: Reply::Approve,
             comment: said(),
@@ -106,6 +132,19 @@ pub(crate) fn answer(pc: &Pc<'_>, id: &RequestId, body: AnswerBody) -> Answer<()
     };
     pc.answer_from(&pc.device, id, request)
         .map_err(|error| taken(pc, id, error))
+}
+
+/// The changes the request is about: those of its own run, with the revision they were read at.
+pub(crate) fn diff(pc: &Pc<'_>, id: &RequestId) -> Answer<DiffView> {
+    let decision = find(pc, id)?;
+    // The revision first: a change made in between is refused rather than missed.
+    let mut code = WaitingCode::of(pc, &decision)?;
+    code.read_diff(pc, &decision.execution)?;
+    let seen = code.revision();
+    let diff = (code.diff.flatten()).ok_or_else(|| Refusal::conflict("diff_unavailable"))?;
+    let mut view = task::cut_diff(diff, task::DIFF_LINES);
+    view.seen = seen;
+    Ok(view)
 }
 
 /// The request, while it waits.
@@ -167,13 +206,14 @@ fn answered_text(answered: &AnsweredRequest, now: Timestamp) -> String {
 }
 
 /// The buttons of a request, main one last.
-fn choices(pc: &Pc<'_>, decision: &Decision) -> Vec<Choice> {
+fn choices(pc: &Pc<'_>, decision: &Decision, code: &WaitingCode) -> Vec<Choice> {
     let choice = |kind, key: &str, needs_text, confirm: Option<Confirm>| Choice {
         kind,
         label: tr(key),
         primary: false,
         needs_text,
         confirm,
+        blocked: code.forbids(kind).map(WaitingCode::why),
     };
     let mut choices = match &decision.body {
         DecisionBody::Permission { .. } => {
@@ -210,11 +250,11 @@ fn choices(pc: &Pc<'_>, decision: &Decision) -> Vec<Choice> {
                 AnswerKind::RequestChanges,
                 "mobile_gateway.choice.changes",
                 true,
-                if effects.reject_ends {
+                code.confirm_changes(if effects.reject_ends {
                     Some(effects::confirm_end("mobile_gateway.confirm.end"))
                 } else {
                     effects::confirm(&effects.rejected, "mobile_gateway.confirm.changes")
-                },
+                }),
             );
             // Like on the PC, the main button follows the advice of the reviewer.
             if blocked {
@@ -262,7 +302,12 @@ fn workdir(pc: &Pc<'_>, decision: &Decision) -> Option<String> {
     run.workdirs.into_iter().next().filter(|_| same)
 }
 
-fn review(pc: &Pc<'_>, decision: &Decision, summary: &str) -> Answer<ReviewPart> {
+fn review(
+    pc: &Pc<'_>,
+    decision: &Decision,
+    summary: &str,
+    code: &WaitingCode,
+) -> Answer<ReviewPart> {
     // The review of the task is the one of its last run: this one may be of another.
     let whole: Option<ReviewView> =
         Some(pc.review(&decision.task)?).filter(|review| review.execution == decision.execution);
@@ -289,14 +334,10 @@ fn review(pc: &Pc<'_>, decision: &Decision, summary: &str) -> Answer<ReviewPart>
             labelled(&who, &points.join(" · "))
         }
     });
-    let (seen, files) = match &whole {
-        Some(review) => (review.code.revision.clone(), review.diff.files.clone()),
-        None => {
-            // The revision first: a change made in between is refused rather than missed.
-            let seen = pc.review_code(&decision.execution)?.revision;
-            (seen, pc.diff(&decision.execution)?.files)
-        }
-    };
+    let files = (code.diff.iter().flatten())
+        .map(|diff| diff.files.as_slice())
+        .next()
+        .unwrap_or_default();
     let text = (whole.as_ref())
         .map(|review| review.summary_md.trim())
         .filter(|text| !text.is_empty())
@@ -313,7 +354,10 @@ fn review(pc: &Pc<'_>, decision: &Decision, summary: &str) -> Answer<ReviewPart>
         files: files.len() as u32,
         added: files.iter().map(|file| file.added).sum(),
         removed: files.iter().map(|file| file.removed).sum(),
-        seen,
+        unreadable: code
+            .is_unreadable()
+            .then(|| WaitingCode::why("diff_unavailable")),
+        seen: code.revision(),
         next: effects::sentence(&effects::of(pc, decision).next),
     })
 }

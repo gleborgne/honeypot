@@ -1,16 +1,21 @@
 //! What the gateway of the phones needs on top of [`ServiceClient`]: answers that carry the name
-//! of their phone, who answered a request, what an answer sets off, and the chats at a glance.
+//! of their phone, who answered a request, what an answer or a start sets off, and the chats at a
+//! glance.
 
-use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef};
-use honeypot_core::projection::TranscriptItem;
-use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId};
+use std::collections::BTreeMap;
+
+use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef, OutwardAction};
+use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::http::{HttpClient, segment};
-use super::{AnswerRequest, ChatSummary, ClientError, ClientResult, ServiceClient, api};
+use super::{
+    AnswerRequest, ChatSummary, ClientError, ClientResult, OutgoingMessage, ServiceClient, api,
+};
+use crate::board::Written;
 
 /// A chat in a list, with what its session does.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,19 +55,29 @@ pub trait RemoteClient: ServiceClient {
         request: &RequestId,
     ) -> ClientResult<AnswerEffects>;
 
+    /// What each recipe of a project sends outside before it asks the human for the first time.
+    /// A recipe that cannot be read is absent.
+    fn launch_effects(
+        &self,
+        project: &ProjectId,
+    ) -> ClientResult<BTreeMap<String, Vec<OutwardAction>>>;
+
+    /// [`BoardClient::write_to_task`](crate::board::BoardClient::write_to_task) to whoever the
+    /// task talks to, recorded as the message of `device`.
+    fn write_to_task_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        message: OutgoingMessage,
+    ) -> ClientResult<Written>;
+
     /// The chats of a project, latest first.
     fn chat_activity(&self, project: &ProjectId) -> ClientResult<Vec<ChatActivity>> {
         self.chats(project)?
             .into_iter()
             .map(|summary| {
                 let live = self.chat(&summary.id)?;
-                let waiting = live.live.is_some()
-                    && (live.entries.iter()).any(|entry| {
-                        matches!(
-                            entry.item,
-                            TranscriptItem::Permission { decision: None, .. }
-                        )
-                    });
+                let waiting = live.live.is_some() && !live.waiting.is_empty();
                 Ok(ChatActivity {
                     busy: live.live.is_some_and(|session| session.busy),
                     waiting,
@@ -138,6 +153,25 @@ impl RemoteClient for HttpClient {
             segment(execution.as_str()),
             segment(request.as_str())
         ))
+    }
+
+    fn launch_effects(
+        &self,
+        project: &ProjectId,
+    ) -> ClientResult<BTreeMap<String, Vec<OutwardAction>>> {
+        self.get(&format!(
+            "/projects/{}/launch-effects",
+            segment(project.as_str())
+        ))
+    }
+
+    fn write_to_task_from(
+        &self,
+        device: &DeviceRef,
+        task: &TaskId,
+        message: OutgoingMessage,
+    ) -> ClientResult<Written> {
+        self.write_message(task, &signed(api::message_body(&message), device))
     }
 
     fn chat_activity(&self, project: &ProjectId) -> ClientResult<Vec<ChatActivity>> {

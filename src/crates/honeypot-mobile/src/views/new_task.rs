@@ -8,16 +8,17 @@ use honeypot_client::{
     ClientResult, ImageAttachment, LaunchOptions, LaunchQuestion, Links, WorkMode,
 };
 use honeypot_config::SINGLE_AGENT_PREFIX;
+use honeypot_core::answered::OutwardAction;
 use honeypot_core::{ProjectId, TaskId};
 use honeypot_i18n::{trf, trn};
 use honeypot_view::launch_checks::{Gate, gate};
 use honeypot_view::task_title::title_of;
 use honeypot_view::thread::harness_title;
 
-use super::labelled;
 use super::task::can_start;
+use super::{effects, labelled};
 use crate::caller::Pc;
-use crate::dto::{Created, NewTaskBody, NewTaskChoices, ProjectChoice, RunnerChoice};
+use crate::dto::{Created, NewTaskBody, NewTaskChoices, ProjectChoice, RunnerChoice, StartBody};
 use crate::images;
 use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
@@ -38,9 +39,17 @@ pub(crate) fn choices(pc: &Pc<'_>) -> Answer<NewTaskChoices> {
 /// The recipes then the agents of a project: the default one of the PC comes first.
 fn runners(pc: &Pc<'_>, project: &ProjectId) -> ClientResult<Vec<RunnerChoice>> {
     let recipes = pc.orchestrations_in(Some(project))?.into_iter();
+    // What is not known is asked before: the recipe may push at once.
+    let launch = pc.launch_effects(project).unwrap_or_else(|error| {
+        tracing::warn!(%error, "what the recipes set off is not known");
+        Default::default()
+    });
     let recipes = recipes.filter(|recipe| recipe.valid).map(|recipe| {
         let steps = trn("ui.pick.steps", recipe.steps.len());
+        let unknown = [OutwardAction::Unknown];
+        let actions = launch.get(&recipe.id).map_or(&unknown[..], Vec::as_slice);
         RunnerChoice {
+            confirm: effects::confirm(actions, "mobile_gateway.confirm.start"),
             name: recipe.id.clone(),
             description: match recipe.description.trim() {
                 "" => steps,
@@ -58,6 +67,7 @@ fn runners(pc: &Pc<'_>, project: &ProjectId) -> ClientResult<Vec<RunnerChoice>> 
                 None => harness,
             },
             name: agent.name,
+            confirm: None,
         }
     });
     Ok(recipes.chain(agents).collect())
@@ -80,7 +90,7 @@ pub(crate) fn create(pc: &Pc<'_>, body: NewTaskBody) -> Answer<Created> {
     };
     if let Some(runner) = &body.start {
         let project = project.as_ref().ok_or_else(Refusal::bad_request)?;
-        known_runner(pc, project, runner)?;
+        allowed_runner(pc, project, runner, body.confirmed)?;
     }
     let task = pc.add_task(NewTask {
         title,
@@ -139,21 +149,27 @@ fn attach(
     done
 }
 
-pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, runner: &str) -> Answer<()> {
+pub(crate) fn start(pc: &Pc<'_>, id: &TaskId, body: &StartBody) -> Answer<()> {
+    let runner = &body.runner;
     let task = pc.board_task(id)?;
     let status = pc.execution(id)?.map(|run| run.status);
     if !can_start(&task, status) {
         return Err(Refusal::conflict("state_changed"));
     }
     let project = task.project().ok_or_else(Refusal::bad_request)?;
-    known_runner(pc, project, runner)?;
+    allowed_runner(pc, project, runner, body.confirmed)?;
     launch(pc, id, project, runner)
 }
 
-/// Only what the form offers.
-fn known_runner(pc: &Pc<'_>, project: &ProjectId, runner: &str) -> Answer<()> {
-    let known = runners(pc, project)?.iter().any(|r| r.id == runner);
-    known.then_some(()).ok_or_else(Refusal::bad_request)
+/// Only what the form offers, and only with the yes of the human when it sends something outside
+/// before it asks them again.
+fn allowed_runner(pc: &Pc<'_>, project: &ProjectId, runner: &str, confirmed: bool) -> Answer<()> {
+    let known = runners(pc, project)?.into_iter().find(|r| r.id == runner);
+    let known = known.ok_or_else(Refusal::bad_request)?;
+    if known.confirm.is_some() && !confirmed {
+        return Err(Refusal::conflict("confirmation_required"));
+    }
+    Ok(())
 }
 
 fn launch(pc: &Pc<'_>, task: &TaskId, project: &ProjectId, runner: &str) -> Answer<()> {

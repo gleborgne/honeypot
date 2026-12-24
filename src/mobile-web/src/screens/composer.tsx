@@ -23,13 +23,14 @@ export function Composer({ scope, label, images, send }: {
   const current = useStore(store);
   const { text, sending, error } = current;
   const empty = text.trim() === '' && current.images.length === 0;
+  const preparing = current.pending > 0;
 
   const go = async () => {
-    if (empty || !online) return;
+    if (empty || preparing || !online) return;
     const sent = await submit(
       store,
       (key, message, pictures) => send({ key, text: message, images: pictures }),
-      (cause) => failure(words, cause),
+      (cause) => failure(words, cause, true),
     );
     if (sent) refresh();
   };
@@ -46,20 +47,15 @@ export function Composer({ scope, label, images, send }: {
         <div className="send-failed" role="alert">
           <Icon name="triangle-alert" size={18} />
           <span>{error}</span>
-          <button type="submit" className="link-btn" disabled={!online}>
+          <button type="submit" className="link-btn" disabled={!online || preparing}>
             {t('common.retry')}
           </button>
         </div>
       ) : null}
-      <PictureList pictures={current.images} remove={(index) => edit(store, { images: current.images.filter((_, i) => i !== index) })} />
+      <PictureList store={store} />
       <div className="composer-row">
         {images ? (
-          <PickPictures
-            label={t('write.attach')}
-            className="icon-btn"
-            have={current.images.length}
-            add={(more) => edit(store, { images: [...store.get().images, ...more] })}
-          />
+          <PickPictures store={store} label={t('write.attach')} className="icon-btn" />
         ) : null}
         <textarea
           rows={1}
@@ -69,7 +65,7 @@ export function Composer({ scope, label, images, send }: {
           readOnly={sending}
           onChange={(event) => edit(store, { text: event.target.value })}
         />
-        <button type="submit" className="send" aria-label={t('write.send')} disabled={empty || sending || !online}>
+        <button type="submit" className="send" aria-label={t('write.send')} disabled={empty || sending || preparing || !online}>
           <Icon name={sending ? 'loader-circle' : 'arrow-up'} size={22} />
         </button>
       </div>

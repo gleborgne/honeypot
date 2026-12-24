@@ -11,6 +11,10 @@ command: string | null,
  */
 since: string, overdue: boolean, 
 /**
+ * A review held while an agent works again on what there is to review: why it waits.
+ */
+held: string | null, 
+/**
  * The card may hold "Refuse" and "Allow": nothing to confirm, nothing more to read.
  */
 quick: boolean, };

@@ -16,4 +16,8 @@ text: string, project: string | null, images: Array<ImageBody>,
 /**
  * Start it at once with this runner; `None` keeps it for later.
  */
-start: string | null, };
+start: string | null, 
+/**
+ * The human said yes to `RunnerChoice::confirm`.
+ */
+confirmed: boolean, };

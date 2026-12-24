@@ -2,19 +2,20 @@
 
 import { useEffect } from 'react';
 import { api } from './api/client';
-import { ApiError, Unreachable } from './api/http';
+import { ApiError, deviceKey, Unreachable } from './api/http';
 import { useWords } from './i18n/strings';
 import { Live, type SocketLike } from './live/socket';
 import { markPaired, markUnpaired, pairing, wasPaired } from './state/connection';
 import { forgetDrafts } from './state/draft';
-import { forgetData, refresh } from './state/resource';
+import { forgetRequests } from './state/request-memory';
+import { forgetData, invalidate, refresh } from './state/resource';
 import { useRoute, type Route } from './state/router';
 import { useStore } from './state/store';
 import { Board } from './screens/board';
 import { Chat, Chats, NewChat } from './screens/chats';
 import { NewTask } from './screens/new-task';
 import { Pairing, Revoked } from './screens/pairing';
-import { Diff, Document } from './screens/reading';
+import { Diff, Document, RequestDiff } from './screens/reading';
 import { Request } from './screens/request';
 import { Settings } from './screens/settings';
 import { Task } from './screens/task';
@@ -22,9 +23,12 @@ import { Button, Empty } from './ui/controls';
 import { Icon } from './ui/icons';
 import { useOnline } from './ui/layout';
 
-function eventsSocket(): SocketLike {
+export function eventsSocket(): SocketLike {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-  return new WebSocket(`${scheme}://${location.host}/api/events`) as unknown as SocketLike;
+  // A WebSocket takes no header of ours: the key goes with the protocols it offers.
+  const key = deviceKey();
+  const protocols = key === null ? ['hp'] : ['hp', `key.${key}`];
+  return new WebSocket(`${scheme}://${location.host}/api/events`, protocols) as unknown as SocketLike;
 }
 
 /** While paired: listens to the PC, and reads again when the page comes back to the front. */
@@ -40,12 +44,15 @@ function useLive(active: boolean): void {
     const live = new Live(eventsSocket, {
       changed: () => soon(250),
       revoked: markUnpaired,
-      down: () => soon(500),
+      down: () => {
+        clearTimeout(pending);
+        pending = setTimeout(invalidate, 500);
+      },
     });
     live.start();
     const back = () => {
       if (document.visibilityState !== 'visible') return;
-      refresh();
+      invalidate();
       live.wake();
     };
     document.addEventListener('visibilitychange', back);
@@ -69,6 +76,8 @@ export function screenFor(route: Route) {
       return <Task key={route.id} id={route.id} tab={route.tab} />;
     case 'document':
       return <Document id={route.id} name={route.document} />;
+    case 'request-diff':
+      return <RequestDiff key={route.id} id={route.id} />;
     case 'diff':
       return <Diff id={route.id} />;
     case 'chats':
@@ -121,6 +130,7 @@ export function App() {
     if (state === 'revoked' || state === 'unpaired') {
       forgetData();
       forgetDrafts();
+      forgetRequests();
     }
   }, [state]);
   useLive(state === 'paired');

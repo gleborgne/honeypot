@@ -13,6 +13,7 @@ import { Button, Disc } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
+import { PrivateImage } from '../ui/private-image';
 
 /** Answers a request inside a chat; a task sends to the screen of the request instead. */
 export type AnswerHere = (block: Extract<ThreadBlock, { type: 'ask' }>, choice: Choice) => void;
@@ -22,9 +23,7 @@ function Images({ images }: { images: ImageLink[] }) {
   return (
     <div className="bubble-images">
       {images.map((image) => (
-        <a key={image.url} href={image.url} target="_blank" rel="noopener noreferrer">
-          <img src={image.url} alt={image.name} loading="lazy" />
-        </a>
+        <PrivateImage key={image.url} url={image.url} name={image.name} />
       ))}
     </div>
   );

@@ -12,7 +12,7 @@ import type { TaskView } from '../api/types/TaskView';
 import type { ThreadView } from '../api/types/ThreadView';
 
 export function choice(kind: Choice['kind'], label: string, over: Partial<Choice> = {}): Choice {
-  return { kind, label, primary: false, needs_text: false, confirm: null, ...over };
+  return { kind, label, primary: false, needs_text: false, confirm: null, blocked: null, ...over };
 }
 
 export const permissionCard: RequestCard = {
@@ -26,6 +26,7 @@ export const permissionCard: RequestCard = {
   since: 'since 10:30',
   overdue: false,
   quick: false,
+  held: null,
 };
 
 export const questionCard: RequestCard = {
@@ -70,6 +71,7 @@ export const permission: RequestView = {
   question: null,
   review: null,
   plan: null,
+  hand_edits: null,
   choices: [
     choice('deny', 'Deny'),
     choice('allow', 'Allow', {
@@ -83,9 +85,10 @@ export const question: RequestView = {
   card: questionCard,
   text: '',
   permission: null,
-  question: { options: ['Monthly', 'Yearly'] },
+  question: { options: ['Monthly', 'Yearly'], seen: null },
   review: null,
   plan: null,
+  hand_edits: null,
   choices: [choice('reply', 'Send the answer', { primary: true, needs_text: true })],
 };
 
@@ -104,8 +107,10 @@ export const review: RequestView = {
     removed: 12,
     seen: 'abc123',
     next: 'Then the branch is merged.',
+    unreadable: null,
   },
   plan: null,
+  hand_edits: null,
   choices: [choice('request_changes', 'Ask for changes', { needs_text: true }), choice('approve', 'Approve', { primary: true })],
 };
 
@@ -116,6 +121,7 @@ export const plan: RequestView = {
   question: null,
   review: null,
   plan: { title: 'Plan', steps: ['Write the page'], criteria: ['It loads fast'] },
+  hand_edits: null,
   choices: [choice('approve', 'Approve', { primary: true })],
 };
 
@@ -123,6 +129,8 @@ export const task: TaskView = {
   id: 't1',
   title: 'Ship the new pricing page',
   project: 'website',
+  project_id: 'p1',
+  execution: 'run-a',
   state: '1 agent at work',
   done: 0.5,
   progress: '7 points of 14',
@@ -187,7 +195,7 @@ export const chat: ChatView = {
 
 export const newTaskChoices: NewTaskChoices = {
   projects: [
-    { id: 'p1', name: 'website', runners: [{ id: 'flow', name: 'Build and review', description: 'Two agents.' }] },
+    { id: 'p1', name: 'website', runners: [{ id: 'flow', name: 'Build and review', description: 'Two agents.', confirm: null }] },
     { id: 'p2', name: 'empty', runners: [] },
   ],
 };
@@ -206,4 +214,5 @@ export const diff: DiffView = {
     },
   ],
   cut: true,
+  seen: 'abc123',
 };

@@ -3,7 +3,6 @@
 //! The chat itself is journaled in the project journal (`ChatCreated`: harness and model
 //! fixed at creation); its conversation in `chats/<id>/events.jsonl`, written by the engine.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -49,6 +48,8 @@ pub struct ChatView {
     live: Option<SessionInfo>,
     /// Permissions its agent waits for.
     pending_permissions: usize,
+    /// Those, by id: the agent took the others back, whatever its journal says.
+    waiting_requests: Vec<RequestId>,
 }
 
 #[derive(Serialize)]
@@ -88,7 +89,7 @@ fn chat_view(
             )
         })
         .count();
-    let live = core.engine.chat_session(id);
+    let waiting = core.engine.chat_waiting(id);
     ChatView {
         id: id.clone(),
         project: project.clone(),
@@ -103,29 +104,10 @@ fn chat_view(
         last_activity: events.last().map_or(record.created_at, |e| e.ts),
         messages,
         conversation: Conversation::of(core, record.harness, events, CHAT_AGENT),
-        // A session that stopped waits for nothing any more.
-        pending_permissions: live.as_ref().map_or(0, |_| waiting_permissions(events)),
-        live,
+        pending_permissions: waiting.len(),
+        waiting_requests: waiting,
+        live: core.engine.chat_session(id),
     }
-}
-
-fn waiting_permissions(events: &[EventEnvelope<ExecutionEvent>]) -> usize {
-    let mut waiting = BTreeSet::new();
-    for event in events {
-        match &event.event {
-            ExecutionEvent::PermissionRequested { request, .. } => {
-                waiting.insert(request);
-            }
-            ExecutionEvent::PermissionAnswered { request, .. } => {
-                waiting.remove(request);
-            }
-            ExecutionEvent::RequestsWithdrawn { requests, .. } => {
-                waiting.retain(|request| !requests.contains(request));
-            }
-            _ => {}
-        }
-    }
-    waiting.len()
 }
 
 /// Longest title taken from the first message of an untitled chat, in characters.

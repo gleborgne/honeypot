@@ -16,10 +16,6 @@ use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
 
-/// How many journals are looked at, the ones written last first. An answer is asked about
-/// minutes after it was given, not months.
-const JOURNALS: usize = 100;
-
 /// `GET /requests/{request}/answer`.
 pub async fn get(
     State(state): State<AppState>,
@@ -77,7 +73,6 @@ fn journals(core: &Core) -> Vec<PathBuf> {
         }
     }
     found.sort_by_key(|(written, _)| std::cmp::Reverse(*written));
-    found.truncate(JOURNALS);
     found.into_iter().map(|(_, path)| path).collect()
 }
 

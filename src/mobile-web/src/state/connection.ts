@@ -1,6 +1,6 @@
 // Whether the PC answers, and whether it still knows this phone.
 
-import { onHttp } from '../api/http';
+import { onHttp, setDeviceKey } from '../api/http';
 import { Store } from './store';
 
 export interface Connection {
@@ -28,6 +28,7 @@ export function markPaired(): void {
 
 export function markForgotten(): void {
   localStorage.removeItem(PAIRED);
+  setDeviceKey(null);
   pairing.set('unpaired');
 }
 
@@ -35,6 +36,7 @@ export function markUnpaired(): void {
   if (pairing.get() === 'revoked') return;
   pairing.set(wasPaired() ? 'revoked' : 'unpaired');
   localStorage.removeItem(PAIRED);
+  setDeviceKey(null);
 }
 
 onHttp({

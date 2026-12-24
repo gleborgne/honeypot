@@ -20,7 +20,7 @@ use crate::paths::without_folders;
 use crate::refusal::{Answer, Refusal};
 
 /// The lines of a diff a phone is given, all files together.
-const DIFF_LINES: usize = 3_000;
+pub(super) const DIFF_LINES: usize = 3_000;
 /// A line of a minified file says nothing to anybody.
 const LINE_CHARS: usize = 500;
 
@@ -48,6 +48,8 @@ pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<TaskView> {
         id: id.to_string(),
         title: task.title.clone(),
         project: project_of(task),
+        project_id: task.project().map(ToString::to_string),
+        execution: run.as_ref().map(|run| run.id.to_string()),
         state: match (task.agents, row.decision.is_some()) {
             (n, false) if n > 0 => trn("mobile_gateway.task.agents", n),
             _ => without_folders(&row.sentence),
@@ -94,7 +96,8 @@ fn allows(action: ControlKind, status: ExecutionStatus) -> bool {
 pub(crate) fn control(pc: &Pc<'_>, id: &TaskId, body: &ControlBody) -> Answer<()> {
     let action = body.action;
     let run = pc.execution(id)?.ok_or_else(Refusal::not_found)?;
-    if !allows(action, run.status) {
+    // The button was pressed for the run on the screen, not for the one that took its place.
+    if body.execution.as_deref() != Some(run.id.as_str()) || !allows(action, run.status) {
         return Err(Refusal::conflict("state_changed"));
     }
     if action == ControlKind::Cancel && !body.confirmed {
@@ -121,7 +124,7 @@ pub(crate) fn diff(pc: &Pc<'_>, id: &TaskId) -> Answer<DiffView> {
     Ok(cut_diff(pc.diff(&run.id)?, DIFF_LINES))
 }
 
-fn cut_diff(diff: DiffData, mut room: usize) -> DiffView {
+pub(super) fn cut_diff(diff: DiffData, mut room: usize) -> DiffView {
     let mut cut = false;
     let files = (diff.files.into_iter())
         .map(|file| {
@@ -157,7 +160,11 @@ fn cut_diff(diff: DiffData, mut room: usize) -> DiffView {
             }
         })
         .collect();
-    DiffView { files, cut }
+    DiffView {
+        files,
+        cut,
+        seen: None,
+    }
 }
 
 /// "9 points of 14, now: images".

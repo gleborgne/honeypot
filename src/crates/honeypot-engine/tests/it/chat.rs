@@ -216,6 +216,7 @@ turns:
     })
     .await;
     assert!(f.engine.chat_session(&chat).unwrap().busy);
+    assert_eq!(f.engine.chat_waiting(&chat), std::slice::from_ref(&request));
     // A message written meanwhile is delivered in the running turn (fake: mid-turn input).
     let during = f
         .engine
@@ -226,6 +227,7 @@ turns:
     f.engine
         .answer_chat_permission(&chat, &request, PermissionDecision::AllowOnce)
         .unwrap();
+    assert!(f.engine.chat_waiting(&chat).is_empty());
     turn_end(&mut rx).await;
     assert!(
         f.engine
@@ -237,6 +239,44 @@ turns:
         &e.event,
         ExecutionEvent::PermissionAnswered { request: r, decision: PermissionDecision::AllowOnce, .. } if *r == request
     )));
+}
+
+/// Windows only: there a locked file refuses the writes of the others.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_chat_permission_still_waits_when_the_answer_cannot_be_written() {
+    let f = Fixture::new(&[("dev", "")], &[], None);
+    f.router.script(
+        CHAT_AGENT,
+        "turns: [{ events: [{ type: permission_requested, request_id: p1, tool: Bash, input: { command: rm -rf build } }] }]",
+    );
+    let mut rx = f.engine.subscribe_chats();
+    let chat = ChatId::new();
+    f.engine
+        .send_chat_message(spec(&f, &chat), "Clean the build".into(), false)
+        .await
+        .unwrap();
+    let request: RequestId = next_chat(&mut rx, |e| match e {
+        ExecutionEvent::PermissionRequested { request, .. } => Some(request.clone()),
+        _ => None,
+    })
+    .await;
+    let allow = || {
+        f.engine
+            .answer_chat_permission(&chat, &request, PermissionDecision::AllowOnce)
+    };
+    let path = f.layout.chat_events(&spec(&f, &chat).project, &chat);
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(path)
+        .unwrap();
+    file.lock().unwrap();
+    assert!(allow().is_err());
+    file.unlock().unwrap();
+    assert_eq!(f.engine.chat_waiting(&chat), std::slice::from_ref(&request));
+    allow().unwrap();
+    turn_end(&mut rx).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -50,7 +50,7 @@ export function Pairing() {
       go('#/', true);
       markPaired();
     } catch (error) {
-      if (error instanceof ApiError && (error.code === 'bad_code' || error.code === 'pairing_closed')) {
+      if (error instanceof ApiError && error.code === 'pairing_closed') {
         setRefusal({ expired: true });
       } else {
         const text = error instanceof Unreachable ? t('offline.title') : (error as Error).message || t('common.failed');

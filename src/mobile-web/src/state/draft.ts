@@ -1,6 +1,8 @@
 // What is being written, kept in memory per conversation. A send that fails keeps the text, and
 // trying again reuses the same key, so the PC does the thing once.
 
+import { Cancelled } from '../api/answer';
+import { ApiError, Unreachable } from '../api/http';
 import { newKey } from '../api/key';
 import { Store } from './store';
 import type { ImageBody } from '../api/types/ImageBody';
@@ -18,9 +20,18 @@ export interface Draft {
   key: string | null;
   sending: boolean;
   error: string | null;
+  /** Pictures picked and not ready yet: nothing is sent while there are some. */
+  pending: number;
+  /** Why a picture could not be added. */
+  pictureError: string | null;
+  /**
+   * What the send whose answer never came asked for, besides the content: the PC may have done it,
+   * so it is asked again as it was.
+   */
+  uncertain: string | null;
 }
 
-const EMPTY: Draft = { text: '', images: [], key: null, sending: false, error: null };
+const EMPTY: Draft = { text: '', images: [], key: null, sending: false, error: null, pending: 0, pictureError: null, uncertain: null };
 
 const drafts = new Map<string, Store<Draft>>();
 
@@ -38,7 +49,22 @@ export function forgetDrafts(): void {
 }
 
 export function edit(store: Store<Draft>, change: Partial<Pick<Draft, 'text' | 'images'>>): void {
-  store.set({ ...store.get(), ...change, key: null, error: null });
+  store.set({ ...store.get(), ...change, key: null, error: null, pictureError: null, uncertain: null });
+}
+
+/** A draft that could not be sent where it was written, kept where it can be sent again. */
+export function keep(scope: string, content: Pick<Draft, 'text' | 'images'>, error: string): void {
+  draft(scope).set({ ...EMPTY, text: content.text, images: content.images, error });
+}
+
+/** Adds pictures once they are ready, counting them in the meantime. */
+export async function addPictures(store: Store<Draft>, ready: Promise<Picture>[], failed: string): Promise<void> {
+  store.set({ ...store.get(), pending: store.get().pending + ready.length, pictureError: null });
+  const settled = await Promise.allSettled(ready);
+  const pictures = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+  const now = store.get();
+  const next = { ...now, pending: now.pending - ready.length, pictureError: pictures.length < ready.length ? failed : null };
+  store.set(pictures.length > 0 ? { ...next, images: [...now.images, ...pictures], key: null, error: null, uncertain: null } : next);
 }
 
 /**
@@ -49,9 +75,10 @@ export async function submit<T>(
   store: Store<Draft>,
   post: (key: string, text: string, images: ImageBody[]) => Promise<T>,
   wording: (error: Error) => string,
+  asked: () => string = () => '',
 ): Promise<{ value: T } | undefined> {
   const before = store.get();
-  if (before.sending) return undefined;
+  if (before.sending || before.pending > 0) return undefined;
   const key = before.key ?? newKey();
   store.set({ ...before, key, sending: true, error: null });
   try {
@@ -63,7 +90,20 @@ export async function submit<T>(
     store.set(EMPTY);
     return { value };
   } catch (error) {
-    store.set({ ...store.get(), sending: false, error: wording(error as Error) });
+    const now = store.get();
+    if (error instanceof Cancelled) {
+      store.set({ ...now, sending: false, key: null });
+      return undefined;
+    }
+    // The PC had this key with something else: it is spent.
+    const spent = error instanceof ApiError && error.code === 'key_reused';
+    store.set({
+      ...now,
+      sending: false,
+      error: wording(error as Error),
+      key: spent ? null : now.key,
+      uncertain: error instanceof Unreachable ? asked() : null,
+    });
     return undefined;
   }
 }

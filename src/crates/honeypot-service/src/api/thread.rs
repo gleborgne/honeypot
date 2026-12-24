@@ -7,6 +7,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::{
     PendingKind, TaskRecord, ThreadEntry, ThreadItem, run_thread, task_thread,
 };
@@ -14,6 +15,7 @@ use honeypot_core::{
     AgentRef, Attachment, ExecutionEvent, ExecutionId, HumanAnswer, HumanRequestKind,
     MessageDelivery, RequestId, TaskEvent, TaskId,
 };
+use honeypot_engine::ReviewWords;
 use honeypot_engine::tools::AgentInfo;
 use honeypot_harness::UserMessage;
 use jiff::Timestamp;
@@ -198,6 +200,9 @@ pub struct WriteBody {
     to: Option<AgentRef>,
     #[serde(flatten)]
     message: MessageBody,
+    /// The paired phone it comes from.
+    #[serde(default)]
+    device: Option<DeviceRef>,
 }
 
 #[derive(Serialize)]
@@ -229,7 +234,7 @@ pub async fn write(
         && !message.text.trim().is_empty()
         && task_concierge::attends(core, record)
     {
-        task_concierge::message(core, &task, message.text)?;
+        task_concierge::message(core, &task, message.text, body.device)?;
         let written = Written {
             to: None,
             answered: None,
@@ -249,7 +254,7 @@ pub async fn write(
                 ApiError::conflict("nobody_to_write_to", "no agent worked on the task")
             })?,
     };
-    let written = deliver(core, to, message, hold).await?;
+    let written = deliver(core, to, message, hold, body.device).await?;
     Ok((StatusCode::CREATED, Json(written)))
 }
 
@@ -291,15 +296,38 @@ pub(crate) fn hand_over(
     to: &AgentRef,
     text: String,
     written: jiff::Timestamp,
+    device: Option<DeviceRef>,
 ) -> ApiResult<()> {
     if let Some(request) = open_question(core, to, Some(written)) {
-        let answer = HumanAnswer::Reply { text };
-        core.engine.answer_human(&to.execution, &request, answer)?;
+        reply(core, to, &request, text, device)?;
     } else {
         let text = format!("The human wrote to the task:\n\n{text}");
         core.engine
             .send_concierge_message(&to.execution, &to.agent, text)?;
     }
+    Ok(())
+}
+
+/// The images left and the words did not: sending it all again would send the images twice.
+fn half_sent(refusal: &ApiError) -> ApiError {
+    let detail = &refusal.message;
+    ApiError::conflict(
+        "not_confirmed",
+        format!("the images were sent, not the text: {detail}"),
+    )
+}
+
+/// Answers the question of an agent; the journal says from which phone.
+fn reply(
+    core: &Core,
+    to: &AgentRef,
+    request: &RequestId,
+    text: String,
+    device: Option<DeviceRef>,
+) -> ApiResult<()> {
+    let (answer, words) = (HumanAnswer::Reply { text }, ReviewWords::default());
+    core.engine
+        .answer_gate_from(&to.execution, request, answer, words, device)?;
     Ok(())
 }
 
@@ -310,6 +338,7 @@ async fn deliver(
     to: AgentRef,
     message: UserMessage,
     hold: bool,
+    device: Option<DeviceRef>,
 ) -> ApiResult<Written> {
     let question = open_question(core, &to, None).filter(|_| !message.text.trim().is_empty());
     let Some(request) = question else {
@@ -328,7 +357,8 @@ async fn deliver(
         attachments: Vec::new(),
     };
     // An answer is text only: its images go ahead of it.
-    if !message.images.is_empty() {
+    let ahead = !message.images.is_empty();
+    if ahead {
         let images = UserMessage {
             text: String::new(),
             images: message.images,
@@ -339,10 +369,9 @@ async fn deliver(
         written.delivery = sent.delivery;
         written.attachments = sent.attachments;
     }
-    core.engine.answer_human(
-        &to.execution,
-        &request,
-        HumanAnswer::Reply { text: message.text },
-    )?;
-    Ok(written)
+    match reply(core, &to, &request, message.text, device) {
+        Ok(()) => Ok(written),
+        Err(refusal) if ahead => Err(half_sent(&refusal)),
+        Err(refusal) => Err(refusal),
+    }
 }

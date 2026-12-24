@@ -14,15 +14,15 @@ fn random<const N: usize>() -> Result<[u8; N], NoRandom> {
     Ok(bytes)
 }
 
-/// 256 bits, for the cookie of one phone.
+/// 256 bits: one half of what a phone proves itself with.
 pub fn token() -> Result<String, NoRandom> {
     Ok(URL_SAFE_NO_PAD.encode(random::<32>()?))
 }
 
 /// What the data folder keeps of a token.
-pub fn sha256_hex(text: &str) -> String {
+pub fn sha256_hex(content: impl AsRef<[u8]>) -> String {
     use std::fmt::Write;
-    let digest = Sha256::digest(text.as_bytes());
+    let digest = Sha256::digest(content);
     digest.iter().fold(String::new(), |mut hex, byte| {
         let _ = write!(hex, "{byte:02x}");
         hex

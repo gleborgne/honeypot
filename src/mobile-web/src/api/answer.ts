@@ -38,3 +38,25 @@ export async function answer(run: AnswerRun): Promise<'sent' | 'cancelled'> {
   }
   return 'sent';
 }
+
+/** The human said no: nothing was sent, and nothing is to be said about it. */
+export class Cancelled extends Error {}
+
+/**
+ * A start: `confirmed` is sent only after a yes, asked beforehand when the PC announced it
+ * (`confirm`), or when it refuses without. `ask` gets the sentence of that refusal.
+ */
+export async function confirmedStart<T>(
+  confirm: Confirm | null,
+  ask: (confirm: Confirm | null, why: string | null) => Promise<boolean>,
+  send: (confirmed: boolean) => Promise<T>,
+): Promise<T> {
+  if (confirm && !(await ask(confirm, null))) throw new Cancelled();
+  try {
+    return await send(confirm !== null);
+  } catch (error) {
+    if (confirm || !(error instanceof ApiError) || error.code !== 'confirmation_required') throw error;
+    if (!(await ask(null, error.message || null))) throw new Cancelled();
+    return send(true);
+  }
+}

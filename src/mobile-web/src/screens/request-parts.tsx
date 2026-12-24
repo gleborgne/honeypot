@@ -1,5 +1,6 @@
 // What each kind of request shows above its buttons.
 
+import type { HandEditsPart } from '../api/types/HandEditsPart';
 import type { PermissionPart } from '../api/types/PermissionPart';
 import type { PlanPart } from '../api/types/PlanPart';
 import type { ReviewPart } from '../api/types/ReviewPart';
@@ -53,7 +54,36 @@ export function Question({ options, picked, pick, disabled }: {
 
 const CRITERION_ICON = { true: 'circle-check', false: 'triangle-alert', null: 'circle' } as const;
 
-export function Review({ part, task }: { part: ReviewPart; task: string }) {
+export function HandEdits({ part }: { part: HandEditsPart }) {
+  return (
+    <section className="section">
+      <h3>{part.title}</h3>
+      <ul className="criteria">
+        {part.lines.map((line) => (
+          <li key={line.text}>
+            <Icon name="file-text" />
+            <span>
+              {line.text}
+              <span className="meta">{line.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {part.notes.map((note) => (
+        <p key={note} className="subtle">
+          {note}
+        </p>
+      ))}
+      {part.put_aside ? (
+        <Notice tone="danger" icon="triangle-alert">
+          {part.put_aside}
+        </Notice>
+      ) : null}
+    </section>
+  );
+}
+
+export function Review({ part, request }: { part: ReviewPart; request: string }) {
   const words = useWords();
   const { t } = words;
   return (
@@ -80,13 +110,19 @@ export function Review({ part, task }: { part: ReviewPart; task: string }) {
           </ul>
         </section>
       ) : null}
-      <a className="row-card" href={href('tasks', task, 'diff')}>
-        <Icon name="file-text" />
-        <span className="grow">{words.plural('request.files', part.files)}</span>
-        <code className="added">+{part.added}</code>
-        <code className="removed">−{part.removed}</code>
-        <Icon name="chevron-right" size={18} />
-      </a>
+      {part.unreadable ? (
+        <Notice tone="danger" icon="triangle-alert">
+          {part.unreadable}
+        </Notice>
+      ) : (
+        <a className="row-card" href={href('requests', request, 'diff')}>
+          <Icon name="file-text" />
+          <span className="grow">{words.plural('request.files', part.files)}</span>
+          <code className="added">+{part.added}</code>
+          <code className="removed">−{part.removed}</code>
+          <Icon name="chevron-right" size={18} />
+        </a>
+      )}
     </>
   );
 }

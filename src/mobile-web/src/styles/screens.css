@@ -741,3 +741,15 @@ label:focus-within {
 .line-hunk {
   color: var(--hp-text-subtle);
 }
+
+/* A picture of a message, and the same one shown large */
+.picture-open {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.picture-large {
+  max-width: 100%;
+  height: auto;
+  margin-bottom: 0.75rem;
+}

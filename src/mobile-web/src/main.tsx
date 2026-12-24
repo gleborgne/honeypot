@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
+import { BOOTSTRAP } from './i18n/bootstrap';
 import { detectLang, language, WordsLoader } from './i18n/strings';
 import { Icon } from './ui/icons';
 import './styles/base.css';
@@ -14,13 +15,16 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <WordsLoader
-        // Before the first strings there is nothing to say in words.
         waiting={(failed, retry) => (
           <div className="screen center">
             {failed ? (
-              <button type="button" className="icon-btn" aria-label="HoneyPot" onClick={retry}>
+              <div className="empty" role="alert">
                 <Icon name="wifi-off" size={28} />
-              </button>
+                <p className="empty-title">{BOOTSTRAP[detectLang()].offline}</p>
+                <button type="button" className="btn btn-secondary" onClick={retry}>
+                  {BOOTSTRAP[detectLang()].retry}
+                </button>
+              </div>
             ) : (
               <Icon name="loader-circle" size={28} />
             )}

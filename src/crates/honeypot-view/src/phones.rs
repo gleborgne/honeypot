@@ -51,6 +51,26 @@ pub fn problem_text(problem: MobileProblem) -> (String, String) {
     )
 }
 
+/// What is wrong and what to do, for one channel. A closed channel only fails when closing it
+/// did not finish: Tailscale may still hold the address.
+pub fn trouble_text(state: &MobileChannelState) -> Option<(String, String)> {
+    let problem = state.problem?;
+    Some(if state.on {
+        problem_text(problem)
+    } else {
+        (
+            tr("phones.problem.not_removed.what").to_string(),
+            tr("phones.problem.not_removed.todo").to_string(),
+        )
+    })
+}
+
+/// What "Try again" asks a failing switch to be: what it already is. Trying to close again
+/// never opens.
+pub fn retry_wants(state: &MobileChannelState) -> bool {
+    state.on
+}
+
 /// The channels a phone can be paired on, the advised one first.
 pub fn pairable(status: &MobileStatus) -> Vec<MobileChannel> {
     [
@@ -65,9 +85,7 @@ pub fn pairable(status: &MobileStatus) -> Vec<MobileChannel> {
 
 /// Why there is nothing to pair on: both switches are off, or one is on and not ready.
 pub fn nothing_to_pair(status: &MobileStatus) -> String {
-    let asked = [&status.tailscale, &status.lan]
-        .iter()
-        .any(|state| channel_look(state) != ChannelLook::Off);
+    let asked = status.tailscale.on || status.lan.on;
     tr(if asked {
         "phones.pair.not_ready"
     } else {
@@ -211,6 +229,17 @@ mod tests {
                 assert!(!todo.starts_with("phones."), "{locale} {todo}");
             }
         }
+    }
+
+    #[test]
+    fn trying_again_keeps_the_switch_where_it_is() {
+        let left = state(false, None, Some(MobileProblem::TailscaleFailed));
+        assert!(!retry_wants(&left));
+        let broken = state(true, None, Some(MobileProblem::TailscaleFailed));
+        assert!(retry_wants(&broken));
+        // A switch-off that did not finish is not told as a page that was not published.
+        assert_ne!(trouble_text(&left), trouble_text(&broken));
+        assert_eq!(trouble_text(&state(false, None, None)), None);
     }
 
     #[test]

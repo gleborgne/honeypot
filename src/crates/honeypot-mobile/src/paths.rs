@@ -1,5 +1,5 @@
 //! The folders of the PC are nobody's business on a phone: a sentence written by HoneyPot keeps
-//! the last name of a path only. The text of an agent is left as it is.
+//! the last name of a path only. An address such as `/api/v1/users` is not a folder: it stays.
 
 /// `cannot read C:\Users\me\repo\a.rs` becomes `cannot read a.rs`.
 pub fn without_folders(text: &str) -> String {
@@ -26,11 +26,6 @@ pub fn last_name(path: &str) -> &str {
         .next()
         .filter(|name| !name.is_empty() && !name.ends_with(':'))
         .unwrap_or("…")
-}
-
-/// An absolute path: `C:\…`, `C:/…`, `\\server\…`, or `/home/…` with at least two names.
-pub fn is_absolute(path: &str) -> bool {
-    next_path(path) == Some(0)
 }
 
 fn is_quote(c: char) -> bool {
@@ -87,6 +82,23 @@ fn after_space(path: &str, end: usize) -> Option<usize> {
     None
 }
 
+/// Where the folders of a person are, on a system without drive letters. `/api/v1/users` is an
+/// address, and `/usr/bin` says nothing about anybody.
+const ROOTS: &[&str] = &["/home/", "/Users/", "/root/", "/mnt/", "/Volumes/"];
+
+/// `/home/me`, or `/c/Users/me` as Git Bash writes it.
+fn is_personal(path: &str) -> bool {
+    let drive = path.as_bytes();
+    let path = match drive {
+        [b'/', letter, b'/', ..] if letter.is_ascii_alphabetic() => &path[2..],
+        _ => path,
+    };
+    ROOTS.iter().any(|root| {
+        path.strip_prefix(root)
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_alphanumeric()))
+    })
+}
+
 fn next_path(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut before = None;
@@ -101,14 +113,9 @@ fn next_path(text: &str) -> Option<usize> {
                 // `a://` is an address.
                 && here.get(3) != Some(&b'/');
             let share = here.starts_with(b"\\\\") && here.len() > 2 && here[2] != b'\\';
-            // `/usr/bin`, never `and/or`, `//` nor `https://`.
-            let root = c == '/'
-                && !matches!(before, Some('/' | ':' | '.' | '*' | '~' | '_' | '-'))
-                && here.get(1).is_some_and(|b| b.is_ascii_alphanumeric())
-                && text[at + 1..]
-                    .split(|c: char| c.is_whitespace())
-                    .next()
-                    .is_some_and(|word| word.contains('/'));
+            // Never inside a longer path or an address.
+            let root = !matches!(before, Some('/' | ':' | '.' | '*' | '~' | '_' | '-'))
+                && is_personal(&text[at..]);
             if drive || share || root {
                 return Some(at);
             }
@@ -132,6 +139,7 @@ mod tests {
             (r"on \\server\share\x", "on x"),
             ("at /home/me/repo, sorry", "at repo, sorry"),
             (r"C:\", "…"),
+            ("in /c/Users/me/repo now", "in repo now"),
             (r"read C:\Users\Jean Dupont\data\plan.md", "read plan.md"),
             (
                 r"C:\Users\Jean de la Tour\a.md, C:\Users\Jean de la Tour\b.md",
@@ -152,6 +160,9 @@ mod tests {
             "see https://github.com/a/b",
             "src/crates/a.rs",
             "GET /api",
+            "GET /api/v1/users answers 404",
+            "the route /home, then /users/me/settings",
+            "run /usr/bin/env",
             "à 10:42",
             "",
         ] {

@@ -1,0 +1,315 @@
+//! What a phone is shown and may answer, over the real routes and the data of the demo.
+
+use std::sync::Arc;
+
+use axum::body::{Body, to_bytes};
+use axum::http::{Request, header};
+use honeypot_client::board::BoardClient;
+use honeypot_client::mock::{MockClient, MockReview};
+use honeypot_client::{ReviewClient, ServiceClient};
+use honeypot_core::mobile::{MobileChannel, MobileDevice};
+use honeypot_core::{ChatId, ExecutionId, ExecutionStatus, TaskId};
+use serde_json::{Value, json};
+use tokio::sync::watch;
+use tower::ServiceExt;
+
+use crate::devices::Devices;
+use crate::door::Door;
+use crate::gateway::{DeviceLog, Gateway};
+
+const HOST: &str = "192.168.1.20:7422";
+const REVIEW: &str = "/api/requests/req-diff";
+/// A recipe of the demo that pushes at once.
+const PUSHING: &str = "adversarial-review";
+
+struct NoLog;
+
+impl DeviceLog for NoLog {
+    fn paired(&self, _device: &MobileDevice) {}
+    fn revoked(&self, _device: &MobileDevice) {}
+}
+
+/// A paired phone in front of a demo.
+struct Phone {
+    pc: Arc<MockClient>,
+    door: axum::Router,
+    cookie: String,
+    key: String,
+    /// Keeps the door open.
+    _open: watch::Sender<bool>,
+}
+
+impl Phone {
+    async fn on(client: MockClient) -> Self {
+        let pc = Arc::new(client);
+        let gateway = Gateway::new(pc.clone(), Devices::in_memory(), Box::new(NoLog), "test");
+        let (open, closing) = watch::channel(false);
+        let door = gateway.router(Door::lan(HOST.parse().expect("address")), closing);
+        let window = gateway.open_pairing(MobileChannel::Lan, "").expect("open");
+        let mut phone = Self {
+            pc,
+            door,
+            cookie: String::new(),
+            key: String::new(),
+            _open: open,
+        };
+        let body = json!({ "code": window.code, "name": "Phone" });
+        let request = phone.request("POST", "/api/pair", Some(&body));
+        let response = phone.door.clone().oneshot(request).await.expect("answer");
+        let line = response.headers()[header::SET_COOKIE].to_str();
+        phone.cookie = (line.expect("text").split(';').next().expect("pair")).to_owned();
+        let body = to_bytes(response.into_body(), usize::MAX).await;
+        let body: Value = serde_json::from_slice(&body.expect("body")).expect("json");
+        phone.key = body["key"].as_str().expect("key").to_owned();
+        phone
+    }
+
+    async fn reviewing(case: MockReview) -> Self {
+        Self::on(MockClient::new().with_review(case)).await
+    }
+
+    fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Request<Body> {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, HOST)
+            .header(header::ORIGIN, format!("http://{HOST}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &self.cookie)
+            .header("x-hp-key", &self.key);
+        let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+        request.body(body).expect("request")
+    }
+
+    /// The status and the body.
+    async fn send(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        let request = self.request(method, path, body.as_ref());
+        let response = self.door.clone().oneshot(request).await.expect("answer");
+        let status = response.status().as_u16();
+        let body = to_bytes(response.into_body(), usize::MAX).await;
+        let body = serde_json::from_slice(&body.expect("body")).unwrap_or(Value::Null);
+        (status, body)
+    }
+
+    async fn read(&self, path: &str) -> Value {
+        let (status, body) = self.send("GET", path, None).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        body
+    }
+
+    async fn write(&self, path: &str, body: Value) {
+        let (status, body) = self.send("POST", path, Some(body)).await;
+        assert!(status < 300, "{path}: {status} {body}");
+    }
+
+    /// The status and the code of a write that must be refused.
+    async fn refused(&self, path: &str, body: Value) -> (u16, String) {
+        let (status, body) = self.send("POST", path, Some(body)).await;
+        let code = body["error"]["code"].as_str().unwrap_or_default();
+        (status, code.to_owned())
+    }
+
+    async fn answer(&self, request: &str, body: Value) {
+        self.write(&format!("{request}/answer"), body).await;
+    }
+
+    async fn no(&self, request: &str, body: Value) -> (u16, String) {
+        self.refused(&format!("{request}/answer"), body).await
+    }
+
+    fn waits(&self, request: &str) -> bool {
+        let id = request.rsplit('/').next().expect("id");
+        let inbox = self.pc.inbox().expect("inbox");
+        inbox.iter().any(|decision| decision.id.as_str() == id)
+    }
+
+    fn status(&self, task: &str) -> Option<ExecutionStatus> {
+        let run = self.pc.execution(&TaskId::from(task)).expect("task");
+        run.map(|run| run.status)
+    }
+}
+
+fn conflict(code: &str) -> (u16, String) {
+    (409, code.to_owned())
+}
+
+fn choice<'a>(view: &'a Value, kind: &str) -> &'a Value {
+    let choices = view["choices"].as_array().expect("choices");
+    let found = choices.iter().find(|choice| choice["kind"] == kind);
+    found.unwrap_or_else(|| panic!("no {kind} in {choices:?}"))
+}
+
+// ------------------------------------------------------------------------------ the review
+
+#[tokio::test]
+async fn hand_edits_are_shown_and_their_revision_comes_back_with_the_answer() {
+    let phone = Phone::reviewing(MockReview::HandEdits).await;
+    let view = phone.read(REVIEW).await;
+    let lines = view["hand_edits"]["lines"].as_array().expect("lines");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line["text"] == "src/theme/tokens.css")
+    );
+    assert_eq!(view["review"]["seen"], "edited");
+
+    let yes = |seen: Value| json!({ "kind": "approve", "seen": seen, "confirmed": true });
+    for seen in [Value::Null, json!("opened")] {
+        assert_eq!(phone.no(REVIEW, yes(seen)).await, conflict("code_changed"));
+    }
+    assert!(phone.waits(REVIEW));
+    phone.answer(REVIEW, yes(json!("edited"))).await;
+    assert!(!phone.waits(REVIEW));
+}
+
+#[tokio::test]
+async fn asking_for_changes_says_first_that_the_hand_edits_are_put_aside() {
+    let phone = Phone::reviewing(MockReview::HandEdits).await;
+    let view = phone.read(REVIEW).await;
+    let aside = view["hand_edits"]["put_aside"].as_str().expect("said");
+    let confirm = &choice(&view, "request_changes")["confirm"];
+    assert!(confirm["text"].as_str().expect("text").starts_with(aside));
+
+    let mut body = json!({ "kind": "request_changes", "text": "Again", "seen": "edited" });
+    let refused = phone.no(REVIEW, body.clone()).await;
+    assert_eq!(refused, conflict("confirmation_required"));
+    assert!(phone.waits(REVIEW));
+    body["confirmed"] = json!(true);
+    phone.answer(REVIEW, body).await;
+
+    // In the folder of the human nothing is put aside, so there is nothing to confirm for it.
+    let phone = Phone::reviewing(MockReview::SharedEdits).await;
+    let view = phone.read(REVIEW).await;
+    assert_eq!(view["hand_edits"]["put_aside"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_review_an_agent_still_works_on_cannot_be_answered() {
+    let phone = Phone::reviewing(MockReview::Held).await;
+    let view = phone.read(REVIEW).await;
+    assert_ne!(view["card"]["held"], Value::Null, "{}", view["card"]);
+    for kind in ["approve", "request_changes"] {
+        assert_ne!(choice(&view, kind)["blocked"], Value::Null, "{kind}");
+        let body = json!({ "kind": kind, "text": "x", "seen": "opened", "confirmed": true });
+        assert_eq!(phone.no(REVIEW, body).await, conflict("code_changed"));
+    }
+    assert!(phone.waits(REVIEW));
+}
+
+#[tokio::test]
+async fn changes_nobody_can_read_are_not_no_changes() {
+    let phone = Phone::reviewing(MockReview::Unreadable).await;
+    let view = phone.read(REVIEW).await;
+    assert_ne!(view["review"]["unreadable"], Value::Null);
+    assert_ne!(choice(&view, "approve")["blocked"], Value::Null);
+    assert_eq!(choice(&view, "request_changes")["blocked"], Value::Null);
+
+    let body = json!({ "kind": "approve", "seen": "opened", "confirmed": true });
+    let unreadable = conflict("diff_unavailable");
+    assert_eq!(phone.no(REVIEW, body).await, unreadable);
+    assert!(phone.waits(REVIEW));
+    let (status, body) = phone.send("GET", &format!("{REVIEW}/diff"), None).await;
+    assert_eq!(
+        (status, &body["error"]["code"]),
+        (409, &json!("diff_unavailable"))
+    );
+}
+
+#[tokio::test]
+async fn the_changes_of_a_review_carry_the_revision_they_were_read_at() {
+    let phone = Phone::reviewing(MockReview::Again).await;
+    let view = phone.read(REVIEW).await;
+    let diff = phone.read(&format!("{REVIEW}/diff")).await;
+    assert_eq!(diff["seen"], "opened");
+    let files = diff["files"].as_array().expect("files").len();
+    assert_eq!(view["review"]["files"], json!(files));
+    // Those of the run that asks.
+    let run = ExecutionId::from("exec-t-theme");
+    assert_eq!(files, phone.pc.diff(&run).expect("diff").files.len());
+    let code = phone.pc.review_code(&run).expect("code");
+    assert_eq!(diff["seen"], json!(code.revision));
+}
+
+// ----------------------------------------------------------------------------- runs, starts
+
+#[tokio::test]
+async fn a_button_acts_on_the_run_that_was_on_the_screen() {
+    let phone = Phone::on(MockClient::new()).await;
+    let task = "/api/tasks/t-azure";
+    let run = phone.read(task).await["execution"].clone();
+    assert!(run.is_string());
+    let before = phone.status("t-azure");
+    let control = format!("{task}/control");
+    for other in [Value::Null, json!("exec-of-yesterday")] {
+        for action in ["pause", "cancel"] {
+            let body = json!({ "action": action, "execution": other, "confirmed": true });
+            assert_eq!(
+                phone.refused(&control, body).await,
+                conflict("state_changed")
+            );
+        }
+    }
+    assert_eq!(phone.status("t-azure"), before);
+    let body = json!({ "action": "pause", "execution": run });
+    phone.write(&control, body).await;
+    assert_eq!(phone.status("t-azure"), Some(ExecutionStatus::Paused));
+}
+
+#[tokio::test]
+async fn a_recipe_that_pushes_at_once_is_confirmed_before_anything_is_created() {
+    let phone = Phone::on(MockClient::new()).await;
+    let choices = phone.read("/api/new-task").await;
+    let projects = choices["projects"].as_array().expect("projects");
+    let runner = |id: &str| {
+        let project = projects.iter().find(|p| p["id"] == "honeypot");
+        let runners = project.expect("project")["runners"].as_array();
+        let found = runners.expect("runners").iter().find(|r| r["id"] == id);
+        found.unwrap_or_else(|| panic!("no {id}")).clone()
+    };
+    assert_ne!(runner(PUSHING)["confirm"], Value::Null);
+    assert_eq!(runner("feature-standard")["confirm"], Value::Null);
+
+    let tasks = || phone.pc.board().expect("board").len();
+    let before = tasks();
+    let mut body = json!({
+        "key": "k1", "text": "Watch it", "project": "honeypot", "start": PUSHING,
+    });
+    let asked = conflict("confirmation_required");
+    assert_eq!(phone.refused("/api/tasks", body.clone()).await, asked);
+    assert_eq!(tasks(), before, "nothing is created");
+    body["key"] = json!("k2");
+    body["confirmed"] = json!(true);
+    phone.write("/api/tasks", body).await;
+    assert_eq!(tasks(), before + 1);
+
+    let start = json!({ "key": "k3", "runner": PUSHING });
+    let refused = phone.refused("/api/tasks/t-trans/start", start).await;
+    assert_eq!(refused, asked);
+    assert_eq!(phone.status("t-trans"), None);
+}
+
+// ------------------------------------------------------------------------------- the chats
+
+#[tokio::test]
+async fn a_permission_the_chat_took_back_cannot_be_allowed() {
+    let phone = Phone::on(MockClient::new()).await;
+    let asks = |view: &Value| {
+        let blocks = view["thread"]["blocks"].as_array().expect("blocks").clone();
+        blocks.iter().any(|block| block["type"] == "ask")
+    };
+    let chat = "/api/chats/chat-quotas";
+    let view = phone.read(chat).await;
+    assert!(asks(&view), "{view}");
+
+    // Its journal keeps the request without a decision.
+    phone
+        .pc
+        .stop_chat(&ChatId::from("chat-quotas"))
+        .expect("stop");
+    let view = phone.read(chat).await;
+    assert!(!asks(&view), "{view}");
+    let request = format!("{chat}/requests/chat-perm-1");
+    let body = json!({ "kind": "allow", "confirmed": true });
+    let (status, code) = phone.no(&request, body).await;
+    assert_eq!((status, code.as_str()), (404, "unknown_request"));
+}

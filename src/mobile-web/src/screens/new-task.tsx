@@ -1,17 +1,24 @@
 // A new task: what to do, pictures, project and who does it.
 
 import { useState } from 'react';
+import { confirmedStart } from '../api/answer';
 import { api } from '../api/client';
+import type { NewTaskBody } from '../api/types/NewTaskBody';
 import { useWords } from '../i18n/strings';
 import { draft, edit, submit } from '../state/draft';
 import { useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
+import { startSpec } from '../ui/confirm-answer';
 import { Button, ButtonLink, IconLink, Notice } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { Foot, Loaded, Screen, Title, useOnline } from '../ui/layout';
 import { PickPictures, PictureList } from '../ui/pictures';
+import { useConfirm } from '../ui/sheet';
 import { failure } from './failure';
+
+/** What a creation asks for besides the words and the pictures. */
+type Asked = { project: NewTaskBody['project']; start: NewTaskBody['start']; confirmed: boolean };
 
 export function NewTask() {
   const words = useWords();
@@ -23,19 +30,32 @@ export function NewTask() {
   const [project, setProject] = useState<string | null>(null);
   const [runner, setRunner] = useState<string | null>(null);
   const [started, setStarted] = useState<{ id: string; warning: string } | null>(null);
+  const { sheet, ask } = useConfirm(!online);
 
   const projects = choices.data?.projects ?? [];
   const chosen = projects.find((other) => other.id === project) ?? projects[0];
   const runners = chosen?.runners ?? [];
   const who = runners.find((other) => other.id === runner) ?? runners[0];
-  const ready = online && !current.sending && current.text.trim() !== '';
+  const ready = online && !current.sending && current.pending === 0 && current.text.trim() !== '';
+  // A creation whose answer never came: it is asked again as it was, not as something else.
+  const lost = current.uncertain === null ? null : (JSON.parse(current.uncertain) as Asked);
 
-  const create = async (start: boolean) => {
+  const create = async (wanted: Asked) => {
+    let asked = wanted;
     const created = await submit(
       store,
-      (key, text, images) =>
-        api.createTask({ key, text, images, project: chosen?.id ?? null, start: start ? (who?.id ?? null) : null }),
-      (error) => failure(words, error),
+      (key, text, images) => {
+        const send = (confirmed: boolean) => {
+          // A send that is tried again asks for exactly this.
+          asked = { ...asked, confirmed };
+          return api.createTask({ key, text, images, ...asked });
+        };
+        const runner = runners.find((other) => other.id === asked.start);
+        if (asked.start === null || asked.confirmed) return send(asked.confirmed);
+        return confirmedStart(runner?.confirm ?? null, (confirm, why) => ask(startSpec(words, confirm, why, runner?.name ?? '')), send);
+      },
+      (error) => failure(words, error, true),
+      () => JSON.stringify(asked),
     );
     if (!created) return;
     const { id, warning } = created.value;
@@ -83,12 +103,25 @@ export function NewTask() {
             </Notice>
           ) : null}
           <div className="buttons">
-            <Button disabled={!ready} onClick={() => void create(false)}>
-              {t('new.create')}
-            </Button>
-            <Button tone="primary" className="wide" disabled={!ready || !who} onClick={() => void create(true)}>
-              {current.sending ? t('write.sending') : t('new.create_start')}
-            </Button>
+            {lost ? (
+              <Button tone="primary" className="wide" disabled={!ready} onClick={() => void create(lost)}>
+                {current.sending ? t('write.sending') : t('common.retry')}
+              </Button>
+            ) : (
+              <>
+                <Button disabled={!ready} onClick={() => void create({ project: chosen?.id ?? null, start: null, confirmed: false })}>
+                  {t('new.create')}
+                </Button>
+                <Button
+                  tone="primary"
+                  className="wide"
+                  disabled={!ready || !who}
+                  onClick={() => void create({ project: chosen?.id ?? null, start: who?.id ?? null, confirmed: false })}
+                >
+                  {current.sending ? t('write.sending') : t('new.create_start')}
+                </Button>
+              </>
+            )}
           </div>
           <p className="note">{t(online ? 'new.hint' : 'offline.no_answer')}</p>
         </Foot>
@@ -107,13 +140,8 @@ export function NewTask() {
           />
         </label>
         <div className="attach">
-          <PictureList pictures={current.images} remove={(index) => edit(store, { images: current.images.filter((_, i) => i !== index) })} />
-          <PickPictures
-            label={t('write.attach')}
-            className="pick"
-            have={current.images.length}
-            add={(more) => edit(store, { images: [...store.get().images, ...more] })}
-          >
+          <PictureList store={store} />
+          <PickPictures store={store} label={t('write.attach')} className="pick">
             {t('write.photo')}
           </PickPictures>
         </div>
@@ -123,7 +151,8 @@ export function NewTask() {
               <label className="select-row">
                 <span>{t('new.project')}</span>
                 <select
-                  value={chosen?.id ?? ''}
+                  value={lost ? (lost.project ?? '') : (chosen?.id ?? '')}
+                  disabled={lost !== null}
                   onChange={(event) => {
                     setProject(event.target.value);
                     setRunner(null);
@@ -142,7 +171,8 @@ export function NewTask() {
                 <label className="select-row">
                   <span>{t('new.who')}</span>
                   <select
-                    value={who?.id ?? ''}
+                    value={lost?.start ?? who?.id ?? ''}
+                    disabled={lost !== null}
                     onChange={(event) => {
                       setRunner(event.target.value);
                       edit(store, {});
@@ -164,6 +194,7 @@ export function NewTask() {
         </Loaded>
         {who?.description ? <p className="subtle">{who.description}</p> : null}
       </div>
+      {sheet}
     </Screen>
   );
 }

@@ -89,6 +89,9 @@ pub(crate) use launch::launch;
 pub use mcp_servers::{acp_mcp_entry, session_mcp_servers};
 pub use options::{AcpOptions, ResumeMethod, ToolTranslator};
 
+/// The kind of the option that allows a tool this time only.
+const ALLOW_ONCE: &str = "allow_once";
+
 /// What the human can do with a session of an ACP agent. The model and the effort are given
 /// when the session opens or resumes, so they change by resuming it.
 pub(crate) const CONTROLS: SessionControls = SessionControls {

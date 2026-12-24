@@ -46,7 +46,12 @@ pub(super) fn start(core: &Arc<Core>, task: &TaskId) {
             _ => None,
         });
         let written = news.iter().filter_map(|n| match n {
-            News::Message { id, text, at } => Some((id.clone(), text.clone(), *at)),
+            News::Message {
+                id,
+                text,
+                at,
+                device,
+            } => Some((id.clone(), text.clone(), *at, device.clone())),
             _ => None,
         });
         desk.wake = Some(Wake {
@@ -199,7 +204,13 @@ fn finish(core: &Core, task: &TaskId) {
         let board = core.board();
         let to = board.tasks.get(task).and_then(|r| recipient(core, r));
         let sent = to.is_some_and(|to| {
-            let sent = hand_over(core, &to, message.text.clone(), message.at);
+            let sent = hand_over(
+                core,
+                &to,
+                message.text.clone(),
+                message.at,
+                message.device.clone(),
+            );
             if let Err(e) = &sent {
                 tracing::warn!(%task, message = %message.id, error = %e.message, "cannot hand over a message to the task");
             }

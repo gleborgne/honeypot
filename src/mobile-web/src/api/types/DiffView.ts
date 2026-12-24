@@ -2,10 +2,15 @@
 import type { DiffFileView } from "./DiffFileView";
 
 /**
- * `GET /api/tasks/{id}/diff`: what there is to review, cut when it is too long.
+ * `GET /api/requests/{id}/diff`: what this review is about; `GET /api/tasks/{id}/diff`: the
+ * changes of the last run. Cut when it is too long. 409 `diff_unavailable`: it cannot be read.
  */
 export type DiffView = { files: Array<DiffFileView>, 
 /**
  * Lines were left out.
  */
-cut: boolean, };
+cut: boolean, 
+/**
+ * The code shown here, for the diff of a request: what an answer sends back as `seen`.
+ */
+seen: string | null, };

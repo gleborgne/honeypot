@@ -5,13 +5,12 @@ use axum::extract::State;
 use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use jiff::Timestamp;
 
 use crate::caller::{Body, Caller};
 use crate::door::Door;
-use crate::dto::{PairBody, Session};
-use crate::guard::device_of;
-use crate::pairing::Wrong;
+use crate::dto::{PairBody, Paired, Session};
+use crate::guard::tokens;
+use crate::pairing::{Now, Wrong};
 use crate::refusal::{Answer, Refusal};
 use crate::routes::Phone;
 use crate::visible::is_hidden;
@@ -29,27 +28,30 @@ pub(crate) async fn pair(
         .ok_or_else(|| Refusal::new(StatusCode::BAD_REQUEST, "bad_name").with("max", MAX_NAME))?;
     let (gateway, channel) = (&phone.gateway, phone.door.channel());
     (gateway.0.pairing)
-        .try_code(channel, &body.code, Timestamp::now())
+        .try_code(channel, &body.code, Now::read())
         .map_err(|wrong| match wrong {
             Wrong::Closed => Refusal::new(StatusCode::FORBIDDEN, "pairing_closed"),
             Wrong::BadCode => Refusal::new(StatusCode::FORBIDDEN, "bad_code"),
             Wrong::TooMany => Refusal::new(StatusCode::TOO_MANY_REQUESTS, "too_many_tries"),
         })?;
-    let (device, token) = gateway
+    let (device, given) = gateway
         .pair(&name, channel)
         .map_err(|error| Refusal::internal(&error))?;
-    // The same browser pairs again: its old cookie is about to be lost.
-    if let Some(old) = device_of(&phone, &headers)
-        && let Err(error) = gateway.revoke(&old.id)
-    {
-        tracing::warn!(%error, "the former pairing of a phone was not forgotten");
+    // The same browser pairs again: its old cookie is about to be lost. The page may have lost its
+    // key already, so the cookie is enough to take the old one out.
+    for old in tokens(&phone.door, &headers) {
+        if let Some(id) = gateway.0.devices.id_of_token(old, channel)
+            && let Err(error) = gateway.revoke(&id)
+        {
+            tracing::warn!(%error, "the former pairing of a phone was not forgotten");
+        }
     }
-    let cookie = cookie(&phone.door, &token, ONE_YEAR);
-    Ok((
-        [(SET_COOKIE, cookie)],
-        Json(session_of(&phone, device.name)),
-    )
-        .into_response())
+    let cookie = cookie(&phone.door, &given.token, ONE_YEAR);
+    let paired = Paired {
+        session: session_of(&phone, device.name),
+        key: given.key,
+    };
+    Ok(([(SET_COOKIE, cookie)], Json(paired)).into_response())
 }
 
 pub(crate) async fn session(State(phone): State<Phone>, caller: Caller) -> Json<Session> {

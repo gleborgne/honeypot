@@ -102,7 +102,6 @@ describe('live', () => {
   it('backs off, then reads again once back', () => {
     const { sockets, handlers } = setup();
     sockets[0]?.onopen?.();
-    expect(handlers.changed).not.toHaveBeenCalled();
     sockets[0]?.onclose?.();
     vi.advanceTimersByTime(BACKOFF_MS[0]!);
     sockets[1]?.onclose?.();
@@ -110,7 +109,7 @@ describe('live', () => {
     expect(sockets).toHaveLength(2);
     vi.advanceTimersByTime(1);
     sockets[2]?.onopen?.();
-    expect(handlers.changed).toHaveBeenCalledOnce();
+    expect(handlers.changed).toHaveBeenCalledTimes(2);
     expect(handlers.down).toHaveBeenCalledTimes(2);
   });
 
@@ -152,7 +151,8 @@ describe('markdown', () => {
     box.innerHTML = renderMarkdown(
       '![one](/api/images/task/t-1/a.png) ![two](/api/images/../unpair) ![three](/api/images/%2e%2e/board) ![four](//e.test/x.png)',
     );
-    expect([...box.querySelectorAll('img')].map((image) => image.getAttribute('src'))).toEqual(['/api/images/task/t-1/a.png']);
+    // No `src`: they are read with the key of the phone.
+    expect([...box.querySelectorAll('img')].map((image) => [image.getAttribute('src'), image.dataset.private])).toEqual([[null, '/api/images/task/t-1/a.png']]);
   });
 
   it('opens web links apart and keeps links to a screen', () => {

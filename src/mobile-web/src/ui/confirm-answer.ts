@@ -14,3 +14,14 @@ export function confirmSpec({ t }: Words, choice: Choice, confirm: Confirm | nul
     button: confirm?.button ?? t('confirm.button', { choice: choice.label }),
   };
 }
+
+/** Starting something that acts outside at once: `what` is what starts. */
+export function startSpec({ t }: Words, confirm: Confirm | null, why: string | null, what: string): ConfirmSpec {
+  return {
+    title: confirm?.title ?? t('confirm.title'),
+    text: confirm?.text ?? why ?? t('confirm.text'),
+    command: what,
+    safe: t('common.cancel'),
+    button: confirm?.button ?? t('confirm.start_button'),
+  };
+}

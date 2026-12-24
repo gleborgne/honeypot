@@ -1,13 +1,16 @@
 // Pause, resume, start and cancel a task.
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Cancelled, confirmedStart } from '../api/answer';
 import { api } from '../api/client';
+import { ApiError } from '../api/http';
 import { newKey } from '../api/key';
 import type { ControlKind } from '../api/types/ControlKind';
 import type { RunnerChoice } from '../api/types/RunnerChoice';
 import type { TaskView } from '../api/types/TaskView';
 import { useWords } from '../i18n/strings';
 import { refresh, useResource } from '../state/resource';
+import { startSpec } from '../ui/confirm-answer';
 import { Button, IconButton, Notice } from '../ui/controls';
 import { useOnline } from '../ui/layout';
 import { Sheet, useConfirm } from '../ui/sheet';
@@ -16,7 +19,7 @@ import { failure } from './failure';
 function Runners({ task, start }: { task: TaskView; start: (runner: RunnerChoice) => void }) {
   const { t } = useWords();
   const choices = useResource('new-task', api.newTaskChoices);
-  const project = choices.data?.projects.find((other) => other.name === task.project);
+  const project = choices.data?.projects.find((other) => other.id === task.project_id);
   if (!choices.data) return <p className="subtle">{choices.error?.message ?? t('common.loading')}</p>;
   if (!project?.runners.length) return <p className="subtle">{t('new.no_runner')}</p>;
   return (
@@ -33,17 +36,27 @@ function Runners({ task, start }: { task: TaskView; start: (runner: RunnerChoice
   );
 }
 
-export function TaskActions({ task }: { task: TaskView }) {
+export function TaskActions({ task, fresh }: { task: TaskView; fresh: boolean }) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
   const title = useId();
-  const { sheet, ask } = useConfirm();
+  const { sheet, ask, dismiss } = useConfirm(!online || !fresh);
   const [menu, setMenu] = useState<'actions' | 'start' | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // Trying the same start again reuses its key.
+  // A start whose answer never came is tried again with its key; one that went through has none left.
   const keys = useRef(new Map<string, string>());
+
+  // What was asked about a run does not hold for another one.
+  // Not on the first draw: that would close a menu opened right then.
+  const shownRun = useRef(task.execution);
+  useEffect(() => {
+    if (shownRun.current === task.execution) return;
+    shownRun.current = task.execution;
+    dismiss();
+    setMenu(null);
+  }, [task.execution, dismiss]);
 
   const run = async (act: () => Promise<void>) => {
     setMenu(null);
@@ -52,17 +65,19 @@ export function TaskActions({ task }: { task: TaskView }) {
     try {
       await act();
     } catch (error) {
-      setProblem(failure(words, error as Error));
+      if (!(error instanceof Cancelled)) setProblem(failure(words, error as Error));
     } finally {
       setBusy(false);
       refresh();
     }
   };
-  /** `confirmed` only after the human said yes to the sheet. */
-  const control = (action: ControlKind, confirmed = false) => run(() => api.control(task.id, { action, confirmed }));
+  /** `confirmed` only after the human said yes to the sheet; `execution` is the run they were shown. */
+  const control = (action: ControlKind, execution: string | null, confirmed = false) =>
+    run(() => api.control(task.id, { action, confirmed, execution }));
 
   const cancel = async () => {
     setMenu(null);
+    const shown = task.execution;
     const yes = await ask({
       title: t('confirm.cancel_title'),
       text: t('confirm.cancel_text'),
@@ -70,20 +85,30 @@ export function TaskActions({ task }: { task: TaskView }) {
       safe: t('confirm.cancel_keep'),
       button: t('confirm.cancel_button'),
     });
-    if (yes) await control('cancel', true);
+    if (yes) await control('cancel', shown, true);
   };
 
   const start = (runner: RunnerChoice) => {
-    const key = keys.current.get(runner.id) ?? newKey();
-    keys.current.set(runner.id, key);
-    void run(() => api.startTask(task.id, { key, runner: runner.id }));
+    const send = async (confirmed: boolean) => {
+      const name = `${runner.id}:${confirmed}`;
+      const key = keys.current.get(name) ?? newKey();
+      keys.current.set(name, key);
+      try {
+        await api.startTask(task.id, { key, runner: runner.id, confirmed });
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'key_reused') keys.current.delete(name);
+        throw error;
+      }
+      keys.current.delete(name);
+    };
+    void run(() => confirmedStart(runner.confirm, (confirm, why) => ask(startSpec(words, confirm, why, runner.name)), send));
   };
 
-  const disabled = !online || busy;
+  const disabled = !online || !fresh || busy;
   return (
     <>
-      {task.can_pause ? <IconButton icon="pause" label={t('task.pause')} disabled={disabled} onClick={() => void control('pause')} /> : null}
-      {task.can_resume ? <IconButton icon="play" label={t('task.resume')} disabled={disabled} onClick={() => void control('resume')} /> : null}
+      {task.can_pause ? <IconButton icon="pause" label={t('task.pause')} disabled={disabled} onClick={() => void control('pause', task.execution)} /> : null}
+      {task.can_resume ? <IconButton icon="play" label={t('task.resume')} disabled={disabled} onClick={() => void control('resume', task.execution)} /> : null}
       {task.can_start || task.can_cancel ? (
         <IconButton icon="ellipsis" label={t('task.actions')} disabled={disabled} onClick={() => setMenu('actions')} />
       ) : null}

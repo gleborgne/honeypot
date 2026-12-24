@@ -70,10 +70,12 @@ pub async fn require_token(
         None
     };
 
+    let known = |token: &str| {
+        let is = |known: &str| constant_time_eq(token.as_bytes(), known.as_bytes());
+        is(&state.api_token) | is(&state.gateway_token)
+    };
     match from_header.or(from_query) {
-        Some(token) if constant_time_eq(token.as_bytes(), state.api_token.as_bytes()) => {
-            Ok(next.run(request).await)
-        }
+        Some(token) if known(token) => Ok(next.run(request).await),
         _ => Err(StatusCode::UNAUTHORIZED),
     }
 }

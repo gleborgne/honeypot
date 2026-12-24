@@ -124,7 +124,7 @@ export function Task({ id, tab }: { id: string; tab: 'thread' | 'progress' }) {
                 {data?.state}
               </span>
             </div>
-            {data ? <TaskActions task={data} /> : null}
+            {data ? <TaskActions task={data} fresh={task.fresh} /> : null}
           </div>
           {data && (data.done !== null || data.progress) ? (
             <div className="task-progress">

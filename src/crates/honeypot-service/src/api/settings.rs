@@ -126,9 +126,10 @@ pub async fn put(
     }
     {
         let _guard = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+        // A file that cannot be read may still hold the doors of the phones: it is not replaced.
         settings.mobile = MachineSettings::load(&state.core.layout)
-            .map(|stored| stored.mobile)
-            .unwrap_or_default();
+            .map_err(settings_error)?
+            .mobile;
         settings.save(&state.core.layout).map_err(settings_error)?;
     }
     apply_limits(&state.core, &settings);

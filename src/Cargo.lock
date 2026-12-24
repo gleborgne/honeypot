@@ -688,6 +688,8 @@ dependencies = [
  "honeypot-i18n",
  "honeypot-permissions",
  "honeypot-view",
+ "hyper",
+ "hyper-util",
  "jiff",
  "reqwest",
  "rust-embed",

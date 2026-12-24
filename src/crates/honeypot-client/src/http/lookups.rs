@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::api::{self, ApiCatalogEntry, ApiExecution, ApiTask};
-use honeypot_core::{ExecutionId, ProjectId, RequestId, TaskId};
+use honeypot_core::{ExecutionId, ExecutionStatus, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -127,7 +127,8 @@ impl HttpClient {
             return Ok(exec.clone());
         }
         let exec: ApiExecution = self.get(&format!("/executions/{}", segment(id.as_str())))?;
-        if exec.is_final() {
+        // An interrupted run can go on: it is read again each time.
+        if exec.is_final() && exec.status != ExecutionStatus::Interrupted {
             lock(&self.finished).insert(id.clone(), exec.clone());
         }
         Ok(exec)

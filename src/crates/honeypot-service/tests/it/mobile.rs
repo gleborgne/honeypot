@@ -400,6 +400,11 @@ async fn a_reply_that_opens_a_gate_before_a_command_needs_a_yes() {
     let refused = phone.post(&answer, reply.clone()).await;
     assert_eq!(code(&refused), (409, "confirmation_required"));
     reply["confirmed"] = json!(true);
+    // The answer says which code it is about.
+    let blind = phone.post(&answer, reply.clone()).await;
+    assert_eq!(code(&blind), (409, "code_changed"));
+    let shown = answer.trim_end_matches("/answer");
+    reply["seen"] = phone.see(shown).await["question"]["seen"].clone();
     let sent = phone.post(&answer, reply).await;
     assert_eq!(sent.0, StatusCode::NO_CONTENT, "{}", sent.1);
     lab.service.wait_for_status(&execution, "succeeded").await;
@@ -435,7 +440,10 @@ async fn a_gate_before_a_command_needs_a_yes_and_the_words_reach_the_agents() {
     let answer = format!("/api/requests/{first}/answer");
     let refused = phone.post(&answer, json!({ "kind": "approve" })).await;
     assert_eq!(code(&refused), (409, "confirmation_required"));
-    let changes = json!({ "kind": "request_changes", "text": "Shorter, please." });
+    let view = phone.see(&format!("/api/requests/{first}")).await;
+    let changes = json!({
+        "kind": "request_changes", "text": "Shorter, please.", "seen": view["review"]["seen"],
+    });
     let sent = phone.post(&answer, changes).await;
     assert_eq!(sent.0, StatusCode::NO_CONTENT, "{}", sent.1);
     let second = wait_for("the next review", || async {
@@ -474,4 +482,105 @@ async fn a_gate_before_a_command_needs_a_yes_and_the_words_reach_the_agents() {
         .await;
     assert_eq!(code(&nobody), (404, "unknown_request"));
     lab.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_entry_that_could_not_be_removed_is_removed_later() {
+    let lab = Lab::new();
+    lab.set(json!({ "tailscale": true })).await;
+    lab.outside.tailnet.lock().unwrap().refuses = true;
+    let off = lab.set(json!({ "tailscale": false })).await;
+    assert_eq!(off["tailscale"]["on"], false, "{off}");
+    assert_eq!(off["tailscale"]["url"], Value::Null);
+    assert_eq!(off["tailscale"]["problem"], "tailscale_failed");
+
+    // The service still knows after a restart that the entry is its own.
+    let Lab {
+        env,
+        outside,
+        service,
+    } = lab;
+    service.shutdown();
+    let lab = Lab {
+        service: Running::start(config(&env, &outside)),
+        env,
+        outside,
+    };
+    wait_for("the problem", || async {
+        let status = lab.service.get("/mobile").await;
+        (status["tailscale"]["problem"] == "tailscale_failed").then_some(())
+    })
+    .await;
+    lab.outside.tailnet.lock().unwrap().refuses = false;
+    let off = lab.set(json!({ "tailscale": false })).await;
+    assert_eq!(off["tailscale"]["problem"], Value::Null, "{off}");
+    let served = lab.outside.tailnet.lock().unwrap().served.clone();
+    assert_eq!(served, json!({ "TCP": {}, "Web": {} }));
+    lab.service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tailscale_that_never_answers_holds_nothing_up() {
+    let lab = Lab::new();
+    let phone = lab.phone("Pixel").await;
+    lab.set(json!({ "tailscale": true })).await;
+    lab.outside.tailnet.lock().unwrap().hangs = true;
+    wait_for("a command that hangs", || async {
+        (lab.outside.tailnet.lock().unwrap().hanging > 0).then_some(())
+    })
+    .await;
+    let quickly = async {
+        let pairing = json!({ "channel": "lan" });
+        lab.service.post("/mobile/pairing", pairing).await;
+        let closed = lab.delete("/mobile/pairing").await;
+        assert_eq!(closed.0, StatusCode::NO_CONTENT);
+        let status = lab.service.get("/mobile").await;
+        assert_eq!(status["pairing"], Value::Null, "{status}");
+        let id = status["devices"][0]["id"].as_str().unwrap();
+        let revoked = lab.delete(&format!("/mobile/devices/{id}")).await;
+        assert_eq!(revoked.0, StatusCode::NO_CONTENT);
+        assert_eq!(code(&phone.get("/api/board").await), (401, "not_paired"));
+
+        // The command that hangs is given up as soon as the settings change.
+        lab.outside.tailnet.lock().unwrap().hangs = false;
+        let off = lab.set(json!({ "tailscale": false })).await;
+        assert_eq!(off["tailscale"]["problem"], Value::Null, "{off}");
+        assert_eq!(lab.outside.changes().len(), 2);
+    };
+    let limit = std::time::Duration::from_secs(10);
+    (tokio::time::timeout(limit, quickly).await).expect("nothing waits for Tailscale");
+    lab.service.shutdown();
+}
+
+/// The gateway reconnects to the local API and shows its token: whoever takes the port of a
+/// service that stops must not be told it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_port_of_the_api_is_free_only_once_the_phones_are_gone() {
+    use std::io::Write;
+
+    let lab = Lab::new();
+    let phone = lab.phone("Pixel").await;
+    phone.see("/api/board").await;
+    // A request that never ends holds the door as long as it can.
+    let host = phone.url.trim_start_matches("http://");
+    let mut unfinished = std::net::TcpStream::connect(host).unwrap();
+    let (cookie, key) = (&phone.cookie, &phone.key);
+    let head = format!(
+        "POST /api/chats HTTP/1.1\r\nhost: {host}\r\norigin: http://{host}\r\ncookie: {cookie}\r\n\
+         x-hp-key: {key}\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{{"
+    );
+    unfinished.write_all(head.as_bytes()).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let api = lab.service.addr;
+    let Lab { service, .. } = lab;
+    let stopped = std::thread::spawn(move || service.shutdown());
+    let other = wait_for("the port", || async {
+        tokio::net::TcpListener::bind(api).await.ok()
+    })
+    .await;
+    let limit = std::time::Duration::from_secs(3);
+    let told = tokio::time::timeout(limit, other.accept()).await;
+    assert!(told.is_err(), "something still speaks to the API");
+    stopped.join().unwrap();
 }

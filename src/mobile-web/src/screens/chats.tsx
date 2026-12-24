@@ -6,7 +6,7 @@ import { api } from '../api/client';
 import { ApiError } from '../api/http';
 import type { ChatRow } from '../api/types/ChatRow';
 import { useWords } from '../i18n/strings';
-import { draft, edit, submit } from '../state/draft';
+import { draft, edit, keep, submit } from '../state/draft';
 import { refresh, useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
@@ -92,7 +92,7 @@ export function Chat({ id }: { id: string }) {
   const { t } = words;
   const online = useOnline();
   const chat = useResource(`chat:${id}`, () => api.chat(id));
-  const { sheet, ask } = useConfirm();
+  const { sheet, ask } = useConfirm(!online || !chat.fresh);
   const [answering, setAnswering] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -154,7 +154,7 @@ export function Chat({ id }: { id: string }) {
     >
       <Loaded resource={chat}>
         {(view) => (
-          <Thread thread={view.thread} scope={`chat:${id}`} task={null} answer={answerHere} answering={answering}>
+          <Thread thread={view.thread} scope={`chat:${id}`} task={null} answer={answerHere} answering={answering || !chat.fresh}>
             {problem ? (
               <Notice tone="danger" icon="triangle-alert">
                 {problem}
@@ -177,16 +177,22 @@ export function NewChat() {
   const current = useStore(store);
   const [project, setProject] = useState<string | null>(null);
   const projects = choices.data?.projects ?? [];
-  const chosen = project ?? projects[0]?.id ?? '';
-  const ready = online && !current.sending && chosen !== '' && current.text.trim() !== '';
+  // A chat whose answer never came is asked again for the same project.
+  const chosen = current.uncertain || (project ?? projects[0]?.id ?? '');
+  const ready = online && !current.sending && current.pending === 0 && chosen !== '' && current.text.trim() !== '';
 
   const create = async () => {
+    const { text, images } = store.get();
     const created = await submit(
       store,
-      (key, text, images) => api.createChat({ project: chosen, message: { key, text, images } }),
-      (error) => failure(words, error),
+      (key, message, pictures) => api.createChat({ project: chosen, message: { key, text: message, images: pictures } }),
+      (error) => failure(words, error, true),
+      () => chosen,
     );
-    if (created) go(href('chats', created.value.id), true);
+    if (!created) return;
+    const { id, warning } = created.value;
+    if (warning) keep(`chat:${id}`, { text, images }, warning);
+    go(href('chats', id), true);
   };
 
   return (
@@ -225,13 +231,8 @@ export function NewChat() {
               />
             </label>
             <div className="attach">
-              <PictureList pictures={current.images} remove={(index) => edit(store, { images: current.images.filter((_, i) => i !== index) })} />
-              <PickPictures
-                label={t('write.attach')}
-                className="pick"
-                have={current.images.length}
-                add={(more) => edit(store, { images: [...store.get().images, ...more] })}
-              >
+              <PictureList store={store} />
+              <PickPictures store={store} label={t('write.attach')} className="pick">
                 {t('write.photo')}
               </PickPictures>
             </div>

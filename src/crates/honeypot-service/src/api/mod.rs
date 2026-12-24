@@ -138,6 +138,10 @@ pub fn routes() -> Router<AppState> {
         .route("/kanban", get(tasks::global_kanban))
         // Executions
         .route("/launch-preview", post(launch_preview::preview))
+        .route(
+            "/projects/{project}/launch-effects",
+            get(effects::of_launches),
+        )
         .route("/executions/{execution}", get(executions::get))
         .route("/executions/{execution}/cancel", post(executions::cancel))
         .route("/executions/{execution}/events", get(executions::events))

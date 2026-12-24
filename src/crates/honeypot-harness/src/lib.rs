@@ -227,6 +227,10 @@ pub enum HarnessEvent {
         #[serde(default)]
         input: serde_json::Value,
     },
+    /// The harness offered to allow `tool` only for good, never once: it was refused.
+    OnlyForGood {
+        tool: String,
+    },
     TurnCompleted {
         #[serde(default)]
         usage: Option<TokenUsage>,

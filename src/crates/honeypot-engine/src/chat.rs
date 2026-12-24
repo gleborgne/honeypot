@@ -316,15 +316,19 @@ impl ChatCtx {
         decision: PermissionDecision,
         device: Option<DeviceRef>,
     ) -> Result<(), EngineError> {
-        let tx = lock(&self.pending)
-            .remove(request)
-            .ok_or_else(|| EngineError::UnknownRequest(request.clone()))?;
+        let mut pending = lock(&self.pending);
+        if !pending.contains_key(request) {
+            return Err(EngineError::UnknownRequest(request.clone()));
+        }
+        // Journal first: when it cannot be written, the request still waits.
         self.append(ExecutionEvent::PermissionAnswered {
             request: request.clone(),
             decision,
             device,
         })?;
-        let _ = tx.send(decision);
+        if let Some(tx) = pending.remove(request) {
+            let _ = tx.send(decision);
+        }
         Ok(())
     }
 }
@@ -398,6 +402,21 @@ impl Engine {
             .get(chat)
             .filter(|c| !c.inbox.is_closed())
             .map(|c| c.info())
+    }
+
+    /// The permissions the agent of a chat waits for now; none when it does not run.
+    pub fn chat_waiting(&self, chat: &ChatId) -> Vec<RequestId> {
+        let running = (self.services.chats.get(chat)).filter(|c| !c.inbox.is_closed());
+        let Some(ctx) = running else {
+            return Vec::new();
+        };
+        let pending = lock(&ctx.pending);
+        let mut waiting: Vec<RequestId> = (pending.iter())
+            .filter(|(_, tx)| !tx.is_closed())
+            .map(|(request, _)| request.clone())
+            .collect();
+        waiting.sort();
+        waiting
     }
 
     /// Stops the session of a chat (it resumes on the next message).

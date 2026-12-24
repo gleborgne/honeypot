@@ -10,6 +10,10 @@ pub(crate) mod permission;
 pub(crate) mod request;
 pub(crate) mod task;
 pub(crate) mod thread;
+mod waiting_code;
+
+#[cfg(test)]
+mod tests;
 
 use axum::http::StatusCode;
 use honeypot_i18n::trf;

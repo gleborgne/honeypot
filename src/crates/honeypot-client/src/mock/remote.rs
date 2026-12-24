@@ -1,15 +1,19 @@
-//! The phones of the demo: who answered each request, and what its answers set off.
+//! The phones of the demo: who answered each request, and what its answers and starts set off.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use honeypot_core::answered::{
     AnswerEffects, AnsweredBy, AnsweredOutcome, AnsweredRequest, DeviceRef, OutwardAction,
 };
-use honeypot_core::{ChatId, ExecutionId, RequestId};
+use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId, TaskId};
 use jiff::Timestamp;
 
 use super::*;
+use crate::board::{BoardClient, Written};
 use crate::remote::RemoteClient;
+
+/// The demo recipe that pushes before it asks anything: those of its root folder all ask first.
+const PUSHING_RECIPE: &str = "adversarial-review";
 
 pub(super) type Answers = HashMap<RequestId, AnsweredRequest>;
 
@@ -91,5 +95,31 @@ impl RemoteClient for MockClient {
             next,
             ..AnswerEffects::default()
         })
+    }
+
+    fn launch_effects(
+        &self,
+        project: &ProjectId,
+    ) -> ClientResult<BTreeMap<String, Vec<OutwardAction>>> {
+        let mut effects = BTreeMap::new();
+        for recipe in self.orchestrations_in(Some(project))? {
+            let Ok(mut actions) = self.before_first_gate(project, &recipe.id) else {
+                continue;
+            };
+            if recipe.id == PUSHING_RECIPE {
+                actions.extend([OutwardAction::Push, OutwardAction::PullRequest]);
+            }
+            effects.insert(recipe.id, actions);
+        }
+        Ok(effects)
+    }
+
+    fn write_to_task_from(
+        &self,
+        _device: &DeviceRef,
+        task: &TaskId,
+        message: OutgoingMessage,
+    ) -> ClientResult<Written> {
+        self.write_to_task(task, message, None)
     }
 }

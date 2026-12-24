@@ -29,6 +29,12 @@ pub struct Tailnet {
     pub status: Value,
     /// `serve status --json`.
     pub served: Value,
+    /// The commands never end.
+    pub hangs: bool,
+    /// How many were asked for while they did.
+    pub hanging: usize,
+    /// The commands that change something fail.
+    pub refuses: bool,
     /// Every command that changes something.
     pub changes: Vec<String>,
 }
@@ -45,6 +51,9 @@ impl Default for Outside {
                     "CertDomains": [NAME],
                 }),
                 served: json!({}),
+                hangs: false,
+                hanging: 0,
+                refuses: false,
                 changes: Vec::new(),
             })),
             tailscale_port: 0,
@@ -81,7 +90,21 @@ impl Network for Outside {
 #[async_trait]
 impl Tailscale for Outside {
     async fn run(&self, args: &[&str]) -> std::io::Result<Said> {
+        let hangs = {
+            let mut tailnet = self.tailnet.lock().unwrap();
+            tailnet.hanging += usize::from(tailnet.hangs);
+            tailnet.hangs
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
         let mut tailnet = self.tailnet.lock().unwrap();
+        if tailnet.refuses && !args.contains(&"status") {
+            return Ok(Said {
+                err: "not now".into(),
+                ..Said::default()
+            });
+        }
         if !tailnet.installed {
             return Err(std::io::ErrorKind::NotFound.into());
         }
@@ -121,6 +144,8 @@ pub struct Phone {
     /// `http://address:port` of the door.
     pub url: String,
     pub cookie: String,
+    /// The other half of the credential.
+    pub key: String,
 }
 
 impl Phone {
@@ -129,6 +154,7 @@ impl Phone {
             http: reqwest::Client::builder().no_proxy().build().unwrap(),
             url: url.to_owned(),
             cookie: String::new(),
+            key: String::new(),
         }
     }
 
@@ -140,13 +166,16 @@ impl Phone {
             let cookie = cookie.to_str().unwrap();
             self.cookie = cookie.split(';').next().unwrap().to_owned();
         }
-        read(response).await
+        let (status, paired) = read(response).await;
+        self.key = paired["key"].as_str().unwrap_or_default().to_owned();
+        (status, paired)
     }
 
     fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         (self.http.request(method, format!("{}{path}", self.url)))
             .header("origin", &self.url)
             .header("cookie", &self.cookie)
+            .header("x-hp-key", &self.key)
     }
 
     pub async fn get(&self, path: &str) -> (StatusCode, Value) {

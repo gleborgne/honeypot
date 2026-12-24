@@ -31,6 +31,8 @@ pub enum MockPhones {
     Missing,
     /// Tailscale stopped, the phone page not built.
     Stopped,
+    /// Tailscale switched off, but its entry could not be removed.
+    NotRemoved,
     /// The service does not answer about phones.
     Unavailable,
 }
@@ -44,7 +46,8 @@ impl MockPhones {
             "phones-https-off" => Self::HttpsOff,
             "phones-missing" => Self::Missing,
             "phones-stopped" => Self::Stopped,
-            "phones-unavailable" => Self::Unavailable,
+            "phones-not-removed" => Self::NotRemoved,
+            "phones-unavailable" | "phones-stale" => Self::Unavailable,
             _ => return None,
         })
     }
@@ -60,6 +63,8 @@ pub(super) struct Demo {
     devices: Vec<MobileDevice>,
     codes: usize,
     unavailable: bool,
+    /// The entry of Tailscale is still there although the switch is off.
+    left: bool,
 }
 
 fn device(
@@ -105,6 +110,7 @@ impl Demo {
             ],
             codes: 0,
             unavailable: false,
+            left: false,
         }
     }
 
@@ -137,6 +143,10 @@ impl Demo {
                     Some(MobileProblem::PageMissing),
                 );
             }
+            MockPhones::NotRemoved => {
+                demo.tailscale = false;
+                demo.left = true;
+            }
             MockPhones::Unavailable => demo.unavailable = true,
         }
         demo
@@ -147,7 +157,10 @@ impl Demo {
             MobileChannel::Tailscale => (self.tailscale, self.problems.0, TAILSCALE_URL),
             MobileChannel::Lan => (self.lan, self.problems.1, LAN_URL),
         };
-        let problem = problem.filter(|_| on);
+        let left = self.left && channel == MobileChannel::Tailscale && !on;
+        let problem = problem
+            .filter(|_| on)
+            .or(left.then_some(MobileProblem::TailscaleFailed));
         MobileChannelState {
             on,
             url: (on && problem.is_none()).then(|| url.to_owned()),
@@ -229,6 +242,8 @@ impl PhonesClient for MockClient {
         s.phones.answering()?;
         if let Some(on) = change.tailscale {
             s.phones.tailscale = on;
+            // Asked again, the removal goes through.
+            s.phones.left = false;
         }
         if let Some(on) = change.lan {
             s.phones.lan = on;
@@ -342,6 +357,21 @@ mod tests {
         client.revoke_mobile_device(&id).unwrap();
         assert!(client.revoke_mobile_device(&id).is_err());
         assert_eq!(client.mobile_status().unwrap().devices.len(), 2);
+    }
+
+    #[test]
+    fn closing_again_finishes_the_removal_and_stays_closed() {
+        let client = MockClient::new().with_phones(MockPhones::NotRemoved);
+        let status = client.mobile_status().unwrap();
+        assert!(!status.tailscale.on);
+        assert!(status.tailscale.problem.is_some());
+        let status = client
+            .set_mobile(MobileChange {
+                tailscale: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(status.tailscale, MobileChannelState::default());
     }
 
     #[test]

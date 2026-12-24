@@ -123,20 +123,29 @@ impl ExecutionCtx {
     /// Before the answer to a gate is journaled. Refuses it when files changed that the human
     /// did not see (`words.seen`). Then writes down what they
     /// changed, their comments, and the code the next review compares with.
+    ///
+    /// `from_device`: a phone answers for the code it showed and no other. Its gate waits, and
+    /// the revision is that of now, whoever else writes in the folder.
     pub fn close_gate(
         &self,
         request: &RequestId,
         step: &StepId,
         review: bool,
         words: ReviewWords,
+        from_device: bool,
     ) -> Result<(), EngineError> {
-        if let Some(gate) = self.gate_edits()? {
+        let gate = self.gate_edits()?;
+        if from_device && gate.as_ref().is_none_or(|gate| gate.step != *step) {
+            return Err(EngineError::CodeChanged);
+        }
+        if let Some(gate) = gate {
             let edited = !gate.edits.repos.is_empty();
             match words.seen.as_deref() {
                 None if edited => return Err(EngineError::HandEdits),
+                None if from_device => return Err(EngineError::CodeChanged),
                 // Other runs that write in this folder would change it all the time: what they
                 // do is written down, and does not hold the human back.
-                Some(seen) if seen != gate.edits.revision && !gate.crowded => {
+                Some(seen) if seen != gate.edits.revision && (from_device || !gate.crowded) => {
                     return Err(EngineError::CodeChanged);
                 }
                 _ => {}

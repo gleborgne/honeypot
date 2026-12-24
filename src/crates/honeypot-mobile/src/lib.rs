@@ -2,6 +2,7 @@
 //! pairing and the page. A client of the local API, like the desktop app.
 
 mod caller;
+mod connections;
 pub mod devices;
 pub mod door;
 pub mod dto;
@@ -14,9 +15,10 @@ mod once;
 pub mod page;
 mod pairing;
 mod paths;
+pub mod private_file;
 mod refusal;
 mod routes;
-mod secret;
+pub mod secret;
 mod theme_css;
 mod views;
 mod visible;

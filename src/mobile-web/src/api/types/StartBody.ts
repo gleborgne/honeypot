@@ -3,4 +3,8 @@
 /**
  * `POST /api/tasks/{id}/start`.
  */
-export type StartBody = { key: string, runner: string, };
+export type StartBody = { key: string, runner: string, 
+/**
+ * The human said yes to `RunnerChoice::confirm`.
+ */
+confirmed: boolean, };

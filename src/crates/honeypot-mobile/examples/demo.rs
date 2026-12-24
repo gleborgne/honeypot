@@ -1,5 +1,6 @@
 //! The gateway on the mock data of the app, for whoever works on the page:
-//! `cargo run -p honeypot-mobile --example demo`.
+//! `cargo run -p honeypot-mobile --example demo`. A case of the review may follow:
+//! `-- review-hand-edits`, `review-held`, `review-unreadable`, `review-moving`…
 //!
 //! Two shortcuts live here and nowhere else, in a layer in front of the real routes: the code
 //! [`CODE`] always opens a window of its own, and the page may come from Vite's dev server.
@@ -7,6 +8,7 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
@@ -14,7 +16,7 @@ use axum::http::header::{CONTENT_LENGTH, ORIGIN};
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use honeypot_client::mock::MockClient;
+use honeypot_client::mock::{MockClient, MockReview};
 use honeypot_core::mobile::{MobileChannel, MobileDevice};
 use honeypot_mobile::devices::Devices;
 use honeypot_mobile::door::Door;
@@ -49,8 +51,13 @@ async fn main() -> anyhow::Result<()> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, PORT));
     let door = Door::lan(address);
     let url = door.url().to_owned();
+    let mut client = MockClient::new();
+    if let Some(name) = std::env::args().nth(1) {
+        let case = MockReview::of_screen(&name);
+        client = client.with_review(case.with_context(|| format!("unknown case: {name}"))?);
+    }
     let gateway = Gateway::new(
-        Arc::new(MockClient::new()),
+        Arc::new(client),
         Devices::in_memory(),
         Box::new(Printed),
         "demo",

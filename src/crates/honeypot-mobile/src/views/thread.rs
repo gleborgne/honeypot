@@ -137,7 +137,7 @@ fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
         } => ThreadBlock::Ask {
             id,
             request: request.to_string(),
-            text: prompt,
+            text: without_folders(&prompt),
             command: None,
             choices: Vec::new(),
         },
@@ -150,7 +150,7 @@ fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
             ..
         } => ThreadBlock::Answered {
             id,
-            question: prompt,
+            question: without_folders(&prompt),
             answer,
             by: match by {
                 Actor::Concierge => tr("ui.thread.concierge"),
@@ -168,7 +168,7 @@ fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
 
 pub(crate) fn write(pc: &Pc<'_>, id: &TaskId, body: MessageBody) -> Answer<()> {
     let message = message(body)?;
-    pc.write_to_task(id, message, None)?;
+    pc.write_to_task_from(&pc.device, id, message)?;
     Ok(())
 }
 
@@ -203,5 +203,35 @@ mod tests {
         assert!(cut && shown.len() == BLOCKS && shown[0] == block(2));
         let (shown, cut) = latest(vec![block(0)]);
         assert!(!cut && shown.len() == 1);
+    }
+
+    #[test]
+    fn the_question_of_a_gate_does_not_tell_the_folders_of_the_pc() {
+        let prompt = "Read C:/Users/me/data/plan.md, which changes /api/v1/users".to_owned();
+        let kept = "Read plan.md, which changes /api/v1/users";
+        let ask = Block::Ask {
+            id: "1".into(),
+            request: "r".into(),
+            prompt: prompt.clone(),
+            options: Vec::new(),
+            from: None,
+            held: None,
+        };
+        let Some(ThreadBlock::Ask { text, .. }) = phone_block(&[], ask) else {
+            panic!("an ask")
+        };
+        assert_eq!(text, kept);
+        let answered = Block::Answered {
+            id: "1".into(),
+            prompt,
+            answer: "Yes".into(),
+            by: Actor::Human,
+            source: None,
+            stamp: String::new(),
+        };
+        let Some(ThreadBlock::Answered { question, .. }) = phone_block(&[], answered) else {
+            panic!("an answer")
+        };
+        assert_eq!(question, kept);
     }
 }

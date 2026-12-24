@@ -313,6 +313,7 @@ config:
     name_change: "the name cannot change here (\"%{name}\"): duplicate the file, then delete the old one"
 
 engine:
+  only_for_good: "`%{tool}` was refused: this harness offers to allow it for good only, not once"
   git_host:
     folder: "the remote is a folder: a pull request needs GitHub or Azure DevOps"
     no_program: "the program `%{program}` is not installed: install it, sign in, then try again"
@@ -757,6 +758,7 @@ api.error.invalid_language: "unknown language (fr or en)"
 api.error.invalid_limit: "a limit must be at least 1"
 api.error.invalid_long_wait: "the long-wait delay must be between 1 minute and 24 hours"
 api.error.invalid_root: "the root folder must be an absolute path"
+api.error.not_confirmed: "the message may have arrived in part: look at the conversation before you send it again"
 api.error.root_not_found: "this root folder does not exist"
 api.error.settings_io: "the settings file cannot be read or written"
 api.error.unknown_limit_harness: "unknown harness in the limits"
@@ -2865,9 +2867,12 @@ phones:
     lan: "Works only on the same network. Nothing to install on the phone."
   warning:
     tailscale: "The name of this PC becomes visible in a public certificate log."
-    lan: "Traffic is not encrypted. The page stays in the browser and cannot be installed like an app."
+    lan: "Traffic is not encrypted: someone on the same network can read it, or pose as your phone and start agents. Open it on a network you trust only. The page stays in the browser and cannot be installed like an app."
   retry: "Try again"
   problem:
+    not_removed:
+      what: "Closed, but Tailscale may still hold the address."
+      todo: "No phone can come in. Check that Tailscale is running, then try again to remove the address."
     tailscale_missing:
       what: "Tailscale is not installed on this PC."
       todo: "Install it on this PC and on the phone, sign in on both, then try again."
@@ -2923,7 +2928,7 @@ phones:
     revoke: "Cut the access of %{name}"
   revoke:
     title: "Cut the access of %{name}?"
-    body: "This device will no longer see or answer anything. To use it again, pair it again."
+    body: "This pairing will no longer see or answer anything. A phone also paired through the other network has a second line in the list: if you lost it, cut them all."
     "yes": "Cut the access"
     "no": "Cancel"
   can:
@@ -2986,6 +2991,7 @@ mobile:
     answer_placeholder: "Write your answer…"
     message_placeholder: "Needed to ask for changes"
     criteria: "Success criteria"
+    code_changed: "The code changed since you looked. Open the changes again to decide."
     files:
       one: "%{count} file changed"
       other: "%{count} files changed"
@@ -3007,6 +3013,7 @@ mobile:
     cancel_text: "Its agents stop. What they already wrote is kept on the PC."
     cancel_keep: "Keep the task"
     cancel_button: "Yes, cancel the task"
+    start_button: "Yes, start"
     forget_title: "Forget this phone?"
     forget_text: "It will no longer see or answer anything. To use it again, pair it again from the PC."
     forget_button: "Forget this phone"
@@ -3047,12 +3054,17 @@ mobile:
     remove_image: "Remove %{name}"
     closed: "Nobody reads messages here any more."
     not_sent: "Not sent. Your text is still there."
-    not_sent_offline: "Not sent: the PC does not answer. Your text is still there."
+    not_sent_offline: "No answer from the PC: this may not have arrived. Your text is still there, and sending it again as it is will not do it twice."
     too_large: "Too large to send. Remove a picture or shorten the text."
+    unconfirmed: "No answer from the PC: this may or may not have gone through. Check before trying again."
+    preparing: "Preparing the picture…"
+    picture_failed: "A picture could not be added."
   diff:
     title: "Changes"
     empty: "No file changed."
     cut: "The rest is on the PC."
+    newer: "The code changed while you were reading."
+    show_newer: "Show the new changes"
   chats:
     title: "Chats"
     new: "New chat"
@@ -3108,9 +3120,12 @@ mobile_gateway:
   labelled: "%{label}: %{text}"
   proposal: "An agent proposes a task: %{title}"
   not_checked: "Not checked yet"
+  held: "An agent still works on this. Wait until it is done."
+  for_command: "For the command: %{command}"
   risk:
     leaves: "Leaves your PC"
     lost: "Cannot be undone"
+    opaque: "Not everything it does is visible"
   fact:
     agent: "Agent"
     does: "Action"
@@ -3125,6 +3140,8 @@ mobile_gateway:
     title: "You will not be able to undo this"
     leaves: "The code leaves your PC. Everyone with access to the repository will be able to read it."
     lost: "What this command deletes or replaces will not come back."
+    opaque: "The PC cannot tell everything this does. Allow it only if you know what it is."
+    start: "Yes, start"
     allow: "Yes, allow once"
     approve: "Yes, approve"
     skip: "Yes, skip this step"
@@ -3179,6 +3196,8 @@ mobile_gateway:
     unknown_request: "This request no longer waits for an answer."
     too_large: "This is too big to send."
     service_down: "HoneyPot does not answer on the PC."
+    too_slow: "This took too long to arrive on the PC. Send it again."
+    key_reused: "This was already sent with something else in it. Reload the page before you send it again."
     internal: "Something went wrong on the PC. Its log says what."
     not_confirmed: "The PC did not confirm. Check whether it is done before you send it again."
     bad_host: "This address is not the one of HoneyPot. Scan the code on the PC again."
@@ -3192,6 +3211,7 @@ mobile_gateway:
     words_needed: "Write something first."
     confirmation_required: "This cannot be undone: confirm first."
     code_changed: "The code changed since you opened this review. Read it again."
+    diff_unavailable: "The PC cannot read the changes of this review: open it there."
     state_changed: "The task moved on in the meantime. Look at where it stands."
     too_many_images: "%{max} images at most for each message."
     image_too_large: "This image is too big: 5 MB at most."

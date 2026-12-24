@@ -159,7 +159,7 @@ fn blocks(id: &ChatId, chat: &ChatDetail, now: Timestamp) -> Vec<ThreadBlock> {
                 &request,
                 decision,
                 answered_at,
-                chat.live.is_some(),
+                chat.waiting.contains(&request),
                 now,
             )),
             ChatMessage::Background(line) => out.push(ThreadBlock::Event {
@@ -205,21 +205,21 @@ fn permission(
     request: &RequestId,
     decision: Option<bool>,
     answered_at: Option<Timestamp>,
-    live: bool,
+    waiting: bool,
     now: Timestamp,
 ) -> ThreadBlock {
     let asked = asked(entries, request);
     let command = asked.as_ref().map(|asked| asked.command.clone());
     let question = tr("mobile_gateway.chat.asks");
     match decision {
-        None if live => ThreadBlock::Ask {
+        None if waiting => ThreadBlock::Ask {
             id,
             request: request.to_string(),
             text: question,
             command,
             choices: asked.map_or_else(Vec::new, |asked| asked.choices()),
         },
-        // Its session is gone: nobody waits for the answer any more.
+        // Its turn was stopped, or its session is gone: nobody waits for the answer any more.
         None => ThreadBlock::Event {
             id,
             text: tr("mobile_gateway.chat.no_longer_asks"),
@@ -329,11 +329,7 @@ pub(crate) fn answer(
     body: AnswerBody,
 ) -> Answer<()> {
     let chat = pc.chat(id)?;
-    let waiting = chat.live.is_some()
-        && (chat.entries.iter()).any(|entry| {
-            matches!(&entry.item, TranscriptItem::Permission { request: r, decision: None, .. }
-                if r == request)
-        });
+    let waiting = chat.waiting.contains(request);
     let asked = asked(&chat.entries, request).filter(|_| waiting);
     let asked = asked.ok_or_else(|| unknown_or_answered(pc, request))?;
     accept(&asked.choices(), &body)?;

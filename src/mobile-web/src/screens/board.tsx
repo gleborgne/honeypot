@@ -1,6 +1,6 @@
 // The Board: the digest, what waits for the human, then the rest of the tasks.
 
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import logo from '../../../../docs/honeypot-logo-simple.svg';
 import { answer } from '../api/answer';
 import { api } from '../api/client';
@@ -19,7 +19,7 @@ import { Button, Disc, Empty, IconButton, IconLink, Notice, Progress } from '../
 import { Icon, type IconName } from '../ui/icons';
 import { Loaded, Nav, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
-import { useConfirm } from '../ui/sheet';
+import { ARM_MS, useConfirm } from '../ui/sheet';
 import { failure } from './failure';
 
 export const KIND_ICON: Record<RequestKind, IconName> = {
@@ -50,23 +50,47 @@ function CardMeta({ card }: { card: RequestCard }) {
   );
 }
 
+interface Guard {
+  /** Whether a tap on a quick answer counts. */
+  open(): boolean;
+}
+
+/**
+ * A card answered leaves the Board, and the next one slides under the same finger: right after the
+ * cards moved, a tap is taken for the second of a double tap. Shared by all the cards, since the one
+ * that was tapped is gone.
+ */
+function useShiftGuard(cards: RequestCard[]): Guard {
+  const order = cards.map((card) => card.id).join('\n');
+  const before = useRef(order);
+  const quietUntil = useRef(0);
+  useLayoutEffect(() => {
+    if (before.current === order) return;
+    before.current = order;
+    quietUntil.current = Date.now() + ARM_MS;
+  }, [order]);
+  return useMemo(() => ({ open: () => Date.now() >= quietUntil.current }), []);
+}
+
 /** A harmless permission, answered without leaving the Board. */
-function QuickCard({ card }: { card: RequestCard }) {
+function QuickCard({ card, fresh, guard }: { card: RequestCard; fresh: boolean; guard: Guard }) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
-  const { sheet, ask } = useConfirm();
+  const { sheet, ask } = useConfirm(!online || !fresh);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ tone: 'ok' | 'danger'; text: string } | null>(null);
   const choices: Choice[] = (['deny', 'allow'] as const).map((kind) => ({
     kind,
     label: t(`request.${kind}`),
+    blocked: null,
     primary: kind === 'allow',
     needs_text: false,
     confirm: null,
   }));
 
   const send = async (choice: Choice) => {
+    if (!guard.open()) return;
     setBusy(true);
     setSaid(null);
     try {
@@ -107,7 +131,7 @@ function QuickCard({ card }: { card: RequestCard }) {
       {said?.tone === 'ok' ? null : (
         <div className="buttons">
           {choices.map((choice) => (
-            <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || busy} onClick={() => void send(choice)}>
+            <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || !fresh || busy} onClick={() => void send(choice)}>
               {choice.label}
             </Button>
           ))}
@@ -118,10 +142,10 @@ function QuickCard({ card }: { card: RequestCard }) {
   );
 }
 
-function WaitCard({ card }: { card: RequestCard }) {
+function WaitCard({ card, fresh, guard }: { card: RequestCard; fresh: boolean; guard: Guard }) {
   const { t } = useWords();
   const online = useOnline();
-  if (card.quick && card.kind === 'permission' && online) return <QuickCard card={card} />;
+  if (card.quick && card.kind === 'permission' && online) return <QuickCard card={card} fresh={fresh} guard={guard} />;
   return (
     <a className="card waiting wait-card" href={href('requests', card.id)}>
       <Disc icon={KIND_ICON[card.kind]} tone="accent" />
@@ -129,6 +153,7 @@ function WaitCard({ card }: { card: RequestCard }) {
         <strong>{card.task_title}</strong>
         <span className="subtle">{card.sentence}</span>
         <CardMeta card={card} />
+        {card.held ? <span className="meta alert">{card.held}</span> : null}
         {online ? null : <span className="meta">{t('offline.no_answer')}</span>}
       </span>
       <Icon name="chevron-right" />
@@ -181,7 +206,7 @@ function matching(search: string): (...texts: (string | null)[]) => boolean {
   return (...texts) => wanted === '' || texts.some((text) => text?.toLocaleLowerCase().includes(wanted));
 }
 
-function Content({ board, search }: { board: BoardView; search: string }) {
+function Content({ board, search, fresh }: { board: BoardView; search: string; fresh: boolean }) {
   const { t } = useWords();
   const online = useOnline();
   const match = matching(search);
@@ -194,7 +219,9 @@ function Content({ board, search }: { board: BoardView; search: string }) {
     .filter((group) => group.rows.length > 0);
   const yourTurn = groups.find((group) => group.kind === 'your_turn');
   const waiting = requests.length + (yourTurn?.rows.length ?? 0);
-  const first = board.requests[0];
+  // "Handle all" goes through everything: not offered while the search hides some.
+  const first = search.trim() ? undefined : board.requests[0];
+  const guard = useShiftGuard(requests);
 
   if (waiting === 0 && groups.length === 0) {
     return search.trim() ? <Empty title={t('board.no_match')} /> : <Empty title={t('board.empty_title')} text={t('board.empty_text')} />;
@@ -214,7 +241,7 @@ function Content({ board, search }: { board: BoardView; search: string }) {
             ) : null}
           </div>
           {requests.map((card) => (
-            <WaitCard key={card.id} card={card} />
+            <WaitCard key={card.id} card={card} fresh={fresh} guard={guard} />
           ))}
           {yourTurn?.rows.map((row) => <Row key={row.id} row={row} />)}
         </section>
@@ -279,7 +306,7 @@ export function Board() {
         {(view) => (
           <>
             {view.digest && search === null ? <Digest title={view.digest.title} text={view.digest.text} /> : null}
-            <Content board={view} search={search ?? ''} />
+            <Content board={view} search={search ?? ''} fresh={board.fresh} />
           </>
         )}
       </Loaded>

@@ -11,8 +11,9 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
+use crate::connections::closed;
 use crate::dto::LiveMessage;
-use crate::gateway::{Gateway, Inner};
+use crate::gateway::{CLOSING, Gateway, Inner};
 
 pub(crate) const BUFFER: usize = 64;
 /// The phone takes a minute of silence for a dead connection.
@@ -76,15 +77,32 @@ fn next(events: &Receiver<ServiceEvent>) -> Option<bool> {
     }
 }
 
-/// One phone that listens, until it leaves, is revoked, or its door closes.
+/// One phone that listens, until it leaves, is revoked, or its door closes. A phone that takes
+/// nothing does not hold a door that closes.
 pub(crate) async fn stream(
+    socket: WebSocket,
+    gateway: Gateway,
+    device: String,
+    closing: watch::Receiver<bool>,
+) {
+    let mut end = closing.clone();
+    tokio::select! {
+        () = listen(socket, gateway, device, closing) => {}
+        () = async {
+            closed(&mut end).await;
+            tokio::time::sleep(CLOSING).await;
+        } => {}
+    }
+}
+
+async fn listen(
     mut socket: WebSocket,
     gateway: Gateway,
     device: String,
     mut closing: watch::Receiver<bool>,
 ) {
     let mut signals = gateway.0.live.subscribe();
-    // The cookie was checked before the subscription: a revocation in between was not heard.
+    // The phone was checked before the subscription: a revocation in between was not heard.
     let mut known = gateway.0.devices.contains(&device);
     let mut ping = tokio::time::interval(PING);
     ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -129,10 +147,6 @@ async fn close(mut socket: WebSocket) {
         }
     })
     .await;
-}
-
-async fn closed(closing: &mut watch::Receiver<bool>) {
-    let _ = closing.wait_for(|closing| *closing).await;
 }
 
 async fn say(socket: &mut WebSocket, message: &LiveMessage) -> bool {

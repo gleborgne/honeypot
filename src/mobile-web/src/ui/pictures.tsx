@@ -3,7 +3,8 @@
 
 import { useEffect, useRef } from 'react';
 import { useWords } from '../i18n/strings';
-import type { Picture } from '../state/draft';
+import { addPictures, edit, type Draft, type Picture } from '../state/draft';
+import { useStore, type Store } from '../state/store';
 import { Icon } from './icons';
 
 export const MAX_PICTURES = 4;
@@ -58,16 +59,29 @@ function Thumbnail({ blob }: { blob: Blob }) {
   return <canvas ref={ref} width={152} height={152} aria-hidden="true" />;
 }
 
-/** The pictures of a draft, each with its remove button. */
-export function PictureList({ pictures, remove }: { pictures: Picture[]; remove: (index: number) => void }) {
+/** The pictures of a draft, each with its remove button, and what became of those just picked. */
+export function PictureList({ store }: { store: Store<Draft> }) {
   const { t } = useWords();
-  if (pictures.length === 0) return null;
+  const { images: pictures, sending, pending, pictureError } = useStore(store);
+  const remove = (index: number) => edit(store, { images: pictures.filter((_, i) => i !== index) });
   return (
+    <>
+      {pending > 0 ? (
+        <p className="note" role="status">
+          {t('write.preparing')}
+        </p>
+      ) : null}
+      {pictureError ? (
+        <p className="note alert" role="alert">
+          {pictureError}
+        </p>
+      ) : null}
+      {pictures.length === 0 ? null : (
     <ul className="pictures">
       {pictures.map((picture, index) => (
         <li key={`${picture.body.name}-${index}`}>
           <Thumbnail blob={picture.blob} />
-          <button type="button" aria-label={t('write.remove_image', { name: picture.body.name })} onClick={() => remove(index)}>
+          <button type="button" aria-label={t('write.remove_image', { name: picture.body.name })} disabled={sending} onClick={() => remove(index)}>
             <span>
               <Icon name="x" size={14} />
             </span>
@@ -75,19 +89,24 @@ export function PictureList({ pictures, remove }: { pictures: Picture[]; remove:
         </li>
       ))}
     </ul>
+      )}
+    </>
   );
 }
 
 /** A file input worn as a button. No `capture`: a screenshot is as good as a photo. */
-export function PickPictures({ label, className, have, add, children }: {
+export function PickPictures({ store, label, className, children }: {
+  store: Store<Draft>;
   label: string;
   className: string;
-  have: number;
-  add: (pictures: Picture[]) => void;
   children?: string;
 }) {
+  const { t } = useWords();
+  const { images, pending, sending } = useStore(store);
+  const have = images.length + pending;
+  const full = sending || have >= MAX_PICTURES;
   return (
-    <label className={className} aria-disabled={have >= MAX_PICTURES}>
+    <label className={className} aria-disabled={full}>
       <Icon name="camera" size={22} />
       {children}
       <input
@@ -96,11 +115,11 @@ export function PickPictures({ label, className, have, add, children }: {
         accept={TYPES.join(',')}
         multiple
         aria-label={label}
-        disabled={have >= MAX_PICTURES}
+        disabled={full}
         onChange={(event) => {
           const files = Array.from(event.target.files ?? []).slice(0, MAX_PICTURES - have);
           event.target.value = '';
-          Promise.all(files.map(readPicture)).then(add, (error: unknown) => console.error(error));
+          if (files.length > 0) void addPictures(store, files.map(readPicture), t('write.picture_failed'));
         }}
       />
     </label>

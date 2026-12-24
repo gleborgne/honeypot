@@ -11,7 +11,12 @@ verdict: string | null, approved: boolean,
  */
 summary: string, criteria: Array<Criterion>, files: number, added: number, removed: number, 
 /**
- * Sent back with the answer: approving code that changed since is refused.
+ * The changes could not be read: why. The three numbers above then say nothing.
+ */
+unreadable: string | null, 
+/**
+ * Sent back with the answer: approving code that changed since is refused. The page keeps
+ * the first one the human was shown, until they open the changes again.
  */
 seen: string | null, 
 /**

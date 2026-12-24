@@ -8,6 +8,14 @@ import type { StepRow } from "./StepRow";
  */
 export type TaskView = { id: string, title: string, project: string | null, 
 /**
+ * The main project, one of `NewTaskChoices::projects`: its runners start this task.
+ */
+project_id: string | null, 
+/**
+ * The run shown here, sent back with [`ControlBody`]; `None` when it never started.
+ */
+execution: string | null, 
+/**
  * "3 agents at work".
  */
 state: string, done: number | null, 

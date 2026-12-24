@@ -9,7 +9,14 @@ use honeypot_core::{AgentRef, ItemStatus, RequestId, TaskId};
 use reqwest::Method;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::json;
+use serde_json::{Value, json};
+
+impl HttpClient {
+    pub(crate) fn write_message(&self, task: &TaskId, body: &Value) -> ClientResult<Written> {
+        let path = format!("{}/messages", task_path(task));
+        parse(&self.send_within(Method::POST, &path, Some(body), WRITE_TIMEOUT)?)
+    }
+}
 
 fn task_path(task: &TaskId) -> String {
     format!("/tasks/{}", segment(task.as_str()))
@@ -177,8 +184,7 @@ impl BoardClient for HttpClient {
         if let Some(to) = to {
             body["to"] = json!(to);
         }
-        let path = format!("{}/messages", task_path(task));
-        parse(&self.send_within(Method::POST, &path, Some(&body), WRITE_TIMEOUT)?)
+        self.write_message(task, &body)
     }
 
     fn task_agents(&self, task: &TaskId) -> ClientResult<Vec<RunAgents>> {

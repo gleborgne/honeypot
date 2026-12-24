@@ -1,5 +1,8 @@
-//! What an answer sets off outside the PC before the human is asked again: the recipe is walked
-//! from the step that asks to the next gates. When in doubt, more is said rather than less.
+//! What an answer, or a start, sets off outside the PC before the human is asked again: the
+//! recipe is walked from the step that asks, or from the first one, to the next gates. When in
+//! doubt, more is said rather than less.
+
+use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -10,8 +13,9 @@ use honeypot_core::answered::{AnswerEffects, OutwardAction};
 use honeypot_core::projection::PendingKind;
 use honeypot_core::{HumanRequestKind, RequestId};
 
-use super::execution_id;
-use super::executions::lookup;
+use super::catalog::check_project;
+use super::executions::{lookup, resolve};
+use super::{execution_id, project_id};
 use crate::AppState;
 use crate::error::{ApiError, ApiResult};
 
@@ -39,6 +43,33 @@ pub async fn get(
     of_step(&plan.root.steps, pending.step.as_str())
         .map(Json)
         .ok_or_else(|| ApiError::internal(format!("step {} is not in the recipe", pending.step)))
+}
+
+/// `GET /projects/{project}/launch-effects`: for each recipe of the project. One that cannot be
+/// read is left out: what it does is not known.
+pub async fn of_launches(
+    State(state): State<AppState>,
+    Path(project): Path<String>,
+) -> ApiResult<Json<BTreeMap<String, Vec<OutwardAction>>>> {
+    let catalog = state.core.catalog();
+    check_project(&catalog, Some(&project))?;
+    let id = project_id(project.clone());
+    let recipes = catalog.orchestrations_for(Some(&project)).into_keys();
+    let known = recipes.filter_map(|name| {
+        let plan = resolve(&catalog, &id, name).ok()?;
+        Some((name.to_owned(), of_launch(&plan.root.steps)))
+    });
+    Ok(Json(known.collect()))
+}
+
+fn of_launch(steps: &[ResolvedStep]) -> Vec<OutwardAction> {
+    if steps.is_empty() {
+        return Vec::new();
+    }
+    let mut map = Map::default();
+    map.add(steps, "", &[], None, None);
+    // The nodes of the outer list come first.
+    map.reached(&[0])
 }
 
 /// `path`: the step as the journal names it (`ship.push` for a step of a sub-recipe).
@@ -281,6 +312,24 @@ mod tests {
         let push = of(recipe, "push");
         assert_eq!(push.again, [Push, PullRequest]);
         assert_eq!(push.next, [PullRequest]);
+    }
+
+    #[test]
+    fn a_start_sets_off_what_comes_before_the_first_gate() {
+        let push = action("push", "git_push");
+        let review = gate("review", json!("abort"));
+        let of = |list: Value| of_launch(&steps(list));
+        assert!(of(json!([])).is_empty());
+        assert!(of(json!([action("checks", "run_checks"), review, push])).is_empty());
+        assert_eq!(of(json!([push, review, action("pr", "create_pr")])), [Push]);
+        let ship = sub("ship", json!([action("cmd", "run_command"), review]));
+        assert_eq!(of(json!([ship, push])), [RunCommand]);
+        let polish = repeat("polish", json!([]), json!([push, review]));
+        assert_eq!(of(json!([polish])), [Push]);
+        // A first step that fails may jump over the review.
+        let mut checks = action("checks", "run_checks");
+        checks["on_error"] = json!({ "goto": "push" });
+        assert_eq!(of(json!([checks, review, push])), [Push]);
     }
 
     #[test]

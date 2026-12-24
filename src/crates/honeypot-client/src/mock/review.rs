@@ -17,6 +17,7 @@ use crate::{
 
 /// The task whose review the demo shows.
 const TASK: &str = "t-theme";
+const REQUEST: &str = "req-diff";
 const REPO: &str = "back-office";
 /// How long the code stays as it is before somebody changes it.
 const QUIET: Duration = Duration::from_secs(3);
@@ -34,6 +35,10 @@ pub enum MockReview {
     Again,
     /// The same, and the branch was rebased meanwhile.
     AgainGone,
+    /// An agent still works on it.
+    Held,
+    /// Its changes cannot be read.
+    Unreadable,
 }
 
 impl MockReview {
@@ -44,6 +49,8 @@ impl MockReview {
             "review-moving" => Self::Moving,
             "review-again" => Self::Again,
             "review-again-gone" => Self::AgainGone,
+            "review-held" => Self::Held,
+            "review-unreadable" => Self::Unreadable,
             _ => return None,
         })
     }
@@ -57,8 +64,33 @@ pub(super) struct Demo {
 impl MockClient {
     /// A demo whose review has a story.
     pub fn with_review(self, case: MockReview) -> Self {
-        self.lock().review = Some(Demo { case, opened: None });
+        let mut state = self.lock();
+        state.review = Some(Demo { case, opened: None });
+        if case == MockReview::Held {
+            let reviews = state.decisions.iter_mut();
+            reviews
+                .filter(|decision| decision.id.as_str() == REQUEST)
+                .for_each(|decision| decision.agent_at_work = true);
+        }
+        drop(state);
         self
+    }
+
+    /// The changes of the demo review; `None` for any other run.
+    pub(super) fn review_diff(&self, execution: &ExecutionId) -> Option<ClientResult<DiffData>> {
+        if execution != &exec_id(TASK) {
+            return None;
+        }
+        let state = self.lock();
+        let unreadable = (state.review.as_ref()).is_some_and(|d| d.case == MockReview::Unreadable);
+        Some(if unreadable {
+            Err(ClientError::Api {
+                code: "git".into(),
+                message: "the worktree cannot be read".into(),
+            })
+        } else {
+            Ok(super::sample::theme_diff())
+        })
     }
 }
 
@@ -68,10 +100,13 @@ impl Demo {
         let edited = match self.case {
             MockReview::HandEdits | MockReview::SharedEdits => true,
             MockReview::Moving => opened.elapsed() > QUIET,
-            MockReview::Again | MockReview::AgainGone => false,
+            MockReview::Again
+            | MockReview::AgainGone
+            | MockReview::Held
+            | MockReview::Unreadable => false,
         };
         ReviewCode {
-            request: None,
+            request: Some(RequestId::from(REQUEST)),
             revision: Some(if edited { "edited" } else { "opened" }.to_owned()),
             shared: self.case == MockReview::SharedEdits,
             puts_aside: self.case == MockReview::HandEdits,

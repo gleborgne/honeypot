@@ -45,7 +45,7 @@ export interface ConfirmSpec {
   button: string;
 }
 
-function ConfirmSheet({ spec, done }: { spec: ConfirmSpec; done: (yes: boolean) => void }) {
+function ConfirmSheet({ spec, blocked, done }: { spec: ConfirmSpec; blocked: boolean; done: (yes: boolean) => void }) {
   const id = useId();
   const [armed, setArmed] = useState(false);
   useEffect(() => {
@@ -64,7 +64,7 @@ function ConfirmSheet({ spec, done }: { spec: ConfirmSpec; done: (yes: boolean) 
         <button type="button" className="btn btn-secondary" data-first onClick={() => done(false)}>
           {spec.safe}
         </button>
-        <button type="button" className="btn btn-danger" aria-disabled={!armed} onClick={() => armed && done(true)}>
+        <button type="button" className="btn btn-danger" aria-disabled={!armed || blocked} onClick={() => armed && !blocked && done(true)}>
           {spec.button}
         </button>
       </div>
@@ -72,8 +72,11 @@ function ConfirmSheet({ spec, done }: { spec: ConfirmSpec; done: (yes: boolean) 
   );
 }
 
-/** `ask` opens the sheet and resolves with what the human chose; leaving the screen says no. */
-export function useConfirm(): { sheet: ReactNode; ask: (spec: ConfirmSpec) => Promise<boolean> } {
+/**
+ * `ask` opens the sheet and resolves with what the human chose; leaving the screen says no, and so
+ * does `dismiss`. While `blocked`, yes cannot be said.
+ */
+export function useConfirm(blocked = false): { sheet: ReactNode; ask: (spec: ConfirmSpec) => Promise<boolean>; dismiss: () => void } {
   const [open, setOpen] = useState<{ spec: ConfirmSpec; resolve: (yes: boolean) => void } | null>(null);
   const pending = useRef<((yes: boolean) => void) | null>(null);
   useEffect(() => () => pending.current?.(false), []);
@@ -86,9 +89,15 @@ export function useConfirm(): { sheet: ReactNode; ask: (spec: ConfirmSpec) => Pr
       }),
     [],
   );
+  const dismiss = useCallback(() => {
+    pending.current?.(false);
+    pending.current = null;
+    setOpen(null);
+  }, []);
   const sheet = open ? (
     <ConfirmSheet
       spec={open.spec}
+      blocked={blocked}
       done={(yes) => {
         pending.current = null;
         setOpen(null);
@@ -96,5 +105,5 @@ export function useConfirm(): { sheet: ReactNode; ask: (spec: ConfirmSpec) => Pr
       }}
     />
   ) : null;
-  return { sheet, ask };
+  return { sheet, ask, dismiss };
 }

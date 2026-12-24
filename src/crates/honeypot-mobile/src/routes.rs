@@ -15,14 +15,15 @@ use honeypot_i18n::texts_under;
 use serde_json::Value;
 use tokio::sync::watch;
 
-use crate::caller::{Body, Caller, Names};
+use crate::caller::{Body, Caller, Keyed, Names};
+use crate::connections::Place;
 use crate::door::Door;
 use crate::dto::{
     AnswerBody, BoardView, ChatRow, ChatView, ControlBody, DiffView, DocumentView, MessageBody,
     NewChatBody, NewTaskBody, NewTaskChoices, RequestView, StartBody, TaskView, ThreadView,
 };
 use crate::gateway::Gateway;
-use crate::guard::{EVENTS, Lang, guard, paired};
+use crate::guard::{EVENTS, Lang, PROTOCOL, guard, paired};
 use crate::refusal::{Answer, Refusal};
 use crate::views::{board, chat, new_task, request, task, thread};
 use crate::{entry, images, live, page, theme_css};
@@ -55,6 +56,7 @@ pub(crate) fn router(phone: Phone) -> Router {
         .route("/api/unpair", post(entry::unpair))
         .route("/api/board", get(read_board))
         .route("/api/requests/{id}", get(read_request))
+        .route("/api/requests/{id}/diff", get(read_request_diff))
         .route("/api/requests/{id}/answer", post(answer_request))
         .route("/api/tasks/{id}", get(read_task))
         .route("/api/tasks/{id}/thread", get(read_thread))
@@ -108,14 +110,17 @@ async fn strings(Extension(lang): Extension<Lang>) -> Json<BTreeMap<String, Stri
 async fn events(
     State(phone): State<Phone>,
     caller: Caller,
+    place: Option<Extension<Arc<Place>>>,
     upgrade: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Answer<Response> {
     let upgrade = upgrade.map_err(|_| Refusal::bad_request())?;
     Ok(upgrade
         .max_message_size(HEARD)
         .max_frame_size(HEARD)
-        .on_upgrade(move |socket| {
-            live::stream(socket, phone.gateway, caller.device.id, phone.closing)
+        .protocols([PROTOCOL])
+        .on_upgrade(async move |socket| {
+            live::stream(socket, phone.gateway, caller.device.id, phone.closing).await;
+            drop(place);
         }))
 }
 
@@ -128,6 +133,11 @@ async fn read_board(caller: Caller) -> Answer<Json<BoardView>> {
 async fn read_request(caller: Caller, Names([id]): Names<1>) -> Answer<Json<RequestView>> {
     let id = id.as_str().into();
     caller.ask(move |pc| request::view(pc, &id)).await.map(Json)
+}
+
+async fn read_request_diff(caller: Caller, Names([id]): Names<1>) -> Answer<Json<DiffView>> {
+    let id = id.as_str().into();
+    caller.ask(move |pc| request::diff(pc, &id)).await.map(Json)
 }
 
 async fn read_task(caller: Caller, Names([id]): Names<1>) -> Answer<Json<TaskView>> {
@@ -188,53 +198,65 @@ async fn control_task(
 async fn start_task(
     caller: Caller,
     Names([id]): Names<1>,
-    Body(body): Body<StartBody>,
+    Keyed { body, print }: Keyed<StartBody>,
 ) -> Answer<StatusCode> {
     let what = format!("start {id}");
     let id = id.as_str().into();
-    let runner = body.runner;
+    let key = body.key.clone();
     caller
-        .act_once(&what, &body.key, move |pc| {
-            new_task::start(pc, &id, &runner)
+        .act_once(&what, &print, &key, move |pc| {
+            new_task::start(pc, &id, &body)
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn create_task(caller: Caller, Body(body): Body<NewTaskBody>) -> Answer<Json<Value>> {
+async fn create_task(
+    caller: Caller,
+    Keyed { body, print }: Keyed<NewTaskBody>,
+) -> Answer<Json<Value>> {
     let key = body.key.clone();
-    let created = caller.act_once("new task", &key, move |pc| new_task::create(pc, body));
-    created.await.map(Json)
+    caller
+        .act_once("new task", &print, &key, move |pc| {
+            new_task::create(pc, body)
+        })
+        .await
+        .map(Json)
 }
 
 async fn write_to_task(
     caller: Caller,
     Names([id]): Names<1>,
-    Body(body): Body<MessageBody>,
+    Keyed { body, print }: Keyed<MessageBody>,
 ) -> Answer<StatusCode> {
     let (what, key) = (format!("task {id}"), body.key.clone());
     let id = id.as_str().into();
     caller
-        .act_once(&what, &key, move |pc| thread::write(pc, &id, body))
+        .act_once(&what, &print, &key, move |pc| thread::write(pc, &id, body))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn create_chat(caller: Caller, Body(body): Body<NewChatBody>) -> Answer<Json<Value>> {
+async fn create_chat(
+    caller: Caller,
+    Keyed { body, print }: Keyed<NewChatBody>,
+) -> Answer<Json<Value>> {
     let key = body.message.key.clone();
-    let created = caller.act_once("new chat", &key, move |pc| chat::create(pc, body));
-    created.await.map(Json)
+    caller
+        .act_once("new chat", &print, &key, move |pc| chat::create(pc, body))
+        .await
+        .map(Json)
 }
 
 async fn write_to_chat(
     caller: Caller,
     Names([id]): Names<1>,
-    Body(body): Body<MessageBody>,
+    Keyed { body, print }: Keyed<MessageBody>,
 ) -> Answer<StatusCode> {
     let (what, key) = (format!("chat {id}"), body.key.clone());
     let id = id.as_str().into();
     caller
-        .act_once(&what, &key, move |pc| chat::write(pc, &id, body))
+        .act_once(&what, &print, &key, move |pc| chat::write(pc, &id, body))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

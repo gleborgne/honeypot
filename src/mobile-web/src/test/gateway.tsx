@@ -29,6 +29,7 @@ export interface Sent {
   method: string;
   path: string;
   body: unknown;
+  readonly headers?: Record<string, string>;
 }
 
 /** A route answers with data, `[status, body]` for a refusal, or `'offline'`. */
@@ -39,7 +40,10 @@ export function gateway(routes: Record<string, Route>): Sent[] {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const path = url.split('?')[0] ?? url;
     const method = init.method ?? 'GET';
-    sent.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    const call: Sent = { method, path, body: init.body ? JSON.parse(String(init.body)) : undefined };
+    // Not enumerable: only the tests about the key look at the headers.
+    Object.defineProperty(call, 'headers', { value: init.headers ?? {} });
+    sent.push(call);
     const found = routes[`${method} ${path}`];
     const answer = typeof found === 'function' ? (found as () => unknown)() : found;
     if (answer === 'offline') throw new TypeError('network');
@@ -48,6 +52,8 @@ export function gateway(routes: Record<string, Route>): Sent[] {
         ? new Response(null, { status: 204 })
         : Response.json({ error: { code: 'not_found', message: 'Not found', answered: null } }, { status: 404 });
     }
+    if (answer instanceof Response) return answer.clone();
+    if (answer instanceof Promise) return answer as Promise<Response>;
     if (Array.isArray(answer) && typeof answer[0] === 'number') return Response.json(answer[1], { status: answer[0] });
     return Response.json(answer);
   });

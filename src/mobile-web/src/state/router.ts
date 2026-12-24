@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react';
 export type Route =
   | { name: 'board' }
   | { name: 'request'; id: string }
+  | { name: 'request-diff'; id: string }
   | { name: 'task'; id: string; tab: 'thread' | 'progress' }
   | { name: 'document'; id: string; document: string }
   | { name: 'diff'; id: string }
@@ -22,7 +23,7 @@ export function parseRoute(hash: string): Route {
     return { name: 'board' };
   }
   const [head, id, sub, rest] = parts;
-  if (head === 'requests' && id) return { name: 'request', id };
+  if (head === 'requests' && id) return { name: sub === 'diff' ? 'request-diff' : 'request', id };
   if (head === 'tasks' && id) {
     if (sub === 'diff') return { name: 'diff', id };
     if (sub === 'documents' && rest) return { name: 'document', id, document: rest };

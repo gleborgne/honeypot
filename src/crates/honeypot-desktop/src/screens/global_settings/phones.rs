@@ -62,6 +62,11 @@ impl PhonesState {
         self.status.as_ref().is_some_and(|s| s.pairing.is_some())
     }
 
+    /// The pairing card, with its code, is only shown from a status just read.
+    fn shows_pairing(&self) -> bool {
+        self.load_error.is_none()
+    }
+
     /// Takes a status read from the service, and notes how a window that closed did end.
     fn accept(&mut self, status: MobileStatus) {
         let window = self.status.as_ref().and_then(|s| s.pairing.clone());
@@ -78,6 +83,11 @@ impl PhonesState {
                     Some(device) => Some(Outcome::Paired(device.name.clone())),
                     None => (window.expires_at <= Timestamp::now()).then_some(Outcome::Expired),
                 };
+            }
+            // Another window replaced it: a phone paired on the old one is not news for this one.
+            (Some(old), Some(new)) if old != *new => {
+                self.known = known_phones(&status);
+                self.outcome = None;
             }
             _ => {}
         }
@@ -107,24 +117,16 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
     }
     match st.status.clone() {
         None if st.load_error.is_none() => page = page.child(empty_state(tr("phones.loading"))),
-        None => {
-            page = page.child(
-                card()
-                    .p_6()
-                    .gap_3()
-                    .items_center()
-                    .child(muted(tr("phones.unavailable")))
-                    .children(st.load_error.clone().map(channels::detail))
-                    .child(
-                        button("phones-reload", tr("ui.service.retry"), BtnKind::Primary)
-                            .on_click(cx.listener(|shell, _, window, cx| load(shell, window, cx))),
-                    ),
-            )
-        }
+        None => page = page.child(unreadable(st.load_error.clone().unwrap_or_default(), cx)),
         Some(status) => {
+            // The last status stays on screen, said to be old, without its code.
+            if let Some(why) = &st.load_error {
+                page = page.child(unreadable(why.clone(), cx));
+            }
+            let code_shown = st.shows_pairing();
             page = page.child(channels::cards(shell, &status, cx));
             page = page
-                .child(pairing::card_of(shell, &status, cx))
+                .children(code_shown.then(|| pairing::card_of(shell, &status, cx)))
                 .children(channels::firewall_card(shell, &status, cx))
                 .child(devices::list(shell, &status, cx))
                 .child(devices::rights());
@@ -141,9 +143,28 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
         .into_any_element()
 }
 
+/// The status cannot be read: why, and another try.
+fn unreadable(why: String, cx: &mut Context<Shell>) -> Div {
+    card()
+        .p_6()
+        .gap_3()
+        .items_center()
+        .child(muted(tr("phones.unavailable")))
+        .child(channels::detail(why))
+        .child(
+            button("phones-reload", tr("ui.service.retry"), BtnKind::Primary)
+                .on_click(cx.listener(|shell, _, window, cx| load(shell, window, cx))),
+        )
+}
+
 /// A screen of the demo (`--mock --screen phones-…`) that needs more than the mock gives.
 pub fn demo(shell: &mut Shell, name: &str, cx: &mut Context<Shell>) {
     let client = shell.store.client.clone();
+    if name == "phones-stale" {
+        stale(&mut shell.phones);
+        cx.notify();
+        return;
+    }
     let Ok(status) = client.mobile_status() else {
         return;
     };
@@ -185,6 +206,22 @@ pub fn demo(shell: &mut Shell, name: &str, cx: &mut Context<Shell>) {
     cx.notify();
 }
 
+/// A code was on screen, then the service stopped answering.
+fn stale(state: &mut PhonesState) {
+    use honeypot_client::PhonesClient;
+    use honeypot_client::mock::{MockClient, MockPhones};
+
+    let before = MockClient::new().with_phones(MockPhones::Both);
+    if before
+        .start_mobile_pairing(MobileChannel::Tailscale)
+        .is_ok()
+        && let Ok(status) = before.mobile_status()
+    {
+        state.accept(status);
+        state.load_error = Some("mobile".to_owned());
+    }
+}
+
 /// "Cut the access of …": the name of a button that acts on one phone.
 fn named(key: &str, name: &str) -> SharedString {
     trf(key, &[("name", name.to_owned())])
@@ -211,6 +248,37 @@ mod tests {
         client.pair_a_phone("Nouveau").unwrap();
         state.accept(client.mobile_status().unwrap());
         assert_eq!(state.outcome, Some(Outcome::Paired("Nouveau".into())));
+    }
+
+    #[test]
+    fn a_new_window_forgets_the_phone_of_the_one_it_replaces() {
+        let client = MockClient::new();
+        let tailscale = MobileChannel::Tailscale;
+        let mut state = PhonesState::default();
+        client.start_mobile_pairing(tailscale).unwrap();
+        state.accept(client.mobile_status().unwrap());
+        // It pairs, and a new code is asked for before the page reads the status.
+        client.pair_a_phone("Premier").unwrap();
+        client.start_mobile_pairing(tailscale).unwrap();
+        state.accept(client.mobile_status().unwrap());
+        client.cancel_mobile_pairing().unwrap();
+        state.accept(client.mobile_status().unwrap());
+        assert_eq!(state.outcome, None);
+    }
+
+    #[test]
+    fn a_status_that_cannot_be_read_takes_the_code_away() {
+        let client = MockClient::new();
+        let mut state = PhonesState::default();
+        client
+            .start_mobile_pairing(MobileChannel::Tailscale)
+            .unwrap();
+        state.accept(client.mobile_status().unwrap());
+        assert!(state.shows_pairing());
+        state.load_error = Some("gone".into());
+        assert!(!state.shows_pairing());
+        state.accept(client.mobile_status().unwrap());
+        assert!(state.shows_pairing());
     }
 
     #[test]

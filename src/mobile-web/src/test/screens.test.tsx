@@ -14,6 +14,7 @@ const routes: Record<string, Route> = {
   'GET /api/requests/r1': sample.permission,
   'GET /api/requests/r2': sample.question,
   'GET /api/requests/r3': sample.review,
+  'GET /api/requests/r3/diff': sample.diff,
   'GET /api/requests/r4': sample.plan,
   'GET /api/tasks/t1': sample.task,
   'GET /api/tasks/t1/thread': sample.thread,
@@ -147,7 +148,7 @@ describe('screens', () => {
     const sheet = screen.getByRole('dialog', { name: 'Cancel this task?' });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Yes, cancel the task' }));
     await waitFor(() => expect(writes(sent)).toHaveLength(1));
-    expect(writes(sent)[0]?.body).toEqual({ action: 'cancel', confirmed: true });
+    expect(writes(sent)[0]?.body).toEqual({ action: 'cancel', confirmed: true, execution: 'run-a' });
   });
 
   it('confirms a request for changes that ends the run, and sends the words with the yes', async () => {
@@ -235,7 +236,8 @@ describe('screens', () => {
 
 describe('pairing', () => {
   const unpaired = [401, { error: { code: 'not_paired', message: 'Not paired', answered: null } }];
-  const expired = [403, { error: { code: 'bad_code', message: 'Bad code', answered: null } }];
+  const expired = [403, { error: { code: 'pairing_closed', message: 'Closed', answered: null } }];
+  const wrong = [403, { error: { code: 'bad_code', message: 'This code is not the right one.', answered: null } }];
 
   it('pairs with the typed code, and says when it expired', async () => {
     const sent = gateway({ 'GET /api/session': unpaired, 'POST /api/pair': expired });
@@ -248,6 +250,17 @@ describe('pairing', () => {
     expect(writes(sent)[0]?.body).toMatchObject({ code: '123456' });
     fireEvent.click(button('Type another code'));
     expect(code.value).toBe('');
+  });
+
+  it('keeps a mistyped code on screen to be corrected', async () => {
+    gateway({ 'GET /api/session': unpaired, 'POST /api/pair': wrong });
+    draw(<App />);
+    const code = await screen.findByLabelText<HTMLInputElement>('Code from the PC');
+    fireEvent.change(code, { target: { value: '123456' } });
+    fireEvent.click(button('Pair'));
+    await screen.findByText('This code is not the right one.');
+    expect(code.value).toBe('123 456');
+    button('Pair');
   });
 
   it('tells a paired phone that lost its access', async () => {

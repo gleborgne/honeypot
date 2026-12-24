@@ -25,7 +25,6 @@ export class Live {
   private silence: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
   private running = false;
-  private opened = false;
 
   constructor(
     private readonly open: () => SocketLike,
@@ -69,9 +68,9 @@ export class Live {
     socket.onopen = () => {
       this.failures = 0;
       this.watch();
-      // What changed while there was no connection is not replayed.
-      if (this.opened) this.handlers.changed();
-      this.opened = true;
+      // What changed while there was no connection is not replayed. The first connection too: the
+      // screen may have been read while the PC slept.
+      this.handlers.changed();
     };
     socket.onmessage = (event) => {
       this.watch();

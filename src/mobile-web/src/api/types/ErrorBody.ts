@@ -7,7 +7,8 @@ import type { AnsweredElsewhere } from "./AnsweredElsewhere";
 export type ErrorBody = { 
 /**
  * `not_paired`, `bad_code`, `pairing_closed`, `already_answered`, `confirmation_required`,
- * `code_changed`, `service_down`… The page has a sentence for the ones it knows.
+ * `code_changed`, `diff_unavailable`, `state_changed`, `service_down`… The page has a
+ * sentence for the ones it knows.
  */
 code: string, 
 /**

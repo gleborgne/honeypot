@@ -7,7 +7,7 @@ import type { AnswerKind } from "./AnswerKind";
  */
 export type AnswerBody = { kind: AnswerKind, text: string | null, 
 /**
- * `ReviewPart::seen`.
+ * `ReviewPart::seen`, `QuestionPart::seen` or `DiffView::seen`: the code the human saw.
  */
 seen: string | null, 
 /**

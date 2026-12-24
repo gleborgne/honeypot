@@ -29,12 +29,13 @@ on the same page: it adds one Windows rule, for private networks only.
 2. Scan the QR code with the camera of the phone. With Tailscale, add the page to the home screen and open it.
 3. Type the six digits. They work once, for two minutes.
 
-A phone is paired on one network. To use the other one, pair it again.
+A pairing works on one network. To use the other one too, pair the phone again: it then has two lines in
+the list of paired phones, each with its own access.
 
 ## What a phone cannot do
 
 A phone cannot open a terminal, change the configuration, merge, delete, or allow a command "always".
 It asks for a second yes before what cannot be undone, such as a push.
 
-Anyone who holds the unlocked phone can answer your agents. If you lose it, cut its access on the same
-page: it stops at once.
+Anyone who holds the unlocked phone can answer your agents. If you lose it, cut the access of **every
+line** of that phone on the same page (one per pairing): each stops at once, the others keep working.

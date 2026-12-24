@@ -127,6 +127,21 @@ async fn shutdown_stops_the_api() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_that_cannot_be_read_is_not_replaced() {
+    let env = Env::new();
+    let service = env.start();
+    let settings = service.get("/settings").await["settings"].clone();
+    // A comma too many: the doors of the phones are still in there.
+    let broken = r#"{ "mobile": { "lan": true }, }"#;
+    std::fs::write(env.layout.settings_file(), broken).unwrap();
+    let (status, body) = service.call(Method::PUT, "/settings", Some(settings)).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    let left = std::fs::read_to_string(env.layout.settings_file()).unwrap();
+    assert_eq!(left, broken);
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn harness_health_on_demand() {
     let env = Env::new();
     let service = env.start();

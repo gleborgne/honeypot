@@ -10,6 +10,7 @@ import type { RequestCard } from '../api/types/RequestCard';
 import type { RequestView } from '../api/types/RequestView';
 import { useWords } from '../i18n/strings';
 import { draft, edit } from '../state/draft';
+import { answerLost, codeChanged, mayHaveAnswered } from '../state/request-memory';
 import { refresh, useResource } from '../state/resource';
 import { go, href } from '../state/router';
 import { useStore } from '../state/store';
@@ -20,7 +21,7 @@ import { Foot, Loaded, Screen, Title, useOnline } from '../ui/layout';
 import { Markdown } from '../ui/markdown';
 import { useConfirm } from '../ui/sheet';
 import { failure } from './failure';
-import { Permission, Plan, Question, Review } from './request-parts';
+import { HandEdits, Permission, Plan, Question, Review } from './request-parts';
 
 /** The order "Handle all" goes through, kept while the Board changes under it. */
 let queue: string[] = [];
@@ -49,11 +50,20 @@ function TaskLink({ card }: { card: RequestCard }) {
   );
 }
 
-function Body({ id, view, gone, next }: { id: string; view: RequestView; gone: string | null; next: string | undefined }) {
+interface BodyProps {
+  id: string;
+  view: RequestView;
+  /** The view was read since the last cut. */
+  fresh: boolean;
+  gone: string | null;
+  next: string | undefined;
+}
+
+function Body({ id, view, fresh, gone, next }: BodyProps) {
   const words = useWords();
   const { t } = words;
   const online = useOnline();
-  const { sheet, ask } = useConfirm();
+  const { sheet, ask } = useConfirm(!online || !fresh);
   const store = draft(`request:${id}`);
   const typed = useStore(store).text;
   const [picked, setPicked] = useState(view.question?.options[0] ?? '');
@@ -65,7 +75,15 @@ function Body({ id, view, gone, next }: { id: string; view: RequestView; gone: s
   const elsewhere = outcome && 'elsewhere' in outcome ? outcome.elsewhere : outcome ? null : gone;
   const sent = outcome && 'sent' in outcome ? outcome.sent : null;
   const open = !sent && elsewhere === null;
-  const { card, permission, question, review, plan } = view;
+  const { card, permission, question, review, plan, hand_edits: edits } = view;
+  // The code an answer is about. An approval is about what was shown first: when the code changed
+  // since, the changes are to be opened again.
+  const seen = review?.seen ?? question?.seen ?? null;
+  const changed = codeChanged(id, seen);
+  const stale = (choice: Choice) =>
+    changed && (choice.kind === 'approve' || choice.kind === 'reply' || (choice.kind === 'request_changes' && !!edits?.put_aside));
+  // The held sentence is already above the buttons.
+  const blocked = [...new Set(view.choices.flatMap((choice) => (choice.blocked ? [choice.blocked] : [])))].filter((why) => why !== card.held);
   const wantsText = view.choices.some((choice) => choice.needs_text);
   const command = permission?.command ?? card.command;
 
@@ -82,7 +100,7 @@ function Body({ id, view, gone, next }: { id: string; view: RequestView; gone: s
       const done = await answer({
         choice,
         text: choice.needs_text ? text : typed,
-        seen: review?.seen ?? null,
+        seen,
         send: (body) => api.answer(id, body),
         ask: (confirm) => ask(confirmSpec(words, choice, confirm, command)),
       });
@@ -93,6 +111,7 @@ function Body({ id, view, gone, next }: { id: string; view: RequestView; gone: s
       }
     } catch (error) {
       const answered = error instanceof ApiError ? error.body.answered : null;
+      if (error instanceof Unreachable) answerLost(id);
       if (answered) setOutcome({ elsewhere: answered.sentence });
       else setProblem(failure(words, error as Error));
       // The request may have changed, or have been answered before the connection dropped.
@@ -122,8 +141,13 @@ function Body({ id, view, gone, next }: { id: string; view: RequestView; gone: s
             {command ? <code className="command subtle">{command}</code> : null}
             <Notice tone="ok" icon="check">
               <strong>{elsewhere}</strong>
-              <br />
-              {t('request.not_sent_here')}
+              {/* Only what the PC refused here is known not to have gone. */}
+              {outcome && !mayHaveAnswered(id) ? (
+                <>
+                  <br />
+                  {t('request.not_sent_here')}
+                </>
+              ) : null}
             </Notice>
           </>
         ) : (
@@ -141,7 +165,13 @@ function Body({ id, view, gone, next }: { id: string; view: RequestView; gone: s
                 disabled={!open}
               />
             ) : null}
-            {review ? <Review part={review} task={card.task} /> : null}
+            {card.held ? (
+              <Notice tone="danger" icon="clock">
+                {card.held}
+              </Notice>
+            ) : null}
+            {review ? <Review part={review} request={id} /> : null}
+            {edits ? <HandEdits part={edits} /> : null}
             {plan ? <Plan part={plan} /> : null}
             {wantsText && open ? (
               <label className="labelled">
@@ -176,14 +206,31 @@ function Body({ id, view, gone, next }: { id: string; view: RequestView; gone: s
           nextLink
         ) : (
           <>
+            {changed ? (
+              <>
+                <Notice tone="danger" icon="triangle-alert">
+                  {t('request.code_changed')}
+                </Notice>
+                <a className="row-card" href={href('requests', id, 'diff')}>
+                  <Icon name="file-text" />
+                  <span className="grow">{t('task.changes')}</span>
+                  <Icon name="chevron-right" size={18} />
+                </a>
+              </>
+            ) : null}
             <div className="buttons">
               {view.choices.map((choice) => (
-                <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || busy} onClick={() => void send(choice)}>
+                <Button key={choice.kind} tone={choice.primary ? 'primary' : 'secondary'} disabled={!online || !fresh || busy || stale(choice) || !!choice.blocked} onClick={() => void send(choice)}>
                   {choice.label}
                 </Button>
               ))}
             </div>
             {!online ? <p className="note">{t('offline.no_answer')}</p> : null}
+            {blocked.map((why) => (
+              <p key={why} className="note alert">
+                {why}
+              </p>
+            ))}
             {permission ? <p className="note">{t('request.once_only')}</p> : null}
             {review?.next ? <p className="note">{review.next}</p> : null}
           </>
@@ -231,7 +278,7 @@ export function Request({ id }: { id: string }) {
       }
     >
       {request.data ? (
-        <Body key={id} id={id} view={request.data} gone={gone} next={next} />
+        <Body key={id} id={id} view={request.data} fresh={request.fresh} gone={gone} next={next} />
       ) : gone !== null ? (
         <div className="stacked">
           <Notice tone="ok" icon="check">

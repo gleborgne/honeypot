@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
-use super::AcpSession;
+use super::{ALLOW_ONCE, AcpSession};
 use crate::{
     HarnessError, HarnessEvent, HarnessSession, MidTurn, PermissionDecision, UserMessage, json_rpc,
 };
@@ -78,9 +78,10 @@ impl HarnessSession for AcpSession {
             .permissions
             .remove(request_id)
             .ok_or_else(|| HarnessError::UnknownPermission(request_id.to_owned()))?;
-        let kinds: [&str; 2] = match decision {
-            PermissionDecision::Allow => ["allow_once", "allow_always"],
-            PermissionDecision::Deny => ["reject_once", "reject_always"],
+        let kinds: &[&str] = match decision {
+            // Never `allow_always`: the human said yes to this one only.
+            PermissionDecision::Allow => &[ALLOW_ONCE],
+            PermissionDecision::Deny => &["reject_once", "reject_always"],
         };
         let option_id = kinds.iter().find_map(|kind| {
             pending

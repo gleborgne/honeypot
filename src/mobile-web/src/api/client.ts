@@ -1,6 +1,6 @@
 // The routes of the gateway (docs/MOBILE-BUILD.md), typed.
 
-import { get, post } from './http';
+import { get, post, setDeviceKey } from './http';
 import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
 import type { ChatRow } from './types/ChatRow';
@@ -14,6 +14,7 @@ import type { NewChatBody } from './types/NewChatBody';
 import type { NewTaskBody } from './types/NewTaskBody';
 import type { NewTaskChoices } from './types/NewTaskChoices';
 import type { PairBody } from './types/PairBody';
+import type { Paired } from './types/Paired';
 import type { RequestView } from './types/RequestView';
 import type { Session } from './types/Session';
 import type { StartBody } from './types/StartBody';
@@ -25,10 +26,16 @@ const enc = encodeURIComponent;
 export const api = {
   strings: () => get<Record<string, string>>('/api/strings'),
   session: () => get<Session>('/api/session'),
-  pair: (body: PairBody) => post<Session>('/api/pair', body),
+  /** The key is given once: it is kept before anything else is asked. */
+  pair: async (body: PairBody) => {
+    const paired = await post<Paired>('/api/pair', body);
+    setDeviceKey(paired.key);
+    return paired.session;
+  },
   unpair: () => post('/api/unpair'),
   board: () => get<BoardView>('/api/board'),
   request: (id: string) => get<RequestView>(`/api/requests/${enc(id)}`),
+  requestDiff: (id: string) => get<DiffView>(`/api/requests/${enc(id)}/diff`),
   answer: (id: string, body: AnswerBody) => post(`/api/requests/${enc(id)}/answer`, body),
   task: (id: string) => get<TaskView>(`/api/tasks/${enc(id)}`),
   thread: (id: string) => get<ThreadView>(`/api/tasks/${enc(id)}/thread`),

@@ -221,6 +221,7 @@ pub(in crate::mock) fn sample_chats() -> Vec<ChatDetail> {
         summary: s,
         entries: Vec::new(),
         live: None,
+        waiting: Vec::new(),
         conversation: conversation("claude", Some("sonnet"), SessionSettings::default()),
         writing: None,
         home: "~/HoneyPot/projects/honeypot".into(),
@@ -288,6 +289,7 @@ pub(in crate::mock) fn sample_chats() -> Vec<ChatDetail> {
                 accepts_images: true,
                 ..LiveSession::default()
             }),
+            waiting: vec![RequestId::from("chat-perm-1")],
             conversation: conversation("claude", Some("sonnet"), SessionSettings::default()),
             writing: Some("plan-v1.md".into()),
             home: "~/HoneyPot/projects/honeypot".into(),

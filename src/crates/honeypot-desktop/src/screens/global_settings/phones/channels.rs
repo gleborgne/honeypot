@@ -9,7 +9,9 @@ use crate::screens::global_settings::{mono, toggle};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_ui::theme::{self, c};
-use honeypot_view::phones::{ChannelLook, channel_look, channel_name, lan_port, problem_text};
+use honeypot_view::phones::{
+    ChannelLook, channel_look, channel_name, lan_port, retry_wants, trouble_text,
+};
 
 pub(super) fn cards(shell: &Shell, status: &MobileStatus, cx: &mut Context<Shell>) -> Div {
     div()
@@ -40,7 +42,8 @@ fn channel_card(
         ChannelLook::Off => tr("phones.switch.closed"),
         ChannelLook::Opening => tr("phones.switch.opening"),
         ChannelLook::Open => tr("phones.switch.open"),
-        ChannelLook::Failing(_) => tr("phones.switch.failing"),
+        ChannelLook::Failing(_) if state.on => tr("phones.switch.failing"),
+        ChannelLook::Failing(_) => tr("phones.switch.closed"),
     };
     let (on, enabled) = (state.on, !shell.phones.busy);
     let mut switch = toggle(
@@ -101,8 +104,8 @@ fn channel_card(
                         .min_w_0(),
                 ),
         );
-    if let ChannelLook::Failing(problem) = look {
-        let (what, todo) = problem_text(problem);
+    if let Some((what, todo)) = trouble_text(state) {
+        let wanted = retry_wants(state);
         let mut retry = icon_button(
             SharedString::from(format!("phones-retry-{key}")),
             AppIcon::Refresh,
@@ -111,7 +114,7 @@ fn channel_card(
         );
         if enabled {
             retry = retry.on_click(cx.listener(move |shell, _, window, cx| {
-                set_channel(shell, window, cx, channel, true);
+                set_channel(shell, window, cx, channel, wanted);
             }));
         }
         card = card.child(

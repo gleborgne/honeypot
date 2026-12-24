@@ -13,6 +13,9 @@ use tower::ServiceExt;
 
 use super::*;
 
+mod credential;
+mod late;
+
 const LAN: &str = "192.168.1.20:7422";
 const TAILNET: &str = "pc.example.ts.net:7443";
 
@@ -35,7 +38,7 @@ struct Site {
     gateway: Gateway,
     written: Written,
     /// Keeps the doors open.
-    _stop: watch::Sender<bool>,
+    stop: watch::Sender<bool>,
     lan: axum::Router,
     tailnet: axum::Router,
 }
@@ -57,10 +60,13 @@ impl Reply {
         (self.status.as_u16(), code.unwrap_or_default())
     }
 
-    fn cookie(&self) -> String {
+    /// Both halves of what a phone just paired was given: `<cookie>|<key>`.
+    fn pass(&self) -> String {
         let line = self.headers.get(header::SET_COOKIE).expect("a cookie");
         let line = line.to_str().expect("text");
-        line.split(';').next().expect("a pair").to_owned()
+        let cookie = line.split(';').next().expect("a pair");
+        let body = self.json();
+        format!("{cookie}|{}", body["key"].as_str().expect("a key"))
     }
 }
 
@@ -79,20 +85,28 @@ async fn send(door: &axum::Router, request: Request<Body>) -> Reply {
     }
 }
 
-fn get(host: &str, path: &str, cookie: &str) -> Request<Body> {
-    let request = Request::get(path)
-        .header(header::HOST, host)
-        .header(header::COOKIE, cookie);
-    request.body(Body::empty()).expect("request")
+/// `pass`: the cookie, then `|` and the key.
+fn prove(request: axum::http::request::Builder, pass: &str) -> axum::http::request::Builder {
+    let (cookie, key) = pass.split_once('|').unwrap_or((pass, ""));
+    let request = request.header(header::COOKIE, cookie);
+    if key.is_empty() {
+        return request;
+    }
+    request.header("x-hp-key", key)
 }
 
-fn post(host: &str, path: &str, cookie: &str, body: &Value) -> Request<Body> {
+fn get(host: &str, path: &str, pass: &str) -> Request<Body> {
+    let request = Request::get(path).header(header::HOST, host);
+    prove(request, pass).body(Body::empty()).expect("request")
+}
+
+fn post(host: &str, path: &str, pass: &str, body: &Value) -> Request<Body> {
     let scheme = if host == TAILNET { "https" } else { "http" };
-    Request::post(path)
+    let request = Request::post(path)
         .header(header::HOST, host)
         .header(header::ORIGIN, format!("{scheme}://{host}"))
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, "application/json");
+    prove(request, pass)
         .body(Body::from(body.to_string()))
         .expect("request")
 }
@@ -108,12 +122,45 @@ fn with(mut request: Request<Body>, name: header::HeaderName, value: &str) -> Re
     request
 }
 
+const READS: [&str; 14] = [
+    "/api/session",
+    "/api/board",
+    "/api/requests/req-perm",
+    "/api/requests/req-diff/diff",
+    "/api/tasks/t-vague",
+    "/api/tasks/t-vague/thread",
+    "/api/tasks/t-vague/documents/plan-lots",
+    "/api/tasks/t-vague/diff",
+    "/api/new-task",
+    "/api/chats",
+    "/api/chats/chat-quotas",
+    "/api/images/task/t-azure/capture-1.png",
+    "/api/images/execution/exec-t-azure/a.png",
+    "/api/images/chat/chat-quotas/a.png",
+];
+const WRITES: [&str; 10] = [
+    "/api/unpair",
+    "/api/requests/req-perm/answer",
+    "/api/tasks",
+    "/api/tasks/t-vague/messages",
+    "/api/tasks/t-vague/control",
+    "/api/tasks/t-vague/start",
+    "/api/chats",
+    "/api/chats/chat-quotas/messages",
+    "/api/chats/chat-quotas/stop",
+    "/api/chats/chat-quotas/requests/chat-perm-1/answer",
+];
+
 impl Site {
     fn new() -> Self {
+        Self::with(Devices::in_memory())
+    }
+
+    fn with(devices: Devices) -> Self {
         let written = Written::default();
         let gateway = Gateway::new(
             Arc::new(MockClient::new()),
-            Devices::in_memory(),
+            devices,
             Box::new(written.clone()),
             "test",
         );
@@ -124,7 +171,7 @@ impl Site {
         Self {
             gateway,
             written,
-            _stop: stop,
+            stop,
             lan,
             tailnet,
         }
@@ -137,13 +184,13 @@ impl Site {
             .code
     }
 
-    /// The cookie of a phone just paired on the local network.
+    /// The pass of a phone just paired on the local network.
     async fn phone(&self, name: &str) -> String {
         let code = self.code(MobileChannel::Lan);
         let body = json!({ "code": code, "name": name });
         let reply = send(&self.lan, post(LAN, "/api/pair", "", &body)).await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
-        reply.cookie()
+        reply.pass()
     }
 
     async fn read(&self, path: &str, cookie: &str) -> Reply {
@@ -203,40 +250,13 @@ async fn another_host_or_origin_gets_nothing_even_with_the_cookie() {
 async fn every_route_of_data_needs_a_paired_phone() {
     let site = Site::new();
     let not_paired = refused(401, "not_paired");
-    let reads = [
-        "/api/session",
-        "/api/board",
-        "/api/requests/req-perm",
-        "/api/tasks/t-vague",
-        "/api/tasks/t-vague/thread",
-        "/api/tasks/t-vague/documents/plan-lots",
-        "/api/tasks/t-vague/diff",
-        "/api/new-task",
-        "/api/chats",
-        "/api/chats/chat-quotas",
-        "/api/images/task/t-azure/capture-1.png",
-        "/api/images/execution/exec-t-azure/a.png",
-        "/api/images/chat/chat-quotas/a.png",
-    ];
-    for path in reads {
+    for path in READS {
         for cookie in ["", "hp=", "hp=wrong", "other=1"] {
             let refusal = site.read(path, cookie).await.refusal();
             assert_eq!(refusal, not_paired, "{path} {cookie}");
         }
     }
-    let writes = [
-        "/api/unpair",
-        "/api/requests/req-perm/answer",
-        "/api/tasks",
-        "/api/tasks/t-vague/messages",
-        "/api/tasks/t-vague/control",
-        "/api/tasks/t-vague/start",
-        "/api/chats",
-        "/api/chats/chat-quotas/messages",
-        "/api/chats/chat-quotas/stop",
-        "/api/chats/chat-quotas/requests/chat-perm-1/answer",
-    ];
-    for path in writes {
+    for path in WRITES {
         let refusal = site.write(path, "", json!({})).await.refusal();
         assert_eq!(refusal, not_paired, "{path}");
     }
@@ -264,12 +284,12 @@ async fn a_phone_only_works_on_the_channel_it_was_paired_on() {
     assert_eq!(wrong_door.refusal(), refused(403, "pairing_closed"));
     let paired = send(&site.tailnet, post(TAILNET, "/api/pair", "", &body)).await;
     assert_eq!(paired.status, StatusCode::OK);
-    assert_eq!(paired.json()["secure"], json!(true));
+    assert_eq!(paired.json()["session"]["secure"], json!(true));
     let line = paired.headers[header::SET_COOKIE].to_str().expect("text");
     for part in ["__Host-hp=", "Secure", "HttpOnly", "SameSite=Strict"] {
         assert!(line.contains(part), "{line}");
     }
-    let mine = get(TAILNET, "/api/board", &paired.cookie());
+    let mine = get(TAILNET, "/api/board", &paired.pass());
     assert_eq!(send(&site.tailnet, mine).await.status, StatusCode::OK);
 }
 
@@ -293,11 +313,11 @@ async fn a_code_works_once_and_dies_after_five_wrong_tries() {
     assert_eq!(pair(&code).await.refusal(), closed);
     // A new window does not start the count of the minute again.
     let code = site.code(MobileChannel::Lan);
-    let mut last = pair(wrong).await;
+    let wrong = if code == "000000" { "000001" } else { "000000" };
     for _ in 0..5 {
-        last = pair(wrong).await;
+        pair(wrong).await;
     }
-    assert_eq!(last.refusal(), refused(429, "too_many_tries"));
+    let code = site.code(MobileChannel::Lan);
     assert_eq!(pair(&code).await.refusal(), refused(429, "too_many_tries"));
     assert_eq!(site.gateway.devices().len(), 1);
 }
@@ -352,12 +372,17 @@ async fn what_ends_a_run_for_good_needs_a_yes() {
     let choices = shown["choices"].as_array().expect("choices").clone();
     let abort = choices.iter().find(|c| c["kind"] == "abort");
     assert!(abort.expect("offered")["confirm"]["button"].is_string());
+    let run = site.read("/api/tasks/t-vague", &phone).await.json()["execution"].clone();
+    let control = "/api/tasks/t-vague/control";
+    let another = json!({ "action": "cancel", "execution": "another", "confirmed": true });
+    let refusal = site.write(control, &phone, another).await.refusal();
+    assert_eq!(refusal, refused(409, "state_changed"));
     for (path, body) in [
         (
             "/api/requests/req-failure/answer",
             json!({ "kind": "abort" }),
         ),
-        ("/api/tasks/t-vague/control", json!({ "action": "cancel" })),
+        (control, json!({ "action": "cancel", "execution": run })),
     ] {
         let refusal = site.write(path, &phone, body.clone()).await.refusal();
         assert_eq!(refusal, refused(409, "confirmation_required"), "{path}");
@@ -468,6 +493,7 @@ async fn every_answer_carries_the_safety_headers() {
         let value = |name: &str| reply.headers[name].to_str().expect("text").to_owned();
         assert!(value("content-security-policy").starts_with("default-src 'none'"));
         assert!(!value("content-security-policy").contains("unsafe"));
+        assert!(value("content-security-policy").contains("img-src 'self' blob:;"));
         assert_eq!(value("x-content-type-options"), "nosniff");
         assert_eq!(value("x-frame-options"), "DENY");
         assert_eq!(value("referrer-policy"), "no-referrer");
@@ -484,25 +510,33 @@ async fn a_revoked_phone_loses_its_live_connection_at_once() {
     let door = Door::lan(address);
     let origin = door.url().to_owned();
     let listening = site.gateway.listen(listener, door).expect("listening");
-    let cookie = site.phone("Phone").await;
+    let pass = site.phone("Phone").await;
 
-    let request = |origin: &str, cookie: &str| {
+    let request = |origin: &str, pass: &str| {
+        let (cookie, key) = pass.split_once('|').expect("two halves");
+        let protocols = format!("hp, key.{key}");
         let mut request = format!("ws://{address}/api/events")
             .into_client_request()
             .expect("request");
         let headers = request.headers_mut();
         headers.insert(header::ORIGIN, origin.parse().expect("origin"));
         headers.insert(header::COOKIE, cookie.parse().expect("cookie"));
+        let protocols = protocols.parse().expect("protocols");
+        headers.insert(header::SEC_WEBSOCKET_PROTOCOL, protocols);
         request
     };
-    for (origin, cookie) in [("http://evil.example", cookie.as_str()), (&origin, "hp=no")] {
-        let refused = tokio_tungstenite::connect_async(request(origin, cookie)).await;
-        assert!(refused.is_err(), "{origin} {cookie}");
+    for (origin, pass) in [
+        ("http://evil.example", pass.as_str()),
+        (&origin, "hp=no|no"),
+    ] {
+        let refused = tokio_tungstenite::connect_async(request(origin, pass)).await;
+        assert!(refused.is_err(), "{origin} {pass}");
     }
 
     let open = async || {
-        let connected = tokio_tungstenite::connect_async(request(&origin, &cookie)).await;
-        let (mut socket, _) = connected.expect("connected");
+        let connected = tokio_tungstenite::connect_async(request(&origin, &pass)).await;
+        let (mut socket, answer) = connected.expect("connected");
+        assert_eq!(answer.headers()[header::SEC_WEBSOCKET_PROTOCOL], "hp");
         let first = socket.next().await.expect("a message").expect("text");
         assert!(first.to_text().expect("text").contains("ping"));
         socket

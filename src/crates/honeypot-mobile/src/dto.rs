@@ -12,7 +12,8 @@ use ts_rs::TS;
 #[ts(export)]
 pub struct ErrorBody {
     /// `not_paired`, `bad_code`, `pairing_closed`, `already_answered`, `confirmation_required`,
-    /// `code_changed`, `service_down`… The page has a sentence for the ones it knows.
+    /// `code_changed`, `diff_unavailable`, `state_changed`, `service_down`… The page has a
+    /// sentence for the ones it knows.
     pub code: String,
     /// Ready to show.
     pub message: String,
@@ -35,6 +36,18 @@ pub struct Session {
     /// The page is served over HTTPS: it can be installed for real and open offline.
     pub secure: bool,
     pub version: String,
+}
+
+/// The answer of `POST /api/pair`. Cookies are shared between the ports of one host: the cookie
+/// alone opens nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct Paired {
+    pub session: Session,
+    /// The second half of the credential, given once. The page keeps it in `localStorage`, which
+    /// belongs to its origin, and sends it with every request: the header `X-HP-Key`, or the
+    /// subprotocol `key.<key>` beside `hp` for `/api/events`.
+    pub key: String,
 }
 
 /// `POST /api/pair`.
@@ -137,6 +150,8 @@ pub struct RequestCard {
     /// "since 10:30".
     pub since: String,
     pub overdue: bool,
+    /// A review held while an agent works again on what there is to review: why it waits.
+    pub held: Option<String>,
     /// The card may hold "Refuse" and "Allow": nothing to confirm, nothing more to read.
     pub quick: bool,
 }
@@ -154,6 +169,8 @@ pub struct RequestView {
     pub question: Option<QuestionPart>,
     pub review: Option<ReviewPart>,
     pub plan: Option<PlanPart>,
+    /// What was changed by hand since a review or a question of the recipe opened.
+    pub hand_edits: Option<HandEditsPart>,
     /// The buttons, main one last. Always at least one.
     pub choices: Vec<Choice>,
 }
@@ -179,6 +196,29 @@ pub struct Fact {
 #[ts(export)]
 pub struct QuestionPart {
     pub options: Vec<String>,
+    /// Like [`ReviewPart::seen`], for a question of the recipe; `None` for one of an agent.
+    pub seen: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct HandEditsPart {
+    /// "4 files changed by hand, 1 commit".
+    pub title: String,
+    pub lines: Vec<HandEditLine>,
+    /// What happens to them, one sentence each.
+    pub notes: Vec<String>,
+    /// Asking for changes takes the code back: these edits are put aside. `None`: they stay.
+    pub put_aside: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct HandEditLine {
+    /// A file, a commit, a repository, or what cannot be listed.
+    pub text: String,
+    /// "modified, +3 −1"; empty when there is nothing to add.
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -193,7 +233,10 @@ pub struct ReviewPart {
     pub files: u32,
     pub added: u32,
     pub removed: u32,
-    /// Sent back with the answer: approving code that changed since is refused.
+    /// The changes could not be read: why. The three numbers above then say nothing.
+    pub unreadable: Option<String>,
+    /// Sent back with the answer: approving code that changed since is refused. The page keeps
+    /// the first one the human was shown, until they open the changes again.
     pub seen: Option<String>,
     /// "Then the branch is pushed and the pull request opens."; `None` when nothing follows.
     pub next: Option<String>,
@@ -241,6 +284,8 @@ pub struct Choice {
     pub needs_text: bool,
     /// To ask before sending; the answer then carries `confirmed`.
     pub confirm: Option<Confirm>,
+    /// Shown but not possible now: why. The server refuses it too.
+    pub blocked: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -263,7 +308,7 @@ pub struct AnswerBody {
     pub kind: AnswerKind,
     #[serde(default)]
     pub text: Option<String>,
-    /// `ReviewPart::seen`.
+    /// `ReviewPart::seen`, `QuestionPart::seen` or `DiffView::seen`: the code the human saw.
     #[serde(default)]
     pub seen: Option<String>,
     /// The human said yes to `Choice::confirm`.
@@ -280,6 +325,10 @@ pub struct TaskView {
     pub id: String,
     pub title: String,
     pub project: Option<String>,
+    /// The main project, one of `NewTaskChoices::projects`: its runners start this task.
+    pub project_id: Option<String>,
+    /// The run shown here, sent back with [`ControlBody`]; `None` when it never started.
+    pub execution: Option<String>,
     /// "3 agents at work".
     pub state: String,
     pub done: Option<f32>,
@@ -342,13 +391,16 @@ pub struct DocumentView {
     pub text: String,
 }
 
-/// `GET /api/tasks/{id}/diff`: what there is to review, cut when it is too long.
+/// `GET /api/requests/{id}/diff`: what this review is about; `GET /api/tasks/{id}/diff`: the
+/// changes of the last run. Cut when it is too long. 409 `diff_unavailable`: it cannot be read.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct DiffView {
     pub files: Vec<DiffFileView>,
     /// Lines were left out.
     pub cut: bool,
+    /// The code shown here, for the diff of a request: what an answer sends back as `seen`.
+    pub seen: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -392,6 +444,9 @@ pub enum ControlKind {
 #[ts(export)]
 pub struct ControlBody {
     pub action: ControlKind,
+    /// `TaskView::execution`. Another run is there now, or none is named: 409 `state_changed`.
+    #[serde(default)]
+    pub execution: Option<String>,
     /// The human said yes to the end of the run. Needed for `cancel`.
     #[serde(default)]
     pub confirmed: bool,
@@ -550,6 +605,8 @@ pub struct RunnerChoice {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// To ask before starting with it; the body then carries `confirmed`.
+    pub confirm: Option<Confirm>,
 }
 
 /// `POST /api/tasks`. Answers [`Created`].
@@ -568,6 +625,9 @@ pub struct NewTaskBody {
     /// Start it at once with this runner; `None` keeps it for later.
     #[serde(default)]
     pub start: Option<String>,
+    /// The human said yes to `RunnerChoice::confirm`.
+    #[serde(default)]
+    pub confirmed: bool,
 }
 
 /// `POST /api/tasks/{id}/start`.
@@ -577,6 +637,9 @@ pub struct NewTaskBody {
 pub struct StartBody {
     pub key: String,
     pub runner: String,
+    /// The human said yes to `RunnerChoice::confirm`.
+    #[serde(default)]
+    pub confirmed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

@@ -44,6 +44,26 @@ export function setRequestLanguage(lang: string): void {
 
 const READ_TIMEOUT_MS = 20_000;
 
+/**
+ * The half of the credential the cookie is not: cookies are shared between the ports of a host,
+ * this is bound to the origin of the page.
+ */
+const KEY = 'hp.key';
+
+export function deviceKey(): string | null {
+  return localStorage.getItem(KEY);
+}
+
+export function setDeviceKey(key: string | null): void {
+  if (key === null) localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, key);
+}
+
+function authorised(headers: Record<string, string> = {}): Record<string, string> {
+  const key = deviceKey();
+  return key === null ? headers : { ...headers, 'X-HP-Key': key };
+}
+
 function withLang(path: string): string {
   return `${path}${path.includes('?') ? '&' : '?'}lang=${encodeURIComponent(language)}`;
 }
@@ -83,14 +103,21 @@ async function call(path: string, init: RequestInit): Promise<unknown> {
 }
 
 export async function get<T>(path: string): Promise<T> {
-  return (await call(path, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) })) as T;
+  return (await call(path, { headers: authorised(), signal: AbortSignal.timeout(READ_TIMEOUT_MS) })) as T;
 }
 
 /** Writes have no time limit: the PC may take minutes to take a message, and is not asked twice. */
 export async function post<T = void>(path: string, body: unknown = {}): Promise<T> {
   return (await call(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authorised({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   })) as T;
+}
+
+/** Bytes that need the key: a picture. */
+export async function getBlob(path: string): Promise<Blob> {
+  const response = await fetch(path, { credentials: 'same-origin', headers: authorised(), signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`picture: ${response.status}`);
+  return response.blob();
 }

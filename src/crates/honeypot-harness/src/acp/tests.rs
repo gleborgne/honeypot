@@ -162,15 +162,19 @@ impl FakeAgent {
                     "title": "Run ls", "kind": "execute", "status": "pending",
                     "rawInput": {"command": "ls"}}))
                     .await;
+                let mut options = vec![
+                    json!({"optionId": "a", "name": "Always", "kind": "allow_always"}),
+                    json!({"optionId": "n", "name": "Reject", "kind": "reject_once"}),
+                ];
+                if text != "for good" {
+                    options.push(json!({"optionId": "y", "name": "Allow", "kind": "allow_once"}));
+                }
                 self.send(json!({"jsonrpc": "2.0", "id": 5,
                     "method": "session/request_permission",
                     "params": {"sessionId": "sess-1",
                         "toolCall": {"toolCallId": "c1", "title": "Run ls",
                             "rawInput": {"command": "ls"}},
-                        "options": [
-                            {"optionId": "a", "name": "Always", "kind": "allow_always"},
-                            {"optionId": "y", "name": "Allow", "kind": "allow_once"},
-                            {"optionId": "n", "name": "Reject", "kind": "reject_once"}]}}))
+                        "options": options}}))
                     .await;
                 // Wait for the answer; also swallow the fs error reply.
                 let outcome = loop {
@@ -326,6 +330,26 @@ fn acp_mcp_entries_pass_through() {
     );
     assert_eq!(mcp_servers(Some(&json!([entry.clone()]))), json!([entry]));
     assert_eq!(mcp_servers(None), json!([]));
+}
+
+#[tokio::test]
+async fn what_can_only_be_allowed_for_good_is_refused_and_said() {
+    let (mut s, log) = connect(SessionSpec::default()).await;
+    s.send("for good".into()).await.unwrap();
+    let events = drain(&mut s).await;
+    let said = |e: &HarnessEvent| matches!(e, HarnessEvent::OnlyForGood { .. });
+    assert!(events.iter().any(said), "{events:?}");
+    let asked = |e: &HarnessEvent| matches!(e, HarnessEvent::PermissionRequested { .. });
+    assert!(!events.iter().any(asked), "{events:?}");
+    // The turn goes on without the tool.
+    let last = events.last();
+    assert!(
+        matches!(last, Some(HarnessEvent::TurnCompleted { .. })),
+        "{events:?}"
+    );
+    let log = log.lock().unwrap();
+    let answer = log.iter().find(|m| m["id"] == json!(5)).unwrap();
+    assert_eq!(answer["result"]["outcome"]["optionId"], "n");
 }
 
 #[tokio::test]

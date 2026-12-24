@@ -136,6 +136,7 @@ pub(super) fn card(decision: &Decision, row: Option<&Row>, now: Timestamp) -> Op
         command: asked.map(|asked| asked.command),
         since: since(decision.minutes_ago, now),
         overdue: decision.overdue,
+        held: (decision.agent_at_work).then(|| tr("mobile_gateway.held")),
     })
 }
 

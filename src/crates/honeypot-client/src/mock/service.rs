@@ -324,7 +324,10 @@ impl ServiceClient for MockClient {
         Ok(self.lock().log.clone())
     }
 
-    fn diff(&self, _execution: &ExecutionId) -> ClientResult<DiffData> {
+    fn diff(&self, execution: &ExecutionId) -> ClientResult<DiffData> {
+        if let Some(review) = self.review_diff(execution) {
+            return review;
+        }
         Ok(DiffData {
             files: vec![
                 sample_diff("src/tickets/azure.rs", 42, 3),

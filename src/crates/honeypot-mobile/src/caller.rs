@@ -17,11 +17,13 @@ use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::sync::watch;
 
 use crate::gateway::Gateway;
 use crate::guard::Lang;
 use crate::refusal::{Answer, Refusal};
 use crate::routes::Phone;
+use crate::secret;
 
 /// A paired phone. Only the routes behind `guard::paired` can extract it.
 #[derive(Clone)]
@@ -29,6 +31,7 @@ pub(crate) struct Caller {
     pub gateway: Gateway,
     pub device: MobileDevice,
     pub lang: Lang,
+    closing: watch::Receiver<bool>,
 }
 
 /// The service, as one call of one phone sees it.
@@ -49,6 +52,9 @@ impl Deref for Pc<'_> {
 /// A service that is not there says so at once. Later than this, the call left and its answer was
 /// lost: it may have been done.
 const LEFT_AFTER: Duration = Duration::from_secs(10);
+/// To send the body of a request: four pictures over a slow network, or a pairing code.
+const BODY_OF_A_PHONE: Duration = Duration::from_secs(5 * 60);
+const BODY_OF_ANYONE: Duration = Duration::from_secs(10);
 /// The code of a write nobody knows the end of.
 pub(crate) const NOT_CONFIRMED: &str = "not_confirmed";
 
@@ -60,6 +66,14 @@ impl Caller {
     ) -> Answer<T> {
         let caller = self.clone();
         tokio::task::spawn_blocking(move || {
+            // Its body took time to come, or the call waited for a thread: the phone may have been
+            // revoked since the door let it in.
+            if !caller.gateway.0.devices.contains(&caller.device.id) {
+                return Err(Refusal::not_paired());
+            }
+            if *caller.closing.borrow() {
+                return Err(Refusal::service_down());
+            }
             let _speak = use_locale_here(caller.lang.0);
             let client = caller
                 .gateway
@@ -96,10 +110,11 @@ impl Caller {
         })
     }
 
-    /// [`Self::act`], once for each `key`.
+    /// [`Self::act`], once for each `key`. `what` is done with the body `print` comes from.
     pub async fn act_once<T: Serialize + Send + 'static>(
         &self,
         what: &str,
+        print: &str,
         key: &str,
         work: impl FnOnce(&Pc<'_>) -> Answer<T> + Send + 'static,
     ) -> Answer<Value> {
@@ -109,7 +124,7 @@ impl Caller {
             serde_json::to_value(done).map_err(|error| Refusal::internal(&error))
         };
         (self.gateway.0.once)
-            .run(&self.device.id, what, key, call)
+            .run(&self.device.id, key, &format!("{what} {print}"), call)
             .await
     }
 }
@@ -123,6 +138,7 @@ impl FromRequestParts<Phone> for Caller {
             gateway: phone.gateway.clone(),
             device: device.ok_or_else(Refusal::not_paired)?,
             lang: parts.extensions.get().copied().unwrap_or(Lang("en")),
+            closing: phone.closing.clone(),
         })
     }
 }
@@ -134,17 +150,48 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
     type Rejection = Refusal;
 
     async fn from_request(request: Request, state: &S) -> Answer<Self> {
-        let bytes = Bytes::from_request(request, state).await.map_err(|error| {
-            if error.into_response().status() == StatusCode::PAYLOAD_TOO_LARGE {
-                Refusal::too_large()
-            } else {
-                Refusal::bad_request()
-            }
-        })?;
-        serde_json::from_slice(&bytes)
-            .map(Self)
-            .map_err(|_| Refusal::bad_request())
+        parsed(&bytes_of(request, state).await?).map(Self)
     }
+}
+
+/// A [`Body`] that is done once: the same body gives the same `print`.
+pub(crate) struct Keyed<T> {
+    pub body: T,
+    pub print: String,
+}
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Keyed<T> {
+    type Rejection = Refusal;
+
+    async fn from_request(request: Request, state: &S) -> Answer<Self> {
+        let bytes = bytes_of(request, state).await?;
+        Ok(Self {
+            body: parsed(&bytes)?,
+            print: secret::sha256_hex(&bytes),
+        })
+    }
+}
+
+async fn bytes_of<S: Send + Sync>(request: Request, state: &S) -> Answer<Bytes> {
+    let paired = request.extensions().get::<MobileDevice>().is_some();
+    let time = if paired {
+        BODY_OF_A_PHONE
+    } else {
+        BODY_OF_ANYONE
+    };
+    let read = tokio::time::timeout(time, Bytes::from_request(request, state)).await;
+    let read = read.map_err(|_| Refusal::new(StatusCode::REQUEST_TIMEOUT, "too_slow"))?;
+    read.map_err(|error| {
+        if error.into_response().status() == StatusCode::PAYLOAD_TOO_LARGE {
+            Refusal::too_large()
+        } else {
+            Refusal::bad_request()
+        }
+    })
+}
+
+fn parsed<T: DeserializeOwned>(bytes: &[u8]) -> Answer<T> {
+    serde_json::from_slice(bytes).map_err(|_| Refusal::bad_request())
 }
 
 /// The names of an address (`/api/tasks/{id}/documents/{name}`), each one checked.

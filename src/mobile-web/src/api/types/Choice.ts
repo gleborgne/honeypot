@@ -10,4 +10,8 @@ needs_text: boolean,
 /**
  * To ask before sending; the answer then carries `confirmed`.
  */
-confirm: Confirm | null, };
+confirm: Confirm | null, 
+/**
+ * Shown but not possible now: why. The server refuses it too.
+ */
+blocked: string | null, };

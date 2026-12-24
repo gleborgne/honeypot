@@ -25,6 +25,7 @@ use std::sync::Arc;
 use anyhow::Context;
 use axum::{Json, Router, middleware, routing::get};
 use serde_json::json;
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 pub use crate::config::{
@@ -41,6 +42,9 @@ pub use crate::sign_in::SignInSetup;
 pub struct AppState {
     pub core: Arc<Core>,
     pub api_token: Arc<str>,
+    /// What the gateway of the phones uses instead: made at each start, never written, worth
+    /// nothing once this service is gone.
+    pub gateway_token: Arc<str>,
     /// Where the loaded root folder comes from (`GET /settings`).
     pub root_source: RootSource,
     pub sign_in: Arc<SignInDesk>,
@@ -71,6 +75,8 @@ pub struct RunningService {
     sign_in: Arc<SignInDesk>,
     phones: Arc<Phones>,
     server: JoinHandle<std::io::Result<()>>,
+    /// Closes the API.
+    stop_server: oneshot::Sender<()>,
 }
 
 impl RunningService {
@@ -89,8 +95,10 @@ impl RunningService {
     /// marked interrupted at the next start (spec §14).
     pub async fn shutdown(self) -> anyhow::Result<()> {
         self.core.signal_shutdown();
-        // The phones first: they are clients of the API.
+        // The phones first: they are clients of the API. It keeps its port until they are gone, so
+        // that no other program can take its place and be told their token.
         self.phones.stop().await;
+        let _ = self.stop_server.send(());
         self.server.await.context("server task")??;
         tokio::join!(self.sign_in.cancel_all(), self.core.engine.shut_down());
         let core = Arc::clone(&self.core);
@@ -180,19 +188,27 @@ impl Service {
             tracing::warn!(error = %e, "cannot watch the root folder (use POST /api/v1/catalog/reload)");
         }
 
-        let phones = Phones::new(Arc::clone(&core), mobile, addr, &token);
+        if let Err(error) = honeypot_mobile::private_file::only_we_write(layout.root()) {
+            tracing::warn!(%error, "other accounts of this machine may write in the data folder");
+        }
+        let gateway_token = honeypot_mobile::secret::token().context("the token of the phones")?;
+        let phones = Phones::new(Arc::clone(&core), mobile, addr, &gateway_token);
         let state = AppState {
             core: Arc::clone(&core),
             api_token: Arc::from(token.as_str()),
+            gateway_token: Arc::from(gateway_token),
             root_source,
             sign_in: Arc::clone(&sign_in),
             phones: Arc::clone(&phones),
         };
-        let mut stop = core.subscribe_shutdown();
+        let (stop_server, stop) = oneshot::channel();
         let server = tokio::spawn(async move {
             axum::serve(listener, router(state))
                 .with_graceful_shutdown(async move {
-                    let _ = stop.wait_for(|stopped| *stopped).await;
+                    if stop.await.is_err() {
+                        // Nobody holds the service any more: the API lives as long as its runtime.
+                        std::future::pending::<()>().await;
+                    }
                 })
                 .await
         });
@@ -205,6 +221,7 @@ impl Service {
             sign_in,
             phones,
             server,
+            stop_server,
         })
     }
 
