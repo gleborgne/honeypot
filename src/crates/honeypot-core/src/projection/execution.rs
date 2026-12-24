@@ -261,13 +261,15 @@ impl ExecutionState {
     ///
     /// While the execution is active (queued, running or waiting), pending human
     /// requests decide: any non-review request → `WaitingAnswer` (it blocks work in
-    /// progress), otherwise a review gate → `WaitingReview`. Other statuses (paused,
-    /// interrupted, terminal) win over pending requests.
+    /// progress), otherwise a review gate → `WaitingReview`, unless it is held (see
+    /// [`ExecutionState::is_held`]). Other statuses (paused, interrupted, terminal) win over
+    /// pending requests.
     pub fn status(&self) -> ExecutionStatus {
         use ExecutionStatus as S;
         match self.lifecycle {
             S::Queued | S::Running | S::WaitingAnswer | S::WaitingReview => {
-                let waiting = self.pending.values().map(|p| p.kind.waiting_status());
+                let asked = self.pending.values().filter(|p| !self.is_held(p));
+                let waiting = asked.map(|p| p.kind.waiting_status());
                 let mut status = None;
                 for w in waiting {
                     if w == S::WaitingAnswer {
@@ -279,6 +281,24 @@ impl ExecutionState {
             }
             other => other,
         }
+    }
+
+    /// A review that waits for an agent, not for the human: they wrote to an agent whose step
+    /// is over, and it works again on what there is to review.
+    pub fn is_held(&self, request: &PendingRequest) -> bool {
+        use AgentRunStatus as A;
+        let review = matches!(
+            request.kind,
+            PendingKind::Human {
+                kind: HumanRequestKind::Review,
+                ..
+            }
+        );
+        let step_over = |step| self.steps.get(step).is_some_and(|s| s.ended_at.is_some());
+        review
+            && self.agents.values().any(|a| {
+                matches!(a.status, A::Queued | A::Running | A::Asleep) && step_over(&a.step)
+            })
     }
 
     pub fn is_finished(&self) -> bool {

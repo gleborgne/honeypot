@@ -326,7 +326,7 @@ step and agent `chat`).
 ### Inbox (decisions waiting for a human)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/inbox` | `{items: [{request, kind, prompt, options, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `options`: the answers an agent suggests, often empty; `agent`: who asks, absent when the run itself asks. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started. `concierge_until`: the concierge of the task reads the question until then at the latest; absent once it is for the human only (notify then, not before) |
+| GET | `/inbox` | `{items: [{request, kind, prompt, options, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `options`: the answers an agent suggests, often empty; `agent`: who asks, absent when the run itself asks. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started. `concierge_until`: the concierge of the task reads the question until then at the latest; absent once it is for the human only (notify then, not before). `agent_at_work: true`: a review held while an agent whose step is over works again for the human; absent once it has finished (notify then). The run is `running` meanwhile, not `waiting_review` |
 | POST | `/inbox/{request}/answer` | the execution is found from the request |
 | POST | `/executions/{e}/requests/{request}/answer` | same, execution known |
 | POST | `/proposals/{id}/accept` / `dismiss` | tasks proposed by agents (kept in memory only) |

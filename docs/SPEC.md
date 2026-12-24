@@ -602,6 +602,8 @@ when it was not the human.
 with the same rights, and answers; it may work again if the message asks for it.
 - Neither the state of the agent, nor that of its step and of its run changes: a finished run stays
   finished, and its next steps are not run again.
+- When its run waits for a review, the review is held while the agent works: the task is in
+  progress, then it asks for the review again, with a notification.
 - When nobody works, a message to the task goes to the agent in charge of the latest run.
 - When its harness lost the conversation, a new session starts with what the agent had been asked
   and its last message.

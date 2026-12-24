@@ -98,6 +98,8 @@ pub struct Decision {
     pub overdue: bool,
     /// The concierge tries to answer it until then; the human may answer anyway.
     pub concierge_until: Option<Timestamp>,
+    /// A review held while an agent works again on what there is to review.
+    pub agent_at_work: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -75,6 +75,7 @@ pub fn decision(item: &ApiInboxItem, now: Timestamp) -> Decision {
         body,
         overdue: item.overdue,
         concierge_until: item.concierge_until,
+        agent_at_work: item.agent_at_work,
     }
 }
 
@@ -111,6 +112,7 @@ pub fn alert_decision(item: &ApiAlert, now: Timestamp) -> Option<Decision> {
         },
         overdue: false,
         concierge_until: None,
+        agent_at_work: false,
     })
 }
 
@@ -133,6 +135,7 @@ pub fn proposal_decision(item: &ApiProposalItem, now: Timestamp) -> Decision {
         },
         overdue: false,
         concierge_until: None,
+        agent_at_work: false,
     }
 }
 

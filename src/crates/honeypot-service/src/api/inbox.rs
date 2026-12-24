@@ -50,6 +50,9 @@ pub struct PendingView {
     /// What the reviewer agent said about the work of a review gate (see [`super::verdict`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     verdict: Option<VerdictRecord>,
+    /// A review held while an agent works again on what there is to review: not for the human yet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    agent_at_work: bool,
     seq: u64,
     requested_at: Timestamp,
 }
@@ -100,6 +103,7 @@ pub fn pending_views(state: &ExecutionState, artifacts: &std::path::Path) -> Vec
             };
             PendingView {
                 last_step: is_final_review(state, p),
+                agent_at_work: state.is_held(p),
                 verdict: (kind == "review")
                     .then(|| verdict::of_run(state, artifacts))
                     .flatten(),
@@ -276,8 +280,9 @@ fn inbox_items(core: &Arc<Core>) -> Vec<InboxItem> {
             .and_then(|p| p.tasks.get(&exec.task).map(|t| t.title.clone()));
         let origin = origin_of(core, &exec.task, &id);
         for pending in pending_views(&st, &exec.folder.run_artifacts(&id)) {
-            let overdue =
-                stall.enabled && is_overdue(pending.requested_at, now, stall.human_wait_hours);
+            let overdue = stall.enabled
+                && !pending.agent_at_work
+                && is_overdue(pending.requested_at, now, stall.human_wait_hours);
             let concierge_until = (pending.kind == "ask_human" && pending.agent.is_some())
                 .then(|| task_concierge::consider(core, &exec.task, &id, &pending.request))
                 .flatten();

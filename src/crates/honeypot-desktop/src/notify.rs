@@ -79,7 +79,8 @@ impl Tracker {
 
     /// Toasts for the inbox items that appeared since the last call. The first call only
     /// records the baseline. An item the concierge still looks at counts as not there yet: it
-    /// is notified when the concierge leaves it to the human.
+    /// is notified when the concierge leaves it to the human. So does a review while an agent
+    /// works again: it is notified (again) when that agent has finished.
     pub fn observe_inbox(
         &mut self,
         lang: &str,
@@ -90,8 +91,9 @@ impl Tracker {
         let items: Vec<&Decision> = items
             .iter()
             .filter(|d| {
-                d.concierge_until.is_none_or(|until| until <= now)
-                    || self.inbox.as_ref().is_some_and(|seen| seen.contains(&d.id))
+                !d.agent_at_work
+                    && (d.concierge_until.is_none_or(|until| until <= now)
+                        || self.inbox.as_ref().is_some_and(|seen| seen.contains(&d.id)))
             })
             .collect();
         let current: HashSet<RequestId> = items.iter().map(|d| d.id.clone()).collect();
@@ -349,6 +351,7 @@ mod tests {
             body,
             overdue: false,
             concierge_until: None,
+            agent_at_work: false,
         }
     }
 
@@ -722,6 +725,21 @@ mod tests {
                 .observe_inbox("en", &[], &all_on(), at(200))
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_review_is_notified_again_when_the_agent_has_finished_working_on_it() {
+        let ready = permission("r1");
+        let mut held = ready.clone();
+        held.agent_at_work = true;
+        let mut tracker = Tracker::new();
+        let mut toasts = |item: &Decision| {
+            let items = std::slice::from_ref(item);
+            let now = Timestamp::UNIX_EPOCH;
+            tracker.observe_inbox("en", items, &all_on(), now).len()
+        };
+        let counts = [&ready, &held, &held, &ready, &ready].map(&mut toasts);
+        assert_eq!(counts, [0, 0, 0, 1, 0]);
     }
 
     struct Recorder(Arc<Mutex<Vec<Toast>>>);

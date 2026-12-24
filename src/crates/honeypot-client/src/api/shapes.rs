@@ -335,6 +335,9 @@ pub struct ApiInboxItem {
     /// The concierge looks at it until then.
     #[serde(default)]
     pub concierge_until: Option<Timestamp>,
+    /// A review held while an agent works again (older services: never).
+    #[serde(default)]
+    pub agent_at_work: bool,
 }
 
 /// A stall alert (`alerts` of `GET /inbox`, spec §17).

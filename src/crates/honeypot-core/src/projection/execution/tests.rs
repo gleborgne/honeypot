@@ -34,6 +34,55 @@ fn column(events: Vec<ExecutionEvent>) -> KanbanColumn {
 }
 
 #[test]
+fn a_review_is_held_while_an_agent_works_again_after_its_step() {
+    let step = |state| ExecutionEvent::StepStateChanged {
+        step: "work".into(),
+        state,
+        reason: None,
+    };
+    let agent = |status| ExecutionEvent::AgentStatusChanged {
+        step: "work".into(),
+        agent: "dev-1".into(),
+        status,
+    };
+    let registered = ExecutionEvent::AgentRegistered {
+        step: "work".into(),
+        agent: "dev-1".into(),
+        name: "dev".into(),
+        role: AgentRole::StepAgent,
+        repo: None,
+        parent: None,
+        label: None,
+        worktree: None,
+        key: None,
+        prompt: None,
+    };
+    let mut events = vec![
+        started(),
+        running(),
+        step(StepState::Running),
+        registered,
+        agent(AgentRunStatus::Running),
+        ask(HumanRequestKind::Review),
+    ];
+    // Beside a step that still runs, a review is for the human at once.
+    assert_eq!(column(events.clone()), KanbanColumn::ToReview);
+    events.push(agent(AgentRunStatus::Succeeded));
+    events.push(step(StepState::Succeeded));
+    assert_eq!(column(events.clone()), KanbanColumn::ToReview);
+    // The human writes to it: it works again, then it is over.
+    for status in [AgentRunStatus::Queued, AgentRunStatus::Running] {
+        events.push(agent(status));
+        assert_eq!(column(events.clone()), KanbanColumn::InProgress);
+    }
+    let mut question = events.clone();
+    question.push(ask(HumanRequestKind::Question));
+    assert_eq!(column(question), KanbanColumn::WaitingAnswer);
+    events.push(agent(AgentRunStatus::Succeeded));
+    assert_eq!(column(events), KanbanColumn::ToReview);
+}
+
+#[test]
 fn kanban_mapping_follows_spec_section_8() {
     assert_eq!(column(vec![started()]), KanbanColumn::InProgress);
     assert_eq!(column(vec![started(), running()]), KanbanColumn::InProgress);

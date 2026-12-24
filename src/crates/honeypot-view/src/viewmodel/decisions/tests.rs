@@ -100,6 +100,7 @@ fn question(task: &str, minutes_ago: u32) -> Decision {
         },
         overdue: false,
         concierge_until: None,
+        agent_at_work: false,
     }
 }
 

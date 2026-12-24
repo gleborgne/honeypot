@@ -680,6 +680,7 @@ mod tests {
             body,
             overdue: false,
             concierge_until: None,
+            agent_at_work: false,
         }
     }
 

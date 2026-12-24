@@ -35,6 +35,7 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
         body,
         overdue: false,
         concierge_until: None,
+        agent_at_work: false,
     };
     let mut decisions = vec![
         d(
@@ -209,6 +210,7 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
         },
         overdue: false,
         concierge_until: None,
+        agent_at_work: false,
     };
     let mut alerts = vec![
         stuck(

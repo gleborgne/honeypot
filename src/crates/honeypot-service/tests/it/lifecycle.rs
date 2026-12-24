@@ -13,6 +13,16 @@ turns:
       - { type: quota_exhausted }
 "#;
 
+/// Writes the plan and ends; written to again, it works until it is stopped.
+const WORKS_AGAIN_SCRIPT: &str = r#"
+turns:
+  - events:
+      - { type: tool_call, id: t1, name: write_artifact, input: { name: plan.md, content: "1. Print hello" } }
+resumed:
+  - events: [{ type: message, text: "On it." }]
+    hang: true
+"#;
+
 fn code(error: &Value) -> &str {
     error["error"]["code"].as_str().unwrap_or_default()
 }
@@ -139,5 +149,43 @@ async fn retry_now_restores_a_paused_quota() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
     assert_eq!(code(&error), "unknown_harness");
+    service.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_review_is_held_while_its_agent_works_again() {
+    let env = Env::new();
+    let service = Running::start(env.config_with_script(WORKS_AGAIN_SCRIPT));
+    let task = service.new_task("Go on").await;
+    let execution = service.run(&task).await;
+    service.wait_for_status(&execution, "waiting_review").await;
+    let asked = service.wait_for_inbox().await;
+    assert_eq!(asked.get("agent_at_work"), None, "{asked}");
+
+    let sessions = service
+        .get(&format!("/executions/{execution}/sessions"))
+        .await;
+    let agent = sessions[0]["agent"].as_str().unwrap().to_owned();
+    let session = format!("/executions/{execution}/sessions/{agent}");
+    service
+        .post(&format!("{session}/messages"), json!({ "text": "go on" }))
+        .await;
+    service.wait_for_status(&execution, "running").await;
+    let held = service.wait_for_inbox().await;
+    assert_eq!(held["request"], asked["request"], "the same request");
+    assert_eq!(held["agent_at_work"], true, "{held}");
+    let view = service.get(&format!("/tasks/{task}")).await;
+    assert_eq!(view["column"], "in_progress", "{view}");
+
+    // The human stops it: the review is for them again.
+    wait_for("the turn to stop", || async {
+        let path = format!("{session}/turn/stop");
+        let (status, _) = service.call(Method::POST, &path, Some(json!({}))).await;
+        status.is_success().then_some(())
+    })
+    .await;
+    service.wait_for_status(&execution, "waiting_review").await;
+    let again = service.wait_for_inbox().await;
+    assert_eq!(again.get("agent_at_work"), None, "{again}");
     service.shutdown();
 }

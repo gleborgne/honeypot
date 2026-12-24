@@ -136,12 +136,14 @@ impl Board {
 }
 
 /// The request holds the work until the human answers. Not a proposal or a stall alert (nothing
-/// waits for them), nor a question the concierge still looks at.
+/// waits for them), nor a question the concierge still looks at, nor a review of what an agent
+/// is changing again.
 pub fn needs_you(decision: &Decision, now: Timestamp) -> bool {
     !matches!(
         decision.body,
         DecisionBody::TaskProposal { .. } | DecisionBody::StuckAlert { .. }
-    ) && decision.concierge_until.is_none_or(|until| until <= now)
+    ) && !decision.agent_at_work
+        && decision.concierge_until.is_none_or(|until| until <= now)
 }
 
 /// The name of what a task is linked to, and how many others: "inwink-front", "Sites +1".
@@ -655,6 +657,21 @@ mod tests {
             d.concierge_until = Some(Timestamp::now() - jiff::Span::new().seconds(1));
         }
         assert_eq!(view(&data, None).find(&id).unwrap().group, Group::YourTurn);
+    }
+
+    #[test]
+    fn a_task_whose_agent_works_again_during_the_review_moves() {
+        let mut data = data();
+        let id = TaskId::from("t-vague");
+        for task in data.tasks.iter_mut().filter(|t| t.id == id) {
+            task.status = Some(ExecutionStatus::Running);
+        }
+        for d in data.inbox.iter_mut().filter(|d| d.task == id) {
+            d.agent_at_work = true;
+        }
+        let b = view(&data, None);
+        let row = b.find(&id).unwrap();
+        assert_eq!((row.group, &row.decision), (Group::Moving, &None));
     }
 
     #[test]
