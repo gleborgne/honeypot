@@ -35,7 +35,7 @@ use crate::error::ApiError;
 #[cfg(doc)]
 use tools::check_quote;
 
-mod facts;
+pub(crate) mod facts;
 mod messages;
 mod prompt;
 mod tools;

@@ -245,6 +245,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::ConversationCompacted { .. }
         | ExecutionEvent::AgentSignedOut { .. }
         | ExecutionEvent::AgentImages { .. }
+        | ExecutionEvent::TaskUpdate(_)
         | ExecutionEvent::AgentTurnCompleted { .. } => {
             return None;
         }

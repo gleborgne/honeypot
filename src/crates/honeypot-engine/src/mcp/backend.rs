@@ -21,7 +21,8 @@ use honeypot_mcp::{
 use crate::tools::{AgentId, AgentMail, RepoMerge, ToolRequest, ToolResponse, Verdict};
 
 use super::mapping::{
-    answer_text, note_scope, progress_line, published, role_name, status_name, unexpected,
+    answer_text, note_for_human, note_scope, progress_line, published, role_name, status_name,
+    unexpected,
 };
 use super::{McpBackend, PERMISSION_DENIED_MESSAGE};
 
@@ -192,6 +193,7 @@ impl ToolBackend for McpBackend {
             topic: req.topic,
             text: req.text,
             scope: note_scope(req.scope),
+            for_human: note_for_human(req.audience, req.kind)?,
         };
         self.call_ack(caller, request).await
     }

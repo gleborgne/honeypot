@@ -4,7 +4,7 @@
 use gpui_kit::*;
 use honeypot_core::event::Attachment;
 use honeypot_core::projection::ProposalResolution;
-use honeypot_core::{Actor, AgentRef, ExecutionId, RequestId};
+use honeypot_core::{Actor, AgentRef, ExecutionId, RequestId, TaskUpdateKind};
 use jiff::Timestamp;
 
 use super::{agent_chip, open_tab, page_parts::column};
@@ -187,6 +187,39 @@ pub(super) fn block_view(
             text_of(&id, text),
         )
         .into_any_element(),
+        Block::Update {
+            id,
+            from,
+            kind,
+            label,
+            text,
+            earlier,
+            stamp,
+        } => {
+            let (sign, color) = match kind {
+                TaskUpdateKind::Milestone => (AppIcon::CircleCheck, theme::SUCCESS),
+                TaskUpdateKind::Warning => (AppIcon::Failure, theme::DANGER),
+                TaskUpdateKind::Finding => (AppIcon::Search, theme::TEXT_STRONG_MUTED),
+            };
+            let head = div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .text_size(theme::text_secondary())
+                .child(icon_colored(sign, ICON_SMALL, color))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
+                .children(earlier.map(|n| {
+                    div()
+                        .text_color(c(theme::TEXT_SUBTLE))
+                        .child(format!("· {n}"))
+                }));
+            to_you(
+                AppIcon::Agent,
+                agent_said(&id, shell, &from, &stamp, cx),
+                stack().child(head).child(text_of(&id, text)),
+            )
+            .into_any_element()
+        }
         Block::Document {
             id,
             name,

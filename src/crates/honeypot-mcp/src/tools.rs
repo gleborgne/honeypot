@@ -128,7 +128,10 @@ pub fn catalogue() -> Vec<ToolSpec> {
         spec::<WriteNoteRequest>(
             "write_note",
             "Leave a short fact for the other agents (a decision, an interface, a trap), signed \
-             and added at the end of a topic. For a report, use `publish_document`.",
+             and added at the end of a topic. For a report, use `publish_document`. With the \
+             audience `human`, it also shows in the thread of the task: at most a few times, for \
+             what the person would want to know now. Nobody answers it: for a decision, use \
+             ask_human.",
         ),
         spec::<ReadNotesRequest>(
             "read_notes",

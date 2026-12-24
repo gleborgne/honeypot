@@ -24,9 +24,11 @@ use crate::{
 
 mod global;
 mod mail;
+mod update;
 
 pub use global::GlobalEvent;
 pub use mail::{AgentMailSent, MailOutcome};
+pub use update::{TaskUpdate, TaskUpdateKind};
 
 /// Envelope shared by all journal lines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -559,6 +561,8 @@ pub enum ExecutionEvent {
         message: String,
         outcome: MailOutcome,
     },
+    /// An agent left a short update for the human.
+    TaskUpdate(TaskUpdate),
     /// Requests nobody will answer any more: their step was cancelled or rewound.
     RequestsWithdrawn {
         requests: Vec<RequestId>,

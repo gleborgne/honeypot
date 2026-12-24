@@ -1,6 +1,6 @@
 //! What a tool call asks for, and the names of the tools.
 
-use honeypot_core::{DocumentKind, ItemSpec, ItemStatus};
+use honeypot_core::{DocumentKind, ItemSpec, ItemStatus, TaskUpdateKind};
 use serde::{Deserialize, Serialize};
 
 use crate::notes::NoteScope;
@@ -66,6 +66,9 @@ pub enum ToolRequest {
         text: String,
         #[serde(default)]
         scope: NoteScope,
+        /// Also shown to the human, in the thread of the task.
+        #[serde(default)]
+        for_human: Option<TaskUpdateKind>,
     },
     ReadNotes {
         #[serde(default)]

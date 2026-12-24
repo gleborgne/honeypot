@@ -515,6 +515,7 @@ impl Projection for ExecutionState {
             }
             ExecutionEvent::AgentMessage { .. }
             | ExecutionEvent::AgentImages { .. }
+            | ExecutionEvent::TaskUpdate(_)
             | ExecutionEvent::AgentSessionStarted { .. }
             | ExecutionEvent::HarnessSessionId { .. }
             | ExecutionEvent::HumanMessage { .. }

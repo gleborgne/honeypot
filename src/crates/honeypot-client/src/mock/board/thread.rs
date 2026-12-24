@@ -60,6 +60,20 @@ pub(super) fn sample_thread() -> Vec<(TaskId, ThreadEntry)> {
                 "text": "Les lots 1, 2 et 3 sont finis et relus. Le lot 4 démarre." }),
         ),
         entry(
+            10,
+            180,
+            json!({ "kind": "update", "from": from("chantier"), "update": "warning", "earlier": 0,
+                "text": "Le serveur de recette répond deux fois moins vite que ce matin. Les \
+                         mesures du lot 4 seront refaites demain." }),
+        ),
+        entry(
+            11,
+            150,
+            json!({ "kind": "update", "from": from("chantier"), "update": "milestone",
+                "earlier": 2,
+                "text": "Les images pèsent maintenant 1,2 Mo au lieu de 4,8 Mo." }),
+        ),
+        entry(
             8,
             126,
             json!({ "kind": "agent_message", "from": from("chantier"),

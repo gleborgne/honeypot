@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use honeypot_core::{HumanRequestKind, Progress};
+use honeypot_core::{ExecutionEvent, HumanRequestKind, Progress, TaskUpdate};
 
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
 use crate::checks::run_locked_check;
@@ -152,9 +152,32 @@ async fn run(
             )?;
             Ok(ToolResponse::Ok)
         }
-        ToolRequest::WriteNote { topic, text, scope } => {
+        ToolRequest::WriteNote {
+            topic,
+            text,
+            scope,
+            for_human,
+        } => {
+            // Refused rather than cut: its author can say it in fewer words.
+            if for_human.is_some() && text.trim().chars().count() > notes::MAX_UPDATE_CHARS {
+                return Err(ToolError::invalid(format!(
+                    "a note for the human has {} characters at most: say the essential, and put \
+                     the rest in a document",
+                    notes::MAX_UPDATE_CHARS
+                )));
+            }
             let now = jiff::Timestamp::now();
-            notes::write(&notes_dir(ctx, scope), &topic, me.id.as_str(), now, &text)?;
+            let dir = notes_dir(ctx, scope);
+            let topic = notes::write(&dir, &topic, me.id.as_str(), now, &text)?;
+            if let Some(kind) = for_human {
+                ctx.append(ExecutionEvent::TaskUpdate(TaskUpdate {
+                    step: me.step.clone(),
+                    agent: me.id.to_string(),
+                    kind,
+                    topic,
+                    text: text.trim().to_owned(),
+                }))?;
+            }
             Ok(ToolResponse::Ok)
         }
         ToolRequest::ReadNotes { topic, scope } => Ok(ToolResponse::Notes {

@@ -376,7 +376,9 @@ the task.
 `items` (`F1`, `F2`…) and start the heading of each one with its id.
 - Items you are in charge of: `update_item` as soon as one is `done` (with a short proof), or \
 `dropped` (with the reason).
-- `write_note` for facts useful to the other agents.
+- `write_note` for facts useful to the other agents. For the few things the person would want to \
+know before the end, add the audience `human` with a kind: `milestone`, `warning` or `finding`. \
+It is never required.
 - The human already sees the tools you use and the files you change: do not report them. \
 `report_progress` is for what they do not show. Call it once you know your steps, with a `name` of \
 two to four words that says what you work on, in the language of the task. Call it again only when \

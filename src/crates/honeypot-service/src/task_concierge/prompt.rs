@@ -124,6 +124,14 @@ fn thread_line(record: &TaskRecord, item: &ThreadItem) -> Option<String> {
         ThreadItem::AgentMessage { from, text } => {
             format!("{}: {}", name_of(record, from), excerpt(text, SHORT))
         }
+        ThreadItem::Update {
+            from, update, text, ..
+        } => format!(
+            "{} told the human ({}): {}",
+            name_of(record, from),
+            snake(update),
+            excerpt(text, SHORT)
+        ),
         ThreadItem::Question {
             execution,
             agent,

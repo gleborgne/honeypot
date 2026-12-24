@@ -32,8 +32,8 @@ pub use document::{
 pub use event::{
     AgentMailSent, AnswerSource, Attachment, EventEnvelope, EventPayload, ExecutionEvent,
     GlobalEvent, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery,
-    PermissionDecision, ProjectEvent, RunOrigin, SourceKind, TaskEvent, WorkMode, WorkspaceRepo,
-    WorktreeRepo,
+    PermissionDecision, ProjectEvent, RunOrigin, SourceKind, TaskEvent, TaskUpdate, TaskUpdateKind,
+    WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};

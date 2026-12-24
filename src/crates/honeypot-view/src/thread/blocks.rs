@@ -3,8 +3,10 @@
 use honeypot_client::board::{RunAgents, TaskThread};
 use honeypot_core::event::{Attachment, HumanAnswer, HumanRequestKind};
 use honeypot_core::projection::{ProposalResolution, ThreadItem};
-use honeypot_core::{Actor, AgentRef, ExecutionId, ExecutionStatus, RequestId, TaskId};
-use honeypot_i18n::{tr, trf};
+use honeypot_core::{
+    Actor, AgentRef, ExecutionId, ExecutionStatus, RequestId, TaskId, TaskUpdateKind,
+};
+use honeypot_i18n::{tr, trf, trn};
 use jiff::Timestamp;
 
 use super::{agent_title, one_line, stamp};
@@ -39,6 +41,18 @@ pub enum Block {
         id: String,
         from: AgentRef,
         text: String,
+        stamp: String,
+    },
+    /// What an agent wants known. It waits for nothing.
+    Update {
+        id: String,
+        from: AgentRef,
+        kind: TaskUpdateKind,
+        /// "Milestone", "Warning"…
+        label: String,
+        text: String,
+        /// "2 earlier updates", when it stands for several.
+        earlier: Option<String>,
         stamp: String,
     },
     Document {
@@ -175,6 +189,24 @@ pub fn blocks(thread: &TaskThread, runs: &[RunAgents], now: Timestamp) -> Vec<Bl
                     execution: to.as_ref().map(|to| to.execution.clone()),
                     to: to.clone(),
                     waiting: !delivered,
+                },
+                ThreadItem::Update {
+                    from,
+                    update,
+                    text,
+                    earlier,
+                } => Block::Update {
+                    id,
+                    from: from.clone(),
+                    kind: *update,
+                    label: tr(match update {
+                        TaskUpdateKind::Milestone => "ui.thread.update.milestone",
+                        TaskUpdateKind::Warning => "ui.thread.update.warning",
+                        TaskUpdateKind::Finding => "ui.thread.update.finding",
+                    }),
+                    text: text.trim().to_owned(),
+                    earlier: (*earlier > 0).then(|| trn("ui.thread.update.earlier", earlier)),
+                    stamp: stamp(),
                 },
                 ThreadItem::Document {
                     name,
