@@ -88,6 +88,23 @@ fn preview(theme: &Theme) -> Div {
         )
 }
 
+/// The app in small with this theme; `None`: half light, half dark, as the system decides.
+pub(crate) fn picture(theme: Option<&Theme>) -> Div {
+    let corner = theme::radius_small();
+    let picture = div()
+        .flex()
+        .h(px(PREVIEW_HEIGHT))
+        .rounded(corner)
+        .border_1()
+        .border_color(c(theme::BORDER));
+    match theme {
+        Some(theme) => picture.child(preview(theme).rounded(corner)),
+        None => picture
+            .child(preview(&Theme::light()).rounded_l(corner))
+            .child(preview(&Theme::dark()).rounded_r(corner)),
+    }
+}
+
 /// A theme to choose.
 struct Tile {
     choice: Appearance,
@@ -164,20 +181,7 @@ fn draw(tile: Tile, selected: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
         name,
         theme,
     } = tile;
-    let corner = theme::radius_small();
-    let picture = div()
-        .flex()
-        .h(px(PREVIEW_HEIGHT))
-        .rounded(corner)
-        .border_1()
-        .border_color(c(theme::BORDER));
-    let picture = match &theme {
-        Some(theme) => picture.child(preview(theme).rounded(corner)),
-        // Half and half: it is one or the other.
-        None => picture
-            .child(preview(&Theme::light()).rounded_l(corner))
-            .child(preview(&Theme::dark()).rounded_r(corner)),
-    };
+    let picture = picture(theme.as_ref());
     let mark = if selected {
         AppIcon::CircleCheck
     } else {

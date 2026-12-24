@@ -3,7 +3,6 @@
 use std::time::Instant;
 
 use gpui_kit::*;
-use honeypot_core::ProjectId;
 
 use super::demos::apply_demo;
 use super::{Conflict, Detail, REFRESH_EVERY};
@@ -43,11 +42,6 @@ pub fn refresh(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) 
     if loaded {
         read_project(shell, false, window, cx);
     }
-}
-
-/// The name of a project (`project.yaml`), as the service lists it; its id while unknown.
-pub fn project_name(shell: &Shell, project: &ProjectId) -> String {
-    shell.store.project_name(project)
 }
 
 type ProjectRead = (

@@ -338,20 +338,33 @@ fn revive(
         return Err(EngineError::WorkspaceGone);
     }
     let _guard = lock(&ctx.spawn_lock);
-    let (slot, team) = ctx
+    let (slot, team, crew, depth) = ctx
         .with_agent(&saved.id, |e| {
             e.place = place;
             e.workdir = workdir.clone();
             e.inbox = Arc::new(Mailbox::new(saved.id.to_string()));
             e.team.reopen();
-            (Arc::clone(&e.slot), Arc::clone(&e.team))
+            (
+                Arc::clone(&e.slot),
+                Arc::clone(&e.team),
+                Arc::clone(&e.crew),
+                e.depth,
+            )
         })
         .ok_or_else(|| EngineError::UnknownAgent(saved.id.to_string()))?;
     let run = AgentRun {
         id: saved.id.clone(),
         slot,
         team,
-        prompt: build_prompt(ctx, &scope, &agent, &inputs, &[], saved.prompt.as_deref()),
+        prompt: build_prompt(
+            ctx,
+            &scope,
+            &agent,
+            &inputs,
+            &[],
+            crew.open_at(depth),
+            saved.prompt.as_deref(),
+        ),
         agent,
         step: saved.step.clone(),
         role: saved.role,
@@ -397,6 +410,7 @@ fn bring_back(
         key: None,
         prompt: None,
         needs: Needs::default(),
+        runs_on: Default::default(),
         saved: Some(&root),
     })?;
     restart::restore_team(

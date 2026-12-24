@@ -25,6 +25,7 @@ mod mail_races;
 mod mcp_e2e;
 mod messages;
 mod on_error;
+mod other_harness;
 mod permissions;
 mod quota;
 mod run_checks;

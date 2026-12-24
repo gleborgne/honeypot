@@ -5,6 +5,7 @@ pub mod checkbox;
 pub mod components;
 pub mod fonts;
 pub mod harness_logo;
+pub mod honeycomb;
 pub mod i18n;
 pub mod images;
 pub mod layers;

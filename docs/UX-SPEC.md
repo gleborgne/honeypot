@@ -263,7 +263,7 @@ Check both languages. Start at 1440 × 920 screen pixels and repeat layout cases
 | T1 | `new-task` and `dialog-launch`, select two repositories and an unsupported step | Both repositories and the unavailable step are named. Saving remains possible. No agent starts. |
 | T2 | `thread`, scroll past a decision, then open `thread-agent-working` | One primary review action is visible at a time. Recipient, draft and position survive tab changes. |
 | T3 | `dialog-close-task-report` with a retained branch and a failed release | The report distinguishes both outcomes and offers recovery without reopening the task. |
-| N1 | `onboarding-tools-missing` and `connection-failed-other` | The next step is visible. The YAML error identifies the file and line. Retrying preserves the root. |
+| N1 | `onboarding-tools-missing` and `connection-failed-other` | Each missing tool can be installed from its row, and "Continue without an agent" stays available. The YAML error identifies the file and line. Retrying preserves the root. |
 | N2 | `tree-open`, open the waiting count and return | Same project, expanded ancestors, search and keyboard focus. |
 | N3 | `chats`, resize from 1920 to 1440 to 1280 and back | The title stays within two lines. A message and the composer remain visible together. The draft survives. |
 | N4 | `orchestrations`, `agents`, `project`, `concierge-settings` | No overlapping controls. Each setting shows its scope. Unrelated warnings do not displace the active editor. |

@@ -11,7 +11,8 @@ use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 use crate::{
-    AgentRole, AgentRunStatus, ExecutionStatus, Progress, RequestId, StepId, StepState, TaskId,
+    AgentRole, AgentRunStatus, ExecutionStatus, HarnessKind, Progress, RequestId, StepId,
+    StepState, TaskId,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +87,9 @@ pub struct AgentTrack {
     /// Named worktree it works in (`None`: the workspace of the run).
     #[serde(default)]
     pub worktree: Option<String>,
+    /// What runs it, once known: a session started, or its parent chose it.
+    #[serde(default)]
+    pub harness: Option<HarnessKind>,
     pub status: AgentRunStatus,
     /// Its last report.
     #[serde(default)]
@@ -509,6 +513,7 @@ impl Projection for ExecutionState {
                 repo,
                 parent,
                 worktree,
+                runs_on,
                 ..
             } => {
                 self.agents.insert(
@@ -521,6 +526,7 @@ impl Projection for ExecutionState {
                         repo: repo.clone(),
                         parent: parent.clone(),
                         worktree: worktree.clone(),
+                        harness: runs_on.harness,
                         status: AgentRunStatus::Queued,
                         progress: None,
                         pulse: AgentPulse {
@@ -529,6 +535,12 @@ impl Projection for ExecutionState {
                         },
                     },
                 );
+            }
+            ExecutionEvent::AgentSessionStarted { agent, harness, .. } => {
+                if let Some(track) = self.agents.get_mut(agent) {
+                    track.harness = Some(*harness);
+                }
+                self.accounts.apply(&envelope.event);
             }
             ExecutionEvent::AgentStatusChanged { agent, status, .. } => {
                 if let Some(track) = self.agents.get_mut(agent) {
@@ -575,7 +587,7 @@ impl Projection for ExecutionState {
             | ExecutionEvent::AgentError { .. } => {
                 // Timeline only: read from the journal, not kept in the state.
             }
-            ExecutionEvent::AgentSessionStarted { .. } | ExecutionEvent::AccountSwitched(_) => {
+            ExecutionEvent::AccountSwitched(_) => {
                 self.accounts.apply(&envelope.event);
             }
             ExecutionEvent::ArtifactWritten { step, name } => {

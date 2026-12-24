@@ -71,6 +71,19 @@ impl HarnessRegistry {
         kinds
     }
 
+    /// The harnesses an agent may choose for the agents it creates. One of kind `acp` needs a
+    /// command, which only a profile gives.
+    pub fn choices(&self) -> Vec<HarnessKind> {
+        let mut kinds: Vec<HarnessKind> = self
+            .entries
+            .keys()
+            .copied()
+            .filter(|kind| *kind != HarnessKind::Acp)
+            .collect();
+        kinds.sort_by_key(ToString::to_string);
+        kinds
+    }
+
     /// What the harness of `agent` does by itself. Nothing when it is not registered.
     pub fn own_means(&self, agent: &ResolvedAgent) -> OwnMeans {
         self.entries

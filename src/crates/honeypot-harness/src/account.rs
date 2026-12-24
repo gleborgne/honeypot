@@ -17,13 +17,13 @@ use std::time::{Duration, SystemTime};
 
 use honeypot_core::HarnessKind;
 use honeypot_process::{SpawnSpec, SupervisedChild, find_program};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::ChildStdin;
-use tokio::sync::{Mutex, watch};
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::sync::Mutex;
 use tokio::time::{Instant, timeout};
 
 use crate::HarnessError;
 use crate::claude::{env_is_set, external_auth, is_yes};
+use crate::sign_in::{GRACE, SignIn};
 pub use carry::carry;
 
 /// The status commands normally answer within a second.
@@ -32,8 +32,6 @@ const STATUS_TIMEOUT: Duration = Duration::from_secs(8);
 const SIGN_OUT_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long an answer is good for: the sign-in rarely changes.
 const STATUS_TTL: Duration = Duration::from_secs(5 * 60);
-/// What a command gets to exit by itself, as it may be writing the sign-in.
-const GRACE: Duration = Duration::from_secs(5);
 
 /// The commands and the files of one harness.
 #[derive(Debug, PartialEq, Eq)]
@@ -284,21 +282,7 @@ impl HarnessAccount {
             .command()
             .ok_or_else(|| HarnessError::Spawn(format!("{}: not found", self.program.name)))?
             .args(self.program.sign_in);
-        let mut child =
-            SupervisedChild::spawn(&spec).map_err(|e| HarnessError::Spawn(e.to_string()))?;
-        let (progress, updates) = watch::channel(SignInProgress::default());
-        let progress = Arc::new(progress);
-        if let Some(stdout) = child.stdout.take() {
-            tokio::spawn(follow(stdout, self.program.sites, Arc::clone(&progress)));
-        }
-        if let Some(stderr) = child.stderr.take() {
-            tokio::spawn(follow(stderr, self.program.sites, progress));
-        }
-        Ok(SignIn {
-            stdin: child.stdin.take(),
-            child,
-            updates,
-        })
+        SignIn::start(&spec, self.program.sites)
     }
 
     /// Signs out of this account only, with the command of the harness.
@@ -342,115 +326,9 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
         .filter(|p| p.as_path() != Path::new(""))
 }
 
-/// Where a sign-in is.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SignInProgress {
-    /// The address to open when the browser did not.
-    pub url: Option<String>,
-    /// The CLI waits for a code to be pasted.
-    pub needs_code: bool,
-}
-
-/// A running sign-in command.
-#[derive(Debug)]
-pub struct SignIn {
-    child: SupervisedChild,
-    stdin: Option<ChildStdin>,
-    updates: watch::Receiver<SignInProgress>,
-}
-
-impl SignIn {
-    pub fn updates(&self) -> watch::Receiver<SignInProgress> {
-        self.updates.clone()
-    }
-
-    /// Gives the CLI the code the site showed.
-    pub async fn submit_code(&mut self, code: &str) -> Result<(), HarnessError> {
-        let stdin = self.stdin.as_mut().ok_or(HarnessError::Closed)?;
-        stdin
-            .write_all(format!("{code}\n").as_bytes())
-            .await
-            .map_err(|_| HarnessError::Closed)?;
-        stdin.flush().await.map_err(|_| HarnessError::Closed)
-    }
-
-    /// Waits for the end of the command: whether it succeeded.
-    pub async fn wait(&mut self) -> bool {
-        self.child.wait().await.is_ok_and(|status| status.success())
-    }
-
-    /// Gives up.
-    pub async fn cancel(&mut self) {
-        let stdin = self.stdin.take();
-        self.child.stop_gently(stdin, b"", GRACE).await;
-    }
-}
-
-/// Reads what the CLI prints. Prompts have no line end, so chunks are read, not lines.
-async fn follow(
-    mut output: impl AsyncRead + Unpin,
-    sites: &'static [&'static str],
-    progress: Arc<watch::Sender<SignInProgress>>,
-) {
-    let mut text = String::new();
-    let mut chunk = [0u8; 4096];
-    while let Ok(n) = output.read(&mut chunk).await
-        && n > 0
-    {
-        text.push_str(&String::from_utf8_lossy(&chunk[..n]));
-        let url = sign_in_url(&text, sites);
-        let needs_code = text.to_ascii_lowercase().contains("paste code");
-        progress.send_if_modified(|p| {
-            let before = p.clone();
-            if url.is_some() {
-                p.url.clone_from(&url);
-            }
-            p.needs_code |= needs_code;
-            *p != before
-        });
-    }
-}
-
-/// The sign-in address in `text`, once it is complete (something follows it).
-fn sign_in_url(text: &str, sites: &[&str]) -> Option<String> {
-    let ends = |c: char| c.is_whitespace() || c.is_control();
-    text.match_indices("https://").find_map(|(start, _)| {
-        let rest = &text[start..];
-        let url = &rest[..rest.find(ends)?];
-        (url.contains("oauth/authorize") && sites.iter().any(|s| url.starts_with(s)))
-            .then(|| url.to_owned())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_complete_addresses_of_the_site_are_shown() {
-        let sign_in_url = |text: &str| super::sign_in_url(text, CLAUDE.sites);
-        let url = "https://claude.com/cai/oauth/authorize?code=true&state=x";
-        assert_eq!(sign_in_url(&format!("visit: {url}")), None);
-        assert_eq!(
-            sign_in_url(&format!("docs https://a.b/ visit: {url}\n")).as_deref(),
-            Some(url)
-        );
-        assert_eq!(
-            sign_in_url(&format!("visit: {url}\u{1b}[0m")).as_deref(),
-            Some(url)
-        );
-        assert_eq!(
-            sign_in_url("https://claude.ai.evil.com/oauth/authorize \n"),
-            None
-        );
-        let openai = "https://auth.openai.com/oauth/authorize?x=1";
-        let text = format!("navigate to:\n\n{openai}\n");
-        assert_eq!(sign_in_url(&text), None);
-        assert_eq!(
-            super::sign_in_url(&text, CODEX.sites).as_deref(),
-            Some(openai)
-        );
-    }
 
     #[test]
     fn another_account_has_its_own_folder() {

@@ -17,8 +17,8 @@ use crate::accounts::AccountRef;
 use crate::session::{ContextUse, SessionSettings};
 use crate::{
     Actor, AgentRef, AgentRole, AgentRunStatus, ChatId, DocumentKind, ExecutionId, ExecutionStatus,
-    GroupId, HarnessKind, ItemSpec, ItemStatus, LaunchEnd, Progress, ProjectId, RequestId, StepId,
-    StepState, TaskId,
+    GroupId, HarnessKind, ItemSpec, ItemStatus, LaunchEnd, Progress, ProjectId, RequestId, RunsOn,
+    StepId, StepState, TaskId,
 };
 
 mod account;
@@ -463,6 +463,9 @@ pub enum ExecutionEvent {
         /// Its parent wants its result before its other agents end.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         early_result: bool,
+        /// What its parent chose instead of what the profile says.
+        #[serde(default, skip_serializing_if = "RunsOn::is_empty")]
+        runs_on: RunsOn,
     },
     /// An agent went queued, running, asleep, succeeded or failed.
     AgentStatusChanged {

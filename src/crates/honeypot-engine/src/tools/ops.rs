@@ -21,8 +21,8 @@ use crate::slot::AgentSlot;
 use crate::workspace::Workspace;
 
 use super::{
-    AgentId, AgentInfo, AgentStatus, CheckResult, Role, TaskProposal, ToolError, ToolErrorCode,
-    ToolRequest, ToolResponse, VerdictRecord,
+    AgentId, AgentInfo, AgentStatus, CheckResult, ProfileInfo, Role, TaskProposal, ToolError,
+    ToolErrorCode, ToolRequest, ToolResponse, VerdictRecord,
 };
 
 type BoxFut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
@@ -316,7 +316,21 @@ async fn run(
         }
         ToolRequest::ListAgents => Ok(ToolResponse::Agents {
             agents: ctx.agents(),
-            available: caller.crew.allowed.iter().map(|a| a.name.clone()).collect(),
+            available: caller
+                .crew
+                .allowed
+                .iter()
+                .map(|a| ProfileInfo {
+                    name: a.name.clone(),
+                    harness: a.harness,
+                    model: a.model.clone(),
+                })
+                .collect(),
+            harnesses: if caller.crew.recipe || caller.crew.allowed.is_empty() {
+                Vec::new()
+            } else {
+                ctx.services.harnesses.choices()
+            },
         }),
         ToolRequest::ClaimFile { path } => Ok(ToolResponse::Claimed {
             also_claimed_by: ctx.claim(&path, &me.id),
@@ -335,6 +349,7 @@ async fn run(
             items,
             optional,
             early_result,
+            runs_on,
         } => {
             let items = items
                 .iter()
@@ -352,6 +367,7 @@ async fn run(
                     optional,
                     early: early_result,
                 },
+                runs_on: runs_on.trimmed(),
             };
             let spawned = spawn(ctx, &me.id, spec).await?;
             Ok(ToolResponse::Spawned {

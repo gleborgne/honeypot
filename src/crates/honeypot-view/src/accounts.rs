@@ -104,17 +104,19 @@ pub struct SignInAsk {
     pub quota: String,
     pub name: String,
     /// New work starts under it: it is worth a word before an agent waits. Only Claude's, the
-    /// harness of the first steps: the others may stay signed out on purpose.
+    /// harness of the first steps, and only when an agent uses it: nobody misses a tool that no
+    /// agent uses, and the others may stay signed out on purpose.
     pub usual: bool,
 }
 
 /// The accounts whose sign-in is worth a question to the service: each answer runs a command.
-pub fn sign_in_asks(view: &AccountsView) -> Vec<SignInAsk> {
+/// `claude_used`: an agent of the root folder runs on Claude.
+pub fn sign_in_asks(view: &AccountsView, claude_used: bool) -> Vec<SignInAsk> {
     let mut asks = Vec::new();
     for harness in view.harnesses.iter().filter(|h| h.several) {
         let claude = harness.harness == HarnessKind::Claude;
         for account in &harness.accounts {
-            let usual = claude && account.is_default;
+            let usual = claude && claude_used && account.is_default;
             if usual || account.signed_in == Some(false) {
                 asks.push(SignInAsk {
                     quota: account.quota.clone(),

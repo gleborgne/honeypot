@@ -5,7 +5,6 @@ use honeypot_config::resolve::ResolvedAgent;
 use honeypot_harness::OwnMeans;
 
 use crate::execution::ctx::ExecutionCtx;
-use crate::execution::team::MAX_DEPTH;
 use crate::tools::Role;
 
 use super::AgentRun;
@@ -59,7 +58,7 @@ pub(super) fn hidden_tools(ctx: &ExecutionCtx, run: &AgentRun) -> Vec<String> {
     let (may_create_agents, supervises, has_checks) = ctx
         .with_agent(&run.id, |e| {
             (
-                !e.crew.allowed.is_empty() && e.depth < MAX_DEPTH,
+                e.crew.open_at(e.depth).is_some(),
                 e.info.role == Role::Supervisor,
                 e.place
                     .workspace

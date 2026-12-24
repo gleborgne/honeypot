@@ -6,7 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use honeypot_config::{ScaffoldError, scaffold_root};
+use honeypot_config::{Engine, ScaffoldError, Team, scaffold_root_for, templates};
+use honeypot_core::concierge::CONCIERGE_AGENT;
 use honeypot_store::{DataLayout, MachineSettings};
 
 /// Folders of a root folder: one of them must be there.
@@ -90,8 +91,13 @@ pub fn check_existing(text: &str) -> Result<PathBuf, SetupError> {
 
 /// Creates a working root folder (`honeypot init`). Nothing is overwritten.
 pub fn create(text: &str) -> Result<PathBuf, SetupError> {
+    create_for(text, &Team::default())
+}
+
+/// [`create`], with the agents the person chose.
+pub fn create_for(text: &str, team: &Team) -> Result<PathBuf, SetupError> {
     let path = parse(text)?;
-    match scaffold_root(&path) {
+    match scaffold_root_for(&path, team) {
         Ok(_) => Ok(path),
         Err(ScaffoldError::Exists(file)) => Err(SetupError::Exists(file)),
         Err(ScaffoldError::NotADirectory(p)) => Err(SetupError::NotAFolder(p)),
@@ -99,10 +105,31 @@ pub fn create(text: &str) -> Result<PathBuf, SetupError> {
     }
 }
 
-/// Saves `root` as the root folder of this machine; the other settings are kept.
-pub fn save_root(layout: &DataLayout, root: &Path) -> Result<(), SetupError> {
+/// Gives an existing root folder a concierge. One that is there already is kept.
+pub fn add_concierge(root: &Path, engine: &Engine) -> Result<(), SetupError> {
+    let io = |e: std::io::Error| SetupError::Io(e.to_string());
+    let agents = root.join("agents");
+    let file = agents.join(format!("{CONCIERGE_AGENT}.yaml"));
+    if file.exists() || file.with_extension("yml").exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&agents).map_err(io)?;
+    let text = templates::concierge_agent(engine.harness, engine.model.as_deref(), None);
+    std::fs::write(file, text).map_err(io)
+}
+
+/// Saves `root` as the root folder of this machine, and whether the concierge works (`None`: as
+/// it is); the other settings are kept.
+pub fn save_root(
+    layout: &DataLayout,
+    root: &Path,
+    concierge: Option<bool>,
+) -> Result<(), SetupError> {
     let mut settings = MachineSettings::load(layout).unwrap_or_default();
     settings.root = Some(root.to_path_buf());
+    if let Some(on) = concierge {
+        settings.concierge.enabled = on;
+    }
     settings
         .save(layout)
         .map_err(|e| SetupError::Io(e.to_string()))
@@ -175,9 +202,28 @@ mod tests {
         };
         kept.save(&layout).unwrap();
         let root = dir.path().join("root");
-        save_root(&layout, &root).unwrap();
+        save_root(&layout, &root, None).unwrap();
         let saved = MachineSettings::load(&layout).unwrap();
+        assert!(saved.concierge.enabled);
         assert_eq!(saved.root, Some(root));
         assert_eq!(saved.language.as_deref(), Some("fr"));
+        save_root(&layout, &dir.path().join("other"), Some(false)).unwrap();
+        let saved = MachineSettings::load(&layout).unwrap();
+        assert!(!saved.concierge.enabled);
+    }
+
+    #[test]
+    fn the_concierge_of_a_folder_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("agents").join("concierge.yaml");
+        let small = Engine {
+            harness: honeypot_core::HarnessKind::Claude,
+            model: Some("haiku".into()),
+        };
+        add_concierge(dir.path(), &small).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("haiku"));
+        std::fs::write(&file, "mine").unwrap();
+        add_concierge(dir.path(), &small).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
     }
 }

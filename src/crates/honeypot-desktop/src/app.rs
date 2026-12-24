@@ -367,9 +367,7 @@ impl Shell {
         self.review = self.review.rebuilt(window, cx);
         self.chats = chats::ChatsState::new(window, cx);
         self.decisions = decisions::DecisionsState::default();
-        let ready = self.startup.ready;
-        self.startup = onboarding::StartupState::new(window, cx);
-        self.startup.ready = ready;
+        self.startup = self.startup.rebuilt(window, cx);
         self.enter_route(window, cx);
         cx.notify();
     }

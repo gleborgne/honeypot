@@ -9,6 +9,7 @@ use crate::screens::{
     orchestrations, projects, remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::ServiceState;
+use crate::window_bar;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::layers::{self, Shade};
 use honeypot_ui::theme::{self, c};
@@ -43,64 +44,67 @@ impl Render for Shell {
             .text_color(c(theme::TEXT))
             .font_family(theme::sans())
             .text_size(theme::text_body());
-        // Until the service runs: its state (first launch, connecting, failed) and nothing else.
+        // The first-launch guide takes the whole window, with its own bar.
+        if onboarding::shows_guide(self) {
+            return self.guide(root, window, cx);
+        }
+        // Until the service runs: its state (connecting, failed) and nothing else.
         if !matches!(self.service.state(), ServiceState::Running { .. }) {
             let startup = onboarding::render_startup(self, cx);
             return root
                 .child(onboarding::minimal_header(self))
-                .child(div().flex_1().min_h_0().child(startup));
+                .child(div().flex_1().min_h_0().child(startup))
+                .children(window_bar::controls(window_bar::SLIM, theme::TEXT, window));
         }
         root = add_folder::target(root, cx);
-        let body = if self.startup.ready {
-            onboarding::render_ready(self, cx)
-        } else {
-            match self.route.clone() {
-                Route::Board => board::render(self, window, cx),
-                Route::Decisions => decision_queue::render(self, window, cx),
-                Route::Thread => thread::render(self, window, cx),
-                Route::Projects => projects::render(self, window, cx),
-                Route::Cockpit => cockpit::render(self, window, cx),
-                Route::Review(_) => review::render(self, window, cx),
-                // The Configuration section: its sub-navigation, then the page.
-                Route::Orchestrations => {
-                    let page = orchestrations::render(self, window, cx);
-                    config::render(self, page, window, cx)
-                }
-                Route::Agents => {
-                    let page = agents::render(self, window, cx);
-                    config::render(self, page, window, cx)
-                }
-                Route::Settings => {
-                    let page = settings::render(self, window, cx);
-                    config::render(self, page, window, cx)
-                }
-                Route::GlobalSettings => {
-                    let page = global_settings::render(self, window, cx);
-                    config::render(self, page, window, cx)
-                }
-                Route::Accounts => {
-                    let page = accounts::render(self, cx);
-                    config::render(self, page, window, cx)
-                }
-                Route::Shortcuts => {
-                    let page = crate::screens::shortcuts::render(self, cx);
-                    config::render(self, page, window, cx)
-                }
-                Route::Appearance => {
-                    let page = crate::screens::appearance::render(self, cx);
-                    config::render(self, page, window, cx)
-                }
-                Route::Concierge => {
-                    let page = concierge::render(self, window, cx);
-                    config::render(self, page, window, cx)
-                }
-                Route::Chats => {
-                    let page = chats::render(self, window, cx);
-                    config::render(self, page, window, cx)
-                }
+        // The service came back while another root folder was being chosen.
+        self.startup.choosing = false;
+        let body = match self.route.clone() {
+            Route::Board => board::render(self, window, cx),
+            Route::Decisions => decision_queue::render(self, window, cx),
+            Route::Thread => thread::render(self, window, cx),
+            Route::Projects => projects::render(self, window, cx),
+            Route::Cockpit => cockpit::render(self, window, cx),
+            Route::Review(_) => review::render(self, window, cx),
+            // The Configuration section: its sub-navigation, then the page.
+            Route::Orchestrations => {
+                let page = orchestrations::render(self, window, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::Agents => {
+                let page = agents::render(self, window, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::Settings => {
+                let page = settings::render(self, window, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::GlobalSettings => {
+                let page = global_settings::render(self, window, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::Accounts => {
+                let page = accounts::render(self, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::Shortcuts => {
+                let page = crate::screens::shortcuts::render(self, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::Appearance => {
+                let page = crate::screens::appearance::render(self, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::Concierge => {
+                let page = concierge::render(self, window, cx);
+                config::render(self, page, window, cx)
+            }
+            Route::Chats => {
+                let page = chats::render(self, window, cx);
+                config::render(self, page, window, cx)
             }
         };
-        root = root.child(self.header(cx));
+        root = root.child(self.header(window.viewport_size().width, cx));
         root = root.children(super::banner::render(&self.store, cx));
         root = root.children(sign_in::render(self, window, cx));
         root = root.children(decision_queue::bar(self, cx));
@@ -223,20 +227,50 @@ impl Render for Shell {
         }
         // Asked from the tray too, whatever is on screen.
         root = root.children(thread::quit_dialog(self, cx));
-        if self.open_menu.is_some() {
-            // Above the dialogs, whose forms have menus; the menu itself is drawn after it.
-            root = root.child(
-                div()
-                    .id("menu-scrim")
-                    .occlude()
-                    .absolute()
-                    .size_full()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_menu = None;
-                        cx.notify();
-                    })),
-            );
-        }
-        root
+        // Above the dialogs, whose forms have menus.
+        root = root.children(self.menu_scrim(cx));
+        root.children(window_bar::controls(
+            window_bar::HEADER,
+            theme::TEXT,
+            window,
+        ))
+    }
+}
+
+impl Shell {
+    fn guide(
+        &mut self,
+        root: Stateful<Div>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        // The welcome page is honey in both themes: its buttons are dark in both.
+        let ink = if self.startup.step == onboarding::Step::Welcome {
+            theme::ON_ACCENT
+        } else {
+            theme::TEXT
+        };
+        let page = onboarding::render_guide(self, window, cx);
+        add_folder::target(root.bg(c(theme::HONEY_PAGE)), cx)
+            .child(page)
+            .children(add_folder::hint(self, cx))
+            .children(thread::quit_dialog(self, cx))
+            .children(self.menu_scrim(cx))
+            .children(window_bar::controls(window_bar::SLIM, ink, window))
+    }
+
+    /// Behind an open menu: a click anywhere closes it. The menu itself is drawn after it.
+    fn menu_scrim(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.open_menu.is_some().then(|| {
+            div()
+                .id("menu-scrim")
+                .occlude()
+                .absolute()
+                .size_full()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_menu = None;
+                    cx.notify();
+                }))
+        })
     }
 }

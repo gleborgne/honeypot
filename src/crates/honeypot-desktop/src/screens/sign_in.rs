@@ -37,7 +37,7 @@ pub fn start(shell: &mut Shell, quota: String, window: &mut Window, cx: &mut Con
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> Option<Div> {
     let client = shell.store.client.clone();
     let mut seen = Vec::new();
-    for ask in accounts::sign_in_asks(&shell.store.accounts) {
+    for ask in accounts::sign_in_asks(&shell.store.accounts, used(shell)) {
         let Ok(status) = client.sign_in(&ask.quota) else {
             continue;
         };
@@ -78,6 +78,16 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .child(icon(AppIcon::SignIn, ICON))
             .children(content),
     )
+}
+
+/// Does an agent of the root folder run on Claude?
+fn used(shell: &Shell) -> bool {
+    let agents = shell.store.client.agents(None);
+    agents.is_ok_and(|agents| {
+        agents
+            .iter()
+            .any(|agent| agent.harness.eq_ignore_ascii_case("claude"))
+    })
 }
 
 fn words(title: SharedString, more: Option<SharedString>) -> AnyElement {

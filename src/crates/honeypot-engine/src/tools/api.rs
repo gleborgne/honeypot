@@ -153,6 +153,7 @@ impl EngineTools {
                     items: Vec::new(),
                     optional: false,
                     early_result: false,
+                    runs_on: Default::default(),
                 },
             )
             .await?

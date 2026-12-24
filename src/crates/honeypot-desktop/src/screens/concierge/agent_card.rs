@@ -11,6 +11,7 @@ use honeypot_client::concierge::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
+use honeypot_view::guide::for_concierge;
 use honeypot_view::viewmodel;
 
 // ------------------------------------------------------------------ the settings page
@@ -70,7 +71,7 @@ fn field(label: &'static str, control: impl IntoElement, help: Option<SharedStri
     column
 }
 
-/// The harnesses to choose from, as the agent file spells them (lowercase, once each).
+/// The harnesses the concierge can run on, as the agent file spells them (lowercase, once each).
 pub(super) fn harness_names(shell: &Shell) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for name in viewmodel::chat_harnesses(&shell.store.counters.harnesses) {
@@ -79,7 +80,7 @@ pub(super) fn harness_names(shell: &Shell) -> Vec<String> {
             out.push(name);
         }
     }
-    out
+    for_concierge(&out)
 }
 
 /// Puts a model in the form of the agent to create. An effort it does not offer goes back to

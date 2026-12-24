@@ -391,6 +391,26 @@ fn submit(shell: &mut Shell, launch: bool, window: &mut Window, cx: &mut Context
     cx.notify();
 }
 
+/// The first task, written in the first-launch guide, which is over. The dialog opens only when
+/// something is missing.
+pub fn create_from_guide(
+    shell: &mut Shell,
+    links: Links,
+    text: String,
+    launch: bool,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    shell.new_task.link_to(links);
+    shell.new_task.text.set_value(text, window, cx);
+    submit(shell, launch, window, cx);
+    if !shell.new_task.busy {
+        let notice = shell.new_task.notice.take();
+        open(shell, window, cx);
+        shell.new_task.notice = notice;
+    }
+}
+
 /// `wanted`: the launch the human asked for.
 fn finish(
     shell: &mut Shell,
@@ -407,6 +427,8 @@ fn finish(
             // Nothing exists: the form stays as it was, and says why. The red line of the
             // window, behind it, has the details.
             let problem = crate::store::Problem::from(error);
+            // Asked from the first-launch guide: the dialog was not there.
+            open(shell, window, cx);
             shell.new_task.notice = Some(problem.text.clone().into());
             shell.store.error = Some(problem);
             cx.notify();

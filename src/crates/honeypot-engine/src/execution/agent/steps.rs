@@ -50,8 +50,16 @@ pub(crate) async fn agent_step(
     }
     let outputs: Vec<String> = step.output.iter().map(str::to_owned).collect();
     ctx.materialize(scope, inputs.iter().map(String::as_str))?;
-    let prompt = build_prompt(ctx, scope, &step.agent, &inputs, &outputs, None);
     let crew = Arc::new(step_crew(ctx, scope));
+    let prompt = build_prompt(
+        ctx,
+        scope,
+        &step.agent,
+        &inputs,
+        &outputs,
+        crew.open_at(0),
+        None,
+    );
     let interrupted = ctx.take_restart(id);
     let Registered {
         id: agent_id,
@@ -73,6 +81,7 @@ pub(crate) async fn agent_step(
         key: None,
         prompt: None,
         needs: Needs::default(),
+        runs_on: Default::default(),
         saved: interrupted.as_ref().map(|i| &i.root),
     })?;
     let mut run = AgentRun {
@@ -169,15 +178,16 @@ pub(crate) async fn supervised_step(
         instructions.push_str(notice.trim_end());
         instructions.push('\n');
     }
+    let crew = Arc::new(supervised_crew(step, scope));
     let prompt = build_prompt(
         ctx,
         scope,
         &step.supervisor,
         &inputs,
         &outputs,
+        crew.open_at(0),
         Some(&instructions),
     );
-    let crew = Arc::new(supervised_crew(step, scope));
     let Registered {
         id: agent_id,
         slot,
@@ -198,6 +208,7 @@ pub(crate) async fn supervised_step(
         key: None,
         prompt: None,
         needs: Needs::default(),
+        runs_on: Default::default(),
         saved: interrupted.as_ref().map(|i| &i.root),
     })?;
     let mut run = AgentRun {
@@ -263,12 +274,23 @@ pub(crate) fn run_sub_agent(
     parent: Arc<Team>,
     restart: Option<Restart>,
 ) -> AbortHandle {
+    let (crew, depth) = ctx
+        .with_agent(&registered.id, |e| (Arc::clone(&e.crew), e.depth))
+        .unwrap_or_default();
     let mut run = AgentRun {
         workdir: registered.workdir,
         id: registered.id,
         slot: registered.slot,
         team: registered.team,
-        prompt: build_prompt(&ctx, scope, &agent, &[], &[], Some(prompt)),
+        prompt: build_prompt(
+            &ctx,
+            scope,
+            &agent,
+            &[],
+            &[],
+            crew.open_at(depth),
+            Some(prompt),
+        ),
         agent,
         step,
         role: Role::SubAgent,

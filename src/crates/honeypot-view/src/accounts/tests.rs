@@ -134,7 +134,7 @@ fn a_chat_without_credit_says_it() {
 #[test]
 fn the_bar_speaks_of_the_sign_in_that_matters_most() {
     let client = MockClient::new();
-    let asks = || sign_in_asks(&client.accounts().unwrap());
+    let asks = || sign_in_asks(&client.accounts().unwrap(), true);
     let quotas =
         |asks: Vec<SignInAsk>| -> Vec<String> { asks.into_iter().map(|ask| ask.quota).collect() };
     assert_eq!(quotas(asks()), ["claude"]);

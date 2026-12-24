@@ -20,6 +20,8 @@ pub enum ModelPlace {
     ConciergeNew,
     Concierge,
     Chat,
+    Guide,
+    GuideConcierge,
 }
 
 /// Does the harness accept `effort` for `model`? Yes while its models are not known.
@@ -76,6 +78,41 @@ pub fn model_field(
         .child(div().flex_1().min_w_0().child(Input::new(input)))
         .child(button)
         .children(list)
+}
+
+/// The same choice without the text field: only the models of the list, or the default one.
+pub fn model_select(
+    place: ModelPlace,
+    harness: &str,
+    current: Option<&str>,
+    open: Option<Menu>,
+    pick: fn(&mut Shell, String, &mut Window, &mut Context<Shell>),
+    cx: &mut Context<Shell>,
+) -> Div {
+    harness_models::ensure(harness, cx);
+    let menu = Menu::Models(place);
+    let open = open == Some(menu);
+    let current = current.unwrap_or_default();
+    let list = harness_models::list(harness);
+    let known = list.as_deref().and_then(|list| list.find(current));
+    let name: SharedString = match known {
+        _ if current.is_empty() => tr("ui.catalog.models.default"),
+        Some(model) => model.name.clone().into(),
+        None => current.to_owned().into(),
+    };
+    let id = match place {
+        ModelPlace::GuideConcierge => "models-guide-concierge",
+        _ => "models-guide",
+    };
+    let asked = harness.to_owned();
+    let field = pickers::select(id, tr("ui.guide.agents.model"), name, open).on_click(cx.listener(
+        move |this, _, _, cx| {
+            harness_models::refresh(&asked, cx);
+            pickers::toggle(this, menu, cx);
+        },
+    ));
+    let list = open.then(|| below(model_menu(harness, current, pick, cx), false));
+    div().relative().child(field).children(list)
 }
 
 fn model_menu(

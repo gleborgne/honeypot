@@ -12,7 +12,7 @@ use crate::app::Shell;
 use crate::screens::link_picker::{self, picked, tree_menu, tree_row};
 use crate::screens::pickers::{Menu, below, menu_title};
 use crate::screens::project_form::{field_error, labelled, set_text, text_input};
-use crate::screens::{projects, settings};
+use crate::screens::{onboarding, projects, settings};
 use honeypot_client::config::{ConfigDiagnostic, ProjectConfigDraft, RepoDraft, WriteOutcome};
 use honeypot_client::*;
 use honeypot_ui::components::*;
@@ -92,6 +92,10 @@ pub fn propose(
     shell.tree.over = None;
     cx.notify();
     let found = folders(paths.paths());
+    if onboarding::shows_guide(shell) {
+        onboarding::add_folders(shell, found, cx);
+        return;
+    }
     if found.is_empty() || shell.add_folder.dialog.is_some() {
         return;
     }
@@ -169,7 +173,7 @@ fn look_at(shell: &mut Shell, paths: Vec<PathBuf>, window: &mut Window, cx: &mut
     );
 }
 
-fn draft(name: String, path: &std::path::Path) -> ProjectConfigDraft {
+pub(crate) fn draft(name: String, path: &std::path::Path) -> ProjectConfigDraft {
     ProjectConfigDraft {
         name,
         repos: vec![RepoDraft {
@@ -181,7 +185,9 @@ fn draft(name: String, path: &std::path::Path) -> ProjectConfigDraft {
     }
 }
 
-fn why(outcome: ClientResult<WriteOutcome<ProjectId>>) -> Result<ProjectId, SharedString> {
+pub(crate) fn why(
+    outcome: ClientResult<WriteOutcome<ProjectId>>,
+) -> Result<ProjectId, SharedString> {
     let taken = || Err(tr("ui.folder.name_taken"));
     match outcome {
         Ok(WriteOutcome::Saved(id)) => Ok(id),
@@ -296,6 +302,9 @@ pub fn hint(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<Div> {
         shell.add_folder.held = None;
     }
     let held = shell.add_folder.held.as_ref()?;
+    if onboarding::shows_guide(shell) && !onboarding::takes_folders(shell) {
+        return None;
+    }
     let text = match held.as_slice() {
         [] => return None,
         [one] => trf("ui.folder.hint", &[("name", name_of(one))]),

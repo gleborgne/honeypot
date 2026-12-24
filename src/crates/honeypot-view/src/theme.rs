@@ -188,6 +188,16 @@ mod tests {
             (TEXT_STRONG_MUTED, UNSAVED_BG),
             (TEXT, BUBBLE_YOU),
             (LINK, BUBBLE_YOU),
+            (ON_ACCENT, HONEY),
+            (ON_ACCENT, HONEY_DEEP),
+            (ON_ACCENT, HONEY_END),
+            (ON_ACCENT, HONEY_FULL),
+            (ON_SCRIM, HONEY_READY),
+            (TEXT, HONEY_PAGE),
+            (TEXT_STRONG_MUTED, HONEY_PAGE),
+            (TEXT_SUBTLE, HONEY_PAGE),
+            (TEXT, HONEY_DROP),
+            (TEXT_SUBTLE, HONEY_DROP),
         ];
         for behind in [BG, SURFACE, SURFACE_SOFT, SURFACE_MUTED, GROUP_BG] {
             let texts = [
