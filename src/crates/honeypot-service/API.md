@@ -274,8 +274,8 @@ by the execution's own task: the answer can come before their events.
 ### Machine settings and service control
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes}`. `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
-| PUT | `/settings` | the whole `settings` object; limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
+| GET | `/settings` | `{settings, active_root, root_source, data_dir, restart_required}`. `settings` is `settings.json` of the data folder: `{version, root, language, notifications: {approval, question, review, finished}, harness_limits: {total, per_harness: {"claude": 4, "codex/work": 2}}, long_wait_minutes, mobile: {tailscale, lan}}`. `root_source`: `override` (`--root` / `HONEYPOT_ROOT`, the file cannot change it) or `settings`. `restart_required`: the saved root differs from the loaded one |
+| PUT | `/settings` | the whole `settings` object, except `mobile`, which is ignored (only `PUT /mobile` changes it); limits and the long-wait delay apply at once; same view; 422 `invalid_language`, `unknown_harness`, `invalid_limit`, `invalid_long_wait`, `invalid_root` (not absolute), `root_not_found` |
 | POST | `/shutdown` | stops the service cleanly (snapshots written); `{stopping: true}`. The desktop app uses it to restart on another root folder |
 
 Sign-in: `{harness, signed_in, external, can_sign_in, waiting_agents, flow: {state, url,
@@ -286,6 +286,19 @@ go on by themselves after the sign-in, whether it was done here or elsewhere, ea
 message that had no answer. `flow.state`: `idle`, `running`, `succeeded`, `failed`, `timed_out` or
 `cancelled`; `url`: the address to open when the browser did not. A `sign_in_changed` frame says
 when to read it again.
+
+### Phones
+What the desktop app sets for the mobile web version. The phones never use this API: they have their
+own listeners and routes ([`MOBILE-BUILD.md`](../../../docs/MOBILE-BUILD.md)).
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/mobile` | `{tailscale, lan, pairing, devices}`. A channel is `{on, url, problem, detail}`: `url` is what to open on the phone, `null` while it does not work; `problem`: `tailscale_missing`, `tailscale_stopped`, `tailscale_https_off`, `tailscale_failed` (the command failed, or another program has the address), `no_network`, `port_taken`, `page_missing`; `detail`: what the system said. `devices`: `[{id, name, channel, paired_at, last_seen_at}]`, latest first |
+| PUT | `/mobile` | `{tailscale?, lan?}`: turns a channel on or off and answers once it is done, with the same view. A channel that cannot open stays on with its `problem`, and is tried again every few seconds |
+| POST | `/mobile/pairing` | `{channel: "tailscale"\|"lan"}` -> `{channel, code, url, expires_at}`; replaces the window already open; 409 `mobile_channel_off` when the channel has no `url` |
+| DELETE | `/mobile/pairing` | closes the pairing window -> 204 |
+| DELETE | `/mobile/devices/{id}` | forgets a phone and cuts its connections -> 204; 404 `unknown_device` |
+
+Pairing and removing a phone are journaled in the global journal (`device_paired`, `device_revoked`).
 
 ### Agent sessions as a chat (§6 "Mode chat")
 | Method | Path | Notes |
@@ -346,7 +359,7 @@ is not there.
 | GET | `/chats/{c}/attachments/{file}` | an image of a message |
 
 Chat view: `id, project, harness, model, agent, title, created_at, last_activity, messages,
-controls, settings, context, live`; an untitled chat takes the first line of its first message as `title`. The session runs in the project's home folder with the repositories as additional
+controls, settings, context, live, pending_permissions` (how many permissions its agent waits for); an untitled chat takes the first line of its first message as `title`. The session runs in the project's home folder with the repositories as additional
 directories, on their current branch, under the permission policy of the `chat` agent (project
 rules applied). Its journal is `chats/<id>/events.jsonl` (same events as an execution agent,
 step and agent `chat`).
@@ -357,12 +370,16 @@ step and agent `chat`).
 | GET | `/inbox` | `{items: [{request, kind, prompt, options, agent, tool, input, execution, project, task, task_title, project_name, origin?}], alerts, proposals}`; kinds: `review, question, ask_human, loop_max, step_failure, permission`. `options`: the answers an agent suggests, often empty; `agent`: who asks, absent when the run itself asks. `origin` (`{execution, agent, key, title}`) is set on the items of a run that an agent started. `concierge_until`: the concierge of the task reads the question until then at the latest; absent once it is for the human only (notify then, not before). `agent_at_work: true`: a review held while an agent whose step is over works again for the human; absent once it has finished (notify then). The run is `running` meanwhile, not `waiting_review` |
 | POST | `/inbox/{request}/answer` | the execution is found from the request |
 | POST | `/executions/{e}/requests/{request}/answer` | same, execution known |
+| GET | `/requests/{request}/answer` | who answered: `{outcome: allowed\|denied\|approved\|changes_requested\|answered, by: pc\|phone\|concierge\|honey_pot, device: {id, name}?, at}`; 404 `unknown_request` when nobody did (it waits, was withdrawn, or is not in the 100 journals written last) |
+| GET | `/executions/{e}/requests/{request}/effects` | what an answer sets off outside the PC before the human is asked again: `{again, next, reject_ends, rejected}`; lists of `push`, `pull_request`, `run_command`, `unknown`. `next`: after an approval, a reply or a skip; `again`: after a retry; `rejected`: after a rejection; `reject_ends`: a rejection ends the run. 404 `unknown_request` when it does not wait |
 | POST | `/proposals/{id}/accept` / `dismiss` | tasks proposed by agents (kept in memory only) |
 
 Answer bodies: human requests take `{"kind": "approve", "comment"?}`, `{"kind": "reject", "feedback"}`,
 `{"kind": "reply", "text"}`, `{"kind": "retry"}`, `{"kind": "skip"}`, `{"kind": "abort"}`;
 permission requests take `{"decision": "allow_once"|"allow_always_project"|"allow_always_agent"|"deny"}`. A mismatch is 422
-`wrong_answer_kind`.
+`wrong_answer_kind`. Every answer, those of a chat too, takes an optional `device: {id, name}`: the
+paired phone it comes from, kept in the journal. A request that is already answered is 409
+`already_answered`, with `answered` in the error (the answer of `GET /requests/{request}/answer`).
 
 The answer to a review or a question of the run also takes `{seen?, message?, comments?}`: the
 `revision` the human had before them, and their words, kept for the next review (`comments` as in

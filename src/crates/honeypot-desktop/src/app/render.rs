@@ -78,6 +78,10 @@ impl Render for Shell {
                     let page = global_settings::render(self, window, cx);
                     config::render(self, page, window, cx)
                 }
+                Route::Phones => {
+                    let page = global_settings::phones::render(self, cx);
+                    config::render(self, page, window, cx)
+                }
                 Route::Shortcuts => {
                     let page = crate::screens::shortcuts::render(self, cx);
                     config::render(self, page, window, cx)
@@ -132,6 +136,9 @@ impl Render for Shell {
             Route::Orchestrations => orchestrations::dialogs(self, cx),
             _ => None,
         });
+        if self.route == Route::Phones {
+            root = root.children(global_settings::phones::dialogs(self, cx));
+        }
         root = root.children(settings::render_dialog(self, cx));
         root = root.children(crate::screens::prepare::dialog::render(self, window, cx));
         if self.remove_project.is_some() {

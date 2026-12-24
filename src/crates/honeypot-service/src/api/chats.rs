@@ -3,6 +3,7 @@
 //! The chat itself is journaled in the project journal (`ChatCreated`: harness and model
 //! fixed at creation); its conversation in `chats/<id>/events.jsonl`, written by the engine.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -12,6 +13,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use honeypot_config::ResolveError;
 use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::{ChatRecord, TranscriptEntry, transcript};
 use honeypot_core::{
     ChatId, EventEnvelope, ExecutionEvent, HarnessKind, PermissionDecision, ProjectEvent,
@@ -23,7 +25,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::sessions::{Conversation, MessageBody, attachment_response};
-use super::{ApiJson, project_id};
+use super::{ApiJson, answered, project_id};
 use crate::AppState;
 use crate::core::Core;
 use crate::error::{ApiError, ApiResult};
@@ -45,6 +47,8 @@ pub struct ChatView {
     conversation: Conversation,
     /// The running session, `null` when it is stopped (the next message resumes it).
     live: Option<SessionInfo>,
+    /// Permissions its agent waits for.
+    pending_permissions: usize,
 }
 
 #[derive(Serialize)]
@@ -84,6 +88,7 @@ fn chat_view(
             )
         })
         .count();
+    let live = core.engine.chat_session(id);
     ChatView {
         id: id.clone(),
         project: project.clone(),
@@ -98,8 +103,29 @@ fn chat_view(
         last_activity: events.last().map_or(record.created_at, |e| e.ts),
         messages,
         conversation: Conversation::of(core, record.harness, events, CHAT_AGENT),
-        live: core.engine.chat_session(id),
+        // A session that stopped waits for nothing any more.
+        pending_permissions: live.as_ref().map_or(0, |_| waiting_permissions(events)),
+        live,
     }
+}
+
+fn waiting_permissions(events: &[EventEnvelope<ExecutionEvent>]) -> usize {
+    let mut waiting = BTreeSet::new();
+    for event in events {
+        match &event.event {
+            ExecutionEvent::PermissionRequested { request, .. } => {
+                waiting.insert(request);
+            }
+            ExecutionEvent::PermissionAnswered { request, .. } => {
+                waiting.remove(request);
+            }
+            ExecutionEvent::RequestsWithdrawn { requests, .. } => {
+                waiting.retain(|request| !requests.contains(request));
+            }
+            _ => {}
+        }
+    }
+    waiting.len()
 }
 
 /// Longest title taken from the first message of an untitled chat, in characters.
@@ -333,6 +359,9 @@ pub(crate) async fn resume_signed_out(core: Arc<Core>) {
 #[derive(Deserialize)]
 pub struct PermissionBody {
     decision: PermissionDecision,
+    /// The paired phone it comes from.
+    #[serde(default)]
+    device: Option<DeviceRef>,
 }
 
 pub async fn answer(
@@ -343,9 +372,14 @@ pub async fn answer(
     let core = &state.core;
     let id = ChatId::from(chat);
     find(core, &id)?;
-    core.engine
-        .answer_chat_permission(&id, &RequestId::from(request), body.decision)?;
-    Ok(StatusCode::NO_CONTENT)
+    let request = RequestId::from(request);
+    let done = core
+        .engine
+        .answer_chat_permission_from(&id, &request, body.decision, body.device);
+    match done {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(refusal) => Err(answered::or_answered(core, &request, refusal.into()).await),
+    }
 }
 
 /// Stops the chat session (the next message resumes it).

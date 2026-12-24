@@ -15,6 +15,7 @@ use honeypot_ui::theme::{self, c};
 mod cards;
 mod controls;
 mod harnesses_card;
+pub(crate) mod phones;
 mod requests;
 mod stall_card;
 

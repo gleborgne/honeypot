@@ -67,8 +67,9 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 409, 413, 429, or 503 
   comparison. No window open: `pairing_closed`.
 - Revoking closes the WebSockets of the phone at once. Pairing and revoking write `DevicePaired` and
   `DeviceRevoked` in the global journal.
-- "Always allow" does not exist. What cannot be undone, and a review followed by a push, a pull request or a
-  command, has a `Confirm`; without `confirmed` the server answers 409 `confirmation_required`. The server
+- "Always allow" does not exist. What cannot be undone, what ends a run for good (stop after a failure, changes
+  asked at a gate that has no `on_reject`, `cancel` of a task), and a review followed by a push, a pull request or a
+  command (a reply to a question of the recipe too), has a `Confirm` (for `cancel`, the page words it and sends `confirmed`); without `confirmed` the server answers 409 `confirmation_required`. The server
   works it out again from the request itself, never from what the page says.
 - An answer is recorded with the phone it came from.
 - Second answer: 409 `already_answered` with who and when.
@@ -76,6 +77,8 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 409, 413, 429, or 503 
 - Headers of every answer: strict `Content-Security-Policy` (`default-src 'none'`, own files only, no inline
   script), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`. API answers:
   `Cache-Control: no-store`.
+- While an agent works again on what there is to review, `ReviewPart.seen` is `null` and an approval is
+  refused with 409 `code_changed`: read the request again.
 - Never in an answer: a path of the PC outside the text written by agents, the token of the local API.
 
 ## Desktop routes (local API, `/api/v1`)
@@ -88,8 +91,12 @@ Refusals: `{"error": ErrorBody}` with 400, 401, 403, 404, 409, 413, 429, or 503 
 | `DELETE /mobile/pairing` | → 204 |
 | `DELETE /mobile/devices/{id}` | → 204 |
 
+409 `mobile_channel_off`: pairing on a channel that has no address now. 404 `unknown_device`. `PUT /settings`
+never changes the channels. A channel that cannot open is tried again every 10 s (30 s for Tailscale).
+
 Turning Tailscale on runs `tailscale serve --bg --https=7443 http://127.0.0.1:7421`, turning it off removes
-that entry and no other. HTTPS on Tailscale publishes the name of the PC in a public log: the desktop app
+that entry and no other. An address `7443` used by something else is left alone (`tailscale_failed`). The
+entry stays when the service stops: it leads nowhere until it is back. HTTPS on Tailscale publishes the name of the PC in a public log: the desktop app
 says it before turning it on.
 
 ## Build

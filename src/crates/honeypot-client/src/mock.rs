@@ -16,10 +16,13 @@ use super::*;
 
 pub mod board;
 mod groups;
+mod phones;
 mod places;
+mod remote;
 mod review;
 pub mod task_attachments;
 
+pub use phones::{LAN_URL, MockPhones, TAILSCALE_URL};
 pub use review::MockReview;
 
 mod concierge_calls;
@@ -52,6 +55,8 @@ struct State {
     review: Option<review::Demo>,
     tasks: Vec<TaskCard>,
     decisions: Vec<Decision>,
+    /// Who answered the decisions that are gone.
+    answers: remote::Answers,
     orchestrations: Vec<OrchestrationSummary>,
     log: Vec<LogEntry>,
     chats: Vec<ChatDetail>,
@@ -81,6 +86,8 @@ struct State {
     tree: honeypot_core::ProjectTree,
     /// Where the demo tasks work: folders, commits, files.
     places: places::Demo,
+    /// The demo phone access.
+    phones: phones::Demo,
 }
 
 /// Projects of the demo root folder that are active at first.
@@ -225,6 +232,7 @@ impl MockClient {
             review: None,
             tasks: sample_tasks(),
             decisions: sample_decisions(),
+            answers: Default::default(),
             orchestrations: sample_orchestrations(),
             log: sample_log(),
             chats: sample_chats(),
@@ -246,6 +254,7 @@ impl MockClient {
             board: board::Demo::new(),
             tree: groups::sample_tree(),
             places: places::Demo::new(),
+            phones: phones::Demo::new(),
         }));
         // The "live" agent writes a new journal line every 1.5 s.
         let ticking = Arc::clone(&state);

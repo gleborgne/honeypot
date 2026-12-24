@@ -1,0 +1,188 @@
+//! Why the gateway says no. A refusal travels to the outermost layer of the router as it is, and
+//! becomes a sentence there, in the language of the phone.
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use honeypot_client::ClientError;
+use honeypot_i18n::{translate, use_locale_here};
+
+use crate::dto::{AnsweredElsewhere, ErrorBody};
+use crate::paths::without_folders;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refusal {
+    pub status: StatusCode,
+    pub code: String,
+    sentence: Sentence,
+    pub answered: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Sentence {
+    /// `mobile_gateway.error.<code>`.
+    OfCode(Vec<(&'static str, String)>),
+    Said(String),
+}
+
+pub type Answer<T> = Result<T, Refusal>;
+
+impl Refusal {
+    /// `code` has a text in `mobile_gateway.error`.
+    pub fn new(status: StatusCode, code: &str) -> Self {
+        Self {
+            status,
+            code: code.to_owned(),
+            sentence: Sentence::OfCode(Vec::new()),
+            answered: None,
+        }
+    }
+
+    pub fn with(mut self, name: &'static str, value: impl ToString) -> Self {
+        if let Sentence::OfCode(args) = &mut self.sentence {
+            args.push((name, value.to_string()));
+        }
+        self
+    }
+
+    /// `sentence`: already in the language of the phone.
+    pub fn said(status: StatusCode, code: &str, sentence: impl Into<String>) -> Self {
+        Self {
+            sentence: Sentence::Said(sentence.into()),
+            ..Self::new(status, code)
+        }
+    }
+
+    pub fn bad_request() -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "bad_request")
+    }
+
+    pub fn not_paired() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "not_paired")
+    }
+
+    pub fn not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_found")
+    }
+
+    pub fn conflict(code: &str) -> Self {
+        Self::new(StatusCode::CONFLICT, code)
+    }
+
+    pub fn too_large() -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large")
+    }
+
+    pub fn service_down() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "service_down")
+    }
+
+    pub fn already_answered(sentence: String) -> Self {
+        Self {
+            answered: Some(sentence.clone()),
+            ..Self::said(StatusCode::CONFLICT, "already_answered", sentence)
+        }
+    }
+
+    /// The gateway itself failed. The cause goes to the log, never to the phone.
+    pub fn internal(cause: &dyn std::fmt::Display) -> Self {
+        tracing::error!(%cause, "the phone gateway failed");
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal")
+    }
+
+    /// Why, in the language of the thread.
+    pub fn text(&self) -> String {
+        let text = match &self.sentence {
+            Sentence::OfCode(args) => {
+                translate(&format!("mobile_gateway.error.{}", self.code), args)
+            }
+            Sentence::Said(text) => text.clone(),
+        };
+        without_folders(&text)
+    }
+
+    pub fn body(&self, lang: &str) -> ErrorBody {
+        let _speak = use_locale_here(lang);
+        ErrorBody {
+            code: self.code.clone(),
+            message: self.text(),
+            answered: self.answered.as_ref().map(|sentence| AnsweredElsewhere {
+                sentence: without_folders(sentence),
+            }),
+        }
+    }
+}
+
+/// What the local API refused. Worded on the thread of the call, which speaks the language of the
+/// phone.
+impl From<ClientError> for Refusal {
+    fn from(error: ClientError) -> Self {
+        match &error {
+            // The token of the service changed under the gateway: for the phone, it is down.
+            ClientError::Unavailable(_) | ClientError::Unauthorized | ClientError::Loading => {
+                Self::service_down()
+            }
+            ClientError::NotFound(_) => Self::not_found(),
+            ClientError::BadResponse(cause) => Self::internal(cause),
+            ClientError::Api { code, .. } if code == "internal" => Self::internal(&error),
+            ClientError::Api { code, .. } => {
+                let status = if code == "not_found" || code.starts_with("unknown_") {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::CONFLICT
+                };
+                Self::said(status, code, error.to_string())
+            }
+            ClientError::CannotFinish(_) => {
+                Self::said(StatusCode::CONFLICT, "cannot_finish", error.to_string())
+            }
+            ClientError::BadDate(_) => Self::bad_request(),
+        }
+    }
+}
+
+impl IntoResponse for Refusal {
+    /// The body is written by `guard::finish`, which knows the language.
+    fn into_response(self) -> Response {
+        let mut response = self.status.into_response();
+        response.extensions_mut().insert(self);
+        response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_speaks_the_language_of_the_phone() {
+        let refusal = Refusal::not_paired();
+        assert_ne!(refusal.body("fr").message, refusal.body("en").message);
+        assert!(!refusal.body("fr").message.contains("mobile_gateway"));
+    }
+
+    #[test]
+    fn a_dead_service_is_never_a_path_or_a_token_problem() {
+        for error in [
+            ClientError::Unavailable("http://127.0.0.1:7420".into()),
+            ClientError::Unauthorized,
+        ] {
+            let refusal = Refusal::from(error);
+            assert_eq!(refusal.code, "service_down");
+            assert_eq!(refusal.status, StatusCode::SERVICE_UNAVAILABLE);
+            assert!(!refusal.body("en").message.contains("127.0.0.1"));
+        }
+    }
+
+    #[test]
+    fn the_codes_of_the_service_keep_their_meaning() {
+        let api = |code: &str| {
+            Refusal::from(ClientError::Api {
+                code: code.into(),
+                message: "x".into(),
+            })
+        };
+        assert_eq!(api("unknown_task").status, StatusCode::NOT_FOUND);
+        assert_eq!(api("code_changed").status, StatusCode::CONFLICT);
+        assert_eq!(api("internal").code, "internal");
+    }
+}

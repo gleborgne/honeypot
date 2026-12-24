@@ -1,0 +1,262 @@
+//! The closed list of what a phone can call. Anything else is a file of the page, or nothing.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::StatusCode;
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::middleware::from_fn_with_state;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use honeypot_i18n::texts_under;
+use serde_json::Value;
+use tokio::sync::watch;
+
+use crate::caller::{Body, Caller, Names};
+use crate::door::Door;
+use crate::dto::{
+    AnswerBody, BoardView, ChatRow, ChatView, ControlBody, DiffView, DocumentView, MessageBody,
+    NewChatBody, NewTaskBody, NewTaskChoices, RequestView, StartBody, TaskView, ThreadView,
+};
+use crate::gateway::Gateway;
+use crate::guard::{EVENTS, Lang, guard, paired};
+use crate::refusal::{Answer, Refusal};
+use crate::views::{board, chat, new_task, request, task, thread};
+use crate::{entry, images, live, page, theme_css};
+
+/// A write without pictures.
+const SMALL: usize = 64 * 1024;
+/// Four pictures of 5 MB in base64, and the words.
+const WITH_IMAGES: usize = 28 * 1024 * 1024;
+/// The phone says nothing on the live connection.
+const HEARD: usize = 1024;
+
+/// What the routes of one door share.
+#[derive(Clone)]
+pub(crate) struct Phone {
+    pub gateway: Gateway,
+    pub door: Arc<Door>,
+    /// True once the door closes.
+    pub closing: watch::Receiver<bool>,
+}
+
+pub(crate) fn router(phone: Phone) -> Router {
+    let with_images = Router::new()
+        .route("/api/tasks", post(create_task))
+        .route("/api/tasks/{id}/messages", post(write_to_task))
+        .route("/api/chats", get(chats).post(create_chat))
+        .route("/api/chats/{id}/messages", post(write_to_chat))
+        .layer(DefaultBodyLimit::max(WITH_IMAGES));
+    let private = Router::new()
+        .route("/api/session", get(entry::session))
+        .route("/api/unpair", post(entry::unpair))
+        .route("/api/board", get(read_board))
+        .route("/api/requests/{id}", get(read_request))
+        .route("/api/requests/{id}/answer", post(answer_request))
+        .route("/api/tasks/{id}", get(read_task))
+        .route("/api/tasks/{id}/thread", get(read_thread))
+        .route("/api/tasks/{id}/documents/{name}", get(read_document))
+        .route("/api/tasks/{id}/diff", get(read_diff))
+        .route("/api/tasks/{id}/control", post(control_task))
+        .route("/api/tasks/{id}/start", post(start_task))
+        .route("/api/new-task", get(new_task_choices))
+        .route("/api/chats/{id}", get(read_chat))
+        .route("/api/chats/{id}/stop", post(stop_chat))
+        .route(
+            "/api/chats/{id}/requests/{request}/answer",
+            post(answer_chat),
+        )
+        .route("/api/images/task/{id}/{file}", get(images::of_task))
+        .route("/api/images/execution/{id}/{file}", get(images::of_run))
+        .route("/api/images/chat/{id}/{file}", get(images::of_chat))
+        .route(EVENTS, get(events))
+        .layer(DefaultBodyLimit::max(SMALL))
+        .merge(with_images)
+        .route_layer(from_fn_with_state(phone.clone(), paired));
+    let routes = Router::new()
+        .route("/theme.css", get(theme))
+        .route("/api/strings", get(strings))
+        .route(
+            "/api/pair",
+            post(entry::pair).layer(DefaultBodyLimit::max(SMALL)),
+        )
+        .merge(private)
+        .fallback(page::serve)
+        .method_not_allowed_fallback(|| async { Refusal::not_found() })
+        .with_state(phone.clone());
+    // As a fallback, so that the guard also sees what matches no route.
+    Router::new()
+        .fallback_service(routes)
+        .layer(from_fn_with_state(phone, guard))
+}
+
+async fn theme() -> Response {
+    let headers = [
+        (CONTENT_TYPE, "text/css; charset=utf-8"),
+        (CACHE_CONTROL, "no-cache"),
+    ];
+    (headers, theme_css::css()).into_response()
+}
+
+async fn strings(Extension(lang): Extension<Lang>) -> Json<BTreeMap<String, String>> {
+    Json(texts_under(lang.0, "mobile"))
+}
+
+async fn events(
+    State(phone): State<Phone>,
+    caller: Caller,
+    upgrade: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
+) -> Answer<Response> {
+    let upgrade = upgrade.map_err(|_| Refusal::bad_request())?;
+    Ok(upgrade
+        .max_message_size(HEARD)
+        .max_frame_size(HEARD)
+        .on_upgrade(move |socket| {
+            live::stream(socket, phone.gateway, caller.device.id, phone.closing)
+        }))
+}
+
+// ---------------------------------------------------------------- reading
+
+async fn read_board(caller: Caller) -> Answer<Json<BoardView>> {
+    caller.ask(board::view).await.map(Json)
+}
+
+async fn read_request(caller: Caller, Names([id]): Names<1>) -> Answer<Json<RequestView>> {
+    let id = id.as_str().into();
+    caller.ask(move |pc| request::view(pc, &id)).await.map(Json)
+}
+
+async fn read_task(caller: Caller, Names([id]): Names<1>) -> Answer<Json<TaskView>> {
+    let id = id.as_str().into();
+    caller.ask(move |pc| task::view(pc, &id)).await.map(Json)
+}
+
+async fn read_thread(caller: Caller, Names([id]): Names<1>) -> Answer<Json<ThreadView>> {
+    let id = id.as_str().into();
+    caller.ask(move |pc| thread::view(pc, &id)).await.map(Json)
+}
+
+async fn read_document(caller: Caller, Names([id, name]): Names<2>) -> Answer<Json<DocumentView>> {
+    let id = id.as_str().into();
+    (caller.ask(move |pc| task::document(pc, &id, &name)).await).map(Json)
+}
+
+async fn read_diff(caller: Caller, Names([id]): Names<1>) -> Answer<Json<DiffView>> {
+    let id = id.as_str().into();
+    caller.ask(move |pc| task::diff(pc, &id)).await.map(Json)
+}
+
+async fn new_task_choices(caller: Caller) -> Answer<Json<NewTaskChoices>> {
+    caller.ask(new_task::choices).await.map(Json)
+}
+
+async fn chats(caller: Caller) -> Answer<Json<Vec<ChatRow>>> {
+    caller.ask(chat::list).await.map(Json)
+}
+
+async fn read_chat(caller: Caller, Names([id]): Names<1>) -> Answer<Json<ChatView>> {
+    let id = id.as_str().into();
+    caller.ask(move |pc| chat::view(pc, &id)).await.map(Json)
+}
+
+// ---------------------------------------------------------------- writing
+
+async fn answer_request(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<AnswerBody>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller.act(move |pc| request::answer(pc, &id, body)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn control_task(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<ControlBody>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    (caller.act(move |pc| task::control(pc, &id, &body))).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn start_task(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<StartBody>,
+) -> Answer<StatusCode> {
+    let what = format!("start {id}");
+    let id = id.as_str().into();
+    let runner = body.runner;
+    caller
+        .act_once(&what, &body.key, move |pc| {
+            new_task::start(pc, &id, &runner)
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn create_task(caller: Caller, Body(body): Body<NewTaskBody>) -> Answer<Json<Value>> {
+    let key = body.key.clone();
+    let created = caller.act_once("new task", &key, move |pc| new_task::create(pc, body));
+    created.await.map(Json)
+}
+
+async fn write_to_task(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<MessageBody>,
+) -> Answer<StatusCode> {
+    let (what, key) = (format!("task {id}"), body.key.clone());
+    let id = id.as_str().into();
+    caller
+        .act_once(&what, &key, move |pc| thread::write(pc, &id, body))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn create_chat(caller: Caller, Body(body): Body<NewChatBody>) -> Answer<Json<Value>> {
+    let key = body.message.key.clone();
+    let created = caller.act_once("new chat", &key, move |pc| chat::create(pc, body));
+    created.await.map(Json)
+}
+
+async fn write_to_chat(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(body): Body<MessageBody>,
+) -> Answer<StatusCode> {
+    let (what, key) = (format!("chat {id}"), body.key.clone());
+    let id = id.as_str().into();
+    caller
+        .act_once(&what, &key, move |pc| chat::write(pc, &id, body))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn answer_chat(
+    caller: Caller,
+    Names([id, request]): Names<2>,
+    Body(body): Body<AnswerBody>,
+) -> Answer<StatusCode> {
+    let (id, request) = (id.as_str().into(), request.as_str().into());
+    caller
+        .act(move |pc| chat::answer(pc, &id, &request, body))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn stop_chat(
+    caller: Caller,
+    Names([id]): Names<1>,
+    Body(_): Body<Value>,
+) -> Answer<StatusCode> {
+    let id = id.as_str().into();
+    caller.act(move |pc| chat::stop(pc, &id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

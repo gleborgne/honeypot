@@ -17,6 +17,7 @@ mod groups;
 mod launch_preview;
 mod lifecycle;
 mod messages;
+mod mobile;
 mod places;
 mod proposals;
 mod publish;

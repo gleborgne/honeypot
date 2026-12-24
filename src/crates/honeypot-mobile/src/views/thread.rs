@@ -1,0 +1,207 @@
+//! The conversation of a task, as blocks, and a message to it.
+
+use honeypot_client::board::{RunAgents, TaskThread};
+use honeypot_client::{LiveSession, OutgoingMessage};
+use honeypot_core::{Actor, AgentRef, TaskId};
+use honeypot_i18n::tr;
+use honeypot_view::thread::{Block, agent_title, blocks, find_agent};
+
+use crate::caller::{Pc, is_name};
+use crate::dto::{ImageLink, MessageBody, ThreadBlock, ThreadView};
+use crate::images;
+use crate::paths::without_folders;
+use crate::refusal::{Answer, Refusal};
+
+/// The latest blocks a phone is given.
+const BLOCKS: usize = 100;
+
+pub(crate) fn view(pc: &Pc<'_>, id: &TaskId) -> Answer<ThreadView> {
+    let thread = pc.thread(id)?;
+    let runs = pc.task_agents(id)?;
+    let shown = blocks(&thread, &runs, pc.now)
+        .into_iter()
+        .filter_map(|block| phone_block(&runs, block))
+        .collect();
+    let (blocks, cut) = latest(shown);
+    let (busy, accepts_images) = listener(pc, &thread, &runs);
+    Ok(ThreadView {
+        blocks,
+        cut,
+        can_write: thread.can_write(),
+        accepts_images,
+        busy,
+    })
+}
+
+/// Whether the agent that reads the messages works now, and reads pictures. Without a session to
+/// say it, the service decides when the message comes.
+fn listener(pc: &Pc<'_>, thread: &TaskThread, runs: &[RunAgents]) -> (bool, bool) {
+    let live = thread.recipient.as_ref().and_then(|to| session(pc, to));
+    match live {
+        Some(live) => (live.busy, live.accepts_images),
+        None => (
+            (thread.recipient.as_ref())
+                .and_then(|to| find_agent(runs, to))
+                .is_some_and(|agent| agent.status == honeypot_core::AgentRunStatus::Running),
+            thread.can_write(),
+        ),
+    }
+}
+
+fn session(pc: &Pc<'_>, agent: &AgentRef) -> Option<LiveSession> {
+    let sessions = pc.sessions(&agent.execution).ok()?;
+    sessions.into_iter().find(|s| s.agent == agent.agent)?.live
+}
+
+/// The last blocks, and whether older ones were left out.
+pub(super) fn latest(mut blocks: Vec<ThreadBlock>) -> (Vec<ThreadBlock>, bool) {
+    let old = blocks.len().saturating_sub(BLOCKS);
+    blocks.drain(..old);
+    (blocks, old > 0)
+}
+
+fn phone_block(runs: &[RunAgents], block: Block) -> Option<ThreadBlock> {
+    let theirs = |id, author, stamp, text| ThreadBlock::Theirs {
+        id,
+        author,
+        stamp,
+        text,
+        images: Vec::new(),
+    };
+    Some(match block {
+        Block::Event { id, text, alert } => ThreadBlock::Event {
+            id,
+            text: without_folders(&text),
+            alert,
+        },
+        Block::Human {
+            id,
+            text,
+            stamp,
+            files,
+            execution,
+            waiting,
+            ..
+        } => {
+            let shown = |file: &str| is_name(file) && images::is_picture(file);
+            let (pictures, others): (Vec<_>, Vec<_>) =
+                files.iter().map(|file| &file.file).partition(|f| shown(f));
+            // A file that is not a picture stays on the PC: its name says that it was there.
+            let names = others.into_iter().map(|file| without_folders(file));
+            let text = std::iter::once(text).chain(names).collect::<Vec<_>>();
+            ThreadBlock::Mine {
+                id,
+                stamp,
+                text: text.join("\n\n"),
+                images: (execution.iter())
+                    .flat_map(|run| {
+                        let files = pictures.iter();
+                        files.map(move |file| images::link("execution", run.as_str(), file))
+                    })
+                    .collect::<Vec<ImageLink>>(),
+                waiting,
+            }
+        }
+        Block::Concierge { id, text, stamp } => theirs(id, tr("ui.thread.concierge"), stamp, text),
+        Block::Agent {
+            id,
+            from,
+            text,
+            stamp,
+        } => theirs(id, agent_title(runs, &from), stamp, text),
+        Block::Update {
+            id,
+            from,
+            label,
+            text,
+            stamp,
+            ..
+        } => {
+            let author = format!("{} · {label}", agent_title(runs, &from));
+            theirs(id, author, stamp, text)
+        }
+        Block::Document {
+            id, name, title, ..
+        } => {
+            if !is_name(&name) {
+                return None;
+            }
+            ThreadBlock::Document { id, name, title }
+        }
+        // The answer is given on the screen of the request, which knows its risks.
+        Block::Ask {
+            id,
+            request,
+            prompt,
+            ..
+        } => ThreadBlock::Ask {
+            id,
+            request: request.to_string(),
+            text: prompt,
+            command: None,
+            choices: Vec::new(),
+        },
+        Block::Answered {
+            id,
+            prompt,
+            answer,
+            by,
+            stamp,
+            ..
+        } => ThreadBlock::Answered {
+            id,
+            question: prompt,
+            answer,
+            by: match by {
+                Actor::Concierge => tr("ui.thread.concierge"),
+                _ => tr("ui.thread.you"),
+            },
+            stamp,
+        },
+        Block::Proposal { id, title, .. } => ThreadBlock::Event {
+            id,
+            text: honeypot_i18n::trf("mobile_gateway.proposal", &[("title", title)]),
+            alert: false,
+        },
+    })
+}
+
+pub(crate) fn write(pc: &Pc<'_>, id: &TaskId, body: MessageBody) -> Answer<()> {
+    let message = message(body)?;
+    pc.write_to_task(id, message, None)?;
+    Ok(())
+}
+
+/// What the human wrote, its pictures checked.
+pub(super) fn message(body: MessageBody) -> Answer<OutgoingMessage> {
+    let images = images::read(body.images)?;
+    if body.text.trim().is_empty() && images.is_empty() {
+        return Err(Refusal::new(
+            axum::http::StatusCode::BAD_REQUEST,
+            "words_needed",
+        ));
+    }
+    Ok(OutgoingMessage {
+        text: body.text,
+        images,
+        hold: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_latest_blocks_go_to_the_phone() {
+        let block = |n: usize| ThreadBlock::Event {
+            id: n.to_string(),
+            text: String::new(),
+            alert: false,
+        };
+        let (shown, cut) = latest((0..BLOCKS + 2).map(block).collect());
+        assert!(cut && shown.len() == BLOCKS && shown[0] == block(2));
+        let (shown, cut) = latest(vec![block(0)]);
+        assert!(!cut && shown.len() == 1);
+    }
+}

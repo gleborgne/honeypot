@@ -43,6 +43,9 @@
 //! - A folder of the computer (the one the app starts in): `drop-over` (held over the window),
 //!   `drop-one`, `drop-many`, `drop-file` (nothing happens), `drop-task` (on the New task
 //!   dialog), `drop-group-over`, `drop-group` (on a line of the Projects view).
+//! - Settings › Phones: `phones`, `phones-off`, `phones-both`, `phones-confirm`, `phones-pairing`,
+//!   `phones-pairing-lan`, `phones-paired`, `phones-expired`, `phones-revoke`, `phones-https-off`,
+//!   `phones-missing`, `phones-stopped`, `phones-unavailable`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
 //! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
 //!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
@@ -100,7 +103,7 @@ use app::{Route, Shell};
 use honeypot_client::ServiceClient;
 use honeypot_client::cache::CachedClient;
 use honeypot_client::http::{HttpClient, ServiceAddress};
-use honeypot_client::mock::MockClient;
+use honeypot_client::mock::{MockClient, MockPhones};
 use honeypot_view::appearance::Appearance;
 use honeypot_view::theme_library::ThemeLibrary;
 use screens::thread::Leave;
@@ -290,6 +293,9 @@ fn main() {
         prefs::keep_in_memory();
         let mock = match args.screen.as_deref() {
             Some("home-empty") => mock.without_waiting(),
+            Some(name) if MockPhones::of_screen(name).is_some() => {
+                mock.with_phones(MockPhones::of_screen(name).expect("just read"))
+            }
             Some("review-bare") => mock.without_verdict(),
             Some("project-empty" | "onboarding-project") => mock.without_projects(),
             Some(name) => match (

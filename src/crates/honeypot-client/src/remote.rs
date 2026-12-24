@@ -1,0 +1,156 @@
+//! What the gateway of the phones needs on top of [`ServiceClient`]: answers that carry the name
+//! of their phone, who answered a request, what an answer sets off, and the chats at a glance.
+
+use honeypot_core::answered::{AnswerEffects, AnsweredRequest, DeviceRef};
+use honeypot_core::projection::TranscriptItem;
+use honeypot_core::{ChatId, ExecutionId, ProjectId, RequestId};
+use jiff::Timestamp;
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::http::{HttpClient, segment};
+use super::{AnswerRequest, ChatSummary, ClientError, ClientResult, ServiceClient, api};
+
+/// A chat in a list, with what its session does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatActivity {
+    pub summary: ChatSummary,
+    pub busy: bool,
+    /// Its agent waits for a permission.
+    pub waiting: bool,
+}
+
+/// A client that can speak for a paired phone.
+pub trait RemoteClient: ServiceClient {
+    /// [`ServiceClient::answer`], recorded as the answer of `device`.
+    fn answer_from(
+        &self,
+        device: &DeviceRef,
+        request: &RequestId,
+        answer: AnswerRequest,
+    ) -> ClientResult<()>;
+
+    /// [`ServiceClient::answer_chat`], recorded as the answer of `device`.
+    fn answer_chat_from(
+        &self,
+        device: &DeviceRef,
+        chat: &ChatId,
+        request: &RequestId,
+        allow: bool,
+    ) -> ClientResult<()>;
+
+    /// Who answered a request, and when. `NotFound`: nobody did, or it never existed.
+    fn answered(&self, request: &RequestId) -> ClientResult<AnsweredRequest>;
+
+    /// What an answer to this open request sets off.
+    fn answer_effects(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+    ) -> ClientResult<AnswerEffects>;
+
+    /// The chats of a project, latest first.
+    fn chat_activity(&self, project: &ProjectId) -> ClientResult<Vec<ChatActivity>> {
+        self.chats(project)?
+            .into_iter()
+            .map(|summary| {
+                let live = self.chat(&summary.id)?;
+                let waiting = live.live.is_some()
+                    && (live.entries.iter()).any(|entry| {
+                        matches!(
+                            entry.item,
+                            TranscriptItem::Permission { decision: None, .. }
+                        )
+                    });
+                Ok(ChatActivity {
+                    busy: live.live.is_some_and(|session| session.busy),
+                    waiting,
+                    summary,
+                })
+            })
+            .collect()
+    }
+}
+
+fn signed(mut body: Value, device: &DeviceRef) -> Value {
+    body["device"] = json!(device);
+    body
+}
+
+#[derive(Deserialize)]
+struct ApiChatActivity {
+    #[serde(flatten)]
+    chat: api::ApiChat,
+    #[serde(default)]
+    pending_permissions: usize,
+}
+
+impl RemoteClient for HttpClient {
+    fn answer_from(
+        &self,
+        device: &DeviceRef,
+        request: &RequestId,
+        answer: AnswerRequest,
+    ) -> ClientResult<()> {
+        let Some(body) = api::answer_body(&answer) else {
+            return Err(ClientError::NotFound(request.to_string()));
+        };
+        self.send(
+            Method::POST,
+            &format!("/inbox/{}/answer", segment(request.as_str())),
+            Some(&signed(body, device)),
+        )?;
+        Ok(())
+    }
+
+    fn answer_chat_from(
+        &self,
+        device: &DeviceRef,
+        chat: &ChatId,
+        request: &RequestId,
+        allow: bool,
+    ) -> ClientResult<()> {
+        let decision = if allow { "allow_once" } else { "deny" };
+        self.send(
+            Method::POST,
+            &format!(
+                "/chats/{}/requests/{}/answer",
+                segment(chat.as_str()),
+                segment(request.as_str())
+            ),
+            Some(&signed(json!({ "decision": decision }), device)),
+        )?;
+        Ok(())
+    }
+
+    fn answered(&self, request: &RequestId) -> ClientResult<AnsweredRequest> {
+        self.get(&format!("/requests/{}/answer", segment(request.as_str())))
+    }
+
+    fn answer_effects(
+        &self,
+        execution: &ExecutionId,
+        request: &RequestId,
+    ) -> ClientResult<AnswerEffects> {
+        self.get(&format!(
+            "/executions/{}/requests/{}/effects",
+            segment(execution.as_str()),
+            segment(request.as_str())
+        ))
+    }
+
+    fn chat_activity(&self, project: &ProjectId) -> ClientResult<Vec<ChatActivity>> {
+        let chats: Vec<ApiChatActivity> =
+            self.get(&format!("/projects/{}/chats", segment(project.as_str())))?;
+        let now = Timestamp::now();
+        Ok(chats
+            .iter()
+            .map(|c| ChatActivity {
+                summary: api::chat_summary(&c.chat, now),
+                busy: c.chat.live.as_ref().is_some_and(|live| live.busy),
+                waiting: c.chat.live.is_some() && c.pending_permissions > 0,
+            })
+            .collect())
+    }
+}

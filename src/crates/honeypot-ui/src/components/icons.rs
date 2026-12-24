@@ -144,6 +144,9 @@ app_icons! {
     Folder => Folder,
     Machine => Monitor,
     Appearance => Palette,
+    Phone => Smartphone,
+    Wifi => Wifi,
+    Clock => Clock,
     Import => Upload,
     Export => Download,
     // Diff layouts (review).

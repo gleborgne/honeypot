@@ -137,6 +137,10 @@ app_icons! {
     Folder,
     Machine,
     Appearance,
+    // Settings › Phones.
+    Phone,
+    Wifi,
+    Clock,
     Import,
     Export,
     // Diff layouts (review).

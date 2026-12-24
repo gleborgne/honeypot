@@ -1,4 +1,22 @@
 //! The door of the phones (`docs/MOBILE-BUILD.md`): their own listeners, a closed list of routes,
 //! pairing and the page. A client of the local API, like the desktop app.
 
+mod caller;
+pub mod devices;
+pub mod door;
 pub mod dto;
+mod entry;
+pub mod gateway;
+mod guard;
+mod images;
+mod live;
+mod once;
+pub mod page;
+mod pairing;
+mod paths;
+mod refusal;
+mod routes;
+mod secret;
+mod theme_css;
+mod views;
+mod visible;

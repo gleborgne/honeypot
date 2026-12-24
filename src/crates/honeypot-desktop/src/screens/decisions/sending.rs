@@ -38,7 +38,9 @@ pub struct Sent {
 fn is_gone(error: &ClientError) -> bool {
     match error {
         ClientError::NotFound(_) => true,
-        ClientError::Api { code, .. } => code == "unknown_request",
+        ClientError::Api { code, .. } => {
+            matches!(code.as_str(), "unknown_request" | "already_answered")
+        }
         _ => false,
     }
 }
@@ -266,6 +268,7 @@ mod tests {
             message: String::new(),
         };
         assert!(is_gone(&api("unknown_request")));
+        assert!(is_gone(&api("already_answered")));
         assert!(is_gone(&ClientError::NotFound("r1".into())));
         assert!(!is_gone(&api("not_running")));
         assert!(!is_gone(&ClientError::Unavailable("down".into())));

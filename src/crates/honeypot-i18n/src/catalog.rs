@@ -79,3 +79,17 @@ pub(crate) fn text(locale: &str, key: &str) -> Option<&'static str> {
     };
     of(locale).or_else(|| of(crate::DEFAULT_LOCALE))
 }
+
+/// Every text of `locale` under `prefix.`, keyed by what follows it.
+pub(crate) fn under(locale: &str, prefix: &str) -> std::collections::BTreeMap<String, String> {
+    let Some(at) = LOCALES.iter().position(|l| *l == locale) else {
+        return Default::default();
+    };
+    CATALOGS[at]
+        .iter()
+        .filter_map(|(key, text)| {
+            let rest = key.strip_prefix(prefix)?.strip_prefix('.')?;
+            Some((rest.to_owned(), text.clone()))
+        })
+        .collect()
+}

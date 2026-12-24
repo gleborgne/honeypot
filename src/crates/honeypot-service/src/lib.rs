@@ -12,6 +12,7 @@ pub mod concierge;
 pub mod config;
 pub mod core;
 pub mod error;
+pub mod mobile;
 pub mod platform;
 pub mod sign_in;
 pub mod task_concierge;
@@ -30,6 +31,7 @@ pub use crate::config::{
     resolve_root,
 };
 pub use crate::core::Core;
+use crate::mobile::Phones;
 use crate::sign_in::SignInDesk;
 pub use crate::sign_in::SignInSetup;
 
@@ -41,6 +43,7 @@ pub struct AppState {
     /// Where the loaded root folder comes from (`GET /settings`).
     pub root_source: RootSource,
     pub sign_in: Arc<SignInDesk>,
+    pub phones: Arc<Phones>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -65,6 +68,7 @@ pub struct RunningService {
     pub token: String,
     pub core: Arc<Core>,
     sign_in: Arc<SignInDesk>,
+    phones: Arc<Phones>,
     server: JoinHandle<std::io::Result<()>>,
 }
 
@@ -84,6 +88,8 @@ impl RunningService {
     /// marked interrupted at the next start (spec §14).
     pub async fn shutdown(self) -> anyhow::Result<()> {
         self.core.signal_shutdown();
+        // The phones first: they are clients of the API.
+        self.phones.stop().await;
         self.server.await.context("server task")??;
         tokio::join!(self.sign_in.cancel(), self.core.engine.shut_down());
         let core = Arc::clone(&self.core);
@@ -112,6 +118,7 @@ impl Service {
             time_zone,
             concierge_timings,
             sign_in,
+            mobile,
         } = config;
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
@@ -168,11 +175,13 @@ impl Service {
             tracing::warn!(error = %e, "cannot watch the root folder (use POST /api/v1/catalog/reload)");
         }
 
+        let phones = Phones::new(Arc::clone(&core), mobile, addr, &token);
         let state = AppState {
             core: Arc::clone(&core),
             api_token: Arc::from(token.as_str()),
             root_source,
             sign_in: Arc::clone(&sign_in),
+            phones: Arc::clone(&phones),
         };
         let mut stop = core.subscribe_shutdown();
         let server = tokio::spawn(async move {
@@ -183,11 +192,13 @@ impl Service {
                 .await
         });
         tracing::info!(%addr, "local API ready");
+        tokio::spawn(Arc::clone(&phones).follow());
         Ok(RunningService {
             addr,
             token,
             core,
             sign_in,
+            phones,
             server,
         })
     }

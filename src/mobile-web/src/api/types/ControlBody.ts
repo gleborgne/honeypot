@@ -4,4 +4,8 @@ import type { ControlKind } from "./ControlKind";
 /**
  * `POST /api/tasks/{id}/control`.
  */
-export type ControlBody = { action: ControlKind, };
+export type ControlBody = { action: ControlKind, 
+/**
+ * The human said yes to the end of the run. Needed for `cancel`.
+ */
+confirmed: boolean, };

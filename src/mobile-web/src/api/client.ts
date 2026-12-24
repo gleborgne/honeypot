@@ -5,7 +5,7 @@ import type { AnswerBody } from './types/AnswerBody';
 import type { BoardView } from './types/BoardView';
 import type { ChatRow } from './types/ChatRow';
 import type { ChatView } from './types/ChatView';
-import type { ControlKind } from './types/ControlKind';
+import type { ControlBody } from './types/ControlBody';
 import type { Created } from './types/Created';
 import type { DiffView } from './types/DiffView';
 import type { DocumentView } from './types/DocumentView';
@@ -35,7 +35,7 @@ export const api = {
   taskMessage: (id: string, body: MessageBody) => post(`/api/tasks/${enc(id)}/messages`, body),
   document: (id: string, name: string) => get<DocumentView>(`/api/tasks/${enc(id)}/documents/${enc(name)}`),
   diff: (id: string) => get<DiffView>(`/api/tasks/${enc(id)}/diff`),
-  control: (id: string, action: ControlKind) => post(`/api/tasks/${enc(id)}/control`, { action }),
+  control: (id: string, body: ControlBody) => post(`/api/tasks/${enc(id)}/control`, body),
   newTaskChoices: () => get<NewTaskChoices>('/api/new-task'),
   createTask: (body: NewTaskBody) => post<Created>('/api/tasks', body),
   startTask: (id: string, body: StartBody) => post(`/api/tasks/${enc(id)}/start`, body),

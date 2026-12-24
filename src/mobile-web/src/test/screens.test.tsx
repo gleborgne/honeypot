@@ -1,6 +1,6 @@
 // Each screen with sample data.
 
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { App, screenFor } from '../app';
 import { parseRoute } from '../state/router';
@@ -138,6 +138,33 @@ describe('screens', () => {
     screen.getByRole('dialog', { name: 'Cancel this task?' });
     fireEvent.click(button('Keep the task'));
     expect(writes(sent)).toEqual([]);
+
+    fireEvent.click(button('Other actions'));
+    vi.useFakeTimers();
+    fireEvent.click(button('Cancel the task'));
+    act(() => vi.advanceTimersByTime(ARM_MS));
+    vi.useRealTimers();
+    const sheet = screen.getByRole('dialog', { name: 'Cancel this task?' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Yes, cancel the task' }));
+    await waitFor(() => expect(writes(sent)).toHaveLength(1));
+    expect(writes(sent)[0]?.body).toEqual({ action: 'cancel', confirmed: true });
+  });
+
+  it('confirms a request for changes that ends the run, and sends the words with the yes', async () => {
+    const confirm = { title: 'This ends the run', text: 'Nothing is kept going.', button: 'Yes, ask for changes' };
+    const ending = { ...sample.review, choices: sample.review.choices.map((c) => (c.needs_text ? { ...c, confirm } : c)) };
+    const sent = open('#/requests/r3', { 'GET /api/requests/r3': ending });
+    await screen.findByText('The reviewer approves');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Keep the old page' } });
+    vi.useFakeTimers();
+    fireEvent.click(button('Ask for changes'));
+    screen.getByRole('dialog', { name: 'This ends the run' });
+    expect(writes(sent)).toEqual([]);
+    act(() => vi.advanceTimersByTime(ARM_MS));
+    vi.useRealTimers();
+    fireEvent.click(button('Yes, ask for changes'));
+    await waitFor(() => expect(writes(sent)).toHaveLength(1));
+    expect(writes(sent)[0]?.body).toMatchObject({ kind: 'request_changes', text: 'Keep the old page', confirmed: true });
   });
 
   it('starts a task with a runner of its project', async () => {

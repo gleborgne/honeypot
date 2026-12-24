@@ -24,6 +24,7 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+pub mod phones;
 pub mod puppet;
 
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -139,6 +140,7 @@ impl Env {
         config.addr = SocketAddr::from(([127, 0, 0, 1], 0));
         config.harnesses = HarnessSetup::Custom(registry);
         config.watch_root = false;
+        config.mobile = phones::Outside::default().setup();
         config.snapshots = SnapshotPolicy {
             every: 200,
             keep: 3,

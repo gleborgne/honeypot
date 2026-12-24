@@ -58,7 +58,8 @@ export function TaskActions({ task }: { task: TaskView }) {
       refresh();
     }
   };
-  const control = (action: ControlKind) => run(() => api.control(task.id, action));
+  /** `confirmed` only after the human said yes to the sheet. */
+  const control = (action: ControlKind, confirmed = false) => run(() => api.control(task.id, { action, confirmed }));
 
   const cancel = async () => {
     setMenu(null);
@@ -69,7 +70,7 @@ export function TaskActions({ task }: { task: TaskView }) {
       safe: t('confirm.cancel_keep'),
       button: t('confirm.cancel_button'),
     });
-    if (yes) await control('cancel');
+    if (yes) await control('cancel', true);
   };
 
   const start = (runner: RunnerChoice) => {

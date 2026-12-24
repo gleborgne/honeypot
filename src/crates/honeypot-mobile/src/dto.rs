@@ -392,6 +392,9 @@ pub enum ControlKind {
 #[ts(export)]
 pub struct ControlBody {
     pub action: ControlKind,
+    /// The human said yes to the end of the run. Needed for `cancel`.
+    #[serde(default)]
+    pub confirmed: bool,
 }
 
 // ---------------------------------------------------------------- conversations

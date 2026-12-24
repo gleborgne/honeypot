@@ -396,6 +396,7 @@ pub fn run_thread(
                 answer: given,
                 by,
                 source,
+                ..
             } => {
                 for entry in &mut out {
                     if let ThreadItem::Question {

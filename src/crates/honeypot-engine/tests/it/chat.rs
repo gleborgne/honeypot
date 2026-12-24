@@ -235,7 +235,7 @@ turns:
     let events = journal(&f, &chat);
     assert!(events.iter().any(|e| matches!(
         &e.event,
-        ExecutionEvent::PermissionAnswered { request: r, decision: PermissionDecision::AllowOnce } if *r == request
+        ExecutionEvent::PermissionAnswered { request: r, decision: PermissionDecision::AllowOnce, .. } if *r == request
     )));
 }
 

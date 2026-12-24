@@ -14,6 +14,7 @@ use axum::http::StatusCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::{ExecutionState, PendingKind, PendingRequest};
 use honeypot_core::stall::{StallDetails, StallRule, is_overdue, stall_alerts};
 use honeypot_core::{
@@ -27,7 +28,7 @@ use serde_json::{Value, json};
 
 use super::review::Words;
 use super::runs::{OriginView, is_last_step};
-use super::{ApiJson, execution_id, verdict};
+use super::{ApiJson, answered, execution_id, verdict};
 use crate::AppState;
 use crate::core::{Core, Frame, NewTask, StoredProposal};
 use crate::error::{ApiError, ApiResult};
@@ -374,6 +375,7 @@ pub async fn watch_stall_alerts(core: Arc<Core>) {
 /// saw and wrote on a review) or to a
 /// permission request (`{"decision": "allow_once" | "allow_always_project" | "allow_always_agent" | "deny"}`,
 /// with the `folder` an "always" covers instead of the only file asked).
+/// `device`: the paired phone it comes from.
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub enum AnswerBody {
@@ -382,11 +384,15 @@ pub enum AnswerBody {
         answer: HumanAnswer,
         #[serde(flatten)]
         words: Words,
+        #[serde(default)]
+        device: Option<DeviceRef>,
     },
     Permission {
         decision: PermissionDecision,
         #[serde(default)]
         folder: Option<String>,
+        #[serde(default)]
+        device: Option<DeviceRef>,
     },
 }
 
@@ -406,19 +412,28 @@ fn answer_in(
         ApiError::not_found("unknown_request", format!("no pending request {request}"))
     })?;
     match (&pending.kind, body) {
-        (PendingKind::Human { .. }, AnswerBody::Human { answer, words }) => {
+        (
+            PendingKind::Human { .. },
+            AnswerBody::Human {
+                answer,
+                words,
+                device,
+            },
+        ) => {
             core.engine
-                .answer_gate(execution, request, answer, words.into())?;
+                .answer_gate_from(execution, request, answer, words.into(), device)?;
         }
-        (PendingKind::Permission { .. }, AnswerBody::Permission { decision, folder }) => {
-            match folder {
-                Some(folder) => core
-                    .engine
-                    .answer_permission_in_folder(execution, request, decision, &folder)?,
-                None => core
-                    .engine
-                    .answer_permission(execution, request, decision)?,
-            }
+        (
+            PendingKind::Permission { .. },
+            AnswerBody::Permission {
+                decision,
+                folder,
+                device,
+            },
+        ) => {
+            let folder = folder.as_deref();
+            core.engine
+                .answer_permission_from(execution, request, decision, folder, device)?;
         }
         _ => {
             return Err(ApiError::invalid(
@@ -435,13 +450,11 @@ pub async fn answer_in_execution(
     Path((execution, request)): Path<(String, String)>,
     ApiJson(body): ApiJson<AnswerBody>,
 ) -> ApiResult<StatusCode> {
-    answer_in(
-        &state.core,
-        &execution_id(execution),
-        &RequestId::from(request),
-        body,
-    )?;
-    Ok(StatusCode::NO_CONTENT)
+    let request = RequestId::from(request);
+    match answer_in(&state.core, &execution_id(execution), &request, body) {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(refusal) => Err(answered::or_answered(&state.core, &request, refusal).await),
+    }
 }
 
 /// Answers a request without knowing its execution.
@@ -452,20 +465,22 @@ pub async fn answer(
 ) -> ApiResult<StatusCode> {
     let core = &state.core;
     let request = RequestId::from(request);
-    let execution = core
-        .engine
-        .open_executions()
-        .into_iter()
-        .find(|id| {
-            core.engine
-                .state(id)
-                .is_some_and(|s| s.pending.contains_key(&request))
-        })
-        .ok_or_else(|| {
-            ApiError::not_found("unknown_request", format!("no pending request {request}"))
-        })?;
-    answer_in(core, &execution, &request, body)?;
-    Ok(StatusCode::NO_CONTENT)
+    let execution = core.engine.open_executions().into_iter().find(|id| {
+        core.engine
+            .state(id)
+            .is_some_and(|s| s.pending.contains_key(&request))
+    });
+    let done = match execution {
+        Some(execution) => answer_in(core, &execution, &request, body),
+        None => Err(ApiError::not_found(
+            "unknown_request",
+            format!("no pending request {request}"),
+        )),
+    };
+    match done {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(refusal) => Err(answered::or_answered(core, &request, refusal).await),
+    }
 }
 
 /// What the human may change before accepting a proposal.

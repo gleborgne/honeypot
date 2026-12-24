@@ -1,6 +1,7 @@
 //! REST API v1 (JSON) and the WebSocket. Documented in `API.md`.
 
 mod afterword;
+mod answered;
 mod approve_close;
 mod catalog;
 mod chats;
@@ -10,10 +11,12 @@ mod control;
 mod conversation;
 mod deletion;
 mod documents;
+mod effects;
 mod executions;
 mod groups;
 mod inbox;
 mod launch_preview;
+mod mobile;
 mod place_files;
 mod places;
 mod planning;
@@ -151,6 +154,10 @@ pub fn routes() -> Router<AppState> {
             "/executions/{execution}/requests/{request}/answer",
             post(inbox::answer_in_execution),
         )
+        .route(
+            "/executions/{execution}/requests/{request}/effects",
+            get(effects::get),
+        )
         // Agent sessions as a chat, human messages (§6 "Mode chat")
         .route("/executions/{execution}/sessions", get(sessions::list))
         .route(
@@ -185,6 +192,7 @@ pub fn routes() -> Router<AppState> {
         .route("/inbox", get(inbox::list))
         .route("/alerts/{id}/dismiss", post(inbox::dismiss_alert))
         .route("/inbox/{request}/answer", post(inbox::answer))
+        .route("/requests/{request}/answer", get(answered::get))
         .route("/proposals/{proposal}/accept", post(inbox::accept_proposal))
         .route(
             "/proposals/{proposal}/dismiss",
@@ -195,6 +203,7 @@ pub fn routes() -> Router<AppState> {
         .merge(control_and_planning_routes())
         .merge(conversation::routes())
         .merge(sign_in::routes())
+        .merge(mobile::routes())
         .merge(settings_routes())
 }
 

@@ -3,6 +3,7 @@
 //! This crate depends on neither the UI, nor storage, nor any specific harness.
 //! All other crates build on it (spec §3: "UI-independent core").
 
+pub mod answered;
 pub mod capabilities;
 pub mod command_line;
 pub mod commands;

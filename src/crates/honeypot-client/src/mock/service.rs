@@ -368,6 +368,7 @@ impl ServiceClient for MockClient {
             .position(|d| &d.id == request)
             .ok_or_else(|| ClientError::NotFound(request.to_string()))?;
         let decision = s.decisions.remove(pos);
+        remote::note(&mut s.answers, request, &answer.answer);
         s.board.answered(&decision, &answer);
         if matches!(decision.body, DecisionBody::TaskProposal { .. }) {
             if let Answer::AcceptProposal(edits) = answer.answer {

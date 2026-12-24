@@ -44,6 +44,7 @@ fn execution_script() -> Vec<ExecutionEvent> {
         ExecutionEvent::PermissionAnswered {
             request: "p1".into(),
             decision: PermissionDecision::AllowOnce,
+            device: None,
         },
         ExecutionEvent::ToolCall {
             step: "spec".into(),
@@ -76,6 +77,7 @@ fn execution_script() -> Vec<ExecutionEvent> {
             },
             by: Default::default(),
             source: None,
+            device: None,
         },
         ExecutionEvent::CheckpointRestored {
             step: "spec".into(),

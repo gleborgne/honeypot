@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use honeypot_config::model::PermissionPolicy;
 use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::{
     Actor, ChatId, ContextUse, EventEnvelope, ExecutionEvent, HarnessKind, MessageDelivery,
     PermissionDecision, ProjectId, RequestId, SessionControls, SessionSettings, StepId,
@@ -302,6 +303,7 @@ impl ChatCtx {
         &self,
         request: &RequestId,
         decision: PermissionDecision,
+        device: Option<DeviceRef>,
     ) -> Result<(), EngineError> {
         let tx = lock(&self.pending)
             .remove(request)
@@ -309,6 +311,7 @@ impl ChatCtx {
         self.append(ExecutionEvent::PermissionAnswered {
             request: request.clone(),
             decision,
+            device,
         })?;
         let _ = tx.send(decision);
         Ok(())
@@ -354,11 +357,22 @@ impl Engine {
         request: &RequestId,
         decision: PermissionDecision,
     ) -> Result<(), EngineError> {
+        self.answer_chat_permission_from(chat, request, decision, None)
+    }
+
+    /// The same, from a paired phone when `device` is set.
+    pub fn answer_chat_permission_from(
+        &self,
+        chat: &ChatId,
+        request: &RequestId,
+        decision: PermissionDecision,
+        device: Option<DeviceRef>,
+    ) -> Result<(), EngineError> {
         self.services
             .chats
             .get(chat)
             .ok_or_else(|| EngineError::UnknownChat(chat.clone()))?
-            .answer_permission(request, decision)
+            .answer_permission(request, decision, device)
     }
 
     /// Durable events of every chat.

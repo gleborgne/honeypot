@@ -1,5 +1,6 @@
 //! Questions to the human: ask, answer, withdraw, park.
 
+use honeypot_core::answered::DeviceRef;
 use honeypot_core::projection::PendingKind;
 use honeypot_core::{
     Actor, AnswerSource, ExecutionEvent, HumanAnswer, HumanRequestKind, RequestId, StepId,
@@ -131,6 +132,7 @@ impl ExecutionCtx {
         by: Actor,
         source: Option<AnswerSource>,
         words: ReviewWords,
+        device: Option<DeviceRef>,
     ) -> Result<(), EngineError> {
         // One answer at a time: the code is looked at before the answer is accepted.
         let _answering = lock(&self.answering);
@@ -149,6 +151,7 @@ impl ExecutionCtx {
             answer: answer.clone(),
             by: by.clone(),
             source: source.clone(),
+            device,
         })?;
         if let Some(Pending {
             tx: PendingTx::Human(tx),

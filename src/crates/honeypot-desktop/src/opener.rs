@@ -117,6 +117,44 @@ pub fn open_with_system(path: &Path, cx: &gpui_kit::App) {
     }
 }
 
+/// Asks Windows, through its elevation prompt, to let the phones of the home network reach
+/// `program` on `port`. Nothing is added when the person refuses the prompt.
+pub fn allow_in_firewall(program: &Path, port: u16) -> Result<(), String> {
+    let script = firewall_script(&program.display().to_string(), port);
+    spawn(
+        "powershell",
+        &[
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            script,
+        ],
+        None,
+    )
+}
+
+/// The PowerShell that runs `netsh` elevated: one inbound rule, for this program and this port,
+/// on private networks and from the local network only.
+fn firewall_script(program: &str, port: u16) -> String {
+    let netsh = format!(
+        "advfirewall firewall add rule name=\"HoneyPot phones (Wi-Fi)\" dir=in action=allow \
+         program=\"{program}\" protocol=TCP localport={port} profile=private \
+         remoteip=localsubnet"
+    );
+    // In a single-quoted PowerShell string, a quote of any kind is doubled.
+    let mut quoted = String::with_capacity(netsh.len());
+    for letter in netsh.chars() {
+        quoted.push(letter);
+        if matches!(
+            letter,
+            '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}'
+        ) {
+            quoted.push(letter);
+        }
+    }
+    format!("Start-Process netsh.exe -Verb RunAs -WindowStyle Hidden -ArgumentList '{quoted}'")
+}
+
 /// Opens a web link in the browser.
 pub fn open_url(url: &str) -> Result<(), String> {
     if cfg!(windows) {
@@ -175,7 +213,7 @@ fn spawn(program: &str, args: &[String], dir: Option<&Path>) -> Result<(), Strin
         use std::os::windows::process::CommandExt;
         // No console window flashing for `cmd` itself (`start` opens the visible one), nor for a
         // script.
-        if program == "cmd" || program == "rundll32" || program.ends_with(".cmd") {
+        if ["cmd", "rundll32", "powershell"].contains(&program) || program.ends_with(".cmd") {
             command.creation_flags(0x0800_0000);
         }
     }
@@ -211,6 +249,20 @@ mod tests {
     fn a_missing_file_is_a_short_error() {
         let error = open_file_in_ide("/no/such/dir", "src/a.rs").unwrap_err();
         assert!(error.contains("not found"), "{error}");
+    }
+
+    #[test]
+    fn the_firewall_rule_is_for_one_program_on_private_networks() {
+        let script = firewall_script(r"C:\Users\O'Brien\HoneyPot\honeypot.exe", 7422);
+        assert!(script.starts_with("Start-Process netsh.exe -Verb RunAs "));
+        assert!(script.contains(r#"program="C:\Users\O''Brien\HoneyPot\honeypot.exe""#));
+        for part in [
+            "dir=in action=allow",
+            "protocol=TCP localport=7422",
+            "profile=private remoteip=localsubnet",
+        ] {
+            assert!(script.contains(part), "{script}");
+        }
     }
 
     #[test]
