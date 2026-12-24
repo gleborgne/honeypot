@@ -105,6 +105,11 @@
 //! ended (the held completion is emitted). When no replay was ever seen, every message sent
 //! during the turn counts as unread.
 //!
+//! Claude also plays turns nobody asked for, about its background commands. After `--resume`,
+//! one about a command that was cut comes **before** the message of the human is read. Its
+//! `result` line has `origin.kind == "task-notification"` (seen with 2.1.358): it does not
+//! complete the turn while a message is unread.
+//!
 //! Images become stream-json content blocks next to the text:
 //! `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"..."}}`
 //! (the Messages API image block, which the Agent SDK accepts in `message.content`).
@@ -145,7 +150,7 @@ use crate::{
     PermissionDecision, SessionSpec, UserMessage,
 };
 use capabilities::skills_root;
-use control::{Answer, Control, control_response, is_result};
+use control::{Answer, Control, control_response, is_own_turn, is_result};
 
 pub(crate) use account::home_dir;
 pub use account::{ClaudeAccount, SignIn, SignInProgress};
@@ -676,6 +681,12 @@ impl HarnessSession for ClaudeSession {
                             continue;
                         }
                         self.session_id = Some(session_id.clone());
+                    }
+                    // Claude has yet to read a message: the turn of that one comes next.
+                    HarnessEvent::TurnCompleted { .. }
+                        if self.sent > self.acked && is_own_turn(&line) =>
+                    {
+                        continue;
                     }
                     HarnessEvent::TurnCompleted { .. } if self.may_start_another_turn() => {
                         self.held = Some(event);

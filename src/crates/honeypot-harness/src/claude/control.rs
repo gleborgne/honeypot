@@ -162,6 +162,13 @@ pub(super) fn is_result(line: &str) -> bool {
             .is_ok_and(|v| v.get("type").and_then(Value::as_str) == Some("result"))
 }
 
+/// Whether the `result` line ends a turn Claude started itself, about a background command.
+pub(super) fn is_own_turn(line: &str) -> bool {
+    serde_json::from_str::<Value>(line.trim()).is_ok_and(|v| {
+        v.pointer("/origin/kind").and_then(Value::as_str) == Some("task-notification")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

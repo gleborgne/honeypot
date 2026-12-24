@@ -355,6 +355,46 @@ async fn a_merged_mid_turn_message_ends_the_turn_after_the_grace() {
     session.stop().await.expect("stop");
 }
 
+/// What Claude prints when it resumes a session whose background command was cut: a turn of its
+/// own about that command, then the one of the human.
+fn after_a_cut_command(own_words: Option<&str>) -> String {
+    let init = json!({"type": "system", "subtype": "init", "session_id": "s1"});
+    let words = own_words.map(|text| {
+        json!({"type": "assistant", "parent_tool_use_id": null, "session_id": "s1",
+            "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}})
+    });
+    let own_end = json!({"type": "result", "subtype": "success", "is_error": false,
+        "num_turns": 0, "session_id": "s1", "origin": {"kind": "task-notification"}});
+    let read = json!({"type": "user", "message": {"role": "user", "content": "first"},
+        "parent_tool_use_id": null, "session_id": "s1", "isReplay": true});
+    let mut script = String::new();
+    let lines = [
+        Some(init.clone()),
+        words,
+        Some(own_end),
+        Some(init),
+        Some(read),
+    ];
+    for line in lines.into_iter().flatten() {
+        script.push_str(&format!("{line}\n"));
+    }
+    script + SECOND_TURN
+}
+
+#[tokio::test]
+async fn a_turn_about_a_background_command_does_not_end_the_one_of_the_human() {
+    for own_words in [None, Some("The command was cut.")] {
+        let env = Env::new(&after_a_cut_command(own_words));
+        let harness = harness_with_grace(Duration::from_secs(20));
+        let mut session = harness.start(env.spec()).await.expect("start");
+        session.send("first".into()).await.expect("send");
+        let events = drain(session.as_mut()).await;
+        assert!(said(&events, "Second answer."), "{events:?}");
+        assert_eq!(completions(&events), 1, "{events:?}");
+        session.stop().await.expect("stop");
+    }
+}
+
 #[tokio::test]
 async fn missing_binary_is_a_spawn_error() {
     let env = Env::new("");

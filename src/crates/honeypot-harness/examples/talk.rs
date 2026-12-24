@@ -18,6 +18,7 @@
 use std::time::Duration;
 
 use honeypot_harness::acp_agent::AcpAgentHarness;
+use honeypot_harness::claude::ClaudeHarness;
 use honeypot_harness::opencode::OpencodeHarness;
 use honeypot_harness::pi::PiHarness;
 use honeypot_harness::{
@@ -76,6 +77,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (session_dir, allow) = (arg("session dir")?, arg("answer")? == "allow");
     let lines: Vec<String> = args.collect();
     let harness: Box<dyn Harness> = match kind.as_str() {
+        "claude" => Box::new(ClaudeHarness::default()),
         "opencode" => Box::new(OpencodeHarness::new()),
         "pi" => Box::new(PiHarness::new()),
         "acp" => Box::new(AcpAgentHarness::new()),
