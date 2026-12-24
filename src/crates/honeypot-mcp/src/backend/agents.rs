@@ -36,7 +36,8 @@ pub struct SpawnAgentRequest {
     /// `list_agents`. The model of the profile is then forgotten: give `model` too.
     #[serde(default)]
     pub harness: Option<HarnessKind>,
-    /// Model, by the name its harness gives it, when it must not be that of the profile.
+    /// Model, by the name its harness gives it (`models_of` in `list_agents`), when it must not
+    /// be that of the profile.
     #[serde(default)]
     pub model: Option<String>,
     /// Effort level, by the name its harness gives it (e.g. `high`).

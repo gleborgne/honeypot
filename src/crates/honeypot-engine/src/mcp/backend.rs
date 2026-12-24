@@ -280,14 +280,19 @@ impl ToolBackend for McpBackend {
     async fn list_agents(
         &self,
         caller: &CallerIdentity,
-        _req: ListAgentsRequest,
+        req: ListAgentsRequest,
     ) -> ToolResult<ListAgentsResponse> {
-        match self.call(caller, ToolRequest::ListAgents).await? {
+        let request = ToolRequest::ListAgents {
+            models_of: req.models_of,
+        };
+        match self.call(caller, request).await? {
             ToolResponse::Agents {
                 agents,
                 available,
                 harnesses,
+                models,
             } => Ok(ListAgentsResponse {
+                models,
                 available_profiles: available
                     .into_iter()
                     .map(|p| AgentProfile {

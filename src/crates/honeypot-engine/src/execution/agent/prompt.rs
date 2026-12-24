@@ -25,7 +25,8 @@ fn other_agents_note(crew: &Crew) -> String {
     if !crew.recipe {
         out.push_str(
             " For an agent of another brand or model (GPT, Gemini…), give `harness` and `model`: \
-             `list_agents` says what exists here.",
+             `list_agents` says what exists here, and the exact names of the models with \
+             `models_of`.",
         );
     }
     out.push_str(

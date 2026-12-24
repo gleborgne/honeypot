@@ -56,6 +56,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
+use honeypot_core::models::HarnessModels;
 pub use honeypot_core::{
     BackgroundCommand, BackgroundKind, BackgroundStatus, ContextUse, LimitReport, McpServer,
     McpTransport, PlanStatus, PlanStep, SessionControls, SlashCommand, ToolSelection,
@@ -337,6 +338,16 @@ pub trait Harness: Send + Sync {
     /// What the human can do with its sessions.
     fn controls(&self) -> SessionControls {
         SessionControls::default()
+    }
+
+    /// Can its sessions start on this machine? Only looks for its command.
+    fn is_installed(&self) -> bool {
+        models::is_installed(self.kind())
+    }
+
+    /// The models it offers on this machine. Never an LLM call.
+    async fn models(&self) -> Result<HarnessModels, models::ListError> {
+        models::list(self.kind()).await
     }
 
     async fn start(&self, spec: SessionSpec) -> Result<Box<dyn HarnessSession>, HarnessError>;

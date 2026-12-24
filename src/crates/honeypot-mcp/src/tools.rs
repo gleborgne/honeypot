@@ -140,7 +140,7 @@ pub fn catalogue() -> Vec<ToolSpec> {
             "list_agents",
             "List the agents of this execution (role, status, who created whom), the profiles you \
              can create agents from, with their harness and model, and the harnesses you can \
-             choose instead.",
+             choose instead. `models_of` adds the models of one harness.",
         ),
         spec::<ClaimFileRequest>(
             "claim_file",

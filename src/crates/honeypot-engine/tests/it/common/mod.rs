@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use honeypot_config::ResolvedOrchestration;
+use honeypot_core::models::{HarnessModels, ModelInfo};
 use honeypot_core::{
     EventEnvelope, ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, HarnessKind,
     HumanRequestKind, ProjectId, Projection, RequestId, SessionControls, SlashCommand,
@@ -20,6 +21,7 @@ use honeypot_engine::{
     StartRequest, TaskSpec, WorkspaceMode,
 };
 use honeypot_harness::fake::{FakeHarness, FakeScript};
+use honeypot_harness::models::ListError;
 use honeypot_harness::{
     Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, MidTurn, PermissionDecision,
     SessionSpec, UserMessage,
@@ -125,6 +127,24 @@ impl Harness for Router {
 
     fn controls(&self) -> SessionControls {
         SessionControls::ALL
+    }
+
+    /// Never what the machine of the test has.
+    fn is_installed(&self) -> bool {
+        self.kind != HarnessKind::Pi
+    }
+
+    async fn models(&self) -> Result<HarnessModels, ListError> {
+        let model = ModelInfo {
+            id: format!("{}-large", self.kind),
+            name: "Large".into(),
+            full_id: None,
+            efforts: Some(vec!["low".into(), "high".into()]),
+        };
+        Ok(HarnessModels {
+            default: Some(model.clone()),
+            models: vec![model],
+        })
     }
 
     async fn commands(&self, spec: SessionSpec) -> Result<Vec<SlashCommand>, HarnessError> {
@@ -297,10 +317,13 @@ impl Fixture {
         Self::custom_in(data, agents, orchestrations, |layout, router, git_host| {
             let mut harnesses = HarnessRegistry::new();
             harnesses.register_bridged(HarnessKind::Fake, Arc::new(router.clone()));
-            harnesses.register_bridged(
+            for kind in [
                 HarnessKind::Codex,
-                Arc::new(router.with_kind(HarnessKind::Codex)),
-            );
+                HarnessKind::Antigravity,
+                HarnessKind::Pi,
+            ] {
+                harnesses.register_bridged(kind, Arc::new(router.with_kind(kind)));
+            }
             let mut limits = honeypot_engine::scheduler::SchedulerLimits::default();
             if let Some(total) = total_slots {
                 limits = limits.with_total(total);

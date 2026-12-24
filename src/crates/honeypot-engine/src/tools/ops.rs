@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use honeypot_core::{ExecutionEvent, HumanRequestKind, Progress, TaskUpdate};
+use honeypot_core::models::HarnessModels;
+use honeypot_core::{ExecutionEvent, HarnessKind, HumanRequestKind, Progress, TaskUpdate};
 
 use crate::artifacts::{ArtifactScope, VERDICT, is_reserved};
 use crate::checks::run_locked_check;
@@ -314,24 +315,32 @@ async fn run(
             let messages = ctx.take_mail(&me.id);
             Ok(ToolResponse::Messages { messages })
         }
-        ToolRequest::ListAgents => Ok(ToolResponse::Agents {
-            agents: ctx.agents(),
-            available: caller
-                .crew
-                .allowed
-                .iter()
-                .map(|a| ProfileInfo {
-                    name: a.name.clone(),
-                    harness: a.harness,
-                    model: a.model.clone(),
-                })
-                .collect(),
-            harnesses: if caller.crew.recipe || caller.crew.allowed.is_empty() {
+        ToolRequest::ListAgents { models_of } => {
+            let harnesses = if caller.crew.recipe || caller.crew.allowed.is_empty() {
                 Vec::new()
             } else {
                 ctx.services.harnesses.choices()
-            },
-        }),
+            };
+            let models = match models_of {
+                Some(kind) => Some(models_of_harness(ctx, &harnesses, kind).await?),
+                None => None,
+            };
+            Ok(ToolResponse::Agents {
+                agents: ctx.agents(),
+                models,
+                harnesses,
+                available: caller
+                    .crew
+                    .allowed
+                    .iter()
+                    .map(|a| ProfileInfo {
+                        name: a.name.clone(),
+                        harness: a.harness,
+                        model: a.model.clone(),
+                    })
+                    .collect(),
+            })
+        }
         ToolRequest::ClaimFile { path } => Ok(ToolResponse::Claimed {
             also_claimed_by: ctx.claim(&path, &me.id),
         }),
@@ -664,5 +673,25 @@ fn write_artifact(
         path: written.display().to_string(),
         document,
         warning,
+    })
+}
+
+/// The models of one of the `harnesses` the caller may choose.
+async fn models_of_harness(
+    ctx: &ExecutionCtx,
+    harnesses: &[HarnessKind],
+    kind: HarnessKind,
+) -> Result<HarnessModels, ToolError> {
+    let harness = ctx.services.harnesses.get(kind);
+    let Some(harness) = harness.filter(|_| harnesses.contains(&kind)) else {
+        return Err(ToolError::invalid(format!(
+            "you cannot choose `{kind}` for an agent"
+        )));
+    };
+    harness.models().await.map_err(|e| {
+        ToolError::new(
+            ToolErrorCode::Internal,
+            format!("`{kind}` did not give its models: {e}. Without `model`, it takes its own"),
+        )
     })
 }

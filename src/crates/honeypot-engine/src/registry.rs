@@ -71,14 +71,14 @@ impl HarnessRegistry {
         kinds
     }
 
-    /// The harnesses an agent may choose for the agents it creates. One of kind `acp` needs a
-    /// command, which only a profile gives.
+    /// The harnesses an agent may choose for the agents it creates: those of this machine. One
+    /// of kind `acp` needs a command, which only a profile gives.
     pub fn choices(&self) -> Vec<HarnessKind> {
         let mut kinds: Vec<HarnessKind> = self
             .entries
-            .keys()
-            .copied()
-            .filter(|kind| *kind != HarnessKind::Acp)
+            .iter()
+            .filter(|(kind, e)| **kind != HarnessKind::Acp && e.harness.is_installed())
+            .map(|(kind, _)| *kind)
             .collect();
         kinds.sort_by_key(ToString::to_string);
         kinds

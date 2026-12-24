@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use honeypot_core::models::HarnessModels;
 use honeypot_core::{HarnessKind, HumanAnswer, PermissionDecision};
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +72,9 @@ pub enum ToolResponse {
         /// Harnesses it can choose instead of that of the profile. Empty: it cannot choose.
         #[serde(default)]
         harnesses: Vec<HarnessKind>,
+        /// What the harness it asked about offers.
+        #[serde(default)]
+        models: Option<HarnessModels>,
     },
     Claimed {
         /// Other agents that announced the same file (indicative, not a lock).

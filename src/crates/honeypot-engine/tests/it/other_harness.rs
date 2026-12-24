@@ -29,6 +29,10 @@ const FULL_ACCESS: &str = "permissions: { edit_files: allow, run_commands: allow
                            delete_files: allow, git_push: allow }";
 
 fn on_codex(key: &str) -> ToolRequest {
+    on(HarnessKind::Codex, "gpt-6", key)
+}
+
+fn on(harness: HarnessKind, model: &str, key: &str) -> ToolRequest {
     ToolRequest::SpawnAgent {
         agent: "helper".into(),
         prompt: "review".into(),
@@ -40,8 +44,8 @@ fn on_codex(key: &str) -> ToolRequest {
         optional: false,
         early_result: false,
         runs_on: RunsOn {
-            harness: Some(HarnessKind::Codex),
-            model: Some("gpt-6".into()),
+            harness: Some(harness),
+            model: Some(model.into()),
             effort: None,
         },
     }
@@ -75,14 +79,22 @@ async fn the_human_agrees_to_another_harness_and_sees_the_agent() {
         available,
         harnesses,
         ..
-    } = tools.call(&caller, ToolRequest::ListAgents).await.unwrap()
+    } = tools
+        .call(&caller, ToolRequest::ListAgents { models_of: None })
+        .await
+        .unwrap()
     else {
         panic!("not a list of agents");
     };
     let helper = available.iter().find(|p| p.name == "helper").unwrap();
     assert_eq!(helper.harness, HarnessKind::Fake);
     assert_eq!(helper.model.as_deref(), Some("opus"));
-    assert_eq!(harnesses, [HarnessKind::Codex, HarnessKind::Fake]);
+    let here = [
+        HarnessKind::Antigravity,
+        HarnessKind::Codex,
+        HarnessKind::Fake,
+    ];
+    assert_eq!(harnesses, here);
 
     // Refused: nothing is created.
     let ask = {
@@ -189,4 +201,68 @@ async fn a_command_that_starts_an_agent_is_denied_unless_a_rule_names_it() {
         f.engine.cancel(&id).await.ok();
         finish(handle).await;
     }
+}
+
+/// Antigravity as well as Codex: the agent reads the names of the models, then chooses one. A
+/// harness that is not on this machine is neither offered nor accepted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_picks_a_model_of_any_installed_harness() {
+    let agents = [("dev", ""), ("helper", "")];
+    let f = Fixture::new(&agents, &[("solo", SOLO)], None);
+    f.router.script("dev", HOLDS);
+    f.router.script("helper", REPORT);
+    let mut rx = f.engine.subscribe();
+    let handle = f.start("solo", WorkspaceMode::CurrentBranch);
+    let id = handle.id().clone();
+    let asked = |e: &ExecutionEvent| match e {
+        ExecutionEvent::PermissionRequested { request, .. } => Some(request.clone()),
+        _ => None,
+    };
+    let held = next_journal(&mut rx, &id, asked).await;
+    let caller = Caller {
+        execution: id.clone(),
+        agent: AgentId::from("dev-1"),
+    };
+    let tools = f.engine.tools();
+    let ask = |kind| ToolRequest::ListAgents {
+        models_of: Some(kind),
+    };
+
+    let answer = tools.call(&caller, ask(HarnessKind::Antigravity)).await;
+    let ToolResponse::Agents {
+        models: Some(models),
+        ..
+    } = answer.unwrap()
+    else {
+        panic!("no models");
+    };
+    let model = &models.models[0].id;
+    assert_eq!(model, "antigravity-large");
+
+    let error = tools.call(&caller, ask(HarnessKind::Pi)).await.unwrap_err();
+    assert_eq!(error.code, ToolErrorCode::InvalidInput, "{error}");
+    let missing = on(HarnessKind::Pi, "any", "missing");
+    let error = tools.call(&caller, missing).await.unwrap_err();
+    assert_eq!(error.code, ToolErrorCode::InvalidInput, "{error}");
+    assert!(error.to_string().contains("antigravity, codex"), "{error}");
+
+    let request = on(HarnessKind::Antigravity, model, "review");
+    let agrees = async {
+        let request = next_journal(&mut rx, &id, asked).await;
+        let once = PermissionDecision::AllowOnce;
+        f.engine.answer_permission(&id, &request, once).unwrap();
+    };
+    let (answer, ()) = tokio::join!(tools.call(&caller, request), agrees);
+    let ToolResponse::Spawned { agent, .. } = answer.unwrap() else {
+        panic!("not created");
+    };
+    f.engine
+        .answer_permission(&id, &held, PermissionDecision::AllowOnce)
+        .unwrap();
+    let state = finish(handle).await;
+    assert_finished(&state, ExecutionStatus::Succeeded);
+    let track = &state.agents[agent.as_str()];
+    assert_eq!(track.harness, Some(HarnessKind::Antigravity));
+    let session = &f.router.sessions_of("helper")[0];
+    assert_eq!(session.spec.model.as_deref(), Some("antigravity-large"));
 }

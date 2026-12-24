@@ -246,13 +246,12 @@ fn admit(ctx: &ExecutionCtx, parent: &AgentId, spec: &SpawnSpec) -> Result<Admis
     let own_harness = agent.harness;
     runs_on::apply(&spec.runs_on, &mut agent, &crew, grant.as_ref()).map_err(ToolError::invalid)?;
     let other_harness = agent.harness != own_harness;
-    let harnesses = &ctx.services.harnesses;
-    if other_harness && harnesses.get(agent.harness).is_none() {
+    let choices = other_harness.then(|| ctx.services.harnesses.choices());
+    if let Some(choices) = choices.filter(|c| !c.contains(&agent.harness)) {
         return Err(ToolError::invalid(format!(
             "no `{}` here; available harnesses: {}",
             agent.harness,
-            harnesses
-                .choices()
+            choices
                 .iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()

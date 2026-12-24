@@ -1,6 +1,6 @@
 //! What a tool call asks for, and the names of the tools.
 
-use honeypot_core::{DocumentKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind};
+use honeypot_core::{DocumentKind, HarnessKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind};
 use serde::{Deserialize, Serialize};
 
 use crate::notes::NoteScope;
@@ -108,7 +108,11 @@ pub enum ToolRequest {
         reply_within: Option<u32>,
     },
     ReadMessages,
-    ListAgents,
+    ListAgents {
+        /// Also say which models this harness offers.
+        #[serde(default)]
+        models_of: Option<HarnessKind>,
+    },
     ClaimFile {
         path: String,
     },
