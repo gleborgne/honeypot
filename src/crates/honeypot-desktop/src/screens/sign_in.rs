@@ -33,6 +33,10 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         shell.sign_in.hidden = false;
         return None;
     }
+    // Nobody misses a tool that no agent uses.
+    if !running && status.waiting_agents == 0 && !used(shell) {
+        return None;
+    }
     // An agent which waits cannot be forgotten.
     if shell.sign_in.hidden && !running && status.waiting_agents == 0 {
         return None;
@@ -56,6 +60,16 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .child(icon(AppIcon::SignIn, ICON))
             .children(content),
     )
+}
+
+/// Does an agent of the root folder run on Claude?
+fn used(shell: &Shell) -> bool {
+    let agents = shell.store.client.agents(None);
+    agents.is_ok_and(|agents| {
+        agents
+            .iter()
+            .any(|agent| agent.harness.eq_ignore_ascii_case(HARNESS))
+    })
 }
 
 fn words(title: SharedString, more: Option<SharedString>) -> AnyElement {

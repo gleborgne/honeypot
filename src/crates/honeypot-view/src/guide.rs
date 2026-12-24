@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use honeypot_client::HarnessHealth;
+use honeypot_core::HarnessKind;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -39,6 +40,15 @@ pub fn ready(health: &[HarnessHealth]) -> Vec<String> {
         .filter(|h| readiness(h) == Readiness::Ready)
         .map(|h| h.harness.clone())
         .collect()
+}
+
+/// Those of `ready` the concierge can run on.
+pub fn for_concierge(ready: &[String]) -> Vec<String> {
+    let able = |harness: &&String| {
+        serde_json::from_value::<HarnessKind>(harness.as_str().into())
+            .is_ok_and(HarnessKind::runs_concierge)
+    };
+    ready.iter().filter(able).cloned().collect()
 }
 
 /// The harness and the model of one of the two agents of the guide.
@@ -211,6 +221,13 @@ mod tests {
             health("opencode", true, None),
         ];
         assert_eq!(ready(&all), ["codex", "opencode"]);
+    }
+
+    #[test]
+    fn the_concierge_is_not_offered_a_harness_that_cannot_run_it() {
+        let ready = ["antigravity".to_owned(), "codex".to_owned()];
+        assert_eq!(for_concierge(&ready), ["codex"]);
+        assert!(for_concierge(&ready[..1]).is_empty());
     }
 
     #[test]

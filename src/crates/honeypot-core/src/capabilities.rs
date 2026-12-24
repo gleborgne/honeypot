@@ -177,6 +177,13 @@ impl HarnessKind {
             Self::Acp => option == AgentOption::McpServers,
         }
     }
+
+    /// Whether the concierge can run on this harness. It reads untrusted text, so it has no
+    /// built-in tool (spec §17): Antigravity does not start without one, and HoneyPot cannot
+    /// take them away from an ACP agent.
+    pub fn runs_concierge(self) -> bool {
+        !matches!(self, Self::Antigravity | Self::Acp)
+    }
 }
 
 /// The built-in tools HoneyPot can give an Antigravity agent. None of them delegates to
@@ -320,6 +327,7 @@ mod tests {
         }
         assert!(!kind.supports(AgentOption::Skills));
         assert!(!kind.supports(AgentOption::NoUserSettings));
+        assert!(!kind.runs_concierge() && HarnessKind::Claude.runs_concierge());
 
         assert_eq!(antigravity_tool("Bash"), Some("run_command"));
         assert_eq!(antigravity_tool("edit_file"), Some("edit_file"));

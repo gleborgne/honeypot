@@ -382,6 +382,7 @@ the wheel moves the page.
 
 | Screen | Purpose | Mockup |
 |---|---|---|
+| First-launch guide | Welcome, agents, folder, projects, tastes, first task | none |
 | Board | Every task, decisions first | none (`Kanban.dc.html` is superseded) |
 | Projects | Tree of the groups, projects and tasks | none |
 | Thread | Conversation, agents, description and documents of one task | none |
@@ -397,6 +398,25 @@ the wheel moves the page.
 
 The mockups predate the Identity, Navigation, Board and Thread sections above. Where they
 disagree, this file wins.
+
+## First-launch guide
+
+It opens when the machine has no root folder. "See the first-launch guide again", in the configuration,
+opens it later. Five numbered steps follow the welcome page: agents, folder, projects, tastes,
+first task.
+
+- **Honey is allowed here, and only here.** The welcome page and the column of the steps wear the
+  colors of the logo (`honey-*`): nothing waits for the person yet, so honey cannot be mistaken
+  for "your turn". The buttons stay `text`, never honey.
+- **The comb fills up.** Each finished step gets a honey cell with a check, and what was chosen
+  is written under its name.
+- **Every step after the folder can be skipped**, and nothing found on the computer is added
+  before the person says so.
+- **Only what can work is offered.** The lists hold the tools that are installed and signed in;
+  the concierge's list leaves out those that cannot run it.
+- Demos: `--mock --screen onboarding`, and `onboarding-…` with `tools-found`, `tools-missing`,
+  `installing`, `sign-in`, `setup-failed`, `root`, `root-existing`, `projects`, `projects-none`,
+  `tastes`, `ready`, `ready-none`, `again`.
 
 ## Themes
 
@@ -456,6 +476,9 @@ The values are those of the light theme; `palette.rs` has the dark ones beside t
 | `accent` | `#E9A422` | Human gates, "your turn" items (user can pick `#3E7BFA` or `#2F7D4F`) |
 | `accent-soft` | accent + `33` alpha | "Next decision" callout |
 | `link` / `link-hover` | `#7A4B00` / `#4F3000` | Links, HoneyPot MCP tool lines |
+| `honey`, `honey-deep`, `honey-end` | `#F8B806`, `#F59709`, `#F58207` | Gradient of the logo: welcome page and finished steps of the guide |
+| `honey-page`, `honey-cell`, `honey-line`, `honey-edge`, `honey-drop` | `#FEF7E4`, `#FBEBC2`, `#E6D6A8`, `#D9C48F`, `#FFFBF0` | Column of the steps, empty cells, their lines, the drop zone |
+| `honey-logo`, `honey-full`, `honey-ready` | `#FFFDF6`, `#FFE9B0`, `#2F7D4F` | Cells of the welcome page; the same in both themes |
 | `running` | `#3E7BFA` | Running step border/icon; bg `#EEF4FF` |
 | `write` | `#2F5FC4` | "Writes" log lines and agent status |
 | `success` | `#2F7D4F` | Done steps, "running fine" dot; chip bg `#E3F1E8`, chip text `#1F5A37` |

@@ -56,11 +56,11 @@ To jump straight to a review, quit the demo and run
 For real tasks, install Git 2.38 or later and sign in to a coding agent CLI such as
 Claude Code or Codex. Ubuntu 22.04 ships an older Git.
 
-1. Launch HoneyPot without `--mock`. Create a **root folder** for your configuration
-   and add a local Git repository as a project.
-2. Check `agents/dev.yaml` in that folder. The starter agent uses Claude Code.
-   For Codex, set `harness: codex` and remove the `model: sonnet` line to use its default
-   model. Keep the agent name `dev`.
+1. Launch HoneyPot without `--mock`. The start guide finds your coding agents, creates a
+   **root folder** for your configuration and offers the folders where you already used an
+   agent as projects.
+2. To change the starter agent later, edit `agents/dev.yaml` in that folder or use the
+   configuration of the app. Keep the agent name `dev`.
 3. Create a small task with a clear success criterion. For example, in a project with
    login tests, try “Add a test that verifies an expired session redirects to sign-in.”
 4. Choose `dev-review` and **Separate worktree** to keep your current checkout free.

@@ -4,7 +4,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::header::logo;
-use super::{Step, agents, is_running, leave, root_folder, tastes};
+use super::{Step, agents, error_line, is_running, leave, root_folder, tastes};
 use crate::app::Shell;
 use crate::window_bar::{SLIM, bar, still};
 use honeypot_ui::components::*;
@@ -53,6 +53,13 @@ pub(super) fn frame(
                 .on_click(cx.listener(|shell, _, window, cx| leave(shell, window, cx))),
         )
     });
+    // Before the folder is set there is no service: its silence is no problem to show.
+    let problem = if is_running(shell) {
+        crate::app::banner::render(&shell.store, cx)
+    } else {
+        let refused = shell.store.error.as_ref();
+        refused.map(|problem| error_line(problem.text.clone()).mx_4())
+    };
     let top = div()
         .flex()
         .items_center()
@@ -104,7 +111,7 @@ pub(super) fn frame(
         .flex()
         .flex_col()
         .child(bar(SLIM, top))
-        .children(crate::app::banner::render(&shell.store, cx))
+        .children(problem)
         .child(
             div()
                 .flex_1()

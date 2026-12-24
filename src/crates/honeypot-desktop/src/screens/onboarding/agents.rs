@@ -62,18 +62,19 @@ fn ready() -> Option<Vec<String>> {
 
 fn fill(shell: &mut Shell) {
     let Some(ready) = ready() else { return };
+    let able = guide::for_concierge(&ready);
     let choices = &mut shell.startup.agents;
     // The files of a running root folder decide, even for an agent that cannot work now.
     if choices.before.is_some() {
         if choices.concierge.is_none() {
-            choices.concierge = ready.first().map(|h| Engine::concierge(h));
+            choices.concierge = able.first().map(|h| Engine::concierge(h));
         }
         return;
     }
     choices.main = kept_or_first(choices.main.take(), &ready, Engine::main);
     let follows = choices.main.as_ref().map(|m| Engine::concierge(&m.harness));
     let current = choices.concierge.take().filter(|_| choices.touched);
-    choices.concierge = kept_or_first(current.or(follows), &ready, Engine::concierge);
+    choices.concierge = kept_or_first(current.or(follows), &able, Engine::concierge);
 }
 
 /// The agents of the new root folder, and whether the concierge works. `None`: the person did not
@@ -102,7 +103,7 @@ pub(super) fn summary(shell: &Shell) -> Option<SharedString> {
         return None;
     }
     let main = choices.main.as_ref()?;
-    let key = if choices.concierge_off {
+    let key = if choices.concierge_off || choices.concierge.is_none() {
         "ui.guide.agents.summary_off"
     } else {
         "ui.guide.agents.summary_on"
@@ -313,17 +314,17 @@ pub(super) fn render(
             .main
             .clone()
             .map(|engine| main_card(shell, &engine, cx));
-        let concierge = choices
-            .concierge
-            .clone()
-            .map(|engine| concierge_card(shell, &engine, cx));
+        let concierge = match choices.concierge.clone() {
+            Some(engine) => concierge_card(shell, &engine, cx),
+            None => no_concierge(),
+        };
         content = content.child(
             div()
                 .flex()
                 .flex_wrap()
                 .gap_4()
                 .children(main)
-                .children(concierge),
+                .child(concierge),
         );
     } else if none {
         content = content.child(note(AppIcon::Info, tr("ui.guide.agents.then")));
@@ -381,6 +382,13 @@ fn main_card(shell: &Shell, engine: &Engine, cx: &mut Context<Shell>) -> Div {
     role_card(AppIcon::FormatCode, tr("ui.guide.agents.main"), None)
         .child(muted(tr("ui.guide.agents.main_help")))
         .child(engine_row(tool_select(shell, engine, true, cx), models))
+}
+
+/// None of the agents that are ready can be the concierge.
+fn no_concierge() -> Div {
+    role_card(AppIcon::Concierge, tr("ui.guide.agents.concierge"), None)
+        .child(muted(tr("ui.guide.agents.concierge_help")))
+        .child(muted(tr("ui.guide.agents.concierge_none")))
 }
 
 fn concierge_card(shell: &Shell, engine: &Engine, cx: &mut Context<Shell>) -> Div {
@@ -456,7 +464,13 @@ fn tool_select(shell: &Shell, engine: &Engine, main: bool, cx: &mut Context<Shel
         .on_click(cx.listener(move |shell, _, _, cx| pickers::toggle(shell, menu, cx)));
     let list = open.then(|| {
         let mut list = menu_box("guide-tools");
-        for harness in ready().unwrap_or_default() {
+        let ready = ready().unwrap_or_default();
+        let offered = if main {
+            ready
+        } else {
+            guide::for_concierge(&ready)
+        };
+        for harness in offered {
             let row = menu_row(
                 format!("guide-tool-{harness}"),
                 harness_check::label(&harness).to_owned(),

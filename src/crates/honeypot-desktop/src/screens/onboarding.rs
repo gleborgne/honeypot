@@ -170,6 +170,7 @@ fn leave(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
 
 fn go(shell: &mut Shell, step: Step, cx: &mut Context<Shell>) {
     shell.startup.step = step;
+    shell.store.error = None;
     shell.open_menu = None;
     cx.notify();
 }
