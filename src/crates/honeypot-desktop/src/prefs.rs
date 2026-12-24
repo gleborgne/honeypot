@@ -10,6 +10,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use honeypot_view::appearance::Appearance;
 use honeypot_view::board::Group;
+use honeypot_view::dependents::Sort;
 use honeypot_view::thread::{ReadingWidth, Side};
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +49,8 @@ struct Prefs {
     groups_folded: Vec<bool>,
     /// The lines of the Projects view the human folded or unfolded, by `Node::key`.
     tree_open: BTreeMap<String, bool>,
+    /// The order of the tasks that wait for the human.
+    your_turn_sort: Sort,
 }
 
 impl Default for Prefs {
@@ -70,6 +73,7 @@ impl Default for Prefs {
             last_seen: Vec::new(),
             groups_folded: Vec::new(),
             tree_open: BTreeMap::new(),
+            your_turn_sort: Sort::default(),
         }
     }
 }
@@ -295,6 +299,19 @@ pub fn set_reading_width(width: ReadingWidth) {
     let mut st = state();
     load(&mut st);
     st.prefs.reading_width = width;
+    save(&st);
+}
+
+pub fn your_turn_sort() -> Sort {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.your_turn_sort
+}
+
+pub fn set_your_turn_sort(sort: Sort) {
+    let mut st = state();
+    load(&mut st);
+    st.prefs.your_turn_sort = sort;
     save(&st);
 }
 

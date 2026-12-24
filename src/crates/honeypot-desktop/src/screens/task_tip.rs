@@ -147,7 +147,7 @@ fn beside(row: &Row, shell: &Shell, cx: &mut Context<Shell>) -> Div {
             .gap_2()
             .pt_1()
             .when(row.group == Group::YourTurn, |bar| {
-                bar.children(card_actions(row, cx))
+                bar.children(card_actions(shell, row, cx))
             })
             .children(point)
     });

@@ -536,14 +536,7 @@ fn question(
             .flex_shrink_1()
             .whitespace_normal()
             .on_click(cx.listener(move |this, _, window, cx| {
-                decisions::answer(
-                    this,
-                    &request,
-                    Answer::Reply(reply.clone()),
-                    None,
-                    window,
-                    cx,
-                );
+                decisions::answer(this, &request, Answer::Reply(reply.clone()), window, cx);
             })),
         );
     }

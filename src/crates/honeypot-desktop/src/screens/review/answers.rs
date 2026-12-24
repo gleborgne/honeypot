@@ -5,6 +5,8 @@ use honeypot_core::{RequestId, TaskId};
 
 use crate::app::Shell;
 use crate::editor;
+use crate::screens::decision_queue;
+use crate::screens::decisions::sending;
 use honeypot_client::*;
 use honeypot_ui::i18n::{tr, trf};
 use honeypot_view::viewmodel;
@@ -45,15 +47,38 @@ pub(super) fn decide(
         return;
     }
     let comment = (!comment.is_empty()).then_some(comment);
-    let answered = task.clone();
+    let words = match &answer {
+        Answer::Approve => tr("ui.review.quick.approve"),
+        _ => comment.clone().unwrap_or_default().into(),
+    };
+    if !sending::start(shell, request.as_str(), words) {
+        return;
+    }
+    let (answered, id) = (task.clone(), request.to_string());
     // Refused by the service, the message and the comments are still there.
     shell.call(
         window,
         cx,
-        move |client| client.answer(&request, AnswerRequest { answer, comment }),
-        move |this, _, window, cx| this.review.forget(&answered, window, cx),
+        move |client| Ok(client.answer(&request, AnswerRequest { answer, comment })),
+        move |this, result, window, cx| {
+            let error = result.err();
+            sending::finish(this, &id, error.as_ref(), window, cx);
+            match error {
+                None => this.review.forget(&answered, window, cx),
+                Some(_) if decision_queue::shows(this, &id) => {}
+                Some(error) => _ = this.store.acted::<()>(Err(error)),
+            }
+        },
     );
-    shell.open_task(&task, window, cx);
+    back_to_work(shell, &task, window, cx);
+}
+
+/// Where the human was before the review: in the decision queue, or on the task.
+fn back_to_work(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+    let request = pending_request(shell, task);
+    if !request.is_some_and(|id| decision_queue::return_from(shell, id.as_str(), window, cx)) {
+        shell.open_task(task, window, cx);
+    }
 }
 
 /// "Ask for changes": the first press opens the message field right in the action bar, filled

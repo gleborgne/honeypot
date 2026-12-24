@@ -12,6 +12,7 @@ pub mod cockpit;
 pub mod concierge;
 pub mod config;
 pub mod conversation;
+pub mod decision_queue;
 pub mod decisions;
 pub mod delete_task;
 pub mod description;

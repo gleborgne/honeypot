@@ -3,7 +3,10 @@
 use gpui_kit::*;
 
 use super::{Route, Shell};
-use crate::screens::{agents, concierge, global_settings, orchestrations, settings};
+use crate::screens::decisions::sending;
+use crate::screens::{
+    agents, concierge, decision_queue, global_settings, orchestrations, settings,
+};
 use crate::service_process::ServiceState;
 use honeypot_client::*;
 
@@ -54,6 +57,8 @@ impl Shell {
     /// being typed is kept.
     pub fn reload_live(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.store.refresh();
+        decision_queue::sync(self);
+        sending::prune(self);
         self.cockpit.reload(&mut self.store);
         if self.new_task.is_open() {
             self.new_task.fill(&self.store);
@@ -72,6 +77,7 @@ impl Shell {
             }
             Route::Projects if self.settings.dialog => settings::refresh(self, window, cx),
             Route::Board
+            | Route::Decisions
             | Route::Projects
             | Route::GlobalSettings
             | Route::Shortcuts

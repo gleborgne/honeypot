@@ -247,11 +247,15 @@ fn go_back(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     }
 }
 
-fn back_button(cx: &mut Context<Shell>) -> Stateful<Div> {
+fn back_button(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let label = match shell.review.from {
+        Some(Route::Decisions) => "ui.queue.back",
+        _ => "ui.review.back",
+    };
     square_button(
         "review-back",
         AppIcon::Back,
-        vec![tr("ui.review.back")],
+        vec![tr(label)],
         SquareKind::Outline,
     )
     .on_click(cx.listener(|this, _, window, cx| go_back(this, window, cx)))
@@ -264,7 +268,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
             .size_full()
             .flex()
             .flex_col()
-            .child(div().flex().p_5().child(back_button(cx)))
+            .child(div().flex().p_5().child(back_button(shell, cx)))
             .child(empty_state_icon(AppIcon::Diff, tr("ui.review.none")))
             .into_any_element();
     };
@@ -392,7 +396,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .flex()
                 .items_start()
                 .gap_3()
-                .child(back_button(cx))
+                .child(back_button(shell, cx))
                 .child(
                     div()
                         .flex()

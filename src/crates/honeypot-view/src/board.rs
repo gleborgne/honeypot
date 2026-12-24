@@ -5,6 +5,7 @@
 use honeypot_core::{ExecutionStatus, KanbanColumn, TaskId};
 use jiff::Timestamp;
 
+use crate::decision_queue::requests_of;
 use crate::request_summary::{irreversible, permission_sentence};
 use crate::viewmodel::{self, TaskState};
 use honeypot_client::board::{BoardTask, TaskProgress};
@@ -245,12 +246,7 @@ fn row(
         false => TaskState::of_status(task.status, waiting_slot.is_some()),
     };
     let asked: Vec<&Decision> = inbox.iter().filter(|d| d.task == task.id).collect();
-    let mut yours: Vec<&Decision> = asked
-        .iter()
-        .copied()
-        .filter(|d| needs_you(d, now))
-        .collect();
-    yours.sort_by_key(|d| (!d.overdue, std::cmp::Reverse(d.minutes_ago)));
+    let yours = requests_of(&task.id, inbox, now);
     let stall = viewmodel::stalls_sentence(&asked);
     let held = asked
         .iter()

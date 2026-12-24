@@ -46,6 +46,9 @@
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the
 //!   agent reviewer asks for changes, the message field open).
+//! - One request at a time: `queue` (the first one), `queue-permission`, `queue-question`,
+//!   `queue-failure`, `queue-stopped` (what is on screen), `queue-sending`, `queue-failed`,
+//!   `queue-elsewhere` (what became of the answer), `queue-new`, `queue-end`.
 //! - Appearance: `appearance`, `appearance-themes` (two imported themes and a broken file).
 //! - Project page: `project`, `project-yaml`, `project-learned` (scrolled to the learned
 //!   permissions), `project-revoke`, `project-delete`, `project-delete-busy`, `project-guard`.

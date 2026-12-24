@@ -9,6 +9,8 @@ pub mod branches;
 pub mod catalog_draft;
 pub mod chat_layout;
 pub mod concierge;
+pub mod decision_queue;
+pub mod dependents;
 pub mod dropped_folder;
 pub mod engine_choice;
 pub mod explorer;

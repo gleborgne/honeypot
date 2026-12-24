@@ -4,8 +4,10 @@ use super::{
     description::{self, Incoming},
     launch::LaunchDialog,
 };
-use crate::app::Shell;
+use crate::app::{Route, Shell};
 use crate::prefs;
+use crate::screens::decision_queue;
+use crate::screens::decisions::sending;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::*;
 use honeypot_client::board::BoardTask;
@@ -370,20 +372,35 @@ fn submit(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     if let Some(request) = batch.request.clone() {
         let comment = batch.comment.clone();
         let id = task.clone();
-        st.busy = true;
+        let sent = request.to_string();
+        let words = tr("ui.review.send_changes");
+        if !sending::start(shell, &sent, words) {
+            return;
+        }
+        shell.points.busy = true;
         description::spawn(
             shell,
             window,
             cx,
             move |client| client.review_points(&id, &request, &ids, &comment),
             move |shell, result, w, cx| {
+                let ours = decision_queue::holds(shell, &sent);
                 let st = &mut shell.points;
                 st.busy = false;
                 st.batch = None;
                 if result.is_ok() {
+                    // Before the queue moves on: it leaves the keyboard to an open dialog.
+                    st.close();
+                }
+                sending::finish(shell, &sent, result.as_ref().err(), w, cx);
+                let st = &mut shell.points;
+                if result.is_ok() {
                     shell.review.forget(&task, w, cx);
                     st.excluded.remove(&task);
-                    st.close();
+                    if ours && matches!(shell.route, Route::Review(_)) {
+                        shell.review.from = None;
+                        shell.go(Route::Decisions, w, cx);
+                    }
                 } else {
                     st.error = Some(tr(
                         if matches!(result,Err(honeypot_client::ClientError::Api{code,..}) if code=="review_stops")

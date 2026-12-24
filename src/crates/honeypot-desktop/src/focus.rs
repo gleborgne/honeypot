@@ -34,6 +34,7 @@ pub fn claim_focus(
         &shell.cockpit.focus,
         &shell.thread.focus,
         &shell.review.focus,
+        &shell.queue.heading,
     ];
     let stale = window
         .focused(cx)

@@ -19,6 +19,7 @@ use honeypot_ui::theme::{self, c};
 use honeypot_view::viewmodel::{self, Always, Choice, DecisionKind};
 
 mod permission;
+pub mod sending;
 mod stuck;
 
 pub use stuck::alerts_card;
@@ -31,9 +32,27 @@ pub struct DecisionsState {
     unfolded: HashSet<String>,
     /// The folder picked for "Always", by request. None: only the file asked.
     folders: HashMap<String, String>,
+    /// The answers given and what became of them, by request (or by task, for a stopped run).
+    sent: HashMap<String, sending::Sent>,
 }
 
 impl DecisionsState {
+    pub fn forget_sent(&mut self, id: &str) {
+        self.sent.remove(id);
+    }
+
+    /// Is the keyboard in the reply of a request?
+    pub fn is_typing(&self, window: &Window, cx: &App) -> bool {
+        let mut replies = self.replies.values();
+        replies.any(|input| input.focus_handle(cx).is_focused(window))
+    }
+
+    /// The words typed for this request, when there are some.
+    pub fn draft(&self, id: &str, cx: &App) -> Option<Entity<InputState>> {
+        let input = self.replies.get(id)?;
+        (!input.read(cx).value().trim().is_empty()).then(|| input.clone())
+    }
+
     fn reply_input(
         &mut self,
         id: &RequestId,
@@ -69,22 +88,21 @@ impl DecisionsState {
     }
 }
 
-/// Sends an answer off the UI thread; the decision leaves the list when the service confirms.
+/// Sends an answer given outside the card of its request. Never twice: see [`sending`].
 pub fn answer(
     shell: &mut Shell,
     id: &RequestId,
     answer: Answer,
-    comment: Option<String>,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let id = id.clone();
-    shell.call(
-        window,
-        cx,
-        move |client| client.answer(&id, AnswerRequest { answer, comment }),
-        |_, _, _, _| {},
-    );
+    let words = match &answer {
+        Answer::Reply(text) => text.clone().into(),
+        Answer::Allow(_) => tr("ui.inbox.permission.once"),
+        Answer::Deny => tr("ui.inbox.permission.no"),
+        _ => SharedString::default(),
+    };
+    sending::send(shell, id, answer, words, window, cx);
 }
 
 /// "Always", for the folder picked on the card when there is one.
@@ -137,11 +155,8 @@ pub fn run_choice(
         Choice::FixIt => {
             // The message is optional: the failure itself goes back to the agents.
             let text = match shell.decisions.replies.get(&id.to_string()) {
-                Some(input) => {
-                    let text = input.read(cx).value().trim().to_string();
-                    input.update(cx, |input, cx| input.set_value("", window, cx));
-                    text
-                }
+                // It stays in its field until the service takes it.
+                Some(input) => input.read(cx).value().trim().to_string(),
                 None => String::new(),
             };
             Answer::Reply(text)
@@ -161,7 +176,11 @@ pub fn run_choice(
             return;
         }
     };
-    answer(shell, id, reply, None, window, cx);
+    let words = match &reply {
+        Answer::Reply(text) if !text.is_empty() => text.clone().into(),
+        _ => choice_label(decision, choice),
+    };
+    sending::send(shell, id, reply, words, window, cx);
 }
 
 pub(crate) fn kind_icon(kind: DecisionKind) -> AppIcon {
@@ -270,8 +289,9 @@ pub fn decision_card(
                 .flex_col()
                 .gap_2()
                 .child(selectable(format!("question-{key}"), text.clone()))
-                .child(choice_row(decision, None, cx))
-                .child(
+                .child(choice_row(shell, decision, None, cx))
+                // One answer at a time: the field comes back, with its words, if it is refused.
+                .children((!sending::is_busy(shell, &key)).then(|| {
                     div()
                         .flex()
                         .gap_2()
@@ -292,13 +312,11 @@ pub fn decision_card(
                                     if text.is_empty() {
                                         return;
                                     }
-                                    reply_input
-                                        .update(cx, |input, cx| input.set_value("", window, cx));
-                                    answer(this, &reply_id, Answer::Reply(text), None, window, cx);
+                                    answer(this, &reply_id, Answer::Reply(text), window, cx);
                                 },
                             )),
-                        ),
-                )
+                        )
+                }))
         }
         DecisionBody::PlanReview {
             plan_file,
@@ -357,7 +375,7 @@ pub fn decision_card(
                 .child(list)
                 .child(section_label(tr("ui.inbox.plan.criteria")))
                 .child(crit)
-                .child(choice_row(decision, None, cx))
+                .child(choice_row(shell, decision, None, cx))
         }
         DecisionBody::DiffReview { summary, files, .. } => div()
             .flex()
@@ -369,7 +387,7 @@ pub fn decision_card(
                 summary.clone(),
             ))
             .child(muted(trn("ui.inbox.diff.files", files)))
-            .child(choice_row(decision, None, cx)),
+            .child(choice_row(shell, decision, None, cx)),
         DecisionBody::StepFailure { agent, error } => {
             // No empty line above the error when the agent is unknown.
             let who = agent
@@ -394,7 +412,7 @@ pub fn decision_card(
                         .child(section_label(tr("ui.inbox.failure.message")))
                         .child(Input::new(&input)),
                 )
-                .child(choice_row(decision, None, cx))
+                .child(choice_row(shell, decision, None, cx))
         }
         // Shown above, in its own form.
         DecisionBody::TaskProposal { .. } => div(),
@@ -587,8 +605,16 @@ fn choice_tips(decision: &Decision, choice: Choice, always: Option<&Always>) -> 
 }
 
 /// The answer buttons of a decision, in the order of [`viewmodel::decision_choices`].
-fn choice_row(decision: &Decision, always: Option<&Always>, cx: &mut Context<Shell>) -> Div {
+fn choice_row(
+    shell: &Shell,
+    decision: &Decision,
+    always: Option<&Always>,
+    cx: &mut Context<Shell>,
+) -> Div {
     let key = decision.id.to_string();
+    if let Some(line) = sending::busy_line(shell, &key) {
+        return line;
+    }
     let mut row = div().flex().flex_wrap().gap_2();
     for (ix, choice) in viewmodel::decision_choices(&decision.body)
         .into_iter()
@@ -611,7 +637,10 @@ fn choice_row(decision: &Decision, always: Option<&Always>, cx: &mut Context<She
                 run_choice(this, &target, choice, window, cx)
             })));
     }
-    row
+    match sending::failed_line(shell, &key) {
+        Some(line) => div().flex().flex_col().gap_2().child(line).child(row),
+        None => row,
+    }
 }
 
 #[cfg(test)]

@@ -138,6 +138,18 @@ const OWN: &[(&str, &str)] = &[
     ("task-waiting", "cockpit"),
     ("task-failed-fix", "cockpit"),
     ("review-changes", "review"),
+    // Work through what waits, one request at a time: its first item, one of each kind, an answer
+    // on its way, refused, too late, a new request, and the end.
+    ("queue", "board"),
+    ("queue-permission", "board"),
+    ("queue-question", "board"),
+    ("queue-failure", "board"),
+    ("queue-stopped", "board"),
+    ("queue-sending", "board"),
+    ("queue-failed", "board"),
+    ("queue-elsewhere", "board"),
+    ("queue-new", "board"),
+    ("queue-end", "board"),
     // Calm task screen: a task not started, the activity summary, the raw log filtered, and
     // the confirmation of "Stop".
     ("task-not-started", "cockpit"),
@@ -292,6 +304,9 @@ pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Contex
         }
         name if name.starts_with("thread-") => {
             crate::screens::thread::demo(shell, name, window, cx)
+        }
+        name if name.starts_with("queue") => {
+            crate::screens::decision_queue::demo(shell, name, window, cx)
         }
         // A task waiting for a permission, and a failed step: their card on the task screen.
         "task-waiting" => shell.open_task(&TaskId::from("t-dates"), window, cx),
