@@ -4,6 +4,7 @@
 
 pub mod appearance;
 pub mod board;
+pub mod board_layout;
 pub mod board_top;
 pub mod branches;
 pub mod catalog_draft;
