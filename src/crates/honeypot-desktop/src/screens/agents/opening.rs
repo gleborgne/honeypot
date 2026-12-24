@@ -1,13 +1,14 @@
 //! Reading the list, opening a file behind the unsaved-changes guard, and the demo states of `--screen`.
 
 use gpui_kit::*;
+use honeypot_core::ProjectId;
 
 use super::form::AgentForm;
 use super::new_delete::{ask_delete, open_new};
 use super::saving::save;
 use super::views::{check_yaml, switch_view, yaml_changed};
 use super::{AgentDoc, source_of};
-use crate::app::Shell;
+use crate::app::{Route, Shell};
 use crate::screens::catalog_kit::*;
 use honeypot_view::catalog_draft::{self as draft, PermissionChoice};
 
@@ -100,6 +101,26 @@ pub(super) fn open(shell: &mut Shell, name: String, window: &mut Window, cx: &mu
             cx.notify();
         },
     );
+}
+
+/// Goes to the page of the agents with this one open. `project`: the one whose folder holds it.
+pub fn open_named(
+    shell: &mut Shell,
+    name: String,
+    project: Option<ProjectId>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    // The page opens the first agent of its list by itself, unless one is already on its way.
+    shell.agents.opening = true;
+    shell.go(Route::Agents, window, cx);
+    if shell.route == Route::Agents && project.is_some() {
+        shell.set_project(project, window, cx);
+    }
+    shell.agents.opening = false;
+    if shell.route == Route::Agents {
+        request(shell, Pending::Open(name), window, cx);
+    }
 }
 
 /// Asks to open another file: behind the guard when the open one has changes.

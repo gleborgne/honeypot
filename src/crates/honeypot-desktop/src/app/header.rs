@@ -200,6 +200,19 @@ impl Shell {
             .child(self.nav(cx))
             .child(div().flex_1())
             .children(self.service_chip(cx))
+            .child(
+                square_button(
+                    "search",
+                    AppIcon::Search,
+                    self.shortcuts.tip("palette", tr("ui.palette.open")),
+                    SquareKind::Ghost,
+                )
+                // The palette gives the keyboard back to where it was.
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    crate::screens::command_palette::open(this, window, cx)
+                })),
+            )
             .child(settings)
             .child(
                 square_button(

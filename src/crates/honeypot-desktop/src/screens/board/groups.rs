@@ -3,7 +3,7 @@
 use gpui_kit::*;
 
 use crate::app::Shell;
-use crate::prefs;
+use crate::screens::task_filter::set_open;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
@@ -22,9 +22,13 @@ pub fn group_color(group: Group) -> theme::Color {
 
 /// "Your turn 3": a click folds or unfolds the group. Folded, the count of what waits for the
 /// human turns amber, so that it is not forgotten.
-pub fn group_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let open = prefs::group_open(group);
-    folding(group, count, cx)
+pub fn group_heading(
+    group: Group,
+    count: usize,
+    open: bool,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    folding(group, count, open, cx)
         .h(px(TALL))
         .pr_2()
         .child(chevron(open))
@@ -34,15 +38,20 @@ pub fn group_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Sta
 
 /// The title of a group in the task list. Only "Your turn" is written large, with its count on
 /// amber: the other titles stay quieter than the tasks under them.
-pub fn list_heading(group: Group, count: usize, cx: &mut Context<Shell>) -> Stateful<Div> {
+pub fn list_heading(
+    group: Group,
+    count: usize,
+    open: bool,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let yours = group == Group::YourTurn;
-    let heading = folding(group, count, cx)
+    let heading = folding(group, count, open, cx)
         .h(px(28.))
         .px_1()
         .child(title(group))
         .child(number(count, yours).text_size(theme::text_meta()))
         .child(div().flex_1())
-        .child(chevron(prefs::group_open(group)));
+        .child(chevron(open));
     if yours {
         heading
     } else {
@@ -82,8 +91,7 @@ fn chevron(open: bool) -> impl IntoElement {
 }
 
 /// The line that folds or unfolds a group, still empty.
-fn folding(group: Group, count: usize, cx: &mut Context<Shell>) -> Stateful<Div> {
-    let open = prefs::group_open(group);
+fn folding(group: Group, count: usize, open: bool, cx: &mut Context<Shell>) -> Stateful<Div> {
     let title = tr(group.title_key());
     focusable(
         div()
@@ -98,8 +106,8 @@ fn folding(group: Group, count: usize, cx: &mut Context<Shell>) -> Stateful<Div>
             .aria_label(format!("{title} {count}"))
             .aria_expanded(open)
             .hover(|s| s.bg(c(theme::SURFACE_MUTED)))
-            .on_click(cx.listener(move |_, _, _, cx| {
-                prefs::set_group_open(group, !open);
+            .on_click(cx.listener(move |this, _, _, cx| {
+                set_open(this, group, !open);
                 cx.notify();
             })),
     )

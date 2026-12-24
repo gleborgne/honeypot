@@ -30,6 +30,15 @@ impl Shell {
         Some(project_picker::covered_by(&self.store.tree, &node))
     }
 
+    /// The name of the group or of the project the filter is set on.
+    pub fn filter_name(&self) -> Option<String> {
+        match self.filter_node()? {
+            Node::Group(id) => self.store.tree.name(&id).map(str::to_owned),
+            Node::Project(id) => Some(self.store.project_name(&id)),
+            _ => None,
+        }
+    }
+
     /// The links of a task created while the filter is set.
     pub(crate) fn filter_links(&self) -> Links {
         match self.filter_node() {

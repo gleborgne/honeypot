@@ -53,6 +53,21 @@ pub(super) fn doing(card: &TaskCard) -> Option<Doing> {
     })
 }
 
+/// The branch of each worktree, named after the task.
+fn branches(card: &TaskCard) -> Vec<String> {
+    let slug = match card.id.as_str() {
+        BIG_TASK => {
+            return ["images", "refacto-hooks", "run-01"]
+                .map(|name| format!("hp/refacto-perf-vague-2/{name}"))
+                .into();
+        }
+        "t-azure" => "import-ado",
+        id => id.trim_start_matches("t-"),
+    };
+    let started = card.status.is_some();
+    started.then(|| format!("hp/{slug}")).into_iter().collect()
+}
+
 fn agent_count(state: &State, card: &TaskCard) -> usize {
     runs_of(state, card)
         .iter()
@@ -136,6 +151,14 @@ pub(super) fn board_task(
                 }
             }),
         },
+        document_names: documents
+            .iter()
+            .map(|doc| DocumentName {
+                name: doc.summary.name.clone(),
+                title: doc.summary.title.clone(),
+            })
+            .collect(),
+        branches: branches(card),
         progress: progress(state, card),
         agents,
         worktrees: match (card.id.as_str(), card.status) {

@@ -6,10 +6,9 @@
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use jiff::Timestamp;
 
 use crate::app::Shell;
-use crate::prefs;
+use crate::screens::task_filter::{self, is_open};
 use crate::screens::task_tip::with_task_tip_under;
 use crate::screens::{concierge, new_task, row_actions};
 use honeypot_client::board::BoardTask;
@@ -50,13 +49,7 @@ impl Default for BoardState {
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    let board = honeypot_view::board::board(
-        &shell.store.board,
-        &shell.store.tasks,
-        &shell.store.inbox,
-        shell.only().as_ref(),
-        Timestamp::now(),
-    );
+    let board = task_filter::filtered(shell);
     let width = viewport_width(window);
     let side = if width < 1100. { 24. } else { 64. };
     let content = width - 2. * side;
@@ -73,9 +66,16 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(board.title()),
         )
-        .child(shell.project_filter(true, cx));
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(task_filter::field(shell, &board, cx).w(px(300.)))
+                .child(shell.project_filter(true, cx)),
+        );
 
-    let first = if prefs::group_open(Group::YourTurn) {
+    let first = if is_open(shell, &board, Group::YourTurn) {
         let cards = board.rows(Group::YourTurn).len();
         cards.min(usize::from(cards::columns(content)))
     } else {
@@ -112,7 +112,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         let tools = (group == Group::YourTurn)
             .then(|| cards::resume_all(shell, rows, cx))
             .flatten();
-        let body = prefs::group_open(group).then(|| match group {
+        let open = is_open(shell, &board, group);
+        let body = open.then(|| match group {
             Group::DoneToday | Group::DoneEarlier | Group::Closed => {
                 table(shell, rows, content, cx)
             }
@@ -129,7 +130,8 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                         .items_center()
                         .justify_between()
                         .child(
-                            group_heading(group, rows.len(), cx).text_size(theme::text_heading()),
+                            group_heading(group, rows.len(), open, cx)
+                                .text_size(theme::text_heading()),
                         )
                         .children(tools),
                 )
@@ -170,7 +172,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
 }
 
 fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let text = if shell.only().is_some() {
+    if shell.filter.is_on() {
+        return task_filter::none(shell, cx).py(px(80.));
+    }
+    let only = shell.only().is_some();
+    let text = if only {
         tr("ui.board.empty.filtered")
     } else {
         tr("ui.board.empty.title")
@@ -191,6 +197,7 @@ fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             ))
             .on_click(cx.listener(|this, _, window, cx| new_task::open(this, window, cx))),
         )
+        .children(only.then(|| task_filter::clear_button(cx)))
 }
 
 // ---------------------------------------------------------------- shared pieces

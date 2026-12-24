@@ -42,6 +42,9 @@
 //!   `drop-one`, `drop-many`, `drop-file` (nothing happens), `drop-task` (on the New task
 //!   dialog), `drop-group-over`, `drop-group` (on a line of the Projects view).
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.
+//! - Command palette: `palette`, `palette-search`, `palette-long`, `palette-none`,
+//!   `palette-actions` (after a `>`), `palette-review` (the actions of a review). Filter of the
+//!   tasks: `board-filter`, `board-filter-none`, `thread-filter`, `thread-filter-none`.
 //! - `tooltips`: one tooltip of each kind drawn against the right edge (a capture cannot hover).
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the

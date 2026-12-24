@@ -203,6 +203,9 @@ pub struct Shell {
     pub decisions: decisions::DecisionsState,
     pub points: crate::screens::points::Points,
     pub shortcuts: crate::screens::shortcuts::Shortcuts,
+    pub palette: crate::screens::command_palette::Palette,
+    /// The words that filter the tasks, on the Board and in the list of the Thread.
+    pub filter: crate::screens::task_filter::TaskFilter,
     pub new_task: new_task::NewTaskState,
     /// The page of a task never started.
     pub prepare: prepare::PrepareState,
@@ -271,6 +274,8 @@ impl Shell {
             decisions: decisions::DecisionsState::default(),
             points: crate::screens::points::Points::new(window, cx),
             shortcuts: crate::screens::shortcuts::Shortcuts::new(window, cx),
+            palette: crate::screens::command_palette::Palette::new(window, cx),
+            filter: crate::screens::task_filter::TaskFilter::new(window, cx),
             new_task: new_task::NewTaskState::new(window, cx),
             prepare: prepare::PrepareState::new(window, cx),
             review: review::ReviewState::new(window, cx),
@@ -327,6 +332,8 @@ impl Shell {
         self.thread.forget_composers();
         self.picker_search = link_picker::search_box(window, cx);
         self.tree = tree::TreeState::new(window, cx);
+        self.palette = crate::screens::command_palette::Palette::new(window, cx);
+        self.filter = self.filter.rebuilt(window, cx);
         self.new_task = new_task::NewTaskState::new(window, cx);
         self.prepare = prepare::PrepareState::new(window, cx);
         self.review = self.review.rebuilt(window, cx);
