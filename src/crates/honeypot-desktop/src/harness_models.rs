@@ -120,7 +120,7 @@ fn ask(harness: &str, cx: &mut App) {
     .detach();
 }
 
-fn kind(harness: &str) -> Option<HarnessKind> {
+pub fn kind(harness: &str) -> Option<HarnessKind> {
     serde_json::from_value(harness.into()).ok()
 }
 

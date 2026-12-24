@@ -203,7 +203,8 @@ mod tests {
 
     #[test]
     fn the_steps_are_in_order() {
-        assert!(Step::Tools < Step::Root && Step::Root < Step::Project);
-        assert!(Step::Project < Step::Done);
+        assert!(Step::Welcome < Step::Agents && Step::Agents < Step::Root);
+        assert!(Step::Root < Step::Projects && Step::Projects < Step::Tastes);
+        assert!(Step::Tastes < Step::Ready);
     }
 }

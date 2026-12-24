@@ -40,7 +40,7 @@ use detail::render_detail;
 pub use dialog::{open_dialog, render_dialog};
 pub use guard::{guard_overlay, hold};
 use list::render_list;
-pub use loading::{enter, project_name, refresh};
+pub use loading::{enter, refresh};
 
 /// How long "Saved" stays next to the button.
 const SAVED_FOR: Duration = Duration::from_secs(4);

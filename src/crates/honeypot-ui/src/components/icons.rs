@@ -58,6 +58,8 @@ app_icons! {
     Kept => CircleMinus,
     StateWaitingSlot => Hourglass,
     Quiet => BellOff,
+    Bell => Bell,
+    Private => Lock,
     // Row actions.
     OpenTask => SquareArrowOutUpRight,
     Ide => CodeXml,

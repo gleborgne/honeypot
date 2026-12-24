@@ -25,7 +25,7 @@ pub(crate) use controls::{
 use harnesses_card::harnesses_card;
 use requests::check_harnesses;
 pub use requests::load;
-pub(crate) use requests::run;
+pub(crate) use requests::{run, save};
 use stall_card::stall_card;
 
 #[cfg(test)]

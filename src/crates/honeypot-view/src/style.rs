@@ -52,6 +52,8 @@ app_icons! {
     Kept,
     StateWaitingSlot,
     Quiet,
+    Bell,
+    Private,
     // Row actions.
     OpenTask,
     Ide,

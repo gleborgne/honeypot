@@ -14,6 +14,8 @@ pub mod dependents;
 pub mod dropped_folder;
 pub mod engine_choice;
 pub mod explorer;
+pub mod guide;
+pub mod honeycomb;
 pub mod hover_card;
 pub mod launch_checks;
 pub mod markdown_edit;

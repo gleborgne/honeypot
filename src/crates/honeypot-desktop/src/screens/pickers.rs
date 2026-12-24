@@ -46,6 +46,19 @@ pub enum Menu {
     Models(ModelPlace),
     /// What can be done on a line of the Projects view.
     Tree,
+    /// The choices of the first-launch guide.
+    Guide(GuideMenu),
+}
+
+/// The lists of the first-launch guide that are not lists of models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuideMenu {
+    /// What the main agent runs on.
+    Main,
+    /// What the concierge runs on.
+    Concierge,
+    /// The project of the first task.
+    Project,
 }
 
 type PickLauncher = fn(&mut Shell, String, &mut Window, &mut Context<Shell>);
@@ -134,6 +147,40 @@ pub fn below(menu: Stateful<Div>, right: bool) -> Div {
             .snap_to_window_with_margin(px(8.))
             .child(menu),
     ))
+}
+
+/// A field that opens the list of its choices. The caller adds the click and the list.
+pub fn select(
+    id: &'static str,
+    label: SharedString,
+    value: impl Into<SharedString>,
+    open: bool,
+) -> Stateful<Div> {
+    let value = value.into();
+    focusable(
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(TALL))
+            .px_3()
+            .rounded(theme::radius_small())
+            .border_1()
+            .border_color(c(theme::BORDER_STRONG))
+            .bg(c(theme::SURFACE))
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(format!("{label} : {value}"))
+            .aria_expanded(open)
+            .hover(|s| s.bg(c(theme::SURFACE_SOFT)))
+            .child(div().flex_1().min_w_0().truncate().child(value))
+            .child(icon_colored(
+                AppIcon::ChevronDown,
+                ICON_SMALL,
+                theme::TEXT_SUBTLE,
+            )),
+    )
 }
 
 pub fn menu_box(id: &'static str) -> Stateful<Div> {

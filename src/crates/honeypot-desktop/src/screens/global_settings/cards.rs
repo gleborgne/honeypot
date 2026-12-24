@@ -125,7 +125,7 @@ pub(super) fn service_card(
                 .child(restart),
         );
     }
-    card.child(
+    let card = card.child(
         row(tr("ui.global.data_dir"))
             .child(
                 div()
@@ -138,6 +138,17 @@ pub(super) fn service_card(
                     cx.listener(move |_, _, _, cx| crate::opener::open_with_system(&data_dir, cx)),
                 ),
             ),
+    );
+    card.child(
+        div().flex().child(
+            button_with_icon(
+                "global-guide",
+                AppIcon::Home,
+                tr("ui.guide.again"),
+                BtnKind::Secondary,
+            )
+            .on_click(cx.listener(|shell, _, _, cx| onboarding::open_again(shell, cx))),
+        ),
     )
 }
 

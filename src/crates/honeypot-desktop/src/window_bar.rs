@@ -66,8 +66,8 @@ pub fn still(content: Div) -> Div {
 }
 
 /// The buttons of the window, `height` high. Drawn last, so a dialog does not cover them: a window
-/// can always be put aside or closed.
-pub fn controls(height: f32, window: &Window) -> Option<Div> {
+/// can always be put aside or closed. `ink`: their colour, for what is behind them.
+pub fn controls(height: f32, ink: theme::Color, window: &Window) -> Option<Div> {
     if !cfg!(windows) || window.is_fullscreen() {
         return None;
     }
@@ -76,11 +76,7 @@ pub fn controls(height: f32, window: &Window) -> Option<Div> {
     } else {
         ("ui.window.maximize", IconName::WindowMaximize)
     };
-    let ink = if window.is_window_active() {
-        theme::TEXT
-    } else {
-        theme::PLACEHOLDER
-    };
+    let strength = if window.is_window_active() { 1. } else { 0.55 };
     let button = |key: &'static str, name: IconName, area: WindowControlArea| {
         let closes = area == WindowControlArea::Close;
         div()
@@ -91,7 +87,7 @@ pub fn controls(height: f32, window: &Window) -> Option<Div> {
             .justify_center()
             .w(px(BUTTON))
             .h_full()
-            .text_color(c(ink))
+            .text_color(c(ink).opacity(strength))
             .role(Role::Button)
             .aria_label(tr(key))
             .occlude()
@@ -107,7 +103,7 @@ pub fn controls(height: f32, window: &Window) -> Option<Div> {
                 if closes {
                     s.bg(c(theme::DANGER)).text_color(c(theme::SURFACE))
                 } else {
-                    s.bg(c(theme::TEXT).opacity(0.09))
+                    s.bg(c(ink).opacity(0.09))
                 }
             })
             .child(gpui_kit::component::Icon::new(name).size(px(15.)))

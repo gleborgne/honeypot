@@ -113,5 +113,10 @@ pub fn text_page_title() -> Pixels {
     px(active().text_sizes.page_title)
 }
 
+/// The greeting of the first-launch guide: the only words of that size, so not part of a theme.
+pub fn text_welcome() -> Pixels {
+    px(60.)
+}
+
 /// Fixed row height of virtualized lists (log, diff).
 pub const ROW_HEIGHT: f32 = 20.0;

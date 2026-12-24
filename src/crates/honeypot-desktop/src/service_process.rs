@@ -618,7 +618,7 @@ mod tests {
         let layout = DataLayout::new(dir.path().join("data"));
         let root = dir.path().join("root");
         honeypot_config::scaffold_root(&root).unwrap();
-        crate::setup::save_root(&layout, &root).unwrap();
+        crate::setup::save_root(&layout, &root, None).unwrap();
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()

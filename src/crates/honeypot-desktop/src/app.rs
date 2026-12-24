@@ -20,7 +20,7 @@ use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
 use honeypot_client::*;
 
-mod banner;
+pub(crate) mod banner;
 mod header;
 mod navigation;
 mod projects;
@@ -348,9 +348,7 @@ impl Shell {
         self.review = self.review.rebuilt(window, cx);
         self.chats = chats::ChatsState::new(window, cx);
         self.decisions = decisions::DecisionsState::default();
-        let ready = self.startup.ready;
-        self.startup = onboarding::StartupState::new(window, cx);
-        self.startup.ready = ready;
+        self.startup = self.startup.rebuilt(window, cx);
         self.enter_route(window, cx);
         cx.notify();
     }

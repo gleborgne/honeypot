@@ -11,9 +11,12 @@
 //! Without `--mock`, the app connects to the local service, or starts it (`service_process.rs`).
 //! With `--mock`, `--screen` also takes the start-up screens (`demo::STARTUP`):
 //!
-//! - First run: `onboarding` (step 1, Claude Code found, Codex missing),
-//!   `onboarding-tools-found`, `onboarding-tools-missing`, `onboarding-tools-checking`,
-//!   `onboarding-root` (step 2), `onboarding-project` (step 3), `onboarding-done`.
+//! - First-launch guide: `onboarding` (the welcome page), `onboarding-tools-found`,
+//!   `onboarding-tools-missing`, `onboarding-tools-checking`, `onboarding-tools-off` (no
+//!   concierge), `onboarding-installing`, `onboarding-sign-in`, `onboarding-setup-failed`,
+//!   `onboarding-root`, `onboarding-root-existing`, `onboarding-projects`,
+//!   `onboarding-projects-none`, `onboarding-tastes`, `onboarding-ready`,
+//!   `onboarding-ready-none` (no project), `onboarding-again` (opened from the settings).
 //! - Connection failed: `connection-failed` (= `connection-failed-port`),
 //!   `connection-failed-no-service`, `connection-failed-token`, `connection-failed-other`.
 //!
@@ -86,6 +89,7 @@ mod screens;
 mod service_process;
 mod setup;
 mod store;
+mod tool_setup;
 mod tray;
 mod window_bar;
 
@@ -111,7 +115,7 @@ struct Config {
     /// The task opened at start (`--task`), and one of its older executions (`--execution`).
     task: Option<(honeypot_core::TaskId, Option<honeypot_core::ExecutionId>)>,
     service: Supervisor,
-    /// Show the "ready" panel of the end of the onboarding (`--screen onboarding-done`).
+    /// The first-launch guide goes on although the service runs (`--screen onboarding-ready`…).
     ready: bool,
     /// `--screen`, for the demos that put a screen in a given state.
     screen: Option<String>,
@@ -278,6 +282,7 @@ fn main() {
     let (client, service, ready): (Arc<dyn ServiceClient>, Supervisor, bool) = if args.mock {
         let (state, ready) = demo::startup_service(args.screen.as_deref());
         harness_check::set_fixed(demo::mock_harnesses(args.screen.as_deref()));
+        tool_setup::set_fixed(demo::mock_setups(args.screen.as_deref()));
         harness_models::set_mock();
         screens::thread::set_demo_terminals();
         // Some screens need a demo in a given state (nothing waits, a review without verdict).
@@ -288,7 +293,12 @@ fn main() {
         let mock = match args.screen.as_deref() {
             Some("home-empty") => mock.without_waiting(),
             Some("review-bare") => mock.without_verdict(),
-            Some("project-empty" | "onboarding-project") => mock.without_projects(),
+            Some(
+                "project-empty"
+                | "onboarding-projects"
+                | "onboarding-projects-none"
+                | "onboarding-ready-none",
+            ) => mock.without_projects(),
             Some(name) => match honeypot_client::concierge::MockCase::of_screen(name) {
                 Some(case) => mock.with_concierge(case),
                 None => mock,

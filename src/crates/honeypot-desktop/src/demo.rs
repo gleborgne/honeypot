@@ -5,6 +5,8 @@
 //! The names are listed in the module doc of `main.rs`. Some are aliases of the demos of the
 //! screens themselves (`project-delete`, `orch-new`…), under a `dialog-` name.
 
+use std::collections::BTreeMap;
+
 use gpui_kit::*;
 use honeypot_core::{ProjectId, TaskId};
 
@@ -13,8 +15,8 @@ use crate::screens::close_task::CloseTaskDialog;
 use crate::screens::cockpit::Tab;
 use crate::screens::launch::LaunchDialog;
 use crate::screens::lifecycle::Confirm;
-use crate::screens::onboarding::Step;
 use crate::service_process::{Failure, ServiceState};
+use crate::tool_setup::Stage;
 use honeypot_client::{HarnessHealth, LaunchOptions, ReleaseOutcome, ReleasedLine};
 use honeypot_ui::components::tooltip_body;
 use honeypot_ui::i18n::{tr, trf};
@@ -26,9 +28,18 @@ pub const STARTUP: &[&str] = &[
     "onboarding-tools-found",
     "onboarding-tools-missing",
     "onboarding-tools-checking",
+    "onboarding-tools-off",
+    "onboarding-installing",
+    "onboarding-sign-in",
+    "onboarding-setup-failed",
     "onboarding-root",
-    "onboarding-project",
-    "onboarding-done",
+    "onboarding-root-existing",
+    "onboarding-projects",
+    "onboarding-projects-none",
+    "onboarding-tastes",
+    "onboarding-ready",
+    "onboarding-ready-none",
+    "onboarding-again",
     "connection-failed",
     "connection-failed-port",
     "connection-failed-no-service",
@@ -36,15 +47,20 @@ pub const STARTUP: &[&str] = &[
     "connection-failed-other",
 ];
 
-/// What the mock shows for a `--screen`: the service state, and whether the first-run panels
-/// (project step, done) are on screen.
+/// What the mock shows for a `--screen`: the service state, and whether the first-launch guide
+/// goes on although the service runs.
 pub fn startup_service(screen: Option<&str>) -> (ServiceState, bool) {
     let failed = |f| (ServiceState::Failed(f), false);
     let screen = screen.filter(|s| STARTUP.contains(s));
     match screen.unwrap_or_default() {
-        name if name.starts_with("onboarding-tools") => (ServiceState::NeedsRoot, false),
-        "onboarding" | "onboarding-root" => (ServiceState::NeedsRoot, false),
-        "onboarding-project" | "onboarding-done" => (ServiceState::Running { managed: true }, true),
+        "onboarding-again" => (ServiceState::Running { managed: true }, true),
+        name if ["onboarding-projects", "onboarding-tastes", "onboarding-ready"]
+            .iter()
+            .any(|late| name.starts_with(late)) =>
+        {
+            (ServiceState::Running { managed: true }, true)
+        }
+        name if name.starts_with("onboarding") => (ServiceState::NeedsRoot, false),
         "connection-failed" | "connection-failed-port" => failed(Failure::Exited(
             "address 127.0.0.1:7420 already in use (os error 10048)".into(),
         )),
@@ -79,21 +95,36 @@ pub fn mock_harnesses(screen: Option<&str>) -> Option<Vec<HarnessHealth>> {
     match screen.unwrap_or_default() {
         "onboarding-tools-checking" => None,
         "onboarding-tools-found" => Some(vec![claude(true), codex(true)]),
-        "onboarding-tools-missing" => Some(vec![claude(false), codex(false)]),
+        "onboarding-tools-missing"
+        | "onboarding-installing"
+        | "onboarding-sign-in"
+        | "onboarding-setup-failed"
+        | "onboarding-ready-none" => Some(vec![claude(false), codex(false)]),
         _ => Some(vec![claude(true), codex(false)]),
     }
 }
 
-/// The first-run step of a start-up demo.
-fn startup_step(name: &str) -> Option<Step> {
-    Some(match name {
-        "onboarding" => Step::Tools,
-        name if name.starts_with("onboarding-tools") => Step::Tools,
-        "onboarding-root" => Step::Root,
-        "onboarding-project" => Step::Project,
-        "onboarding-done" => Step::Done,
-        _ => return None,
-    })
+/// The setups under way in the guide.
+pub fn mock_setups(screen: Option<&str>) -> BTreeMap<String, Stage> {
+    let stages = match screen.unwrap_or_default() {
+        "onboarding-installing" => vec![("claude", Stage::Installing)],
+        "onboarding-sign-in" => vec![(
+            "claude",
+            Stage::SigningIn {
+                url: Some("https://claude.ai/".into()),
+                needs_code: true,
+            },
+        )],
+        "onboarding-setup-failed" => vec![
+            ("claude", Stage::SignInFailed),
+            ("codex", Stage::InstallFailed("npm ERR! network".into())),
+        ],
+        _ => Vec::new(),
+    };
+    let named = stages.into_iter();
+    named
+        .map(|(name, stage)| (name.to_owned(), stage))
+        .collect()
 }
 
 /// The dialog demos this module opens itself, with the screen they open on.
@@ -241,9 +272,8 @@ const TO_DO: &str = "t-sort";
 
 /// Opens the dialog of a demo, once the shell exists. Does nothing for other names.
 pub fn apply(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context<Shell>) {
-    if let Some(step) = startup_step(name) {
-        shell.startup.step = step;
-        cx.notify();
+    if STARTUP.contains(&name) {
+        crate::screens::onboarding::demo(shell, name, cx);
         return;
     }
     if [

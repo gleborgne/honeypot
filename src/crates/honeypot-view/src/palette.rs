@@ -95,6 +95,24 @@ colors! {
     YOUR_TURN_BG, "your-turn-bg", 0xFDF1DB, 0x382B13;
     /// The banner of an editor whose changes are not saved.
     UNSAVED_BG, "unsaved-bg", 0xFFF8E8, 0x2F2614;
+    /// The honeycomb of the first-launch guide, the only place where honey is a decoration: it
+    /// is the brand there, and nothing waits for the human yet. From `honey` to `honey-deep` in a
+    /// cell, to `honey-end` over the whole welcome page. The text on them is `on-accent`.
+    HONEY, "honey", 0xF8B806, 0xF8B806;
+    HONEY_DEEP, "honey-deep", 0xF59709, 0xF59709;
+    HONEY_END, "honey-end", 0xF58207, 0xF58207;
+    /// Behind the steps of the guide.
+    HONEY_PAGE, "honey-page", 0xFEF7E4, 0x211C11;
+    /// An empty cell on `honey-page`.
+    HONEY_CELL, "honey-cell", 0xFBEBC2, 0x342A15;
+    HONEY_LINE, "honey-line", 0xE6D6A8, 0x4E4122;
+    HONEY_EDGE, "honey-edge", 0xD9C48F, 0x7A6532;
+    /// Where a folder can be dropped.
+    HONEY_DROP, "honey-drop", 0xFFFBF0, 0x282213;
+    /// The cells of the welcome page that hold something, and the sign of a ready agent.
+    HONEY_LOGO, "honey-logo", 0xFFFDF6, 0xFFFDF6;
+    HONEY_FULL, "honey-full", 0xFFE9B0, 0xFFE9B0;
+    HONEY_READY, "honey-ready", 0x2F7D4F, 0x2F7D4F;
 }
 
 // Roles that always share the color of another one.
