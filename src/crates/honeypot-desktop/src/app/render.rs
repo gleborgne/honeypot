@@ -4,9 +4,9 @@ use gpui_kit::*;
 
 use super::{CloseDialog, KEY_CONTEXT, Route, Shell};
 use crate::screens::{
-    add_folder, agents, board, chats, close_task, cockpit, concierge, config, delete_task,
-    global_settings, launch, lifecycle, new_task, onboarding, orchestrations, projects,
-    remove_project, review, settings, sign_in, thread,
+    add_folder, agents, board, chats, close_task, cockpit, concierge, config, decision_queue,
+    delete_task, global_settings, launch, lifecycle, new_task, onboarding, orchestrations,
+    projects, remove_project, review, settings, sign_in, thread,
 };
 use crate::service_process::ServiceState;
 use honeypot_ui::i18n::tr;
@@ -53,6 +53,7 @@ impl Render for Shell {
         } else {
             match self.route.clone() {
                 Route::Board => board::render(self, window, cx),
+                Route::Decisions => decision_queue::render(self, window, cx),
                 Route::Thread => thread::render(self, window, cx),
                 Route::Projects => projects::render(self, window, cx),
                 Route::Cockpit => cockpit::render(self, window, cx),
@@ -95,6 +96,7 @@ impl Render for Shell {
         root = root.child(self.header(cx));
         root = root.children(super::banner::render(&self.store, cx));
         root = root.children(sign_in::render(self, window, cx));
+        root = root.children(decision_queue::bar(self, cx));
         root = root.child(
             div()
                 .relative()

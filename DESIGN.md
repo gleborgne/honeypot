@@ -132,6 +132,21 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
   a launch icon), then the tasks the agents propose. The age reads "just now" or "5 min ago", never
   a bare count of seconds: nothing runs, so nothing must look like a stopwatch.
 - Tasks stopped together offer one "resume all" button.
+- The heading of **Your turn** ends with the order of the cards (two choices, only when a task holds
+  others) and the primary button "Work through N tasks".
+- A card that holds other tasks says so in one quiet line above its progress. A click lists them.
+
+## Decision queue
+
+- One request at a time, in a centred column of a readable width (nothing else would fill it), on its usual card. Nothing competes with it: the
+  title is the position ("Task 2 of 8 · request 1 of 3"), "Pass" and "open the task" stay at the top
+  right, away from the answers.
+- Under the card, quieter: the alerts of the task, what an approval starts, the tasks that wait.
+- The keyboard goes to the title with each request, never to an answer. For 400 ms after a request
+  comes, the answers do not take a click: it may be the end of a double click.
+- While an answer is on its way its card says so and its buttons are off. An error is written on the
+  card, above the buttons.
+- On the task, its details or its review, an `accent` bar under the header leads back to the queue.
 
 ## Projects
 

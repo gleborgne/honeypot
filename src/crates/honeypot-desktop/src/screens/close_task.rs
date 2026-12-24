@@ -9,6 +9,7 @@ use gpui_kit::*;
 use honeypot_core::{ExecutionStatus, ProjectId, RequestId, TaskId};
 
 use crate::app::Shell;
+use crate::screens::decisions::sending;
 use crate::screens::thread;
 use honeypot_client::board::BoardTask;
 use honeypot_client::*;
@@ -88,10 +89,19 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     if dialog.busy {
         return;
     }
+    let approve = dialog.approve.clone();
+    if let Some(review) = &approve
+        && !sending::start(shell, review.as_str(), tr("ui.review.quick.approve_close"))
+    {
+        return;
+    }
+    let Some(dialog) = shell.close_task.as_mut() else {
+        return;
+    };
     dialog.busy = true;
     dialog.error = None;
     let (project, task) = (dialog.project.clone(), dialog.task.clone());
-    let approve = dialog.approve.clone();
+    let answered = approve.clone();
     // Its folders can go only when no shell stands in them.
     let stopped = thread::stop_all(shell, &task, cx);
     // The result is handled here: a refused close (an execution started meanwhile) closes the
@@ -106,7 +116,11 @@ fn close(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                 None => client.close_task(&project, &task),
             })
         },
-        |shell, result, _, cx| {
+        move |shell, result, window, cx| {
+            if let Some(review) = &answered {
+                let error = result.as_ref().err();
+                sending::finish(shell, review.as_str(), error, window, cx);
+            }
             shell.store.refresh();
             match result {
                 Ok(report) => {

@@ -5,7 +5,8 @@ use honeypot_core::TaskId;
 
 use super::{NavTarget, Route, Shell};
 use crate::screens::{
-    agents, cockpit, concierge, global_settings, new_task, orchestrations, settings, thread,
+    agents, cockpit, concierge, decision_queue, global_settings, new_task, orchestrations,
+    settings, thread,
 };
 use crate::service_process::ServiceState;
 use honeypot_view::tabs::Tab;
@@ -18,6 +19,8 @@ impl Shell {
             self.project_menu = false;
             return;
         }
+        // Before the filter of the tasks is put away for the Configuration.
+        decision_queue::leaving(self, &route, window, cx);
         let in_config = |route: &Route| NavTarget::of(route) == NavTarget::Config;
         match (in_config(&self.route), in_config(&route)) {
             (false, true) => self.task_filter = (self.project.clone(), self.group.take()),
@@ -84,6 +87,7 @@ impl Shell {
             }
             Route::Shortcuts => {}
             Route::Appearance => self.appearance.enter(cx),
+            Route::Decisions => decision_queue::enter(self, window, cx),
             Route::Board | Route::Projects => {}
         }
     }

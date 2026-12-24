@@ -90,7 +90,7 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 
 ### B4 · Compact list, filters and dependencies · P1
 
-**Partly implemented:** the search by title, ticket or branch on the Board and in the task list of the Thread, with its count, its clear action and its empty state. To do: the compact list and the sort by dependents.
+**Partly implemented:** the search by title, ticket or branch on the Board and in the task list of the Thread, with its count, its clear action and its empty state; the count of the tasks that wait only for this one, with its links and its sort. To do: the compact list.
 
 - Switching between cards and list preserves scope, order, folds, selection and the top visible task. In a row, keep title, project, wait reason, age and next action visible. Move progress and counts into details first. Keep the card's safety rules in both layouts.
 - Keep the project picker searchable. Separate filter choices from project creation. Constrain the menu to the available height with a scrolling result list, visible search and reachable footer. Distinguish project counts from active task counts. A project with zero active tasks stays selectable.
@@ -98,6 +98,8 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 - Default to overdue requests, then longest waiting. Allow sorting by number of tasks whose **only remaining direct prerequisite** is this task. Keep overdue items first. Link to the dependents. For A → B → C, A counts B only. If approval starts a push, B still waits until A succeeds.
 
 ### B5 · Work through decisions · P1
+
+**Implemented.**
 
 1. **Enter.** “Traiter les 8 tâches” starts with the filtered tasks in Board order. Save scope, scroll anchor and focus. Identify each request by its run and request ID. Include recovery cards without requests by task and run. Use separate task and request positions, e.g. “Tâche 2 sur 8 · demande 1 sur 3”.
 2. **Inspect.** Open the task, command, report or diff and return to the same queue item. Show the submitted response inline while saving. Disable duplicate submissions. A failed submission preserves the draft and keeps the item selected.

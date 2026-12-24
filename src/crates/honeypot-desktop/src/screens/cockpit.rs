@@ -8,6 +8,7 @@ use honeypot_core::{AgentRef, ExecutionId, RequestId, TaskId};
 use crate::app::{Route, Shell};
 use crate::code_colors::CodeColors;
 use crate::screens::conversation::{Composer, WriteTo};
+use crate::screens::decisions;
 use crate::screens::lifecycle::LifecycleState;
 use crate::store::Store;
 use honeypot_client::*;
@@ -332,20 +333,7 @@ fn answer_permission(
     } else {
         Answer::Deny
     };
-    shell.call(
-        window,
-        cx,
-        move |client| {
-            client.answer(
-                &request,
-                AnswerRequest {
-                    answer,
-                    comment: None,
-                },
-            )
-        },
-        |_, _, _, _| {},
-    );
+    decisions::answer(shell, &request, answer, window, cx);
 }
 
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {

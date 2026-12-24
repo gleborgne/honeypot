@@ -53,10 +53,11 @@ pub(super) fn body(
     if let Some(dir) = &facts.workdir {
         body = body.child(workdir_line(dir));
     }
+    let shell = &*shell;
     let picked = shell.decisions.folders.get(&decision.id.to_string());
     let always = facts.always_in(picked.map(String::as_str));
     body.children(reach_row(decision, facts, picked, cx))
-        .child(choice_row(decision, Some(&always), cx))
+        .child(choice_row(shell, decision, Some(&always), cx))
         .child(always_line(&always))
 }
 

@@ -552,12 +552,20 @@ Before each step that may write, HoneyPot snapshots the code state of each conce
 - **Quick filter**: a field on the Board and on the task list of the Thread, the same words for both. It keeps the tasks whose title, ticket or branches hold every word, within the chosen project or group. Groups and counts follow it. It shows the number of tasks kept and a button to clear it; with no match, it names the words and the scope and offers “Clear the filters”.
 - While words filter, the folded groups open, for as long as the words stay. “For later” opens by itself only when nothing else matches.
 
-### Board and decision queue **[Later]**
+### Decision queue and dependency counts
+
+**Implemented.**
+
+- **“Work through N tasks”**, in the heading of “Your turn” and in the palette (`>`), goes through the pending requests one at a time. It starts with the current filter (project, group, words) and the Board's order. Each task counts once, even when it has several requests: “Task 2 of 8 · request 1 of 3”. A task that stopped without a request is there too. The active alerts of the task are beside the decision; one from another run names that run.
+- The queue shows the usual decision cards, with their rules (verdict of the reviewer, §8; permissions, §5). Before an approval it says what follows: the next step starts, or the task closes.
+- After an answer, the next request comes **only once the service confirmed it**. Nothing else is submitted, and nothing is ever approved in bulk. The keyboard goes to the title of the page, never to an answer. An answer that fails keeps the request and what was typed, with the error.
+- A request answered elsewhere is skipped. The one on screen stays, with a note and what was typed. New requests wait behind “New requests (n)”. “Pass” moves a request to the end of this visit; after one round the page gives the counts and offers to see the passed ones again.
+- The task, its diff and its details open from the queue, with a bar that brings back to the same request. Leaving (Escape, or another page) leaves the unanswered requests open and restores the filter, the open task and the place on the Board, which gives the counts of the visit.
+- **Dependents**: a waiting task says how many tasks have it as their **only** unfinished direct prerequisite, with a link to each. For A → B → C, A counts B only. “Your turn” can be sorted by this count; overdue requests stay first. When an answer starts another step, the queue says that the dependents still wait for the end of the task.
+
+### Compact list on the Board **[Later]**
 
 - Offer cards and a compact list with the same project filter, task groups and counts. Keep the current “Your turn” count visible. If a new digest would push the first row's actions below the fold, start it collapsed to a dated line (§17). Respect a manual choice for that digest.
-- “Work through N tasks” starts with the current filter and the Board's order. Count each task once, even when it has several requests. Show each request separately, including the run that raised it. Group active alerts from that run beside the decision.
-- After an answer, advance to the next pending request without submitting anything else. “Pass” moves a request to the end for this visit. Keep the order stable as events arrive, skip requests answered elsewhere and check the request is still open before submitting. Leaving the queue restores the filter and scroll position.
-- Show how many tasks have this task as their only unfinished direct prerequisite. For A → B → C, finishing A clears B's dependency only. Offer a sort by this count and keep overdue requests visible. When approval starts another step, make clear that dependents still wait for completion.
 - **Check** with the French demo at 1440 × 920. With eight tasks waiting and a newly displayed digest, the actions on the first two cards should be visible without scrolling. A returning user should be able to identify the current count and the first action within ten seconds.
 
 ### Overlapping worktrees **[Later]**
@@ -833,7 +841,7 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 
 #### P1 — Supervise several tasks and review the result
 
-- **Decision queue and dependency counts** (§8). Work through pending requests in the current filter and see which tasks depend on the result.
+- **Compact list on the Board** (§8): switch between the cards and a dense list.
 - **Richer diff view**: comments on a range of lines (those on a line or a file are done, §8), and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
   On the next pass, offer the changes since the previous review.
 - **Review by success criterion** (§8). Lead with blockers and missing evidence. Link each criterion to the relevant check, screenshot or change.

@@ -56,6 +56,19 @@ pub(in crate::mock) fn sample_decisions() -> Vec<Decision> {
                 }),
             },
         ),
+        // The same task asks twice: another of its agents, at the same time.
+        d(
+            "req-dates-format",
+            "t-dates",
+            "Migrer l'API dates",
+            "api-events",
+            "implementation",
+            1,
+            DecisionBody::Question {
+                text: "Les anciens clients de l'API envoient des dates sans fuseau horaire. Faut-il les refuser, ou les lire comme des heures de Paris ?".into(),
+                options: vec!["Les refuser".into(), "Heures de Paris".into()],
+            },
+        ),
         d(
             "req-question",
             "t-csv",

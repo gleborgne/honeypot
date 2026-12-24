@@ -3,11 +3,12 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Ruler, counts, group_color, mono_label};
+use super::{Ruler, counts, group_color, held, mono_label};
 use crate::app::{Route, Shell};
+use crate::screens::decisions::sending;
 use crate::screens::task_tip::with_task_tip_under;
-use crate::screens::{decisions, lifecycle};
-use honeypot_client::{ControlAction, Decision, DecisionBody, TaskCard};
+use crate::screens::{decision_queue, decisions, lifecycle};
+use honeypot_client::{Decision, DecisionBody, TaskCard};
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
 use honeypot_ui::theme::{self, c};
@@ -53,7 +54,7 @@ pub(super) fn grid(
     let mut cards = div().grid().grid_cols(columns(content)).gap(px(14.));
     for (ix, row) in rows.iter().enumerate() {
         let first = ix < usize::from(columns(content));
-        let view = card(row, first.then_some((ruler, ix)), cx);
+        let view = card(shell, row, first.then_some((ruler, ix)), cx);
         cards = cards.child(with_task_tip_under(view, row, shell, cx));
     }
     cards
@@ -62,9 +63,45 @@ pub(super) fn grid(
 /// The place of the buttons among the children of a card.
 const BUTTONS: usize = 3;
 
+/// The space left around a card the Board scrolls to.
+const REVEAL_MARGIN: Pixels = px(12.);
+
 /// One task: where it stands and, when it waits for the human, the answers. `first`: its place
 /// in the first row, whose buttons must stay in view.
-fn card(row: &Row, first: Option<(&Ruler, usize)>, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// Scrolls the Board, once, just enough to show the card it is laid over.
+fn reveal(shell: &Shell) -> impl IntoElement {
+    let hidden = shell.queue.back_hidden.clone();
+    let scroll = shell.board.scroll.clone();
+    canvas(
+        move |bounds, window, _| {
+            if !hidden.replace(false) {
+                return;
+            }
+            let (view, mut offset) = (scroll.bounds(), scroll.offset());
+            if bounds.top() < view.top() {
+                offset.y += view.top() - bounds.top() + REVEAL_MARGIN;
+            } else if bounds.bottom() > view.bottom() {
+                offset.y -= bounds.bottom() - view.bottom() + REVEAL_MARGIN;
+            } else {
+                return;
+            }
+            window.on_next_frame(move |window, _| {
+                scroll.set_offset(offset);
+                window.refresh();
+            });
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
+fn card(
+    shell: &Shell,
+    row: &Row,
+    first: Option<(&Ruler, usize)>,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
     let task = &row.task;
     let id = task.id.clone();
     let yours = row.group == Group::YourTurn;
@@ -116,65 +153,88 @@ fn card(row: &Row, first: Option<(&Ruler, usize)>, cx: &mut Context<Shell>) -> S
             theme::TEXT_STRONG_MUTED
         }))
     };
-    focusable(shape)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(status_dot(Some(group_color(row.group))))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(theme::text_heading())
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(task.title.clone()),
-                )
-                .child(muted(row.when.clone()).flex_none()),
-        )
-        .child(
-            div()
-                .flex()
-                .gap_1p5()
-                .children(alert.then(|| {
-                    div()
-                        .pt(px(3.))
-                        .child(icon_colored(AppIcon::Stuck, ICON_SMALL, theme::DANGER))
-                }))
-                .child(sentence),
-        )
-        .child(div().flex_1())
-        .children(yours.then(|| {
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .children(card_actions(row, cx))
-                .children((row.more > 0).then(|| muted(trn("ui.board.more", row.more))))
-        }))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(mono_label(honeypot_view::board::linked_text(task)).max_w(relative(0.4)))
-                .child(
-                    // Unknown: the room stays, the empty bar does not.
-                    progress_bar(row.done, group_color(row.group))
-                        .flex_1()
-                        .when(!has_progress(row), |bar| bar.invisible()),
-                )
-                .child(muted(row.progress.clone()).flex_none())
-                .children(task.status.is_some().then(|| counts(task))),
-        )
+    // After a pass through the requests, the keyboard comes back to its card.
+    let back = yours && shell.queue.back_on.as_ref() == Some(&task.id);
+    focusable(shape.when(back, |card| {
+        card.relative()
+            .track_focus(&shell.queue.back_focus)
+            .child(reveal(shell))
+    }))
+    .child(
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(status_dot(Some(group_color(row.group))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(theme::text_heading())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(task.title.clone()),
+            )
+            .child(muted(row.when.clone()).flex_none()),
+    )
+    .child(
+        div()
+            .flex()
+            .gap_1p5()
+            .children(alert.then(|| {
+                div()
+                    .pt(px(3.))
+                    .child(icon_colored(AppIcon::Stuck, ICON_SMALL, theme::DANGER))
+            }))
+            .child(sentence),
+    )
+    .child(div().flex_1())
+    .children(yours.then(|| {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .children(card_actions(shell, row, cx))
+            .children((row.more > 0).then(|| muted(trn("ui.board.more", row.more))))
+    }))
+    .children(yours.then(|| held::line(shell, &task.id, cx)).flatten())
+    .child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(mono_label(honeypot_view::board::linked_text(task)).max_w(relative(0.4)))
+            .child(
+                // Unknown: the room stays, the empty bar does not.
+                progress_bar(row.done, group_color(row.group))
+                    .flex_1()
+                    .when(!has_progress(row), |bar| bar.invisible()),
+            )
+            .child(muted(row.progress.clone()).flex_none())
+            .children(task.status.is_some().then(|| counts(task))),
+    )
 }
 
 /// The two buttons of a card: the answer that moves the work on, then the other one. The card of
 /// the task list shows them too.
-pub fn card_actions(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+pub fn card_actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
+    let id = &row.task.id;
+    let sent = match &row.decision {
+        Some(decision) => decision.id.as_str(),
+        None => id.as_str(),
+    };
+    if let Some(line) = sending::busy_line(shell, sent) {
+        return vec![line.into_any_element()];
+    }
+    let mut buttons = answers(row, cx);
+    if let Some(line) = sending::failed_line(shell, sent) {
+        buttons.insert(0, line.w_full().into_any_element());
+    }
+    buttons
+}
+
+fn answers(row: &Row, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let id = &row.task.id;
     let answer = |decision: &Decision,
                   slot: usize,
@@ -304,13 +364,7 @@ fn without_request(row: &Row, open: AnyElement, cx: &mut Context<Shell>) -> Vec<
             act(tr("ui.board.act.resume"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    let execution = execution.clone();
-                    this.call(
-                        window,
-                        cx,
-                        move |client| client.control(&execution, ControlAction::Resume),
-                        |_, _, _, _| {},
-                    );
+                    decision_queue::resume(this, &task, &execution, window, cx);
                 }))
                 .into_any_element(),
             open,

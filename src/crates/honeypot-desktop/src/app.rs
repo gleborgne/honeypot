@@ -11,10 +11,10 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId, TaskId};
 
 use crate::screens::{
-    add_folder, agents, appearance, board, chats, close_task, cockpit, concierge, decisions,
-    delete_task, global_settings, launch, launch_checks, link_picker, new_task, onboarding,
-    orchestrations, pickers, prepare, projects as tree, remove_project, review, settings, sign_in,
-    thread,
+    add_folder, agents, appearance, board, chats, close_task, cockpit, concierge, decision_queue,
+    decisions, delete_task, global_settings, launch, launch_checks, link_picker, new_task,
+    onboarding, orchestrations, pickers, prepare, projects as tree, remove_project, review,
+    settings, sign_in, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -86,7 +86,7 @@ impl NavTarget {
     /// The section a route belongs to.
     pub fn of(route: &Route) -> Self {
         match route {
-            Route::Board => Self::Board,
+            Route::Board | Route::Decisions => Self::Board,
             Route::Thread | Route::Cockpit | Route::Review(_) => Self::Thread,
             Route::Projects => Self::Projects,
             Route::Settings
@@ -107,6 +107,8 @@ impl NavTarget {
 pub enum Route {
     /// Every task at a glance (default).
     Board,
+    /// What waits for the human, one request at a time.
+    Decisions,
     /// One task: its conversation, its agents, its documents.
     Thread,
     /// The groups, their projects, and the tasks of each.
@@ -204,6 +206,8 @@ pub struct Shell {
     /// `--screen tooltips` (mock): the tooltips drawn side by side, to review them.
     pub tooltip_gallery: bool,
     pub decisions: decisions::DecisionsState,
+    /// The pass through what waits for the human.
+    pub queue: decision_queue::DecisionQueueState,
     pub points: crate::screens::points::Points,
     pub shortcuts: crate::screens::shortcuts::Shortcuts,
     pub palette: crate::screens::command_palette::Palette,
@@ -276,6 +280,7 @@ impl Shell {
             last_config: Route::Settings,
             tooltip_gallery: false,
             decisions: decisions::DecisionsState::default(),
+            queue: decision_queue::DecisionQueueState::new(cx),
             points: crate::screens::points::Points::new(window, cx),
             shortcuts: crate::screens::shortcuts::Shortcuts::new(window, cx),
             palette: crate::screens::command_palette::Palette::new(window, cx),

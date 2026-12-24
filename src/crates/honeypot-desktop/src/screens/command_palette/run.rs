@@ -8,7 +8,8 @@ use super::{Listed, close};
 use crate::app::{NavTarget, Route, Shell};
 use crate::screens::launch::LaunchDialog;
 use crate::screens::{
-    agents, close_task, decisions, delete_task, lifecycle, new_task, points, task_filter, thread,
+    agents, close_task, decision_queue, decisions, delete_task, lifecycle, new_task, points,
+    task_filter, thread,
 };
 use honeypot_client::{ControlAction, Decision, TaskPlace};
 use honeypot_ui::i18n::tr;
@@ -70,7 +71,11 @@ pub(super) fn lines(shell: &Shell, cx: &App) -> (Option<(TaskId, Option<RequestI
         }
         (task.id.clone(), decision.map(|decision| decision.id))
     });
-    for command in anywhere(is_filtered(shell), &crate::appearance::chosen(cx)) {
+    for command in anywhere(
+        is_filtered(shell),
+        decision_queue::waiting(shell),
+        &crate::appearance::chosen(cx),
+    ) {
         let scope = match &command {
             Command::Theme(_) => "ui.palette.scope.look",
             Command::Go(Page::Board | Page::Thread | Page::Projects) => "ui.palette.scope.go",
@@ -86,10 +91,12 @@ pub(super) fn lines(shell: &Shell, cx: &App) -> (Option<(TaskId, Option<RequestI
     (about, lines)
 }
 
-/// In the Configuration the project is the one being edited, not a filter.
+/// In the Configuration the project is the one being edited, not a filter. A visit of the requests
+/// keeps the filter it started with, and puts it back.
 fn is_filtered(shell: &Shell) -> bool {
     let by_project = shell.project.is_some() || shell.group.is_some();
-    NavTarget::of(&shell.route) != NavTarget::Config && (by_project || shell.filter.is_on())
+    let free = NavTarget::of(&shell.route) != NavTarget::Config && !shell.queue.is_open();
+    free && (by_project || shell.filter.is_on())
 }
 
 /// Runs the line at this place of the list.
@@ -109,7 +116,7 @@ pub(super) fn chosen(shell: &mut Shell, at: usize, window: &mut Window, cx: &mut
             let Some(command) = lines.get(at).map(|line| line.command.clone()) else {
                 return;
             };
-            if matches!(command, Command::Go(_)) {
+            if matches!(command, Command::Go(_) | Command::StartQueue(_)) {
                 shell.palette.back = None;
             }
             // Closed first: a dialog that opens gives the keyboard back to where it was.
@@ -150,6 +157,7 @@ fn show(shell: &mut Shell, target: Target, window: &mut Window, cx: &mut Context
 fn run(shell: &mut Shell, command: Command, window: &mut Window, cx: &mut Context<Shell>) {
     match command {
         Command::ClearFilters => task_filter::clear_all(shell, window, cx),
+        Command::StartQueue(_) => decision_queue::start(shell, window, cx),
         Command::NewTask => new_task::open(shell, window, cx),
         Command::Theme(theme) => crate::appearance::choose(theme, window, cx),
         Command::Go(page) => shell.go(route(page), window, cx),
@@ -207,7 +215,11 @@ fn run_on_task(shell: &mut Shell, command: Command, window: &mut Window, cx: &mu
         Command::Terminal(path) => {
             lifecycle::open_result(shell, crate::opener::open_terminal(&path));
         }
-        Command::ClearFilters | Command::NewTask | Command::Theme(_) | Command::Go(_) => {}
+        Command::ClearFilters
+        | Command::StartQueue(_)
+        | Command::NewTask
+        | Command::Theme(_)
+        | Command::Go(_) => {}
     }
 }
 

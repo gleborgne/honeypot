@@ -4,13 +4,17 @@
 //! at the bottom.
 //! The groups, sentences and numbers come from `honeypot_view::board`.
 
+use std::collections::HashSet;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use honeypot_core::TaskId;
 
 use crate::app::Shell;
+use crate::prefs;
 use crate::screens::task_filter::{self, is_open};
 use crate::screens::task_tip::with_task_tip_under;
-use crate::screens::{concierge, new_task, row_actions};
+use crate::screens::{concierge, decision_queue, new_task, row_actions};
 use honeypot_client::board::BoardTask;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::{tr, trn};
@@ -18,16 +22,19 @@ use honeypot_ui::layout::{viewport_height, viewport_width};
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row, Tone, linked_text};
 use honeypot_view::board_top::page_gap;
+use honeypot_view::dependents::{Sort, sort_by_held};
 use honeypot_view::task_mark::has_progress;
 
 mod cards;
 mod fit;
 mod groups;
+mod held;
 mod later;
 
 pub use cards::card_actions;
 pub use fit::Ruler;
 pub use groups::{group_color, group_heading, list_heading};
+pub use held::links as held_links;
 pub use later::proposal_view;
 
 pub struct BoardState {
@@ -35,6 +42,8 @@ pub struct BoardState {
     /// The list of the drawer "For later".
     later_scroll: ScrollHandle,
     fit: fit::Fit,
+    /// The cards that list the tasks they hold.
+    held_open: HashSet<TaskId>,
 }
 
 impl Default for BoardState {
@@ -44,12 +53,23 @@ impl Default for BoardState {
             fit: fit::Fit::new(scroll.clone()),
             scroll,
             later_scroll: ScrollHandle::default(),
+            held_open: HashSet::new(),
         }
     }
 }
 
+/// The tasks the Board shows, in its order: the ones the filters keep, sorted as chosen. The queue
+/// of the decisions follows it.
+pub fn visible(shell: &Shell) -> Board {
+    let mut board = task_filter::filtered(shell);
+    if prefs::your_turn_sort() == Sort::Unblocks {
+        sort_by_held(&mut board.your_turn, &shell.store.board);
+    }
+    board
+}
+
 pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
-    let board = task_filter::filtered(shell);
+    let board = visible(shell);
     let width = viewport_width(window);
     let side = if width < 1100. { 24. } else { 64. };
     let content = width - 2. * side;
@@ -74,6 +94,13 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(task_filter::field(shell, &board, cx).w(px(300.)))
                 .child(shell.project_filter(true, cx)),
         );
+    // Under the title, and in the same child of the page: the ruler counts them.
+    let head = div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(head)
+        .children(decision_queue::summary(shell, cx));
 
     let first = if is_open(shell, &board, Group::YourTurn) {
         let cards = board.rows(Group::YourTurn).len();
@@ -109,9 +136,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         if group == Group::Later || rows.is_empty() {
             continue;
         }
-        let tools = (group == Group::YourTurn)
-            .then(|| cards::resume_all(shell, rows, cx))
-            .flatten();
+        let tools = (group == Group::YourTurn).then(|| your_turn_tools(shell, rows, cx));
         let open = is_open(shell, &board, group);
         let body = open.then(|| match group {
             Group::DoneToday | Group::DoneEarlier | Group::Closed => {
@@ -127,8 +152,11 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .justify_between()
+                        .gap_x_4()
+                        .gap_y_2()
                         .child(
                             group_heading(group, rows.len(), open, cx)
                                 .text_size(theme::text_heading()),
@@ -169,6 +197,30 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         )
         .children(later::drawer(shell, &board, side, content, cx))
         .into_any_element()
+}
+
+/// The order of the cards, then the two ways to handle them together: none answers for the human.
+fn your_turn_tools(shell: &Shell, rows: &[Row], cx: &mut Context<Shell>) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_4()
+        .gap_y_2()
+        .children(held::sort_choice(shell, rows, cx))
+        .children(cards::resume_all(shell, rows, cx))
+        .child(
+            with_tooltip(
+                button_with_icon(
+                    "board-queue",
+                    AppIcon::Play,
+                    trn("ui.board.queue", rows.len()),
+                    BtnKind::Primary,
+                ),
+                tr("ui.board.queue_tip"),
+            )
+            .on_click(cx.listener(|this, _, window, cx| decision_queue::start(this, window, cx))),
+        )
 }
 
 fn empty(shell: &Shell, cx: &mut Context<Shell>) -> Div {

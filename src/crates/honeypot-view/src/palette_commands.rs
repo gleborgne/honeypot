@@ -4,7 +4,7 @@
 
 use honeypot_client::board::BoardTask;
 use honeypot_client::{Decision, DecisionBody, TaskPlace};
-use honeypot_i18n::tr;
+use honeypot_i18n::{tr, trn};
 
 use crate::appearance::Appearance;
 use crate::quick_open::rank;
@@ -55,6 +55,8 @@ pub enum Command {
     Terminal(String),
     /// Takes the filters of the tasks off.
     ClearFilters,
+    /// Goes through the requests of this many tasks, one by one.
+    StartQueue(usize),
     NewTask,
     Theme(Appearance),
     Go(Page),
@@ -86,6 +88,7 @@ impl Command {
             Self::Ide(_) => AppIcon::Ide,
             Self::Terminal(_) => AppIcon::Terminal,
             Self::ClearFilters => AppIcon::Filter,
+            Self::StartQueue(_) => AppIcon::Play,
             Self::NewTask => AppIcon::Plus,
             Self::Theme(_) => AppIcon::Appearance,
             Self::Go(page) => match page {
@@ -109,6 +112,7 @@ impl Command {
     pub fn label(&self) -> String {
         tr(match self {
             Self::Answer(_) => return String::new(),
+            Self::StartQueue(tasks) => return trn("ui.board.queue", *tasks),
             Self::Row(action) => match action {
                 RowAction::Launch => "ui.board.act.launch",
                 RowAction::Resume => "ui.lifecycle.action.resume",
@@ -175,11 +179,13 @@ pub fn of_task(
     commands
 }
 
-/// What can be done from everywhere. `theme`: the one in use, which is not offered.
-pub fn anywhere(filtered: bool, theme: &Appearance) -> Vec<Command> {
+/// What can be done from everywhere. `waiting`: the tasks of "Your turn" that the filter keeps.
+/// `theme`: the one in use, which is not offered.
+pub fn anywhere(filtered: bool, waiting: usize, theme: &Appearance) -> Vec<Command> {
     let themes = [Appearance::Light, Appearance::Dark, Appearance::System];
     let mut commands = Vec::new();
     commands.extend(filtered.then_some(Command::ClearFilters));
+    commands.extend((waiting > 0).then_some(Command::StartQueue(waiting)));
     commands.push(Command::NewTask);
     let others = themes.into_iter().filter(|other| other != theme);
     commands.extend(others.map(Command::Theme));
@@ -277,7 +283,7 @@ mod tests {
     fn enter_right_after_the_sign_changes_nothing() {
         for id in ["t-theme", "t-azure", "t-journal", "t-sort", "t-cache"] {
             let mut commands = of_task(&task(id), Some(&review(None)), &[]);
-            commands.extend(anywhere(true, &Appearance::System));
+            commands.extend(anywhere(true, 2, &Appearance::System));
             let count = commands.len();
             let shown = search(lines(commands), " ");
             assert!(shown[0].command.only_opens(), "{id}: {:?}", shown[0]);
@@ -287,16 +293,25 @@ mod tests {
 
     #[test]
     fn the_theme_in_use_is_not_offered() {
-        let offered = anywhere(false, &Appearance::Dark);
+        let offered = anywhere(false, 0, &Appearance::Dark);
         assert!(!offered.contains(&Command::Theme(Appearance::Dark)));
         assert!(offered.contains(&Command::Theme(Appearance::Light)));
         assert!(!offered.contains(&Command::ClearFilters));
     }
 
     #[test]
+    fn the_requests_are_gone_through_only_when_some_wait() {
+        let starts = |waiting| {
+            let offered = anywhere(false, waiting, &Appearance::System);
+            offered.contains(&Command::StartQueue(waiting))
+        };
+        assert!(starts(3) && !starts(0));
+    }
+
+    #[test]
     fn every_action_has_its_words() {
         use RowAction::*;
-        let mut commands = anywhere(true, &Appearance::Imported("x".into()));
+        let mut commands = anywhere(true, 2, &Appearance::Imported("x".into()));
         let rows = [Launch, Resume, Pause, Relaunch, Close, Reopen, Delete];
         commands.extend(rows.map(Command::Row));
         commands.extend([

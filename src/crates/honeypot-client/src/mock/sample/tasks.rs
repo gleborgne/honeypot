@@ -215,18 +215,35 @@ pub(in crate::mock) fn sample_tasks() -> Vec<TaskCard> {
         vec![Badge::Question, Badge::Agents(4)],
     );
     wave.current_step = Some("implementation".into());
+    // Tasks not started that wait for one task only.
+    let after = |id: &str, title: &str, first: &str, first_title: &str| {
+        let badges = vec![Badge::BlockedBy(1)];
+        let mut card = task(id, "inwink-front", title, "bugfix", None, 0, None, badges);
+        card.depends_on = vec![TaskId::from(first)];
+        card.depends_on_title = Some(first_title.into());
+        card
+    };
+    let csv_title = "Export CSV des inscrits";
     let mut tasks = vec![
         wave,
         codex,
-        task(
+        after(
             "t-rapports",
-            "inwink-front",
             "Ranger les anciens rapports",
-            "bugfix",
-            None,
-            0,
-            None,
-            vec![],
+            "t-csv",
+            csv_title,
+        ),
+        after(
+            "t-stats",
+            "Statistiques des inscriptions par jour",
+            "t-csv",
+            csv_title,
+        ),
+        after(
+            "t-logo",
+            "Logo pour le thème sombre",
+            "t-theme",
+            "Thème sombre du back-office",
         ),
         task(
             board::GROUP_TASK,
