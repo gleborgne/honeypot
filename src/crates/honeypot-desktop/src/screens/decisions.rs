@@ -123,7 +123,7 @@ pub fn run_choice(
             shell.go(Route::Review(decision.task.clone()), window, cx);
             return;
         }
-        // A blocker, or no verdict: the review comes first, whatever asked for the approval.
+        // A blocker: the review comes first, whatever asked for the approval.
         Choice::ApproveReview if !viewmodel::decision_choices(&decision.body).contains(&choice) => {
             shell.go(Route::Review(decision.task.clone()), window, cx);
             return;

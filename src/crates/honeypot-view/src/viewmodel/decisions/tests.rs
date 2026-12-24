@@ -150,13 +150,14 @@ fn choices_follow_the_card_order_and_answers_are_primary() {
             criteria: vec![],
         }),
     };
-    assert_eq!(
-        decision_choices(&review(Some(VerdictKind::Approved))),
-        [Choice::OpenReview, Choice::ApproveReview]
-    );
-    for unsure in [None, Some(VerdictKind::ChangesRequested)] {
-        assert_eq!(decision_choices(&review(unsure)), [Choice::OpenReview]);
+    for free in [None, Some(VerdictKind::Approved)] {
+        assert_eq!(
+            decision_choices(&review(free)),
+            [Choice::OpenReview, Choice::ApproveReview]
+        );
     }
+    let blocked = review(Some(VerdictKind::ChangesRequested));
+    assert_eq!(decision_choices(&blocked), [Choice::OpenReview]);
     assert_eq!(choice_style(Choice::ApproveReview), BtnKind::Secondary);
     // No answer is amber: the accent only marks "your turn".
     for choice in [

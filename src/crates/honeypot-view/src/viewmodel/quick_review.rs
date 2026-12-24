@@ -13,7 +13,7 @@ pub enum QuickReview {
     Ready,
     /// It asks for changes: what blocks first, and one button that opens the review.
     Blocked { sentence: String },
-    /// No agent reviewed this work: say so, and offer to review.
+    /// No agent reviewed this work: say so, and leave the human the same choice.
     NoVerdict,
 }
 
@@ -53,8 +53,8 @@ impl QuickReview {
     /// The buttons, main one first.
     pub fn choices(&self) -> Vec<Choice> {
         match self {
-            Self::Ready => vec![Choice::OpenReview, Choice::ApproveReview],
-            Self::Blocked { .. } | Self::NoVerdict => vec![Choice::OpenReview],
+            Self::Ready | Self::NoVerdict => vec![Choice::OpenReview, Choice::ApproveReview],
+            Self::Blocked { .. } => vec![Choice::OpenReview],
         }
     }
 
@@ -115,9 +115,9 @@ mod tests {
     }
 
     #[test]
-    fn without_a_verdict_the_review_is_offered_and_it_is_said() {
+    fn without_a_verdict_the_work_can_be_approved_and_it_is_said() {
         let rule = quick_review(None);
-        assert_eq!(rule.choices(), [Choice::OpenReview]);
+        assert_eq!(rule.choices(), [Choice::OpenReview, Choice::ApproveReview]);
         assert_eq!(rule.notice(), Some(tr("ui.review.quick.no_verdict")));
         assert_eq!(rule.open_label(), tr("ui.board.act.review"));
     }
