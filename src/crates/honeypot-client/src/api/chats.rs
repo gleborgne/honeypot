@@ -42,6 +42,9 @@ pub struct ApiConversation {
     pub controls: SessionControls,
     #[serde(default)]
     pub settings: SessionSettings,
+    /// Only told for the agents of an execution.
+    #[serde(default)]
+    pub full_access: bool,
     #[serde(default)]
     pub context: ContextUse,
 }
@@ -59,6 +62,7 @@ impl ApiConversation {
         ConversationState {
             controls: self.controls,
             settings: self.settings,
+            full_access: self.full_access,
             model,
             effort,
             context: self.context,

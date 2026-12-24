@@ -475,7 +475,7 @@ fn allows(policy: &PermissionPolicy, category: Category) -> bool {
 }
 
 /// Every category is on `allow`: nothing is left to ask.
-fn is_full_access(policy: &PermissionPolicy) -> bool {
+pub fn is_full_access(policy: &PermissionPolicy) -> bool {
     [
         Category::EditFiles,
         Category::RunCommands,

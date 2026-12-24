@@ -69,6 +69,19 @@ impl ExecutionCtx {
         permissions::access::decide(mode, rules, learned, tool, input, &dirs)
     }
 
+    /// The rules of `agent` leave nothing to ask: full access, for it and for the agents that
+    /// cap it.
+    pub fn has_full_access(&self, agent: &AgentId) -> bool {
+        self.with_agent(agent, |e| e.permissions.clone())
+            .is_some_and(|own| {
+                permissions::is_full_access(&own)
+                    && self
+                        .bounding_policies(agent)
+                        .iter()
+                        .all(permissions::is_full_access)
+            })
+    }
+
     /// What the agent named `name` learned, with what the whole project did.
     fn learned_by(&self, name: &str) -> Learned {
         let all = lock(&self.learned);

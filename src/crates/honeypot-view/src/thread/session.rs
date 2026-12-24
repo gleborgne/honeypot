@@ -1,6 +1,7 @@
 //! The session of an agent in words: how much it may do alone, its model, how full its context is,
 //! and what happened to it on the way.
 
+use honeypot_client::ConversationState;
 use honeypot_core::{AccessMode, ContextUse, SessionSettings, SettingsChange};
 use honeypot_i18n::{tr, trf};
 
@@ -71,6 +72,23 @@ fn mode_key(mode: AccessMode) -> &'static str {
         AccessMode::FollowRules => "follow_rules",
         AccessMode::Full => "full",
     }
+}
+
+/// The mode an agent works in. Following rules that allow everything is full access.
+pub fn mode_of(state: &ConversationState) -> AccessMode {
+    match state.settings.mode {
+        AccessMode::FollowRules if state.full_access => AccessMode::Full,
+        mode => mode,
+    }
+}
+
+/// The modes to choose from, from the most careful to the most open. Following the rules is
+/// left out when it is the same as full access.
+pub fn modes(state: &ConversationState) -> Vec<AccessMode> {
+    AccessMode::ALL
+        .into_iter()
+        .filter(|mode| *mode != AccessMode::FollowRules || !state.full_access)
+        .collect()
 }
 
 pub fn mode_name(mode: AccessMode) -> String {
@@ -161,6 +179,27 @@ pub(crate) fn thousands(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_that_allow_everything_show_as_full_access() {
+        let state = |mode, full_access| ConversationState {
+            settings: SessionSettings {
+                mode,
+                ..SessionSettings::default()
+            },
+            full_access,
+            ..ConversationState::default()
+        };
+        let full = state(AccessMode::FollowRules, true);
+        assert_eq!(mode_of(&full), AccessMode::Full);
+        assert!(!modes(&full).contains(&AccessMode::FollowRules));
+        let ruled = state(AccessMode::FollowRules, false);
+        assert_eq!(mode_of(&ruled), AccessMode::FollowRules);
+        assert_eq!(modes(&ruled), AccessMode::ALL);
+        // What the human chose for this agent wins.
+        let careful = state(AccessMode::AskAll, true);
+        assert_eq!(mode_of(&careful), AccessMode::AskAll);
+    }
 
     #[test]
     fn a_model_has_a_name_to_read() {

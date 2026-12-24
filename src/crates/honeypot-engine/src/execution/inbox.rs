@@ -120,6 +120,14 @@ impl Engine {
         self.live(execution)?.change_settings(agent, change)
     }
 
+    /// Whether the rules of `agent` give it full access, while its execution runs. Known
+    /// between two sessions too (it waits for a message, an answer…).
+    pub fn has_full_access(&self, execution: &ExecutionId, agent: &str) -> bool {
+        self.services
+            .execution(execution)
+            .is_some_and(|ctx| ctx.has_full_access(&AgentId::from(agent)))
+    }
+
     /// The live session of `agent`, if it has one now.
     pub fn agent_session(&self, execution: &ExecutionId, agent: &str) -> Option<SessionInfo> {
         let ctx = self.services.execution(execution)?;
