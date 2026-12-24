@@ -73,7 +73,8 @@ pub struct TaskView {
     /// A dependency is not done: the task stays in `todo` with a blocked badge.
     blocked: bool,
     column: KanbanColumn,
-    /// The latest execution started by the human.
+    /// The execution of the human that says where the task stands: one that waits for them,
+    /// else one that works, else the latest.
     latest_execution: Option<ExecutionId>,
     /// Its status; the one of a run below it when that run waits for the human.
     status: Option<ExecutionStatus>,
@@ -162,7 +163,7 @@ fn progress(
     }
     // Only a running recipe is worth reading its state for.
     status.filter(|s| is_active(*s))?;
-    let state = core.exec_state(record.latest_execution()?)?;
+    let state = core.exec_state(record.leading_execution(|e| core.exec_status(e))?.0)?;
     // One agent has no recipe: "step 1 of 2" would say nothing about its work. Its own steps do,
     // as long as it is alone.
     let recipe = state.resolved_config["root"]["name"].as_str();
@@ -190,7 +191,7 @@ pub fn task_view(
 ) -> TaskView {
     let project = record.main_project();
     let status_of = |e: &ExecutionId| core.exec_status(e);
-    let status = record.current_status(status_of);
+    let (leading, status) = record.leading_execution(status_of).unzip();
     let (count, items, plans) = core
         .task(id)
         .map(|t| t.documents_summary())
@@ -217,7 +218,7 @@ pub fn task_view(
         depends_on: record.depends_on.iter().cloned().collect(),
         blocked: board.is_blocked(id, status_of),
         column: KanbanColumn::of_task(status, agents > 0),
-        latest_execution: record.latest_execution().cloned(),
+        latest_execution: leading.cloned(),
         status,
         created_at: record.created_at,
         updated_at: record.updated_at,

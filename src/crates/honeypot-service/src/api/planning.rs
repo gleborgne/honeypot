@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::executions::{StartBody, add_linked_repos, launch, resolve};
-use super::tasks::{TaskPath, TaskView, find_task, is_active, unknown_task, view_of};
+use super::tasks::{TaskPath, TaskView, find_task, unknown_task, view_of};
 use super::{ApiJson, preflight, project_id};
 use crate::AppState;
 use crate::core::Core;
@@ -135,16 +135,6 @@ pub async fn schedule(
             "the task is closed: reopen it first",
         ));
     }
-    let active = record
-        .latest_execution()
-        .and_then(|e| core.exec_status(e))
-        .is_some_and(is_active);
-    if active {
-        return Err(ApiError::conflict(
-            "execution_active",
-            "the task already has an execution in progress",
-        ));
-    }
     // Refuse at once what could never start; the configuration is frozen at launch.
     let catalog = core.catalog();
     let mut resolved = resolve(&catalog, &project, &body.orchestration)?;
@@ -200,7 +190,7 @@ pub(crate) async fn run_due_launches(core: Arc<Core>) {
 }
 
 /// One pass: every planned launch whose time has come starts. A task that waits for a
-/// dependency or still runs stays planned; any other refusal drops the plan (journaled).
+/// dependency stays planned; any other refusal drops the plan (journaled).
 async fn launch_due(core: &Arc<Core>, now: Timestamp) {
     let board = core.board();
     let due: Vec<_> = board
@@ -223,7 +213,7 @@ async fn launch_due(core: &Arc<Core>, now: Timestamp) {
                 Ok((id, _, _)) => {
                     tracing::info!(project = %project, task = %task, execution = %id, "planned launch started");
                 }
-                Err(e) if e.code == "task_blocked" || e.code == "execution_active" => {
+                Err(e) if e.code == "task_blocked" => {
                     tracing::debug!(task = %task, code = e.code, "planned launch waits");
                 }
                 Err(e) => {

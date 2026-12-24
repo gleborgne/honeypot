@@ -148,16 +148,16 @@ pub(crate) fn steps_brief(state: &ExecutionState) -> StepsBrief {
     brief
 }
 
-/// The steps of the only agent of the latest run; `None` when it had helpers, when another run
+/// The steps of the only agent of the run that leads the task; `None` when it had helpers, when another run
 /// works too, or when it did not say how many steps it has.
 pub(crate) fn lone_agent_brief(core: &Core, record: &TaskRecord) -> Option<StepsBrief> {
-    let latest = record.latest_execution()?;
+    let (leading, _) = record.leading_execution(|e| core.exec_status(e))?;
     let busy = |run: &ExecutionId| core.engine.agents(run).iter().any(|a| a.status.is_live());
     let mut others = record.executions.iter().map(|run| &run.execution);
-    if others.any(|run| run != latest && busy(run)) {
+    if others.any(|run| run != leading && busy(run)) {
         return None;
     }
-    let mut agents = core.engine.agents(latest);
+    let mut agents = core.engine.agents(leading);
     let agent = agents.pop().filter(|_| agents.is_empty())?;
     // Finished: its last report may be older than the end of its work.
     let finished = agent.status == AgentRunStatus::Succeeded;

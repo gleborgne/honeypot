@@ -101,6 +101,68 @@ async fn a_review_asked_again_after_two_restarts_ends_the_run() {
     service.shutdown();
 }
 
+/// The pending request of `execution`.
+async fn request_of(service: &Running, execution: &str) -> String {
+    wait_for("the request of the run", || async {
+        let inbox = service.get("/inbox").await;
+        let items = inbox["items"].as_array().unwrap();
+        let item = items.iter().find(|i| i["execution"] == execution)?;
+        Some(item["request"].as_str().unwrap().to_owned())
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_runs_work_side_by_side_in_a_task() {
+    let env = Env::new();
+    let service = env.start();
+    let task = service.new_task("Two at once").await;
+    let first = service.run(&task).await;
+    service.wait_for_status(&first, "waiting_review").await;
+    // The first one is not over: the second one starts all the same, in its own worktree.
+    let second = service.run(&task).await;
+    service.wait_for_status(&second, "waiting_review").await;
+    assert_ne!(env.worktree_of(&first), env.worktree_of(&second));
+    assert!(env.worktree_of(&first).is_dir() && env.worktree_of(&second).is_dir());
+
+    // Both ask again after a restart.
+    service.crash();
+    let service = env.start();
+    service.wait_for_status(&first, "waiting_review").await;
+    service.wait_for_status(&second, "waiting_review").await;
+
+    let detail = format!("/projects/{PROJECT}/tasks/{task}");
+    assert_eq!(
+        service.get(&detail).await["latest_execution"],
+        second.as_str()
+    );
+    let approve = async |execution: &str| {
+        let request = request_of(&service, execution).await;
+        service
+            .post(
+                &format!("/inbox/{request}/answer"),
+                json!({ "kind": "approve" }),
+            )
+            .await;
+        service.wait_for_status(execution, "succeeded").await;
+    };
+    // The most recent one is over, the other still waits: so does the task.
+    approve(&second).await;
+    let view = service.get(&detail).await;
+    assert_eq!(view["status"], "waiting_review", "{view}");
+    assert_eq!(view["latest_execution"], first.as_str());
+    let (status, error) = service
+        .call(Method::POST, &format!("{detail}/close"), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+
+    approve(&first).await;
+    let view = service.get(&detail).await;
+    assert_eq!(view["column"], "done", "{view}");
+    service.post(&format!("{detail}/close"), json!({})).await;
+    service.shutdown();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn retry_now_restores_a_paused_quota() {
     let env = Env::new();

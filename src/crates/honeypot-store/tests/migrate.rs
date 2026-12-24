@@ -172,7 +172,7 @@ fn converts_a_data_folder_and_keeps_the_old_files() {
     let (t1, t2) = (&board.tasks[&"t1".into()], &board.tasks[&"t2".into()]);
     assert_eq!(t1.projects, ["api".into()]);
     assert_eq!(board.tasks[&"t3".into()].projects, ["web".into()]);
-    assert_eq!(t1.latest_execution(), Some(&"e1".into()));
+    assert_eq!(t1.human_executions().next_back(), Some(&"e1".into()));
     assert_eq!(t1.created_at.to_string(), "2026-12-01T10:01:00Z");
     assert!(t2.depends_on.contains(&"t1".into()));
     assert!(board.scheduled.contains_key(&"t2".into()));

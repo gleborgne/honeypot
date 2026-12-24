@@ -94,13 +94,30 @@ pub struct ExecutionRef {
 }
 
 impl TaskRecord {
-    /// The most recent execution the human started, which drives the kanban column.
-    pub fn latest_execution(&self) -> Option<&ExecutionId> {
+    /// The executions the human started, oldest first. Several may work at the same time.
+    pub fn human_executions(&self) -> impl DoubleEndedIterator<Item = &ExecutionId> {
         self.executions
             .iter()
-            .rev()
-            .find(|e| e.origin.is_none())
+            .filter(|e| e.origin.is_none())
             .map(|e| &e.execution)
+    }
+
+    /// The execution of the human that says where the task stands, with its status: one that
+    /// waits for them, else one that works, else one that is paused or queued, else the most
+    /// recent. The most recent wins between equals. `None` when nothing was launched.
+    pub fn leading_execution(
+        &self,
+        status_of: impl Fn(&ExecutionId) -> Option<ExecutionStatus>,
+    ) -> Option<(&ExecutionId, ExecutionStatus)> {
+        let latest = self.human_executions().next_back()?;
+        self.human_executions()
+            .filter_map(|id| {
+                // The latest without a known state counts as queued; an older one is history.
+                let queued = (id == latest).then_some(ExecutionStatus::Queued);
+                let status = status_of(id).or(queued)?;
+                Some((id, self.status_with_runs_below(id, status, &status_of)))
+            })
+            .max_by_key(|(_, status)| urgency(*status))
     }
 
     pub fn execution(&self, id: &ExecutionId) -> Option<&ExecutionRef> {
@@ -126,20 +143,25 @@ impl TaskRecord {
             .collect()
     }
 
-    /// Status of the latest execution, `None` when nothing was launched. While it works, a
-    /// run below it that waits for the human makes the whole task wait.
+    /// Status of the [`Self::leading_execution`], `None` when nothing was launched.
     pub fn current_status(
         &self,
         status_of: impl Fn(&ExecutionId) -> Option<ExecutionStatus>,
     ) -> Option<ExecutionStatus> {
-        let latest = self.latest_execution()?;
-        // An execution without a known state counts as queued.
-        let status = status_of(latest).unwrap_or(ExecutionStatus::Queued);
+        self.leading_execution(status_of).map(|(_, status)| status)
+    }
+
+    /// While `execution` works, a run below it that waits for the human makes it wait too.
+    fn status_with_runs_below(
+        &self,
+        execution: &ExecutionId,
+        status: ExecutionStatus,
+        status_of: impl Fn(&ExecutionId) -> Option<ExecutionStatus>,
+    ) -> ExecutionStatus {
         if status != ExecutionStatus::Running {
-            return Some(status);
+            return status;
         }
-        let waiting = self
-            .runs_below(latest)
+        self.runs_below(execution)
             .iter()
             .filter_map(|e| status_of(&e.execution))
             .find(|s| {
@@ -147,8 +169,8 @@ impl TaskRecord {
                     s,
                     ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview
                 )
-            });
-        Some(waiting.unwrap_or(status))
+            })
+            .unwrap_or(status)
     }
 
     /// A closed task (§8) is out of the kanban and of the default lists.
@@ -159,6 +181,19 @@ impl TaskRecord {
     /// The main project: the first linked one.
     pub fn main_project(&self) -> Option<&ProjectId> {
         self.projects.first()
+    }
+}
+
+/// How much an execution matters among those of its task: see [`TaskRecord::leading_execution`].
+fn urgency(status: ExecutionStatus) -> u8 {
+    match status {
+        ExecutionStatus::WaitingAnswer | ExecutionStatus::WaitingReview => 3,
+        ExecutionStatus::Running => 2,
+        ExecutionStatus::Queued | ExecutionStatus::Paused | ExecutionStatus::PausedQuota => 1,
+        ExecutionStatus::Succeeded
+        | ExecutionStatus::Failed
+        | ExecutionStatus::Cancelled
+        | ExecutionStatus::Interrupted => 0,
     }
 }
 
@@ -458,7 +493,8 @@ mod tests {
         ])
         .record
         .unwrap();
-        assert_eq!(record.latest_execution(), Some(&"root".into()));
+        let humans: Vec<_> = record.human_executions().map(|e| e.as_str()).collect();
+        assert_eq!(humans, ["old", "root"]);
         let below = |id: &str| -> Vec<String> {
             record
                 .runs_below(&id.into())
@@ -474,6 +510,7 @@ mod tests {
             record.current_status(move |e| {
                 Some(match e.as_str() {
                     "root" => root,
+                    "old" => S::Succeeded,
                     "grandchild" => S::WaitingAnswer,
                     _ => S::Running,
                 })
@@ -482,6 +519,52 @@ mod tests {
         assert_eq!(status(S::Running), Some(S::WaitingAnswer));
         // A run that is over says so, whatever its children left behind.
         assert_eq!(status(S::Failed), Some(S::Failed));
+    }
+
+    #[test]
+    fn among_runs_side_by_side_the_one_that_needs_the_human_most_leads() {
+        use ExecutionStatus as S;
+        let run = |id: &str| TaskEvent::ExecutionCreated {
+            execution: id.into(),
+            project: "api".into(),
+            orchestration: "dev".into(),
+            origin: None,
+        };
+        let record = replay(vec![created(), run("first"), run("second")])
+            .record
+            .unwrap();
+        let leads = |first: Option<S>, second: Option<S>| {
+            let (id, status) = record
+                .leading_execution(|e| if e.as_str() == "first" { first } else { second })
+                .unwrap();
+            (id.to_string(), status)
+        };
+        let is = |id: &str, status| (id.to_owned(), status);
+        // The older one still works: the task is not done.
+        assert_eq!(
+            leads(Some(S::Running), Some(S::Succeeded)),
+            is("first", S::Running)
+        );
+        assert_eq!(
+            leads(Some(S::WaitingReview), Some(S::Running)),
+            is("first", S::WaitingReview)
+        );
+        assert_eq!(
+            leads(Some(S::Paused), Some(S::Running)),
+            is("second", S::Running)
+        );
+        // Equal, or both over: the most recent.
+        assert_eq!(
+            leads(Some(S::Running), Some(S::Running)),
+            is("second", S::Running)
+        );
+        assert_eq!(
+            leads(Some(S::Interrupted), Some(S::Succeeded)),
+            is("second", S::Succeeded)
+        );
+        // Without a known state, only the latest counts as queued.
+        assert_eq!(leads(None, None), is("second", S::Queued));
+        assert_eq!(leads(None, Some(S::Failed)), is("second", S::Failed));
     }
 
     #[test]

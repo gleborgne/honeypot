@@ -83,8 +83,7 @@ async fn resume_interrupted(core: &Arc<Core>, id: &ExecutionId, exec: &ExecRef) 
 }
 
 /// At service start: the runs that were only waiting for the human at a gate ask again
-/// (§14). No agent starts. Only the run that drives its task counts: an older one is
-/// history, and one an agent started comes back with that agent.
+/// (§14). No agent starts. A run an agent started comes back with that agent.
 pub(crate) async fn reopen_gates(core: &Arc<Core>) {
     let deleting = core.deleting_tasks();
     let board = core.board();
@@ -92,21 +91,20 @@ pub(crate) async fn reopen_gates(core: &Arc<Core>) {
         if record.is_closed() || deleting.contains(task) {
             continue;
         }
-        let Some(id) = record.latest_execution() else {
-            continue;
-        };
-        let Some(exec) = core.exec_ref(id) else {
-            continue;
-        };
-        if !core
-            .exec_state(id)
-            .is_some_and(|st| Engine::stopped_at_gate(&st))
-        {
-            continue;
-        }
-        // It stays interrupted, with its Resume button, when it cannot go on.
-        if let Err(e) = resume_interrupted(core, id, &exec).await {
-            tracing::warn!(execution = %id, error = %e.message, "cannot ask the human again after the restart");
+        for id in record.human_executions() {
+            let Some(exec) = core.exec_ref(id) else {
+                continue;
+            };
+            if !core
+                .exec_state(id)
+                .is_some_and(|st| Engine::stopped_at_gate(&st))
+            {
+                continue;
+            }
+            // It stays interrupted, with its Resume button, when it cannot go on.
+            if let Err(e) = resume_interrupted(core, id, &exec).await {
+                tracing::warn!(execution = %id, error = %e.message, "cannot ask the human again after the restart");
+            }
         }
     }
 }

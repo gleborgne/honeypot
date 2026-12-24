@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use super::inbox::{PendingView, pending_views};
 use super::runs::{OriginView, started_by, task_spec};
-use super::tasks::{ExecutionSummary, TaskPath, find_task, is_active};
+use super::tasks::{ExecutionSummary, TaskPath, find_task};
 use super::{ApiJson, ApiQuery, execution_id, preflight};
 use crate::AppState;
 use crate::core::{Core, ExecRef};
@@ -247,7 +247,8 @@ pub async fn start(
     ))
 }
 
-/// Starts an execution of `task` (button or scheduled launch). A planned launch of the
+/// Starts an execution of `task` (button or scheduled launch), beside those that already
+/// work on it: each one has its own agents, and its own worktree in that mode. A planned launch of the
 /// task is dropped: the task runs now.
 pub(crate) async fn launch(
     core: Arc<Core>,
@@ -269,16 +270,6 @@ pub(crate) async fn launch(
         return Err(ApiError::conflict(
             "task_blocked",
             "a dependency of the task is not done",
-        ));
-    }
-    let active = record
-        .latest_execution()
-        .and_then(|e| core.exec_status(e))
-        .is_some_and(is_active);
-    if active {
-        return Err(ApiError::conflict(
-            "execution_active",
-            "the task already has an execution in progress",
         ));
     }
 

@@ -291,7 +291,6 @@ fn add_button(row: &Row, cx: &mut Context<Shell>) -> Stateful<Div> {
         tr(match blocker {
             LaunchBlocker::Closed => "ui.thread.agents.add_closed",
             LaunchBlocker::Dependency => "ui.thread.agents.add_blocked",
-            LaunchBlocker::AlreadyRunning => "ui.thread.agents.add_running",
         })
     }));
     let add = square_button("agents-add", AppIcon::Plus, lines, SquareKind::Ghost).size(px(36.));

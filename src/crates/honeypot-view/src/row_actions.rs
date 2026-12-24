@@ -49,18 +49,14 @@ pub enum LaunchBlocker {
     Closed,
     /// A task it depends on is not done.
     Dependency,
-    /// The human can only have one run at a time in a task.
-    AlreadyRunning,
 }
 
-/// `None`: an agent can be launched. The service checks the same rules, in the same order.
+/// `None`: an agent can be launched, also beside those already at work. The service checks the same rules, in the same order.
 pub fn launch_blocker(task: &BoardTask) -> Option<LaunchBlocker> {
     if task.closed_at.is_some() {
         Some(LaunchBlocker::Closed)
     } else if task.blocked {
         Some(LaunchBlocker::Dependency)
-    } else if task.latest_execution.is_some() && !task.status.is_some_and(api::is_final) {
-        Some(LaunchBlocker::AlreadyRunning)
     } else {
         None
     }
@@ -73,13 +69,13 @@ mod tests {
     use honeypot_client::*;
 
     #[test]
-    fn an_agent_is_launched_when_nothing_runs() {
+    fn an_agent_is_launched_whatever_already_runs() {
         use ExecutionStatus::*;
-        let blocker = |status| launch_blocker(&started(status));
-        for status in [Succeeded, Failed, Cancelled, Interrupted] {
-            assert_eq!(blocker(status), None, "{status:?}");
-        }
         for status in [
+            Succeeded,
+            Failed,
+            Cancelled,
+            Interrupted,
             Queued,
             Running,
             Paused,
@@ -87,8 +83,7 @@ mod tests {
             WaitingAnswer,
             WaitingReview,
         ] {
-            let running = Some(LaunchBlocker::AlreadyRunning);
-            assert_eq!(blocker(status), running, "{status:?}");
+            assert_eq!(launch_blocker(&started(status)), None, "{status:?}");
         }
         let mut task = started(Succeeded);
         (task.status, task.latest_execution) = (None, None);

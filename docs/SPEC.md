@@ -556,6 +556,13 @@ Some work comes back: update the dependencies every Monday, look for flaky tests
 - If the service was off at the due date, run it **once** when it comes back, even if several dates were missed.
 - The human can run a template now, pause it or delete it. Deleting it keeps the tasks it created. After 3 failures in a row it pauses itself and tells the human.
 
+### Several runs at the same time **[V1]**
+The human can launch an agent or a recipe in a task at any time, also while others work there, and plan a launch too. Only a closed task or a dependency that is not done refuses it.
+
+- Each run has its own agents, journal and requests, and its own worktree in worktree mode. In current branch mode the runs share the directory.
+- The task shows the run that needs the human most: one that waits for them, else one that works, else one that is paused or queued, else the latest. So it is only done when no run works any more.
+- Closing the task still needs every run to be over.
+
 ### Runs started by agents **[V1]**
 Problem: a task often needs a second piece of work done with a full recipe (a plan, a review, checks), sometimes in another project (the `api` project and `site-web`, which consumes it). Rule: **the human follows a task, never agents**. So this work stays **inside the task**: there are no child tasks.
 
@@ -743,7 +750,7 @@ Via **ntfy** **[V1.2]**, with the mobile: agent question, approval awaited, run 
 
 - Display of consumption (tokens) per run and per agent.
 - **Subscription quota exhausted**: if the agent has a `fallback`, switch to that agent, which **restarts the step** from its checkpoint (a conversation does not pass from one harness to another), with the documents and notes of the task; otherwise the run goes to `Paused (quota)` and resumes automatically when the quota comes back. Detection strategy for the return: read the reset time if the harness gives it in the error, otherwise periodic polling with exponential backoff + manual **"Retry now"** button.
-- **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume, with one exception: when the latest run of an open task was only waiting for the human at a top-level `human_gate`, the service asks again at start (no agent starts). The interrupted step **goes on in place**: its agents come back with the same ids and files, those that worked resume their session, those that slept keep sleeping, finished results are kept. When the session of the step's first agent is unknown, the step restarts from its checkpoint.
+- **Service crash / PC restart**: runs go to `Interrupted`, with a **Resume** button (uses the harnesses' session resume and the event journal). No automatic resume, with one exception: when a run the human started in an open task was only waiting for them at a top-level `human_gate`, the service asks again at start (no agent starts). The interrupted step **goes on in place**: its agents come back with the same ids and files, those that worked resume their session, those that slept keep sleeping, finished results are kept. When the session of the step's first agent is unknown, the step restarts from its checkpoint.
 - **Zero orphan processes**: each agent process tree (CLI + build/test subprocesses) is attached to a **Windows Job Object** (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) on Windows and to a process group (`setpgid`) on Unix, to guarantee that no zombie agent keeps modifying files or consuming quota if the service crashes.
 
 ### Subscription gauge **[Later]**

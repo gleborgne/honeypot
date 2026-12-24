@@ -165,7 +165,9 @@ execution starts, and before each agent step, the engine copies them to `attachm
 `task.md` and adds one line about them to `task.md` (a task without attachments gets the same
 `task.md` as before).
 
-`latest_execution` is the latest run started **by the human**. `status` (and `column`) is its status, or
+Several runs may work on a task at the same time. `latest_execution` is the run started **by the
+human** that says where the task stands: one that waits for them, else one that works, else one that
+is paused or queued, else the latest; the most recent wins between equals. `status` (and `column`) is its status, or
 the one of a run below it that waits for the human while it works. A finished run keeps its `status`
 while one of its agents answers the human, but `column` is then `in_progress`. In `executions`, a run that an agent
 started carries `origin: {execution, agent, key, title}` (§8 "Runs started by agents").
@@ -199,19 +201,19 @@ fails otherwise.
 | GET | `/projects/{p}/todo-order` | `{project, tasks}`: the order set by the human (drag and drop) |
 | PUT | `/todo-order` | `{tasks: [ids]}` over every project -> 204 |
 | PUT | `/projects/{p}/todo-order` | `{tasks: [ids]}`, first = highest priority; tasks left out go after them; 404 `unknown_task` |
-| PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`, 409 `execution_active`; task view |
+| PUT | `/projects/{p}/tasks/{t}/schedule` | `{at: RFC 3339, orchestration, mode?, repos?}`: launch at that time (replaces a previous plan); 404 `unknown_orchestration`; task view |
 | DELETE | `/projects/{p}/tasks/{t}/schedule` | cancels the plan (no-op without one); task view |
 
 A planned launch is `scheduled: {at, orchestration, mode, repos, scheduled_at}` in the task view.
 The service checks every 2 seconds: a due plan starts like `POST .../executions`, then disappears
-(`launch_unscheduled` in the project journal). A task blocked by a dependency, or still running,
-keeps its plan and starts later; any other refusal drops the plan with its reason. Starting the
+(`launch_unscheduled` in the project journal). A task blocked by a dependency keeps its plan
+and starts later; any other refusal drops the plan with its reason. Starting the
 task by hand also drops its plan.
 
 ### Executions
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names]}`; freezes the configuration; 201 execution view |
+| POST | `/projects/{p}/tasks/{t}/executions` | `orchestration`: a recipe, or `agent:<name>` for that agent alone followed by a human review (also accepted by `schedule` and `default_orchestration`). `{orchestration, mode?: "worktree"\|"current_branch", repos?: [names]}`; freezes the configuration; starts beside the runs already at work; 201 execution view |
 | GET | `/projects/{p}/tasks/{t}/executions` | executions of the task |
 | GET | `/executions/{e}` | execution view: `status, reason, live, steps, pending, artifacts, checkpoints, ...` (rebuilt from its journal when not live) |
 | POST | `/executions/{e}/cancel` | cancels the run and those its agents started; 409 `not_running` when it already ended |

@@ -50,19 +50,25 @@ fn task_card(core: &Core, task: &TaskId, now: Timestamp) -> Value {
         return Value::Null;
     };
     let project = project_key(record);
-    let latest = record.latest_execution();
-    let state = latest.and_then(|e| core.exec_state(e));
-    let runs = latest.map_or_else(Vec::new, |e| record.runs_below(e));
-    // The latest execution, then the live runs its agents started.
-    let below = runs
+    let (leading, status) = record.leading_execution(|e| core.exec_status(e)).unzip();
+    let state = leading.and_then(|e| core.exec_state(e));
+    let runs = leading.map_or_else(Vec::new, |e| record.runs_below(e));
+    // The run that leads the task, then those its agents started and those beside it.
+    let others = record
+        .executions
         .iter()
-        .filter_map(|run| Some((&run.execution, core.exec_state(&run.execution)?)));
-    let active: Vec<(&ExecutionId, ExecutionState)> = latest
+        .map(|run| &run.execution)
+        .filter(|id| Some(*id) != leading)
+        .filter_map(|id| Some((id, core.exec_state(id)?)))
+        .filter(|(id, st)| {
+            let below = runs.iter().any(|run| run.execution == **id);
+            crate::api::is_active(st.status()) || (below && !st.is_finished())
+        });
+    let active: Vec<(&ExecutionId, ExecutionState)> = leading
         .zip(state.clone())
         .into_iter()
-        .chain(below.filter(|(_, st)| !st.is_finished()))
+        .chain(others)
         .collect();
-    let status = record.current_status(|e| core.exec_status(e));
     let family = if record.is_closed() {
         StateFamily::Done
     } else {
@@ -112,7 +118,7 @@ fn task_card(core: &Core, task: &TaskId, now: Timestamp) -> Value {
         "link": format!("task:{project}/{task}"),
         "family": family,
         "status": status,
-        "execution": latest,
+        "execution": leading,
         "step": state.as_ref().map(crate::api::steps_brief),
         "progress": crate::api::task_progress(core, task, record),
         "documents": core.task(task).ok().map(|t| {
@@ -124,7 +130,7 @@ fn task_card(core: &Core, task: &TaskId, now: Timestamp) -> Value {
         "stall_alerts": alerts,
         "loop_turns": loop_turns,
         "last_error": last_error,
-        "summary_path": latest.and_then(|e| crate::api::summary_path(core, e)),
+        "summary_path": leading.and_then(|e| crate::api::summary_path(core, e)),
         "runs_of_agents": runs.len(),
     })
 }
@@ -160,8 +166,8 @@ pub(super) fn overview(core: &Core, since: Timestamp) -> Value {
     {
         for (task, record) in &board.tasks {
             let project = project_key(record);
-            // The latest execution of the task, finished since the last digest.
-            if let Some(exec) = record.latest_execution()
+            // No run of the task works any more, and the last one finished since the last digest.
+            if let Some((exec, _)) = record.leading_execution(|e| core.exec_status(e))
                 && let Some(st) = core.exec_state(exec)
                 && st.is_finished()
                 && let Some(at) = st.updated_at.filter(|at| *at >= since)
@@ -266,8 +272,8 @@ pub(super) fn task_digest(
         })
         .collect();
     let artifacts: Vec<String> = record
-        .latest_execution()
-        .and_then(|e| core.exec_state(e))
+        .leading_execution(|e| core.exec_status(e))
+        .and_then(|(e, _)| core.exec_state(e))
         .map(|st| {
             let mut names: Vec<String> = st.artifacts.iter().map(|a| a.name.clone()).collect();
             names.sort();
