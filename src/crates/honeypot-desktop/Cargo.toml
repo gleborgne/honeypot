@@ -25,7 +25,8 @@ honeypot-view = { path = "../honeypot-view" }
 honeypot-ui = { path = "../honeypot-ui" }
 honeypot-syntax = { path = "../honeypot-syntax" }
 honeypot-terminal = { path = "../honeypot-terminal" }
-tray-icon = "=0.27.0"
+# `ksni`: the Linux tray over D-Bus. The default one needs a GTK main loop, which GPUI does not run.
+tray-icon = { version = "=0.27.0", default-features = false, features = ["ksni"] }
 # OS notifications (WinRT toasts on Windows, Notification Center, D-Bus). See src/notify.rs.
 notify-rust = "=4.19.0"
 # Core types only (ids, statuses, kanban column) and the FR/EN catalogue.
@@ -58,10 +59,20 @@ jiff = "=1.0.3"
 image = { version = "=0.25.10", default-features = false, features = ["png", "bmp"] }
 
 [target.'cfg(windows)'.dependencies]
-# The title bar of the window in the colors of the theme (`appearance.rs`). Both are already in the
-# lock through GPUI.
+# The title bar of the window in the colors of the theme (`appearance.rs`), and who the app is for
+# Windows (`identity.rs`). Both are already in the lock through GPUI.
 raw-window-handle = "=0.6.2"
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Asks the desktop whether it shows tray icons (`tray.rs`). Same version as `ksni`.
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
 [build-dependencies]
 # Windows icon resource (window, taskbar, .exe). See build.rs.

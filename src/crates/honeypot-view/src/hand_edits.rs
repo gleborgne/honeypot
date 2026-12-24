@@ -242,7 +242,7 @@ mod tests {
         let aside = tr("ui.review.edits.put_aside");
         assert_eq!(what_happens(&code, true), [aside]);
         let kept = tr("ui.review.edits.kept");
-        assert_eq!(what_happens(&code, false), [kept.clone()]);
+        assert_eq!(what_happens(&code, false), std::slice::from_ref(&kept));
         code.shared = true;
         code.puts_aside = false;
         assert_eq!(

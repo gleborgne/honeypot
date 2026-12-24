@@ -653,7 +653,7 @@ with the same rights, and answers; it may work again if the message asks for it.
 ### Thread layout and quoted context
 
 - **Implemented.** What waits for the human has a fixed place above what scrolls, at the top of “Where it stands”: its actions never leave the view.
-- **[Later]** In a short Thread, collapse an empty, unfocused message box to one line.
+- **Implemented.** In a low window (under 720 logical pixels), an empty, unfocused message box takes one line, in the Thread, the chats and the technical details of a run. It opens as soon as it takes the keyboard. It never folds with text, an image, a message being sent, an open menu or an error in it. The conversation stays where it was. The line keeps what the agent may do alone and “stop”; the model and the context gauge come back when it opens.
 - **[Later]** “Attach selection” inserts only the selected excerpt into an unsent draft. Show the task, recipient, source folder and a link back to the terminal, file, diff or message. Let the human inspect, redact or remove the excerpt before sending. Keep the excerpt intact if the original scrolls away.
 
 ### Side questions and earlier messages **[Later]**
@@ -856,7 +856,7 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 
 #### P0 — Make the next decision reliable
 
-- **Message box in a short Thread** (§8). Collapse it to one line when it is empty and unfocused.
+Nothing left here for now.
 
 #### P1 — Supervise several tasks and review the result
 

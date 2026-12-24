@@ -33,9 +33,9 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
 }
 
 pub(super) fn on_keys(page: Div, cx: &mut Context<Shell>) -> Div {
-    page.on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+    page.on_action(cx.listener(|this, _: &CloseTab, _, cx| {
         let tab = this.thread.tabs().active().clone();
-        file_editor::close_tab(this, &tab, window, cx);
+        file_editor::close_tab(this, &tab, cx);
     }))
     .on_action(cx.listener(|this, _: &Find, window, cx| {
         let tab = this.thread.tabs().active().clone();

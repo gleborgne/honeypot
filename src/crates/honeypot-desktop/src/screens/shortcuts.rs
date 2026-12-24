@@ -7,6 +7,7 @@ use crate::{
 use gpui_kit::*;
 use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
+use honeypot_ui::layers;
 use std::collections::BTreeMap;
 
 #[cfg(target_os = "macos")]
@@ -146,14 +147,14 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
         }
     } else if this.palette.open && this.lightbox.is_none() {
         match key.key.as_str() {
-            "escape" => command_palette::close(this, window, cx),
+            "escape" => command_palette::close(this, cx),
             // Tab stays in the list: the screen under the palette must not take the keyboard.
             "up" | "down" | "tab" => {
                 let up = key.key == "up" || key.key == "tab" && key.modifiers.shift;
                 command_palette::step(this, up, cx)
             }
             _ if chord(key) == this.shortcuts.binding("palette") => {
-                command_palette::close(this, window, cx)
+                command_palette::close(this, cx)
             }
             // Letters go to the field; the other shortcuts wait for the palette to close.
             _ => return,
@@ -161,7 +162,7 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
     } else if key.key == "escape"
         && this.filter.is_on()
         && this.filter.has_keyboard(window, cx)
-        && !crate::focus::overlay_open(this)
+        && !crate::focus::overlay_open(this, window, cx)
     {
         this.filter.write("", window, cx);
     } else if this.points.open
@@ -202,13 +203,20 @@ fn handle(this: &mut Shell, key: &Keystroke, window: &mut Window, cx: &mut Conte
                 }
                 "palette" => command_palette::open(this, window, cx),
                 "point"
-                    if !crate::focus::overlay_open(this)
+                    if !crate::focus::overlay_open(this, window, cx)
                         && matches!(
                             this.service.state(),
                             crate::service_process::ServiceState::Running { .. }
                         ) =>
                 {
                     points::open(this, None, window, cx)
+                }
+                // The page behind a dialog does not move. The new task is put away with its words.
+                "new" | "1" | "2" | "3" | "4"
+                    if layers::is_open(window, cx)
+                        && !layers::is_top(super::new_task::LAYER, window, cx) =>
+                {
+                    return;
                 }
                 "new" => super::new_task::open(this, window, cx),
                 "1" => this.go_nav(NavTarget::Board, window, cx),

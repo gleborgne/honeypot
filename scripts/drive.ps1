@@ -27,8 +27,11 @@
 #                            the same screen pixels, for an edge that resizes
 #   key:<key>                post a key press to the application's window (WM_KEYDOWN then WM_KEYUP): escape, enter,
 #                            tab, space, backspace, delete, up, down, left, right, home, end, pageup, pagedown, f1 to
-#                            f12, or one letter or digit. No modifier: Ctrl or Shift held is the real keyboard's state,
-#                            which a posted message does not change. Typed text goes through set:, not key:
+#                            f12, or one letter or digit. shift+, ctrl+ and alt+ go before it (key:shift+tab): they are
+#                            held in the state of the application's own thread, not on the real keyboard. Typed text
+#                            goes through set:, not key:
+#   focused:                 print what has the keyboard focus: its name and its kind
+#   tabto:<pattern>          press Tab until an element whose name matches has the keyboard, as a person would
 #   type:<text>              post characters to the application's window (WM_CHAR), to whatever has the keyboard there, for
 #                            what is not a field: a terminal. A field takes set:
 #   scroll:<pattern>:<n>     turn the mouse wheel n notches over the first element whose name matches (positive: down),
@@ -99,7 +102,26 @@ public static class WinF { delegate bool CB(IntPtr h, IntPtr l);
   public static IntPtr Find(int pid) { IntPtr found = IntPtr.Zero;
     EnumWindows((h, l) => { uint id; GetWindowThreadProcessId(h, out id); var c = new StringBuilder(64); GetClassName(h, c, 64);
       if (id == pid && c.ToString() == "Zed::Window") { found = h; return false; } return true; }, IntPtr.Zero);
-    return found; } }
+    return found; }
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+  [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
+  [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  // Presses a key, the modifier keys held in the key state of the window's own thread, which is what it reads. The
+  // two threads share that state for as long as they are attached, so they stay so until the key is up. The state of
+  // the real keyboard and of every other program stays as it is.
+  public static bool Press(IntPtr h, byte[] held, int vk, uint scan) { uint pid; uint own = GetCurrentThreadId();
+    uint thread = GetWindowThreadProcessId(h, out pid); bool hold = held.Length > 0;
+    if (hold && !AttachThreadInput(own, thread, true)) return false;
+    try { if (hold && !Set(held, 0x80)) return false;
+      PostMessage(h, 0x0100, (IntPtr)vk, (IntPtr)(1 | (scan << 16)));                      // WM_KEYDOWN
+      System.Threading.Thread.Sleep(hold ? 150 : 60);
+      PostMessage(h, 0x0101, (IntPtr)vk, (IntPtr)(0xC0000001L | ((long)scan << 16)));      // WM_KEYUP
+      if (hold) System.Threading.Thread.Sleep(100);
+      return true; }
+    finally { if (hold) { Set(held, 0); AttachThreadInput(own, thread, false); } } }
+  static bool Set(byte[] keys, byte value) { var state = new byte[256]; if (!GetKeyboardState(state)) return false;
+    foreach (var key in keys) state[key] = value; return SetKeyboardState(state); } }
 '@
 # Started with no console (CREATE_NO_WINDOW): a debug build is a console program, and from a process without a
 # console Windows would open a new one for it, in the default terminal, on the person's desktop. Its own window
@@ -175,9 +197,17 @@ try {
     Start-Sleep -Milliseconds 80
     [void][WinF]::PostMessage($main, 0x0202, [IntPtr]::Zero, (& $point $x2 $y2)) # WM_LBUTTONUP
   }
+  # The innermost element that says it has the keyboard. The hidden window is told that it is the active one
+  # first (WM_ACTIVATE, posted to it alone): an inactive window says that nothing in it has the keyboard.
+  function Focused {
+    [void][WinF]::PostMessage($main, 0x0006, [IntPtr]1, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+    Elements | Where-Object { $_.Current.HasKeyboardFocus } | Select-Object -Last 1
+  }
   # The virtual-key codes key: knows, by the names it takes.
   $keys = @{ escape = 0x1B; enter = 0x0D; tab = 0x09; space = 0x20; backspace = 0x08; delete = 0x2E; up = 0x26; down = 0x28
     left = 0x25; right = 0x27; home = 0x24; end = 0x23; pageup = 0x21; pagedown = 0x22 }
+  $modifiers = @{ shift = 0x10; ctrl = 0x11; alt = 0x12 }
   for ($i = 1; $i -le 12; $i++) { $keys["f$i"] = 0x6F + $i }
   Start-Sleep -Seconds 2
   foreach ($step in $Steps) {
@@ -239,14 +269,28 @@ try {
       'key' {
         # A key press as the window receives one: WM_KEYDOWN, then WM_KEYUP, with the key's scan code, so that
         # GPUI reads the same keystroke as from the keyboard. Only this window's message queue sees it.
-        $name = $rest.ToLowerInvariant()
+        $held = @($rest.ToLowerInvariant() -split '\+'); $name = $held[-1]
+        $held = @($held | Select-Object -SkipLast 1)
+        if ($held | Where-Object { -not $modifiers.ContainsKey($_) }) { "UNKNOWN KEY: $rest"; break }
         $vk = if ($keys.ContainsKey($name)) { $keys[$name] } elseif ($name -match '^[a-z0-9]$') { [int][char]$name.ToUpperInvariant() } else { $null }
         if ($null -eq $vk) { "UNKNOWN KEY: $rest"; break }
+        [byte[]]$codes = @($held | ForEach-Object { $modifiers[$_] })
         $scan = [WinF]::MapVirtualKey([uint32]$vk, 0)   # MAPVK_VK_TO_VSC
-        [void][WinF]::PostMessage($main, 0x0100, [IntPtr]$vk, [IntPtr](1 -bor ($scan -shl 16)))                       # WM_KEYDOWN
-        Start-Sleep -Milliseconds 60
-        [void][WinF]::PostMessage($main, 0x0101, [IntPtr]$vk, [IntPtr]([int64]0xC0000001 -bor ($scan -shl 16)))   # WM_KEYUP
-        "key: $name"
+        if (-not [WinF]::Press($main, $codes, $vk, $scan)) { "ACTION REFUSED: $rest"; break }
+        "key: $($rest.ToLowerInvariant())"
+      }
+      'focused' {
+        $b = Focused
+        if ($b) { "keyboard on: « $($b.Current.Name) » ($($b.Current.ControlType.ProgrammaticName -replace '^ControlType\.'))" }
+        else { 'keyboard on: nothing named' }
+      }
+      'tabto' {
+        for ($n = 0; $n -lt 80; $n++) {
+          $b = Focused
+          if ($b -and $b.Current.Name -like $rest) { break }
+          [void][WinF]::Press($main, [byte[]]@(), 0x09, [WinF]::MapVirtualKey(0x09, 0))
+        }
+        if ($n -lt 80) { "tab $n times to: $($b.Current.Name)" } else { "NOT FOUND: $rest (with Tab)" }
       }
       'type' {
         foreach ($char in $rest.ToCharArray()) {

@@ -191,7 +191,10 @@ fn follow_lines(file: &DiffFile, lines: NoteLines) -> Moved {
                     .iter()
                     .filter_map(|l| number(l, Version::Old))
                     .collect();
-                let added = block.iter().filter_map(|l| number(l, Version::New)).last();
+                let added = block
+                    .iter()
+                    .filter_map(|l| number(l, Version::New))
+                    .next_back();
                 // Lines only added sit after the last one read, or before the first of a file.
                 let first = removed.first().copied().unwrap_or(old + 1);
                 let last = removed.last().copied().unwrap_or(old);

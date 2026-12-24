@@ -19,6 +19,7 @@ use crate::screens::{
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
 use honeypot_client::*;
+use honeypot_ui::layers;
 
 mod banner;
 mod header;
@@ -313,13 +314,9 @@ impl Shell {
             tick: 0,
             store,
         };
-        // What had the keyboard is gone (the search of a menu that closed): what is around it takes
-        // the keyboard, or Esc and the shortcuts would do nothing until the next click.
-        cx.on_focus_lost(window, |shell, window, cx| {
-            let around = window.focus_lost_restore_target(cx);
-            window.focus(&around.unwrap_or_else(|| shell.focus.clone()), cx);
-        })
-        .detach();
+        // What had the keyboard is gone: a dialog, the search of a menu, a row.
+        cx.on_focus_lost(window, |_, window, cx| layers::lost(window, cx))
+            .detach();
         shell.enter_route(window, cx);
         if matches!(shell.service_seen, ServiceState::Running { .. }) {
             global_settings::load(&mut shell, window, cx);
@@ -364,12 +361,23 @@ impl Shell {
         cx.notify();
     }
 
-    /// Closes what sits on top: the image, the project menu, then a dialog. A dialog that is
-    /// working (`busy`) stays. Returns `false` when nothing was open.
+    /// Closes what sits on top: a menu, then the dialogs, the last one drawn first, then what a
+    /// page opened in itself. A dialog that is working (`busy`) stays, and so does what is under
+    /// it. Returns `false` when nothing was open.
     ///
-    /// A screen with its own dialog adds one line here, so Esc closes it too.
+    /// A new dialog adds one line here, so Esc closes it too.
     pub fn close_top_dialog(&mut self, cx: &App) -> bool {
-        if self.lightbox.take().is_some() {
+        if self.open_menu.take().is_some() || std::mem::take(&mut self.project_menu) {
+            return true;
+        }
+        if self.thread.quitting.take().is_some()
+            || self.lightbox.take().is_some()
+            || appearance::close_dialog(self)
+        {
+            return true;
+        }
+        if self.add_folder.is_open() {
+            add_folder::close(self);
             return true;
         }
         if self.code_changed.take().is_some() {
@@ -378,63 +386,54 @@ impl Shell {
         if !self.points.docked() && self.points.close() {
             return true;
         }
-        if self.thread.quitting.take().is_some() {
-            return true;
-        }
-        if self.project_menu {
-            self.project_menu = false;
-            return true;
-        }
-        if self.open_menu.take().is_some() {
-            return true;
-        }
-        if add_folder::close(self) {
-            return true;
-        }
         if new_task::close(self) {
             return true;
         }
-        if self.thread.leaving.take().is_some() {
+        if self.cockpit.life.confirm.is_some() {
+            if self.cockpit.life.busy.is_none() {
+                self.cockpit.life.confirm = None;
+            }
+            return true;
+        }
+        if settings::close_guard(self) || self.thread.leaving.take().is_some() {
             return true;
         }
         if crate::screens::description::close_dialog(self) {
             return true;
         }
-        if self.delete_task.as_ref().is_some_and(|d| !d.busy) {
-            self.delete_task = None;
+        if let Some(dialog) = &self.delete_task {
+            if !dialog.busy {
+                self.delete_task = None;
+            }
             return true;
         }
-        if self.close_task.as_ref().is_some_and(|d| !d.busy) {
-            self.close_task = None;
+        if let Some(dialog) = &self.close_task {
+            if !dialog.busy {
+                self.close_task = None;
+            }
             return true;
         }
-        if self.remove_project.as_ref().is_some_and(|d| !d.busy) {
-            self.remove_project = None;
+        if let Some(dialog) = &self.remove_project {
+            if !dialog.busy {
+                self.remove_project = None;
+            }
             return true;
         }
         if prepare::dialog::close(self) {
             return true;
         }
-        if self.cockpit.life.confirm.is_some() && self.cockpit.life.busy.is_none() {
-            self.cockpit.life.confirm = None;
-            return true;
-        }
-        if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
-            return true;
-        }
-        if std::mem::take(&mut self.review.confirm_rollback) {
-            return true;
-        }
-        if agents::close_dialog(self)
-            || orchestrations::close_dialog(self)
+        if matches!(self.route, Route::Agents) && agents::close_dialog(self)
+            || matches!(self.route, Route::Orchestrations) && orchestrations::close_dialog(self)
             || settings::close_dialog(self, cx)
-            || appearance::close_dialog(self)
-            || tree::close(self, cx)
+            || self.launch.take().is_some()
         {
             return true;
         }
-        // Screen-owned dialogs: add a line above this one.
-        self.launch.take().is_some()
+        // What a page opens in itself.
+        if matches!(self.route, Route::Chats) && self.chats.close_drawer() {
+            return true;
+        }
+        std::mem::take(&mut self.review.confirm_rollback) || tree::close(self, cx)
     }
 
     /// Puts the keyboard on `to`, or on the shell itself.

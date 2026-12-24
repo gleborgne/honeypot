@@ -410,7 +410,7 @@ pub(super) fn close(shell: &mut Shell, tab: &Tab, cx: &mut Context<Shell>) {
 pub(super) fn hold_keyboard(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let tab = shell.thread.tabs().active().clone();
     let here = screen_of(shell, &tab, cx).map(|screen| screen.read(cx).focus.clone());
-    let covered = crate::focus::overlay_open(shell);
+    let covered = crate::focus::overlay_open(shell, window, cx);
     let held = shell
         .thread
         .terminals()

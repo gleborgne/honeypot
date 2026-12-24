@@ -1,4 +1,7 @@
 /src/target/
+
+# Installers (scripts/build-installer.ps1)
+/dist/
 *.log
 .DS_Store
 Thumbs.db

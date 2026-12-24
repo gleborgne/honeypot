@@ -1,5 +1,6 @@
 //! The message bar under the tabs.
 
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::app::Shell;
@@ -13,7 +14,7 @@ use honeypot_view::viewmodel::{self};
 pub(super) fn message_bar(
     shell: &mut Shell,
     _exec: &ExecutionView,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     // Only live agents can read a message.
@@ -46,7 +47,11 @@ pub(super) fn message_bar(
     if !live.iter().any(|(ix, _)| *ix == shell.cockpit.target) {
         shell.cockpit.target = live[0].0;
     }
+    let scroll = shell.cockpit.page_scroll.clone();
+    conversation::settle(shell, &WriteTo::Run, Some(&scroll), window, cx);
     let state = &shell.cockpit;
+    // Folded, the reader and the field are on the same line.
+    let folded = state.message.folded();
     let session = state.target_session();
     let agent = session.map(|s| s.agent.clone()).unwrap_or_default();
     let hint = session.and_then(|s| {
@@ -83,8 +88,8 @@ pub(super) fn message_bar(
         .relative()
         .flex()
         .flex_none()
-        .px_4()
-        .pt_3()
+        .pl_4()
+        .when(!folded, |head| head.pr_4().pt_3())
         .child(target);
     if several && state.target_menu {
         let current = state.target;
@@ -130,19 +135,18 @@ pub(super) fn message_bar(
         }
         head = head.child(menu);
     }
-    div()
+    let message = conversation::render(&state.message, "cockpit-message", &WriteTo::Run, hint, cx);
+    let bar = div()
         .flex()
         .flex_none()
-        .flex_col()
         .border_t_1()
         .border_color(c(theme::BORDER))
-        .child(head)
-        .child(conversation::render(
-            &state.message,
-            "cockpit-message",
-            &WriteTo::Run,
-            hint,
-            cx,
-        ))
-        .into_any_element()
+        .child(head);
+    let bar = if folded {
+        bar.items_center()
+            .child(message.flex_1().min_w_0().border_t_0())
+    } else {
+        bar.flex_col().child(message)
+    };
+    state.message.boxed(bar, cx).into_any_element()
 }
