@@ -358,8 +358,10 @@ async fn what_cannot_be_continued_is_refused() {
         Err(EngineError::EmptyMessage)
     ));
     run.quiet().await;
+    // Neither its folder nor the repository to create it from.
     let cwd = run.f.router.sessions_of("dev")[0].spec.workdir.clone();
     std::fs::remove_dir_all(cwd).unwrap();
+    std::fs::remove_dir_all(run.f.repo.join(".git")).unwrap();
     let before = run.f.journal(&run.id).len();
     assert!(matches!(
         run.write_to(AGENT, "Hello").await,
@@ -367,6 +369,37 @@ async fn what_cannot_be_continued_is_refused() {
     ));
     run.quiet().await;
     assert_eq!(run.f.journal(&run.id).len(), before, "nothing is journaled");
+}
+
+/// Closing a task removes the worktree, and the branch too once it is merged.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_that_is_gone_is_created_again() {
+    let run = Run::over(ANSWERS, WorkspaceMode::Worktree).await;
+    let cwd = run.f.router.sessions_of("dev")[0].spec.workdir.clone();
+    std::fs::write(cwd.join("feature.txt"), "work").unwrap();
+    git(&cwd, &["add", "-A"]);
+    git(&cwd, &["commit", "-q", "-m", "feature"]);
+    let branch = git(&cwd, &["symbolic-ref", "--short", "HEAD"]);
+    let branch = branch.trim();
+
+    std::fs::remove_dir_all(&cwd).unwrap();
+    run.write("With the branch.").await;
+    run.quiet().await;
+    assert!(cwd.join("feature.txt").is_file(), "the work of the branch");
+
+    let repo = run.f.repo.clone();
+    git(&repo, &["merge", "-q", branch]);
+    std::fs::remove_dir_all(&cwd).unwrap();
+    git(&repo, &["worktree", "prune"]);
+    git(&repo, &["branch", "-D", branch]);
+    run.write("Without the branch.").await;
+    run.quiet().await;
+    assert!(cwd.join("feature.txt").is_file(), "the merged work");
+    let again = git(&cwd, &["symbolic-ref", "--short", "HEAD"]);
+    assert_eq!(again.trim(), branch);
+    let sessions = run.f.router.sessions_of("dev");
+    assert_eq!(sessions.len(), 3);
+    assert!(sessions.iter().all(|s| s.spec.workdir == cwd));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -436,4 +469,34 @@ resumed:
         .filter(|e| matches!(e.event, ExecutionEvent::HumanMessage { .. }))
         .count();
     assert_eq!(written, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_that_waits_for_a_slot_gets_its_messages_when_it_starts() {
+    let f = Fixture::new(&[("dev", "")], &[("solo", SOLO)], Some(1));
+    f.router.script(
+        "dev",
+        "turns: [{ events: [{ type: message, text: First. }], hang: true }]",
+    );
+    f.router.script("dev", ANSWERS);
+    let first = f.start("solo", WorkspaceMode::Worktree);
+    until("the first session", || {
+        (f.router.sessions_of("dev").len() == 1).then_some(())
+    })
+    .await;
+    let second = f.start("solo", WorkspaceMode::Worktree);
+    let id = second.id().clone();
+    until("the agent in the queue", || {
+        (!f.engine.agents(&id).is_empty()).then_some(())
+    })
+    .await;
+    let run = Run { f, id };
+    run.write("Mind the tests.").await;
+    assert_eq!(run.f.router.sessions_of("dev").len(), 1, "still queued");
+
+    run.f.engine.cancel(first.id()).await.unwrap();
+    assert_finished(&finish(second).await, ExecutionStatus::Succeeded);
+    let sessions = run.f.router.sessions_of("dev");
+    let prompts = sessions[1].prompts.join(" ");
+    assert!(prompts.contains("Mind the tests."), "{prompts}");
 }

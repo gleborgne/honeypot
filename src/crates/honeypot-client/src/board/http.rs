@@ -1,5 +1,7 @@
 //! [`BoardClient`](super::BoardClient) over the service's HTTP API.
 
+use std::time::Duration;
+
 use super::*;
 use crate::http::{HttpClient, segment};
 use crate::{ClientError, ClientResult, OutgoingMessage, api};
@@ -24,6 +26,9 @@ fn item_path(task: &TaskId, document: &str, item: &str) -> String {
 
 /// How many thread entries a screen shows; what waits for the human comes whatever its age.
 const THREAD_LIMIT: usize = 300;
+
+/// A message may create the folder of its agent again, with the setup of the repository.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(11 * 60);
 
 #[derive(Deserialize)]
 struct Created {
@@ -143,7 +148,7 @@ impl BoardClient for HttpClient {
             body["to"] = json!(to);
         }
         let path = format!("{}/messages", task_path(task));
-        parse(&self.send(Method::POST, &path, Some(&body))?)
+        parse(&self.send_within(Method::POST, &path, Some(&body), WRITE_TIMEOUT)?)
     }
 
     fn task_agents(&self, task: &TaskId) -> ClientResult<Vec<RunAgents>> {

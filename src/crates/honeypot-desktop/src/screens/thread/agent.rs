@@ -51,9 +51,9 @@ pub fn render(
     let talk = reading::read(shell, &tab, id, working, roots, window);
     // What this agent waits for, at the end of its work.
     let asks = talk::asks_of(shell, row, id, window, cx);
-    // Finished, it takes the conversation up again; closed, the task has no folder any more.
+    // Finished, it takes the conversation up again, also when the task is closed.
     let closed = row.task.closed_at.is_some();
-    if agent.is_some() && !closed {
+    if agent.is_some() {
         message_box(shell, &tab, window, cx);
     }
     let reading = &mut shell.thread.page_mut(&tab).reading;
@@ -494,13 +494,14 @@ fn foot(
         .pt_2()
         .pb_3();
     let live = agent.is_some_and(|a| a.status.is_live());
-    let message = reader.page().message.as_ref().filter(|_| !closed);
+    let message = reader.page().message.as_ref();
     let page = match (message, &reader.shell.thread.task) {
         (Some(message), Some(task)) => {
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
             let extras = agent_controls::extras(reader, live, message.input.entity_id(), cx);
-            let over = agent.filter(|_| !live);
+            let over = agent.filter(|_| !live && !closed);
             page.children(agent_waiting::card(reader, talk, cx))
+                .children(closed.then(super::home::closed_hint))
                 .children(over.map(|_| muted(tr("ui.thread.agent.finished")).px(px(10.)).pb_2()))
                 .child(conversation::write_box(
                     message,
@@ -510,7 +511,7 @@ fn foot(
                     cx,
                 ))
         }
-        _ => page.children(agent.map(|_| muted(tr("ui.thread.closed")))),
+        _ => page,
     };
     div()
         .flex()

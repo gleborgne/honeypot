@@ -186,7 +186,8 @@ async fn play(
                 }
                 _ => return Ok(AgentOutcome::Failed(reason)),
             },
-            Attempt::Quota => {}
+            // The next attempt reads what the human writes during the pause.
+            Attempt::Quota => session::hold_messages(ctx, run),
         }
         let kind = run.agent.harness;
         ctx.services.quota.pause(kind);

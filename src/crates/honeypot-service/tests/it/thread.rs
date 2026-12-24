@@ -254,7 +254,7 @@ impl Setup {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_finished_task_still_answers_until_it_is_closed() {
+async fn a_finished_task_still_answers_even_closed() {
     let env = Env::new();
     let s = Setup::new(&env).await;
     let run = s.finished().await;
@@ -303,9 +303,22 @@ async fn a_finished_task_still_answers_until_it_is_closed() {
     .await;
     assert_eq!(s.service.get(&task).await["column"], "done");
     assert_eq!(s.close().await.0, StatusCode::OK);
-    assert_eq!(s.thread().await["recipient"], Value::Null);
-    let late = s.refused(json!({ "text": "Hello?", "to": chief })).await;
-    assert_eq!(late, (StatusCode::CONFLICT, json!("task_closed")));
+    // A refused message leaves it closed; one that is sent reopens it.
+    assert_eq!(s.thread().await["recipient"], chief);
+    let empty = s.refused(json!({ "text": " ", "to": chief })).await;
+    assert_eq!(empty.1, json!("empty_message"));
+    assert!(s.service.get(&task).await["closed_at"].is_string());
+    let sent = s
+        .service
+        .post(&s.messages(), json!({ "text": "One more thing." }))
+        .await;
+    assert_eq!(sent["to"], chief);
+    let lead = s.puppets.wait("lead", 2).await;
+    assert!(lead.prompts()[0].contains("One more thing."));
+    let view = s.service.get(&task).await;
+    assert_eq!(view["closed_at"], Value::Null);
+    assert_eq!(view["column"], "in_progress", "{view}");
+    lead.end_turn();
     s.service.shutdown();
 }
 

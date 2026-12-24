@@ -76,9 +76,6 @@ impl Engine {
                 sent => return sent,
             }
             match self.place_of(execution, agent) {
-                Whereabouts::Queued => {
-                    return Err(EngineError::AgentNotRunning(agent.to_owned()));
-                }
                 Whereabouts::Between => {}
                 Whereabouts::Over => {
                     let engine = self.clone();
@@ -112,6 +109,8 @@ impl Engine {
         agent: &str,
         message: &UserMessage,
     ) -> Result<Left, EngineError> {
+        // Before the message is in the journal: without a folder, nobody would read it.
+        self.restore_folders(execution, folder)?;
         let _guard = lock(&self.services.reopening);
         if self.services.execution(execution).is_some() {
             return Ok(Left::Alone);
@@ -168,7 +167,6 @@ impl Engine {
             return Whereabouts::Between;
         }
         match status {
-            Some(AgentStatus::Queued) => Whereabouts::Queued,
             Some(status) if status.is_live() => Whereabouts::Between,
             _ => Whereabouts::Over,
         }
@@ -188,6 +186,7 @@ impl Engine {
         if !path.exists() {
             return Err(EngineError::UnknownExecution(execution.clone()));
         }
+        self.restore_folders(execution, folder)?;
         // Until the run is in memory. Not longer: the end of a talk may take it too.
         let guard = lock(&self.services.reopening);
         let agents = restart::fold(&journal_events(&path)?);
@@ -228,9 +227,7 @@ impl Engine {
 
 /// Where an agent without a session is.
 enum Whereabouts {
-    /// It never started: nothing to go on with.
-    Queued,
-    /// Its session starts or ends.
+    /// It is about to start, or its session starts or ends.
     Between,
     Over,
 }

@@ -82,8 +82,7 @@ pub struct ThreadView {
     /// How many there are without `limit`.
     total: usize,
     /// The agent that gets a message written to the task: one at work, or else the last one
-    /// in charge, which takes its conversation up again. `null`: nobody ever worked, or the
-    /// task is closed.
+    /// in charge, which takes its conversation up again. `null`: nobody ever worked.
     recipient: Option<AgentRef>,
     /// The concierge reads the messages written to the task, and the questions first.
     concierge: bool,
