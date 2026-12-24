@@ -334,12 +334,14 @@ YAML files.
 
 "Mixed" model: the YAML fixes the big phases and the guardrails (which cannot be skipped); inside a supervised phase, a supervisor agent freely decides how to split the work.
 
-### Before launch **[Later]**
+### Before launch
 
-- New task shows the effects of the selected recipe in one line, e.g. “2 approvals · push · create PR”. Use the space below the editor for this instead of repeating the paste shortcut. Expand for the resolved graph (§15).
+**Implemented** in New task, Prepare, the Launch dialog and the compose box of Projects. **To do**: the drawn graph (§15).
+
+- New task shows the effects of the selected recipe in one line, e.g. “2 approvals · push · create PR”. Use the space below the editor for this instead of repeating the paste shortcut. Expand for the resolved steps, those of nested recipes included.
 - Resolve nested recipes, overrides, target repositories, working mode and agent capabilities using the same rules as launch. Show quota pauses separately from unsupported actions. A preview starts no agent, runs no setup command and changes no repository.
 - The service checks the resolved plan again before starting a run. For each unavailable action, name its step, repository and missing capability. For example, check the configured Git host for `git_push` and `create_pr`, and support for `wait_ci` separately. Check automated publication independently of the Thread’s manual push command.
-- Block launch of an unsupported plan and keep the draft editable. Offer an explicit option to end at the last human review before an unavailable publication step, if one exists. Show the omitted steps and require confirmation before freezing that plan. Never silently skip a step or bypass a human gate.
+- Block launch of an unsupported plan and keep the draft editable. Offer an explicit option to end at the last human review before an unavailable publication step, if one exists. Show the omitted steps and require confirmation before freezing that plan. Never silently skip a step or bypass a human gate. A review inside a loop is not an end point. A run started by an agent is never shortened.
 
 ### The 6 step types
 1. **agent** — an agent does a piece of work and produces a result (e.g. `plan.md`).
@@ -816,7 +818,6 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 
 #### P0 — Make the next decision reliable
 
-- **Launch checks** (§7). Identify an unavailable step before any agent starts. Show the planned approvals and publication steps in New task.
 - **Message box in a short Thread** (§8). Collapse it to one line when it is empty and unfocused.
 
 #### P1 — Supervise several tasks and review the result
@@ -837,7 +838,7 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 - **Quote selected context** (§8). Start with terminal output, then support selections from files, diffs and messages.
 - **Settings autosave** (§4). Apply the same behavior to every Configuration page. Keep ordinary edits quiet and make errors recoverable.
 - **Issue & PR/CI import**: automatic import of the content of a GitHub, Azure DevOps, Linear or Jira ticket (title, description, comments), plus one-click import of existing PR review comments and failing CI logs into a task.
-- **"Dry-run" preview & Mermaid graph of orchestrations**: reuse `honeypot-mermaid` to render an automatic flowchart of any orchestration in the Orchestrations screen and before launch (sub-orchestrations expanded, effective harnesses/models after overrides, targeted repositories, alert if a harness is paused on quota).
+- **Mermaid graph of orchestrations**: reuse `honeypot-mermaid` to render an automatic flowchart of any orchestration in the Orchestrations screen, and before launch next to the list of steps already shown there (§7). Add the effective harness and model of each agent after overrides.
   In a narrow editor, collapse the graph into a drawer before it covers the form or YAML help. Base this on the width left after navigation.
 - **`honeypot doctor` command / screen**: one-click diagnosis of `git`, `gh`/`az`, permissions and `ntfy`, with a command line. The check of the harnesses (installed, version, login) is done.
 - **Task presets / templates**: quick buttons in `Ctrl+N` ("Bugfix", "Feature", "Audit", "Exploration") tied to a default orchestration, mode (worktree / current branch), and starter success criteria.

@@ -138,9 +138,11 @@ For long commands, scroll the details within the available area. Keep the target
 
 ### T1 · New task, Prepare and Launch · P0
 
+**Implemented.**
+
 - Say what each choice does. “Créer” saves for later. “Créer et lancer” starts after validation and attachment upload. Keep one paste hint. Use the other line for the selected recipe's effects, e.g. “2 validations · envoi de la branche · création d’une PR”.
 - Selecting a recipe, repository or working mode updates the summary. Use checkboxes and a selected count for multiple repositories. Show the branch for each repository when working in place. Explain that concurrent edits may appear in the same diff.
-- Show a planned start, outstanding dependency, quota pause and unsupported action as distinct conditions. Identify the affected step and offer a remedy in place. Keep draft creation available. Apply [the pre-launch rules](SPEC.md#before-launch-later) even if a run starts from Projects or a shortcut.
+- Show a planned start, outstanding dependency, quota pause and unsupported action as distinct conditions. Identify the affected step and offer a remedy in place. Keep draft creation available. Apply [the pre-launch rules](SPEC.md#before-launch) even if a run starts from Projects or a shortcut.
 - Keep the user's text, attachments and project links after a failed launch. If a task already exists, retry against it. Return to the source with the original input focused and a link to the new task.
 
 ### T2 · Thread, agent and technical details · P0 / P1

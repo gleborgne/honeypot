@@ -451,6 +451,18 @@ fn a_run_that_cannot_finish_says_which_step_where_and_what_is_missing() {
 }
 
 #[test]
+fn a_refused_launch_names_every_step_that_cannot_succeed() {
+    let body = json!({"error": {"code": "cannot_finish", "message": "in English", "problems": [
+        {"step": "push", "repo": "web", "missing": "no_remote", "name": ""},
+        {"step": "ci", "repo": "", "missing": "wait_ci", "name": ""}]}});
+    let text = error_from(422, &body.to_string()).to_string();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[1].contains("push") && lines[1].contains("web"));
+    assert!(lines[2].contains("ci") && !text.contains("%{"), "{text}");
+}
+
+#[test]
 fn journal_events_become_log_lines() {
     let envelope: EventEnvelope<ExecutionEvent> = serde_json::from_value(json!({
         "v": 1, "seq": 3, "ts": "2026-12-01T10:00:00Z",
