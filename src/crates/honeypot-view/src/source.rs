@@ -96,6 +96,7 @@ mod tests {
     fn only_a_gap_in_the_file_shows_a_separation() {
         let diff = DiffData {
             files: vec![DiffFile {
+                repo: String::new(),
                 path: "a.rs".into(),
                 added: 1,
                 removed: 0,

@@ -31,7 +31,7 @@ pub fn flatten_diff(diff: &DiffData) -> Vec<DiffLine> {
             kind: DiffKind::Hunk,
             old_no: None,
             new_no: None,
-            text: file.path.clone(),
+            text: crate::review_places::file_path(file),
         });
         lines.extend(file.lines.iter().cloned());
     }

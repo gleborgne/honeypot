@@ -35,6 +35,7 @@ use crate::tools::EngineTools;
 use ctx::{QuotaBoard, Services};
 
 pub use agent::Left;
+pub use ctx::{GateEdits, ReviewWords};
 pub use launch::{ExecutionHandle, ExecutionOutcome, StartRequest};
 pub use task::{StartedRun, TaskSpec};
 

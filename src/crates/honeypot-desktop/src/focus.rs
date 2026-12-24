@@ -25,11 +25,13 @@ pub fn claim_focus(
         &shell.cockpit.focus,
         &shell.thread.focus,
         &shell.review.focus,
+        shell.review.changes_focus(),
         &shell.queue.heading,
     ];
-    let stale = window
-        .focused(cx)
-        .is_some_and(|focused| &focused != handle && screens.iter().any(|s| **s == focused));
+    // A part of this screen (the changes of the review) keeps the focus it has.
+    let stale = window.focused(cx).is_some_and(|focused| {
+        !handle.contains(&focused, window) && screens.iter().any(|s| **s == focused)
+    });
     if stale {
         window.focus(handle, cx);
     } else {

@@ -11,10 +11,10 @@ use gpui_kit::*;
 use honeypot_core::{GroupId, ProjectId, TaskId};
 
 use crate::screens::{
-    add_folder, agents, appearance, board, chats, close_task, cockpit, concierge, decision_queue,
-    decisions, delete_task, global_settings, launch, launch_checks, link_picker, new_task,
-    onboarding, orchestrations, pickers, prepare, projects as tree, remove_project, review,
-    settings, sign_in, thread,
+    add_folder, agents, appearance, board, chats, close_task, cockpit, code_changed, concierge,
+    decision_queue, decisions, delete_task, global_settings, launch, launch_checks, link_picker,
+    new_task, onboarding, orchestrations, pickers, prepare, projects as tree, remove_project,
+    review, settings, sign_in, thread,
 };
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
@@ -145,7 +145,13 @@ impl Route {
             "cockpit" => Self::Cockpit,
             "config" => Self::Settings,
             // The mock demo has one review waiting (`t-theme`).
-            "review" | "review-bare" => Self::Review(TaskId::from("t-theme")),
+            "review"
+            | "review-bare"
+            | "review-hand-edits"
+            | "review-shared-edits"
+            | "review-moving"
+            | "review-again"
+            | "review-again-gone" => Self::Review(TaskId::from("t-theme")),
             // Editor demos (batch F): the screen and a state of it.
             "orchestrations" | "orch-yaml" | "orch-invalid" | "orch-form-error" | "orch-new"
             | "orch-delete" | "orch-conflict" | "orch-long" | "orch-guard" => Self::Orchestrations,
@@ -189,6 +195,8 @@ pub struct Shell {
     pub remove_project: Option<remove_project::RemoveProjectDialog>,
     /// "Close the task" dialog, with its report once closed.
     pub close_task: Option<close_task::CloseTaskDialog>,
+    /// An answer held back because the code changed.
+    pub code_changed: Option<code_changed::CodeChanged>,
     /// "Delete the task" dialog: what would be lost, then the deletion.
     pub delete_task: Option<delete_task::DeleteTaskDialog>,
     /// The menu open in a form (who does the work, projects to add).
@@ -269,6 +277,7 @@ impl Shell {
             add_folder: add_folder::AddFolderState::default(),
             remove_project: None,
             close_task: None,
+            code_changed: None,
             delete_task: None,
             open_menu: None,
             picker_search: link_picker::search_box(window, cx),
@@ -369,6 +378,9 @@ impl Shell {
         }
         if self.add_folder.is_open() {
             add_folder::close(self);
+            return true;
+        }
+        if self.code_changed.take().is_some() {
             return true;
         }
         if !self.points.docked() && self.points.close() {

@@ -3,12 +3,14 @@
 use gpui_kit::*;
 use honeypot_core::{RequestId, TaskId};
 
+use super::comments::put_text;
 use crate::app::Shell;
 use crate::editor;
 use crate::screens::decision_queue;
 use crate::screens::decisions::sending;
 use honeypot_client::*;
 use honeypot_ui::i18n::{tr, trf};
+use honeypot_view::hand_edits::asks_corrections;
 use honeypot_view::viewmodel;
 
 /// The pending diff-review decision of a task, which the buttons answer.
@@ -21,60 +23,70 @@ pub(super) fn pending_request(shell: &Shell, task: &TaskId) -> Option<RequestId>
         .map(|d| d.id.clone())
 }
 
+/// The human is about to ask for corrections: what becomes of their edits may differ.
+pub(super) fn asks_for_corrections(shell: &Shell) -> bool {
+    shell.review.asking_changes || shell.review.fresh.as_ref().is_some_and(asks_corrections)
+}
+
 pub(super) fn decide(
     shell: &mut Shell,
     answer: Answer,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) {
-    let Some(task) = shell.review.review.as_ref().map(|r| r.task.clone()) else {
+    let Some(review) = shell.review.review.clone() else {
         return;
     };
+    let task = review.task.clone();
     let Some(request) = pending_request(shell, &task) else {
         return;
     };
-    if matches!(answer, Answer::RequestChanges)
+    shell.review.keep_comment(cx);
+    if shell.review.look.is_old(&review.code) {
+        // The code moved since the human opened the review: they see it before the answer goes.
+        shell.review.fresh = Some(answer);
+        shell.review.confirm_override = false;
+        cx.notify();
+        return;
+    }
+    if asks_corrections(&answer)
         && crate::screens::points::preview_review(shell, &task, &request, window, cx)
     {
         return;
     }
-    shell.review.keep_comment(cx);
     let message = shell.review.comment.read(cx).value().to_string();
     let comment = shell.review.comments.list.message(&message);
-    if matches!(answer, Answer::RequestChanges) && comment.is_empty() {
+    if asks_corrections(&answer) && comment.is_empty() {
         shell.review.message_error = Some(tr("ui.review.changes_need_message").to_string());
         cx.notify();
         return;
     }
     let comment = (!comment.is_empty()).then_some(comment);
-    let words = match &answer {
+    let said = match &answer {
         Answer::Approve => tr("ui.review.quick.approve"),
         _ => comment.clone().unwrap_or_default().into(),
     };
-    if !sending::start(shell, request.as_str(), words) {
+    let words = shell.review.words(&task, cx);
+    let answer = AnswerRequest {
+        answer,
+        comment,
+        words,
+    };
+    // Refused by the service, the message and the comments are still there.
+    let draft = Some(task.clone());
+    if !sending::send_request(shell, &request, answer, draft, said, window, cx) {
         return;
     }
-    let (answered, id) = (task.clone(), request.to_string());
-    // Refused by the service, the message and the comments are still there.
-    shell.call(
-        window,
-        cx,
-        move |client| Ok(client.answer(&request, AnswerRequest { answer, comment })),
-        move |this, result, window, cx| {
-            let error = result.err();
-            sending::finish(this, &id, error.as_ref(), window, cx);
-            match error {
-                None => this.review.forget(&answered, window, cx),
-                Some(_) if decision_queue::shows(this, &id) => {}
-                Some(error) => _ = this.store.acted::<()>(Err(error)),
-            }
-        },
-    );
     back_to_work(shell, &task, window, cx);
 }
 
 /// Where the human was before the review: in the decision queue, or on the task.
-fn back_to_work(shell: &mut Shell, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+pub fn back_to_work(
+    shell: &mut Shell,
+    task: &TaskId,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
     let request = pending_request(shell, task);
     if !request.is_some_and(|id| decision_queue::return_from(shell, id.as_str(), window, cx)) {
         shell.open_task(task, window, cx);
@@ -101,7 +113,7 @@ pub fn ask_changes(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shel
     let comment = shell.review.comment.clone();
     comment.update(cx, |input, cx| {
         if input.value().trim().is_empty() && !points.is_empty() {
-            input.set_value(points, window, cx);
+            put_text(input, points, window, cx);
         }
         input.focus(window, cx);
     });
@@ -186,7 +198,7 @@ pub(super) fn on_key(
     }
     // One key never skips a blocker: it opens the explanation, and only the button "Approve
     // anyway" goes on. Pressing the key again changes nothing.
-    let rule = shell.review.review.as_ref().map(verdict_rule);
+    let rule = shell.review.review.as_deref().map(verdict_rule);
     if rule.is_some_and(|rule| rule.is_blocked()) {
         shell.review.confirm_rollback = false;
         shell.review.confirm_override = true;

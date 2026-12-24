@@ -219,6 +219,8 @@ pub struct DiffLine {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiffFile {
+    /// Its repository; empty when the run has only one.
+    pub repo: String,
     pub path: String,
     pub added: u32,
     pub removed: u32,

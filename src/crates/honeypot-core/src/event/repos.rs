@@ -4,6 +4,16 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+/// Where the agents of an execution work (§8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkMode {
+    /// One git worktree (and branch) per selected repository.
+    Worktree,
+    /// Directly on the repository's current branch.
+    CurrentBranch,
+}
+
 /// One repository of an execution's workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceRepo {

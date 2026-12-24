@@ -392,10 +392,7 @@ pub fn demo(shell: &mut Shell, name: &str, window: &mut Window, cx: &mut Context
     use crate::screens::decisions::sending;
     use honeypot_client::{Answer, AnswerRequest};
     let answer = |shell: &Shell, id: &str| {
-        let request = AnswerRequest {
-            answer: Answer::Reply("UTC".into()),
-            comment: None,
-        };
+        let request = AnswerRequest::from(Answer::Reply("UTC".into()));
         let _ = shell.store.client.answer(&id.into(), request);
     };
     // The requests of the demo that a new one stands for, held back until the visit started.

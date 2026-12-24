@@ -25,6 +25,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::review::Words;
 use super::runs::{OriginView, is_last_step};
 use super::{ApiJson, execution_id, verdict};
 use crate::AppState;
@@ -369,13 +370,19 @@ pub async fn watch_stall_alerts(core: Arc<Core>) {
     }
 }
 
-/// Answer to a human request (`{"kind": "approve" | "reject" | ...}`) or to a
+/// Answer to a human request (`{"kind": "approve" | "reject" | ...}`, with what the human
+/// saw and wrote on a review) or to a
 /// permission request (`{"decision": "allow_once" | "allow_always_project" | "allow_always_agent" | "deny"}`,
 /// with the `folder` an "always" covers instead of the only file asked).
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub enum AnswerBody {
-    Human(HumanAnswer),
+    Human {
+        #[serde(flatten)]
+        answer: HumanAnswer,
+        #[serde(flatten)]
+        words: Words,
+    },
     Permission {
         decision: PermissionDecision,
         #[serde(default)]
@@ -399,8 +406,9 @@ fn answer_in(
         ApiError::not_found("unknown_request", format!("no pending request {request}"))
     })?;
     match (&pending.kind, body) {
-        (PendingKind::Human { .. }, AnswerBody::Human(answer)) => {
-            core.engine.answer_human(execution, request, answer)?;
+        (PendingKind::Human { .. }, AnswerBody::Human { answer, words }) => {
+            core.engine
+                .answer_gate(execution, request, answer, words.into())?;
         }
         (PendingKind::Permission { .. }, AnswerBody::Permission { decision, folder }) => {
             match folder {

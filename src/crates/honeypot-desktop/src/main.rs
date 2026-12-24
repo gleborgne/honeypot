@@ -51,6 +51,10 @@
 //! - Decisions: `task-waiting` (a task waiting for a permission, its card on top),
 //!   `task-failed-fix` (a failed step with "Have the agents fix it"), `review-changes` (the
 //!   agent reviewer asks for changes, the message field open).
+//! - The code behind a review: `review-hand-edits` (files changed by hand while it waits),
+//!   `review-shared-edits` (the same in the folder of the human), `review-moving` (they change 3 s
+//!   after it opens), `review-again` (a second review), `review-again-gone` (its branch was
+//!   rebased), `dialog-hand-edits` (an answer held back, because the edits were not seen).
 //! - One request at a time: `queue` (the first one), `queue-permission`, `queue-question`,
 //!   `queue-failure`, `queue-stopped` (what is on screen), `queue-sending`, `queue-failed`,
 //!   `queue-elsewhere` (what became of the answer), `queue-new`, `queue-end`.
@@ -288,9 +292,13 @@ fn main() {
             Some("home-empty") => mock.without_waiting(),
             Some("review-bare") => mock.without_verdict(),
             Some("project-empty" | "onboarding-project") => mock.without_projects(),
-            Some(name) => match honeypot_client::concierge::MockCase::of_screen(name) {
-                Some(case) => mock.with_concierge(case),
-                None => mock,
+            Some(name) => match (
+                honeypot_client::concierge::MockCase::of_screen(name),
+                honeypot_client::mock::MockReview::of_screen(name),
+            ) {
+                (Some(case), _) => mock.with_concierge(case),
+                (None, Some(case)) => mock.with_review(case),
+                (None, None) => mock,
             },
             _ => mock,
         };

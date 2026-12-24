@@ -6,7 +6,12 @@ use super::*;
 pub fn parse_diff(text: &str) -> DiffData {
     let mut files: Vec<DiffFile> = Vec::new();
     let (mut old_no, mut new_no) = (0u32, 0u32);
+    let mut repo = String::new();
     for line in text.lines() {
+        if let Some(name) = line.strip_prefix("# repository: ") {
+            name.clone_into(&mut repo);
+            continue;
+        }
         if let Some(rest) = line.strip_prefix("diff --git ") {
             let path = rest
                 .split(" b/")
@@ -14,6 +19,7 @@ pub fn parse_diff(text: &str) -> DiffData {
                 .unwrap_or(rest.trim_start_matches("a/"))
                 .to_owned();
             files.push(DiffFile {
+                repo: repo.clone(),
                 path,
                 added: 0,
                 removed: 0,
@@ -38,7 +44,6 @@ pub fn parse_diff(text: &str) -> DiffData {
             || line.starts_with("old mode")
             || line.starts_with("new mode")
             || line.starts_with("Binary files")
-            || line.starts_with("# repository:")
         {
         } else if line.starts_with("@@") {
             let (old, new) = hunk_starts(line);

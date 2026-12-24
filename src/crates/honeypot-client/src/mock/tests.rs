@@ -154,10 +154,7 @@ fn answering_removes_the_decision_and_resumes_the_task() {
     client
         .answer(
             &RequestId::from("req-perm"),
-            AnswerRequest {
-                answer: Answer::Allow(PermissionScope::Once),
-                comment: None,
-            },
+            Answer::Allow(PermissionScope::Once).into(),
         )
         .unwrap();
     assert_eq!(client.inbox().unwrap().len(), before - 1);
@@ -238,7 +235,9 @@ fn the_last_review_is_approved_and_its_task_closed_in_one_go() {
             )
         })
         .expect("a review that ends its run");
-    let report = client.approve_and_close(&review.task, &review.id).unwrap();
+    let report = client
+        .approve_and_close(&review.task, &review.id, None)
+        .unwrap();
     assert!(!report.is_empty());
     assert_eq!(client.closed_tasks().unwrap()[0].id, review.task);
     assert!(client.inbox().unwrap().iter().all(|d| d.id != review.id));

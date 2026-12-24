@@ -111,7 +111,7 @@ While the concierge checks a question (§17), keep it accessible in the Thread. 
 
 ### R1 · One verdict across entry points · P0
 
-**Partly implemented:** one rule for the Board, the task list, the Thread, the review and the command palette, first blocker included. To do: revalidate the revision when submitting.
+**Partly implemented:** one rule for the Board, the task list, the Thread, the review and the command palette, first blocker included. The revision is checked when submitting: an answer to code that changed is held back until the human saw the changes.
 
 Match the verdict to the pending review, run and code revision. The Board, compact list, Thread, queue, palette and keyboard all apply the same rules.
 
@@ -130,7 +130,7 @@ A refresh during review preserves the comment. Revalidate the pending request an
 - **P0.** Provide “Retour au Tableau”, “Retour au Fil” or “Retour aux décisions” according to entry point. Escape closes the innermost menu, draft editor or dialog first. From the review itself, Escape returns to the origin. Retain the unsent draft for the same request, including after a cancelled navigation.
 - **P0.** Keep verdict, primary action and access to the diff visible. When the file index crowds the code, collapse it into a searchable file picker. Retain the selected file and line. Prefer a single diff column before forcing two narrow ones. Support horizontal scrolling for long code lines.
 - **P1.** Put failed and unverified criteria first. Show separately what an agent claims and what a check demonstrated. Open the linked test output, screenshot or diff at the relevant location. Mark evidence tied to earlier code as outdated. Offer a guided order with mechanical edits last.
-- **P1.** Collect range comments alongside the global message. Prefill blockers only in an empty draft. Show the count and preview the combined message before one submission. On the next pass, offer “Depuis ma dernière relecture” and the full diff. Preserve original excerpts for comments whose lines have moved.
+- **P1.** Collect range comments alongside the global message. Prefill blockers only in an empty draft. Show the count and preview the combined message before one submission. On the next pass, offer “Depuis ma dernière relecture” and the full diff. Preserve original excerpts for comments whose lines have moved. **Implemented**, except the preview of the combined message: ranges with the mouse and the keyboard, changes and comments of the last review, files changed by hand listed above the buttons.
 
 ### R3 · Permission details · P0
 
@@ -258,6 +258,8 @@ Check both languages. Start at 1440 × 920 screen pixels and repeat layout cases
 | B5 | Two requests for one task, one answered elsewhere, one deferred | No duplicate answer or automatic approval. Deferred work stays open. New arrivals leave the focused item stable. |
 | R1/R2 | `board` → review the dark theme → Escape | The lost theme preference is visible before approval. The override requires deliberate action. Escape returns to the same Board card. |
 | R2 | `review-changes`, edit feedback, then change revision | Preserve the draft, flag outdated evidence and retain the original locations of comments. |
+| R1/R2 | `review-moving`, wait 3 s, approve | The answer waits. The files changed by hand are listed. “Regarder” and “Approuver avec ces changements” are offered. |
+| R2 | `review-again` and `review-again-gone` | The last comments sit under their lines. A missing base is said, and all changes are shown. |
 | T1 | `new-task` and `dialog-launch`, select two repositories and an unsupported step | Both repositories and the unavailable step are named. Saving remains possible. No agent starts. |
 | T2 | `thread`, scroll past a decision, then open `thread-agent-working` | One primary review action is visible at a time. Recipient, draft and position survive tab changes. |
 | T3 | `dialog-close-task-report` with a retained branch and a failed release | The report distinguishes both outcomes and offers recovery without reopening the task. |
