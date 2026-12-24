@@ -102,6 +102,54 @@ pub fn remove_empty_worktree_dirs(set: &Path) {
     }
 }
 
+/// Runs the `setup` command of a repository in its new worktree.
+fn run_setup(repo: &RepoConfig, dir: &Path) -> Result<(), WorkspaceError> {
+    let Some(setup) = &repo.setup else {
+        return Ok(());
+    };
+    let out = run_shell_blocking(setup, dir)?;
+    if out.success() {
+        return Ok(());
+    }
+    Err(WorkspaceError::Invalid(format!(
+        "setup command of repository {:?} failed: {}",
+        repo.name,
+        out.tail()
+    )))
+}
+
+fn restore_dir(
+    git: &Repo,
+    repo: &RepoConfig,
+    dir: &Path,
+    branch: &str,
+    created: &mut Vec<CreatedWorktree>,
+) -> Result<(), WorkspaceError> {
+    // Git may still know the folder that is gone.
+    git.prune_worktrees()?;
+    let branch_existed = git.resolve(&format!("refs/heads/{branch}"))?.is_some();
+    let attempt = if branch_existed {
+        git.add_worktree(dir, branch)
+    } else {
+        git.create_worktree(dir, branch, merged_into(git)?)
+    };
+    created.push(CreatedWorktree {
+        source: PathBuf::from(&repo.path),
+        dir: dir.to_path_buf(),
+        branch: (!branch_existed).then(|| branch.to_owned()),
+    });
+    attempt?;
+    run_setup(repo, dir)
+}
+
+/// Where the work of a merged branch is: the remote default branch when it is ahead of the
+/// repository (a pull request merged upstream), else the branch checked out there.
+fn merged_into(git: &Repo) -> Result<&'static str, WorkspaceError> {
+    const REMOTE: &str = "refs/remotes/origin/HEAD";
+    let ahead = git.resolve(REMOTE)?.is_some() && git.is_ancestor("HEAD", REMOTE)?;
+    Ok(if ahead { REMOTE } else { "HEAD" })
+}
+
 /// A checkpoint created or restored in one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoRef {
@@ -191,16 +239,7 @@ impl Workspace {
                         branch: (!branch_existed).then(|| branch.clone()),
                     });
                     attempt?;
-                    if let Some(setup) = &repo.setup {
-                        let out = run_shell_blocking(setup, &dir)?;
-                        if !out.success() {
-                            return Err(WorkspaceError::Invalid(format!(
-                                "setup command of repository {:?} failed: {}",
-                                repo.name,
-                                out.tail()
-                            )));
-                        }
-                    }
+                    run_setup(repo, &dir)?;
                     (dir, Some(branch))
                 }
             };
@@ -264,6 +303,39 @@ impl Workspace {
             repos: out,
             scratch_dir,
         })
+    }
+
+    /// Creates again the worktrees of `record` whose folder is gone (its task was closed, for
+    /// example), at the same place and on the same branch. A branch that is gone too was
+    /// merged: it starts again from where its work went. A repository that cannot be opened
+    /// is left out: [`Self::reopen`] then says that its folder is missing.
+    ///
+    /// On failure, what this call created is removed again.
+    pub fn restore_dirs(
+        record: &honeypot_core::projection::WorkspaceRecord,
+        repos: &[RepoConfig],
+    ) -> Result<(), WorkspaceError> {
+        if record.mode != honeypot_core::WorkMode::Worktree {
+            return Ok(());
+        }
+        let mut created = Vec::new();
+        for repo in record.repos.iter().filter(|r| !r.workdir.is_dir()) {
+            let (Some(branch), Some(config)) = (
+                repo.branch.as_ref(),
+                repos.iter().find(|c| c.name == repo.name),
+            ) else {
+                continue;
+            };
+            let source = PathBuf::from(&config.path);
+            let Ok(git) = Repo::open(&source) else {
+                continue;
+            };
+            if let Err(e) = restore_dir(&git, config, &repo.workdir, branch, &mut created) {
+                created.iter().rev().for_each(CreatedWorktree::undo);
+                return Err(e);
+            }
+        }
+        Ok(())
     }
 
     /// Removes the worktrees and `hp/` branches of a workspace whose execution never

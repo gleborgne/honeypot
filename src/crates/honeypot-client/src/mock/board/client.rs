@@ -240,6 +240,11 @@ impl BoardClient for MockClient {
                 message: "no agent works on this task".into(),
             });
         };
+        // A message reopens a closed task.
+        if let Some(at) = s.closed.iter().position(|(card, _)| &card.id == task) {
+            let (card, _) = s.closed.remove(at);
+            s.tasks.push(card);
+        }
         let attachments = message
             .images
             .iter()

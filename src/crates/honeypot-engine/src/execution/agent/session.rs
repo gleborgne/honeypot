@@ -216,9 +216,11 @@ pub(super) async fn play_sessions(
             effort: effort_name(&run.agent),
         };
     });
+    // It may wait a long time for a free slot: what the human writes meanwhile is kept.
+    hold_messages(ctx, run);
     let mut next = first;
     loop {
-        let opening = match opening_of(ctx, run, inbox, next).await {
+        let mut opening = match opening_of(ctx, run, inbox, next).await {
             Ok(opening) => opening,
             Err(attempt) => return Ok(attempt),
         };
@@ -238,6 +240,8 @@ pub(super) async fn play_sessions(
         };
         run.slot.set(permit).await;
         ctx.set_agent_status(&run.id, AgentStatus::Running);
+        // Written while it waited for its slot.
+        opening.outgoing = opening.outgoing.with(inbox.take_call());
 
         // Taken before the start: a sign-in that comes after it counts.
         let sign_ins = ctx.services.sign_in.count(kind);

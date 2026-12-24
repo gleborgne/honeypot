@@ -617,8 +617,12 @@ with the same rights, and answers; it may work again if the message asks for it.
 - When its harness lost the conversation, a new session starts with what the agent had been asked
   and its last message.
 - When its run was interrupted by a stop of the service, the message resumes the run.
-- Refused when the task is closed (`task_closed`) or when the folder is gone (`workspace_gone`). A
-  task cannot be closed while an agent answers (`agent_talking`).
+- **The state of the task never refuses a message.** A message to a closed task reopens it. The
+  worktree that closing removed is created again, at the same place and on the same branch; if the
+  branch was merged and deleted, it starts from where it was merged. An agent that waits for a free
+  slot or for its quota reads the message when it starts.
+- Refused only when the folder cannot be created again (`workspace_gone`: the repository itself is
+  gone, for example). A task cannot be closed while an agent answers (`agent_talking`).
 
 ### Thread layout and quoted context **[Later]**
 
@@ -641,7 +645,7 @@ Both start from a message the human picks in the conversation of an agent, or in
 - A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
 - Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
 - Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
-- HoneyPot shows a **report**: what was freed, what was kept and why. Closing again retries the release. Reopening does not recreate the worktrees.
+- HoneyPot shows a **report**: what was freed, what was kept and why. Closing again retries the release. Reopening does not recreate the worktrees; writing to an agent does.
 
 ### Deleting a task **[MVP]**
 - "Closed" keeps the history. **"Delete"** removes everything: runs, worktrees, branches `hp/<task>/…`, hidden references, files and the task folder.

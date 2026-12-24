@@ -3,10 +3,12 @@
 use std::sync::Arc;
 
 use honeypot_config::ResolvedOrchestration;
+use honeypot_config::model::RepoConfig;
 use honeypot_config::resolve::ResolvedStep;
+use honeypot_core::projection::WorkspaceRecord;
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, ProjectId, StepId, StepState,
-    WorkMode, WorkspaceRepo,
+    ExecutionEvent, ExecutionId, ExecutionState, ExecutionStatus, ProjectId, Projection, StepId,
+    StepState, WorkMode, WorkspaceRepo,
 };
 use honeypot_git::Repo;
 use honeypot_store::TaskLayout;
@@ -42,6 +44,16 @@ pub(super) fn first_unfinished(
             .get(&StepId::from(s.id()))
             .is_some_and(|r| matches!(r.state, StepState::Succeeded | StepState::Skipped))
     })
+}
+
+fn has_branch(repos: &[RepoConfig], repo: &WorkspaceRepo) -> bool {
+    let source = repos.iter().find(|r| r.name == repo.name);
+    let (Some(source), Some(branch)) = (source, &repo.branch) else {
+        return false;
+    };
+    Repo::open(&source.path)
+        .and_then(|git| git.resolve(&format!("refs/heads/{branch}")))
+        .is_ok_and(|tip| tip.is_some())
 }
 
 /// What to launch.
@@ -278,6 +290,7 @@ impl Engine {
         folder: &TaskLayout,
         task: TaskSpec,
     ) -> Result<ExecutionHandle, EngineError> {
+        self.restore_folders(execution, folder)?;
         let _guard = lock(&self.services.reopening);
         if let Some(ctx) = self.services.execution(execution) {
             return Err(if ctx.is_driven() {
@@ -352,6 +365,42 @@ impl Engine {
             ctx,
             join,
         })
+    }
+
+    /// Creates again the worktrees of a run that closing its task removed, so that its agents
+    /// can go on. It may run the `setup` command of the repositories: never call it under the
+    /// `reopening` lock. The caller holds the gate of the task.
+    pub(super) fn restore_folders(
+        &self,
+        execution: &ExecutionId,
+        folder: &TaskLayout,
+    ) -> Result<(), EngineError> {
+        let path = folder.run_events(execution);
+        if self.services.execution(execution).is_some() || !path.exists() {
+            return Ok(());
+        }
+        let state = ExecutionState::replay(&journal_events(&path)?);
+        let Some(record) = &state.workspace else {
+            return Ok(());
+        };
+        let resolved: ResolvedOrchestration =
+            serde_json::from_value(state.resolved_config.clone())?;
+        let repos = &resolved.project.repos;
+        Workspace::restore_dirs(record, repos).map_err(|e| {
+            EngineError::Invalid(format!("cannot create the folder of the agent again: {e}"))
+        })?;
+        for worktree in state.worktrees.iter().filter(|w| !w.integrated) {
+            let mut record = WorkspaceRecord {
+                mode: WorkMode::Worktree,
+                repos: worktree.repos.iter().map(Into::into).collect(),
+            };
+            // Without its branch, its work was merged: its agent goes on in the run's folder.
+            record.repos.retain(|repo| has_branch(repos, repo));
+            if let Err(e) = Workspace::restore_dirs(&record, repos) {
+                tracing::warn!(worktree = %worktree.name, error = %e, "cannot create a worktree again");
+            }
+        }
+        Ok(())
     }
 
     /// The run of `journal` in memory again, with its frozen configuration and its files.

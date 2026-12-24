@@ -63,8 +63,14 @@ async fn quota_exhausted_without_fallback_pauses_until_restored() {
     })
     .await;
     assert_eq!(handle.state().status(), ExecutionStatus::PausedQuota);
+    // The pause does not stop the human from writing.
+    f.engine
+        .send_message(&id, "dev-1", "Mind the tests.".into(), false)
+        .unwrap();
     f.engine.restore_quota(honeypot_core::HarnessKind::Fake);
     let state = finish(handle).await;
     assert_finished(&state, ExecutionStatus::Succeeded);
-    assert_eq!(f.router.sessions_of("dev").len(), 2);
+    let sessions = f.router.sessions_of("dev");
+    assert_eq!(sessions.len(), 2);
+    assert!(format!("{:?}", sessions[1].prompts).contains("Mind the tests."));
 }

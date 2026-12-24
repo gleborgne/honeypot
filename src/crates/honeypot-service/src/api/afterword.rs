@@ -1,10 +1,11 @@
 //! Writing to an agent, whether it works or has finished (spec §8 "Thread of a task"): a
-//! finished agent takes its conversation up again, and an interrupted run goes on.
+//! finished agent takes its conversation up again, and an interrupted run goes on. The state
+//! of the task never refuses a message: a closed task is reopened by it.
 
 use std::sync::Arc;
 
 use honeypot_core::projection::{TaskRecord, lanes};
-use honeypot_core::{AgentRef, ExecutionEvent, ExecutionId, ExecutionStatus, TaskId};
+use honeypot_core::{AgentRef, ExecutionEvent, ExecutionId, ExecutionStatus, TaskEvent, TaskId};
 use honeypot_engine::messages::SentMessage;
 use honeypot_engine::{EngineError, Left};
 use honeypot_harness::UserMessage;
@@ -12,7 +13,7 @@ use honeypot_harness::UserMessage;
 use super::control::resume_locked;
 use super::runs::{started_runs, task_spec};
 use super::tasks::unknown_task;
-use crate::core::Core;
+use crate::core::{Core, ExecRef};
 use crate::error::{ApiError, ApiResult};
 
 /// Sends a message of the human to an agent of `execution`.
@@ -45,9 +46,24 @@ pub(super) async fn write_to(
         .tasks
         .get(&exec.task)
         .ok_or_else(|| unknown_task(&exec.task))?;
+    let sent = write_to_quiet(core, execution, &exec, record, agent, message, hold).await?;
+    // Only once the message is sent: a refused one leaves the task closed.
     if record.is_closed() {
-        return Err(ApiError::conflict("task_closed", "the task is closed"));
+        core.append_task(&exec.task, TaskEvent::TaskReopened)?;
     }
+    Ok(sent)
+}
+
+/// [`write_to`] an agent that does not work, for a caller that holds the gate of the task.
+async fn write_to_quiet(
+    core: &Core,
+    execution: &ExecutionId,
+    exec: &ExecRef,
+    record: &TaskRecord,
+    agent: &str,
+    message: UserMessage,
+    hold: bool,
+) -> ApiResult<SentMessage> {
     if core.exec_status(execution) == Some(ExecutionStatus::Interrupted) {
         let engine = core.engine.clone();
         let (id, folder) = (execution.clone(), exec.folder.clone());
@@ -59,10 +75,10 @@ pub(super) async fn write_to(
                 .map_err(ApiError::internal)??;
         match left {
             Left::ForResume(sent) => {
-                resume_locked(core, execution, &exec, record).await?;
+                resume_locked(core, execution, exec, record).await?;
                 return Ok(sent);
             }
-            Left::AfterResume => resume_locked(core, execution, &exec, record).await?,
+            Left::AfterResume => resume_locked(core, execution, exec, record).await?,
             Left::Alone => {}
         }
     }
@@ -87,11 +103,8 @@ pub(super) async fn write_to(
 }
 
 /// The agent that answers for a task where nobody works: the one in charge of the last run
-/// the human started. `None` on a closed task, whose folders are gone.
+/// the human started.
 pub(super) fn last_in_charge(core: &Core, record: &TaskRecord) -> Option<AgentRef> {
-    if record.is_closed() {
-        return None;
-    }
     let mut runs = record.executions.iter().rev();
     runs.find_map(|run| {
         let path = core

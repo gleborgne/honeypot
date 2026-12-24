@@ -208,11 +208,9 @@ pub(super) fn thread(state: &State, card: &TaskCard) -> TaskThread {
         });
     entries.extend(pending);
     entries.sort_by_key(|e| e.ts);
-    // The one in charge, at work or finished; nobody once the task is closed.
-    let closed = state.closed.iter().any(|(c, _)| c.id == card.id);
+    // The one in charge, at work or finished.
     let in_charge = runs_of(state, card)
         .into_iter()
-        .filter(|_| !closed)
         .flat_map(|run| run.agents)
         .find(|a| a.parent.is_none());
     let at_work = in_charge.as_ref().is_some_and(|a| a.status.is_live());

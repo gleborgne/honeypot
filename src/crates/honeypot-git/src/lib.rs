@@ -447,6 +447,19 @@ impl Repo {
         Ok(())
     }
 
+    /// Checks out the existing `branch` in a new worktree at `dir`.
+    pub fn add_worktree(&self, dir: &Path, branch: &str) -> Result<()> {
+        if branch.starts_with('-') {
+            return Err(GitError::InvalidName(branch.to_string()));
+        }
+        self.git()
+            .args(["worktree", "add"])
+            .arg(dir)
+            .arg(branch)
+            .run()?;
+        Ok(())
+    }
+
     /// Lists every worktree of the repository (the main one included).
     pub fn list_worktrees(&self) -> Result<Vec<Worktree>> {
         let text = self

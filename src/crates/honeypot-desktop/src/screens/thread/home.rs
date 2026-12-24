@@ -366,6 +366,11 @@ fn actions(shell: &Shell, row: &Row, cx: &mut Context<Shell>) -> Option<Div> {
     )
 }
 
+/// Above the message box of a closed task: what writing does.
+pub(super) fn closed_hint() -> Div {
+    muted(tr("ui.thread.closed")).px(px(10.)).pb_2()
+}
+
 /// The message box, or why there is none.
 fn foot(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<Shell>) -> Option<Div> {
     if !shell.thread.ready {
@@ -378,19 +383,21 @@ fn foot(shell: &mut Shell, row: &Row, window: &mut Window, cx: &mut Context<Shel
         .mx_auto()
         .px(px(SIDE));
     if !shell.thread.thread.can_write() {
-        let why = match row.task.closed_at {
-            Some(_) => "ui.thread.closed",
-            None => "ui.thread.nobody",
-        };
-        return Some(foot.py_4().child(muted(tr(why))));
+        return Some(foot.py_4().child(muted(tr("ui.thread.nobody"))));
     }
     let to = message_box(shell, &Tab::Home, window, cx)?;
     let message = shell.thread.page(&Tab::Home).message.as_ref()?;
-    Some(foot.pt_2().pb_5().child(conversation::write_box(
-        message,
-        "thread-message",
-        &to,
-        Default::default(),
-        cx,
-    )))
+    let closed = row.task.closed_at.map(|_| closed_hint());
+    Some(
+        foot.pt_2()
+            .pb_5()
+            .children(closed)
+            .child(conversation::write_box(
+                message,
+                "thread-message",
+                &to,
+                Default::default(),
+                cx,
+            )),
+    )
 }
