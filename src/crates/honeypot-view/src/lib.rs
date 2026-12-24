@@ -16,6 +16,7 @@ pub mod hover_card;
 pub mod markdown_edit;
 pub mod markdown_file;
 pub mod namesakes;
+pub mod neighbour;
 pub mod own_commands;
 pub mod palette;
 pub mod project_picker;

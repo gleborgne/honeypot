@@ -14,6 +14,7 @@ use honeypot_ui::components::*;
 use honeypot_ui::i18n::tr;
 use honeypot_ui::theme::{self, c};
 use honeypot_view::board::{Board, Group, Row};
+use honeypot_view::neighbour::neighbour;
 
 actions!(thread, [NextTask, PreviousTask]);
 
@@ -26,7 +27,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
-fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut Context<Shell>) {
+/// The tasks on screen, from top to bottom.
+fn listed(shell: &Shell, window: &Window) -> Vec<TaskId> {
     let board = board(shell, true);
     let rows = if tasks_folded(window) {
         in_rail(shell, &board)
@@ -37,7 +39,16 @@ fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut 
             .flat_map(|group| board.rows(group).to_vec())
             .collect()
     };
-    let tasks: Vec<TaskId> = rows.into_iter().map(|row| row.task.id).collect();
+    rows.into_iter().map(|row| row.task.id).collect()
+}
+
+/// The task to open when `task` goes away: its neighbour in the list.
+pub fn next_to(shell: &Shell, task: &TaskId, window: &Window) -> Option<TaskId> {
+    neighbour(&listed(shell, window), task)
+}
+
+fn move_selection(shell: &mut Shell, step: isize, window: &mut Window, cx: &mut Context<Shell>) {
+    let tasks = listed(shell, window);
     let at = shell
         .cockpit
         .selected

@@ -62,6 +62,7 @@ use drawers::Drawer;
 pub use file_editor::leave_dialog;
 use page_parts::agent_chip;
 pub use state::{ThreadState, reach, send};
+pub use task_list::next_to;
 pub use terminal::{
     Leave, let_go, may_leave, quit_dialog, runs_in, set_demo as set_demo_terminals, stop_all,
 };

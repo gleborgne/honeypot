@@ -1,6 +1,9 @@
 //! "Delete the task": says first what would be lost (work not merged, files not committed),
 //! then removes everything. The work can change between the question and the answer: the
 //! service then refuses, and the dialog asks again with the new list.
+//!
+//! The human stays on the screen they were on. When the open task goes, its neighbour in the list
+//! takes its place.
 
 use gpui_kit::*;
 use honeypot_core::TaskId;
@@ -99,6 +102,8 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
     dialog.error = None;
     let task = dialog.task.clone();
     let sent = task.clone();
+    // Read now: the list may lose the task before the answer comes back.
+    let next = thread::next_to(shell, &task, window);
     // Its folders can go only when no shell stands in them.
     let stopped = thread::stop_all(shell, &task, cx);
     description::spawn(
@@ -113,9 +118,6 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
             match result {
                 Ok(report) => {
                     shell.prepare.forget(&task);
-                    if shell.cockpit.selected.as_ref() == Some(&task) {
-                        shell.cockpit.selected = None;
-                    }
                     if let Some(dialog) = shell.delete_task.as_mut() {
                         dialog.busy = false;
                         dialog.leftover = report.leftover;
@@ -127,8 +129,9 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
                     {
                         shell.delete_task = None;
                     }
+                    shell.store.forget_task(&task);
                     shell.store.refresh();
-                    shell.go(Route::Board, window, cx);
+                    leave(shell, &task, next, window, cx);
                 }
                 Err(ClientError::Api { code, .. }) if code == "deletion_unconfirmed" => {
                     if let Some(dialog) = shell.delete_task.as_mut() {
@@ -149,6 +152,28 @@ fn delete(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
         },
     );
     cx.notify();
+}
+
+/// Leaves the page of a deleted task for `next`, else for the first task of the list. Another
+/// screen, or the page of another task, stays as it is.
+fn leave(
+    shell: &mut Shell,
+    gone: &TaskId,
+    next: Option<TaskId>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    if shell.cockpit.selected.as_ref() != Some(gone) {
+        return;
+    }
+    shell.cockpit.selected = None;
+    if !matches!(shell.route, Route::Thread | Route::Cockpit) {
+        return;
+    }
+    match next.filter(|task| shell.store.board_task(task).is_some()) {
+        Some(task) => shell.open_task(&task, window, cx),
+        None => shell.go(Route::Thread, window, cx),
+    }
 }
 
 fn risk(work: &WorkAtRisk) -> Div {

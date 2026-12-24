@@ -95,7 +95,8 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
   ends with its action icons (see below). Empty groups are hidden. A click opens the task.
 - **Actions on a task**, in the task list of the Thread and on the rows of the Board: small grey icons
   with a tooltip, never text buttons. Only what the task allows now is there: launch, pause, resume,
-  relaunch, close, reopen, delete. Close and delete still ask first.
+  relaunch, close, reopen, delete. Close and delete still ask first. Deleting keeps the human on the
+  same screen: when the open task goes, its neighbour in the list opens in its place.
 - Resting the pointer on any task (card, row or draft) opens the same light card as in the task
   list of the Thread, under the task, or above it at the bottom of the window. It has no buttons,
   which are on the Board already, and the pointer goes through it to the next task.
