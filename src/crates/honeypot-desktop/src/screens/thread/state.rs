@@ -17,7 +17,7 @@ use super::terminal::Leave;
 use super::terminal_screen::TerminalScreen;
 use crate::app::Shell;
 use crate::harness_check;
-use crate::screens::conversation::{Composer, WriteTo};
+use crate::screens::conversation::{self, Composer, WriteTo};
 use crate::screens::task_tip::TaskTip;
 use honeypot_client::board::{DocumentDetail, DocumentSummary, RunAgents, TaskNote, TaskThread};
 use honeypot_client::{AgentTranscript, TaskPlace};
@@ -288,7 +288,8 @@ impl ThreadState {
     }
 }
 
-/// Makes the message box of a page the first time it shows; returns whom it writes to.
+/// Makes the message box of a page the first time it shows, and folds or opens it; returns whom it
+/// writes to.
 pub(super) fn message_box(
     shell: &mut Shell,
     tab: &Tab,
@@ -304,6 +305,9 @@ pub(super) fn message_box(
         let composer = Composer::new(tr(hint), to.clone(), window, cx);
         shell.thread.page_mut(tab).message = Some(composer);
     }
+    // The page of an agent follows the end of its conversation at each draw.
+    let scroll = (*tab == Tab::Home).then(|| shell.thread.page(tab).scroll.clone());
+    conversation::settle(shell, &to, scroll.as_ref(), window, cx);
     Some(to)
 }
 

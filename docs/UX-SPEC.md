@@ -151,7 +151,7 @@ For long commands, scroll the details within the available area. Keep the target
 
 ### T2 · Thread, agent and technical details · P0 / P1
 
-- **P0.** While a decision card's action is visible, omit its duplicate in the header. When the card leaves the viewport, show the same action there. Preserve the focused control while the user is tabbing. An empty unfocused composer collapses to one line in a short view. Never collapse typed text or pending attachments.
+- **P0.** While a decision card's action is visible, omit its duplicate in the header. When the card leaves the viewport, show the same action there. Preserve the focused control while the user is tabbing. An empty unfocused composer collapses to one line in a short view (implemented). Never collapse typed text or pending attachments.
 - **P0.** Distinguish sending a task message from answering a question. If the service will treat the message as the answer, identify the question and recipient before sending. In an agent tab, show who receives the message and whether it is queued, sent immediately or resumes a finished agent.
 - **P1.** Keep search, selection, reading position and draft per tab. When the user scrolls up, signal new content without moving the viewport. In a collapsed rail, reveal title, project and reason on keyboard focus as well as hover.
 - **P1.** “Joindre la sélection” puts only the selected terminal output, file lines, diff or message in a draft. Show source folder, recipient and excerpt. Allow editing, redaction and removal before sending. Preserve the excerpt if the source changes.
