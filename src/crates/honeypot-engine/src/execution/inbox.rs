@@ -131,7 +131,10 @@ impl Engine {
     /// The live session of `agent`, if it has one now.
     pub fn agent_session(&self, execution: &ExecutionId, agent: &str) -> Option<SessionInfo> {
         let ctx = self.services.execution(execution)?;
-        ctx.with_agent(&AgentId::from(agent.to_owned()), |e| {
+        let id = AgentId::from(agent.to_owned());
+        let harness = ctx.with_agent(&id, |e| e.harness).flatten();
+        let account = harness.and_then(|harness| ctx.account(harness).named);
+        ctx.with_agent(&id, |e| {
             let live = e.live?;
             let runs = wanted(&e.settings, &e.defaults);
             Some(SessionInfo {
@@ -144,6 +147,8 @@ impl Engine {
                 effort: runs.effort,
                 context: e.context.now(),
                 signed_out: e.info.status == AgentStatus::WaitingSignIn,
+                account,
+                out_of_credit: e.out_of_credit,
             })
         })
         .flatten()

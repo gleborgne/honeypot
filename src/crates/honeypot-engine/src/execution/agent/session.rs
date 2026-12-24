@@ -3,18 +3,23 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use honeypot_core::{ExecutionEvent, HarnessKind, HumanAnswer};
+use honeypot_core::{AgentOutOfCredit, ExecutionEvent, HumanAnswer};
 use honeypot_harness::{Harness, LiveSettings, MidTurn, SessionSpec};
 
+use crate::accounts::Working;
 use crate::error::EngineError;
+use crate::handover;
 use crate::mailbox::Mailbox;
 use crate::messages::LiveSession;
-use crate::scheduler::{AgentRequest, QuotaKey};
+use crate::scheduler::{AgentRequest, Permit};
+use crate::sync::lock;
 use crate::tools::AgentStatus;
 use crate::turns::Outgoing;
 
 use crate::execution::ctx::{ExecutionCtx, ParkedRequest};
+use crate::execution::launch::journal_events;
 use crate::execution::restart::Restart;
 use crate::execution::team::Grant;
 use crate::execution::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_ROLE, ENV_STEP};
@@ -23,7 +28,7 @@ use super::idle::{called, nap, next_turn};
 use super::opening::{Next, Opening, after_restart, resume_prompt};
 use super::setup::{mcp_session, remove_session_dir, session_dir, skill_sources};
 use super::turn::{Turn, play_turn};
-use super::{AgentRun, Attempt, effort_name, role_name};
+use super::{AgentRun, Attempt, Exhausted, effort_name, role_name};
 
 /// While no process runs, human messages wait for the next session.
 pub(super) fn hold_messages(ctx: &ExecutionCtx, run: &AgentRun) {
@@ -35,15 +40,26 @@ pub(super) fn hold_messages(ctx: &ExecutionCtx, run: &AgentRun) {
     });
 }
 
+/// Where an attempt starts from.
+pub(super) enum Start {
+    /// The beginning of the work.
+    Fresh,
+    /// Where the service left it when it stopped.
+    Again(Restart),
+    /// Where its account ran out of credit.
+    GoOn(Opening),
+}
+
 pub(super) async fn attempt(
     ctx: &Arc<ExecutionCtx>,
     run: &AgentRun,
     inbox: &Mailbox,
-    restart: Option<Restart>,
+    start: Start,
 ) -> Result<Attempt, EngineError> {
-    let first = match restart {
-        Some(restart) => after_restart(run, restart, inbox),
-        None => Next::Open(Opening {
+    let first = match start {
+        Start::Again(restart) => after_restart(run, restart, inbox),
+        Start::GoOn(opening) => Next::Open(opening),
+        Start::Fresh => Next::Open(Opening {
             resume: None,
             outgoing: Outgoing::text(run.prompt.clone()).with(inbox.take_next()),
             last_message: None,
@@ -107,6 +123,7 @@ fn spec_of(
     run: &AgentRun,
     settings: &LiveSettings,
     resume: Option<String>,
+    other_account: bool,
     mcp_config: Option<serde_json::Value>,
     mut env: BTreeMap<String, String>,
 ) -> SessionSpec {
@@ -130,6 +147,7 @@ fn spec_of(
         system_prompt: run.agent.instructions.clone(),
         mcp_config,
         resume,
+        other_account,
         env,
         user_settings: run.agent.user_settings,
         session_dir: Some(session_dir(ctx, run)),
@@ -139,13 +157,101 @@ fn spec_of(
     }
 }
 
-/// Starts one session and plays its turns.
+/// The account of the run, and a slot under it. Nothing new starts while the human holds the
+/// execution (a slot granted meanwhile goes back).
+async fn slot_for(
+    ctx: &Arc<ExecutionCtx>,
+    run: &AgentRun,
+) -> Result<(Working, Permit), EngineError> {
+    let services = &ctx.services;
+    loop {
+        ctx.wait_resumed().await;
+        let account = ctx.account(run.agent.harness);
+        ctx.settle_account(&account)?;
+        if services.quota.is_paused(&account.key) && ctx.leave_account(&account.key)? {
+            continue;
+        }
+        let request = AgentRequest::new(ctx.project.clone(), account.key.clone())
+            .with_execution(ctx.id.clone())
+            .with_task(ctx.task.id.clone())
+            .with_step(run.step.clone());
+        let permit = tokio::select! {
+            biased;
+            permit = services.scheduler.acquire(request) => permit,
+            () = ctx.account_left(&account.key) => continue,
+        };
+        if !ctx.control.is_paused() {
+            return Ok((account, permit));
+        }
+    }
+}
+
+/// The opening of a new session, for an agent whose conversation could not follow it to
+/// another account.
+fn handed_over(
+    ctx: &ExecutionCtx,
+    run: &AgentRun,
+    opening: Opening,
+) -> Result<Opening, EngineError> {
+    let events = journal_events(&ctx.folder.run_events(&ctx.id))?;
+    let told: Vec<String> = opening
+        .outgoing
+        .humans
+        .iter()
+        .map(|m| m.id.clone())
+        .collect();
+    let note = handover::note(&events, run.id.as_str(), &told);
+    Ok(Opening {
+        resume: None,
+        outgoing: handover::hand_over(note, Some(&run.prompt), opening.outgoing),
+        last_message: opening.last_message,
+    })
+}
+
+/// Brings the conversation to `account` when it is kept under another one, then plays it. One
+/// that cannot follow is told to a new session.
+async fn play_under(
+    ctx: &Arc<ExecutionCtx>,
+    run: &AgentRun,
+    harness: &dyn Harness,
+    bridged: bool,
+    opening: Opening,
+    account: &Working,
+) -> Result<Turn, EngineError> {
+    let from = lock(&run.trace.account).replace(account.key.clone());
+    let from = from.filter(|from| *from != account.key);
+    let (Some(session), Some(from)) = (&opening.resume, from) else {
+        return play_session(ctx, run, harness, bridged, opening, account, false).await;
+    };
+    let mut spare = opening.clone();
+    if ctx.services.carry(session, &from, &account.key).await {
+        let heard = run.heard.swap(false, Ordering::SeqCst);
+        let result = play_session(ctx, run, harness, bridged, opening, account, false).await;
+        let taken = run.heard.fetch_or(heard, Ordering::SeqCst);
+        match result {
+            Ok(Turn::End(Attempt::Failed(reason))) if !taken => {
+                tracing::warn!(agent = %run.id, reason, "the conversation did not follow");
+            }
+            result => return result,
+        }
+        // It took nothing: they are back in the mailbox.
+        spare.outgoing.humans = ctx.inbox_of(&run.id).take_next();
+        hold_messages(ctx, run);
+    }
+    let opening = handed_over(ctx, run, spare)?;
+    play_session(ctx, run, harness, bridged, opening, account, true).await
+}
+
+/// Starts one session and plays its turns. `handover`: it takes over from one whose
+/// conversation is lost.
 async fn play_session(
     ctx: &Arc<ExecutionCtx>,
     run: &AgentRun,
     harness: &dyn Harness,
     bridged: bool,
     opening: Opening,
+    account: &Working,
+    handover: bool,
 ) -> Result<Turn, EngineError> {
     let mut env = BTreeMap::from([
         (ENV_EXECUTION.to_owned(), ctx.id.to_string()),
@@ -154,11 +260,13 @@ async fn play_session(
         (ENV_STEP.to_owned(), run.step.to_string()),
         (ENV_ROLE.to_owned(), role_name(run.role).to_owned()),
     ]);
+    env.extend(account.env.clone());
     // Revoked when this session is over: its token no longer opens the MCP server.
     let (mcp_config, _token) = mcp_session(ctx, run, bridged, &mut env);
     let settings = ctx.wanted_settings(&run.id);
     let resume = opening.resume.clone();
-    let spec = spec_of(ctx, run, &settings, resume, mcp_config, env);
+    let moved = account.switched && resume.is_some();
+    let spec = spec_of(ctx, run, &settings, resume, moved, mcp_config, env);
     let mut session = match harness.start(spec).await {
         Ok(session) => session,
         Err(e) => {
@@ -182,8 +290,13 @@ async fn play_session(
         name: run.agent.name.clone(),
         harness: run.agent.harness,
         model: settings.model.clone(),
+        account: account.named.clone(),
+        handover,
     }) {
-        Ok(()) => play_turn(ctx, run, session.as_mut(), bridged, opening, settings).await,
+        Ok(()) => {
+            let session = session.as_mut();
+            play_turn(ctx, run, session, bridged, opening, settings, &account.key).await
+        }
         Err(e) => Err(e),
     };
     if matches!(result, Ok(Turn::End(_)) | Err(_)) {
@@ -211,6 +324,7 @@ pub(super) async fn play_sessions(
         e.permissions = run.agent.permissions.clone();
         e.grant = Some(Grant::of(&run.agent));
         e.controls = harness.controls();
+        e.harness = Some(kind);
         e.defaults = LiveSettings {
             model: run.agent.model.clone(),
             effort: effort_name(&run.agent),
@@ -225,27 +339,15 @@ pub(super) async fn play_sessions(
             Err(attempt) => return Ok(attempt),
         };
         ctx.set_agent_status(&run.id, AgentStatus::Queued);
-        let request = AgentRequest::new(ctx.project.clone(), QuotaKey::harness(kind))
-            .with_execution(ctx.id.clone())
-            .with_task(ctx.task.id.clone())
-            .with_step(run.step.clone());
-        // Nothing new starts while the human holds the execution (a slot granted
-        // meanwhile goes back).
-        let permit = loop {
-            ctx.wait_resumed().await;
-            let permit = ctx.services.scheduler.acquire(request.clone()).await;
-            if !ctx.control.is_paused() {
-                break permit;
-            }
-        };
+        let (account, permit) = slot_for(ctx, run).await?;
         run.slot.set(permit).await;
         ctx.set_agent_status(&run.id, AgentStatus::Running);
         // Written while it waited for its slot.
         opening.outgoing = opening.outgoing.with(inbox.take_call());
 
         // Taken before the start: a sign-in that comes after it counts.
-        let sign_ins = ctx.services.sign_in.count(kind);
-        let result = play_session(ctx, run, harness.as_ref(), bridged, opening).await;
+        let sign_ins = ctx.services.sign_in.count(&account.key);
+        let result = play_under(ctx, run, harness.as_ref(), bridged, opening, &account).await;
         inbox.end_turn();
         // What the connector placed for the session (skills…) goes away. A resumed session
         // gets a fresh copy.
@@ -287,12 +389,32 @@ pub(super) async fn play_sessions(
                 unanswered,
                 last_message,
             } => {
-                let outgoing = signed_out(ctx, run, inbox, kind, sign_ins, unanswered).await?;
+                let outgoing = signed_out(ctx, run, inbox, &account, sign_ins, unanswered).await?;
                 Next::Open(Opening {
                     resume: session,
                     outgoing,
                     last_message,
                 })
+            }
+            Turn::Exhausted {
+                session,
+                unanswered,
+                humans,
+                last_message,
+            } => {
+                let opening = Opening {
+                    resume: session,
+                    outgoing: unanswered,
+                    last_message,
+                };
+                if !out_of_credit(ctx, run, &account, &opening.outgoing)? {
+                    return Ok(Attempt::Quota(Box::new(Exhausted {
+                        account,
+                        opening,
+                        humans,
+                    })));
+                }
+                Next::Open(opening)
             }
             Turn::Parked {
                 session,
@@ -316,13 +438,32 @@ pub(super) async fn play_sessions(
     }
 }
 
-/// Waits for the sign-in, then gives what the agent left without an answer, and what the
+/// Nothing is left of `account`. Whether the run goes on under another one at once.
+fn out_of_credit(
+    ctx: &ExecutionCtx,
+    run: &AgentRun,
+    account: &Working,
+    unanswered: &Outgoing,
+) -> Result<bool, EngineError> {
+    ctx.append(ExecutionEvent::AgentOutOfCredit(AgentOutOfCredit {
+        step: run.step.clone(),
+        agent: run.id.to_string(),
+        harness: account.key.harness,
+        account: account.named.clone(),
+        text: unanswered.message().text,
+        attachments: unanswered.all_attachments(),
+    }))?;
+    ctx.services.quota.pause(account.key.clone());
+    ctx.leave_account(&account.key)
+}
+
+/// Waits for the sign-in, or for another account, then gives what the agent left without an answer, and what the
 /// human wrote meanwhile.
 async fn signed_out(
     ctx: &ExecutionCtx,
     run: &AgentRun,
     inbox: &Mailbox,
-    kind: HarnessKind,
+    account: &Working,
     sign_ins: u64,
     unanswered: Outgoing,
 ) -> Result<Outgoing, EngineError> {
@@ -333,8 +474,11 @@ async fn signed_out(
         attachments: unanswered.all_attachments(),
     })?;
     ctx.set_agent_status(&run.id, AgentStatus::WaitingSignIn);
-    tracing::info!(agent = %run.id, %kind, "agent parked until the human signs in");
-    ctx.services.sign_in.wait(kind, sign_ins).await;
+    tracing::info!(agent = %run.id, account = %account.key, "agent parked until the human signs in");
+    tokio::select! {
+        () = ctx.services.sign_in.wait(&account.key, sign_ins) => {}
+        () = ctx.account_left(&account.key) => {}
+    }
     Ok(unanswered.with(inbox.take_call()))
 }
 

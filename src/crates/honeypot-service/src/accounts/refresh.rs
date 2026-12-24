@@ -1,12 +1,13 @@
 //! Asks each harness what is left of its accounts: at start, from time to time, when a window
 //! starts again, and when the person asks. Never an LLM call.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use honeypot_core::LimitReport;
 use honeypot_core::accounts::GaugeState;
-use honeypot_core::{HarnessKind, LimitReport};
+use honeypot_engine::scheduler::QuotaKey;
+use honeypot_harness::account::HarnessAccount;
 use honeypot_harness::{HarnessError, SessionSpec, doctor};
 use tokio::task::JoinSet;
 
@@ -17,9 +18,10 @@ const AFTER_RESET: Duration = Duration::from_secs(30);
 
 /// The questions of one account.
 struct Question {
-    harness: HarnessKind,
+    key: QuotaKey,
     quota: String,
-    env: BTreeMap<String, String>,
+    login: Option<Arc<HarnessAccount>>,
+    env: Vec<(String, String)>,
 }
 
 impl Core {
@@ -33,6 +35,8 @@ impl Core {
         tokio::spawn(async move {
             core.ask_limits().await;
             core.accounts.end_refresh();
+            // An account may have credit again.
+            core.engine.accounts_changed();
             core.publish(Frame::AccountsChanged);
         });
         true
@@ -41,23 +45,40 @@ impl Core {
     async fn ask_limits(self: &Arc<Self>) {
         let mut asked = JoinSet::new();
         for question in self.limit_questions() {
-            let Some(harness) = self.accounts.harnesses().get(question.harness) else {
+            let Some(harness) = self.accounts.harnesses().get(question.key.harness) else {
                 continue;
             };
             let spec = SessionSpec {
                 // Nothing of a project is needed, nor read.
                 workdir: std::env::temp_dir(),
-                env: question.env.clone(),
+                env: question.env.iter().cloned().collect(),
                 ..SessionSpec::default()
             };
             asked.spawn(async move {
-                let answer = harness.limits(spec).await;
-                (question, answer)
+                let signed_in = match &question.login {
+                    Some(login) => login.signed_in().await,
+                    None => None,
+                };
+                // An account nobody signed in to has nothing to say.
+                let new = question.key.account.is_some() && signed_in != Some(true);
+                let answer = if new {
+                    None
+                } else {
+                    Some(harness.limits(spec).await)
+                };
+                (question, signed_in, answer)
             });
         }
         while let Some(done) = asked.join_next().await {
             match done {
-                Ok((question, answer)) => self.take_answer(&question, answer),
+                Ok((question, signed_in, answer)) => {
+                    if self.accounts.set_signed_in(&question.key, signed_in) {
+                        self.publish(Frame::AccountsChanged);
+                    }
+                    if let Some(answer) = answer {
+                        self.take_answer(&question, answer);
+                    }
+                }
                 Err(e) => tracing::warn!(error = %e, "asking for limits failed"),
             }
         }
@@ -68,21 +89,26 @@ impl Core {
             .harnesses()
             .kinds()
             .into_iter()
-            .map(|harness| Question {
-                harness,
-                quota: harness.to_string(),
-                env: BTreeMap::new(),
+            .flat_map(|harness| self.accounts.keys(harness).1)
+            .map(|key| Question {
+                quota: key.to_string(),
+                login: self.accounts.login(&key),
+                env: self.accounts.env(&key),
+                key,
             })
             .collect()
     }
 
     fn take_answer(&self, question: &Question, answer: Result<LimitReport, HarnessError>) {
         let now = self.now();
+        let key = &question.key;
+        // Removed meanwhile.
+        if key.account.is_some() && self.accounts.folder(key).is_none() {
+            return;
+        }
         let changed = match answer {
             Ok(report) => self.accounts.levels().take(&question.quota, report, now),
-            Err(_) if !doctor::is_installed(question.harness) => {
-                self.accounts.hide(&question.quota)
-            }
+            Err(_) if !doctor::is_installed(key.harness) => self.accounts.hide(&question.quota),
             Err(e) => {
                 let gauge = match e {
                     HarnessError::Unsupported(_) => GaugeState::Unsupported,

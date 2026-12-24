@@ -135,7 +135,6 @@
 //! - On Windows the binary must be resolvable as an `.exe` (the native installer's
 //!   `claude.exe`); a `.cmd` shim needs an explicit full path to a real executable.
 
-mod account;
 mod background;
 mod capabilities;
 mod commands;
@@ -159,8 +158,6 @@ use crate::{Harness, HarnessError, HarnessSession, OwnMeans, SessionSpec, UserMe
 use capabilities::skills_root;
 use session::ClaudeSession;
 
-pub(crate) use account::home_dir;
-pub use account::{ClaudeAccount, SignIn, SignInProgress};
 pub use capabilities::{claude_mcp_entry, install_session_skills, merged_mcp_config, skills_dir};
 pub use parse::{Parser as StreamParser, is_replayed_user_message};
 pub use signed_out::{env_is_set, external_auth, is_yes};
@@ -319,6 +316,9 @@ impl ClaudeHarness {
         }
         if let Some(id) = &spec.resume {
             flag("--resume", id);
+        }
+        if spec.resume.is_some() && spec.other_account {
+            args.push("--allow-account-switch".into());
         }
         if config.include_partial_messages {
             args.push("--include-partial-messages".into());

@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::pulse::doer;
-use super::{AgentPulse, Coordination, MailRecord, Projection};
+use super::{AccountsInUse, AgentPulse, Coordination, MailRecord, Projection};
 use crate::event::{
     EventEnvelope, ExecutionEvent, HumanRequestKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
@@ -60,6 +60,9 @@ pub struct ExecutionState {
     /// How much the agents talked to each other.
     #[serde(default)]
     pub coordination: Coordination,
+    /// The accounts its agents work under.
+    #[serde(default)]
+    pub accounts: AccountsInUse,
 }
 
 /// An agent of the execution: its step, definition name and scheduler status.
@@ -256,6 +259,7 @@ impl Default for ExecutionState {
             last_approved_seq: None,
             mail: Vec::new(),
             coordination: Coordination::default(),
+            accounts: AccountsInUse::default(),
         }
     }
 }
@@ -543,7 +547,6 @@ impl Projection for ExecutionState {
             ExecutionEvent::AgentMessage { .. }
             | ExecutionEvent::AgentImages { .. }
             | ExecutionEvent::TaskUpdate(_)
-            | ExecutionEvent::AgentSessionStarted { .. }
             | ExecutionEvent::HarnessSessionId { .. }
             | ExecutionEvent::HumanMessage { .. }
             | ExecutionEvent::HumanMessageDelivered { .. }
@@ -555,9 +558,13 @@ impl Projection for ExecutionState {
             | ExecutionEvent::ConversationCompacted { .. }
             | ExecutionEvent::BackgroundCommandChanged(_)
             | ExecutionEvent::AgentSignedOut { .. }
+            | ExecutionEvent::AgentOutOfCredit(_)
             | ExecutionEvent::AgentTurnCompleted { .. }
             | ExecutionEvent::AgentError { .. } => {
                 // Timeline only: read from the journal, not kept in the state.
+            }
+            ExecutionEvent::AgentSessionStarted { .. } | ExecutionEvent::AccountSwitched(_) => {
+                self.accounts.apply(&envelope.event);
             }
             ExecutionEvent::ArtifactWritten { step, name } => {
                 // Writing the same artifact again replaces it.

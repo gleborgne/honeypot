@@ -4,10 +4,11 @@
 use honeypot_client::{LaunchPreview, WorkMode};
 use honeypot_config::launch_plan::{LaunchStep, LaunchStepKind};
 use honeypot_core::LaunchEnd;
+use honeypot_core::accounts::AccountsView;
 use honeypot_i18n::{tr, trf, trn};
 
+use crate::accounts::quota_name;
 use crate::style::AppIcon;
-use crate::thread::harness_title;
 
 /// What a launch button may do with a preview.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,11 +144,13 @@ fn kind_of(kind: &LaunchStepKind) -> (AppIcon, String, bool) {
 }
 
 /// "Quota Claude en pause…": the launch goes through, its agents wait.
-pub fn paused(preview: &LaunchPreview) -> Option<String> {
+pub fn paused(preview: &LaunchPreview, accounts: &AccountsView) -> Option<String> {
     if preview.paused.is_empty() {
         return None;
     }
-    let names: Vec<String> = preview.paused.iter().map(|q| harness_title(q)).collect();
+    let names: Vec<String> = (preview.paused.iter())
+        .map(|quota| quota_name(accounts, quota))
+        .collect();
     Some(trf(
         "ui.launch_checks.paused",
         &[("quota", names.join(", "))],

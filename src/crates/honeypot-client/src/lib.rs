@@ -73,7 +73,7 @@ pub use settings::{
     GlobalSettings, HarnessHealth, MachineSettings, NotificationSettings, RootSource,
 };
 
-pub use accounts::AccountsClient;
+pub use accounts::{AccountRemoval, AccountUse, AccountUseKind, AccountsClient};
 pub use board::BoardClient;
 pub use conversation::{ConversationClient, ConversationRef, ConversationState};
 pub use groups::{GroupsClient, Links};

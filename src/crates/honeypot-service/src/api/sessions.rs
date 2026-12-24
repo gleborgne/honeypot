@@ -10,7 +10,8 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use honeypot_core::projection::{
-    SessionSummary, TranscriptEntry, agent_context, agent_settings, sessions, transcript,
+    AccountsInUse, SessionSummary, TranscriptEntry, agent_context, agent_settings, sessions,
+    transcript,
 };
 use honeypot_core::{
     ContextUse, EventEnvelope, ExecutionEvent, ExecutionId, HarnessKind, SessionControls,
@@ -59,6 +60,8 @@ pub struct Conversation {
     settings: SessionSettings,
     /// What its context held last.
     context: ContextUse,
+    /// The account it works under (`claude/work`), or the one it would start under.
+    quota: String,
 }
 
 impl Conversation {
@@ -72,6 +75,10 @@ impl Conversation {
             controls: core.engine.controls(harness),
             settings: agent_settings(events, agent),
             context: agent_context(events, agent),
+            quota: match AccountsInUse::of(events).get(harness) {
+                Some(used) => used.quota(),
+                None => core.engine.account_for_new_work(harness).to_string(),
+            },
         }
     }
 }

@@ -36,6 +36,9 @@ pub(crate) const TURN_STOPPED: &str = "the turn was stopped";
 /// Why they are when its harness is signed out: the calls that wait end with the process.
 const SIGNED_OUT: &str = "the harness is signed out";
 
+/// Why they are when nothing is left of its account.
+const OUT_OF_CREDIT: &str = "nothing is left of the account";
+
 /// How one session ended.
 pub(super) enum Turn {
     End(Attempt),
@@ -70,7 +73,17 @@ pub(super) enum Turn {
         unanswered: Outgoing,
         last_message: Option<String>,
     },
-    /// The next turn needs another process: new settings, or the process is gone.
+    /// Nothing is left of the account.
+    Exhausted {
+        session: Option<String>,
+        /// To go on with in the same conversation.
+        unanswered: Outgoing,
+        /// The human messages of the cut turn.
+        humans: Vec<InboxMessage>,
+        last_message: Option<String>,
+    },
+    /// The next turn needs another process: new settings, another account, or the process is
+    /// gone.
     Reopen {
         session: String,
         next: Outgoing,
@@ -118,6 +131,8 @@ struct Player<'a> {
     ctx: &'a Arc<ExecutionCtx>,
     run: &'a AgentRun,
     session: &'a mut dyn HarnessSession,
+    /// The account it works under.
+    account: &'a QuotaKey,
     /// Its tool calls come through the event stream.
     bridged: bool,
     inbox: Arc<Mailbox>,
@@ -126,6 +141,8 @@ struct Player<'a> {
     session_id: Option<String>,
     last_message: Option<String>,
     asked: Asked,
+    /// It said or did something in the running turn.
+    turn_heard: bool,
     /// Model and effort the session runs with.
     applied: LiveSettings,
     /// The settings only apply to a new process.
@@ -143,17 +160,20 @@ pub(super) async fn play_turn(
     bridged: bool,
     opening: Opening,
     applied: LiveSettings,
+    account: &QuotaKey,
 ) -> Result<Turn, EngineError> {
     let mut player = Player {
         ctx,
         run,
         session,
+        account,
         bridged,
         inbox: ctx.inbox_of(&run.id),
         resume: opening.resume,
         session_id: None,
         last_message: opening.last_message,
         asked: Asked::default(),
+        turn_heard: false,
         applied,
         reopen: false,
         stopping: None,
@@ -291,6 +311,7 @@ impl Player<'_> {
             self.delivered(message.id.clone())?;
         }
         self.asked.push(sent);
+        self.turn_heard = false;
         self.inbox.begin_turn();
         // What came while nothing ran may go to this turn.
         self.inbox.nudge();
@@ -300,6 +321,10 @@ impl Player<'_> {
     /// Starts the next turn, in this process when it can.
     async fn next(&mut self, next: Outgoing) -> Result<Option<Turn>, EngineError> {
         self.apply_settings().await?;
+        if self.session_id.is_some() && self.ctx.account(self.account.harness).key != *self.account
+        {
+            self.reopen = true;
+        }
         let next = next.after(self.carry.take());
         if !self.reopen {
             match self.session.send(next.message()).await {
@@ -430,6 +455,7 @@ impl Player<'_> {
                 | HarnessEvent::TurnCompleted { .. }
         ) {
             run.heard.store(true, Ordering::SeqCst);
+            self.turn_heard = true;
         }
         match event {
             HarnessEvent::SessionStarted { session_id: id } => {
@@ -551,13 +577,21 @@ impl Player<'_> {
                 }));
             }
             HarnessEvent::Limits { report } => {
-                let account = QuotaKey::harness(run.agent.harness);
-                ctx.services.limits_read(&account, report);
+                ctx.services.limits_read(self.account, report);
             }
             HarnessEvent::QuotaExhausted { .. } => {
-                // The session that takes over knows nothing of them.
-                self.inbox.put_back(self.asked.take_humans());
-                return Ok(Some(Turn::End(Attempt::Quota)));
+                if self.inbox.is_stop_asked() {
+                    return self.stopped(0, true).await;
+                }
+                ctx.withdraw_requests_of(&run.id, OUT_OF_CREDIT)?;
+                let humans = self.asked.humans();
+                let unread = self.unread();
+                return Ok(Some(Turn::Exhausted {
+                    session: self.session_id.clone().or_else(|| self.resume.clone()),
+                    unanswered: self.asked.take_cut(self.turn_heard, unread),
+                    humans,
+                    last_message: self.last_message.take(),
+                }));
             }
             HarnessEvent::Error { message } => {
                 if self.stopping.is_none() {

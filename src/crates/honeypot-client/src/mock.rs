@@ -28,6 +28,7 @@ mod launch_preview;
 mod lifecycle_calls;
 mod sample;
 mod service;
+mod sign_in;
 
 use executions::{demo_reason, execution_view};
 use sample::{
@@ -53,7 +54,7 @@ struct State {
     chats: Vec<ChatDetail>,
     /// Conversations with the agents of the live execution, by agent id.
     agent_chats: Vec<(String, Vec<TranscriptEntry>)>,
-    /// Stopped turns, session settings and the sign-in.
+    /// Stopped turns and session settings.
     conversations: conversation_calls::Demo,
     subscribers: Vec<Sender<ServiceEvent>>,
     next_id: u32,

@@ -16,6 +16,8 @@ pub struct ApiLive {
     pub queues_mid_turn: bool,
     #[serde(default)]
     pub signed_out: bool,
+    #[serde(default)]
+    pub out_of_credit: bool,
     /// Model and effort of the next turn.
     #[serde(default)]
     pub model: Option<String>,
@@ -30,6 +32,7 @@ impl From<ApiLive> for LiveSession {
             accepts_images: live.accepts_images,
             queues_mid_turn: live.queues_mid_turn,
             signed_out: live.signed_out,
+            out_of_credit: live.out_of_credit,
         }
     }
 }
@@ -47,6 +50,8 @@ pub struct ApiConversation {
     pub full_access: bool,
     #[serde(default)]
     pub context: ContextUse,
+    #[serde(default)]
+    pub quota: Option<String>,
 }
 
 impl ApiConversation {
@@ -66,6 +71,7 @@ impl ApiConversation {
             model,
             effort,
             context: self.context,
+            quota: self.quota,
         }
     }
 }

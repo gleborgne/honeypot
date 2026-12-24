@@ -4,6 +4,7 @@
 use honeypot_client::*;
 use honeypot_i18n::trf;
 
+use crate::accounts;
 use crate::thread::BackgroundLine;
 
 use super::{PermissionFacts, TagKind, ToolUse, permission_facts, tool_use};
@@ -56,6 +57,8 @@ pub enum ChatMessage {
     },
     /// A command it left running while it did something else.
     Background(BackgroundLine),
+    /// What happened to its account.
+    Note(String),
     Error(String),
 }
 
@@ -89,6 +92,7 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
     let mut out: Vec<ChatMessage> = Vec::new();
     // The last bubble still takes what the agent says.
     let mut open = false;
+    let mut accounts = accounts::Changes::default();
     for entry in entries {
         match &entry.item {
             TranscriptItem::AgentMessage { text } => {
@@ -145,8 +149,19 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
             | TranscriptItem::TurnStopped
             | TranscriptItem::Compacted { .. }
             | TranscriptItem::SignedOut
-            | TranscriptItem::SettingsChanged { .. }
-            | TranscriptItem::SessionStarted { .. } => open = false,
+            | TranscriptItem::SettingsChanged { .. } => open = false,
+            TranscriptItem::SessionStarted { .. } => {
+                open = false;
+                out.extend(accounts.note(entry).map(ChatMessage::Note));
+            }
+            TranscriptItem::OutOfCredit { harness, account } => {
+                open = false;
+                let name = accounts::worked_under(*harness, account.as_ref());
+                out.push(ChatMessage::Note(trf(
+                    "ui.talk.note.out_of_credit",
+                    &[("name", name)],
+                )));
+            }
             TranscriptItem::BackgroundCommand { command, ended_at } => {
                 open = false;
                 out.push(ChatMessage::Background(BackgroundLine::new(

@@ -8,7 +8,6 @@ use honeypot_config::launch_plan::LaunchStep;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::{LaunchEnd, ProjectId};
 use honeypot_engine::WorkspaceMode;
-use honeypot_engine::scheduler::QuotaKey;
 use honeypot_git::Repo;
 
 use serde::{Deserialize, Serialize};
@@ -91,7 +90,7 @@ pub async fn preview(
         problems,
         end,
         paused: paused(core, &resolved),
-        quotas: quotas(&resolved),
+        quotas: quotas(core, &resolved),
     }))
 }
 
@@ -122,10 +121,10 @@ async fn branches(
     .map_err(ApiError::internal)
 }
 
-fn quotas(resolved: &ResolvedOrchestration) -> Vec<QuotaUse> {
+fn quotas(core: &Core, resolved: &ResolvedOrchestration) -> Vec<QuotaUse> {
     let mut out: Vec<QuotaUse> = Vec::new();
     for agent in resolved.working_agents() {
-        let quota = QuotaKey::harness(agent.harness).to_string();
+        let quota = core.engine.account_for_new_work(agent.harness).to_string();
         let name = agent.name.clone();
         match out.iter_mut().find(|used| used.quota == quota) {
             Some(used) if used.agents.contains(&name) => {}
@@ -141,14 +140,11 @@ fn quotas(resolved: &ResolvedOrchestration) -> Vec<QuotaUse> {
 
 /// The quotas used up that hold an agent of the recipe: its own, when no replacement can work.
 fn paused(core: &Core, resolved: &ResolvedOrchestration) -> Vec<String> {
-    let scheduler = core.engine.scheduler();
-    let is_paused = |agent: &ResolvedAgent| {
-        scheduler.inspect(|s| s.is_paused(&QuotaKey::harness(agent.harness)))
-    };
+    let is_paused = |agent: &ResolvedAgent| core.engine.quota_paused(agent.harness);
     let mut out: Vec<String> = Vec::new();
     for agent in resolved.working_agents() {
         let held = std::iter::successors(Some(agent), |a| a.fallback.as_deref()).all(is_paused);
-        let quota = agent.harness.to_string();
+        let quota = core.engine.account_for_new_work(agent.harness).to_string();
         if held && !out.contains(&quota) {
             out.push(quota);
         }

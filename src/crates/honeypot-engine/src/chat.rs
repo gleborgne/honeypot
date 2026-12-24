@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use honeypot_config::model::PermissionPolicy;
 use honeypot_config::resolve::ResolvedAgent;
+use honeypot_core::projection::AccountInUse;
 use honeypot_core::{
     Actor, ChatId, ContextUse, EventEnvelope, ExecutionEvent, HarnessKind, MessageDelivery,
     PermissionDecision, ProjectId, RequestId, SessionControls, SessionSettings, StepId,
@@ -39,6 +40,7 @@ use crate::permissions::{self, PolicyVerdict};
 use crate::sync::lock;
 use crate::turns::{ContextMeter, wanted};
 
+mod accounts;
 mod control;
 mod session;
 mod turn;
@@ -131,6 +133,10 @@ struct State {
     live: LiveSession,
     /// It waits for the human to sign in to its harness.
     signed_out: bool,
+    /// The account chosen for it. `None`: it never started.
+    pinned: Option<AccountInUse>,
+    /// Nothing is left of that account: it waits for credit, or for another one.
+    out_of_credit: bool,
 }
 
 /// One live chat.
@@ -225,6 +231,8 @@ impl ChatCtx {
             effort: runs.effort,
             context: state.context.now(),
             signed_out: state.signed_out,
+            account: state.pinned.as_ref().and_then(|p| p.account.clone()),
+            out_of_credit: state.out_of_credit,
         }
     }
 

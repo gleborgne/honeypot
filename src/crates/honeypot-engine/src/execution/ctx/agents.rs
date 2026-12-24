@@ -6,7 +6,8 @@ use std::sync::atomic::Ordering;
 
 use honeypot_config::model::PermissionPolicy;
 use honeypot_core::{
-    ContextUse, ExecutionEvent, PlanStatus, PlanStep, SessionControls, SessionSettings, StepId,
+    ContextUse, ExecutionEvent, HarnessKind, PlanStatus, PlanStep, SessionControls,
+    SessionSettings, StepId,
 };
 use honeypot_harness::LiveSettings;
 
@@ -94,6 +95,10 @@ pub(crate) struct AgentEntry {
     pub context: ContextMeter,
     /// Its harness keeps a to-do list that is not over: what it reports does not replace it.
     pub follows_plan: bool,
+    /// The harness of its last session.
+    pub harness: Option<HarnessKind>,
+    /// Nothing is left of its account: it waits for credit, or for another account.
+    pub out_of_credit: bool,
 }
 
 /// Whether a to-do list has work left.
@@ -201,6 +206,8 @@ impl ExecutionCtx {
                 follows_plan: saved
                     .and_then(|s| s.progress.as_ref())
                     .is_some_and(|p| is_open(&p.steps)),
+                harness: None,
+                out_of_credit: false,
             },
         );
         Ok(Registered {

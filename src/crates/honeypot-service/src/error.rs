@@ -7,7 +7,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use honeypot_engine::EngineError;
-use honeypot_store::StoreError;
+use honeypot_store::{AccountsError, StoreError};
 use serde_json::json;
 
 #[derive(Debug)]
@@ -87,6 +87,18 @@ impl From<StoreError> for ApiError {
     }
 }
 
+impl From<AccountsError> for ApiError {
+    fn from(e: AccountsError) -> Self {
+        let status = match &e {
+            AccountsError::Unknown => StatusCode::NOT_FOUND,
+            AccountsError::NameTaken => StatusCode::CONFLICT,
+            AccountsError::Name | AccountsError::Machine => StatusCode::UNPROCESSABLE_ENTITY,
+            AccountsError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self::new(status, e.code(), e.to_string())
+    }
+}
+
 impl From<EngineError> for ApiError {
     fn from(e: EngineError) -> Self {
         match &e {
@@ -101,6 +113,7 @@ impl From<EngineError> for ApiError {
             // Human messages and chats.
             EngineError::UnknownAgent(_) => Self::not_found("unknown_agent", e.to_string()),
             EngineError::UnknownChat(_) => Self::not_found("unknown_chat", e.to_string()),
+            EngineError::UnknownAccount(_) => Self::not_found("unknown_account", e.to_string()),
             EngineError::AgentNotRunning(_) => Self::conflict("agent_not_running", e.to_string()),
             EngineError::NoTurn(_) => Self::conflict("no_turn", e.to_string()),
             EngineError::MessageDelivered(_) => Self::conflict("message_delivered", e.to_string()),

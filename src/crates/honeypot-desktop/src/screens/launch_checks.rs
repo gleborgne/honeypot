@@ -126,7 +126,7 @@ pub fn view(shell: &Shell, subject: Option<&Subject>, cx: &mut Context<Shell>) -
             cx,
         ))
         .children(open.then(|| steps(subject, checks::step_rows(&preview, end))));
-    let paused = checks::paused(&preview);
+    let paused = checks::paused(&preview, &shell.store.accounts);
     // These two know the task to plan, and what is chosen for it.
     let later: Option<gauge::Later> = match (subject.place, &gate) {
         (Place::Launch, Gate::Open(_)) => Some(launch::later),

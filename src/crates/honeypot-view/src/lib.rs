@@ -2,6 +2,7 @@
 //! colors, from the data of `honeypot-client`. No GPUI here, so everything is unit-tested and
 //! compiles fast.
 
+pub mod accounts;
 pub mod appearance;
 pub mod board;
 pub mod board_top;

@@ -23,6 +23,7 @@ pub mod session;
 pub mod stall;
 pub mod status;
 
+pub use accounts::AccountRef;
 pub use capabilities::{AgentOption, HONEYPOT_MCP_SERVER, McpServer, McpTransport, ToolSelection};
 pub use commands::SlashCommand;
 pub use concierge::{
@@ -33,11 +34,11 @@ pub use document::{
     ItemStatus, Progress,
 };
 pub use event::{
-    AgentMailSent, AnswerSource, Attachment, BackgroundCommand, BackgroundCommandChanged,
-    BackgroundKind, BackgroundStatus, EventEnvelope, EventPayload, ExecutionEvent, GlobalEvent,
-    HumanAnswer, HumanRequestKind, LearnScope, MailOutcome, MessageDelivery, PermissionDecision,
-    ProjectEvent, RunOrigin, SourceKind, TaskEvent, TaskUpdate, TaskUpdateKind, WorkMode,
-    WorkspaceRepo, WorktreeRepo,
+    AccountSwitched, AgentMailSent, AgentOutOfCredit, AnswerSource, Attachment, BackgroundCommand,
+    BackgroundCommandChanged, BackgroundKind, BackgroundStatus, EventEnvelope, EventPayload,
+    ExecutionEvent, GlobalEvent, HumanAnswer, HumanRequestKind, LearnScope, MailOutcome,
+    MessageDelivery, PermissionDecision, ProjectEvent, RunOrigin, SourceKind, SwitchCause,
+    TaskEvent, TaskUpdate, TaskUpdateKind, WorkMode, WorkspaceRepo, WorktreeRepo,
 };
 pub use family::StateFamily;
 pub use groups::{ProjectGroup, ProjectTree, RemovedGroup, TaskLinks};

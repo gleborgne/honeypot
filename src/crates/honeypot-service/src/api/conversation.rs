@@ -7,8 +7,10 @@ use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use honeypot_core::{ChatId, ExecutionId, SessionSettings, SettingsChange, SlashCommand};
+use honeypot_store::TaskLayout;
 use serde::Deserialize;
 
+use super::accounts::known_account;
 use super::chats::{chat_spec, find};
 use super::{ApiJson, execution_id};
 use crate::AppState;
@@ -17,6 +19,7 @@ use crate::error::{ApiError, ApiResult};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/executions/{execution}/account", post(switch_account))
         .nest(
             "/executions/{execution}/sessions/{agent}",
             Router::new()
@@ -39,6 +42,7 @@ pub fn routes() -> Router<AppState> {
                 .route("/messages/{message}/now", post(send_chat_message_now))
                 .route("/turn/stop", post(stop_chat_turn))
                 .route("/settings", patch(change_chat_settings))
+                .route("/account", post(switch_chat_account))
                 .route("/commands", get(chat_commands)),
         )
 }
@@ -109,6 +113,35 @@ async fn change_settings(
     Ok(Json(settings))
 }
 
+#[derive(Deserialize)]
+pub struct AccountBody {
+    /// The quota of the account to go on under: `claude`, `claude/work`.
+    to: String,
+}
+
+/// The agents of the harness go on under another account, each at the end of its turn.
+async fn switch_account(
+    State(state): State<AppState>,
+    Path(execution): Path<String>,
+    ApiJson(body): ApiJson<AccountBody>,
+) -> ApiResult<StatusCode> {
+    let core = &state.core;
+    let id = known_execution(core, execution)?;
+    let to = known_account(core, &body.to)?;
+    let folder = run_folder(core, &id)?;
+    let engine = core.engine.clone();
+    tokio::task::spawn_blocking(move || engine.switch_account(&id, &folder, &to))
+        .await
+        .map_err(ApiError::internal)??;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn run_folder(core: &Core, id: &ExecutionId) -> ApiResult<TaskLayout> {
+    core.exec_ref(id)
+        .map(|run| run.folder)
+        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))
+}
+
 /// The harness is asked each time, which takes a few seconds: the client keeps the answer.
 async fn commands(
     State(state): State<AppState>,
@@ -116,16 +149,31 @@ async fn commands(
 ) -> ApiResult<Json<Vec<SlashCommand>>> {
     let core = &state.core;
     let id = known_execution(core, execution)?;
-    let folder = core
-        .exec_ref(&id)
-        .map(|run| run.folder)
-        .ok_or_else(|| ApiError::not_found("unknown_execution", format!("no execution {id}")))?;
+    let folder = run_folder(core, &id)?;
     Ok(Json(
         core.engine.agent_commands(&id, &folder, &agent).await?,
     ))
 }
 
 // ---------------------------------------------------------------- chats
+
+async fn switch_chat_account(
+    State(state): State<AppState>,
+    Path(chat): Path<String>,
+    ApiJson(body): ApiJson<AccountBody>,
+) -> ApiResult<StatusCode> {
+    let core = &state.core;
+    let spec = chat_spec(core, &ChatId::from(chat))?;
+    let to = known_account(core, &body.to)?;
+    if to.harness != spec.agent.harness {
+        return Err(ApiError::invalid(
+            "invalid_setting",
+            format!("the chat runs on {}", spec.agent.harness),
+        ));
+    }
+    core.engine.switch_chat_account(spec, &to).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
 
 async fn chat_commands(
     State(state): State<AppState>,

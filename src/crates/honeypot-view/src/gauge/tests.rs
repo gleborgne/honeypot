@@ -27,6 +27,7 @@ fn account(quota: &str, windows: Vec<LimitReading>) -> AccountView {
         quota: quota.into(),
         name: quota.split_once('/').map(|(_, name)| name.to_owned()),
         is_default: !quota.contains('/'),
+        signed_in: None,
         gauge: GaugeState::Read,
         limits: AccountLimits { windows },
         seen: Vec::new(),
@@ -39,6 +40,9 @@ fn view(accounts: Vec<AccountView>) -> AccountsView {
         harnesses: vec![HarnessAccounts {
             harness: HarnessKind::Claude,
             accounts,
+            several: true,
+            auto_switch: false,
+            external: None,
         }],
         ..AccountsView::default()
     }

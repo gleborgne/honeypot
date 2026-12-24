@@ -14,7 +14,7 @@ use honeypot_process::{SpawnSpec, SupervisedChild, find_program};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 
-use crate::claude::{ClaudeAccount, home_dir};
+use crate::account::{HarnessAccount, home_dir};
 
 /// Longest wait for `<cli> --version`.
 pub const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -72,7 +72,7 @@ pub fn is_installed(kind: HarnessKind) -> bool {
 pub async fn check(kind: HarnessKind) -> Option<HarnessHealth> {
     let program = program(kind)?;
     let logged_in = match kind {
-        HarnessKind::Claude => ClaudeAccount::shared().signed_in().await,
+        HarnessKind::Claude => HarnessAccount::claude().signed_in().await,
         HarnessKind::Codex => codex_logged_in(home_dir().as_deref()),
         // Where `agy` keeps its login cannot be told without running it.
         HarnessKind::Antigravity => None,

@@ -1,7 +1,8 @@
-//! The sign-in to a harness, asked from the app: only Claude Code has one today.
+//! The sign-in to an account of a harness (`claude`, `claude/work`), asked from the app:
+//! Claude Code and Codex have one.
 //!
 //! [`SignInClient`] is a supertrait of [`super::ServiceClient`]; the HTTP and cached
-//! implementations live here, the demo one in `mock/conversation_calls.rs`.
+//! implementations live here, the demo one in `mock/sign_in.rs`.
 
 use reqwest::Method;
 use serde::Deserialize;
@@ -68,13 +69,14 @@ pub enum SignInState {
     Cancelled,
 }
 
-/// The calls on the sign-in to a harness (`claude`). Defaults answer "not found" (clients that do
+/// The calls on the sign-in to an account, named by its quota. Defaults answer "not found" (clients that do
 /// not know them).
 pub trait SignInClient {
     fn sign_in(&self, harness: &str) -> ClientResult<SignInStatus> {
         Err(ClientError::NotFound(harness.into()))
     }
-    /// Starts it: the harness opens the browser itself. `sign_in_running` when one runs.
+    /// Starts it: the harness opens the browser itself. `sign_in_running` when one runs for
+    /// this harness.
     fn start_sign_in(&self, harness: &str) -> ClientResult<SignInStatus> {
         Err(ClientError::NotFound(harness.into()))
     }

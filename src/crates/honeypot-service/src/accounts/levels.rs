@@ -91,6 +91,22 @@ impl Levels {
         true
     }
 
+    pub fn remove(&mut self, quota: &str) {
+        if self.accounts.remove(quota).is_some() {
+            self.save();
+        }
+    }
+
+    /// What was left belonged to whoever was signed in.
+    pub fn signed_out(&mut self, quota: &str) {
+        let level = Level {
+            gauge: GaugeState::Unavailable,
+            ..Level::default()
+        };
+        self.accounts.insert(quota.to_owned(), level);
+        self.save();
+    }
+
     /// The person closed the warning of these windows.
     pub fn close_warnings(&mut self, quota: &str, periods: &[String]) -> bool {
         let Some(level) = self.accounts.get_mut(quota) else {

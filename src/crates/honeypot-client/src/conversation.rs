@@ -39,6 +39,8 @@ pub struct ConversationState {
     pub effort: Option<String>,
     /// What its context held last; a `None` field is not known.
     pub context: ContextUse,
+    /// The account it works under (`claude/work`); `None`: not known.
+    pub quota: Option<String>,
 }
 
 /// The commands on a conversation. A race is normal: the agent may read a message while the

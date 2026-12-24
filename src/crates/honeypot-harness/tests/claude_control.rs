@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use honeypot_harness::claude::{ClaudeAccount, ClaudeHarness, is_replayed_user_message};
+use honeypot_core::HarnessKind;
+use honeypot_harness::account::HarnessAccount;
+use honeypot_harness::claude::{ClaudeHarness, is_replayed_user_message};
 use honeypot_harness::{
     ContextUse, Harness, HarnessError, HarnessEvent, HarnessSession, LiveSettings, SessionSpec,
 };
@@ -72,8 +74,10 @@ impl Env {
             .expect("start")
     }
 
-    fn account(&self) -> ClaudeAccount {
-        ClaudeAccount::with_binary(FAKE, self.vars.clone())
+    fn account(&self) -> HarnessAccount {
+        HarnessAccount::of_machine(HarnessKind::Claude)
+            .expect("Claude signs in")
+            .with_binary(FAKE, self.vars.clone())
     }
 }
 

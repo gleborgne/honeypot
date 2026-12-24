@@ -10,9 +10,10 @@ use std::collections::BTreeMap;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::AccountRef;
 use crate::event::{
-    Attachment, BackgroundCommand, BackgroundCommandChanged, BackgroundStatus, EventEnvelope,
-    ExecutionEvent, MessageDelivery, PermissionDecision,
+    AgentOutOfCredit, Attachment, BackgroundCommand, BackgroundCommandChanged, BackgroundStatus,
+    EventEnvelope, ExecutionEvent, MessageDelivery, PermissionDecision,
 };
 use crate::session::SessionSettings;
 use crate::{Actor, HarnessKind, RequestId, StepId};
@@ -37,6 +38,12 @@ pub enum TranscriptItem {
         harness: HarnessKind,
         #[serde(default)]
         model: Option<String>,
+        /// `None`: the sign-in of the machine.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<AccountRef>,
+        /// The conversation could not follow to this account.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        handover: bool,
     },
     AgentMessage {
         text: String,
@@ -105,6 +112,13 @@ pub enum TranscriptItem {
     },
     /// The harness is signed out: the agent goes on after the sign-in.
     SignedOut,
+    /// Nothing is left of the account: the agent goes on under another one, or when the credit
+    /// is back.
+    OutOfCredit {
+        harness: HarnessKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<AccountRef>,
+    },
     /// The human changed the settings of the session.
     SettingsChanged {
         settings: SessionSettings,
@@ -122,6 +136,9 @@ pub struct SessionSummary {
     pub harness: HarnessKind,
     #[serde(default)]
     pub model: Option<String>,
+    /// The account of its last session. `None`: the sign-in of the machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountRef>,
     pub started_at: Timestamp,
     pub last_activity: Timestamp,
     /// Agent and human messages.
@@ -173,6 +190,8 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                 name,
                 harness,
                 model,
+                account,
+                handover,
                 ..
             } => {
                 // A command does not outlive the process it was started by.
@@ -186,6 +205,8 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                         name: name.clone(),
                         harness: *harness,
                         model: model.clone(),
+                        account: account.clone(),
+                        handover: *handover,
                     },
                 );
             }
@@ -357,6 +378,15 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
             ExecutionEvent::AgentSignedOut { .. } => {
                 push(&mut out, TranscriptItem::SignedOut);
             }
+            ExecutionEvent::AgentOutOfCredit(out_of) => {
+                push(
+                    &mut out,
+                    TranscriptItem::OutOfCredit {
+                        harness: out_of.harness,
+                        account: out_of.account.clone(),
+                    },
+                );
+            }
             ExecutionEvent::AgentSettingsChanged { settings, .. } => {
                 push(
                     &mut out,
@@ -421,6 +451,7 @@ pub fn sessions(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<SessionSummary>
                 step: step.clone(),
                 harness: *harness,
                 model: model.clone(),
+                account: None,
                 started_at: env.ts,
                 last_activity: env.ts,
                 messages: 0,
@@ -430,6 +461,9 @@ pub fn sessions(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<SessionSummary>
             continue;
         };
         summary.last_activity = env.ts;
+        if let ExecutionEvent::AgentSessionStarted { account, .. } = &env.event {
+            summary.account.clone_from(account);
+        }
         if matches!(
             env.event,
             ExecutionEvent::AgentMessage { .. } | ExecutionEvent::HumanMessage { .. }
@@ -461,6 +495,7 @@ fn event_agent(event: &ExecutionEvent) -> Option<&str> {
         | ExecutionEvent::ConversationCompacted { agent, .. }
         | ExecutionEvent::BackgroundCommandChanged(BackgroundCommandChanged { agent, .. })
         | ExecutionEvent::AgentSignedOut { agent, .. }
+        | ExecutionEvent::AgentOutOfCredit(AgentOutOfCredit { agent, .. })
         | ExecutionEvent::AgentTurnCompleted { agent, .. }
         | ExecutionEvent::AgentError { agent, .. } => Some(agent),
         _ => None,
@@ -496,6 +531,8 @@ mod tests {
             name: "dev".into(),
             harness: HarnessKind::Claude,
             model: None,
+            account: None,
+            handover: false,
         };
         let events = envelopes(vec![
             changed("old", BackgroundStatus::Running),
@@ -628,6 +665,8 @@ mod tests {
                 name: "dev".into(),
                 harness: HarnessKind::Fake,
                 model: None,
+                account: None,
+                handover: false,
             },
             ExecutionEvent::AgentMessage {
                 step: step(),

@@ -4,6 +4,7 @@
 //! Every std mutex here guards a short, synchronous critical section and is never
 //! held across an `.await`.
 
+mod accounts;
 mod agents;
 mod approvals;
 mod checkpoints;
@@ -18,11 +19,11 @@ use std::sync::{Arc, Mutex};
 
 use honeypot_config::ResolvedOrchestration;
 use honeypot_core::{
-    ExecutionEvent, ExecutionId, ExecutionStatus, HarnessKind, HumanAnswer, PermissionDecision,
-    ProjectId, RequestId, StepId, StepState,
+    ExecutionEvent, ExecutionId, ExecutionStatus, HumanAnswer, PermissionDecision, ProjectId,
+    RequestId, StepId, StepState,
 };
 use honeypot_store::{DataLayout, TaskLayout};
-use tokio::sync::{Notify, broadcast, oneshot, watch};
+use tokio::sync::{broadcast, oneshot, watch};
 use tokio::task::AbortHandle;
 
 use crate::actions::GitHost;
@@ -31,6 +32,7 @@ use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::journal::Journal;
 use crate::mcp::McpLink;
+use crate::quota::QuotaBoard;
 use crate::registry::HarnessRegistry;
 use crate::scheduler::{CheckLocks, SchedulerHandle};
 use crate::sync::lock;
@@ -101,35 +103,6 @@ impl Services {
 impl Services {
     pub fn execution(&self, id: &ExecutionId) -> Option<Arc<ExecutionCtx>> {
         lock(&self.executions).get(id).cloned()
-    }
-}
-
-/// Harnesses whose quota is exhausted, and a wake-up when one comes back.
-#[derive(Default)]
-pub(crate) struct QuotaBoard {
-    paused: Mutex<HashSet<HarnessKind>>,
-    notify: Notify,
-}
-
-impl QuotaBoard {
-    pub fn pause(&self, kind: HarnessKind) {
-        lock(&self.paused).insert(kind);
-    }
-
-    pub fn restore(&self, kind: HarnessKind) {
-        lock(&self.paused).remove(&kind);
-        self.notify.notify_waiters();
-    }
-
-    pub async fn wait_restored(&self, kind: HarnessKind) {
-        loop {
-            // Created before the check: `notify_waiters` reaches it even if not polled yet.
-            let notified = self.notify.notified();
-            if !lock(&self.paused).contains(&kind) {
-                return;
-            }
-            notified.await;
-        }
     }
 }
 

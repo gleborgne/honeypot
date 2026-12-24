@@ -6,6 +6,9 @@ use crate::mock::conversation_calls::conversation;
 use honeypot_core::{AgentRef, ChatId, ExecutionId, ProjectId, RequestId, SessionSettings};
 use jiff::Timestamp;
 
+/// The chat whose account has nothing left.
+const EMPTY_CHAT: &str = "chat-mobile";
+
 impl MockClient {
     pub(super) fn demo_send_message(
         &self,
@@ -50,7 +53,12 @@ impl MockClient {
         let task = task_of_exec(execution);
         let s = self.lock();
         if task.as_str() == board::BIG_TASK {
-            return Ok(board::sessions(&s));
+            let mut sessions = board::sessions(&s);
+            for session in &mut sessions {
+                let quota = s.quota_of(execution.as_str(), &session.harness);
+                session.conversation.quota = Some(quota);
+            }
+            return Ok(sessions);
         }
         if task.as_str() != LIVE_TASK {
             return Ok(Vec::new());
@@ -76,9 +84,11 @@ impl MockClient {
                         accepts_images: true,
                         ..LiveSession::default()
                     }),
-                    conversation: s
-                        .conversations
-                        .state_of(&lane.name, &harness, model.as_deref()),
+                    conversation: ConversationState {
+                        quota: Some(s.quota_of(execution.as_str(), &harness)),
+                        ..s.conversations
+                            .state_of(&lane.name, &harness, model.as_deref())
+                    },
                     name: lane
                         .name
                         .trim_end_matches(|c: char| c.is_ascii_digit() || c == '-')
@@ -128,12 +138,23 @@ impl MockClient {
     }
 
     pub(super) fn demo_chat(&self, chat: &ChatId) -> ClientResult<ChatDetail> {
-        self.lock()
-            .chats
-            .iter()
-            .find(|c| &c.summary.id == chat)
+        let s = self.lock();
+        let found = s.chats.iter().find(|c| &c.summary.id == chat);
+        let mut detail = found
             .cloned()
-            .ok_or_else(|| ClientError::NotFound(chat.to_string()))
+            .ok_or_else(|| ClientError::NotFound(chat.to_string()))?;
+        let harness = detail.summary.agent.split(" · ").next();
+        let quota = s.quota_of(chat.as_str(), harness.unwrap_or_default());
+        // One chat of the demo met the limit of the account.
+        if chat.as_str() == EMPTY_CHAT && s.claude_paused && quota == "claude" {
+            detail.live = Some(LiveSession {
+                accepts_images: true,
+                out_of_credit: true,
+                ..LiveSession::default()
+            });
+        }
+        detail.conversation.quota = Some(quota);
+        Ok(detail)
     }
 
     pub(super) fn demo_create_chat(

@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use honeypot_core::projection::ThreadEntry;
+use honeypot_core::projection::{AccountsInUse, ThreadEntry};
 use honeypot_core::{
     Actor, AgentRef, AgentRunStatus, DocumentKind, ExecutionId, ExecutionStatus, GroupId,
     ItemCounts, ItemStatus, KanbanColumn, Progress, ProjectId, RequestId, TaskId,
@@ -228,6 +228,9 @@ pub struct RunAgents {
     pub live: bool,
     #[serde(default)]
     pub agents: Vec<TaskAgent>,
+    /// The account of each harness its agents worked with.
+    #[serde(default)]
+    pub accounts: AccountsInUse,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

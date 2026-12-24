@@ -8,6 +8,7 @@
 //! Events referring to unknown entities (a task that does not exist…) are ignored:
 //! a projection never fails, the journal is the source of truth.
 
+mod account;
 mod board;
 mod execution;
 mod global;
@@ -25,6 +26,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use crate::event::{EventEnvelope, EventPayload};
 
+pub use account::{AccountInUse, AccountsInUse, session_account};
 pub use board::TaskBoard;
 pub use execution::{
     AgentTrack, ArtifactRecord, CheckpointRecord, ErrorGroup, ExecutionState, PendingKind,

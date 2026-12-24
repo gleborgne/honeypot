@@ -20,11 +20,13 @@ pub mod documents;
 pub mod error;
 pub mod events;
 mod execution;
+mod handover;
 mod journal;
 mod mailbox;
 pub mod mcp;
 pub mod messages;
 pub mod notes;
+mod quota;
 pub mod recovery;
 pub mod registry;
 pub mod runs;
@@ -40,7 +42,7 @@ pub use honeypot_permissions as permissions;
 pub use honeypot_scheduler as scheduler;
 pub use honeypot_workspace::{actions, git_env, release, workspace};
 
-pub use accounts::AccountHost;
+pub use accounts::{AccountHost, AccountUse, AccountUser};
 pub use actions::{FakeGitHost, GitHost, GitHostCall, PrInfo, PrRequest, PushRequest};
 pub use concierge::{
     ConciergeEnd, ConciergeHost, ConciergeOutcome, ConciergeRun, ConciergeToolError, SessionUse,

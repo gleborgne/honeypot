@@ -97,9 +97,16 @@ fn a_recipe_without_a_review_before_offers_no_end() {
 fn a_paused_quota_only_makes_the_agents_wait() {
     honeypot_i18n::set_locale("en");
     let waiting = preview(&["honeypot"], "agent:dev", &[]);
-    assert!(paused(&waiting).unwrap().contains("Claude"));
+    assert!(
+        paused(&waiting, &AccountsView::default())
+            .unwrap()
+            .contains("Claude")
+    );
     assert_eq!(gate(&waiting, None), Gate::Open(None));
-    assert_eq!(paused(&LaunchPreview::default()), None);
+    assert_eq!(
+        paused(&LaunchPreview::default(), &AccountsView::default()),
+        None
+    );
 }
 
 #[test]

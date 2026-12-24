@@ -23,6 +23,7 @@ mod proposals;
 mod publish;
 mod runs;
 mod settings;
+mod several_accounts;
 mod sign_in;
 mod stall_alerts;
 mod task_attachments;

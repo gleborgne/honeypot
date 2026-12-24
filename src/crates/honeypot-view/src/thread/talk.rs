@@ -11,6 +11,7 @@ use super::one_line;
 use super::session::{Note, settings_change};
 use super::tool_line::{Outcome, Picture, ToolLine, failures};
 use super::work::{Work, block};
+use crate::accounts;
 use crate::viewmodel::{self, ImageRef};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +95,7 @@ pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Tal
     let mut before: Option<Timestamp> = None;
     let mut ordered = false;
     let mut settings = SessionSettings::default();
+    let mut accounts = accounts::Changes::default();
     for entry in order {
         let start = before.map_or(entry.ts, |before| before.max(entry.ts));
         before = Some(start);
@@ -114,6 +116,11 @@ pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Tal
                     note: Note::Settings(change),
                 })
             }
+            TranscriptItem::SessionStarted { .. } => accounts.note(entry).map(|text| Work::Note {
+                seq: entry.seq,
+                at: entry.ts,
+                note: Note::Account(text),
+            }),
             _ => block(entry, roots),
         };
         let Some(mut found) = found else {

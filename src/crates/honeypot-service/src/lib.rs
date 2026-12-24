@@ -86,7 +86,7 @@ impl RunningService {
     pub async fn shutdown(self) -> anyhow::Result<()> {
         self.core.signal_shutdown();
         self.server.await.context("server task")??;
-        tokio::join!(self.sign_in.cancel(), self.core.engine.shut_down());
+        tokio::join!(self.sign_in.cancel_all(), self.core.engine.shut_down());
         let core = Arc::clone(&self.core);
         tokio::task::spawn_blocking(move || core.snapshot_all())
             .await
@@ -118,6 +118,7 @@ impl Service {
         let token = auth::load_or_create_token(&layout.api_token_file())
             .context("reading the API token")?;
         let outside = core::Outside {
+            logins: sign_in.logins.clone(),
             harnesses: harnesses.build()?,
             git_host,
         };

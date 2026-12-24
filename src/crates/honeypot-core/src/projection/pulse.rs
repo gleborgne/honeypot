@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{ExecutionState, PendingKind};
-use crate::event::{BackgroundCommandChanged, ExecutionEvent};
+use crate::event::{AgentOutOfCredit, BackgroundCommandChanged, ExecutionEvent};
 use crate::{AgentRunStatus, BackgroundCommand, BackgroundKind, BackgroundStatus, ExecutionStatus};
 
 /// Most running actions kept for one agent; the others are only counted.
@@ -397,6 +397,7 @@ pub(super) fn doer(event: &ExecutionEvent) -> Option<&str> {
         | ExecutionEvent::BackgroundCommandChanged(BackgroundCommandChanged { agent, .. })
         | ExecutionEvent::AgentError { agent, .. }
         | ExecutionEvent::AgentSessionStarted { agent, .. }
+        | ExecutionEvent::AgentOutOfCredit(AgentOutOfCredit { agent, .. })
         | ExecutionEvent::AgentRegistered { agent, .. }
         | ExecutionEvent::AgentStatusChanged { agent, .. }
         | ExecutionEvent::AgentProgress { agent, .. } => Some(agent),

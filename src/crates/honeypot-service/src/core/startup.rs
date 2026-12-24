@@ -5,6 +5,7 @@ use crate::config::{Clock, SnapshotPolicy};
 use crate::task_concierge::{Desks, Timings};
 use honeypot_core::{GlobalState, ProjectId, ProjectState, TaskBoard, TaskId, TaskState};
 use honeypot_engine::{Engine, EngineConfig, GitHost, HarnessRegistry};
+use honeypot_harness::account::HarnessAccount;
 use honeypot_store::{DataLayout, StallAlertSettings, StoreError, TaskLayout};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -31,6 +32,8 @@ pub struct StartupReport {
 
 /// What the engine reaches outside of HoneyPot.
 pub struct Outside {
+    /// The sign-ins of the machine HoneyPot can use.
+    pub logins: Vec<Arc<HarnessAccount>>,
     pub harnesses: HarnessRegistry,
     pub git_host: Arc<dyn GitHost>,
 }
@@ -69,7 +72,7 @@ impl Core {
         // The internal MCP server listens on loopback, on a free port chosen by the OS:
         // every agent session gets its URL and a session token from the engine.
         let mcp_addr = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
-        let accounts = Accounts::open(&layout, outside.harnesses.clone());
+        let accounts = Accounts::open(&layout, outside.harnesses.clone(), outside.logins);
         let engine = Engine::try_new(
             EngineConfig::new(layout.clone(), outside.harnesses)
                 .with_mcp(mcp_addr)

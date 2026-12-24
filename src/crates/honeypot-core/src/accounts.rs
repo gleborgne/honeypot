@@ -9,6 +9,15 @@ use serde::{Deserialize, Serialize};
 use crate::HarnessKind;
 use crate::limits::{AccountLimits, DEFAULT_WARN_FROM, LimitReading};
 
+/// An account HoneyPot added, as a journal names it. The sign-in of the machine has none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountRef {
+    /// Never changes: `work` in `claude/work`.
+    pub id: String,
+    /// What the person called it then.
+    pub name: String,
+}
+
 /// Every harness that has an account on this machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountsView {
@@ -44,6 +53,16 @@ impl AccountsView {
 pub struct HarnessAccounts {
     pub harness: HarnessKind,
     pub accounts: Vec<AccountView>,
+    /// HoneyPot can add accounts to it.
+    #[serde(default)]
+    pub several: bool,
+    /// An agent whose account has nothing left goes on under the next one by itself.
+    #[serde(default)]
+    pub auto_switch: bool,
+    /// What authenticates the harness instead of its accounts (`api_key`, `gateway`…): it
+    /// counts for all of them.
+    #[serde(default)]
+    pub external: Option<String>,
 }
 
 impl HarnessAccounts {
@@ -78,6 +97,9 @@ pub struct AccountView {
     #[serde(default)]
     pub name: Option<String>,
     pub is_default: bool,
+    /// `None`: nobody knows, or no sign-in is needed.
+    #[serde(default)]
+    pub signed_in: Option<bool>,
     #[serde(default)]
     pub gauge: GaugeState,
     #[serde(flatten)]
@@ -135,6 +157,7 @@ mod tests {
             quota: "claude".into(),
             name: None,
             is_default: true,
+            signed_in: None,
             gauge: GaugeState::Read,
             limits,
             seen: Vec::new(),
@@ -166,6 +189,9 @@ mod tests {
             harnesses: vec![HarnessAccounts {
                 harness: HarnessKind::Claude,
                 accounts: vec![account(12, None)],
+                several: true,
+                auto_switch: false,
+                external: None,
             }],
             ..AccountsView::default()
         };

@@ -8,6 +8,7 @@ use honeypot_core::{
 use honeypot_harness::{LiveSettings, UserMessage};
 
 use crate::error::EngineError;
+use crate::handover::CUT;
 use crate::mailbox::InboxMessage;
 use crate::messages::for_agent;
 
@@ -50,6 +51,15 @@ impl Outgoing {
             self.attachments.splice(0..0, before.all_attachments());
         }
         self
+    }
+
+    /// The same, with the words of the human in the text: they are not told apart any more.
+    pub fn flat(self) -> Self {
+        Self {
+            text: Some(self.message()),
+            attachments: self.all_attachments(),
+            humans: Vec::new(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -95,6 +105,24 @@ impl Asked {
             attachments: all.iter().flat_map(Outgoing::all_attachments).collect(),
             humans: Vec::new(),
         })
+    }
+
+    /// The human messages, which stay in the list.
+    pub fn humans(&self) -> Vec<InboxMessage> {
+        self.0.iter().flat_map(|sent| sent.humans.clone()).collect()
+    }
+
+    /// Nothing is left of the account: what to go on with under another one. `heard`: the
+    /// agent worked in this turn, and knows all but the last `unread` ones.
+    pub fn take_cut(&mut self, heard: bool, unread: usize) -> Outgoing {
+        if !heard {
+            return self.take_all().unwrap_or_default();
+        }
+        let (humans, rest) = self.take_unread(unread);
+        Outgoing::humans(humans)
+            .after(rest)
+            .after(Some(Outgoing::text(CUT)))
+            .flat()
     }
 
     /// The turn was stopped before the agent read the last `unread` ones. Returns the human

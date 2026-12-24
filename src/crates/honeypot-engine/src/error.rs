@@ -59,6 +59,9 @@ pub enum EngineError {
     InvalidSetting(String),
     #[error("unknown chat {0}")]
     UnknownChat(ChatId),
+    /// An account HoneyPot does not have (any more), as its quota names it.
+    #[error("unknown account {0}")]
+    UnknownAccount(String),
     #[error("the message is empty")]
     EmptyMessage,
     #[error("too many images: {count} (at most {max})")]

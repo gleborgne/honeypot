@@ -20,8 +20,9 @@ use std::sync::{Arc, Mutex};
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::{ExecutionEvent, ExecutionStatus, StepId};
 
+use crate::accounts::Working;
 use crate::error::EngineError;
-use crate::mailbox::Mailbox;
+use crate::mailbox::{InboxMessage, Mailbox};
 use crate::scheduler::QuotaKey;
 use crate::slot::AgentSlot;
 use crate::sync::lock;
@@ -36,7 +37,8 @@ pub(crate) use setup::{TokenGuard, skill_sources};
 pub(crate) use steps::{agent_step, run_sub_agent, supervised_step};
 pub(crate) use turn::{STOP_TURN_LIMIT, until};
 
-use session::attempt;
+use opening::Opening;
+use session::{Start, attempt};
 
 /// One agent run: a session that plays its first turn, then one more each time it is woken
 /// up.
@@ -66,6 +68,8 @@ pub(crate) struct AgentRun {
 pub(crate) struct Trace {
     /// The last known session.
     session: Mutex<Option<String>>,
+    /// The account that session is kept under.
+    account: Mutex<Option<QuotaKey>>,
     /// The last error in the journal.
     error: Mutex<Option<String>>,
     /// Its last message before a talk.
@@ -94,7 +98,7 @@ impl Reminder {
         };
         let after = match attempt {
             Attempt::Completed(message) => message,
-            Attempt::Failed(_) | Attempt::Quota => None,
+            Attempt::Failed(_) | Attempt::Quota(_) => None,
         };
         let parts: Vec<String> = report.into_iter().chain(after).collect();
         Attempt::Completed((!parts.is_empty()).then(|| parts.join("\n\n")))
@@ -110,7 +114,16 @@ pub(crate) enum AgentOutcome {
 enum Attempt {
     Completed(Option<String>),
     Failed(String),
-    Quota,
+    Quota(Box<Exhausted>),
+}
+
+/// Nothing is left of the account of the agent, and no other one takes over by itself.
+struct Exhausted {
+    account: Working,
+    /// To go on with under another account.
+    opening: Opening,
+    /// The human messages of the cut turn, for an agent that starts the work again.
+    humans: Vec<InboxMessage>,
 }
 
 fn role_name(role: Role) -> &'static str {
@@ -157,24 +170,31 @@ pub(crate) async fn run_with_fallback(
 
 /// Runs the agent until its turn completes or fails. On an exhausted quota, the
 /// fallback agent takes over (from the step checkpoint `restore`, if any); with
-/// no fallback, the execution pauses until the quota comes back.
+/// no fallback, the execution pauses until the quota comes back, or until the run goes on
+/// under another account.
 async fn play(
     ctx: &Arc<ExecutionCtx>,
     run: &mut AgentRun,
     inbox: &Mailbox,
     restore: Option<&StepId>,
 ) -> Result<AgentOutcome, EngineError> {
-    let mut restart = run.restart.take();
+    let mut start = run.restart.take().map_or(Start::Fresh, |restart| {
+        lock(&run.trace.account).clone_from(&restart.account);
+        Start::Again(restart)
+    });
     loop {
-        let resumed = restart.clone().filter(|r| r.session.is_some());
-        match attempt(ctx, run, inbox, restart.take()).await? {
+        let resumed = match &start {
+            Start::Again(restart) if restart.session.is_some() => Some(restart.clone()),
+            _ => None,
+        };
+        let exhausted = match attempt(ctx, run, inbox, start).await? {
             Attempt::Completed(message) => return Ok(AgentOutcome::Completed(message)),
             Attempt::Failed(reason) => match resumed {
                 // The harness does not find the session any more: start the work again,
                 // knowing that a part of it is done.
                 Some(lost) if !run.heard.load(Ordering::SeqCst) => {
                     tracing::warn!(agent = %run.id, reason, "cannot resume the session");
-                    restart = Some(Restart {
+                    start = Start::Again(Restart {
                         session: None,
                         asleep: false,
                         waiting: false,
@@ -186,17 +206,24 @@ async fn play(
                 }
                 _ => return Ok(AgentOutcome::Failed(reason)),
             },
-            // The next attempt reads what the human writes during the pause.
-            Attempt::Quota => session::hold_messages(ctx, run),
-        }
+            Attempt::Quota(exhausted) => *exhausted,
+        };
+        // The next attempt reads what the human writes during the pause.
+        session::hold_messages(ctx, run);
+        let Exhausted {
+            account,
+            opening,
+            humans,
+        } = exhausted;
         let kind = run.agent.harness;
-        ctx.services.quota.pause(kind);
+        let scheduler = &ctx.services.scheduler;
         match run.agent.fallback.as_deref().cloned() {
             Some(fallback) => {
                 // Same harness: keep scheduling it (the fallback may use another model).
                 if fallback.harness != kind {
-                    ctx.services.scheduler.pause_quota(QuotaKey::harness(kind));
+                    scheduler.pause_quota(account.key);
                 }
+                inbox.put_back(humans);
                 if let Some(step) = restore
                     && !ctx.rollback_blocked()
                 {
@@ -213,15 +240,24 @@ async fn play(
                 ctx.with_agent(&run.id, |e| e.info.name = fallback.name.clone());
                 ctx.forget_model(run)?;
                 run.agent = fallback;
+                start = Start::Fresh;
             }
             None => {
-                ctx.services.scheduler.pause_quota(QuotaKey::harness(kind));
+                scheduler.pause_quota(account.key.clone());
+                ctx.with_agent(&run.id, |e| e.out_of_credit = true);
                 ctx.set_status(
                     ExecutionStatus::PausedQuota,
-                    Some(format!("quota exhausted on {kind}")),
+                    Some(format!("quota exhausted on {}", account.label())),
                 )?;
-                ctx.services.quota.wait_restored(kind).await;
+                let switched = ctx.wait_credit(&account.key).await;
+                ctx.with_agent(&run.id, |e| e.out_of_credit = false);
                 ctx.set_status(ctx.active_status(), None)?;
+                if switched {
+                    start = Start::GoOn(opening);
+                    continue;
+                }
+                inbox.put_back(humans);
+                start = Start::Fresh;
                 if let Some(step) = restore
                     && !ctx.rollback_blocked()
                 {

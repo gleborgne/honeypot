@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
 
+use honeypot_core::projection::{AccountInUse, AccountsInUse};
 use honeypot_core::{ContextUse, EventEnvelope, ExecutionEvent, HarnessKind, projection};
 use honeypot_harness::{HarnessSession, LiveSettings, SessionSpec, UserMessage};
 use honeypot_mcp::{
@@ -12,23 +13,33 @@ use honeypot_mcp::{
 use honeypot_store::EventLog;
 use tokio::sync::{Notify, watch};
 
+use crate::accounts::{Working, key_of};
 use crate::error::EngineError;
 use crate::execution::agent::{TokenGuard, effort_name, skill_sources};
 use crate::execution::ctx::Services;
+use crate::handover;
 use crate::mailbox::{InboxMessage, Mailbox};
 use crate::messages::{LiveSession, load_images};
+use crate::scheduler::QuotaKey;
 use crate::sync::lock;
 use crate::turns::{ContextMeter, Outgoing, wanted};
 use crate::unread::Sent;
 use crate::{ENV_AGENT, ENV_AGENT_ID, ENV_EXECUTION, ENV_MCP_URL, ENV_ROLE, ENV_STEP};
 
-use super::turn::{End, play};
+use super::turn::{End, SessionStart, play};
 use super::{CHAT_AGENT, CHAT_STEP, ChatCtx, ChatSpec, State, step};
 
 /// A started session, with the settings it runs with.
 struct Started {
     session: Box<dyn HarnessSession>,
     applied: LiveSettings,
+    account: Working,
+    /// Sign-ins to the account before it started: one that comes after counts.
+    sign_ins: u64,
+    /// Its conversation comes from another account.
+    carried: bool,
+    /// To tell it first: its conversation could not follow.
+    note: Option<Outgoing>,
     _token: Option<TokenGuard>,
 }
 
@@ -48,8 +59,8 @@ fn last_model(events: &[EventEnvelope<ExecutionEvent>]) -> Option<&Option<String
     })
 }
 
-/// Starts the chat where its journal left it: what waited still waits, and what a signed-out
-/// harness left without an answer is said again.
+/// Starts the chat where its journal left it: what waited still waits, and what a harness
+/// signed out, or without credit, left without an answer is said again.
 pub(super) async fn start_chat(
     services: &Arc<Services>,
     spec: ChatSpec,
@@ -110,6 +121,8 @@ pub(super) async fn start_chat(
                 accepts_images: true,
             },
             signed_out: false,
+            pinned: AccountsInUse::of(&existing).get(kind).cloned(),
+            out_of_credit: false,
         }),
         pending: Mutex::default(),
         stop: Notify::new(),
@@ -117,25 +130,92 @@ pub(super) async fn start_chat(
         ended: watch::Sender::new(false),
         spec,
     });
-    let sign_ins = services.sign_in.count(kind);
-    let first = start_session(services, &ctx, resume.clone()).await?;
+    let mut session_id = resume;
+    let mut kept = session_id.is_some().then(|| {
+        key_of(
+            kind,
+            projection::session_account(&existing, CHAT_AGENT).as_ref(),
+        )
+    });
+    let first = start_session(services, &ctx, &mut session_id, &mut kept, &[]).await?;
     lock(&services.chats.live).insert(ctx.spec.chat.clone(), Arc::clone(&ctx));
     tokio::spawn(run_chat(
         Arc::downgrade(services),
         Arc::clone(&ctx),
         first,
-        sign_ins,
-        resume,
+        Conversation { session_id, kept },
         opening,
     ));
     Ok(ctx)
 }
 
+/// The conversation of the chat with its harness.
+struct Conversation {
+    session_id: Option<String>,
+    /// The account it is kept under.
+    kept: Option<QuotaKey>,
+}
+
+/// Starts a session under the account of the chat, with its conversation when it can follow
+/// there. `told`: the messages it is about to get.
 async fn start_session(
     services: &Services,
     ctx: &ChatCtx,
-    resume: Option<String>,
+    session_id: &mut Option<String>,
+    kept: &mut Option<QuotaKey>,
+    told: &[String],
 ) -> Result<Started, EngineError> {
+    let account = services.settled_account(ctx)?;
+    let from = kept
+        .replace(account.key.clone())
+        .filter(|from| *from != account.key);
+    if let (Some(session), Some(from)) = (session_id.as_ref(), from) {
+        if services.carry(session, &from, &account.key).await {
+            match open_session(services, ctx, session_id.clone(), &account, false).await {
+                Ok(started) => {
+                    return Ok(Started {
+                        carried: true,
+                        ..started
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!(chat = %ctx.spec.chat, error = %e, "the conversation did not follow");
+                }
+            }
+        }
+        *session_id = None;
+        return hand_over(services, ctx, &account, told).await;
+    }
+    open_session(services, ctx, session_id.clone(), &account, false).await
+}
+
+/// A new session that takes over from a conversation left under another account.
+async fn hand_over(
+    services: &Services,
+    ctx: &ChatCtx,
+    account: &Working,
+    told: &[String],
+) -> Result<Started, EngineError> {
+    let path = services
+        .layout
+        .chat_events(&ctx.spec.project, &ctx.spec.chat);
+    let events = honeypot_store::read_from::<ExecutionEvent>(&path, 0)?;
+    let note = handover::note(&events, CHAT_AGENT, told);
+    let started = open_session(services, ctx, None, account, true).await?;
+    Ok(Started {
+        note: Some(Outgoing::text(note)),
+        ..started
+    })
+}
+
+async fn open_session(
+    services: &Services,
+    ctx: &ChatCtx,
+    resume: Option<String>,
+    account: &Working,
+    handover: bool,
+) -> Result<Started, EngineError> {
+    let sign_ins = services.sign_in.count(&account.key);
     let spec = &ctx.spec;
     let agent = &spec.agent;
     let kind = agent.harness;
@@ -151,6 +231,7 @@ async fn start_session(
         (ENV_STEP.to_owned(), CHAT_STEP.to_owned()),
         (ENV_ROLE.to_owned(), "chat".to_owned()),
     ]);
+    env.extend(account.env.clone());
     let mut mcp_config = None;
     let mut token = None;
     if let Some(link) = services.mcp.as_ref().filter(|_| !bridged) {
@@ -192,6 +273,7 @@ async fn start_session(
         effort: applied.effort.clone(),
         system_prompt: agent.instructions.clone(),
         mcp_config,
+        other_account: account.switched && resume.is_some(),
         resume,
         env,
         user_settings: agent.user_settings,
@@ -216,6 +298,11 @@ async fn start_session(
             accepts_images: session.accepts_images(),
         };
         state.context.start(kind, applied.model.clone());
+        state.pinned.get_or_insert_with(|| AccountInUse {
+            harness: kind,
+            account: account.named.clone(),
+            switched: false,
+        });
     }
     ctx.append(ExecutionEvent::AgentSessionStarted {
         step: step(),
@@ -223,10 +310,16 @@ async fn start_session(
         name: agent.name.clone(),
         harness: kind,
         model: applied.model.clone(),
+        account: account.named.clone(),
+        handover,
     })?;
     Ok(Started {
         session,
         applied,
+        account: account.clone(),
+        sign_ins,
+        carried: false,
+        note: None,
         _token: token,
     })
 }
@@ -236,11 +329,10 @@ async fn run_chat(
     services: Weak<Services>,
     ctx: Arc<ChatCtx>,
     first: Started,
-    sign_ins: u64,
-    resume: Option<String>,
+    conversation: Conversation,
     opening: Option<Outgoing>,
 ) {
-    if let Err(e) = play_sessions(&services, &ctx, first, sign_ins, resume, opening).await {
+    if let Err(e) = play_sessions(&services, &ctx, first, conversation, opening).await {
         tracing::error!(chat = %ctx.spec.chat, error = %e, "chat session failed");
         ctx.error(format!("the chat session ended: {e}"));
     }
@@ -262,27 +354,54 @@ async fn play_sessions(
     services: &Weak<Services>,
     ctx: &ChatCtx,
     first: Started,
-    mut sign_ins: u64,
-    mut session_id: Option<String>,
+    conversation: Conversation,
     mut opening: Option<Outgoing>,
 ) -> Result<(), EngineError> {
-    let kind = ctx.spec.agent.harness;
+    let Conversation {
+        mut session_id,
+        mut kept,
+    } = conversation;
     let mut started = first;
     loop {
-        let applied = std::mem::take(&mut started.applied);
-        let session = started.session.as_mut();
-        let end = play(ctx, session, &mut session_id, applied, opening.take()).await;
+        let end = play(
+            ctx,
+            started.session.as_mut(),
+            &mut session_id,
+            SessionStart {
+                applied: std::mem::take(&mut started.applied),
+                account: &started.account.key,
+                carried: started.carried,
+                note: started.note.take(),
+                opening: opening.take(),
+            },
+        )
+        .await;
         ctx.inbox.end_turn();
-        if !matches!(end, Ok(End::Reopen(_) | End::SignedOut(_))) {
+        if matches!(end, Ok(End::Over) | Err(_)) {
             // A message written from now on starts the chat again.
             ctx.inbox.close();
         }
         if let Err(e) = started.session.stop().await {
             tracing::debug!(chat = %ctx.spec.chat, error = %e, "stopping the chat session");
         }
+        let account = started.account.clone();
+        let mut lost = false;
         let next = match end? {
             End::Over => return Ok(()),
             End::Reopen(next) => next,
+            End::Lost(next) => {
+                lost = true;
+                next
+            }
+            End::Exhausted(unanswered) => {
+                let Some(services) = services.upgrade() else {
+                    return Ok(());
+                };
+                if !services.chat_credit(ctx, &account, &unanswered).await? {
+                    return Ok(());
+                }
+                unanswered.with(ctx.inbox.take_call())
+            }
             End::SignedOut(unanswered) => {
                 ctx.append(ExecutionEvent::AgentSignedOut {
                     step: step(),
@@ -295,7 +414,8 @@ async fn play_sessions(
                 };
                 lock(&ctx.state).signed_out = true;
                 let signed_in = tokio::select! {
-                    () = services.sign_in.wait(kind, sign_ins) => true,
+                    () = services.sign_in.wait(&account.key, started.sign_ins) => true,
+                    () = services.chat_left(ctx, &account.key) => true,
                     () = ctx.stop.notified() => false,
                 };
                 lock(&ctx.state).signed_out = false;
@@ -308,8 +428,13 @@ async fn play_sessions(
         let Some(services) = services.upgrade() else {
             return Ok(());
         };
-        sign_ins = services.sign_in.count(kind);
-        started = start_session(&services, ctx, session_id.clone()).await?;
+        let told: Vec<String> = next.humans.iter().map(|m| m.id.clone()).collect();
+        started = if lost {
+            session_id = None;
+            hand_over(&services, ctx, &account, &told).await?
+        } else {
+            start_session(&services, ctx, &mut session_id, &mut kept, &told).await?
+        };
         opening = Some(next);
     }
 }

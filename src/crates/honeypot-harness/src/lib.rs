@@ -31,6 +31,7 @@
 //! ([`SessionSpec::session_dir`], in the data folder): never into the repository, the
 //! worktree or the home folder, and never as symlinks.
 
+pub mod account;
 pub mod acp;
 pub mod acp_agent;
 pub mod antigravity;
@@ -83,6 +84,9 @@ pub struct SessionSpec {
     /// Harness session identifier to resume.
     #[serde(default)]
     pub resume: Option<String>,
+    /// The session to resume began under another account ([`account::carry`] brought it).
+    #[serde(default)]
+    pub other_account: bool,
     /// Extra environment variables (e.g. MCP session token).
     #[serde(default)]
     pub env: BTreeMap<String, String>,
@@ -163,6 +167,7 @@ impl Default for SessionSpec {
             system_prompt: None,
             mcp_config: None,
             resume: None,
+            other_account: false,
             env: BTreeMap::new(),
             user_settings: true,
             session_dir: None,

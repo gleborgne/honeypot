@@ -1,7 +1,7 @@
 //! What a journal says of the session of one agent: its settings, its context, and the
-//! message a signed-out harness left without an answer.
+//! message a harness signed out, or without credit, left without an answer.
 
-use crate::event::{Attachment, EventEnvelope, ExecutionEvent};
+use crate::event::{AgentOutOfCredit, Attachment, EventEnvelope, ExecutionEvent};
 use crate::session::{ContextUse, SessionSettings};
 
 /// The settings the human chose for `agent`.
@@ -29,10 +29,11 @@ pub fn agent_context(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> C
                 agent: a,
                 harness,
                 model,
+                handover,
                 ..
             } if a == agent => {
                 let now = (*harness, model.clone());
-                if session.as_ref().is_some_and(|before| *before != now) {
+                if *handover || session.as_ref().is_some_and(|before| *before != now) {
                     context = ContextUse::default();
                 }
                 session = Some(now);
@@ -53,7 +54,8 @@ pub fn agent_context(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> C
     context
 }
 
-/// The message a signed-out harness left without an answer, while nobody played it again.
+/// The message a harness signed out, or without credit, left without an answer, while nobody
+/// played it again.
 pub fn unanswered(
     events: &[EventEnvelope<ExecutionEvent>],
     agent: &str,
@@ -66,7 +68,13 @@ pub fn unanswered(
                 text,
                 attachments,
                 ..
-            } if a == agent => left = Some((text.clone(), attachments.clone())),
+            }
+            | ExecutionEvent::AgentOutOfCredit(AgentOutOfCredit {
+                agent: a,
+                text,
+                attachments,
+                ..
+            }) if a == agent => left = Some((text.clone(), attachments.clone())),
             // It works again: whatever happens next, it has the message.
             ExecutionEvent::AgentMessage { agent: a, .. }
             | ExecutionEvent::AgentImages { agent: a, .. }
@@ -97,6 +105,8 @@ mod tests {
             name: "dev".into(),
             harness: HarnessKind::Fake,
             model: Some(model.into()),
+            account: None,
+            handover: false,
         }
     }
 
