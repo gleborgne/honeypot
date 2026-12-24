@@ -16,6 +16,16 @@ if (-not $Iscc) {
   if (-not $Iscc) { throw 'Inno Setup 6 not found. Install it: winget install JRSoftware.InnoSetup' }
 }
 
+# The service embeds the phone page: it is built first.
+Write-Host 'Building the phone page...' -ForegroundColor Cyan
+Push-Location -LiteralPath (Join-Path $src 'mobile-web')
+try {
+  npm ci | Out-Host
+  if ($LASTEXITCODE) { throw 'The packages of the phone page cannot be installed: see above.' }
+  npm run build | Out-Host
+  if ($LASTEXITCODE -or -not (Test-Path 'dist\index.html')) { throw 'The build of the phone page failed: see above.' }
+} finally { Pop-Location }
+
 # The Visual C++ runtime goes inside the programs: a new PC does not have it.
 $flagsBefore = $env:RUSTFLAGS
 $env:RUSTFLAGS = "$flagsBefore -C target-feature=+crt-static".Trim()

@@ -143,12 +143,14 @@ All Rust code lives in [`src/`](src) (a Cargo workspace):
 | `honeypot-mcp` | Internal MCP server given to every agent HoneyPot launches. |
 | `honeypot-engine` | Orchestration engine and scheduler. |
 | `honeypot-service` | Local service: HTTP and WebSocket API on 127.0.0.1, Bearer token. |
+| `honeypot-mobile` | The door of the phones: their own listeners, pairing, and the page of `src/mobile-web/`. |
 | `honeypot-cli` | The `honeypot` command. |
 | `honeypot-desktop` | GPUI desktop app. Own workspace, excluded from `src/Cargo.toml`. |
 
 Other folders in `src/`:
 - `schemas/`: JSON schemas of the YAML files (generated, do not edit by hand);
-- `examples/root/`: a valid example root folder.
+- `examples/root/`: a valid example root folder;
+- `mobile-web/`: the page of the phones (TypeScript, React). See [`docs/MOBILE-BUILD.md`](docs/MOBILE-BUILD.md).
 
 ## Development
 
@@ -162,6 +164,12 @@ cargo test --workspace
 cd crates/honeypot-desktop
 cargo clippy --all-targets
 cargo test
+
+# the page of the phones (Node 24); without it, a phone sees "page not built"
+cd ../../mobile-web
+npm ci
+npm run build
+npm test
 ```
 
 ### Publish a version
@@ -176,7 +184,7 @@ The script writes the version, commits, tags `v0.2.0` and pushes. GitHub then bu
 publishes the release ([`release.yml`](.github/workflows/release.yml)). To try the build without
 publishing, start the **Release** workflow by hand from the Actions tab.
 
-`scripts\build-installer.ps1` builds the same installer on your machine, in `dist/`. It needs
+`scripts\build-installer.ps1` builds the same installer on your machine, in `dist/`. It needs Node 24 and
 [Inno Setup 6](https://jrsoftware.org/isinfo.php): `winget install JRSoftware.InnoSetup`.
 `scripts/build-linux-package.sh` does the same on Linux; its libraries are in
 `scripts/linux-build-deps.txt`.
