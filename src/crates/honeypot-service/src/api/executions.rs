@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use honeypot_config::model::{Effort, RepoConfig};
+use honeypot_config::model::Effort;
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_config::{Catalog, ResolveError, ResolvedOrchestration};
 use honeypot_core::projection::{
@@ -23,7 +23,6 @@ use honeypot_engine::artifacts::{ArtifactScope, EXECUTION_DIFF};
 use honeypot_engine::runs::StartPoint;
 use honeypot_engine::scheduler::QueueReason;
 use honeypot_engine::{EngineError, StartRequest, TaskSpec, WorkspaceMode};
-use honeypot_git::Repo;
 use honeypot_store::TaskLayout;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -610,7 +609,7 @@ pub async fn artifact(
         ArtifactScope::validate_name(segment)?;
     }
     let bytes = if name == EXECUTION_DIFF {
-        diff_of(&id, &exec, &st).await?.into_bytes()
+        super::review::diff_of(&id, &exec, &st).await?.into_bytes()
     } else {
         let mut path: PathBuf = exec.folder.run_artifacts(&id);
         path.extend(&segments);
@@ -631,77 +630,4 @@ pub async fn artifact(
         .headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     Ok(response)
-}
-
-/// Unified diff of the repositories of the execution against their first checkpoint.
-pub async fn diff(
-    State(state): State<AppState>,
-    Path(execution): Path<String>,
-) -> ApiResult<Response> {
-    let core = &state.core;
-    let id = execution_id(execution);
-    let (exec, st) = lookup(core, &id)?;
-    let text = diff_of(&id, &exec, &st).await?;
-    let mut response = text.into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    Ok(response)
-}
-
-async fn diff_of(id: &ExecutionId, exec: &ExecRef, st: &ExecutionState) -> ApiResult<String> {
-    let repos: Vec<RepoConfig> = st
-        .resolved_config
-        .get("project")
-        .and_then(|p| p.get("repos"))
-        .cloned()
-        .and_then(|r| serde_json::from_value(r).ok())
-        .unwrap_or_default();
-    let mut bases: BTreeMap<String, String> = BTreeMap::new();
-    for c in &st.checkpoints {
-        bases
-            .entry(c.repo.clone())
-            .or_insert_with(|| c.git_ref.clone());
-    }
-    let worktrees = exec
-        .folder
-        .worktree(&honeypot_store::TaskLayout::run_worktree_name(id));
-
-    tokio::task::spawn_blocking(move || {
-        let mut selected: Vec<(String, PathBuf)> = Vec::new();
-        for repo in &repos {
-            let worktree = worktrees.join(&repo.name);
-            if worktree.is_dir() {
-                selected.push((repo.name.clone(), worktree));
-            } else if bases.contains_key(&repo.name) {
-                // Current-branch mode: only repositories that got a checkpoint were selected.
-                selected.push((repo.name.clone(), PathBuf::from(&repo.path)));
-            }
-        }
-        let mut out = String::new();
-        for (name, workdir) in &selected {
-            let git = Repo::open(workdir).map_err(ApiError::internal)?;
-            let base = bases.get(name).map_or("HEAD", String::as_str);
-            if git.head().map_err(ApiError::internal)?.is_none() && !bases.contains_key(name) {
-                continue;
-            }
-            // Closing the task removes the checkpoints: nothing left to compare with.
-            if bases.contains_key(name) && git.resolve(base).map_err(ApiError::internal)?.is_none()
-            {
-                return Err(ApiError::conflict(
-                    "diff_gone",
-                    "the checkpoints of this run were removed when its task was closed",
-                ));
-            }
-            let diff = git.diff(base).map_err(ApiError::internal)?;
-            if selected.len() > 1 {
-                out.push_str(&format!("# repository: {name}\n"));
-            }
-            out.push_str(&diff);
-        }
-        Ok(out)
-    })
-    .await
-    .map_err(ApiError::internal)?
 }

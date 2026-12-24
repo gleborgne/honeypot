@@ -170,6 +170,8 @@ api:
     step_not_running: "cette étape ne tourne pas"
     rewind_unreachable: "impossible de revenir à cette étape depuis les étapes en cours"
     no_checkpoint: "cette étape n’a pas de point de reprise"
+    hand_edits: "Des fichiers ont changé à la main depuis l'ouverture de cette revue. Regardez-les avant de répondre."
+    code_changed: "Le code a changé depuis que vous avez ouvert cette revue. Regardez-le de nouveau avant de répondre."
     rollback_blocked: "d’autres exécutions travaillent sur la même branche : forcer effacerait aussi leur travail"
     unknown_agent: "aucun agent de ce nom dans cette exécution"
     unknown_chat: "discussion inconnue"
@@ -582,6 +584,7 @@ ui:
       write: "écriture"
       you: "toi"
     lines: "%{n} lignes"
+    hand_edits: "%{files} fichiers changés à la main, %{commits} commits"
     rewound: "retour avant l’étape %{step}"
     withdrawn:
       one: "%{n} demande retirée"

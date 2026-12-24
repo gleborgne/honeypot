@@ -170,6 +170,8 @@ api:
     step_not_running: "this step is not running"
     rewind_unreachable: "cannot go back to this step from the running steps"
     no_checkpoint: "this step has no checkpoint"
+    hand_edits: "Files changed by hand since this review opened. Look at them before you answer."
+    code_changed: "The code changed since you opened this review. Look at it again before you answer."
     rollback_blocked: "other runs work on the same branch: forcing would erase their work too"
     unknown_agent: "no such agent in this run"
     unknown_chat: "unknown chat"
@@ -582,6 +584,7 @@ ui:
       write: "write"
       you: "you"
     lines: "%{n} lines"
+    hand_edits: "%{files} files changed by hand, %{commits} commits"
     rewound: "back before step %{step}"
     withdrawn:
       one: "%{n} request withdrawn"

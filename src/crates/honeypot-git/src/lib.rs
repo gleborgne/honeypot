@@ -13,6 +13,7 @@
 //! Every command is run as `git -C <repo> ...`.
 
 mod actions;
+mod changes;
 mod cmd;
 mod error;
 mod files;
@@ -26,6 +27,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
 
 pub use actions::ActionError;
+pub use changes::{CommitsSince, PathChange};
 use cmd::Git;
 pub use error::{GitError, Result};
 pub use work_state::{Change, ChangedPath, OwnCommit, WorkState};

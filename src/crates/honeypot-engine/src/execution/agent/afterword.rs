@@ -213,6 +213,8 @@ impl Engine {
             return Ok(None);
         };
         drop(guard);
+        // What the agent changes from now on is not the human's.
+        ctx.note_hand_edits()?;
         let (run, session) = revive(&ctx, &agents, saved)?;
         hold_messages(&ctx, &run);
         let sent = ctx.send_human_message(agent, message, Actor::Human, false)?;
@@ -460,6 +462,9 @@ async fn answer(ctx: &Arc<ExecutionCtx>, run: AgentRun, mut session: Option<Stri
     }
     ctx.stop_descendants(&run.id, PARENT_ENDED).await;
     drop(talk);
+    if let Err(e) = ctx.reopen_gate() {
+        tracing::warn!(agent = %run.id, error = %e, "keeping the code of the gate that waits");
+    }
 }
 
 /// What an agent reads when its conversation cannot be found.
