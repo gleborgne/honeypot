@@ -299,12 +299,15 @@ pub async fn list(
     Path(path): Path<TaskPath>,
 ) -> ApiResult<Json<AttachmentList>> {
     let core = &state.core;
-    let (description, _) = task_state(core, &path)?;
+    let board = path.board(core)?;
+    let record = path.find(&board)?;
     let dir = core.task(&path.task)?.folder.files();
     let attachments = stored_files(&dir)
         .into_iter()
         .map(|(file, size)| {
-            let referenced = description.contains(&format!("attachments/{file}"));
+            let link = format!("attachments/{file}");
+            let referenced = record.description.contains(&link)
+                || record.points.iter().any(|p| p.text.contains(&link));
             view(&file, media_type_of(&file), size, Some(referenced))
         })
         .collect();
@@ -349,6 +352,19 @@ pub async fn remove(
     Path(FileName { file }): Path<FileName>,
 ) -> ApiResult<StatusCode> {
     let core = &state.core;
+    let runtime = core.task(&path.task)?;
+    let _guard = runtime.gate.lock().await;
+    if path
+        .find(&*path.board(core)?)?
+        .points
+        .iter()
+        .any(|p| p.text.contains(&format!("attachments/{file})")))
+    {
+        return Err(ApiError::conflict(
+            "attachment_in_point",
+            "a point references this file",
+        ));
+    }
     ensure_open(core, &path)?;
     let stored = stored_path(&core.task(&path.task)?.folder.files(), &file)?;
     std::fs::remove_file(stored).map_err(|e| match e.kind() {

@@ -164,8 +164,20 @@ impl ReviewState {
         }
     }
 
-    /// The review of `task` was answered: what was written is sent, or has no use any more.
-    fn forget(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
+    /// Message and line comments included in a batch preview.
+    pub(super) fn feedback(&mut self, task: &TaskId, cx: &App) -> String {
+        if self.task.as_ref() == Some(task) {
+            self.keep_comment(cx);
+            self.comments.list.message(&self.comment.read(cx).value())
+        } else {
+            self.drafts
+                .get(task)
+                .map(|d| d.comments.message(&d.message))
+                .unwrap_or_default()
+        }
+    }
+
+    pub(super) fn forget(&mut self, task: &TaskId, window: &mut Window, cx: &mut Context<Shell>) {
         self.drafts.remove(task);
         if self.task.as_ref() == Some(task) {
             self.comments.clear();
@@ -411,6 +423,9 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         content = content
             .child(section_label(tr("ui.review.worktree")))
             .child(worktrees);
+    }
+    if let Some(t) = shell.store.board_task(&review.task) {
+        content = content.children(crate::screens::points::entry(t, cx));
     }
     content = content.children(comment_list(&shell.review, can_answer, split, cx));
     // While asking for changes the message field sits in the action bar instead.

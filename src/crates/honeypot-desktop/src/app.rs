@@ -18,7 +18,6 @@ use crate::screens::{
 use crate::service_process::{ServiceState, Supervisor};
 use crate::store::Store;
 use honeypot_client::*;
-use honeypot_ui::i18n::trf;
 
 mod banner;
 mod header;
@@ -32,13 +31,6 @@ mod service_events;
 actions!(
     honeypot,
     [
-        /// Ctrl+N: the "New task" screen.
-        NewTask,
-        /// Ctrl+1, Ctrl+2, Ctrl+3: the views of the tasks; Ctrl+4: the settings.
-        GoBoard,
-        GoThread,
-        GoProjects,
-        GoConfig,
         /// Esc: closes the menu or dialog on top.
         CloseDialog,
     ]
@@ -69,14 +61,7 @@ pub(crate) use primary;
 /// Registers the app's key bindings. A screen with its own shortcuts adds its bindings here.
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(KEY_CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new(primary!("n"), NewTask, ctx),
-        KeyBinding::new(primary!("1"), GoBoard, ctx),
-        KeyBinding::new(primary!("2"), GoThread, ctx),
-        KeyBinding::new(primary!("3"), GoProjects, ctx),
-        KeyBinding::new(primary!("4"), GoConfig, ctx),
-        KeyBinding::new("escape", CloseDialog, ctx),
-    ]);
+    cx.bind_keys([KeyBinding::new("escape", CloseDialog, ctx)]);
     cx.bind_keys(crate::screens::thread::key_bindings());
     cx.bind_keys(crate::screens::review::key_bindings());
     cx.bind_keys(crate::screens::description::key_bindings());
@@ -105,6 +90,7 @@ impl NavTarget {
             Route::Projects => Self::Projects,
             Route::Settings
             | Route::GlobalSettings
+            | Route::Shortcuts
             | Route::Appearance
             | Route::Agents
             | Route::Orchestrations
@@ -112,11 +98,6 @@ impl NavTarget {
             | Route::Concierge => Self::Config,
         }
     }
-}
-
-/// "Ctrl+<key>" for a tooltip.
-pub fn shortcut_text(key: &str) -> SharedString {
-    trf("ui.header.shortcut", &[("key", key.to_string())])
 }
 
 /// The screens. The header has three views of the tasks and the settings ([`NavTarget`]); some
@@ -140,6 +121,7 @@ pub enum Route {
     Settings,
     /// Settings of the machine: root folder, language, notifications, harnesses.
     GlobalSettings,
+    Shortcuts,
     /// The look of the app: its theme.
     Appearance,
 }
@@ -169,6 +151,7 @@ impl Route {
             "chats" => Self::Chats,
             "settings" => Self::Settings,
             name if settings::DEMOS.contains(&name) => Self::Settings,
+            "shortcuts" => Self::Shortcuts,
             "global-settings" => Self::GlobalSettings,
             "appearance" | "appearance-themes" => Self::Appearance,
             "concierge-settings" | "concierge-settings-new" | "concierge-settings-error" => {
@@ -218,6 +201,8 @@ pub struct Shell {
     /// `--screen tooltips` (mock): the tooltips drawn side by side, to review them.
     pub tooltip_gallery: bool,
     pub decisions: decisions::DecisionsState,
+    pub points: crate::screens::points::Points,
+    pub shortcuts: crate::screens::shortcuts::Shortcuts,
     pub new_task: new_task::NewTaskState,
     /// The page of a task never started.
     pub prepare: prepare::PrepareState,
@@ -284,6 +269,8 @@ impl Shell {
             last_config: Route::Settings,
             tooltip_gallery: false,
             decisions: decisions::DecisionsState::default(),
+            points: crate::screens::points::Points::new(window, cx),
+            shortcuts: crate::screens::shortcuts::Shortcuts::new(window, cx),
             new_task: new_task::NewTaskState::new(window, cx),
             prepare: prepare::PrepareState::new(window, cx),
             review: review::ReviewState::new(window, cx),
@@ -358,6 +345,9 @@ impl Shell {
     /// A screen with its own dialog adds one line here, so Esc closes it too.
     pub fn close_top_dialog(&mut self, cx: &App) -> bool {
         if self.lightbox.take().is_some() {
+            return true;
+        }
+        if !self.points.docked() && self.points.close() {
             return true;
         }
         if self.thread.quitting.take().is_some() {

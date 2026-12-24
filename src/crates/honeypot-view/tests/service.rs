@@ -20,6 +20,9 @@ use honeypot_client::board::{BoardClient, NewTask, TaskChange};
 use honeypot_client::http::{HttpClient, ServiceAddress};
 use honeypot_client::*;
 
+#[path = "service/points.rs"]
+mod points;
+
 const PROJECT: &str = "demo";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -170,6 +173,7 @@ fn new_task(client: &HttpClient, project: &ProjectId, title: &str, description: 
 fn fake_flow() -> LaunchOptions {
     LaunchOptions {
         orchestration: "fake-flow".into(),
+        points: vec![],
         mode: WorkMode::Worktree,
         repos: Vec::new(),
         engine: None,

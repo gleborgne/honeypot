@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use super::{NavTarget, Route, Shell, shortcut_text};
+use super::{NavTarget, Route, Shell};
 use crate::screens::new_task;
 use crate::service_process::ServiceState;
 use honeypot_ui::components::*;
@@ -77,7 +77,7 @@ impl Shell {
             };
             nav = nav.child(with_tooltip_lines(
                 focusable(item),
-                vec![label, shortcut_text(shortcut)],
+                self.shortcuts.tip(shortcut, label),
             ));
         }
         nav
@@ -152,7 +152,7 @@ impl Shell {
         let mut settings = square_button(
             "nav-config",
             AppIcon::Tune,
-            vec![tr("ui.nav.config"), shortcut_text("4")],
+            self.shortcuts.tip("4", tr("ui.nav.config")),
             SquareKind::Ghost,
         )
         .on_click(
@@ -166,7 +166,7 @@ impl Shell {
         let add = square_button(
             "new-task",
             AppIcon::Plus,
-            vec![tr("ui.header.new_task"), shortcut_text("N")],
+            self.shortcuts.tip("new", tr("ui.header.new_task")),
             SquareKind::Primary,
         )
         // The click leaves the keyboard where it is: the dialog gives it back there.
@@ -201,6 +201,18 @@ impl Shell {
             .child(div().flex_1())
             .children(self.service_chip(cx))
             .child(settings)
+            .child(
+                square_button(
+                    "add-point",
+                    AppIcon::ToTask,
+                    self.shortcuts.tip("point", tr("ui.points.add")),
+                    SquareKind::Ghost,
+                )
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    crate::screens::points::open(this, None, window, cx)
+                })),
+            )
             .child(add)
     }
 }
