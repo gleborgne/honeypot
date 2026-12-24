@@ -286,13 +286,13 @@ pub(crate) fn agents_view(core: &Core, id: &ExecutionId) -> ApiResult<AgentsView
         agents: agents
             .into_iter()
             .map(|info| {
-                let pulse = st
-                    .agents
-                    .get(info.id.as_str())
-                    .map(|track| track.pulse.clone())
-                    .unwrap_or_default();
+                let track = st.agents.get(info.id.as_str());
+                let pulse = track.map(|t| t.pulse.clone()).unwrap_or_default();
                 AgentView {
-                    harness: harness_of(&st.resolved_config, &info.name),
+                    harness: track
+                        .and_then(|t| t.harness)
+                        .map(|h| h.to_string())
+                        .or_else(|| harness_of(&st.resolved_config, &info.name)),
                     last_activity_at: pulse.seen_at,
                     wait: st.agent_wait(info.id.as_str()).filter(|_| live),
                     pulse,

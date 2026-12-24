@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use honeypot_core::{AgentMailSent, ExecutionId, Progress, StepId};
+use honeypot_core::{AgentMailSent, ExecutionId, HarnessKind, Progress, StepId};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +64,15 @@ pub struct AgentInfo {
     /// Where it is in its work, when it says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
+}
+
+/// A profile an agent can create agents from, with what it runs on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileInfo {
+    pub name: String,
+    pub harness: HarnessKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// A direct message between agents of one execution.

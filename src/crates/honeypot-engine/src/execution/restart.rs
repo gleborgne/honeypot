@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use honeypot_config::resolve::{ResolvedAgent, ResolvedStep};
 use honeypot_core::{
-    Attachment, ContextUse, EventEnvelope, ExecutionEvent, Progress, SessionSettings, StepId,
-    projection,
+    Attachment, ContextUse, EventEnvelope, ExecutionEvent, Progress, RunsOn, SessionSettings,
+    StepId, projection,
 };
 use honeypot_harness::UserMessage;
 
@@ -22,7 +22,7 @@ use crate::unread::Sent;
 use super::StartedRun;
 use super::agent::{AgentRun, run_sub_agent};
 use super::ctx::{ExecutionCtx, NewAgent, Scope};
-use super::team::{Crew, Ending, Grant, Needs, Team};
+use super::team::{Crew, Ending, Grant, Needs, Team, runs_on};
 
 /// How an agent takes its work up again.
 #[derive(Debug, Clone)]
@@ -57,6 +57,7 @@ pub(crate) struct Saved {
     key: Option<String>,
     pub prompt: Option<String>,
     needs: Needs,
+    runs_on: RunsOn,
     pub status: AgentStatus,
     /// Sequence number of the last change of `status`.
     status_seq: u64,
@@ -131,6 +132,7 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                 prompt,
                 optional,
                 early_result,
+                runs_on,
             } => {
                 out.retain(|s| s.id.as_str() != agent);
                 out.push(Saved {
@@ -148,6 +150,7 @@ pub(crate) fn fold(events: &[EventEnvelope<ExecutionEvent>]) -> Vec<Saved> {
                         optional: *optional,
                         early: *early_result,
                     },
+                    runs_on: runs_on.clone(),
                     status: AgentStatus::Queued,
                     status_seq: env.seq,
                     progress: None,
@@ -277,8 +280,10 @@ pub(crate) fn child_definition(
         .find(|a| a.name == saved.name)
         .cloned()
         .ok_or_else(|| no_profile(&saved.name))?;
+    let grant = Grant::of(parent);
+    runs_on::apply(&saved.runs_on, &mut agent, crew, Some(&grant))?;
     if !keeps_rights(crew, parent_role) {
-        Grant::of(parent).restrict(&mut agent);
+        grant.restrict(&mut agent);
     }
     match &saved.running_as {
         Some(name) => running_as(&agent, name).ok_or_else(|| no_profile(name)),
@@ -455,6 +460,7 @@ fn restore_child(
         key: saved.key.clone(),
         prompt: None,
         needs: saved.needs,
+        runs_on: saved.runs_on.clone(),
         saved: Some(saved),
     })?;
 
@@ -561,6 +567,39 @@ mod tests {
     use super::*;
     use honeypot_core::EventPayload;
 
+    /// What its parent chose is in the journal: the agent comes back on the same harness.
+    #[test]
+    fn an_agent_on_another_harness_stays_there_after_a_restart() {
+        let profile: ResolvedAgent = serde_json::from_value(serde_json::json!({
+            "name": "dev", "harness": "claude", "model": "opus", "effort": null,
+            "instructions": null, "skills": [], "permissions": {}, "mcp_servers": [],
+            "fallback": null,
+        }))
+        .unwrap();
+        let events: Vec<EventEnvelope<ExecutionEvent>> = [serde_json::json!({
+            "type": "agent_registered", "step": "work", "agent": "dev-2", "name": "dev",
+            "role": "sub_agent", "parent": "dev-1",
+            "runs_on": { "harness": "codex", "model": "gpt-6" },
+        })]
+        .into_iter()
+        .zip(1..)
+        .map(|(event, seq)| EventEnvelope {
+            v: ExecutionEvent::SCHEMA_VERSION,
+            seq,
+            ts: jiff::Timestamp::UNIX_EPOCH,
+            event: serde_json::from_value(event).unwrap(),
+        })
+        .collect();
+        let crew = Crew {
+            allowed: vec![profile.clone()],
+            ..Crew::default()
+        };
+        let saved = fold(&events).remove(0);
+        let agent = child_definition(&crew, Role::StepAgent, &profile, &saved).unwrap();
+        assert_eq!(agent.harness, honeypot_core::HarnessKind::Codex);
+        assert_eq!(agent.model.as_deref(), Some("gpt-6"));
+    }
+
     /// A parent that sleeps, and what ends meanwhile: its status is journaled again at each
     /// restart, and what it has not read stays unread.
     #[test]
@@ -578,6 +617,7 @@ mod tests {
             prompt: None,
             optional: false,
             early_result: false,
+            runs_on: Default::default(),
         };
         let status = |agent: &str, status| ExecutionEvent::AgentStatusChanged {
             step: "work".into(),

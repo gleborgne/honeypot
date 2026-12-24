@@ -236,6 +236,7 @@ mod tests {
                 prompt: None,
                 optional: false,
                 early_result: false,
+                runs_on: Default::default(),
             },
             status(AgentRunStatus::Running),
             sent("news", false),

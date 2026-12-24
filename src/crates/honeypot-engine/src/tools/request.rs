@@ -1,6 +1,6 @@
 //! What a tool call asks for, and the names of the tools.
 
-use honeypot_core::{DocumentKind, ItemSpec, ItemStatus, TaskUpdateKind};
+use honeypot_core::{DocumentKind, ItemSpec, ItemStatus, RunsOn, TaskUpdateKind};
 use serde::{Deserialize, Serialize};
 
 use crate::notes::NoteScope;
@@ -139,6 +139,9 @@ pub enum ToolRequest {
         /// The caller is woken up with its result, before the end of the others.
         #[serde(default)]
         early_result: bool,
+        /// `harness`, `model` and `effort`, instead of those of the profile.
+        #[serde(flatten)]
+        runs_on: RunsOn,
     },
     /// Creates a named worktree, starting from the last commit of the caller.
     CreateWorktree {

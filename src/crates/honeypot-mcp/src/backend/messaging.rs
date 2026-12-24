@@ -1,5 +1,6 @@
 //! Messages between agents, and the list of agents.
 
+use honeypot_core::HarnessKind;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -100,10 +101,23 @@ pub struct AgentInfo {
     pub progress: Option<String>,
 }
 
+/// A profile, and what it runs on.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AgentProfile {
+    pub name: String,
+    pub harness: HarnessKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ListAgentsResponse {
     pub agents: Vec<AgentInfo>,
     /// Profiles you can give to `spawn_agent`.
     #[serde(default)]
-    pub available_profiles: Vec<String>,
+    pub available_profiles: Vec<AgentProfile>,
+    /// Harnesses you can give to `spawn_agent` instead of that of the profile. Empty: you
+    /// cannot choose.
+    #[serde(default)]
+    pub available_harnesses: Vec<HarnessKind>,
 }

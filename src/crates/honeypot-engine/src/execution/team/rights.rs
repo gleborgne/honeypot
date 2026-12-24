@@ -6,6 +6,8 @@ use honeypot_config::model::ToolSelection;
 use honeypot_config::resolve::ResolvedAgent;
 use honeypot_core::HarnessKind;
 
+use super::MAX_DEPTH;
+
 /// What the agents of one tree may create, decided by the step at its root.
 #[derive(Debug, Default)]
 pub(crate) struct Crew {
@@ -15,6 +17,14 @@ pub(crate) struct Crew {
     pub recipe: bool,
     /// Agents of the tree working at once, the root not counted.
     pub max_agents: Option<u32>,
+}
+
+impl Crew {
+    /// The crew, for an agent `depth` levels below the first one of the step, if it may still
+    /// create agents.
+    pub fn open_at(&self, depth: u32) -> Option<&Self> {
+        (!self.allowed.is_empty() && depth < MAX_DEPTH).then_some(self)
+    }
 }
 
 /// The part of a parent's profile its children cannot exceed (with the permission policy,

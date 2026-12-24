@@ -99,6 +99,7 @@ fn register(step: &str, agent: &str, name: &str) -> ExecutionEvent {
         prompt: None,
         optional: false,
         early_result: false,
+        runs_on: Default::default(),
     }
 }
 

@@ -185,6 +185,7 @@ async fn no_place_left(f: &Fixture, h: &ExecutionHandle) {
         items: Vec::new(),
         optional: false,
         early_result: false,
+        runs_on: Default::default(),
     };
     call(&f.engine, h.id(), "dev-1", hog).await.unwrap();
     soon("hog", || is(h, "hog-3", AgentRunStatus::Running)).await;
