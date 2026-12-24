@@ -14,6 +14,7 @@ use super::reading::Jump;
 use super::state::Page;
 use crate::app::Shell;
 use crate::prefs;
+use crate::screens::background_row::background_row;
 use crate::screens::conversation::{self, DRAWN, SENT};
 use honeypot_client::{AttachmentSource, TaskPlace};
 use honeypot_ui::components::*;
@@ -270,6 +271,9 @@ fn work_view(reader: &Reader, work: &Work, cx: &mut Context<Shell>) -> AnyElemen
             stored(reader, *seq, images, DRAWN, cx).into_any_element()
         }
         Work::Tools { seq, lines } => tools(reader, *seq, lines, cx),
+        Work::Background { line, .. } => {
+            background_row("work", line, reader.working).into_any_element()
+        }
         Work::Permission { text, allowed, .. } => div()
             .flex()
             .items_center()

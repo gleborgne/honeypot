@@ -6,6 +6,7 @@ use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
 use honeypot_i18n::{trf, trn};
 use jiff::Timestamp;
 
+use super::background::BackgroundLine;
 use super::one_line;
 use super::session::{Note, settings_change};
 use super::tool_line::{Outcome, Picture, ToolLine, failures};
@@ -74,6 +75,8 @@ pub struct Talk {
     pub waiting: Vec<Work>,
     /// Place of the last entry.
     pub last: u64,
+    /// The agent works now.
+    pub working: bool,
 }
 
 /// `working`: the agent works now, so its last turn is not over. `roots`: the folders it works in.
@@ -82,6 +85,7 @@ pub fn talk(entries: &[TranscriptEntry], roots: &[String], working: bool) -> Tal
     let mut talk = Talk {
         waiting: waiting.iter().filter_map(|e| block(e, roots)).collect(),
         last: entries.iter().map(|e| e.seq).max().unwrap_or(0),
+        working,
         ..Talk::default()
     };
     // Start of the part being read, and the last sign of life in it.
@@ -197,6 +201,8 @@ fn split_answer(turn: &mut Turn) {
         match block {
             Work::Said { .. } if !said => said = true,
             Work::Drawn { .. } | Work::Error { .. } | Work::Note { .. } => {}
+            // Started with the last words, and not among the work before them.
+            Work::Background { .. } if !said => {}
             _ => break,
         }
         from -= 1;
@@ -293,9 +299,9 @@ impl Turn {
             .find(|l| !self.over && l.outcome == Outcome::Pending)
     }
 
-    /// What the agent did last; a note is not its work.
+    /// What the agent did last; a note is not its work, and a background command goes on alone.
     fn last_step(&self) -> Option<&Work> {
-        let note = |w: &&Work| matches!(w, Work::Note { .. });
+        let note = |w: &&Work| matches!(w, Work::Note { .. } | Work::Background { .. });
         self.steps.iter().rev().find(|w| !note(w))
     }
 
@@ -308,7 +314,11 @@ impl Turn {
             }),
             _ => self.at,
         });
-        step.unwrap_or(self.at)
+        let commands = self.steps.iter().filter_map(|w| match w {
+            Work::Background { line, .. } => line.ended_at,
+            _ => None,
+        });
+        commands.fold(step.unwrap_or(self.at), Timestamp::max)
     }
 
     fn mark(&self) -> Mark {
@@ -338,6 +348,23 @@ fn short(text: &str) -> String {
 impl Talk {
     pub fn is_empty(&self) -> bool {
         self.turns.is_empty() && self.waiting.is_empty()
+    }
+
+    /// The background commands which run, oldest first.
+    pub fn background(&self) -> Vec<&BackgroundLine> {
+        self.blocks()
+            .filter_map(|w| match w {
+                Work::Background { line, .. } if line.runs(self.working) => Some(line),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Since when the agent only waits for its background commands; `None`: it does something.
+    pub fn waits_since(&self) -> Option<Timestamp> {
+        let turn = self.turns.last()?;
+        let spoke = matches!(turn.last_step(), Some(Work::Said { .. }));
+        (spoke && !self.background().is_empty()).then(|| turn.last_sign())
     }
 
     pub fn marks(&self) -> Vec<Mark> {

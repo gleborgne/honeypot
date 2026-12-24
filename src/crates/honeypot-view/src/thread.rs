@@ -3,6 +3,7 @@
 //! `screens/thread` only draws the result.
 
 mod agents;
+mod background;
 mod blocks;
 mod documents;
 mod edit_diff;
@@ -27,6 +28,7 @@ pub use agents::{
     AgentGroup, AgentRow, AgentState, Place, agent_groups, agent_inbox, agent_places, agent_title,
     find_agent, harness_title,
 };
+pub use background::BackgroundLine;
 pub use blocks::{Block, blocks};
 pub use documents::{ItemFilter, author_name, handled_text, item_note, verified_text};
 pub use home::{HomeLayout, HomeTalk, changed_files, excerpt, home_layout, home_talk};

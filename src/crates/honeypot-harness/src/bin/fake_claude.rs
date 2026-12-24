@@ -4,6 +4,7 @@
 //! - `FAKE_CLAUDE_RECORD`: file receiving a JSON object `{args, cwd, env}` at startup.
 //! - `FAKE_CLAUDE_SCRIPT`: transcript file; turns are separated by a `---` line. Each line
 //!   read on stdin prints the next turn. A turn whose first line is `#exit N` exits with N.
+//!   A line `#wait MS` waits before the next line.
 //! - `FAKE_CLAUDE_STDIN`: file where every stdin line is appended.
 //! - `FAKE_CLAUDE_STDERR`: text written to stderr at startup.
 //! - `FAKE_CLAUDE_REPLAY`: when set, every stdin user message is echoed on stdout first, as
@@ -156,7 +157,12 @@ fn main() {
         if let Some(code) = turn.trim().strip_prefix("#exit ") {
             std::process::exit(code.trim().parse().unwrap_or(1));
         }
-        print(turn.trim_end());
+        for line in turn.trim_end().lines() {
+            match line.strip_prefix("#wait ") {
+                Some(ms) => std::thread::sleep(Duration::from_millis(ms.parse().unwrap_or(0))),
+                None => print(line),
+            }
+        }
     }
     if let Some(path) = var("FAKE_CLAUDE_FAREWELL") {
         std::thread::sleep(Duration::from_millis(300));

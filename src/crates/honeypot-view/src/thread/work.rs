@@ -5,6 +5,7 @@ use honeypot_core::{Actor, PermissionDecision, RequestId};
 use honeypot_i18n::trf;
 use jiff::Timestamp;
 
+use super::background::BackgroundLine;
 use super::session::Note;
 use super::talk::Hit;
 use super::tool_line::{ToolLine, tool_line};
@@ -58,6 +59,11 @@ pub enum Work {
         seq: u64,
         text: String,
     },
+    /// Left running while the agent does something else.
+    Background {
+        seq: u64,
+        line: BackgroundLine,
+    },
     /// What happened to the session, or what the human did with it.
     Note {
         seq: u64,
@@ -76,6 +82,7 @@ impl Work {
             | Self::Tools { seq, .. }
             | Self::Permission { seq, .. }
             | Self::Error { seq, .. }
+            | Self::Background { seq, .. }
             | Self::Note { seq, .. } => *seq,
         }
     }
@@ -111,6 +118,10 @@ impl Work {
                     block,
                     line: Some(l.seq),
                 })
+                .collect(),
+            Self::Background { line, .. } => has(&line.what)
+                .then_some(Hit { block, line: None })
+                .into_iter()
                 .collect(),
             // Its card or its answer shows, not its words.
             Self::Drawn { .. } | Self::Permission { .. } | Self::Note { .. } => Vec::new(),
@@ -183,6 +194,10 @@ pub(super) fn block(entry: &TranscriptEntry, roots: &[String]) -> Option<Work> {
         TranscriptItem::Error { message } => Work::Error {
             seq,
             text: message.clone(),
+        },
+        TranscriptItem::BackgroundCommand { command, ended_at } => Work::Background {
+            seq,
+            line: BackgroundLine::new(command, at, *ended_at),
         },
         TranscriptItem::TurnStopped => note(Note::Stopped),
         TranscriptItem::SignedOut => note(Note::SignedOut),

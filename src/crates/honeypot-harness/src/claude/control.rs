@@ -9,7 +9,7 @@
 //! {"type":"control_response","response":{"subtype":"success","request_id":ID,"response":{...}}}
 //! ```
 //!
-//! The operations and their options (`interrupt` with `cancel_queued`, `set_model`, the
+//! The operations and their options (`interrupt` with `cancel_queued`, `set_model`, `stop_task`, the
 //! `effortLevel` setting) are documented by the Agent SDK; the envelope is what the SDK
 //! writes, which the docs do not describe. So nothing relies on an answer: a refused or
 //! ignored setting is reported ([`HarnessEvent::SettingsRefused`]) and an interruption that
@@ -71,6 +71,12 @@ impl Control {
             ended,
         });
         line
+    }
+
+    /// The line that stops a background command. Its end is told like any other end.
+    pub(super) fn stop_task(&mut self, id: &str) -> String {
+        self.request(&json!({"subtype": "stop_task", "task_id": id}))
+            .1
     }
 
     /// The lines that change `settings`.

@@ -244,6 +244,7 @@ pub fn log_entry(envelope: &EventEnvelope<ExecutionEvent>) -> Option<LogEntry> {
         | ExecutionEvent::AgentSettingsChanged { .. }
         | ExecutionEvent::AgentContext { .. }
         | ExecutionEvent::ConversationCompacted { .. }
+        | ExecutionEvent::BackgroundCommandChanged(_)
         | ExecutionEvent::AgentSignedOut { .. }
         | ExecutionEvent::AgentImages { .. }
         | ExecutionEvent::TaskUpdate(_)

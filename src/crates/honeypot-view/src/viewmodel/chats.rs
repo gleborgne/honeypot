@@ -4,6 +4,8 @@
 use honeypot_client::*;
 use honeypot_i18n::trf;
 
+use crate::thread::BackgroundLine;
+
 use super::{PermissionFacts, TagKind, ToolUse, permission_facts, tool_use};
 
 /// An image of a conversation: its file in the conversation's `attachments/` folder.
@@ -52,6 +54,8 @@ pub enum ChatMessage {
         /// When it was answered.
         answered_at: Option<jiff::Timestamp>,
     },
+    /// A command it left running while it did something else.
+    Background(BackgroundLine),
     Error(String),
 }
 
@@ -143,6 +147,12 @@ pub fn chat_messages(entries: &[TranscriptEntry]) -> Vec<ChatMessage> {
             | TranscriptItem::SignedOut
             | TranscriptItem::SettingsChanged { .. }
             | TranscriptItem::SessionStarted { .. } => open = false,
+            TranscriptItem::BackgroundCommand { command, ended_at } => {
+                open = false;
+                out.push(ChatMessage::Background(BackgroundLine::new(
+                    command, entry.ts, *ended_at,
+                )));
+            }
             TranscriptItem::Error { message } => {
                 open = false;
                 out.push(ChatMessage::Error(message.clone()));

@@ -53,8 +53,8 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use honeypot_core::HarnessKind;
 pub use honeypot_core::{
-    ContextUse, McpServer, McpTransport, PlanStatus, PlanStep, SessionControls, SlashCommand,
-    ToolSelection,
+    BackgroundCommand, BackgroundKind, BackgroundStatus, ContextUse, McpServer, McpTransport,
+    PlanStatus, PlanStep, SessionControls, SlashCommand, ToolSelection,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -245,6 +245,9 @@ pub enum HarnessEvent {
         #[serde(default)]
         tokens_after: Option<u64>,
     },
+    /// A command which runs while the agent does something else started, or ended. The turn is
+    /// not over while one runs.
+    BackgroundCommand(BackgroundCommand),
     /// The harness is not signed in: what it was asked since the last completed turn has no
     /// answer. The session waits, like after [`HarnessEvent::QuotaExhausted`].
     SignedOut {

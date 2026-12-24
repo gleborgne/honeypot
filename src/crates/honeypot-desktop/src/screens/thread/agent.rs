@@ -13,6 +13,7 @@ use super::reading::{self, Jump};
 use super::state::message_box;
 use super::{agent_controls, agent_map, agent_search, agent_waiting, agent_width, talk};
 use crate::app::Shell;
+use crate::screens::background_row::background_row;
 use crate::screens::conversation;
 use honeypot_client::board::TaskAgent;
 use honeypot_ui::components::*;
@@ -253,7 +254,10 @@ fn running(reader: &Reader, talk: &Talk) -> Div {
                 "ui.talk.running_for",
                 &[("what", line.doing()), ("time", since(line.at))],
             ),
-            None => trf("ui.talk.thinking", &[("time", since(turn.last_sign()))]),
+            None => match talk.waits_since() {
+                Some(at) => trf("ui.talk.waits_background", &[("time", since(at))]),
+                None => trf("ui.talk.thinking", &[("time", since(turn.last_sign()))]),
+            },
         },
     };
     div()
@@ -477,7 +481,26 @@ fn step_list(progress: &Progress) -> Stateful<Div> {
         }))
 }
 
-/// The messages which wait, the message box, and where the agent works.
+/// The background commands which run: they stay in view when the conversation is scrolled.
+fn background(talk: Option<&Talk>) -> Option<Stateful<Div>> {
+    let commands = talk?.background();
+    (!commands.is_empty()).then(|| {
+        div()
+            .id("agent-background")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px(px(10.))
+            .pb_2()
+            .max_h(px(110.))
+            .overflow_y_scroll()
+            .children(
+                (commands.into_iter()).map(|line| background_row("foot", line, true).flex_none()),
+            )
+    })
+}
+
+/// The background commands, the messages which wait, the message box, and where the agent works.
 fn foot(
     reader: &Reader,
     agent: Option<&TaskAgent>,
@@ -500,7 +523,8 @@ fn foot(
             let to = conversation::WriteTo::Task(task.clone(), reader.tab.clone());
             let extras = agent_controls::extras(reader, live, message.input.entity_id(), cx);
             let over = agent.filter(|_| !live && !closed);
-            page.children(agent_waiting::card(reader, talk, cx))
+            page.children(background(talk))
+                .children(agent_waiting::card(reader, talk, cx))
                 .children(closed.then(super::home::closed_hint))
                 .children(over.map(|_| muted(tr("ui.thread.agent.finished")).px(px(10.)).pb_2()))
                 .child(conversation::write_box(

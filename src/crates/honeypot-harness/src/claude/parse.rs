@@ -6,6 +6,7 @@
 use jiff::Timestamp;
 use serde_json::Value;
 
+use super::background::Background;
 use super::signed_out::is_signed_out;
 use super::todo::TodoList;
 use crate::{ContextUse, HarnessEvent, TokenUsage};
@@ -25,6 +26,7 @@ pub struct Parser {
     /// Model of the last message of the main agent.
     model: Option<String>,
     context: ContextUse,
+    background: Background,
 }
 
 impl Parser {
@@ -36,6 +38,11 @@ impl Parser {
     pub fn external_auth(mut self, external: bool) -> Self {
         self.external_auth = external;
         self
+    }
+
+    /// Ids of the background commands that run now.
+    pub fn background(&self) -> Vec<String> {
+        self.background.running()
     }
 
     /// Translates one stdout line into zero or more events. Never fails: blank, non-JSON
@@ -89,10 +96,7 @@ impl Parser {
                     tokens_after: self.context.tokens,
                 }]
             }
-            _ => {
-                tracing::debug!("claude: ignoring system line");
-                Vec::new()
-            }
+            _ => self.background.system_line(v),
         }
     }
 

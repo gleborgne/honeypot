@@ -17,6 +17,7 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::*;
 
 use crate::app::Shell;
+use crate::screens::background_row::background_row;
 use crate::screens::{chats, cockpit, thread};
 use honeypot_client::{AttachmentSource, ConversationRef, ImageAttachment, OutgoingMessage};
 use honeypot_core::{RequestId, TaskId};
@@ -727,6 +728,7 @@ pub fn bubbles_with_status(
                 };
                 row
             }
+            ChatMessage::Background(line) => background_row(id, line, status.is_some()),
             ChatMessage::Error(text) => div()
                 .px_3()
                 .py_2()

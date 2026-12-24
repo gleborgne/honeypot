@@ -485,6 +485,38 @@ turns:
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn background_commands_are_journaled() {
+    let run = Run::new(
+        "
+turns:
+  - events:
+      - { type: background_command, id: b1, description: Runs the tests, status: running }
+      - { type: message, text: I wait. }
+      - { type: background_command, id: b1, status: failed }
+",
+    );
+    let id = run.id.clone();
+    let f = run.succeeds().await;
+    let commands: Vec<_> = honeypot_core::projection::transcript(&f.journal(&id), AGENT)
+        .into_iter()
+        .filter_map(|entry| match entry.item {
+            TranscriptItem::BackgroundCommand { command, ended_at } => {
+                Some((command.description, command.status, ended_at.is_some()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        [(
+            "Runs the tests".to_owned(),
+            honeypot_core::BackgroundStatus::Failed,
+            true
+        )]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stop_that_ends_the_process_keeps_what_it_did_not_read() {
     let mut run = Run::new(
         "

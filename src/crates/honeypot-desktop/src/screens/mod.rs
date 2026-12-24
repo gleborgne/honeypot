@@ -3,6 +3,7 @@
 pub mod add_folder;
 pub mod agents;
 pub mod appearance;
+pub mod background_row;
 pub mod board;
 pub mod catalog_kit;
 pub mod chats;

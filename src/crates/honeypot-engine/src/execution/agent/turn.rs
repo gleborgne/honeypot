@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use honeypot_core::{ExecutionEvent, HumanAnswer, MessageDelivery, PermissionDecision};
+use honeypot_core::{
+    BackgroundCommandChanged, ExecutionEvent, HumanAnswer, MessageDelivery, PermissionDecision,
+};
 use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -520,6 +522,15 @@ impl Player<'_> {
                     tokens_before,
                     tokens_after,
                 })?;
+            }
+            HarnessEvent::BackgroundCommand(command) => {
+                ctx.append(ExecutionEvent::BackgroundCommandChanged(
+                    BackgroundCommandChanged {
+                        step: run.step.clone(),
+                        agent,
+                        command,
+                    },
+                ))?;
             }
             HarnessEvent::SettingsRefused { message } => {
                 tracing::debug!(agent = %run.id, message, "the settings need a new process");

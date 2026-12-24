@@ -231,6 +231,9 @@ with a search. It sits on the Board, on top of the task list of the Thread, and 
     with its time and a copy button. A line marks what is new since your last visit.
   - The work of a finished turn is one folded line ("Worked 49 s, 6 actions, 1 failed"). Unfolded,
     one row per tool: a file opens its changes in colours, a command its output. Failures are red.
+  - A background command is one row where it started: a spinner and its time while it runs, then
+    how it ended. The ones that run also stay over the message box. When the agent only waits for
+    them, the last line says so, not "thinking".
   - After a turn, one card lists the changed files.
   - At right, one tick per message: hover shows the map of the conversation, a click goes there.
     "Go to the end" shows as soon as you scroll up.

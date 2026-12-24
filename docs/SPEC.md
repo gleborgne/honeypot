@@ -318,6 +318,7 @@ Real sessions can be recorded from the event journal to become test scenarios: a
   - Claude Code (JSON stream): the message is sent **right away**, the agent reads it during its turn;
   - Codex (`turn/steer`): the message is given to the running turn; one that comes too late starts the next turn;
   - ACP harnesses (Antigravity…): a turn receives nothing new; the message **waits for the end of the turn** then starts the next turn. The interface says so before sending and shows "waiting for end of turn" on the bubble until it is delivered.
+- **Background commands** (Claude Code): an agent may end its turn while a command or another agent it started still runs. HoneyPot keeps the turn open until the command ends and the agent told its result, **at most 30 minutes** after its last words. Meanwhile the agent reads the messages of the human, and stopping it stops the command too. Each command is one entry of the conversation: running, done, failed or stopped.
 - **Images**: paste a screenshot (clipboard) or choose files. png, jpeg, gif or webp; **at most 4 images per message, at most 5 MB per image**. They are kept in the data folder next to the journal, never in the root folder. A harness that cannot read images refuses the message (the interface warns before sending).
 - **Limits**: an empty message is refused; refused messages are not journaled.
 

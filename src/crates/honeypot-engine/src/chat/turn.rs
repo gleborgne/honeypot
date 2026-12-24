@@ -1,7 +1,9 @@
 //! The turns of a chat session: delivers the human's messages and journals the harness
 //! events.
 
-use honeypot_core::{ExecutionEvent, MessageDelivery, PermissionDecision};
+use honeypot_core::{
+    BackgroundCommandChanged, ExecutionEvent, MessageDelivery, PermissionDecision,
+};
 use honeypot_harness::{HarnessEvent, HarnessSession, LiveSettings, MidTurn};
 use tokio::time::Instant;
 
@@ -295,6 +297,15 @@ impl Player<'_> {
                     tokens_before,
                     tokens_after,
                 })?;
+            }
+            HarnessEvent::BackgroundCommand(command) => {
+                ctx.append(ExecutionEvent::BackgroundCommandChanged(
+                    BackgroundCommandChanged {
+                        step: step(),
+                        agent,
+                        command,
+                    },
+                ))?;
             }
             HarnessEvent::SettingsRefused { message } => {
                 tracing::debug!(chat = %ctx.spec.chat, message, "the settings need a new process");

@@ -553,6 +553,7 @@ impl Projection for ExecutionState {
             | ExecutionEvent::AgentSettingsChanged { .. }
             | ExecutionEvent::AgentContext { .. }
             | ExecutionEvent::ConversationCompacted { .. }
+            | ExecutionEvent::BackgroundCommandChanged(_)
             | ExecutionEvent::AgentSignedOut { .. }
             | ExecutionEvent::AgentTurnCompleted { .. }
             | ExecutionEvent::AgentError { .. } => {

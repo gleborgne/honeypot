@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{ExecutionState, PendingKind};
-use crate::event::ExecutionEvent;
-use crate::{AgentRunStatus, ExecutionStatus};
+use crate::event::{BackgroundCommandChanged, ExecutionEvent};
+use crate::{AgentRunStatus, BackgroundCommand, BackgroundKind, BackgroundStatus, ExecutionStatus};
 
 /// Most running actions kept for one agent; the others are only counted.
 const MAX_ACTIONS: usize = 32;
@@ -180,6 +180,9 @@ impl AgentPulse {
                 is_error,
                 ..
             } => self.answered(call_id, output, *is_error, ts),
+            ExecutionEvent::BackgroundCommandChanged(changed) => {
+                self.background(&changed.command, seq, ts);
+            }
             ExecutionEvent::AgentProgress { progress, .. } => {
                 self.reported_at = Some(ts);
                 self.plan = Some(PlanTrack {
@@ -247,6 +250,26 @@ impl AgentPulse {
             started_at: ts,
             seq,
         });
+    }
+
+    /// A background command is an action until it ends: its call has a result at once.
+    fn background(&mut self, command: &BackgroundCommand, seq: u64, ts: Timestamp) {
+        let known = self.actions.iter().position(|a| a.call == command.id);
+        match (command.status, known) {
+            (BackgroundStatus::Running, None) => {
+                let tool = match command.kind {
+                    BackgroundKind::Command => "Bash",
+                    BackgroundKind::Agent => "Agent",
+                };
+                let input = serde_json::json!({ "command": command.description });
+                self.called(tool, &input, Some(&command.id), seq, ts);
+            }
+            (BackgroundStatus::Running, Some(_)) => {}
+            (_, Some(at)) => {
+                self.actions.remove(at);
+            }
+            (_, None) => self.more_actions = self.more_actions.saturating_sub(1),
+        }
     }
 
     fn answered(&mut self, call: &str, output: &Value, failed: bool, ts: Timestamp) {
@@ -371,6 +394,7 @@ pub(super) fn doer(event: &ExecutionEvent) -> Option<&str> {
         | ExecutionEvent::AgentTurnCompleted { agent, .. }
         | ExecutionEvent::AgentTurnStopped { agent, .. }
         | ExecutionEvent::ConversationCompacted { agent, .. }
+        | ExecutionEvent::BackgroundCommandChanged(BackgroundCommandChanged { agent, .. })
         | ExecutionEvent::AgentError { agent, .. }
         | ExecutionEvent::AgentSessionStarted { agent, .. }
         | ExecutionEvent::AgentRegistered { agent, .. }

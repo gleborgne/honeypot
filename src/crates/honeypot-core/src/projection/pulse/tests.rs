@@ -101,6 +101,32 @@ fn calls_that_overlap_end_one_by_one() {
 }
 
 #[test]
+fn a_background_command_is_an_action_until_it_ends() {
+    let changed = |status| {
+        ExecutionEvent::BackgroundCommandChanged(BackgroundCommandChanged {
+            step: "build".into(),
+            agent: "dev-1".into(),
+            command: BackgroundCommand {
+                id: "b1".into(),
+                kind: BackgroundKind::Command,
+                description: "Runs the tests".into(),
+                status,
+            },
+        })
+    };
+    let mut events = vec![
+        call(Some("a"), "Bash", json!({"command": "cargo test"})),
+        changed(BackgroundStatus::Running),
+        result("a", json!("runs in the background"), false),
+    ];
+    let runs = pulse(events.clone());
+    assert_eq!(running(&runs), ["b1"]);
+    assert_eq!(runs.actions[0].target.as_deref(), Some("Runs the tests"));
+    events.push(changed(BackgroundStatus::Done));
+    assert!(pulse(events).actions.is_empty());
+}
+
+#[test]
 fn an_edit_is_an_attempt_until_its_result() {
     let edit = |id: &str, path: &str| call(Some(id), "Edit", json!({ "file_path": path }));
     let outcomes = |events| -> Vec<(String, FileOutcome)> {

@@ -11,7 +11,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::event::{
-    Attachment, EventEnvelope, ExecutionEvent, MessageDelivery, PermissionDecision,
+    Attachment, BackgroundCommand, BackgroundCommandChanged, BackgroundStatus, EventEnvelope,
+    ExecutionEvent, MessageDelivery, PermissionDecision,
 };
 use crate::session::SessionSettings;
 use crate::{Actor, HarnessKind, RequestId, StepId};
@@ -96,6 +97,12 @@ pub enum TranscriptItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tokens_after: Option<u64>,
     },
+    /// A command the agent left running while it did something else.
+    BackgroundCommand {
+        command: BackgroundCommand,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ended_at: Option<Timestamp>,
+    },
     /// The harness is signed out: the agent goes on after the sign-in.
     SignedOut,
     /// The human changed the settings of the session.
@@ -128,6 +135,8 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
     // Index in `out` of tool calls by call id, and of permission requests by request id.
     let mut calls: BTreeMap<String, usize> = BTreeMap::new();
     let mut permissions: BTreeMap<RequestId, usize> = BTreeMap::new();
+    // Index in `out` of the background commands which run.
+    let mut background: BTreeMap<String, usize> = BTreeMap::new();
     let mut held: BTreeMap<String, usize> = BTreeMap::new();
     let mut removed: Vec<u64> = Vec::new();
     // Index in `out` of the messages that waited, with the index of what the agent did next.
@@ -166,6 +175,10 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                 model,
                 ..
             } => {
+                // A command does not outlive the process it was started by.
+                for (_, i) in std::mem::take(&mut background) {
+                    end_background(&mut out[i].item, BackgroundStatus::Stopped, env.ts);
+                }
                 push(
                     &mut out,
                     TranscriptItem::SessionStarted {
@@ -320,6 +333,27 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
                     },
                 );
             }
+            ExecutionEvent::BackgroundCommandChanged(changed) => {
+                let command = &changed.command;
+                let running = command.status == BackgroundStatus::Running;
+                match background.get(&command.id) {
+                    Some(&i) if !running => {
+                        background.remove(&command.id);
+                        end_background(&mut out[i].item, command.status, env.ts);
+                    }
+                    None if running => {
+                        let i = push(
+                            &mut out,
+                            TranscriptItem::BackgroundCommand {
+                                command: command.clone(),
+                                ended_at: None,
+                            },
+                        );
+                        background.insert(command.id.clone(), i);
+                    }
+                    _ => {}
+                }
+            }
             ExecutionEvent::AgentSignedOut { .. } => {
                 push(&mut out, TranscriptItem::SignedOut);
             }
@@ -356,6 +390,13 @@ pub fn transcript(events: &[EventEnvelope<ExecutionEvent>], agent: &str) -> Vec<
         .collect();
     placed.sort_by_key(|(place, _)| *place);
     placed.into_iter().map(|(_, entry)| entry).collect()
+}
+
+fn end_background(item: &mut TranscriptItem, status: BackgroundStatus, at: Timestamp) {
+    if let TranscriptItem::BackgroundCommand { command, ended_at } = item {
+        command.status = status;
+        *ended_at = Some(at);
+    }
 }
 
 /// The agents of a journal that have a session, in start order.
@@ -418,6 +459,7 @@ fn event_agent(event: &ExecutionEvent) -> Option<&str> {
         | ExecutionEvent::AgentTurnStopped { agent, .. }
         | ExecutionEvent::AgentSettingsChanged { agent, .. }
         | ExecutionEvent::ConversationCompacted { agent, .. }
+        | ExecutionEvent::BackgroundCommandChanged(BackgroundCommandChanged { agent, .. })
         | ExecutionEvent::AgentSignedOut { agent, .. }
         | ExecutionEvent::AgentTurnCompleted { agent, .. }
         | ExecutionEvent::AgentError { agent, .. } => Some(agent),
@@ -432,6 +474,56 @@ mod tests {
 
     fn step() -> StepId {
         StepId::from("implement")
+    }
+
+    #[test]
+    fn a_background_command_is_one_entry_until_its_end() {
+        let changed = |id: &str, status| {
+            ExecutionEvent::BackgroundCommandChanged(BackgroundCommandChanged {
+                step: step(),
+                agent: "dev-1".into(),
+                command: BackgroundCommand {
+                    id: id.into(),
+                    kind: Default::default(),
+                    description: "Runs the tests".into(),
+                    status,
+                },
+            })
+        };
+        let started = ExecutionEvent::AgentSessionStarted {
+            step: step(),
+            agent: "dev-1".into(),
+            name: "dev".into(),
+            harness: HarnessKind::Claude,
+            model: None,
+        };
+        let events = envelopes(vec![
+            changed("old", BackgroundStatus::Running),
+            started,
+            changed("a", BackgroundStatus::Running),
+            changed("a", BackgroundStatus::Done),
+            // Told again by a harness that resumes, and the end of one nobody saw start.
+            changed("a", BackgroundStatus::Stopped),
+            changed("unknown", BackgroundStatus::Stopped),
+            changed("b", BackgroundStatus::Running),
+        ]);
+        let shown: Vec<_> = transcript(&events, "dev-1")
+            .into_iter()
+            .filter_map(|e| match e.item {
+                TranscriptItem::BackgroundCommand { command, ended_at } => {
+                    Some((command.id, command.status, ended_at))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("old".into(), BackgroundStatus::Stopped, Some(events[1].ts)),
+                ("a".into(), BackgroundStatus::Done, Some(events[3].ts)),
+                ("b".into(), BackgroundStatus::Running, None),
+            ]
+        );
     }
 
     #[test]

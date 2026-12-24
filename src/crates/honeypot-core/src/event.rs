@@ -20,11 +20,15 @@ use crate::{
     TaskId,
 };
 
+mod background;
 mod global;
 mod mail;
 mod repos;
 mod update;
 
+pub use background::{
+    BackgroundCommand, BackgroundCommandChanged, BackgroundKind, BackgroundStatus,
+};
 pub use global::GlobalEvent;
 pub use mail::{AgentMailSent, MailOutcome};
 pub use repos::{WorkspaceRepo, WorktreeRepo};
@@ -535,6 +539,7 @@ pub enum ExecutionEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tokens_after: Option<u64>,
     },
+    BackgroundCommandChanged(BackgroundCommandChanged),
     /// The harness is not signed in to its account. What it was asked is kept here, to ask it
     /// again after the sign-in.
     AgentSignedOut {

@@ -3,7 +3,10 @@
 
 use base64::Engine as _;
 use honeypot_core::projection::{TranscriptEntry, TranscriptItem};
-use honeypot_core::{Actor, AgentRef, Attachment, MessageDelivery};
+use honeypot_core::{
+    Actor, AgentRef, Attachment, BackgroundCommand, BackgroundKind, BackgroundStatus,
+    MessageDelivery,
+};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
@@ -110,6 +113,20 @@ impl Script {
         self.call("Bash", input, seconds, output.into(), failed);
     }
 
+    /// `seconds`: how long it ran.
+    fn background(&mut self, what: &str, status: BackgroundStatus, seconds: Option<i64>) {
+        self.push(TranscriptItem::BackgroundCommand {
+            command: BackgroundCommand {
+                id: format!("b{}", self.entries.len() + 1),
+                kind: BackgroundKind::Command,
+                description: what.into(),
+                status,
+            },
+            ended_at: seconds.map(|seconds| self.now + SignedDuration::from_secs(seconds)),
+        });
+        self.wait(2);
+    }
+
     fn over(&mut self) {
         self.push(TranscriptItem::TurnCompleted);
     }
@@ -152,6 +169,8 @@ fn lot_5() -> Vec<TranscriptEntry> {
         "  await Menu.load();\n  createRoot(root).render(Router());",
         "  createRoot(root).render(Router());\n  later(() => Menu.load());",
     );
+    talk.background("Vérifie les types", BackgroundStatus::Failed, Some(9));
+    talk.background("Construit l'application", BackgroundStatus::Running, None);
     talk.said("Le menu se charge maintenant après la page. Je vérifie que rien d'autre n'a bougé.");
     talk.now = mock_ago(42);
     talk.push(TranscriptItem::ToolCall {
