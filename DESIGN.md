@@ -272,6 +272,7 @@ the list shows a magnifier in `link` colour while words filter. The filter is on
     (Enter sends, Shift+Enter makes a new line), then its project and branch. While it works, the
     box has its model, its rights and the stop button. Once it has finished, the box stays: a
     message makes it take its conversation up again. Only closing the task takes the box away.
+    In a low window, the empty box folds to one line until it takes the keyboard.
     Those messages also show in the task's thread.
   - Signed out of Claude: a bar on top of the app offers to sign in again. The agents wait and go
     on by themselves afterwards.
