@@ -415,9 +415,13 @@ steps:
         input: findings
 ```
 
-### Publication and PR tracking **[Later]**
+### Publication and PR tracking
 
-For each modified repository, record the published branch, PR URL and head commit. A retry checks for an existing PR before creating one. Show the latest review comments and CI status beside that repository in the Thread. Imported comments and logs follow the external content rules (§5).
+**Implemented.** `git_push` pushes the branch of the run, never by force. `create_pr` opens the pull request with the `gh` or `az` program of the human, chosen from the remote (GitHub or Azure DevOps). A pull request already open is reused. HoneyPot stores no token.
+
+**[Later]** The rest of this section: tracking.
+
+For each modified repository, record the published branch, PR URL and head commit. Show the latest review comments and CI status beside that repository in the Thread. Imported comments and logs follow the external content rules (§5).
 
 Start with read-only tracking. On failure, “Fix this check” prepares a request with the failed check and a log excerpt for the human to inspect. A recipe can opt into the bounded `watch-ci` loop below. A failed check, a requested change or a merge conflict may wake the agent. Stop watching when the PR is merged or closed, after a set number of wake-ups that led to no change, or when the CI service stays unreachable, and tell the human why. Ignore results for earlier commits, handle each failed check run only once, and treat an unavailable CI service as a tracking error. Only a reported check failure calls for a code fix.
 
@@ -625,10 +629,11 @@ with the same rights, and answers; it may work again if the message asks for it.
 - Refused only when the folder cannot be created again (`workspace_gone`: the repository itself is
   gone, for example). A task cannot be closed while an agent answers (`agent_talking`).
 
-### Thread layout and quoted context **[Later]**
+### Thread layout and quoted context
 
-- Keep the primary review action on the decision card. Show it in the header when the card scrolls out of view. In a narrow Thread, collapse an empty, unfocused message box to one line.
-- “Attach selection” inserts only the selected excerpt into an unsent draft. Show the task, recipient, source folder and a link back to the terminal, file, diff or message. Let the human inspect, redact or remove the excerpt before sending. Keep the excerpt intact if the original scrolls away.
+- **Implemented.** What waits for the human has a fixed place above what scrolls, at the top of “Where it stands”: its actions never leave the view.
+- **[Later]** In a short Thread, collapse an empty, unfocused message box to one line.
+- **[Later]** “Attach selection” inserts only the selected excerpt into an unsent draft. Show the task, recipient, source folder and a link back to the terminal, file, diff or message. Let the human inspect, redact or remove the excerpt before sending. Keep the excerpt intact if the original scrolls away.
 
 ### Side questions and earlier messages **[Later]**
 
@@ -642,7 +647,7 @@ Both start from a message the human picks in the conversation of an agent, or in
 - **"Close the task"** button (and `honeypot task close <id>`), possible only when no run is in progress (all finished, failed, cancelled or interrupted). The closing is journaled (`TaskClosed`); **"Reopen"** (`TaskReopened`, `honeypot task reopen <id>`) undoes it.
 - **"Approve and close"**, next to "Review" on a task whose last review waits: approves without opening the review, waits for the end of the run, then closes, after the same confirmation. When steps are left after the review (push, PR…), the button is **"Approve"**: the run goes on and the task stays open.
   Both stay available when no agent reviewed the work, with the words "No review verdict."; they give way to "See blocker" when the reviewer agent asks for changes.
-  **[Later]** Apply the verdict and freshness checks below to every quick approval, including the command palette.
+  The Board, the task list and the Thread share this one rule. An approval of the reviewer agent no longer counts when the code changed since; a request for changes stays until a new verdict. Any new place that approves, such as the command palette, must use it too.
 - A closed task **leaves the kanban** and moves to a folded **"Closed"** group, last on the Board and in the task list. There it is reopened, or deleted for good. Its history, artifacts and journals are kept.
 - Its changes can no longer be compared, since the checkpoints are gone: the service answers `diff_gone` and the Diff tab says so.
 - Closing **frees the resources** of each run, on a best-effort basis (a failure is reported without blocking the rest): worktrees (then `git worktree prune`), hidden references `refs/honeypot/<run>/…`, session folders, and branch `hp/<task>/<run>` **only if it is merged** into the base branch. An unmerged branch, or a worktree with uncommitted changes, is **kept**: work is never destroyed.
@@ -661,7 +666,7 @@ Both start from a message the human picks in the conversation of an agent, or in
 
 #### Review by success criterion **[Later]**
 
-- On the Board, in the Thread and in Review, use the verdict for the current run and revision, linked to the pending review. Show the first blocking point before the summary. When corrections are requested, replace quick approval with “See blocker”. Keep “Approve anyway” inside Review. Label a missing verdict explicitly. If the reviewed files change, require a fresh look before approval.
+- **Implemented**: on the Board, in the Thread and in Review, the verdict of the current run and revision, its first blocking point before the summary, “See blocker” instead of quick approval when corrections are requested, “Approve anyway” only inside Review, and a missing verdict said explicitly. **To do**: if the reviewed files change, require a fresh look before approval.
 - Start the review with blockers and criteria that lack evidence. For each criterion, distinguish an agent's assessment, a passing or failing automated check and anything still to verify. Link to the test output, screenshot or relevant lines in the diff. A proposed reading order puts substantive edits before mechanical ones.
 - Record the repository and revision for each piece of evidence, including a snapshot of uncommitted changes when relevant. Mark older evidence as such when the code changes. A missing or outdated result cannot count as a passing check.
 - Let the file list collapse to give the diff more room. Collect comments on lines or ranges with their original text and revision. Preview them with the global comment, then send one `human_feedback.md` through the gate's existing rejection path. On the next review, show the full diff or only what changed since the previous pass. Flag comments whose original lines can no longer be located.
@@ -778,7 +783,7 @@ Goal: objectively compare variants (e.g. "Codex for the spec + Claude for dev" v
 
 ## 15. Scope
 
-The version lists and milestones preserve the original plan. Use [Next steps](#later-next-steps) to choose what to work on now, including unfinished parts of earlier milestones.
+The version lists and milestones preserve the original plan. What is implemented leaves the list of next steps; its section says so. Use [Next steps](#later-next-steps) to choose what to work on now, including unfinished parts of earlier milestones.
 
 See [Usability improvements](UX-SPEC.md) for the Board layout, decision flow and interaction rules across the desktop app, with [acceptance scenarios](UX-SPEC.md#acceptance-scenarios).
 
@@ -811,19 +816,16 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 
 #### P0 — Make the next decision reliable
 
-- **Publish pull requests** (§7). Connect the orchestration actions `git_push` and `create_pr` to GitHub and Azure DevOps. Without it, a recipe that publishes fails at its last steps.
 - **Launch checks** (§7). Identify an unavailable step before any agent starts. Show the planned approvals and publication steps in New task.
-- **Reviewer verdict before quick approval** (§8). Show the first blocking point wherever the human can approve, including the compact list.
-- **Board and Thread layout** (§8). Keep the first actions visible, give each decision one primary button and show only current alerts alongside it.
-- **Discussion layout** ([N3](UX-SPEC.md#4-navigation-setup-and-configuration)). Keep the conversation and the message box readable at every supported width, before the side panels.
+- **Message box in a short Thread** (§8). Collapse it to one line when it is empty and unfocused.
 
 #### P1 — Supervise several tasks and review the result
 
 - **Global command palette (`Ctrl+K`) & quick task filter**: jump from anywhere to a task, project, agent, document, or action (launch, approve, open in IDE, switch theme); fast text filter on the Board and Thread task list.
   Include ticket numbers, branches and closed tasks in search results. Use `>` to list actions for the selection. Respect terminal shortcuts and the normal confirmation rules.
 - **Decision queue and dependency counts** (§8). Work through pending requests in the current filter and see which tasks depend on the result.
-- **Richer diff view**: inline comments on lines or ranges (generating a structured `human_feedback.md` by `file:line`), and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
-  Send all comments in one revision request. On the next pass, offer the changes since the previous review.
+- **Richer diff view**: comments on a range of lines (those on a line or a file are done, §8), and automatic detection of changes made by hand in the IDE before resuming a `human_gate`.
+  On the next pass, offer the changes since the previous review.
 - **Review by success criterion** (§8). Lead with blockers and missing evidence. Link each criterion to the relevant check, screenshot or change.
 - **Subscription gauge** (§14). Show how much of each subscription is left and when it resets. Warn from 80 %, before a run stops halfway.
 - **Follow pull requests** (§7). Show CI and review status in the Thread before enabling automated fixes.
@@ -831,15 +833,15 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 - **Budget guard / per-step "circuit breaker"**: optional `timeout_minutes`, `max_turns` and/or token cap on `agent` and `supervised` steps that puts the run in `Waiting for an answer` rather than letting an agent go in circles and drain a subscription.
 - **Copy untracked files into worktrees (`copy_files`)**: the first part of the worktree item in P2. Without `.env`, an agent often cannot run the project in its worktree. Copy only the files named in `project.yaml`, never commit them and never show their content.
 - **Activity since the last visit** (§17). Link each event to its task, agent or decision. Keep unread markers when notifications are muted (§13).
-- **Discreet attention signals & context-window gauge**: Windows taskbar badge showing the "Your turn" count, optional subtle sound notification (useful when OS toasts are muted), and a per-agent context-window usage indicator (e.g. `% ctx`, tokens, duration) in the agent tab header.
+- **Discreet attention signals**: Windows taskbar badge showing the "Your turn" count, and optional subtle sound notification (useful when OS toasts are muted).
 - **Quote selected context** (§8). Start with terminal output, then support selections from files, diffs and messages.
 - **Settings autosave** (§4). Apply the same behavior to every Configuration page. Keep ordinary edits quiet and make errors recoverable.
 - **Issue & PR/CI import**: automatic import of the content of a GitHub, Azure DevOps, Linear or Jira ticket (title, description, comments), plus one-click import of existing PR review comments and failing CI logs into a task.
 - **"Dry-run" preview & Mermaid graph of orchestrations**: reuse `honeypot-mermaid` to render an automatic flowchart of any orchestration in the Orchestrations screen and before launch (sub-orchestrations expanded, effective harnesses/models after overrides, targeted repositories, alert if a harness is paused on quota).
   In a narrow editor, collapse the graph into a drawer before it covers the form or YAML help. Base this on the width left after navigation.
-- **`honeypot doctor` command / screen**: one-click diagnosis of the installed CLIs (`claude`, `codex`, `agy`), supported versions, login state, `git`, `gh`/`az`, permissions, and `ntfy`, accessible from onboarding and machine settings.
+- **`honeypot doctor` command / screen**: one-click diagnosis of `git`, `gh`/`az`, permissions and `ntfy`, with a command line. The check of the harnesses (installed, version, login) is done.
 - **Task presets / templates**: quick buttons in `Ctrl+N` ("Bugfix", "Feature", "Audit", "Exploration") tied to a default orchestration, mode (worktree / current branch), and starter success criteria.
-- **Concierge** (§17): daily digest, "stuck task" alerts, notes on inbox decisions, task drafting, and `act` mode.
+- **Concierge** (§17): notes on inbox decisions, task drafting, and `act` mode. The daily digest and the "stuck task" alerts are done.
   Keep the rollout order and the agreement check for `act` in §17.
 
 #### P2 — Coordinate parallel work and test variants
@@ -855,7 +857,6 @@ The order follows one rule: first what makes a result wrong or lost, then what s
 - **Mid-thread handoff between agents / harnesses**: manual "Hand off to…" action that generates a structured handoff summary with pointers to the task's documents and notes, letting another harness or model take over mid-task when an agent is stuck.
 - **Per-worktree dev server & visual evidence**: declare a `dev_server` command in `project.yaml` with automatic free `PORT` allocation, an "Open preview" button in the task, and an optional headless-browser screenshot MCP tool so agents can attach visual evidence to documents and artifacts (without embedding a WebView in GPUI).
   Detect listening ports and show which branch and worktree own each one. Open the matching URL in the external browser. Offer a component picker there to attach a selected element and screenshot to a draft correction. Stop only processes started for that preview.
-- **Dark mode & system theme following**: dark color palette in `honeypot-ui` with a Light / Dark / System preference in machine settings.
 - **"One writer" option on the current branch**.
 - **Validated memory** (§11).
 - **Optional sandbox** for agents (container, restricted system account).
