@@ -78,7 +78,10 @@
 //!   `points-note` (on lines of code), `points-note-quick` (no place, no task).
 //! - The window of the shortcut that works outside the app (`--mock` only): `quick-note`,
 //!   `quick-note-mine` (kept for oneself), `quick-note-empty`, `quick-note-pick`,
-//!   `quick-note-failed`, `quick-note-done`. That shortcut in the settings: `keys-off`,
+//!   `quick-note-failed`, `quick-note-done`; the note as a new task: `quick-note-task`,
+//!   `quick-note-projects`, `quick-note-machines` (the projects of several machines),
+//!   `quick-note-machine-away` (a project of a silent machine), `quick-note-created`,
+//!   `quick-note-missing` (created, files missing). That shortcut in the settings: `keys-off`,
 //!   `keys-recording`, `keys-on`, `keys-refused`, `keys-taken`, `keys-inactive`,
 //!   `keys-unavailable`.
 //! - `banner`: the error banner with its detail; `board-closed`, `thread-closed`: a closed task.

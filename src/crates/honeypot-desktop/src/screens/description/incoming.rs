@@ -94,7 +94,7 @@ impl Incoming {
 
 /// The files of a clipboard item: copied images, then copied files. Text gives none (the paste
 /// stays a text paste).
-fn incoming(item: &ClipboardItem) -> Vec<Incoming> {
+pub fn incoming(item: &ClipboardItem) -> Vec<Incoming> {
     let mut out = Vec::new();
     for entry in item.entries() {
         match entry {
