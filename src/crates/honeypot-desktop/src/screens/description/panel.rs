@@ -5,7 +5,7 @@ use honeypot_core::TaskId;
 
 use super::editing::{discard, is_closed, save, saved_text, start_writing, sync};
 use super::files::{pictures, strip};
-use super::incoming::{attach_tool, on_paste, take_drop};
+use super::incoming::{on_paste, take_drop, tools};
 use super::reading::reading;
 use super::uploads::paste;
 use super::{KEY_CONTEXT, Mode, SaveDescription};
@@ -242,7 +242,7 @@ pub fn panel(
                 label: tr("ui.new_task.description"),
                 pictures: pictures(shell, &project, &task, &draft),
                 on_paste: on_paste(paste, cx),
-                tools: vec![attach_tool("description-attach", paste, cx)],
+                tools: tools("description-attach", &st.editor, paste, cx),
                 toggle: false,
                 framed: true,
                 rows: 12,

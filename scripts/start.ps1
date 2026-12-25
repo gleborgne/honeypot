@@ -1,4 +1,4 @@
-# Builds the service and the desktop app, then opens the app. The app starts the service itself, and stops it on
+# Builds the service, the dictation and the desktop app, then opens the app. The app starts the service itself, and stops it on
 # quit. For the person at the machine: an agent uses drive-hidden.ps1 instead. `start.cmd`, at the top of the
 # repository, runs this script on a double-click.
 #
@@ -21,6 +21,7 @@ if (Get-Process honeypot-desktop -ErrorAction SilentlyContinue | Where-Object Pa
 }
 
 foreach ($build in @{ Name = 'service'; Dir = $src; Package = 'honeypot-cli' },
+                   @{ Name = 'dictation'; Dir = $desktop; Package = 'honeypot-listener' },
                    @{ Name = 'app'; Dir = $desktop; Package = 'honeypot-desktop' }) {
   Write-Host "Building the $($build.Name)..." -ForegroundColor Cyan
   Push-Location -LiteralPath $build.Dir

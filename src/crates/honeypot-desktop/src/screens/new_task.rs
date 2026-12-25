@@ -625,7 +625,7 @@ pub fn render(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) -
         label: tr("ui.new.title"),
         pictures,
         on_paste: description::on_paste(receive, cx),
-        tools: vec![description::attach_tool("new-attach", receive, cx)],
+        tools: description::tools("new-attach", &st.text, receive, cx),
         toggle: true,
         framed: false,
         rows: 8,

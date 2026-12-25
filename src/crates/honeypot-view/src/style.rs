@@ -73,6 +73,7 @@ app_icons! {
     Stop,
     ToTask,
     Attach,
+    Mic,
     Send,
     Play,
     Schedule,

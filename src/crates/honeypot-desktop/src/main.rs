@@ -52,6 +52,8 @@
 //! - Settings › Phones: `phones`, `phones-off`, `phones-both`, `phones-confirm`, `phones-pairing`,
 //!   `phones-pairing-lan`, `phones-paired`, `phones-expired`, `phones-revoke`, `phones-https-off`,
 //!   `phones-missing`, `phones-stopped`, `phones-unavailable`.
+//! - Settings › Dictation: `dictation`, `dictation-download`, `dictation-failed`, `dictation-ready`,
+//!   `dictation-delete`, `dictation-own`, `dictation-refused`.
 //! - Several machines: `machines`, `machines-add`, `machines-add-silent`, `machines-rename`,
 //!   `machines-remove` (the page), `board-machines` (one of them is silent), `new-task-machines`,
 //!   `new-task-machines-menu` (where a task goes), `thread-machine`, `thread-machine-silent`.
@@ -92,6 +94,7 @@ mod autostart;
 mod code_colors;
 mod conversation_commands;
 mod demo;
+mod dictation;
 mod editor;
 mod focus;
 mod harness_check;

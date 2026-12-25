@@ -6,12 +6,14 @@
 //!
 //! This crate is what both sides share. It opens no microphone and runs no model.
 
+mod choice;
 mod field;
 mod models;
 mod protocol;
 mod segments;
 mod session;
 
+pub use choice::{Choice, InUse};
 pub use field::{Edit, Spoken};
 pub use models::{Files, KNOWN, Model, ModelFile, folder_of, installed, known, model_files};
 pub use protocol::{Command, Device, Event, Problem};

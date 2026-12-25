@@ -79,6 +79,7 @@ app_icons! {
     Stop => CircleStop,
     ToTask => ListPlus,
     Attach => Paperclip,
+    Mic => Mic,
     Send => SendHorizontal,
     Play => Play,
     Schedule => CalendarClock,
